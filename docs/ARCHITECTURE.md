@@ -1,7 +1,8 @@
 # Architecture
 
 Phase 0 design. Written 2026-12-02 against the platform repo `edtech-platform-fullstack` (read only; first at
-`ea6f31b`, deploy.sh re-read at `44c8518`). Platform documents are cited as `platform:<file> §n`. Owner decisions:
+`ea6f31b`; deploy.sh re-read at `44c8518`, the head of platform PR #37, which is merged into main as `12bec79`: re-test
+against it in phase 2.5). Platform documents are cited as `platform:<file> §n`. Owner decisions:
 [DECISIONS.md](DECISIONS.md). Anything not checked is marked **unverified**.
 
 ## 1. Shape
@@ -76,21 +77,23 @@ Rules:
 **ssh-worker re-validation.** Before it opens any connection, the ssh-worker loads the records by id in one
 transaction (`select_for_update`) and checks everything again, without trusting what `web` decided:
 
-| Check | Deploy / dry-run | Bootstrap |
-| --- | --- | --- |
-| state | `Deployment.state = queued` (run) or `dry_running`; one active deployment per server | `Server.state ∈ {bootstrapping, bootstrap_failed}`, within the deadline (WORKFLOWS.md §4) |
-| person | requester still active, TOTP enrolled, permission still effective (not in a grant delay, not suspended) | same for `servers.bootstrap` |
-| approval | the decision-15 rule evaluated again (DATA_MODEL.md §1, `Approval`): approver eligible, not expired, bound to this version and dry-run digest | n/a |
-| target | release `available`, not withdrawn, ≤ pin, > current (or the same version for a reconcile re-run), client deployable, staging rule passed | bundle sha256 list matches the stored list for the platform tag |
-| command | built from the `RemoteAction` enum + version regex `^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` ≤ 32 chars | mode enum `run`/`harden`/`close`, slug and domain regexes |
-| host | host key pinned and matching | pinned after the owner confirms it |
+| Check | Deploy / dry-run | Reconcile re-run (`kind = reconcile`) | Bootstrap |
+| --- | --- | --- | --- |
+| state | `Deployment.state = queued` (run) or `dry_running`; no other active deployment on the server | the deployment it reconciles (`reconciles`) is `unknown`, `reconciling` or `needs_human`, and this is its only active re-run; no other active deployment on the server | `Server.state ∈ {bootstrapping, bootstrap_failed}` for `run`/`harden`; any state for `close`; bootstrap key not past its deadline except for `close` (WORKFLOWS.md §4) |
+| person | requester still active, TOTP enrolled, permission still effective (not in a grant delay, not suspended) | same for `deploy.<stage>`, with step-up | same for `servers.bootstrap`; `close` at the deadline is a system action |
+| approval | `approval_rule` evaluated again (SECURITY_AND_PERMISSIONS.md §6.1 rule 11): for `second_person` the approver still eligible, not expired, bound to this version and dry-run digest; `single_holder`/`owner_bypass` still allowed; `not_required` only for uat, internal or first deploys, or `single` | **not checked**: `approval_rule = not_required`; the target was approved for the original deployment | n/a |
+| target | release `available`, not withdrawn, ≤ pin, > current, client deployable, staging rule passed | exactly the original deployment's target; no pin or "> current" check (that version may already run) | bundle sha256 list matches the stored list for the platform tag |
+| command | built from the `RemoteAction` enum + version regex `^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` ≤ 32 chars | the same `deploy` function, without `--dry-run` | mode enum `run`/`harden`/`close`, slug and domain regexes |
+| host | host key pinned and matching | same | pinned after the owner confirms it |
 
 **Plain statement.** The ssh-worker trusts the database. Anyone who can write the database (code execution in
 `web`, a stolen DB password) can forge a requester, an approval and a `queued` deployment, and the ssh-worker will
-run it. So **a compromised control plane is equivalent to T5/T6 minus key theft**
-(SECURITY_AND_PERMISSIONS.md §1): it can deploy any mirrored release to any server, but it cannot read or copy the SSH
-keys unless it also gets into the ssh-worker. Re-validation stops bugs, races and malformed tasks. It does not stop an
-attacker who can write the database.
+run it. So with DB write alone (T5, SECURITY_AND_PERMISSIONS.md §1)
+an attacker can deploy any **genuine** mirrored release to any server; the mirror rules (§4.3 there) keep foreign images out
+of the mirror. With the worker (T6) an attacker can push an **arbitrary** image and deploy it to every server, because deploy.sh
+checks labels only, until the image-integrity gate (§4.4 there) ships. Neither reads or copies the SSH keys unless it also
+gets into the ssh-worker. Re-validation stops bugs, races and malformed tasks. It does not stop an attacker who can write
+the database.
 
 ## 4. How the control plane talks to a server
 
@@ -99,6 +102,11 @@ Normal path: **only** `ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]`, with 
 plane has its own whitelist too, so a bug on one side alone is not enough.
 
 - `remote` builds the argv from an enum and a validated version. No parameter takes a command string.
+- **What the control plane reads from a server**: only the JSON lines and the exit code of `deploy`. It never reads a file on
+  the server (`deploy-log.jsonl`, `current_version`, `in_progress`): edtech-ops cannot run anything that would. After a lost
+  session it re-runs `deploy <same target>` (reconcile, WORKFLOWS.md §2.4) and reads that run's output. Reading the files by
+  hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile re-run is a `deploy` call, so the surface below stays
+  `{deploy, dry_run, bootstrap}`.
 - SSH library: `asyncssh` (choice **unverified**, confirm in phase 1). Host key pinned per server; unknown or changed →
   fail closed + critical alert. No agent forwarding, no pty, no port forwarding, **one connection per deploy**
   (platform:SERVER_CONTRACT.md §3: `ufw limit` + fail2ban).
@@ -143,8 +151,8 @@ audit event**, whatever the result.
 | --- | --- | --- |
 | `info` | release available, deploy succeeded, todo due | in-app |
 | `warning` | succeeded with warning, version mismatch, TLS < 14 days, support ends soon | in-app + email |
-| `security` | `remote.bootstrap` used, TOTP reset, recovery code used, dangerous grant, Owner bypass | in-app + email to all Owners |
-| `critical` | deploy exit 21 or `unknown`, server down, backup stale or failed, audit chain or shipping broken, Owner bypass of the second approver (decision 15) | in-app + email + **Telegram** (decision 12) |
+| `security` | `remote.bootstrap` used, TOTP reset, recovery code used, dangerous grant requested or effective after its delay | in-app + email to all Owners |
+| `critical` | deploy exit 21 or `unknown`, server down, backup stale or failed, audit chain or shipping broken, mirror refusal (foreign ref, changed digest), bootstrap key past its deadline; and the **always-Telegram** events: an Owner bypass, a live deploy as `single_holder`, a dangerous grant made immediate (decision 15; SECURITY_AND_PERMISSIONS.md §6.1 rules 6 and 11) | in-app + email + **Telegram** (decision 12) |
 
 Alerts are deduplicated by `(kind, target)` while open; one message on open, one on resolve. Repeat escalation is in
 the Later list (PHASES.md). Telegram messages carry no secrets and no personal data.
@@ -188,9 +196,11 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no |
 | write access to Zot's htpasswd file (per-deploy pull passwords) | no | no | yes |
-| GitHub App key, webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only |
+| GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no |
+| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only |
 
-  `web` holds no registry credential and no signing key.
+  `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
+  the worker fetches.
 - **Fixed egress IP.** It goes into the `from="<cp IP>"` option of each server's edtech-ops (and bootstrap) key line.
   That pin means a copied key does not work from any other address. It does **not** protect against an attacker
   who is on the control-plane host or controls its IP. It is not a firewall: port 22 stays open to the world under

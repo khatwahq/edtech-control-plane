@@ -11,12 +11,14 @@ read 2026-12-02; anything else is marked **unverified**.
 | Approval rule for live deploys | decision 15; rules in SECURITY_AND_PERMISSIONS.md §6.1 rule 11 |
 | UAT and Live on one server | decision 3: one stack that flips; staging server first. P7 withdrawn |
 | First-install role set | 4 roles (SECURITY_AND_PERMISSIONS.md §6.3); 3 more in the Later list |
-| deploy.sh and a dropped SSH session | fixed upstream at `44c8518` (P1); re-test in phase 2.5 |
+| deploy.sh and a dropped SSH session | platform PR #37 (head `44c8518`), **merged** into main as `12bec79` (P1); re-test against it in phase 2.5 |
 
 ## Q1. Registry: Zot with static per-client pull accounts (decide in phase 2)
 
 Requirement: each client account may **pull only** `edtech/edtech-backend`, `edtech/edtech-frontend-<slug>` and
-`edtech/edtech-dashboard-<slug>`; pushing is done by a separate mirror account kept only in the worker; no signing key in `web`.
+`edtech/edtech-dashboard-<slug>`; pushing is done by a separate mirror account kept only in the worker, without tag overwrite;
+no signing key in `web`. The mirror job re-fetches `release.json` from GitHub itself and accepts only refs in the platform's own
+GHCR namespace and expected repositories (SECURITY_AND_PERMISSIONS.md §4.3).
 
 | | Zot (v2.1.23, 2026-11-02*) | CNCF Distribution (v3.1.2, 2026-09-24) |
 | --- | --- | --- |
@@ -31,6 +33,12 @@ each deploy and revoked at its end (SECURITY_AND_PERMISSIONS.md §4.3). If the h
 use static passwords rotated every 90 days instead. To verify in phase 2: reload timing, whether `accessControl` changes need a
 restart, and that `docker login` + pulls work through deploy.sh. No-registry option (P8, a `docker save` stream over SSH) only if
 Zot fails these checks. Until phase 2 ships: the manual image copy (BREAK_GLASS.md §2).
+
+**Image integrity (phase 2 decides, gate before the first live client).** A registry alone does not stop a compromised worker
+(T6): deploy.sh checks labels only, so an image pushed with the mirror account runs anywhere. Options (SECURITY_AND_PERMISSIONS.md
+§4.4): **A** image signatures verified by deploy.sh (P6); **B** a signed `release.json` verified by deploy.sh, which pulls by its
+digests (P10); C immutable tags + digests from the control plane (does not stop T6; kept as defense in depth). **Rec.: B.**
+Not required for the internal staging server or Captain English's UAT path.
 
 ## Q2. Disaster recovery of the control plane
 
@@ -56,7 +64,12 @@ App in phase 2; fall back to a classic PAT with only `read:packages`, in the wor
 
 (a) SERVER_CONTRACT §2.1 / C10 plans the root password typed into the control plane's UI; this design never takes a password
 (WORKFLOWS.md §4). (b) §2 says edtech-ops is set up "never by hand", but rotation, onboarding and file updates run the setup script
-manually (BREAK_GLASS.md §5). **Rec.:** change both texts in a platform docs PR.
+manually (BREAK_GLASS.md §5). (c) SERVER_CONTRACT §3 (fail2ban) still says the control plane's IP SHOULD be in `ignoreip`; this
+design keeps it **out** (SECURITY_AND_PERMISSIONS.md §4.2), so a compromised control plane is banned like anyone else. (d) The row
+added by PR #37 to SERVER_CONTRACT (interrupted deploy) says the control plane should "read `deploy-log.jsonl` / `current_version`
+after a lost session"; the control plane can only run `deploy vX.Y.Z [--dry-run]`, so it must read "control plane: re-run
+`deploy <target>` and read its result (exit 3 while the first run is still finishing)" (WORKFLOWS.md §2.4). **Rec.:** change all
+four texts in one platform docs PR (a follow-up there; nothing changed by this repository).
 
 ## Q6. Off-host audit storage
 

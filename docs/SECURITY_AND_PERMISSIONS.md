@@ -14,10 +14,10 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 | T1 | Internet attacker on the panel | deploy, data theft | mandatory TOTP; argon2id; per-IP and per-account limits + lockout; server-side sessions; `cp.<domain>` can later go behind a VPN/allowlist |
 | T2 | Phished password | as T1 | a password alone is useless (TOTP); step-up for dangerous actions |
 | T3 | Phished TOTP (real-time proxy) | session theft | session key rotated at login and step-up; `SameSite=Strict`; TOTP replay blocked; session bound to IP prefix + user agent (§5.4); new-session email; passkeys later |
-| T4 | Malicious or careless insider | wrong deploy, data leak | least privilege; no grant escalation; separation of duties (§6.1); 24 h delay on dangerous grants. Live deploy: a second approver **when at least two people hold deploy permission for that client** (decision 15, configurable per client). Otherwise one person deploys alone and the audit marks it `single_holder`. An Owner may approve their own request only as a bypass, with a written reason and a Telegram alert. Every action is audited and shipped off the host |
-| T5 | Code execution in `web` | read/write the DB; act as any user | `web` holds no SSH key, no SSH_KEK, no registry credential, no signing key. **But** with DB write it can forge a deploy request and approval, which the ssh-worker will run (ARCHITECTURE.md §3, "plain statement"): it can deploy any mirrored release to any server. It cannot steal keys |
-| T6 | Full compromise of the control-plane host | as T5, plus key theft (SSH_KEK in ssh-worker), plus pushing a malicious image with the mirror account | per-server keys + `from=` pin (§4.2): stolen keys only work from the control plane's IP; edtech-ops can only run `deploy vX.Y.Z` (no shell); downgrade guard (P5) and image signatures (Later) are platform proposals; fleet key revocation in [BREAK_GLASS.md](BREAK_GLASS.md) §4 |
-| — | **Summary** | a compromised control plane = T5/T6 **minus key theft** unless the ssh-worker is also taken | the protections that hold even then: the server only runs deploy.sh; deploy.sh checks image labels, the migration gate, health and rollback; the shipped audit log; break-glass |
+| T4 | Malicious or careless insider | wrong deploy, data leak | least privilege; no grant escalation; separation of duties (§6.1); 24 h delay on dangerous grants. Live deploy: a second approver **when at least one eligible approver exists** (decision 15, configurable per client; eligibility in §6.1 rule 11). Otherwise the requester deploys alone as `single_holder`, with a written reason and a Telegram alert. An Owner may skip an available approver only as a bypass, with a written reason and a Telegram alert. Every action is audited and shipped off the host |
+| T5 | Code execution in `web` only | read/write the DB; act as any user; deploy any **genuine** release to any server | `web` holds no SSH key, no SSH_KEK, no registry credential, no GitHub credential, no signing key. **But** with DB write it can forge a deploy request and approval, which the ssh-worker will run (ARCHITECTURE.md §3, "plain statement"). It reads what `DATA_KEK` protects (TOTP seeds, HEALTH_TOKENs, heartbeat keys). Without the mirror rules of §4.3 it could also write a `Release` row pointing at a foreign image and let the worker mirror it, so **an arbitrary image** would reach every server. The mirror rules close that path: the worker re-fetches `release.json` from GitHub itself and accepts only the platform's own GHCR refs. It cannot steal SSH keys |
+| T6 | Code execution in `worker` (or the whole host) | **an arbitrary image deployed to every server**; with the host, also SSH key theft | The worker holds the mirror (push) account and DB write. It can push any image under a release tag, with whatever labels deploy.sh expects, and queue deploys of it. **deploy.sh checks labels only**, so that image runs on every server it reaches, with the client's database and media. Closed only by the image-integrity gate (§4.4, P6 or P10), required **before the first live client**. Until then it is limited by: immutable tags (§4.3), per-server keys + `from=` pin (§4.2), edtech-ops running only `deploy vX.Y.Z` (no shell), the shipped audit log, fleet key revocation ([BREAK_GLASS.md](BREAK_GLASS.md) §4) |
+| — | **Summary** | **T5 and T6 are different** | `web` alone (T5): any genuine mirrored release to any server, nothing else. `worker` or host (T6): an **arbitrary** image to every server, until the integrity gate ships. What holds in both: the server runs only deploy.sh; deploy.sh's migration gate, health check and automatic rollback; the shipped audit log; break-glass |
 | T7 | Compromised client server attacks the control plane | lateral movement | the only credentials on a server are: during a deploy, the pull password for its own three repositories (revoked at the end, §4.3); and the backup heartbeat key, which can only post heartbeats for that server. No path from a server to the panel |
 | T8 | Forged webhook / malicious release | untrusted code | HMAC before parsing; `release.json` re-fetched from the API; stable releases only; digests; staging first (decision 3); a human picks the version |
 | T9 | Compromised GitHub / CI | a "valid" malicious release | platform branch protection; staging, then UAT, then live with approval |
@@ -52,8 +52,8 @@ overwrite the ciphertext and set `destroyed_at`. Per-row DEKs and a re-wrap rota
 ### 4.1 SSH keys (one key per server)
 
 - Ed25519, generated **in the ssh-worker**, encrypted at once; the public key and its fingerprint are shown.
-- A separate one-time **bootstrap key** per server, for root during bootstrap only (WORKFLOWS.md §4). It is destroyed at
-  the end, or at the 24 h `bootstrap_failed` deadline.
+- A separate one-time **bootstrap key** per server, for root during bootstrap only (WORKFLOWS.md §4). It has a **24 h deadline
+  from the moment it is issued**, in every state; at the end of the bootstrap or at the deadline it is destroyed (WORKFLOWS.md §4).
 - Host key pinned at first contact (confirmed by the owner); a mismatch fails closed with a critical alert.
 - Rotation: yearly, on the departure of anyone with dangerous rights, or on suspicion. Needs root
   (edtech-ops cannot change its own key): [BREAK_GLASS.md](BREAK_GLASS.md) §5. The old key is destroyed after the new one passes a dry-run.
@@ -77,7 +77,7 @@ Images live under the namespace `edtech/` (`REGISTRY_HOST=registry.<cp-domain>/e
 | Account | Zot `accessControl` | Where its password lives |
 | --- | --- | --- |
 | `<slug>` (one per client) | `read` on `edtech/edtech-backend`, `edtech/edtech-frontend-<slug>`, `edtech/edtech-dashboard-<slug>`; nothing else | not stored between deploys (below) |
-| `mirror` | `read`, `create`, `update` on `edtech/**`; no `delete` | `worker` env only |
+| `mirror` | `read`, `create` on `edtech/**`; no `update`, no `delete` (a pushed tag cannot be overwritten; that Zot's `update` is what allows a tag overwrite is **unverified**, test in phase 2) | `worker` env only |
 | anyone else | `defaultPolicy: []`, `anonymousPolicy: []` | — |
 
 Pull password lifecycle (per deploy):
@@ -91,9 +91,39 @@ Pull password lifecycle (per deploy):
    discarded random value. Between deploys the account has **no usable password**.
 4. Offboarding: the account and its `accessControl` entry are removed.
 
+**Mirror rules** (`release.mirror`, worker). The `Release` row can be written by `web`, so the mirror job does not trust it:
+
+1. It takes only the tag from the row, then re-fetches the GitHub release and its `release.json` asset itself, with the GitHub
+   App credential (worker env). It works only from that copy. If its sha256 differs from `Release.release_json_sha256` → stop,
+   critical alert.
+2. Every `ref` must be `ghcr.io/<platform owner>/<repo>@sha256:<64 hex>`. `<platform owner>` comes from the worker's env, not the
+   DB. `<repo>` must be `edtech-backend`, or `edtech-frontend-<slug>` / `edtech-dashboard-<slug>` for a slug listed in that
+   `release.json` that matches an existing `Client`. Anything else → refused, critical alert.
+3. Copy by digest to `registry.<cp-domain>/edtech/<repo>:<tag>`, read the digest back and compare. A tag that already exists with
+   another digest is refused (immutable tags), critical alert.
+
+These rules stop T5. They do not stop T6: a compromised worker holds the mirror account and can push directly.
+
 Fallback if the reload proves unreliable in phase 2 (timing is **unverified**): a static password per account, rotated
 every 90 days, encrypted with `SSH_KEK`, sent at deploy time, revoked on offboarding. Adding or removing a client
 changes `accessControl`. Whether that needs a Zot restart is not in Zot's docs: **unverified**.
+
+### 4.4 Image-integrity gate (before the first live client)
+
+deploy.sh checks the image labels (version, client, API origin). Anyone who builds an image can set those labels. So anyone who
+can push to Zot (T6) can get any image deployed. The fix must be checked **on the server**, against something the control plane
+cannot forge.
+
+| Option | How | Stops T6? | Cost |
+| --- | --- | --- | --- |
+| A. P6 image signatures | platform CI signs each image (cosign); deploy.sh verifies against a public key pinned on the server at bootstrap | yes | cosign on every server; offline verification details **unverified** |
+| B. P10 signed `release.json` | platform CI signs `release.json` (`ssh-keygen -Y sign`, already on Ubuntu); the control plane passes the signed file on stdin; deploy.sh verifies it with a pinned public key and pulls and checks **by the digests it lists**, refusing anything else | yes | one CI step; the stdin protocol gains a second item (platform change) |
+| C. immutable tags + digests sent by the control plane | Zot refuses tag overwrites; the control plane sends the expected digests | **no**: a compromised worker sends its own digests | defense in depth only (immutable tags are in §4.3 anyway) |
+
+**Rec.: B** (one key, one check, no new tool on the servers); A if the platform adopts cosign for other reasons. **Phase 2 decides
+A or B** (PHASES.md). The signing key lives in platform CI only, never on the control plane. **Gate:** the control plane deploys to
+no client with `Client.stage = live` until the chosen option is merged in the platform repo and tested end to end. The gate does
+not apply to the internal staging server, or to Captain English on its UAT path (phase 3).
 
 ## 5. Sessions and 2FA
 
@@ -156,28 +186,60 @@ Decision 8:
    the same or wider scope.
 4. Nobody edits roles they hold, or changes their own role assignments.
 5. The Owner role holds everything; it cannot be deleted, renamed or edited; the last active Owner cannot be removed or deactivated.
-6. Granting or removing a dangerous permission needs step-up, notifies all Owners, and a grant **takes effect after 24 h**
-   (`UserRole.effective_at`). An Owner can make it immediate with a written reason (audited, Telegram).
-7. Every change of a role, its permissions or a user's roles writes an `AuditEvent` with before/after.
+6. **Dangerous grants are delayed.** A dangerous permission reaches a user in two ways, and both are treated the same: a role
+   given to a user (`UserRole.effective_at`), or a dangerous permission added to an **existing** role
+   (`RolePermission.effective_at`; it then reaches every holder of that role). Either needs step-up, passes rule 3, notifies all
+   Owners and takes effect **24 h** later. An Owner can make it immediate with a written reason: audited, and a **Telegram** alert
+   (`critical`, ARCHITECTURE.md §6). Removing a permission is immediate.
+7. Every change of a role, its permissions or a user's roles writes an `AuditEvent` with before/after: `role.created`,
+   `role.deleted`, `role.permission_added` (with `added_by`, `effective_at`), `role.permission_removed`, `user.role_granted`
+   (with `granted_by`, `effective_at`), `user.role_revoked`, `grant.made_immediate` (with the reason), and
+   `grant.became_effective` (written by beat when a delay ends).
 8. No field-level permissions.
 
 Added after review:
 
 9. **Acting on users**: you may reset TOTP, change the roles of, deactivate, or revoke the sessions of a user only if that user's
-   effective permissions (with scopes) are a **subset of yours**. Only Owners act on Owners.
+   permissions (with scopes) are a **subset of yours**. The user's permissions here include pending ones (a `UserRole` or
+   `RolePermission` still in its 24 h delay), so you cannot act on someone about to receive more than you hold. Only Owners act on
+   Owners.
 10. **Assignment is a grant**: making a user `account_manager` or an assignee of a client extends their `own`-scoped permissions
     to that client. It passes rule 3: the actor needs `clients.edit` on the client and must hold, at a scope that covers that
     client, every `own`-scoped permission the user holds.
-11. **Live approval** (decision 15):
-    - **Required when**: `Client.live_approval = auto` and at least two active users, TOTP-enrolled and not suspended,
-      hold an effective `deploy.live` covering this client; or `always_two`. With `single`, it is never required.
-    - **Who may approve**: someone other than the requester, with `deploy.approve`, who did not invite or create the
-      requester, was not invited or created by the requester, and did not receive `deploy.approve` from a grant made by
-      the requester.
-    - **No eligible approver**: under `auto` with fewer than two holders, the requester deploys alone (`single_holder`).
-      Under `always_two`, it is blocked.
-    - **Owner bypass**: an Owner may approve their own request only as a bypass. It needs a written reason, sends a
-      Telegram alert and is recorded as `owner_bypass`.
+11. **Live approval** (decision 15). For a live deployment requested by R:
+    - **Eligible approver**: a user A ≠ R who is active, TOTP-enrolled, not suspended, holds an effective `deploy.approve`,
+      and has no **recent link** with R.
+    - **Recent link**, within `APPROVAL_INDEPENDENCE_DAYS` (default **30**, configurable 7–90 with `settings.manage`, step-up;
+      the change is audited and notifies all Owners): A invited or created R; or R invited or created A; or R made the grant that
+      gave A `deploy.approve` (a `UserRole` with `granted_by = R`, or a `RolePermission` on A's role with `added_by = R`). The
+      window runs from the invite, or from the grant's `effective_at`. After it, the link no longer excludes anyone.
+    - **What happens** (`Client.live_approval`; the result is stored in `Deployment.approval_rule`):
+
+      | Mode | at least one eligible approver | no eligible approver |
+      | --- | --- | --- |
+      | `auto` | a second approver is required: `second_person` | R deploys alone: `single_holder`, with a written reason and a Telegram alert |
+      | `always_two` | required: `second_person` | blocked; only an Owner bypass |
+      | `single` | not required: `not_required` | `not_required` |
+
+    - **Owner bypass**: an Owner who is the requester may skip a required approval (an approver exists but is not available),
+      with a written reason and a Telegram alert: `owner_bypass`. A non-Owner waits for an approver, or asks an Owner.
+    - `not_required` is also the value for uat, internal-client and first deploys, and for reconcile re-runs (WORKFLOWS.md
+      §2.3, §2.4).
+    - Eligibility is computed at request time, again when the approver approves, and again in the ssh-worker before the run.
+    - Reading of decision 15: "at least two people hold deploy permission" is applied as "the requester plus at least one
+      **eligible** approver". Counting holders instead locked a two-person team out, because the Owner always invited the other
+      person (review of `9e88c34`).
+
+    Worked cases (live client, `auto`, window 30 days; O = Owner; everyone holds `deploy.live` and `deploy.approve`; days count
+    from when the invited person's role became effective):
+
+    | Team | Requester | Days 1–30 | After day 30 |
+    | --- | --- | --- | --- |
+    | 1 person: O | O | no eligible approver → `single_holder`, reason + Telegram | same |
+    | 2 people: O invited P | P | O is linked (invited P, granted the role) → none eligible → `single_holder`, reason + Telegram | O eligible → `second_person`; O away → P waits |
+    | 2 people | O | P is linked → `single_holder`, reason + Telegram | P eligible → `second_person`; P away → `owner_bypass`, reason + Telegram |
+    | 3 people: O invited P and Q | P | O linked, Q eligible → `second_person` (Q) | O or Q approves |
+    | 3 people | O | P and Q linked → `single_holder`, reason + Telegram | P or Q approves; or `owner_bypass` |
 
 ### 6.2 Catalog v0
 
@@ -222,15 +284,16 @@ the Later list; an Admin can create them at any time.
 In the first draft, Admin held `users.manage`, `deploy.live` and `deploy.approve`, so an Admin could self-approve. The
 Admin could invite a second account, give it a role with `deploy.approve` (allowed by rule 3, because the Admin holds
 it), and approve their own live deploy with it. Fixed by four independent rules: Admin no longer has any `deploy.*`
-permission; rule 11 forbids an approver invited by, created by, or given `deploy.approve` by the requester; rule 6 delays
-the new grant 24 h with an Owner notification; and the puppet account would count toward the decision-15 holder count
-only after its delay.
+permission; rule 11 excludes, for 30 days, an approver invited by, created by, or given `deploy.approve` by the requester
+(through a user grant or by adding the permission to the approver's role); rule 6 delays the new grant 24 h with an Owner
+notification, whichever way it is made; and a puppet is never an eligible approver in its first 30 days, so the requester
+either needs a real approver or deploys as `single_holder`, which sends a Telegram alert.
 
 ## 7. Audit log
 
 - **Recorded**: every API write; every denied request on a protected endpoint; logins, logouts, TOTP and recovery
   code use; every job start and end; state transitions; webhooks (accepted or rejected); secret create, rotate and destroy
-  (fingerprint only); role and permission changes; every `remote.bootstrap` call; host-side commands (`actor_type=host`).
+  (fingerprint only); role and permission changes (rule 7); every approval decision with the eligibility it used; every `remote.bootstrap` call; host-side commands (`actor_type=host`).
 - **Fields**: `AuditEvent` in DATA_MODEL.md; `changes` = before/after, secrets as `"<redacted:fingerprint>"`.
 - **Chain**: `hash = sha256(prev_hash || canonical_json(row))`. `audit.record()` takes `pg_advisory_xact_lock(<audit key>)`, reads
   the last hash and inserts inside the caller's transaction, so concurrent inserts are serialised into one linear chain.

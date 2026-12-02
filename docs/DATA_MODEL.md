@@ -10,14 +10,14 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `StaffUser` | email (unique, citext), name, password (argon2id), is_active, totp_secret (encrypted), totp_confirmed_at, last_totp_step, failed_logins, locked_until, invited_by → StaffUser, dangerous_suspended_until | `invited_by` feeds the separation-of-duty rule |
+| `StaffUser` | email (unique, citext), name, password (argon2id), is_active, totp_secret (encrypted), totp_confirmed_at, last_totp_step, failed_logins, locked_until, invited_by → StaffUser, invited_at, dangerous_suspended_until | `invited_by` + `invited_at` feed the approver-independence window (SECURITY_AND_PERMISSIONS.md §6.1 rule 11) |
 | `ClientUser` | email, name, → Client, password, totp…, is_active | Teacher Panel users; separate table, auth backend and cookie; never has staff roles |
 | `RecoveryCode` | → user (generic), code_hmac, used_at | 10 per user (SECURITY_AND_PERMISSIONS.md §5.2) |
 | `UserSession` | → user (generic), session_key_hash, created_at, last_seen_at, ip, ip_prefix, ua_hash, mfa_at, step_up_at, revoked_at, revoked_reason | server-side, revocable, bound to the device cheaply (§5.4 there) |
 | `Permission` | *code, not a table*: `rbac/catalog.py` (name, scopes, dangerous) | decision 8 |
 | `Role` | name (unique), description, is_owner | Owner: cannot be deleted or edited |
-| `RolePermission` | → Role, permission (validated against the catalog), scope (`all`/`own`) | unique (role, permission) |
-| `UserRole` | → StaffUser, → Role, granted_by → StaffUser, granted_at, effective_at | dangerous permissions become effective 24 h after the grant |
+| `RolePermission` | → Role, permission (validated against the catalog), scope (`all`/`own`), added_by → StaffUser, added_at, effective_at | unique (role, permission). A **dangerous** permission added to an existing role is effective 24 h after `added_at` for every holder of the role (rule 6), and `added_by` counts as the grantor for rule 11. Seeded rows: `added_by` null, effective at install |
+| `UserRole` | → StaffUser, → Role, granted_by → StaffUser, granted_at, effective_at | dangerous permissions become effective 24 h after the grant. A user's effective permissions = the `RolePermission` rows of their roles where both `UserRole.effective_at` and `RolePermission.effective_at` have passed |
 
 ### Business
 
@@ -44,7 +44,7 @@ stay separate. Both rows are written in the same transaction, so the timeline ne
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Server` | → Client (unique), name, public_ipv4, ssh_port, host_key_fingerprint, provider, bought_by (`us`/`teacher`), provider_ref (hook for a provider API later, decision 2), state, state_deadline, app_dir, backup_dir, current_version, previous_version, health_state, ready_at | one stack per client (decision 3) |
+| `Server` | → Client (unique), name, public_ipv4, ssh_port, host_key_fingerprint, provider, bought_by (`us`/`teacher`), provider_ref (hook for a provider API later, decision 2), state, state_deadline, bootstrap_key_deadline (issued + 24 h; null once the key is destroyed), app_dir, backup_dir, current_version, previous_version, health_state, ready_at | one stack per client (decision 3) |
 | `ServerCredential` | → Server, kind (`ssh_edtech_ops` / `ssh_bootstrap` / `health_token` / `backup_heartbeat`), public_part (public key or fingerprint), secret (encrypted), created_at, rotated_at, revoked_at | one active row per (server, kind); **one SSH key per server**. `ssh_*` encrypted with `SSH_KEK`, the others with `DATA_KEK` |
 | `RegistryAccount` | → Client, username (= slug), repositories (the three `edtech/…` names), state (`no_password`/`active`/`revoked`), password_set_at, revoked_at | no password stored in the per-deploy model (SECURITY_AND_PERMISSIONS.md §4.3) |
 | `ServerFileSet` | → Server, deploy_sh_sha256, dispatch_sha256, compose_sha256, scripts_sha256 (JSON), from_version, installed_at, installed_by, source (`bootstrap`/`manual`) | which server files are installed |
@@ -58,7 +58,7 @@ stay separate. Both rows are written in the same transaction, so the timeline ne
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Deployment` | → Client, → Server, → Release, from_version, kind (`first`/`update`/`reconcile`), stage_at_request, requested_by, approval_rule (`second_person`/`single_holder`/`owner_bypass`), state, checks (JSON), dry_run_job, run_job, exit_code, result, warning, backup_path, expected_version, started_at, finished_at | one non-terminal deployment per server (partial unique index) |
+| `Deployment` | → Client, → Server, → Release, from_version, kind (`first`/`update`/`reconcile`), reconciles → Deployment (only for `reconcile`), stage_at_request, requested_by, approval_rule (`not_required`/`second_person`/`single_holder`/`owner_bypass`), bypass_reason, state, checks (JSON), dry_run_job, run_job, exit_code, result, warning, backup_path, expected_version, started_at, finished_at | one non-terminal deployment per server: partial unique index on `server` where the state is non-terminal **and** `kind ≠ reconcile`; a second partial unique index on `reconciles` (one active re-run per deployment). The deployment being reconciled waits in `reconciling` |
 | `DeploymentStep` | → Deployment, seq, step, status (`ok`/`failed`/`planned`/`warning`), start, end, duration_ms, exit_code, output | one row per JSON line |
 | `Approval` | → Deployment, approver, decided_at, decision, reason, dry_run_digest | rules: SECURITY_AND_PERMISSIONS.md §6.1 rules 9–11 |
 | `Job`, `JobLogLine` | ARCHITECTURE.md §3 | |
@@ -123,23 +123,33 @@ queued ─► running ─┬─► succeeded                 exit 0 "deployed", 
                    └─► unknown                   no result line, SSH 255, worker died, other
 succeeded | succeeded_with_warning | unchanged ─► verifying (expected = target)   ─► verified | degraded
 rolled_back                                    ─► verifying (expected = previous) ─► verified_rolled_back | degraded
-unknown ─► reconciling ─► one of the run results above, or needs_human   (WORKFLOWS.md §2.4)
+unknown | needs_human ─► reconciling ─► one of the run results above, or needs_human   (WORKFLOWS.md §2.4)
+
+reconcile re-run (kind = reconcile, approval_rule = not_required):
+draft ─► checking ─► queued ─► running ─► (run results above)   no dry-run, no approval; its result is copied to the
+                                                                deployment it reconciles, which leaves `reconciling`
 ```
 
-`awaiting_confirmation` / `awaiting_approval` expire 30 min after the dry-run.
+`awaiting_confirmation` / `awaiting_approval` expire 30 min after the dry-run. `approval_rule` is set when the deployment
+leaves `awaiting_confirmation`: `not_required` for uat, internal, first and reconcile deploys and for `live_approval = single`;
+otherwise per SECURITY_AND_PERMISSIONS.md §6.1 rule 11.
 
 ### 2.4 Server
 
 ```
-draft ─► awaiting_access ─► bootstrapping ─┬─► bootstrap_failed ──(retry within 24 h)──► bootstrapping
-                                             │        └──(24 h deadline)──► bootstrap_closed ─► awaiting_access | decommissioned
+draft ─► awaiting_access ─► bootstrapping ─┬─► bootstrap_failed ──(retry before the key deadline)──► bootstrapping
                                              └─► verifying ─► awaiting_first_deploy ─► ready
+awaiting_access | bootstrapping | bootstrap_failed ──(bootstrap key deadline)──► bootstrap_closed ─► awaiting_access | decommissioned
 ready ⇄ maintenance        ready ─► decommissioning ─► decommissioned
 ```
 
-- `bootstrap_failed` keeps root key access open, so `state_deadline = +24 h`. A warning alert fires at entry and a critical
-  one at +12 h. At the deadline the control plane runs `bootstrap.sh close` (removes the bootstrap key) and destroys the key
-  (WORKFLOWS.md §4).
+- **Bootstrap key deadline.** The clock starts when the bootstrap key is **issued** (`bootstrap_key_deadline = issued + 24 h`)
+  and runs in every state that holds it: `awaiting_access`, `bootstrapping` (including the wait at the owner's gate, WORKFLOWS.md
+  §4 step 8) and `bootstrap_failed`. A warning alert fires at issue + 12 h, a critical one at + 20 h. At the deadline the
+  control plane destroys the private key (that alone makes the installed public key useless), runs `bootstrap.sh close` if the
+  host key is pinned and the server answers (removes the key line), moves the server to `bootstrap_closed` and raises a
+  critical alert. If `close` could not run, the alert asks the owner to remove the line by hand. A new attempt issues a new key
+  with a new 24 h deadline.
 - `awaiting_first_deploy`: bootstrap verified, no version yet. It takes the first deploy under its own pre-checks
   (WORKFLOWS.md §2.2). A first deploy that reaches `verified` moves the server to `ready`.
 - `health_state` (`unknown`/`up`/`degraded`/`down`) is separate from `state`. Deploys need `health_state ≠ down`,

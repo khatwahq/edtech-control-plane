@@ -30,22 +30,33 @@ V=vX.Y.Z; S=<slug>; R=<REGISTRY_HOST of that server, from the inventory>
 gh release download "$V" -R <owner>/edtech-platform-fullstack -p release.json
 for app in backend frontend dashboard; do
   ref=$(jq -er --arg app "$app" --arg s "$S" '(.images.backend, .images.clients[$s][]) | select(.app == $app) | .ref' release.json)
-  docker pull --platform linux/amd64 "$ref"
+  docker pull --platform linux/amd64 "$ref"        # pulling by digest: Docker refuses content that does not match it
   name=${ref%@*}; docker tag "$ref" "$R/${name##*/}:$V"
+  docker image inspect -f '{{.Id}} {{json .Config.Labels}}' "$R/${name##*/}:$V" >> "$S-$V.ids"
 done
 docker save "$R/edtech-backend:$V" "$R/edtech-frontend-$S:$V" "$R/edtech-dashboard-$S:$V" -o "$S-$V.tar"
-shasum -a 256 "$S-$V.tar" && scp "$S-$V.tar" deploy@<server>:
+shasum -a 256 "$S-$V.tar"; cat "$S-$V.ids"
+scp "$S-$V.tar" "$S-$V.ids" deploy@<server>:
 ```
+
+What this can and cannot verify. The `digest` in `release.json` is the **manifest** digest. `docker image inspect .Id` is the
+**config** digest, a different value, and `docker load` drops `RepoDigests`, so the manifest digest **cannot** be checked on the
+server. The chain that holds instead: the Mac pulls by digest (Docker verifies it); the Mac records each image ID and its labels
+(`.ids`); the tar's sha256 is compared on both ends; on the server the loaded image IDs and labels must equal the `.ids` file.
+This is the check the Captain English onboarding used. Caveat (**unverified** per Docker version): with Docker's containerd image
+store (a Docker Desktop option), `.Id` on the Mac may be the manifest or index digest rather than the config digest, so it will
+not equal the server's. Then the IDs cannot be compared; rely on the tar hash and the labels, and say so in the deploy log.
 
 On the server: `ssh deploy@<server>`, `tmux new -s root-<date>`, `sudo -i` (the owner types deploy's password), then:
 
 ```bash
 sha256sum /home/deploy/<slug>-<V>.tar          # must equal the Mac's hash; stop otherwise
 docker load -i /home/deploy/<slug>-<V>.tar
-docker image inspect -f '{{.Id}} {{json .Config.Labels}}' <each of the 3 tags>   # IDs = release.json digests; labels = version, client, api-origin
+for t in <the 3 tags, in the .ids order>; do docker image inspect -f '{{.Id}} {{json .Config.Labels}}' "$t"; done \
+  | diff - /home/deploy/<slug>-<V>.ids && echo "IDs and labels match"   # stop on any difference
 /usr/local/lib/edtech/deploy.sh <V> --dry-run < /dev/null; echo "dry-run exit $?"
 rc=0; /usr/local/lib/edtech/deploy.sh <V> < /dev/null || rc=$?; echo "deploy exit $rc"
-rm /home/deploy/<slug>-<V>.tar                  # after the post-deploy checks
+rm /home/deploy/<slug>-<V>.tar /home/deploy/<slug>-<V>.ids   # after the post-deploy checks
 ```
 
 Read the exit code with WORKFLOWS.md §2.5. Exit 21: SERVER_CONTRACT §7 ("a human, manually"). When the control plane is back,
@@ -83,6 +94,7 @@ When the control plane is suspected compromised. For **each** server in the offl
 2. `rm -f /var/lib/edtech-ops/.ssh/authorized_keys`. The setup script cannot write an empty key list
    (platform:SERVER_CONTRACT.md §2.1, "Revoking").
 3. `grep -c . /root/.ssh/authorized_keys 2>/dev/null` and remove any leftover bootstrap key line (comment `cp-bootstrap-…`).
+   Also used alone when a bootstrap key expired and `bootstrap.sh close` could not connect (WORKFLOWS.md §4).
 4. `journalctl -t edtech-ops --since "<incident start>"` and the auth log: list every accepted `deploy` and note it.
 5. Check `.deploy/current_version` against what the business expects; if a release you did not approve was deployed, run §2
    with the right version.

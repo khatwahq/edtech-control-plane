@@ -1,6 +1,6 @@
 # Workflows
 
-Platform references: `platform:<file> §n` (repo `edtech-platform-fullstack`, read at `44c8518`). Platform changes
+Platform references: `platform:<file> §n` (repo `edtech-platform-fullstack`, read at `44c8518`, the head of PR #37, merged into main as `12bec79`). Platform changes
 this design needs are numbered **P1…P9** in §14; this repository changes nothing there. Decisions:
 [DECISIONS.md](DECISIONS.md). Manual procedures: [BREAK_GLASS.md](BREAK_GLASS.md).
 
@@ -17,7 +17,7 @@ this design needs are numbered **P1…P9** in §14; this repository changes noth
 | 5 | backend digest and ref present; per client in `images.clients`: frontend + dashboard digests | that client is not deployable for this release |
 | 6 | `skipped_clients` recorded with their reason | not deployable for them until `build-client` + re-sync |
 | 7 | store `release_json` + sha256, images, migrations, changelog | — |
-| 8 | `release.mirror` (worker, mirror account): copy each image **by digest** from GHCR to `registry.<cp-domain>/edtech/…:vX.Y.Z`, read the digest back, compare | `mirror_state = failed`, warning, retry ×3 |
+| 8 | `release.mirror` (worker, mirror account) under the mirror rules (SECURITY_AND_PERMISSIONS.md §4.3): re-fetch `release.json` from GitHub itself (never from the `Release` row), accept only `ghcr.io/<platform owner>/<expected repo>@sha256:…` refs, copy each image **by digest** to `registry.<cp-domain>/edtech/…:vX.Y.Z`, read the digest back, compare; never overwrite an existing tag | network: `mirror_state = failed`, warning, retry ×3. Foreign ref, sha256 mismatch with the stored row, or a tag with another digest: refused, critical, no retry |
 
 A changed digest for a published tag is refused, with a critical alert. A customer client can deploy a release only after
 it has been verified on the internal staging client (decision 3; `Release.staging_verified_at`).
@@ -39,7 +39,7 @@ For an `internal` (staging) client, `deploy.uat` is enough. A `Deployment` is cr
 | version | > `current_version` (equal only as a reconcile re-run; older → refused: deploy.sh has no downgrade guard yet, P5) | no current version: skipped |
 | migrations | any `incompatible`/`unreviewed` in the releases of (current, target] → blocked; `needs-review` shown | the gate only reports on an empty DB (platform:MIGRATION_POLICY.md); shown, not blocking |
 | server files | releases in (current, target] with `has_server_file_changes` need `ServerFileSet` updated (§6) | the bootstrap installed the target's files |
-| concurrency | no non-terminal or `unknown` deployment on the server | same |
+| concurrency | no non-terminal or `unknown` deployment on the server. **Exception**: a reconcile re-run (§2.4) is allowed while the deployment it reconciles is `unknown`/`reconciling`/`needs_human`, and is the only other active one | same |
 | server health | `health_state ≠ down`, detailed probe < 10 min old, version = `current_version` | not applicable (nothing runs); the bootstrap verification (§4 step 7) passed < 7 days ago |
 | backup | an ok nightly signal ≤ 26 h old (§9). Not required in the first 26 h after `ready_at`: deploy.sh's own pre-deploy backup covers that window | not applicable: no data yet; deploy.sh still makes its pre-deploy backup |
 
@@ -58,9 +58,12 @@ dry-run that also runs the read-only gate.
    (an earlier interrupted switch, platform:DEPLOY_SCRIPT.md "Interruptions"), the UI shows it and the deploy becomes a
    reconcile (§2.4).
 2. The requester confirms by typing the client slug (step-up).
-3. Approval (decision 15, SECURITY_AND_PERMISSIONS.md §6.1 rule 11): `uat`, `internal` or first deploys are queued at once.
-   For `live`, the client's `live_approval` rule decides: a second approver within 30 min (bound to version + dry-run digest),
-   or `single_holder`, or an Owner bypass with a reason and a Telegram alert.
+3. Approval (decision 15, SECURITY_AND_PERMISSIONS.md §6.1 rule 11), recorded in `Deployment.approval_rule`:
+   - uat, internal or first deploys, and live with `live_approval = single` → `not_required`, queued at once;
+   - live with at least one eligible approver (`auto`, `always_two`) → `second_person`: an eligible approver within 30 min,
+     bound to version + dry-run digest; or, if the requester is an Owner, `owner_bypass` with a written reason + Telegram;
+   - live, `auto`, no eligible approver → `single_holder`, with a written reason + Telegram;
+   - live, `always_two`, no eligible approver → blocked (Owner bypass only).
 
 ### 2.4 Run, verify, reconcile
 
@@ -81,20 +84,27 @@ After `rolled_back` it is the previous version. Detailed health every 30 s for 1
 expected `"version"`. Then the state is `verified` (or `verified_rolled_back`); otherwise `degraded` + a warning alert. A first
 deploy that is `verified` moves the server to `ready`.
 
-**Reconcile** (`unknown`: lost connection, worker died, missing result). No automatic retry. It does **not** depend on a
-dry-run returning exit 3. Whether a dry-run takes the lock is **unverified**: DEPLOY_SCRIPT.md says the lock comes after
-preflight and that a dry-run creates nothing, though the code reads as if a dry-run takes the lock when `.deploy/` exists.
+**Reconcile** (`unknown`: lost connection, worker died, missing result; or `needs_human`). No automatic retry. It does
+**not** depend on a dry-run returning exit 3. Whether a dry-run takes the lock is **unverified**: DEPLOY_SCRIPT.md says the lock
+comes after preflight and that a dry-run creates nothing, though the code reads as if a dry-run takes the lock when `.deploy/`
+exists.
+
+The control plane can **only** run `ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]`. It never reads `deploy-log.jsonl`,
+`current_version` or `in_progress` on the server; it learns the outcome from health probes and from the JSON lines and exit code
+of a re-run (ARCHITECTURE.md §4). Reading those files is for a human (BREAK_GLASS.md §3).
 
 1. Wait and observe for up to 15 min (≥ 2 × `HEALTH_TIMEOUT` + margin). Poll detailed health every 30 s and record each
-   (status, version). Since `44c8518`, deploy.sh does not stop on a lost session from the switch until verify or rollback
-   ends, and writes its lines to `.deploy/deploy-log.jsonl` (platform:DEPLOY_SCRIPT.md "Interruptions").
+   (status, version). Since platform PR #37 (merged, `12bec79`), deploy.sh does not stop on a lost session from the switch
+   until verify or rollback ends (platform:DEPLOY_SCRIPT.md "Interruptions").
 2. Once health is stable for 3 polls in a row:
    - ok at the target → `reconciled: succeeded (unrecorded)`;
    - ok at `current_version` (the previous one) → `reconciled: not switched or rolled back`;
    - not ok, or no stable answer → `needs_human`, critical alert.
 3. Either way, the server's state files may be stale (a killed run leaves `.deploy/in_progress`). The control plane offers a
-   **reconcile re-run**: `deploy <same target>` (same version, a new `Deployment` of kind `reconcile`). It needs `deploy.<stage>` +
-   step-up, but no new approval, because the version was already approved. Per the platform contract, that run first finishes or
+   **reconcile re-run**: `deploy <same target>` (same version, a new `Deployment` of kind `reconcile`, `reconciles` = the original,
+   `approval_rule = not_required`). It needs `deploy.<stage>` + step-up, but no dry-run and no new approval, because that target
+   was already approved and run. It is exempt from the concurrency pre-check and the one-active-deployment index (DATA_MODEL.md
+   §1), and the ssh-worker re-validates it with the reconcile column of ARCHITECTURE.md §3. Per the platform contract, that run first finishes or
    rolls back any interrupted switch, then answers `unchanged` if the target is healthy, or 20/21. Exit 3 means the
    interrupted run is still alive: wait 5 min and offer it again. The re-run's result line is authoritative.
 4. If the control plane cannot reach the server at all: BREAK_GLASS.md §3 (read the state by hand).
@@ -147,7 +157,8 @@ flow in SERVER_CONTRACT §2.1 / C10 (OPEN_QUESTIONS.md Q5).
 **A. Access (the owner)**
 
 1. The control plane creates the `Server` (`awaiting_access`) and generates two per-server Ed25519 keys: the edtech-ops key
-   and a one-time bootstrap key. It shows both public keys and a one-line snippet (public keys only).
+   and a one-time bootstrap key. It shows both public keys and a one-line snippet (public keys only). **The bootstrap key's 24 h
+   deadline starts now** (below). Issue it only when the server is about to be bought or handed over.
 2. We buy the server: paste the bootstrap public key into the provider's "SSH key" field. Root has key login and no
    password is ever used.
 3. The teacher bought it: the teacher gives access once. The owner logs in as root from their own terminal or the provider
@@ -176,11 +187,13 @@ flow in SERVER_CONTRACT §2.1 / C10 (OPEN_QUESTIONS.md Q5).
     `verifying` → `awaiting_first_deploy`.
 11. The owner configures restic in the tmux root shell (its credentials never enter the control plane). Then the first deploy (§2).
 
-**Failure deadline.** In `bootstrap_failed`, root key access (pinned by `from=`) stays open, so it has a deadline: warning
-alert on entry, critical at +12 h. At +24 h the control plane runs `bootstrap.sh close`, which only removes the bootstrap key
-line and is safe at any point. It then destroys the key and moves the server to `bootstrap_closed`. A retry then needs a new
-bootstrap key, installed by the owner as in step 3. If `close` cannot connect, the alert stays critical and the owner removes the
-key by hand (BREAK_GLASS.md §4).
+**Bootstrap key deadline.** The bootstrap key opens root access (pinned by `from=`), so it lives at most **24 h from issue**, in
+every state that holds it: `awaiting_access`, `bootstrapping` (including the wait at the gate in step 8) and `bootstrap_failed`
+(DATA_MODEL.md §2.4). Warning alert at +12 h, critical at +20 h. At +24 h the control plane destroys the private key (the
+installed public key is then useless), runs `bootstrap.sh close` if the host key is pinned and the server answers (it only
+removes the bootstrap key line and is safe at any point), moves the server to `bootstrap_closed` and raises a critical alert. A
+retry needs a new bootstrap key (new 24 h), installed by the owner as in step 3. If `close` cannot connect, the alert stays
+critical and the owner removes the line by hand (BREAK_GLASS.md §4 step 3).
 
 The root password after bootstrap is known only to the owner (for the provider console). Root cannot use SSH.
 
@@ -261,13 +274,14 @@ shipping gap: critical alert; an Owner switch freezes all dangerous permissions 
 
 | # | Change | Why | Needed |
 | --- | --- | --- | --- |
-| P1 | **Done upstream** at `44c8518`: a lost session no longer stops deploy.sh after the switch; `.deploy/in_progress` + recovery on the next run | §2.4 | re-test with our reconcile flow before phase 3 |
+| P1 | **Merged** in platform PR #37 (main `12bec79`, head `44c8518`): a lost session no longer stops deploy.sh after the switch; `.deploy/in_progress` + recovery on the next run | §2.4 | re-test against `12bec79` with our reconcile flow in phase 2.5 |
 | P2 | `backup.sh` / `offsite-restic.sh` send a signed heartbeat on success and failure; a failed POST never fails the backup | §9 | before phase 3 |
 | P3 | ship the compose file and `deploy/*.sh` in the backend image; deploy.sh installs them | §6 (C5) | phase 6 |
 | P4 | deploy.sh prints its own sha256 and the compose file's in the `preflight` output | §5 | before phase 3 |
 | P5 | deploy.sh refuses a target older than `current_version` | T6 | before phase 3 |
-| P6 | deploy.sh verifies image signatures | T6 | Later |
+| P6 | deploy.sh verifies image signatures (cosign) against a key pinned at bootstrap | T6 (SECURITY_AND_PERMISSIONS.md §4.4, option A) | **gate before the first live client**, if phase 2 picks A |
 | P8 | `deploy` reads a `docker save` stream on stdin | only if there is no registry (OPEN_QUESTIONS.md Q1) | if chosen |
 | P9 | `--dry-run` runs `release_gate` (read-only) in a throwaway container of the new backend image, and reports `blocked` with exit 13. With a registry the images are not local at dry-run time, so the dry-run also reads the pull password and pulls them (no switch, no state; prune removes them later) | §2.2: show a blocking migration before the run | before phase 3 |
+| P10 | deploy.sh accepts a signed `release.json` on stdin, verifies it with a public key pinned at bootstrap, and pulls and checks images **by the digests it lists** | T6 (SECURITY_AND_PERMISSIONS.md §4.4, option B, recommended) | **gate before the first live client**, if phase 2 picks B |
 
 P7 (two stacks per server) is withdrawn: decision 3.
