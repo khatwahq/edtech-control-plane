@@ -79,11 +79,11 @@ transaction (`select_for_update`) and checks everything again, without trusting 
 
 | Check | Deploy / dry-run | Reconcile re-run (`kind = reconcile`) | Bootstrap |
 | --- | --- | --- | --- |
-| state | `Deployment.state = queued` (run) or `dry_running`; no other active deployment on the server | the deployment it reconciles (`reconciles`) is `unknown`, `reconciling` or `needs_human`, and this is its only active re-run; no other active deployment on the server | `Server.state ∈ {bootstrapping, bootstrap_failed}` for `run`/`harden`; any state for `close`; bootstrap key not past its deadline except for `close` (WORKFLOWS.md §4) |
+| state | `Deployment.state = queued` (run) or `dry_running`; no other active deployment on the server | the deployment it reconciles (`reconciles`) is `unknown`, `reconciling` or `needs_human`, and this is its only active reconcile; no other active deployment on the server. A real run only if this reconcile's own dry-run reported `recover` or `unchanged` (WORKFLOWS.md §2.4) | `Server.state ∈ {bootstrapping, bootstrap_failed}` for `run`/`harden`; any state for `close`; bootstrap key not past its deadline except for `close` (WORKFLOWS.md §4) |
 | person | requester still active, TOTP enrolled, permission still effective (not in a grant delay, not suspended) | same for `deploy.<stage>`, with step-up | same for `servers.bootstrap`; `close` at the deadline is a system action |
 | approval | `approval_rule` evaluated again (SECURITY_AND_PERMISSIONS.md §6.1 rule 11): for `second_person` the approver still eligible, not expired, bound to this version and dry-run digest; `single_holder`/`owner_bypass` still allowed; `not_required` only for uat, internal or first deploys, or `single` | **not checked**: `approval_rule = not_required`; the target was approved for the original deployment | n/a |
 | target | release `available`, not withdrawn, ≤ pin, > current, client deployable, staging rule passed | exactly the original deployment's target; no pin or "> current" check (that version may already run) | bundle sha256 list matches the stored list for the platform tag |
-| command | built from the `RemoteAction` enum + version regex `^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` ≤ 32 chars | the same `deploy` function, without `--dry-run` | mode enum `run`/`harden`/`close`, slug and domain regexes |
+| command | built from the `RemoteAction` enum + version regex `^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` ≤ 32 chars | the same `dry_run` function first, then `deploy` only after `recover`/`unchanged`; never after exit 20 or a finished rollback | mode enum `run`/`harden`/`close`, slug and domain regexes |
 | host | host key pinned and matching | same | pinned after the owner confirms it |
 
 **Plain statement.** The ssh-worker trusts the database. Anyone who can write the database (code execution in
@@ -104,8 +104,9 @@ plane has its own whitelist too, so a bug on one side alone is not enough.
 - `remote` builds the argv from an enum and a validated version. No parameter takes a command string.
 - **What the control plane reads from a server**: only the JSON lines and the exit code of `deploy`. It never reads a file on
   the server (`deploy-log.jsonl`, `current_version`, `in_progress`): edtech-ops cannot run anything that would. After a lost
-  session it re-runs `deploy <same target>` (reconcile, WORKFLOWS.md §2.4) and reads that run's output. Reading the files by
-  hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile re-run is a `deploy` call, so the surface below stays
+  session it runs `deploy <same target> --dry-run` and, only if that reports `recover` or `unchanged`, `deploy <same target>`
+  (reconcile, WORKFLOWS.md §2.4), and reads each run's output. Reading the files by
+  hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile uses only `dry_run` and `deploy`, so the surface below stays
   `{deploy, dry_run, bootstrap}`.
 - SSH library: `asyncssh` (choice **unverified**, confirm in phase 1). Host key pinned per server; unknown or changed →
   fail closed + critical alert. No agent forwarding, no pty, no port forwarding, **one connection per deploy**

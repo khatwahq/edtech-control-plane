@@ -87,7 +87,7 @@ lead ─► proposal ─► contract ─► intake ─► brand_build ─► ser
 | contract → intake | signed contract and a `SupportPeriod` |
 | server → deploy | `Server.state = awaiting_first_deploy` |
 | deploy → uat | first deployment verified; sets `Client.stage = uat` |
-| uat → live | UAT sign-off recorded; `clients.go_live` (dangerous); off-site backup ok; sets `Client.stage = live` (the same stack flips, decision 3) |
+| uat → live | UAT sign-off recorded; `clients.go_live` (dangerous) + step-up; off-site backup ok; **image-integrity gate passed** (SECURITY_AND_PERMISSIONS.md §4.4); sets `Client.stage = live` (the same stack flips, decision 3); audit `client.went_live`. This transition is the only writer of `Client.stage` (read-only in every serializer) |
 | live → support | when the client goes live, or manual |
 | → offboarded | WORKFLOWS.md §12 finished |
 
@@ -125,9 +125,10 @@ succeeded | succeeded_with_warning | unchanged ─► verifying (expected = targ
 rolled_back                                    ─► verifying (expected = previous) ─► verified_rolled_back | degraded
 unknown | needs_human ─► reconciling ─► one of the run results above, or needs_human   (WORKFLOWS.md §2.4)
 
-reconcile re-run (kind = reconcile, approval_rule = not_required):
-draft ─► checking ─► queued ─► running ─► (run results above)   no dry-run, no approval; its result is copied to the
-                                                                deployment it reconciles, which leaves `reconciling`
+reconcile (kind = reconcile, approval_rule = not_required; WORKFLOWS.md §2.4):
+draft ─► checking ─► dry_running ─┬─► `recover` or `unchanged` reported ─► queued ─► running ─► (run results above)
+                                  └─► neither ─► closed: no re-run (a new attempt is a new update deployment)
+no approval; its result is copied to the deployment it reconciles, which leaves `reconciling`
 ```
 
 `awaiting_confirmation` / `awaiting_approval` expire 30 min after the dry-run. `approval_rule` is set when the deployment

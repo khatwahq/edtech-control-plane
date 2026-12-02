@@ -101,12 +101,19 @@ of a re-run (ARCHITECTURE.md §4). Reading those files is for a human (BREAK_GLA
    - ok at `current_version` (the previous one) → `reconciled: not switched or rolled back`;
    - not ok, or no stable answer → `needs_human`, critical alert.
 3. Either way, the server's state files may be stale (a killed run leaves `.deploy/in_progress`). The control plane offers a
-   **reconcile re-run**: `deploy <same target>` (same version, a new `Deployment` of kind `reconcile`, `reconciles` = the original,
-   `approval_rule = not_required`). It needs `deploy.<stage>` + step-up, but no dry-run and no new approval, because that target
-   was already approved and run. It is exempt from the concurrency pre-check and the one-active-deployment index (DATA_MODEL.md
-   §1), and the ssh-worker re-validates it with the reconcile column of ARCHITECTURE.md §3. Per the platform contract, that run first finishes or
-   rolls back any interrupted switch, then answers `unchanged` if the target is healthy, or 20/21. Exit 3 means the
-   interrupted run is still alive: wait 5 min and offer it again. The re-run's result line is authoritative.
+   **reconcile** (a new `Deployment` of kind `reconcile`, `reconciles` = the original, same target, `approval_rule =
+   not_required`). It needs `deploy.<stage>` + step-up, no new approval. It is exempt from the concurrency pre-check and the
+   one-active-deployment index (DATA_MODEL.md §1); the ssh-worker re-validates it with the reconcile column of ARCHITECTURE.md §3.
+   Per platform PR #38 (**open**, not yet merged), re-running `deploy <target>` after a completed rollback is a **new attempt**
+   (another switch), so a reconcile always starts with a dry-run, which changes nothing:
+   - `deploy <target> --dry-run` reports **`recover`** (an unfinished switch) → run `deploy <target>`: it finishes or rolls back
+     that switch first; its result line is authoritative (`unchanged`, 20 or 21).
+   - It reports **`unchanged`** (the target already runs) → run `deploy <target>` to have deploy.sh verify it: exit 0 `unchanged`,
+     no backup, no switch.
+   - Anything else (the earlier run finished with a rollback, or never switched) → **no re-run**. The reconcile closes with the
+     observed result (step 2). Trying the target again is a new `update` deployment with all pre-checks and approval.
+   - Exit 3 (the earlier run still holds the lock) → wait 5 min, offer the dry-run again.
+   The control plane never re-runs automatically, and never after an exit 20 or a finished rollback.
 4. If the control plane cannot reach the server at all: BREAK_GLASS.md §3 (read the state by hand).
 
 ### 2.5 Exit-code map
@@ -145,7 +152,7 @@ checks are code in v0 (DATA_MODEL.md §2.1).
 | server | `Server.state = awaiting_first_deploy` (§4) | — |
 | deploy | first deployment verified, server `ready`, `Client.stage = uat` | — |
 | uat | the teacher tests on the final domains, on the same stack | sign-off every 3 days |
-| live | sign-off recorded; `clients.go_live`; off-site backup verified (platform:SERVER_CONTRACT.md §9.3); `Client.stage = live` (the same stack flips, decision 3; test accounts deleted by the teacher) | restore drill within 7 days |
+| live | sign-off recorded; `clients.go_live` (dangerous, step-up, audited; refused until the image-integrity gate passes, SECURITY_AND_PERMISSIONS.md §4.4); off-site backup verified (platform:SERVER_CONTRACT.md §9.3); `Client.stage = live` (the same stack flips, decision 3; test accounts deleted by the teacher) | restore drill within 7 days |
 | support | support period running | renewal 30/14/7 days before `ends_on` |
 
 ## 4. Server bootstrap

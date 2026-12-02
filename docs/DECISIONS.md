@@ -27,5 +27,10 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
 13. One path per client, from sale to support (lead … support), one activity timeline and reminders throughout.
     Pipeline stages are data (a table), not code.
 14. Patterns to re-create (written from scratch) and patterns to avoid, as listed in the Phase 0 brief.
-15. A live deploy needs a **second approver only when at least two people hold deploy permission** for that client;
-    configurable per client. An Owner bypass needs a written reason and sends a Telegram alert.
+15. A live deploy needs a **second approval when the requester has at least one eligible approver**: a holder of
+    `deploy.approve` who is not excluded by the 30-day invite/grant rule (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
+    Otherwise the requester deploys alone as `single_holder`, with a written reason and a critical Telegram alert. A
+    per-client `always_two` setting blocks instead. An Owner bypass needs a written reason and sends a Telegram alert.
+    *Amended 2026-12-02, approved by Moataz. Original wording, kept as history: "A live deploy needs a second approver only
+    when at least two people hold deploy permission for that client; configurable per client. An Owner bypass needs a
+    written reason and sends a Telegram alert."*

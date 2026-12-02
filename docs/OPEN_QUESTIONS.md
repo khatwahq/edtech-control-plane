@@ -69,7 +69,8 @@ design keeps it **out** (SECURITY_AND_PERMISSIONS.md §4.2), so a compromised co
 added by PR #37 to SERVER_CONTRACT (interrupted deploy) says the control plane should "read `deploy-log.jsonl` / `current_version`
 after a lost session"; the control plane can only run `deploy vX.Y.Z [--dry-run]`, so it must read "control plane: re-run
 `deploy <target>` and read its result (exit 3 while the first run is still finishing)" (WORKFLOWS.md §2.4). **Rec.:** change all
-four texts in one platform docs PR (a follow-up there; nothing changed by this repository).
+four texts in one platform docs PR. Platform PR #38 (**open**, head `e8ccd18`) covers (b), (c) and (d) and adds the reconcile
+dry-run rule (WORKFLOWS.md §2.4); (a) remains. Nothing is changed by this repository.
 
 ## Q6. Off-host audit storage
 
@@ -81,7 +82,9 @@ a separate small log host that accepts appends only.
 
 Captain has no edtech-ops, HEALTH_TOKEN last recorded unset, `/root/backups`, no swap, no off-site backup
 (platform:SERVER_CONTRACT.md §11). **Rec.:** phase 3, BREAK_GLASS.md §5 + HEALTH_TOKEN + heartbeat key + restic, set to `ready`
-directly (it already runs v1.0.0), then 2 weeks of dry-runs before the first panel deploy.
+directly (it already runs v1.0.0), then 2 weeks of dry-runs before the first panel deploy. Captain is a **UAT** client
+(`Client.stage = uat`): demo data, no real students. The first-live-client gate (SECURITY_AND_PERMISSIONS.md §4.4) applies when
+any client's stage becomes `live`, Captain included.
 
 ## Q8. Hosting, email, Telegram
 
@@ -90,3 +93,12 @@ No signups made. **Rec.:** a provider with a reserved IP (Q2), off-site backups 
 ## Q9. Audit and personal-data retention
 
 3 years is a placeholder; Egyptian requirements are **unverified**. **Rec.:** ask a lawyer before phase 4.
+
+## Q10. Restricting SSH by source address with ufw (new decision)
+
+Today the only IP pin is `from="<cp-ip>"` on the control plane's own key (`edtech-ops-setup.sh --from`). There is **no** ufw rule
+limiting SSH to the control plane: port 22 is open to the world under `ufw limit` + fail2ban (platform:SERVER_CONTRACT.md §3).
+A ufw source restriction would also lock out humans, who log in as `deploy` from changing addresses, and break-glass
+(BREAK_GLASS.md) needs that login. Options: (A) keep as is; (B) restrict 22 to the control plane + a fixed admin IP or VPN
+(decision 10 says no VPN for now); (C) a second sshd port for `deploy` with its own rule. **Rec.: A** until a VPN or fixed admin
+address exists. The owner decides.

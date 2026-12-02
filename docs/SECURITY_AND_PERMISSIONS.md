@@ -121,9 +121,16 @@ cannot forge.
 | C. immutable tags + digests sent by the control plane | Zot refuses tag overwrites; the control plane sends the expected digests | **no**: a compromised worker sends its own digests | defense in depth only (immutable tags are in §4.3 anyway) |
 
 **Rec.: B** (one key, one check, no new tool on the servers); A if the platform adopts cosign for other reasons. **Phase 2 decides
-A or B** (PHASES.md). The signing key lives in platform CI only, never on the control plane. **Gate:** the control plane deploys to
-no client with `Client.stage = live` until the chosen option is merged in the platform repo and tested end to end. The gate does
-not apply to the internal staging server, or to Captain English on its UAT path (phase 3).
+A or B** (PHASES.md). The signing key lives in platform CI only, never on the control plane. **Gate:** it applies when a client's
+stage **becomes** `live`. Until the chosen option is merged in the platform repo and tested end to end, the go-live transition
+is refused, and the control plane deploys to no client with `Client.stage = live`. It does not apply while a client is `uat`:
+the internal staging server, and Captain English, which is a UAT client with demo data and no real students (phase 3).
+
+**Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
+serializer and is changed only by the `uat → live` transition (DATA_MODEL.md §2.1). That transition needs `clients.go_live`
+(dangerous) + step-up + a typed confirmation, checks the gate, the UAT sign-off and the off-site backup, and writes
+`AuditEvent(action=client.went_live)` with the gate result; all Owners are notified. A test fails if any code path other than
+the transition writes `stage`.
 
 ## 5. Sessions and 2FA
 
@@ -226,9 +233,8 @@ Added after review:
     - `not_required` is also the value for uat, internal-client and first deploys, and for reconcile re-runs (WORKFLOWS.md
       §2.3, §2.4).
     - Eligibility is computed at request time, again when the approver approves, and again in the ssh-worker before the run.
-    - Reading of decision 15: "at least two people hold deploy permission" is applied as "the requester plus at least one
-      **eligible** approver". Counting holders instead locked a two-person team out, because the Owner always invited the other
-      person (review of `9e88c34`).
+    - This is decision 15 as amended on 2026-12-02 (DECISIONS.md). Counting holders, as the original wording did, locked a
+      two-person team out, because the Owner always invited the other person (review of `9e88c34`).
 
     Worked cases (live client, `auto`, window 30 days; O = Owner; everyone holds `deploy.live` and `deploy.approve`; days count
     from when the invited person's role became effective):
