@@ -5,17 +5,17 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonStyles = cva(
-  "inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors " +
-    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 rounded-control text-label font-medium transition-colors " +
+    "disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary: "bg-brand text-brand-ink hover:bg-brand-strong",
-        secondary: "border border-border bg-surface text-ink hover:bg-surface-muted",
-        ghost: "text-ink hover:bg-surface-muted",
-        danger: "bg-danger text-white hover:bg-danger-strong",
+        primary: "bg-primary text-on-primary hover:bg-primary-hover active:bg-primary-active",
+        secondary: "border border-border-input bg-surface text-ink hover:bg-surface-soft active:bg-border",
+        ghost: "text-ink hover:bg-surface-soft active:bg-border",
+        danger: "bg-error text-on-primary hover:bg-error-hover active:bg-error-hover",
       },
-      size: { sm: "h-8 px-3", md: "h-9 px-4", icon: "h-9 w-9" },
+      size: { sm: "h-8 px-3", md: "h-10 px-4", icon: "h-10 w-10" },
     },
     defaultVariants: { variant: "primary", size: "md" },
   },

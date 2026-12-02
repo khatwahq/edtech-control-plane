@@ -120,9 +120,9 @@ export function EnrolPage() {
     return (
       <AuthCard title="Scan the code" description="Add the account to your authenticator app, then enter the code it shows.">
         <QrCode rows={enrolment.qr} label="QR code for your authenticator app" />
-        <details className="text-sm text-ink-muted">
+        <details className="text-label text-ink-muted">
           <summary className="cursor-pointer">Can't scan? Enter the key by hand</summary>
-          <code className="mt-2 block break-all rounded bg-surface-muted p-2 font-mono text-xs text-ink">{key}</code>
+          <code className="mt-2 block break-all rounded-control bg-surface-soft p-2 font-mono text-caption text-ink">{key}</code>
         </details>
         <form key="code" className="space-y-4" onSubmit={submitCode}>
           <Field label="Authenticator code">

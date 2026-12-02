@@ -15,8 +15,7 @@ interface SidebarProps {
 export function Sidebar({ me, items = NAV_ITEMS }: SidebarProps) {
   const visible = items.filter((item) => !item.permission || hasPermission(me, item.permission));
   return (
-    <nav aria-label="Main" className="flex h-full w-60 shrink-0 flex-col border-r border-border bg-surface">
-      <div className="flex h-14 items-center px-5 text-sm font-semibold tracking-wide text-ink">Control Plane</div>
+    <nav aria-label="Main" className="flex h-full w-60 shrink-0 flex-col border-e border-border bg-surface">
       <ul className="flex-1 space-y-1 px-3 py-2">
         {visible.map(({ label, to, icon: Icon }) => (
           <li key={to}>
@@ -25,8 +24,10 @@ export function Sidebar({ me, items = NAV_ITEMS }: SidebarProps) {
               end={to === "/"}
               className={({ isActive }) =>
                 cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
-                  isActive ? "bg-brand-soft font-medium text-brand-strong" : "text-ink-muted hover:bg-surface-muted hover:text-ink",
+                  "flex items-center gap-3 rounded-control border-s-2 px-3 py-2 text-label",
+                  isActive
+                    ? "border-primary bg-surface-soft font-medium text-primary"
+                    : "border-transparent text-ink-muted hover:bg-surface-soft hover:text-ink",
                 )
               }
             >

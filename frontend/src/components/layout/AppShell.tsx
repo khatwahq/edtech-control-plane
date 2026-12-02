@@ -9,11 +9,11 @@ import { Sidebar } from "./Sidebar";
 export function AppShell() {
   const me = useMe();
   return (
-    <div className="flex h-screen bg-surface-muted text-ink">
-      <Sidebar me={me} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Header me={me} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <div className="flex h-screen flex-col bg-surface-soft text-ink">
+      <Header me={me} />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar me={me} />
+        <main className="min-w-0 flex-1 overflow-y-auto p-6">
           <Outlet context={me} />
         </main>
       </div>

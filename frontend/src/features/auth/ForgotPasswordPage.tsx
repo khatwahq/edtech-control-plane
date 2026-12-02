@@ -29,7 +29,7 @@ export function ForgotPasswordPage() {
       description="You will need your authenticator app too. Lost both? An Owner must verify you in person or by video."
     >
       {sent ? (
-        <p role="status" className="text-sm text-ink">
+        <p role="status" className="text-label text-ink">
           If the account exists and has an authenticator, a link valid for 30 minutes is on its way.
         </p>
       ) : (
@@ -43,7 +43,7 @@ export function ForgotPasswordPage() {
           </Button>
         </form>
       )}
-      <Link to="/login" className="text-sm text-brand underline">
+      <Link to="/login" className="text-label text-primary underline">
         Back to sign-in
       </Link>
     </AuthCard>

@@ -36,7 +36,7 @@ export function ResetPasswordPage() {
   if (!token) {
     return (
       <AuthCard title="Reset your password" description="This page needs the link from your email.">
-        <Link to="/forgot-password" className="text-sm text-brand underline">
+        <Link to="/forgot-password" className="text-label text-primary underline">
           Ask for a new link
         </Link>
       </AuthCard>
@@ -46,10 +46,10 @@ export function ResetPasswordPage() {
     <AuthCard title="Choose a new password">
       {done ? (
         <>
-          <p role="status" className="text-sm text-ink">
+          <p role="status" className="text-label text-ink">
             Your password was changed and every session was signed out.
           </p>
-          <Link to="/login" className="text-sm text-brand underline">
+          <Link to="/login" className="text-label text-primary underline">
             Sign in
           </Link>
         </>
