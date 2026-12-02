@@ -219,13 +219,13 @@ Phase 1 PR 2 details:
   serializer can write `Role.is_system` (guard tests).
 - Phase 1 PR 3: any Owner can **end** another user's waiting period (`POST /api/users/<id>/cancel-wait/`: Owner role,
   step-up `users.cancel_wait`, a written reason; never one's own); the dangerous permissions return at once, the user and
-  the other Owners are emailed, and it is audited (`users.dangerous_wait_cancelled`). When a wait ends by itself (after a
+  all Owners are emailed, and it is audited (`users.dangerous_wait_cancelled`). When a wait ends by itself (after a
   recovery code, a TOTP reset or `recover_owner`), beat sends the user and the Owners a notice once
   (`users.dangerous_permissions_returned`). The countdown is visible (`/api/me/` `dangerous_suspended_until`).
 - **First Owner** (no procedure existed): on the host, `python manage.py create_owner --email <email> --name <name>`
   prompts for the password twice (never an argument), creates the Owner and refuses when an active Owner exists. The
-  first sign-in enrols the TOTP. Further Owners: not built yet (there is no invitation flow, and the API never assigns the
-  Owner role; see §6.1a).
+  first sign-in enrols the TOTP. Promote additional active staff with enrolled TOTP using `python manage.py make_owner --email <email>`.
+  Promotion replaces all roles with Owner, records the change and notifies Owners after commit.
 - **Removing an Owner** (phase 1 PR 3): on the host, `python manage.py remove_owner --email <email> (--role <name> |
   --no-role)`. It locks every Owner row and refuses when no other active Owner would remain; Telegram + Owner notice.
 
@@ -264,14 +264,12 @@ Decision 8:
    the same or wider scope.
 4. Nobody edits roles they hold, or changes their own role assignments.
 5. The Owner role holds everything; it cannot be deleted, renamed or edited; the last active Owner cannot be removed or deactivated.
-6. **Dangerous grants are delayed.** A dangerous permission reaches a user in two ways, and both are treated the same: a role
-   given to a user (`UserRole.effective_at`), or a dangerous permission added to an **existing** role
-   (`RolePermission.effective_at`; it then reaches every holder of that role). Either needs step-up, passes rule 3, notifies all
-   Owners and takes effect **24 h** later. An Owner can make it immediate with a written reason: audited, and a **Telegram** alert
-   (`critical`, ARCHITECTURE.md §6). Removing a permission is immediate.
+6. A net gain of dangerous access requires step-up, a notice to all Owners and a 24-hour wait. An Owner can
+   make the grant immediate with a written reason and a critical Telegram alert. For a shared role edit,
+   compare each holder's effective permissions. Revoke sessions only when the holder loses dangerous access.
 7. Every change of a role, its permissions or a user's roles writes an `AuditEvent` with before/after: `role.created`,
    `role.deleted`, `role.permission_added` (with `added_by`, `effective_at`), `role.permission_removed`, `user.role_granted`
-   (with `granted_by`, `effective_at`), `user.role_revoked`, `grant.made_immediate` (with the reason), and
+   (with `assigned_by`, `effective_at`), `user.role_revoked`, `grant.made_immediate` (with the reason), and
    `grant.became_effective` (written by beat when a delay ends); for rule 11, `client.live_approval_requested`,
    `client.live_approval_effective`, `client.live_approval_cancelled` and `approver.action` (with the target user and the action).
 8. No field-level permissions.
@@ -290,7 +288,7 @@ Added after review:
       and has no **recent link** with R.
     - **Recent link**, within `APPROVAL_INDEPENDENCE_DAYS` (default **30**, configurable 7–90 with `settings.manage`, step-up;
       the change is audited and notifies all Owners): A invited or created R; or R invited or created A; or R made the grant that
-      gave A `deploy.approve` (a `UserRole` with `granted_by = R`, or a `RolePermission` on A's role with `added_by = R`). The
+      gave A `deploy.approve` (a `UserRole` with `assigned_by = R`, or a `RolePermission` on A's role with `added_by = R`). The
       window for a pair starts at the **later** of the invite (`invited_at`) and the `effective_at` of that grant, whichever of
       them exist. After it, the link no longer excludes anyone.
     - **A live deploy** is any deploy to a client with `stage = live`, including a first deploy on a **replacement server** of such a
@@ -345,17 +343,19 @@ Added after review:
   roles must see them). Reading staff users needs `users.view` or `users.manage`.
 - **Rule 3, edits and deletes**: changing or deleting a role also needs every permission it holds now, at its scope (you
   cannot strip what you could not grant). A role in use cannot be deleted (409).
-- **Rule 6, as built**: creating a role with a dangerous permission needs the step-up (`rbac.dangerous_grant`) but no
-  delay (the role has no holders; the delay applies when it is assigned). Adding a dangerous permission to an existing
-  role, or assigning a role that holds one, needs the step-up, is delayed 24 h (`RBAC.GRANT_DELAY_HOURS`) and notifies
-  all Owners; the role's other permissions apply at once. Widening a dangerous permission from `own` to `all` is refused:
-  remove it and add it again (a new 24 h grant). The Owner's immediate option needs a written reason (10+ characters),
-  writes `grant.made_immediate` and sends a critical Telegram alert. Beat writes `grant.became_effective` once.
+- `PUT /api/users/<id>/roles/` sets the full list of role IDs (an empty list clears it). Owner is exclusive.
+  Only host commands change Owner membership. `users.view` may see who holds Owner.
+  The actor must hold every added and removed role's permissions at the required scope.
+  Authorization and `/api/me/` use the union of all roles, taking the widest effective scope per key.
+- Adding a dangerous permission to a role requires step-up. Assignment requires step-up only on a net gain.
+  Overlapping effective grants keep access and sessions. Widening a dangerous role permission in place is refused.
+- Cancelling a recovery waiting period ends it early. Dangerous permissions return immediately.
+  The affected user and all Owners receive notice. Grant and suspension timestamps are checked on every request.
 - **Removal**: immediate. Every user who loses a dangerous permission (removed from their role, narrowed, or by a change
   of role) has all sessions revoked (`dangerous_permission_removed`).
 - **Rule 9**: applies to role assignment and to the Owner's TOTP reset and wait cancel. Pending and suspended permissions
   of the target count; a suspended actor's dangerous permissions do not.
-- **Not built in PR 3**: invitations (no endpoint exists; `rbac.services.assign_role` is the check an invitation must
+- **Not built in PR 3**: invitations (no endpoint exists; `rbac.services.set_roles` is the check an invitation must
   call), user deactivation, the rule-11 approver-removal bar (`deploy.approve` arrives with phase 3), and the four default
   roles beyond Owner (Admin, Operator and Viewer are made almost only of phase-2+ permissions; an Owner creates roles).
 

@@ -2,22 +2,25 @@
 
 Other apps use rbac only through this module and ``rbac.models``.
 
-- **Effective permissions** of a user: the ``RolePermission`` rows of their one role whose ``effective_at`` has passed;
-  a dangerous one also needs the assignment's ``effective_at`` to have passed and no suspension
+- **Effective permissions** of a user (``permissions_of``, the one function every check uses): the union over all their
+  roles of the ``RolePermission`` rows whose ``effective_at`` has passed; for one key ``all`` beats ``own``. A dangerous
+  one also needs its assignment's ``effective_at`` to have passed and no suspension
   (``StaffUser.dangerous_suspended_until``). The Owner role holds every catalog permission at its widest scope.
 - **No escalation** (rule 3): you put a permission into a role, or give a role to a user, only if you hold it at the
   same or a wider scope. Editing or deleting a role also needs every permission it holds now (you cannot strip what you
   could not grant).
-- **Not your own role** (rule 4): nobody edits the role they hold or changes their own assignment.
-- **Acting on users** (rule 9): you change a user's role only if their permissions, pending ones included, are a subset
-  of your effective ones.
-- **Owner** (rule 5): the system role; never edited, deleted, assigned or removed through the API. The host commands
-  assign it (``create_owner``) and move an Owner to another role (``remove_owner``); at least one active Owner always
-  remains (checked under row locks).
-- **Dangerous grants** (rule 6): a fresh step-up; effective after ``GRANT_DELAY_HOURS`` (24 h), whether the permission
-  reaches the user by an assignment or by being added to their existing role; all Owners are notified. An Owner can make
-  it immediate with a written reason (audited, critical Telegram alert). Removing is immediate and revokes the sessions
-  of every user who loses a dangerous permission (SECURITY §5.1).
+- **Not your own roles** (rule 4): nobody edits or deletes a role they hold, or changes their own roles.
+- **Acting on users** (rule 9): you change a user's roles only if their permissions, pending ones included, are a subset
+  of your effective ones, and you hold every permission (at its scope) of every role you add or remove.
+- **Owner** (rule 5): the system role, exclusive (its holder holds no other role); never edited, deleted, given or taken
+  through the API. Host commands give it (``create_owner``, ``make_owner``) and move an Owner off it
+  (``remove_owner``); at least one active Owner always remains (checked under row locks).
+- **Dangerous grants** (rule 6): when a user's *effective* set gains a dangerous permission it did not have (a key, or a
+  wider scope), whether by a new role or by a permission added to a role they hold: that grant waits
+  ``GRANT_DELAY_HOURS`` (24 h) and all Owners are notified; assignments need a fresh step-up then, and putting a
+  dangerous permission into a role always does. An Owner can make it immediate with a written reason (audited, critical
+  Telegram alert). Removing is immediate and revokes the sessions of every user whose effective set *loses* a dangerous
+  permission; a user who still gets it through another role keeps their sessions (SECURITY §5.1).
 - **Audit** (rule 7): every change goes through ``audit.record()``.
 """
 
@@ -61,27 +64,38 @@ class Grant:
     effective_at: datetime
 
 
-def assignment_of(user) -> UserRole | None:
+def assignments_of(user) -> list[UserRole]:
+    """The user's role assignments (any number; none means no permissions)."""
     if user is None or getattr(user, "pk", None) is None:
-        return None
-    # guard: unscoped-ok: the permission check itself reads the user's own assignment
-    return UserRole.objects.select_related("role").filter(user_id=user.pk).first()
-
-
-def _grants(assignment: UserRole | None) -> list[Grant]:
-    if assignment is None:
         return []
-    if assignment.role.is_system:
-        return [Grant(p.key, p.widest, p.dangerous, assignment.effective_at) for p in catalog.permissions()]
-    grants = []
-    # guard: unscoped-ok: the permission check itself reads the rows of the user's own role
-    for row in RolePermission.objects.filter(role_id=assignment.role_id):
+    # guard: unscoped-ok: the permission check itself reads the user's own assignments
+    return list(UserRole.objects.select_related("role").filter(user_id=user.pk).order_by("role__name", "pk"))
+
+
+def _grants(assignments: list[UserRole]) -> list[Grant]:
+    """Every grant reaching the user through any of their roles, with when each starts."""
+    grants: list[Grant] = []
+    by_role = {}
+    for assignment in assignments:
+        if assignment.role.is_system:
+            grants += [Grant(p.key, p.widest, p.dangerous, assignment.effective_at) for p in catalog.permissions()]
+        else:
+            by_role[assignment.role_id] = assignment
+    if not by_role:
+        return grants
+    # guard: unscoped-ok: the permission check itself reads the rows of the user's own roles
+    for row in RolePermission.objects.filter(role_id__in=list(by_role)):
         if not catalog.exists(row.permission):  # a key removed from the code grants nothing
             continue
         permission = catalog.get(row.permission)
         effective_at = row.effective_at
         if permission.dangerous:
+            assignment = by_role[row.role_id]
             effective_at = max(effective_at, assignment.effective_at)
+            retained = assignment.retained_scopes.get(str(row.pk)) or row.retained_holder_scopes.get(str(assignment.pk))
+            if retained:
+                scope = row.scope if retained == ALL else OWN
+                grants.append(Grant(row.permission, scope, True, max(assignment.assigned_at, row.added_at)))
         grants.append(Grant(row.permission, row.scope, permission.dangerous, effective_at))
     return grants
 
@@ -95,59 +109,86 @@ def _usable(user) -> bool:
     return bool(user is not None and getattr(user, "is_authenticated", False) and getattr(user, "is_active", False))
 
 
-def effective_permissions(user, *, now: datetime | None = None) -> dict[str, str]:
-    """``{key: scope}`` the user holds right now."""
-    if not _usable(user):
+def _union(grants: Iterable[Grant]) -> dict[str, str]:
+    union: dict[str, str] = {}
+    for g in grants:
+        if not catalog.covers(union.get(g.key), g.scope):  # "all" beats "own"
+            union[g.key] = g.scope
+    return union
+
+
+def permissions_of(user, *, now: datetime | None = None, include_pending: bool = False) -> dict[str, str]:
+    """THE permission computation; everything else calls it (for_user, escalation, rule 9, suspension, /api/me/).
+
+    ``{key: scope}``: the union over all the user's roles; for one key ``all`` beats ``own``; a dangerous permission is
+    held if any role grants it. By default only what is effective at ``now``: a grant whose delay has not ended gives
+    nothing, and while the user is suspended (``dangerous_suspended_until > now``) no dangerous permission counts.
+    Both are compared with the clock here, at request time: no background job has to run for them to start or end.
+    ``include_pending``: also grants still in their delay or suspended (rule 9 looks at what a target *will* hold)."""
+    if user is None or getattr(user, "pk", None) is None:
+        return {}
+    if not include_pending and not _usable(user):
         return {}
     now = now or timezone.now()
-    suspended = _is_suspended(user, now)
-    grants = _grants(assignment_of(user))
-    return {g.key: g.scope for g in grants if g.effective_at <= now and not (g.dangerous and suspended)}
+    grants = _grants(assignments_of(user))
+    if not include_pending:
+        suspended = _is_suspended(user, now)
+        grants = [g for g in grants if g.effective_at <= now and not (g.dangerous and suspended)]
+    return _union(grants)
 
 
-def pending_permissions(user, *, now: datetime | None = None) -> list[dict]:
-    """Permissions of the user's role that are not effective yet (grant delay) or suspended, with when they start."""
-    if not _usable(user):
-        return []
-    now = now or timezone.now()
-    suspended_until = user.dangerous_suspended_until if _is_suspended(user, now) else None
-    pending = []
-    for g in _grants(assignment_of(user)):
-        starts = g.effective_at
-        if g.dangerous and suspended_until is not None:
-            starts = max(starts, suspended_until)
-        if starts > now:
-            pending.append({"key": g.key, "scope": g.scope, "effective_at": starts})
-    return sorted(pending, key=lambda item: item["key"])
+def effective_permissions(user, *, now: datetime | None = None) -> dict[str, str]:
+    """``{key: scope}`` the user holds right now (``permissions_of``)."""
+    return permissions_of(user, now=now)
 
 
 def held_permissions(user) -> dict[str, str]:
-    """Everything the user's role gives, pending and suspended included (rule 9: the target side)."""
-    return {g.key: g.scope for g in _grants(assignment_of(user))}
+    """Everything the user's roles give, pending and suspended included (rule 9: the target side)."""
+    return permissions_of(user, include_pending=True)
+
+
+def pending_permissions(user, *, now: datetime | None = None) -> list[dict]:
+    """Grants not effective yet (grant delay) or suspended, that the user does not already hold effective at that
+    scope through another role, with when each starts."""
+    if not _usable(user):
+        return []
+    now = now or timezone.now()
+    effective = permissions_of(user, now=now)
+    suspended_until = user.dangerous_suspended_until if _is_suspended(user, now) else None
+    pending: dict[tuple[str, str], datetime] = {}
+    for g in _grants(assignments_of(user)):
+        starts = g.effective_at
+        if g.dangerous and suspended_until is not None:
+            starts = max(starts, suspended_until)
+        if starts > now and not catalog.covers(effective.get(g.key), g.scope):
+            pending[(g.key, g.scope)] = min(starts, pending.get((g.key, g.scope), starts))
+    return [{"key": k, "scope": s, "effective_at": at} for (k, s), at in sorted(pending.items())]
 
 
 def scope_of(user, key: str) -> str | None:
     """The scope (``all``/``own``) at which the user holds ``key`` now, or None. Unknown keys are a programming error.
     This is the resolver behind ``Model.objects.for_user(user, key)``."""
     catalog.get(key)
-    return effective_permissions(user).get(key)
+    return permissions_of(user).get(key)
 
 
 def has_permission(user, key: str, scope: str = OWN) -> bool:
     catalog.get(key)
-    return catalog.covers(effective_permissions(user).get(key), scope)
+    return catalog.covers(permissions_of(user).get(key), scope)
 
 
-def role_of(user) -> Role | None:
-    assignment = assignment_of(user)
-    return assignment.role if assignment is not None else None
+def roles_of(user) -> list[Role]:
+    return [assignment.role for assignment in assignments_of(user)]
+
+
+def _role_ids(user) -> set:
+    return {assignment.role_id for assignment in assignments_of(user)}
 
 
 def is_owner(user) -> bool:
     if user is None or not getattr(user, "is_active", False):
         return False
-    assignment = assignment_of(user)
-    return assignment is not None and assignment.role.is_system
+    return any(assignment.role.is_system for assignment in assignments_of(user))
 
 
 def owner_role() -> Role:
@@ -156,7 +197,7 @@ def owner_role() -> Role:
 
 def active_owners():
     # guard: unscoped-ok: system check over the Owner role (host commands, the last-Owner rule)
-    return StaffUser.objects.filter(is_active=True, rbac_role__role__is_system=True)
+    return StaffUser.objects.filter(is_active=True, rbac_roles__role__is_system=True).distinct()
 
 
 def active_owner_exists() -> bool:
@@ -293,7 +334,7 @@ def _revoke_if_lost(users: Iterable[StaffUser], before: dict, request) -> list[S
 
 def _holders(role: Role) -> list[StaffUser]:
     # guard: unscoped-ok: holders of a role being changed, to revoke sessions and notify; nothing is shown
-    return list(StaffUser.objects.filter(rbac_role__role=role))
+    return list(StaffUser.objects.filter(rbac_roles__role=role).distinct())
 
 
 def _announce_dangerous(
@@ -379,18 +420,22 @@ def update_role(
 ) -> Role:
     if role.is_system:
         raise Forbidden("The Owner role cannot be edited.", "owner_role_locked")
-    actor_permissions = effective_permissions(actor)
-    _require(actor_permissions, "roles.manage")
-    if role_of(actor) is not None and role_of(actor).pk == role.pk:
-        raise Forbidden("You cannot edit a role you hold.", "own_role")
     new_name = _clean_name(name) if name is not None else None
     if new_name is not None and _name_taken(new_name, exclude=role):
         raise Conflict("A role with this name exists.", "name_taken")
     wanted = _clean_permissions(permissions) if permissions is not None else None
-    now = timezone.now()
     try:
         with transaction.atomic():
+            # Different roles can supply the same key to the same holder. Serialize role edits so two removals
+            # cannot each see the other's uncommitted grant and both skip revocation.
+            # guard: unscoped-ok: the permanent system role coordinates edits across overlapping roles
+            Role.objects.select_for_update(no_key=True).get(is_system=True)
             role = Role.objects.select_for_update().get(pk=role.pk)  # guard: unscoped-ok: found through for_user
+            actor_permissions = effective_permissions(actor)
+            _require(actor_permissions, "roles.manage")
+            if role.pk in _role_ids(actor):
+                raise Forbidden("You cannot edit a role you hold.", "own_role")
+            now = timezone.now()
             # guard: unscoped-ok: rows of the role being edited, under its lock
             rows = {row.permission: row for row in RolePermission.objects.select_for_update().filter(role=role)}
             current = {key: row.scope for key, row in rows.items() if catalog.exists(key)}
@@ -408,10 +453,18 @@ def update_role(
                     "remove_then_add",
                 )
             dangerous_added = sorted(k for k in added if catalog.get(k).dangerous)
-            _check_immediate(actor, immediate, reason, dangerous_added)
             holders = _holders(role)
-            before = {user.pk: effective_permissions(user, now=now) for user in holders}
-            if dangerous_added:
+            before = {user.pk: permissions_of(user, now=now) for user in holders}
+            # A holder gains a key only if no other role of theirs already gives it at that scope (rule 6, net gain):
+            # only those keys wait 24 h and are announced.
+            gained_keys = sorted(
+                {k for user in holders for k in dangerous_added if not catalog.covers(before[user.pk].get(k), added[k])}
+            )
+            gainers = sum(
+                1 for user in holders if any(not catalog.covers(before[user.pk].get(k), added[k]) for k in gained_keys)
+            )
+            _check_immediate(actor, immediate, reason, gained_keys)
+            if dangerous_added:  # putting a dangerous permission into a role is a grant: fresh step-up (as built)
                 accounts.require_step_up(_session(request), DANGEROUS_GRANT_PURPOSE)
             delayed_until = now if immediate else now + grant_delay()
 
@@ -433,9 +486,10 @@ def update_role(
                         "description": [description_before, role.description],
                     },
                 )
+            # guard: unscoped-ok: assignments of the locked role for a per-holder delay
+            holder_rows = dict(UserRole.objects.filter(role=role).values_list("user_id", "pk")) if gained_keys else {}
             for key, scope in sorted(added.items()):
-                dangerous = catalog.get(key).dangerous
-                effective_at = delayed_until if dangerous else now
+                effective_at = delayed_until if key in gained_keys else now
                 RolePermission.objects.create(
                     role=role,
                     permission=key,
@@ -443,6 +497,11 @@ def update_role(
                     added_by=actor,
                     added_at=now,
                     effective_at=effective_at,
+                    retained_holder_scopes={
+                        str(assignment_id): before[user_id][key]
+                        for user_id, assignment_id in holder_rows.items()
+                        if effective_at > now and key in before[user_id]
+                    },
                     effective_recorded_at=None if effective_at > now else now,
                 )
                 _record(
@@ -486,11 +545,11 @@ def update_role(
                     target_type="role",
                     target_id=role.pk,
                     reason=reason,
-                    changes={"permissions": dangerous_added},
+                    changes={"permissions": gained_keys},
                 )
             _revoke_if_lost(holders, before, request)
-            if dangerous_added:  # rule 6: all Owners are told whenever a dangerous permission is added to a role
-                keys, what = list(dangerous_added), f"added to the role {role.name} (held by {len(holders)})"
+            if gained_keys:  # rule 6: all Owners are told when a holder's effective set will gain a dangerous key
+                keys, what = list(gained_keys), f"added to the role {role.name} ({gainers} holder(s) gain it)"
                 transaction.on_commit(
                     lambda: _announce_dangerous(actor, what, keys, delayed_until, immediate=immediate, reason=reason)
                 )
@@ -504,7 +563,7 @@ def delete_role(actor, role: Role, *, request=None) -> None:
         raise Forbidden("The Owner role cannot be deleted.", "owner_role_locked")
     actor_permissions = effective_permissions(actor)
     _require(actor_permissions, "roles.manage")
-    if role_of(actor) is not None and role_of(actor).pk == role.pk:
+    if role.pk in _role_ids(actor):
         raise Forbidden("You cannot delete a role you hold.", "own_role")
     with transaction.atomic():
         role = Role.objects.select_for_update().get(pk=role.pk)  # guard: unscoped-ok: found through for_user
@@ -512,7 +571,7 @@ def delete_role(actor, role: Role, *, request=None) -> None:
         _check_grantable(actor_permissions, {k: s for k, s in current.items() if catalog.exists(k)})
         count = holders_count(role)
         if count:
-            raise Conflict(f"{count} user(s) hold this role: give them another role first.", "role_in_use")
+            raise Conflict(f"{count} user(s) hold this role: take it from them first.", "role_in_use")
         _record(
             "role.deleted",
             request,
@@ -525,65 +584,104 @@ def delete_role(actor, role: Role, *, request=None) -> None:
 
 
 # --- assignments ------------------------------------------------------------------------------------------------------
+#
+# Lock order, the same in every path that changes who holds what (set_roles, make_owner_on_host,
+# promote_owner_on_host, remove_owner_on_host), so two of them never wait on each other in a cycle:
+#   1. the target user's StaffUser row;
+#   2. UserRole rows: the Owner role's rows (host paths only, by pk), then the target's own rows (by pk);
+#   3. for set_roles, the current and requested Role rows (by pk). update_role locks the permanent Owner Role
+#      first to serialize shared-role edits, then the edited Role. delete_role locks its Role directly.
 
 
-def assign_role(
+def _gained_dangerous(before: dict[str, str], roles: Iterable[Role]) -> dict[str, list[str]]:
+    """For each role (by pk): the dangerous permissions it would add to an effective set ``before`` (a key not held,
+    or held only at a narrower scope). Only these trigger the step-up, the delay and the notices (rule 6)."""
+    gained = {}
+    for role in roles:
+        keys = sorted(
+            key
+            for key, scope in role_permissions(role).items()
+            if catalog.exists(key) and catalog.get(key).dangerous and not catalog.covers(before.get(key), scope)
+        )
+        if keys:
+            gained[role.pk] = keys
+    return gained
+
+
+def set_roles(
     actor,
     target: StaffUser,
-    role: Role | None,
+    roles: Iterable[Role],
     *,
     immediate: bool = False,
     reason: str = "",
     request=None,
-) -> UserRole | None:
-    """Gives ``target`` the role ``role`` (or no role, for None), replacing their current one."""
-    actor_permissions = effective_permissions(actor)
-    _require(actor_permissions, "users.manage")
+) -> list[UserRole]:
+    """Gives ``target`` exactly ``roles`` (any number; an empty list removes them all). The difference with what they
+    hold now is applied in one transaction, with one audit event per added or removed role."""
     if target.pk == actor.pk:
-        raise Forbidden("You cannot change your own role.", "own_role")
-    if role is not None and role.is_system:
-        raise Forbidden("The Owner role is assigned only on the host.", "owner_role_locked")
-    now = timezone.now()
+        raise Forbidden("You cannot change your own roles.", "own_role")
+    wanted = {role.pk: role for role in roles}
+    if any(role.is_system for role in wanted.values()):
+        raise Forbidden("The Owner role is given only on the host.", "owner_role_locked")
     with transaction.atomic():
-        # Locks the user's row: two concurrent assignments for one user are serialised.
-        target = StaffUser.objects.select_for_update().get(pk=target.pk)  # guard: unscoped-ok: found through for_user
-        current = UserRole.objects.select_related("role").filter(user=target).first()  # guard: unscoped-ok: locked
-        if current is not None and current.role.is_system:
-            raise Forbidden("An Owner's role is changed only on the host.", "owner_role_locked")
+        # guard: unscoped-ok: lock the target found through for_user while allowing FK references
+        target = StaffUser.objects.select_for_update(no_key=True).get(pk=target.pk)
+        # guard: unscoped-ok: assignments of the locked target
+        target_rows = UserRole.objects.select_for_update(of=("self",)).select_related("role")
+        current = {row.role_id: row for row in target_rows.filter(user=target).order_by("pk")}
+        if any(row.role.is_system for row in current.values()):
+            raise Forbidden("An Owner's roles are changed only on the host.", "owner_role_locked")
+        added_ids, removed_ids = set(wanted) - set(current), set(current) - set(wanted)
+        # guard: unscoped-ok: the roles being given or taken, found through for_user by the caller
+        changed_roles = Role.objects.select_for_update().filter(pk__in=set(current) | set(wanted)).order_by("pk")
+        locked = {role.pk: role for role in changed_roles}
+        if set(locked) != set(current) | set(wanted):
+            raise Invalid("A role was deleted or changed meanwhile; reload and try again.", "role_changed")
+        actor_permissions = effective_permissions(actor)
+        _require(actor_permissions, "users.manage")
         check_can_act_on(actor, target, actor_permissions=actor_permissions)
-        if (current.role_id if current else None) == (role.pk if role else None):
-            return current
-        wanted = {k: s for k, s in role_permissions(role).items() if catalog.exists(k)} if role else {}
-        _check_grantable(actor_permissions, wanted)
-        dangerous = sorted(key for key in wanted if catalog.get(key).dangerous)
-        _check_immediate(actor, immediate, reason, dangerous)
-        before = {target.pk: effective_permissions(target, now=now)}
-        if dangerous:
+        if not added_ids and not removed_ids:
+            return list(current.values())
+        for role_id in sorted(added_ids | removed_ids):  # you give or take only roles you could have built yourself
+            _check_grantable(actor_permissions, role_permissions(locked[role_id]))
+        now = timezone.now()
+        before = permissions_of(target, now=now)
+        gained = _gained_dangerous(before, (locked[pk] for pk in sorted(added_ids)))
+        gained_keys = sorted({key for keys in gained.values() for key in keys})
+        _check_immediate(actor, immediate, reason, gained_keys)
+        if gained_keys:  # checked last: a refused request does not spend the proof
             accounts.require_step_up(_session(request), DANGEROUS_GRANT_PURPOSE)
-        effective_at = now + grant_delay() if dangerous and not immediate else now
-        if current is not None:
+        delayed_until = now if immediate else now + grant_delay()
+
+        for role_id in sorted(removed_ids):
+            current[role_id].delete()
             _record(
                 "user.role_revoked",
                 request,
                 actor,
                 target_type="staff_user",
                 target_id=target.pk,
-                changes={"role": str(current.role_id), "role_name": current.role.name},
+                changes={"role": str(role_id), "role_name": locked[role_id].name},
             )
-        assignment = None
-        if role is None:
-            if current is not None:
-                current.delete()
-        else:
-            assignment, _ = UserRole.objects.update_or_create(  # guard: unscoped-ok: the locked user's assignment
-                user=target,
-                defaults={
-                    "role": role,
-                    "granted_by": actor,
-                    "granted_at": now,
-                    "effective_at": effective_at,
-                    "effective_recorded_at": None if effective_at > now else now,
-                },
+        created = []
+        for role_id in sorted(added_ids):
+            effective_at = delayed_until if role_id in gained else now
+            retained = {}
+            # guard: unscoped-ok: permission rows of a locked role being assigned
+            for row in RolePermission.objects.filter(role_id=role_id, permission__in=before):
+                if max(effective_at, row.effective_at) > now and catalog.get(row.permission).dangerous:
+                    retained[str(row.pk)] = before[row.permission]
+            created.append(
+                UserRole.objects.create(  # guard: unscoped-ok: an assignment of the locked target
+                    user=target,
+                    role=locked[role_id],
+                    retained_scopes=retained,
+                    assigned_by=actor,
+                    assigned_at=now,
+                    effective_at=effective_at,
+                    effective_recorded_at=None if effective_at > now else now,
+                )
             )
             _record(
                 "user.role_granted",
@@ -592,60 +690,105 @@ def assign_role(
                 target_type="staff_user",
                 target_id=target.pk,
                 changes={
-                    "role": str(role.pk),
-                    "role_name": role.name,
-                    "granted_by": str(actor.pk),
+                    "role": str(role_id),
+                    "role_name": locked[role_id].name,
+                    "assigned_by": str(actor.pk),
                     "effective_at": effective_at.isoformat(),
-                    "dangerous": dangerous,
+                    "dangerous_gained": gained.get(role_id, []),
                 },
             )
-            if immediate:
-                _record(
-                    "grant.made_immediate",
-                    request,
-                    actor,
-                    target_type="staff_user",
-                    target_id=target.pk,
-                    reason=reason,
-                    changes={"role": str(role.pk), "permissions": dangerous},
-                )
-        _revoke_if_lost([target], before, request)
-        if dangerous:
-            role_name, email = role.name, target.email
-            transaction.on_commit(
-                lambda: _announce_dangerous(
-                    actor,
-                    f"gave the role {role_name} to {email}",
-                    dangerous,
-                    effective_at,
-                    immediate=immediate,
-                    reason=reason,
-                )
+        if immediate:
+            _record(
+                "grant.made_immediate",
+                request,
+                actor,
+                target_type="staff_user",
+                target_id=target.pk,
+                reason=reason,
+                changes={"roles": [str(pk) for pk in sorted(gained)], "permissions": gained_keys},
             )
-    return assignment
+        _revoke_if_lost([target], {target.pk: before}, request)  # only if the effective set lost a dangerous key
+        if gained_keys:
+            names = ", ".join(locked[pk].name for pk in sorted(gained))
+            what = f"gave {target.email} the role(s) {names}"
+            transaction.on_commit(
+                lambda: _announce_dangerous(actor, what, gained_keys, delayed_until, immediate=immediate, reason=reason)
+            )
+    return [*(row for pk, row in current.items() if pk not in removed_ids), *created]
 
 
 # --- the Owner role, host side only -----------------------------------------------------------------------------------
+#
+# The Owner role is exclusive: whoever holds it holds no other role. Only these functions (create_owner, make_owner,
+# remove_owner, all host commands) add or remove it; set_roles and every API route refuse it in both directions.
+
+
+def _lock_owner_rows(owner: Role) -> list[UserRole]:
+    # guard: unscoped-ok: host-side command, locks every Owner row (lock order step 2)
+    return list(UserRole.objects.select_for_update().filter(role_id=owner.pk).order_by("pk"))
+
+
+def _active_user_ids(user_ids: Iterable) -> set:
+    # guard: unscoped-ok: host-side command, which of these users are active
+    return set(StaffUser.objects.filter(pk__in=list(user_ids), is_active=True).values_list("pk", flat=True))
+
+
+def _give_owner_role(user: StaffUser, owner: Role, now: datetime) -> None:
+    UserRole.objects.create(  # guard: unscoped-ok: host-side command, no request user
+        user=user, role=owner, assigned_by=None, assigned_at=now, effective_at=now, effective_recorded_at=now
+    )
 
 
 def make_owner_on_host(user: StaffUser) -> None:
-    """``create_owner``: the new user holds the Owner role, effective at once."""
-    now = timezone.now()
-    UserRole.objects.update_or_create(  # guard: unscoped-ok: host-side command, no request user
-        user=user,
-        defaults={
-            "role": owner_role(),
-            "granted_by": None,
-            "granted_at": now,
-            "effective_at": now,
-            "effective_recorded_at": now,
-        },
-    )
-    audit.record("owner.role_granted_on_host", actor_type="host", target_type="staff_user", target_id=user.pk)
+    """``create_owner``: the new user (no roles yet) holds the Owner role, effective at once."""
+    with transaction.atomic():
+        user = StaffUser.objects.select_for_update().get(pk=user.pk)  # guard: unscoped-ok: host-side command
+        owner = owner_role()
+        _lock_owner_rows(owner)
+        if UserRole.objects.filter(user=user).exists():  # guard: unscoped-ok: host-side command
+            raise HostError("a new Owner must not hold another role")
+        _give_owner_role(user, owner, timezone.now())
+        audit.record("owner.role_granted_on_host", actor_type="host", target_type="staff_user", target_id=user.pk)
 
 
-def _after_owner_lock() -> None:
-    """No-op. The concurrency test replaces it to hold two transactions inside the locked section."""
+def promote_owner_on_host(user: StaffUser) -> list[str]:
+    """``make_owner``: an existing, active staff user with an enrolled authenticator becomes an Owner. Their roles are
+    replaced by the Owner role (exclusive), effective at once: the host is the trust anchor (SECURITY §5.3). Returns
+    the names of the roles replaced. All Owners are told after the commit."""
+    with transaction.atomic():
+        user = StaffUser.objects.select_for_update().get(pk=user.pk)  # guard: unscoped-ok: host-side command
+        owner = owner_role()
+        owner_rows = _lock_owner_rows(owner)  # lock 2
+        if not user.is_active:
+            raise HostError("this user is not active")
+        if not user.has_totp:
+            raise HostError("this user has not enrolled an authenticator (TOTP) yet")
+        if any(row.user_id == user.pk for row in owner_rows):
+            raise HostError("this user is already an Owner")
+        rows = list(
+            # guard: unscoped-ok: the host command locks the promoted user's assignments
+            UserRole.objects.select_for_update(of=("self",)).select_related("role").filter(user=user).order_by("pk")
+        )
+        replaced = [row.role.name for row in rows]
+        now = timezone.now()
+        for row in rows:
+            row.delete()
+        _give_owner_role(user, owner, now)
+        audit.record(
+            "owner.role_granted_on_host",
+            actor_type="host",
+            target_type="staff_user",
+            target_id=user.pk,
+            changes={"replaced_roles": replaced},
+        )
+        email = user.email
+
+        def tell():
+            accounts.alert_telegram("critical", f"{email} was made an Owner on the host")
+            accounts.notify_owners(f"{email} is now an Owner", "Changed on the host with make_owner.")
+
+        transaction.on_commit(tell)
+    return replaced
 
 
 def remove_owner_on_host(user: StaffUser, new_role: Role | None) -> None:
@@ -654,18 +797,10 @@ def remove_owner_on_host(user: StaffUser, new_role: Role | None) -> None:
     if new_role is not None and new_role.is_system:
         raise HostError("the new role must not be the Owner role")
     with transaction.atomic():
+        user = StaffUser.objects.select_for_update().get(pk=user.pk)  # guard: unscoped-ok: host-side command
         owner = owner_role()
-        locked = list(
-            UserRole.objects.select_for_update()  # guard: unscoped-ok: host-side command, locks every Owner row
-            .filter(role_id=owner.pk)
-            .order_by("pk")
-        )
-        _after_owner_lock()
-        active_ids = set(
-            StaffUser.objects.filter(  # guard: unscoped-ok: host-side command
-                pk__in=[row.user_id for row in locked], is_active=True
-            ).values_list("pk", flat=True)
-        )
+        locked = _lock_owner_rows(owner)  # lock 2
+        active_ids = _active_user_ids(row.user_id for row in locked)
         mine = next((row for row in locked if row.user_id == user.pk), None)
         if mine is None or user.pk not in active_ids:
             raise HostError("this user is not an active Owner")
@@ -673,11 +808,10 @@ def remove_owner_on_host(user: StaffUser, new_role: Role | None) -> None:
             raise HostError("the last active Owner cannot be removed")
         before = {user.pk: effective_permissions(user)}
         now = timezone.now()
-        if new_role is None:
-            mine.delete()
-        else:
-            UserRole.objects.filter(pk=mine.pk).update(  # guard: unscoped-ok: the locked row
-                role=new_role, granted_by=None, granted_at=now, effective_at=now, effective_recorded_at=now
+        mine.delete()
+        if new_role is not None:
+            UserRole.objects.create(  # guard: unscoped-ok: host-side command
+                user=user, role=new_role, assigned_by=None, assigned_at=now, effective_at=now, effective_recorded_at=now
             )
         audit.record(
             "owner.removed_on_host",

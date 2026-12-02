@@ -36,13 +36,16 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
   permissions are back" notice is still to be sent).
 - `Role.is_system` (not `is_owner`) marks the Owner role; a partial unique constraint allows one. Role names are unique
   case-insensitively. The Owner role has no `RolePermission` rows: it holds the whole catalog in code.
-- `UserRole` is **one-to-one** with `StaffUser` (one role per user, DECISIONS.md "Deviations to confirm"); `role` is
+- `UserRole` links staff users and roles with a unique (user, role) pair. Owner is exclusive. The role FK is
   `PROTECT`, so a role in use cannot be deleted. `RolePermission` and `UserRole` carry `effective_recorded_at`, set when
-  `grant.became_effective` was written (at once for a grant without delay).
+  beat records `grant.became_effective`. Grants effective immediately start with that field populated.
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
 | `Permission` | *code, not a table*: `rbac/catalog.py` (name, scopes, dangerous) | decision 8 |
-| `Role` | name (unique), description, is_owner | Owner: cannot be deleted or edited |
-| `RolePermission` | → Role, permission (validated against the catalog), scope (`all`/`own`), added_by → StaffUser, added_at, effective_at | unique (role, permission). A **dangerous** permission added to an existing role is effective 24 h after `added_at` for every holder of the role (rule 6), and `added_by` counts as the grantor for rule 11. Seeded rows: `added_by` null, effective at install |
-| `UserRole` | → StaffUser, → Role, granted_by → StaffUser, granted_at, effective_at | dangerous permissions become effective 24 h after the grant. A user's effective permissions = the `RolePermission` rows of their roles where both `UserRole.effective_at` and `RolePermission.effective_at` have passed |
+| `Role` | name (unique), description, is_system | Owner: cannot be deleted or edited |
+| `RolePermission` | → Role, permission (validated against the catalog), scope (`all`/`own`), added_by → StaffUser, added_at, effective_at, retained_holder_scopes | unique (role, permission). A **dangerous** permission added to an existing role is effective 24 h after `added_at` for holders gaining access (rule 6). A retained scope is tied to the existing assignment, and `added_by` counts as the grantor for rule 11. Seeded rows: `added_by` null, effective at install |
+| `UserRole` | → StaffUser, → Role, assigned_by → StaffUser, assigned_at, effective_at, retained_scopes | The union takes the widest effective scope. During an assignment delay, retained scopes preserve dangerous access already held. Empty role lists grant nothing. |
 
 ### Business
 

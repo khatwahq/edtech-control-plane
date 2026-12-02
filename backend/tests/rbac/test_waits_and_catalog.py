@@ -47,7 +47,7 @@ def test_an_owner_ends_another_users_wait_with_step_up_and_reason(owner, clock, 
     target.user.refresh_from_db()
     assert target.user.dangerous_suspended_until is None and not target.user.dangerous_return_notice_pending
     assert target.get("/api/me/").json()["permissions"] == {"users.view": "all", "users.manage": "all"}
-    assert {m.to[0] for m in mail.outbox} == {target.user.email, other_owner.email}  # not the acting Owner
+    assert {m.to[0] for m in mail.outbox} == {target.user.email, other_owner.email, owner.user.email}
     assert any("users.dangerous_wait_cancelled" in r.getMessage() for r in caplog.records)
 
 
@@ -176,3 +176,12 @@ def test_a_role_row_with_a_key_removed_from_the_code_grants_nothing(clock):
 def test_covers():
     assert catalog.covers("all", "own") and catalog.covers("all", "all") and catalog.covers("own", "own")
     assert not catalog.covers("own", "all") and not catalog.covers(None, "own")
+
+
+def test_request_restores_expired_suspension_before_notice_job(clock):
+    target = sign_in(clock, "return@example.test", {"roles.manage": "all"})
+    _suspend(target.user)
+    assert target.get("/api/me/").json()["permissions"] == {}
+    _suspend(target.user, hours=-1)
+    assert target.get("/api/me/").json()["permissions"] == {"roles.manage": "all"}
+    assert target.user.dangerous_return_notice_pending

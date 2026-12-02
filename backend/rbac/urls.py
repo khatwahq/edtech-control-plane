@@ -8,5 +8,5 @@ urlpatterns = [
     path("roles/<uuid:pk>/", views.RoleDetailView.as_view(), name="rbac-role"),
     path("users/", views.StaffUserListView.as_view(), name="rbac-users"),
     path("users/<uuid:pk>/", views.StaffUserDetailView.as_view(), name="rbac-user"),
-    path("users/<uuid:pk>/role/", views.StaffUserRoleView.as_view(), name="rbac-user-role"),
+    path("users/<uuid:pk>/roles/", views.StaffUserRolesView.as_view(), name="rbac-user-roles"),
 ]

@@ -25,7 +25,7 @@ def test_remove_owner_moves_an_owner_to_another_role_but_never_the_last(clock):
     second, _ = make_user("second@example.test", owner=True)
     viewer = make_role({"users.view": "all"}, name="Viewer")
     call_command("remove_owner", "--email", second.email, "--role", "viewer", stdout=StringIO())
-    assert not services.is_owner(second) and services.role_of(second) == viewer
+    assert not services.is_owner(second) and services.roles_of(second) == [viewer]
     with pytest.raises(CommandError, match="last active Owner"):
         call_command("remove_owner", "--email", first.email, "--no-role", stdout=StringIO())
     assert services.is_owner(first)
@@ -61,7 +61,7 @@ def test_create_owner_assigns_the_owner_role_and_refuses_a_second(monkeypatch):
     from accounts.models import StaffUser
 
     owner = StaffUser.objects.get(email="first@example.test")
-    assert services.is_owner(owner) and services.role_of(owner).is_system
+    assert services.is_owner(owner) and services.roles_of(owner) == [services.owner_role()]
     with pytest.raises(CommandError, match="already exists"):
         call_command("create_owner", "--email", "second@example.test", "--name", "Second", stdout=StringIO())
 
@@ -81,12 +81,16 @@ def test_two_concurrent_removals_cannot_leave_no_owner(monkeypatch):
     b, _ = make_user("b@example.test", owner=True)
     barrier = threading.Barrier(2, timeout=2)
 
-    def wait_for_the_other():
+    original = services._active_user_ids
+
+    def wait_for_the_other(user_ids):
         # with the fix the other transaction is blocked on the lock, so the barrier breaks after its timeout
         with contextlib.suppress(threading.BrokenBarrierError):
             barrier.wait()
 
-    monkeypatch.setattr(services, "_after_owner_lock", wait_for_the_other)
+        return original(user_ids)
+
+    monkeypatch.setattr(services, "_active_user_ids", wait_for_the_other)
     results: dict[str, str] = {}
 
     def remove(user):

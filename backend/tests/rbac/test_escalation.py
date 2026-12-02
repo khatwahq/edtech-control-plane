@@ -53,7 +53,7 @@ def test_cannot_assign_a_role_holding_a_permission_you_lack(clock, held, wanted)
     )
     target, _ = make_user("target@example.test")
     role = make_role(wanted)
-    response = actor.send("put", f"/api/users/{target.pk}/role/", {"role": str(role.pk)})
+    response = actor.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(role.pk)]})
     assert response.status_code == 403, response.content
     assert _error_of(response) in {"escalation", "permission_denied"}, response.content
     assert not UserRole.objects.filter(user=target).exists()
@@ -76,12 +76,12 @@ def test_cannot_edit_or_delete_a_role_that_holds_more_than_you(clock):
     assert RolePermission.objects.filter(role=stronger, permission="users.view").exists()
 
 
-def test_cannot_change_the_role_of_a_user_who_holds_more_than_you(clock):
+def test_cannot_change_the_roles_of_a_user_who_holds_more_than_you(clock):
     """Rule 9, pending grants included: a user about to receive more than you cannot be acted on."""
     actor = sign_in(clock, "manager@example.test", {"users.manage": "all"})
     target, _ = make_user("stronger@example.test")
     give(target, make_role({"roles.manage": "all"}, effective_at=services.timezone.now() + services.grant_delay()))
-    response = actor.send("put", f"/api/users/{target.pk}/role/", {"role": None})
+    response = actor.send("put", f"/api/users/{target.pk}/roles/", {"roles": []})
     assert response.status_code == 403 and _error_of(response) == "not_a_subset", response.content
     assert UserRole.objects.filter(user=target).exists()
 
@@ -109,15 +109,14 @@ def test_cannot_edit_or_delete_your_own_role(clock):
 def test_cannot_change_your_own_role_or_raise_your_own_permissions(clock):
     actor = sign_in(clock, "admin@example.test", {"users.manage": "all", "roles.manage": "all"})
     bigger = make_role({"users.manage": "all", "roles.manage": "all"})
-    for body in ({"role": str(bigger.pk)}, {"role": None}):
-        response = actor.send("put", f"/api/users/{actor.user.pk}/role/", body)
+    for body in ({"roles": [str(bigger.pk)]}, {"roles": []}):
+        response = actor.send("put", f"/api/users/{actor.user.pk}/roles/", body)
         assert response.status_code == 403 and _error_of(response) == "own_role", response.content
-    assert actor.send("delete", f"/api/users/{actor.user.pk}/role/").status_code == 403
     assert UserRole.objects.get(user=actor.user).role == actor.role
 
 
 def test_owner_cannot_change_their_own_role_either(owner):
-    response = owner.send("delete", f"/api/users/{owner.user.pk}/role/")
+    response = owner.send("put", f"/api/users/{owner.user.pk}/roles/", {"roles": []})
     assert response.status_code == 403
     assert services.is_owner(owner.user)
 
@@ -152,20 +151,22 @@ def test_nobody_assigns_the_owner_role_through_the_api(owner, clock):
     owner_role = Role.objects.get(is_system=True)
     for actor in (owner, manager):
         owner.step_up(clock)  # a proof is there: the refusal is not about step-up
-        response = actor.send("put", f"/api/users/{target.pk}/role/", {"role": str(owner_role.pk)})
+        response = actor.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(owner_role.pk)]})
         assert response.status_code in {403, 404}, response.content
         assert not services.is_owner(target)
-    response = owner.send("put", f"/api/users/{target.pk}/role/", {"role": str(owner_role.pk)})
+    mixed = {"roles": [str(make_role({}).pk), str(owner_role.pk)]}
+    assert owner.send("put", f"/api/users/{target.pk}/roles/", mixed).status_code == 403
+    assert services.roles_of(target) == []
+    response = owner.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(owner_role.pk)]})
     assert response.status_code == 403 and _error_of(response) == "owner_role_locked"
 
 
 def test_nobody_removes_or_changes_an_owner_through_the_api(owner, clock):
     other, _ = make_user("owner2@example.test", owner=True)
     plain = make_role({})
-    for body in ({"role": str(plain.pk)}, {"role": None}):
-        response = owner.send("put", f"/api/users/{other.pk}/role/", body)
+    for body in ({"roles": [str(plain.pk)]}, {"roles": []}):
+        response = owner.send("put", f"/api/users/{other.pk}/roles/", body)
         assert response.status_code == 403 and _error_of(response) == "owner_role_locked", response.content
-    assert owner.send("delete", f"/api/users/{other.pk}/role/").status_code == 403
     assert services.is_owner(other)
 
 
@@ -201,7 +202,7 @@ def test_role_serializers_refuse_unknown_fields(owner, extra):
 @pytest.mark.parametrize(
     "extra",
     [
-        {"granted_by": "00000000-0000-0000-0000-000000000001"},
+        {"assigned_by": "00000000-0000-0000-0000-000000000001"},
         {"effective_at": "2020-01-01T00:00:00Z"},
         {"is_system": True},
         {"user": "00000000-0000-0000-0000-000000000001"},
@@ -210,7 +211,7 @@ def test_role_serializers_refuse_unknown_fields(owner, extra):
 )
 def test_assignment_serializer_refuses_unknown_fields(owner, extra):
     target, _ = make_user("target@example.test")
-    response = owner.send("put", f"/api/users/{target.pk}/role/", {"role": str(make_role({}).pk), **extra})
+    response = owner.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(make_role({}).pk)], **extra})
     assert response.status_code == 400, response.content
     assert not UserRole.objects.filter(user=target).exists()
 

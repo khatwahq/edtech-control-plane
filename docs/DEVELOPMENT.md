@@ -27,12 +27,11 @@ malformed value stops `runserver`, `migrate` and `manage.py check` with `vault.E
 printed). Generate one with
 `python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`.
 
-**Phase 1 PR 3 adds rbac** (migrations `rbac 0001/0002`, `accounts 0002`): `migrate` moves an existing Owner onto the
-new Owner role; no reset is needed. To move an Owner to another role on the host:
-`python manage.py remove_owner --email <email> --role <name>` (refused for the last active Owner). Beat
-(`celery -A config beat`) runs the 5-minute sweeps in `CELERY_BEAT_SCHEDULE`; the dev compose file has no beat service
-yet, so in development run `python manage.py shell -c "from rbac import services; services.record_effective_grants()"`
-(or the accounts equivalent) by hand when you need them.
+RBAC migration 0003 preserves assignment dates and grantors while enabling multiple roles.
+Run `python manage.py make_owner --email <email>` to replace an active, TOTP-enrolled staff user's roles with Owner.
+Use `python manage.py remove_owner --email <email> --role <name>` or `--no-role` to demote an Owner.
+The last active Owner must remain. Dev Compose starts Celery beat. Its five-minute sweeps record grant expiry
+and send suspension-return notices. Authorization reads the timestamps on each request.
 
 `create_owner` asks for the password twice and refuses when an Owner exists. Sign in at http://localhost:5173: the
 first sign-in enrols the authenticator and shows the recovery codes once. In development every email (password-reset

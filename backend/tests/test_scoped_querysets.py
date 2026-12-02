@@ -30,7 +30,7 @@ def _role(name: str, scope: str | None, **grant) -> Role:
 
 
 def _give(user, role, **fields):
-    UserRole.objects.update_or_create(user=user, defaults={"role": role, **fields})
+    UserRole.objects.get_or_create(user=user, role=role, defaults=fields)
 
 
 @pytest.fixture

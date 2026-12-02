@@ -5,8 +5,9 @@
   edited, assigned or removed through the API.
 - ``RolePermission``: a catalog key and a scope on a role. A dangerous permission added to an existing role takes effect
   24 h after ``added_at`` (``effective_at``) for every holder (rule 6).
-- ``UserRole``: **one role per staff user** for now (a one-to-one; DECISIONS.md, deviation to confirm). Its
-  ``effective_at`` delays the role's dangerous permissions 24 h after the grant (rule 6).
+- ``UserRole``: a role held by a staff user; a user holds **any number of roles** (zero: no permissions), and their
+  effective permissions are the union (DECISIONS.md). Its ``effective_at`` delays the role's dangerous permissions 24 h
+  when the assignment made the user gain one (rule 6). The Owner role is exclusive: its holder holds no other role.
 
 Writes go through ``rbac.services`` only.
 """
@@ -61,6 +62,8 @@ class RolePermission(BaseModel):
     added_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    # Scopes already effective for specific assignments when this shared grant was added.
+    retained_holder_scopes = models.JSONField(default=dict, blank=True)
     added_at = models.DateTimeField(default=timezone.now)
     effective_at = models.DateTimeField(default=timezone.now)
     # When beat recorded grant.became_effective for a delayed grant (null: not delayed, or not yet recorded).
@@ -78,14 +81,19 @@ class UserRoleQuerySet(ScopedQuerySet):
 
 
 class UserRole(BaseModel):
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="rbac_role")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="rbac_roles")
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="assignments")
-    granted_by = models.ForeignKey(
+    assigned_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    granted_at = models.DateTimeField(default=timezone.now)
+    assigned_at = models.DateTimeField(default=timezone.now)
+    # Scopes already effective when assigned, keyed by RolePermission id so a re-grant gets a fresh delay.
+    retained_scopes = models.JSONField(default=dict, blank=True)
     # The role's dangerous permissions reach the user only from here (rule 6); the others at once.
     effective_at = models.DateTimeField(default=timezone.now)
     effective_recorded_at = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(UserRoleQuerySet)()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "role"], name="rbac_user_role_unique")]

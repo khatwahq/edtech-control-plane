@@ -849,7 +849,7 @@ def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]
 
 def cancel_dangerous_wait(actor: StaffUser, target: StaffUser, reason: str, request) -> bool:
     """An Owner ends another user's dangerous-permission wait now (SECURITY §5.3: after a TOTP reset, or the 24 h after
-    a recovery code). The user and the other Owners are told. False if there was no wait to end."""
+    a recovery code). The user and all Owners are told. False if there was no wait to end."""
     now = timezone.now()
     with transaction.atomic():
         before = (
@@ -882,7 +882,6 @@ def cancel_dangerous_wait(actor: StaffUser, target: StaffUser, reason: str, requ
     notify.owners(
         f"Waiting period ended early for {target.email}",
         f"Ended by {actor.email}. Reason: {reason}. Their dangerous permissions are active again.",
-        exclude=actor,
     )
     return True
 

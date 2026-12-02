@@ -52,6 +52,10 @@ services:
     <<: *backend
     command: ["celery", "-A", "config", "worker", "--loglevel=INFO"]
 
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO"]
+
   frontend:
     image: node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
     working_dir: /app

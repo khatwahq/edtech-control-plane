@@ -35,4 +35,26 @@ def test_flagged_owners_move_to_the_owner_role_and_back():
     assert set(StaffUser.objects.filter(is_owner=True).values_list("email", flat=True)) == {"owner@example.test"}
     assert not old.get_model("rbac", "Role").objects.filter(is_system=True).exists()
 
-    _migrate(AFTER)  # back to the latest schema; the flush after the test removes the rows
+    _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_existing_assignments_keep_identity_grantor_and_dates():
+    latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+    old = _migrate(AFTER)
+    try:
+        staff = old.get_model("accounts", "StaffUser")
+        grantor = staff.objects.create(email="grantor@example.test")
+        user = staff.objects.create(email="recipient@example.test")
+        role = old.get_model("rbac", "Role").objects.create(name="Existing")
+        row = old.get_model("rbac", "UserRole").objects.create(user=user, role=role, granted_by=grantor)
+        new = _migrate(latest)
+        assignments = new.get_model("rbac", "UserRole").objects
+        saved = assignments.get(pk=row.pk)
+        assert (saved.user_id, saved.role_id, saved.assigned_by_id) == (user.pk, role.pk, grantor.pk)
+        assert (saved.assigned_at, saved.effective_at) == (row.granted_at, row.effective_at)
+        second = new.get_model("rbac", "Role").objects.create(name="Additional")
+        assignments.create(user_id=user.pk, role=second)
+        assert assignments.filter(user_id=user.pk).count() == 2
+    finally:
+        _migrate(latest)

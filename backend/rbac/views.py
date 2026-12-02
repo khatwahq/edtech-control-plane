@@ -8,7 +8,7 @@ narrowed by catalog permissions per method; every queryset comes from ``for_user
 | ``/api/roles/<id>/`` | roles.manage, users.view or users.manage | | roles.manage | | roles.manage |
 | ``/api/users/`` | users.view or users.manage | | | | |
 | ``/api/users/<id>/`` | users.view or users.manage | | | | |
-| ``/api/users/<id>/role/`` | | | | users.manage | users.manage |
+| ``/api/users/<id>/roles/`` | | | | users.manage | |
 
 Dangerous grants also need a fresh step-up (``rbac.dangerous_grant``), checked by the service once the request is
 otherwise valid, so a proof is spent only on a change that would happen.
@@ -139,11 +139,11 @@ class StaffUserDetailView(_MethodPermissions):
         return Response(s.StaffUserSerializer(user).data)
 
 
-class StaffUserRoleView(_MethodPermissions):
-    """PUT gives the user a role (replacing theirs); DELETE leaves them with none. The Owner role is host-only."""
+class StaffUserRolesView(_MethodPermissions):
+    """PUT replaces the full list of roles. The Owner role is host-only."""
 
     read_permissions = ("users.manage",)
-    write_permissions = {"PUT": "users.manage", "DELETE": "users.manage"}
+    write_permissions = {"PUT": "users.manage"}
 
     def _target(self, request, pk) -> StaffUser:
         target = StaffUser.objects.for_user(request.user, "users.manage").filter(pk=pk).first()
@@ -153,23 +153,17 @@ class StaffUserRoleView(_MethodPermissions):
 
     def put(self, request, pk):
         target = self._target(request, pk)
-        data = _valid(s.RoleAssignSerializer, request)
-        role = None
-        if data["role"] is not None:
-            role = Role.objects.for_user(request.user, "users.manage").filter(pk=data["role"]).first()
-            if role is None:
-                raise NotFound("No such role.")
-        services.assign_role(
+        data = _valid(s.RolesSetSerializer, request)
+        roles = list(Role.objects.for_user(request.user, "users.manage").filter(pk__in=data["roles"]))
+        if len(roles) != len(data["roles"]):
+            raise NotFound("No such role.")
+        services.set_roles(
             request.user,
             target,
-            role,
+            roles,
             immediate=data.get("immediate", False),
             reason=data.get("reason", ""),
             request=request._request,
         )
         target.refresh_from_db()
         return Response(s.StaffUserSerializer(target).data)
-
-    def delete(self, request, pk):
-        services.assign_role(request.user, self._target(request, pk), None, request=request._request)
-        return Response(status=status.HTTP_204_NO_CONTENT)

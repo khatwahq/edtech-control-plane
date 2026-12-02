@@ -342,11 +342,12 @@ def test_recover_owner_does_exactly_what_the_docs_say(clock, caplog):
 def test_owner_role_is_not_settable_through_me(signed_in):
     client, staff, _ = signed_in
     body = client.get("/api/me/").json()
-    assert "is_owner" not in body and "is_system" not in body and body["role"] is None
+    assert "is_owner" not in body and "is_system" not in body and body["roles"] == []
     owner_role = rbac.owner_role()
     for method in ("patch", "put", "post"):
-        for payload in ({"is_owner": True}, {"role": str(owner_role.pk)}, {"role": {"id": str(owner_role.pk)}}):
-            getattr(client, method)("/api/me/", payload, content_type="application/json")
+        for payload in ({"is_owner": True}, {"roles": [str(owner_role.pk)]}, {"roles": [{"id": str(owner_role.pk)}]}):
+            response = getattr(client, method)("/api/me/", payload, content_type="application/json")
+            assert response.status_code == 405
     assert not rbac.is_owner(staff)
 
 

@@ -61,11 +61,11 @@ class MeSerializer(StrictModelSerializer):
 
     permissions = serializers.SerializerMethodField()
     pending_permissions = serializers.SerializerMethodField()
-    role = serializers.SerializerMethodField()
+    roles = serializers.SerializerMethodField()
 
     class Meta:
         model = StaffUser
-        fields = ["id", "email", "name", "role", "permissions", "pending_permissions", "dangerous_suspended_until"]
+        fields = ["id", "email", "name", "roles", "permissions", "pending_permissions", "dangerous_suspended_until"]
         read_only_fields = fields
 
     def get_permissions(self, obj) -> dict:
@@ -78,9 +78,8 @@ class MeSerializer(StrictModelSerializer):
             for item in rbac.pending_permissions(obj)
         ]
 
-    def get_role(self, obj) -> dict | None:
-        role = rbac.role_of(obj)
-        return None if role is None else {"id": str(role.pk), "name": role.name}
+    def get_roles(self, obj) -> list[dict]:
+        return [{"id": str(role.pk), "name": role.name} for role in rbac.roles_of(obj)]
 
 
 class SessionSerializer(StrictModelSerializer):

@@ -1,5 +1,5 @@
 """Explicit serializers for the rbac API. Inputs are plain serializers that refuse unknown fields (no mass assignment:
-``is_system``, ``id``, ``granted_by``, ``effective_at`` … are never accepted); related objects are taken as ids and
+``is_system``, ``id``, ``assigned_by``, ``effective_at`` … are never accepted); related objects are taken as ids and
 resolved by the view through ``for_user``, never through a writable related field."""
 
 from __future__ import annotations
@@ -57,24 +57,24 @@ class RoleSerializer(StrictModelSerializer):
 
 
 class StaffUserSerializer(StrictModelSerializer):
-    role = serializers.SerializerMethodField()
+    roles = serializers.SerializerMethodField()
 
     class Meta:
         model = StaffUser
-        fields = ["id", "email", "name", "is_active", "role", "dangerous_suspended_until"]
+        fields = ["id", "email", "name", "is_active", "roles", "dangerous_suspended_until"]
         read_only_fields = fields
 
-    def get_role(self, obj) -> dict | None:
-        assignment = services.assignment_of(obj)
-        if assignment is None:
-            return None
-        return {
-            "id": str(assignment.role_id),
-            "name": assignment.role.name,
-            "is_system": assignment.role.is_system,
-            "granted_at": serializers.DateTimeField().to_representation(assignment.granted_at),
-            "effective_at": serializers.DateTimeField().to_representation(assignment.effective_at),
-        }
+    def get_roles(self, obj) -> list[dict]:
+        return [
+            {
+                "id": str(row.role_id),
+                "name": row.role.name,
+                "is_system": row.role.is_system,
+                "assigned_at": serializers.DateTimeField().to_representation(row.assigned_at),
+                "effective_at": serializers.DateTimeField().to_representation(row.effective_at),
+            }
+            for row in services.assignments_of(obj)
+        ]
 
 
 # --- inputs --------------------------------------------------------------------------------------------------------
@@ -100,7 +100,12 @@ class RoleUpdateSerializer(ClosedSerializer):
     reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
 
 
-class RoleAssignSerializer(ClosedSerializer):
-    role = serializers.UUIDField(allow_null=True)
+class RolesSetSerializer(ClosedSerializer):
+    roles = serializers.ListField(child=serializers.UUIDField(), allow_empty=True)
     immediate = serializers.BooleanField(required=False, default=False)
     reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+    def validate_roles(self, roles):
+        if len(set(roles)) != len(roles):
+            raise serializers.ValidationError("Duplicate role ids.")
+        return roles

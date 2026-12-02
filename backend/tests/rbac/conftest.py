@@ -30,8 +30,8 @@ def make_role(perms: dict[str, str] | None = None, *, name: str | None = None, e
 
 
 def give(user, role: Role, *, effective_at=None) -> UserRole:
-    assignment, _ = UserRole.objects.update_or_create(
-        user=user, defaults={"role": role, "effective_at": effective_at or timezone.now()}
+    assignment, _ = UserRole.objects.get_or_create(
+        user=user, role=role, defaults={"effective_at": effective_at or timezone.now()}
     )
     return assignment
 

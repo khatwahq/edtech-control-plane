@@ -40,12 +40,7 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     made under `single` sends a Telegram alert. Whoever removes, deactivates or re-grants a `deploy.approve` holder cannot deploy
     alone (`single_holder` or `single`) for 30 days afterwards (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
 
-## Deviations to confirm
+### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
-Recorded by the PR that made them; each stays here until the owner confirms or reverses it.
-
-- **One role per staff user** (phase 1 PR 3). `UserRole` is one-to-one with `StaffUser`, not the many-to-many of
-  DATA_MODEL.md. Decision 8 and rules 3–9 hold unchanged; a user's effective permissions are simply those of their one
-  role. Reason: simplest to check and to show in the UI, and every phase-1 case fits it. Going to several roles later
-  means dropping the one-to-one constraint and taking the union in `rbac.services._grants`; no API field changes shape
-  except `role` becoming a list. *Not yet confirmed by the owner.*
+Staff users may hold any number of roles. Their permissions are the union of those roles, with `all` taking
+precedence over `own`. A user with no roles has no permissions. Owner is exclusive and managed on the host.

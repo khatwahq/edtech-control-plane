@@ -37,7 +37,7 @@ def _routes(target_user, target_role):
         "role": f"/api/roles/{target_role.pk}/",
         "users": "/api/users/",
         "user": f"/api/users/{target_user.pk}/",
-        "user_role": f"/api/users/{target_user.pk}/role/",
+        "user_role": f"/api/users/{target_user.pk}/roles/",
         "cancel_wait": f"/api/users/{target_user.pk}/cancel-wait/",
     }
 
@@ -53,7 +53,6 @@ MATRIX = [
     ("users", "get", READ_USERS, 200, None),
     ("user", "get", READ_USERS, 200, None),
     ("user_role", "put", MANAGE_USERS, 200, "assign"),
-    ("user_role", "delete", MANAGE_USERS, 204, None),
 ]
 
 
@@ -67,7 +66,7 @@ def test_permission_matrix(actors, route, method, allowed, ok, body):
         if body == "new_role":
             data = {"name": f"New {kind} {route}", "permissions": {}}
         elif body == "assign":
-            data = {"role": str(target_role.pk)}
+            data = {"roles": [str(target_role.pk)]}
         else:
             data = body
         response = actor.send(method, _routes(target_user, target_role)[route], data)
@@ -129,6 +128,6 @@ def test_unknown_role_or_user_is_404_for_those_allowed(actors):
     missing = "00000000-0000-0000-0000-00000000abcd"
     assert owner.get(f"/api/roles/{missing}/").status_code == 404
     assert owner.get(f"/api/users/{missing}/").status_code == 404
-    assert owner.send("put", f"/api/users/{missing}/role/", {"role": None}).status_code == 404
+    assert owner.send("put", f"/api/users/{missing}/roles/", {"roles": []}).status_code == 404
     real_user = actors["none"].user
-    assert owner.send("put", f"/api/users/{real_user.pk}/role/", {"role": missing}).status_code == 404
+    assert owner.send("put", f"/api/users/{real_user.pk}/roles/", {"roles": [missing]}).status_code == 404
