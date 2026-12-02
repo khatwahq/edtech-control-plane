@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from core import views as core_views
 
@@ -7,4 +7,5 @@ handler500 = "core.views.server_error"
 
 urlpatterns = [
     path("api/health/", core_views.health, name="health"),
+    path("api/", include("accounts.urls")),
 ]

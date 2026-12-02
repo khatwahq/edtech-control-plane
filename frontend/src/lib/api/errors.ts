@@ -6,6 +6,8 @@ export interface ApiError {
   code: string;
   message: string;
   fields: Record<string, string[]>;
+  /** Only on `403 step_up_required`: what the step-up proof must be for. */
+  purpose?: string;
 }
 
 function isApiErrorBody(value: unknown): value is ApiError {
@@ -17,7 +19,14 @@ function isApiErrorBody(value: unknown): value is ApiError {
 export function toApiError(error: FetchBaseQueryError): ApiError {
   if (typeof error.status === "number") {
     if (isApiErrorBody(error.data)) {
-      return { status: error.status, code: error.data.code, message: error.data.message, fields: error.data.fields ?? {} };
+      const { code, message, fields, purpose } = error.data;
+      return {
+        status: error.status,
+        code,
+        message,
+        fields: fields ?? {},
+        ...(typeof purpose === "string" ? { purpose } : {}),
+      };
     }
     return { status: error.status, code: "http_error", message: "The server returned an unexpected response.", fields: {} };
   }

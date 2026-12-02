@@ -39,6 +39,13 @@ Acceptance of **phase 1, PR 2**:
   deny-by-default set (login, CSRF, recovery, and later the signed webhooks) is on the allowlist with a written reason,
   and the guard fails on any non-standard permission set that is not listed.
 
+Carried into **phase 1, PR 3** from PR 2 (recorded 2026-12-02):
+
+- Replace the temporary `StaffUser.is_owner` flag with the Owner role and a data migration; keep the guard that no
+  serializer exposes, and no API sets, who is an Owner.
+- Owners can cancel a dangerous-permission waiting period; notify the user and the Owners when it ends (SECURITY §5.3).
+- Revoke a user's sessions when a dangerous permission is removed (SECURITY §5.1); `/api/me/` returns real permissions.
+
 ## Later (not scheduled)
 
 - Deploy-many and batches (`DeploymentBatch`, concurrency, stop-on-failure).

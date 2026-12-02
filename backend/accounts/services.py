@@ -1,0 +1,791 @@
+"""Authentication, sessions, TOTP, recovery codes, step-up and single-use links (SECURITY_AND_PERMISSIONS.md §5).
+
+Other apps use accounts only through this module and ``accounts.models``. Every secret comparison goes through
+``core.security.constant_time_equals``; secrets are stored only encrypted (TOTP seeds) or as keyed digests (session
+secrets, recovery codes, link tokens), and never logged or passed to ``audit.record``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+
+import segno
+from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
+from django.db.models import F, Q
+from django.utils import timezone
+
+from audit import services as audit
+from core.net import client_ip, ip_prefix
+from core.security import constant_time_equals
+from vault import services as vault
+
+from . import notify, totp
+from .models import AccountLink, RecoveryCode, StaffUser, UserSession
+
+Stage = UserSession.Stage
+
+# Step-up purposes: a proof is bound to exactly one of these and used once (SECURITY §5.1, amended in PR 2).
+STEP_UP_PURPOSES = {
+    "step_up.test": "harmless test endpoint",
+    "recovery_codes.regenerate": "regenerate recovery codes",
+    "users.reset_totp": "reset another user's TOTP (Owner)",
+    "session.ip_changed": "the network changed; confirm before the next write",
+}
+IP_CHANGED_PURPOSE = "session.ip_changed"
+
+RECOVERY_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford base32: 32 symbols, 5 bits each
+RECOVERY_CODE_LENGTH = 10  # 50 bits
+RECOVERY_CODE_COUNT = 10
+_RECOVERY_TRANSLATE = str.maketrans({"O": "0", "I": "1", "L": "1"})
+
+
+def _conf(name: str) -> int:
+    return settings.ACCOUNTS[name]
+
+
+# --- request context, for sessions and audit events ------------------------------------------------------------
+
+
+def ua_hash(request) -> str:
+    return hashlib.sha256(request.META.get("HTTP_USER_AGENT", "").encode("utf-8", "replace")).hexdigest()
+
+
+def audit_context(request, session: UserSession | None = None) -> dict:
+    if request is None:
+        return {}
+    session = session if session is not None else getattr(request, "staff_session", None)
+    return {
+        "ip": client_ip(request),
+        "user_agent": request.META.get("HTTP_USER_AGENT", ""),
+        "request_id": getattr(request, "request_id", None),
+        "session_id": session.pk if session is not None else None,
+    }
+
+
+def _record(action: str, request=None, *, user=None, session=None, **fields) -> None:
+    context = audit_context(request, session)
+    context.update(fields)
+    context.setdefault("actor_id", user.pk if user is not None else None)
+    context.setdefault("target_type", "staff_user" if user is not None else None)
+    context.setdefault("target_id", user.pk if user is not None else None)
+    audit.record(action, **context)
+
+
+# --- tokens: "<uuid hex>.<secret>" -----------------------------------------------------------------------------
+
+
+def _split_token(value: str | None) -> tuple[uuid.UUID, str] | None:
+    if not value or not isinstance(value, str) or len(value) > 200 or "." not in value:
+        return None
+    ident, secret = value.split(".", 1)
+    try:
+        return uuid.UUID(hex=ident), secret
+    except ValueError:
+        return None
+
+
+def _new_secret() -> str:
+    return secrets.token_urlsafe(32)
+
+
+# --- sessions --------------------------------------------------------------------------------------------------
+
+
+def _set_cookie(request, value: str | None) -> None:
+    """The middleware writes (or clears, for None) the session cookie on the response."""
+    if request is not None:
+        request.new_session_cookie = value if value is not None else ""
+
+
+def create_session(user: StaffUser, request, stage: str, **flags) -> UserSession:
+    """A new session record with a new secret. Any session the browser presented is revoked first, so a session
+    cookie planted before sign-in is never upgraded (fixation)."""
+    previous = getattr(request, "staff_session", None) or getattr(request, "presented_session", None)
+    if previous is not None and previous.revoked_at is None:
+        revoke(previous, "replaced", request)
+    secret = _new_secret()
+    ip = client_ip(request)
+    session = UserSession.objects.create(
+        user=user,
+        stage=stage,
+        session_key_hash=vault.keyed_digest("session", secret),
+        ip=ip,
+        ip_prefix=ip_prefix(ip),
+        ua_hash=ua_hash(request),
+        **flags,
+    )
+    _set_cookie(request, f"{session.pk.hex}.{secret}")
+    request.staff_session = session
+    return session
+
+
+def rotate(session: UserSession, request, **changes) -> None:
+    """A new secret for the same record (TOTP step, step-up); the old cookie stops working at once."""
+    secret = _new_secret()
+    session.session_key_hash = vault.keyed_digest("session", secret)
+    for name, value in changes.items():
+        setattr(session, name, value)
+    session.save()
+    _set_cookie(request, f"{session.pk.hex}.{secret}")
+
+
+def revoke(session: UserSession, reason: str, request=None) -> None:
+    updated = UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(
+        revoked_at=timezone.now(), revoked_reason=reason
+    )
+    session.revoked_at = session.revoked_at or timezone.now()
+    session.revoked_reason = session.revoked_reason or reason
+    if updated:
+        _record(
+            "auth.session.revoked",
+            request,
+            user=session.user,
+            session=session,
+            changes={"revoked_session": str(session.pk), "reason_code": reason},
+        )
+
+
+def revoke_all(user: StaffUser, reason: str, request=None, *, keep: UserSession | None = None) -> int:
+    sessions = UserSession.objects.filter(user=user, revoked_at__isnull=True)
+    if keep is not None:
+        sessions = sessions.exclude(pk=keep.pk)
+    count = sessions.update(revoked_at=timezone.now(), revoked_reason=reason)
+    if count:
+        _record("auth.session.revoked_all", request, user=user, changes={"count": count, "reason_code": reason})
+    return count
+
+
+@dataclass
+class SessionCheck:
+    session: UserSession | None
+    state: str  # "none" (no cookie), "ok", "expired" (a cookie was presented but is no longer valid)
+
+
+def resolve_session(request) -> SessionCheck:
+    """Finds the live session for the request's cookie and applies the server-side rules on every request:
+    revoked, absolute and idle timeouts, the pending-stage lifetime, User-Agent binding (a change revokes) and the IP
+    prefix (a change lets reads continue and asks for a step-up before the next write)."""
+    parsed = _split_token(request.COOKIES.get(settings.SESSION_COOKIE_NAME))
+    if parsed is None:
+        return SessionCheck(None, "expired" if request.COOKIES.get(settings.SESSION_COOKIE_NAME) else "none")
+    ident, secret = parsed
+    session = UserSession.objects.select_related("user").filter(pk=ident).first()
+    if session is None or not constant_time_equals(session.session_key_hash, vault.keyed_digest("session", secret)):
+        return SessionCheck(None, "expired")
+    request.presented_session = session
+    if session.revoked_at is not None:
+        return SessionCheck(None, "expired")
+    now = timezone.now()
+    reason = None
+    if not session.user.is_active:
+        reason = "user_inactive"
+    elif now >= session.expires_at():
+        reason = "absolute_timeout" if session.stage == Stage.FULL else "stage_timeout"
+    elif now - session.last_seen_at >= timedelta(seconds=_conf("SESSION_IDLE_SECONDS")):
+        reason = "idle_timeout"
+    elif not constant_time_equals(session.ua_hash, ua_hash(request)):
+        reason = "ua_changed"
+    if reason:
+        revoke(session, reason, request)
+        return SessionCheck(None, "expired")
+
+    changes: dict = {}
+    current_prefix = ip_prefix(client_ip(request))
+    if current_prefix != session.ip_prefix:
+        _record(
+            "auth.session.ip_changed",
+            request,
+            user=session.user,
+            session=session,
+            changes={"ip_prefix": [session.ip_prefix, current_prefix]},
+        )
+        changes.update(ip_prefix=current_prefix, ip=client_ip(request))
+        if session.stage == Stage.FULL:
+            changes["ip_change_pending"] = True
+    if changes or now - session.last_seen_at >= timedelta(seconds=_conf("LAST_SEEN_WRITE_SECONDS")):
+        changes["last_seen_at"] = now
+        UserSession.objects.filter(pk=session.pk).update(**changes)
+        for name, value in changes.items():
+            setattr(session, name, value)
+    return SessionCheck(session, "ok")
+
+
+def logout(request) -> None:
+    session = getattr(request, "staff_session", None)
+    if session is not None:
+        revoke(session, "logout", request)
+    _set_cookie(request, None)
+
+
+# --- password step -----------------------------------------------------------------------------------------------
+
+_DUMMY_HASH: str | None = None
+
+
+def _dummy_password_check(password: str) -> None:
+    """Spends the same time as a real check, so an unknown email answers as slowly as a known one."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = make_password(secrets.token_urlsafe(24))
+    check_password(password, _DUMMY_HASH)
+
+
+def _find_user(email: str) -> StaffUser | None:
+    return StaffUser.objects.filter(email=StaffUser.objects.normalize(email)).first()
+
+
+def _is_locked(user: StaffUser) -> bool:
+    return user.locked_until is not None and user.locked_until > timezone.now()
+
+
+def register_failure(user: StaffUser, request=None) -> None:
+    """One more consecutive failure (password, TOTP, recovery code, step-up, reset link). From LOCKOUT_THRESHOLD on,
+    the account is locked for LOCKOUT_BASE_SECONDS, doubling with each further failure up to LOCKOUT_MAX_SECONDS.
+    Failures during a lock are not counted, so nobody can extend someone else's lock indefinitely."""
+    if _is_locked(user):
+        return
+    StaffUser.objects.filter(pk=user.pk).update(failed_logins=F("failed_logins") + 1)
+    user.refresh_from_db(fields=["failed_logins", "locked_until"])
+    over = user.failed_logins - _conf("LOCKOUT_THRESHOLD")
+    if over >= 0:
+        seconds = min(_conf("LOCKOUT_BASE_SECONDS") * (2 ** min(over, 20)), _conf("LOCKOUT_MAX_SECONDS"))
+        until = timezone.now() + timedelta(seconds=seconds)
+        StaffUser.objects.filter(pk=user.pk).update(locked_until=until)
+        user.locked_until = until
+        _record(
+            "auth.lockout",
+            request,
+            user=user,
+            result="denied",
+            changes={"failed_logins": user.failed_logins, "locked_seconds": seconds},
+        )
+
+
+def _clear_failures(user: StaffUser) -> None:
+    StaffUser.objects.filter(pk=user.pk).update(failed_logins=0, locked_until=None)
+    user.failed_logins, user.locked_until = 0, None
+
+
+def password_login(email: str, password: str, request) -> UserSession | None:
+    """Step 1. Returns a new ``mfa_pending`` (or, before the first enrolment, ``enrolment``) session, or None. An
+    unknown email, a wrong password, a locked or inactive account, and an account that needs an enrolment link all
+    give None after exactly one password-hash computation."""
+    user = _find_user(email)
+    if user is None or not user.is_active:
+        _dummy_password_check(password)
+        _record("auth.login.failed", request, result="failed", changes={"step": "password"}, actor_id=None)
+        return None
+    password_ok = user.check_password(password)
+    if _is_locked(user):
+        _record("auth.login.failed", request, user=user, result="denied", reason="locked", changes={"step": "password"})
+        return None
+    if not password_ok:
+        register_failure(user, request)
+        _record("auth.login.failed", request, user=user, result="failed", changes={"step": "password"})
+        return None
+    if not user.has_totp and user.enrolment_link_required:
+        _record(
+            "auth.login.failed",
+            request,
+            user=user,
+            result="denied",
+            reason="TOTP was reset: enrolment needs the single-use link",
+            changes={"step": "password"},
+        )
+        return None
+    stage = Stage.MFA_PENDING if user.has_totp else Stage.ENROLMENT
+    session = create_session(user, request, stage)
+    _record("auth.login.password_ok", request, user=user, session=session, changes={"next": stage})
+    return session
+
+
+# --- TOTP ----------------------------------------------------------------------------------------------------------
+
+_USER_TOTP = ("accounts_staffuser", "totp_secret")
+_SESSION_TOTP = ("accounts_usersession", "pending_totp_secret")
+
+
+def _user_secret(user: StaffUser) -> bytes | None:
+    if not user.has_totp:
+        return None
+    value = vault.EncryptedValue(
+        user.totp_key_version or 0, user.totp_nonce, user.totp_ciphertext, user.totp_fingerprint
+    )
+    return vault.decrypt(value, table=_USER_TOTP[0], row_id=str(user.pk), field=_USER_TOTP[1])
+
+
+def verify_user_totp(user: StaffUser, code: str) -> bool:
+    """A valid code for the user's confirmed seed, at a step later than the last one used (replay refused). The
+    step is claimed with a conditional update, so two requests with the same code cannot both succeed."""
+    secret = _user_secret(user)
+    if secret is None:
+        return False
+    user.refresh_from_db(fields=["last_totp_step"])
+    step = totp.matching_step(secret, code, after_step=user.last_totp_step)
+    if step is None:
+        return False
+    claimed = (
+        StaffUser.objects.filter(pk=user.pk)
+        .filter(Q(last_totp_step__isnull=True) | Q(last_totp_step__lt=step))
+        .update(last_totp_step=step)
+    )
+    user.last_totp_step = step if claimed else user.last_totp_step
+    return bool(claimed)
+
+
+def _mfa_failure(session: UserSession, request, step: str) -> None:
+    register_failure(session.user, request)
+    UserSession.objects.filter(pk=session.pk).update(mfa_failures=F("mfa_failures") + 1)
+    session.refresh_from_db(fields=["mfa_failures"])
+    _record("auth.login.failed", request, user=session.user, session=session, result="failed", changes={"step": step})
+    if session.mfa_failures >= _conf("MFA_MAX_FAILURES_PER_SESSION"):
+        revoke(session, "too_many_failures", request)
+        _set_cookie(request, None)
+
+
+def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: str = "") -> str | None:
+    """Step 2, on an ``mfa_pending`` session. Returns the next stage (``full``, or ``enrolment`` after a recovery
+    code) or None."""
+    user = session.user
+    if session.stage != Stage.MFA_PENDING or _is_locked(user):
+        _mfa_failure(session, request, "totp")
+        return None
+    if recovery_code:
+        if not use_recovery_code(user, recovery_code):
+            _mfa_failure(session, request, "recovery_code")
+            return None
+        suspended_until = _suspend_dangerous(user, hours=_conf("RECOVERY_CODE_SUSPENSION_HOURS"))
+        rotate(session, request, stage=Stage.ENROLMENT, via_recovery_code=True, mfa_at=timezone.now())
+        _clear_failures(user)
+        _record(
+            "auth.recovery_code.used",
+            request,
+            user=user,
+            session=session,
+            changes={"dangerous_suspended_until": suspended_until.isoformat(), "next": Stage.ENROLMENT},
+        )
+        notify.email_user(
+            user,
+            "A recovery code was used",
+            "A recovery code was used to sign in to your account. You must enrol a new authenticator; dangerous "
+            "permissions are suspended for 24 hours. If this was not you, contact an Owner at once.",
+        )
+        notify.owners(f"Recovery code used by {user.email}", "Dangerous permissions are suspended for 24 hours.")
+        return Stage.ENROLMENT
+    if not verify_user_totp(user, code):
+        _mfa_failure(session, request, "totp")
+        return None
+    rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now())
+    _clear_failures(user)
+    StaffUser.objects.filter(pk=user.pk).update(last_login=timezone.now())
+    _record("auth.login.succeeded", request, user=user, session=session)
+    return Stage.FULL
+
+
+def _suspend_dangerous(user: StaffUser, *, hours: int):
+    until = timezone.now() + timedelta(hours=hours)
+    if user.dangerous_suspended_until is None or user.dangerous_suspended_until < until:
+        StaffUser.objects.filter(pk=user.pk).update(dangerous_suspended_until=until)
+        user.dangerous_suspended_until = until
+    return user.dangerous_suspended_until
+
+
+def qr_matrix(uri: str) -> list[str]:
+    """The QR code as rows of "0"/"1" (with a quiet zone): the SPA draws it as SVG; no image, no inline HTML."""
+    qr = segno.make(uri, error="m")
+    return ["".join("1" if cell else "0" for cell in row) for row in qr.matrix_iter(border=4)]
+
+
+def start_enrolment(session: UserSession) -> dict:
+    """A new seed for this enrolment session, stored encrypted on the session; its provisioning URI is returned
+    this once. Starting again replaces it. The user's confirmed seed (if any) is untouched until confirmation."""
+    secret = totp.new_secret()
+    value = vault.encrypt(secret, table=_SESSION_TOTP[0], row_id=str(session.pk), field=_SESSION_TOTP[1])
+    UserSession.objects.filter(pk=session.pk).update(
+        pending_totp_nonce=value.nonce, pending_totp_ciphertext=value.ciphertext
+    )
+    uri = totp.provisioning_uri(secret, session.user.email)
+    return {"otpauth_uri": uri, "qr": qr_matrix(uri)}
+
+
+def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | None:
+    """Confirms the pending seed with a code from the authenticator. On success: the seed moves to the user
+    (re-encrypted for the user's row), new recovery codes are issued (returned once), every other session of the
+    user is revoked, and this session becomes full (rotated)."""
+    session.refresh_from_db()
+    if session.stage != Stage.ENROLMENT or session.pending_totp_ciphertext is None:
+        return None
+    pending = vault.EncryptedValue(vault.KEY_VERSION, session.pending_totp_nonce, session.pending_totp_ciphertext, "")
+    secret = vault.decrypt(pending, table=_SESSION_TOTP[0], row_id=str(session.pk), field=_SESSION_TOTP[1])
+    step = totp.matching_step(secret, code)
+    if step is None:
+        _mfa_failure(session, request, "enrolment")
+        return None
+    user = session.user
+    value = vault.encrypt(secret, table=_USER_TOTP[0], row_id=str(user.pk), field=_USER_TOTP[1])
+    with transaction.atomic():
+        StaffUser.objects.filter(pk=user.pk).update(
+            totp_key_version=value.key_version,
+            totp_nonce=value.nonce,
+            totp_ciphertext=value.ciphertext,
+            totp_fingerprint=value.fingerprint,
+            totp_confirmed_at=timezone.now(),
+            last_totp_step=step,
+            enrolment_link_required=False,
+            failed_logins=0,
+            locked_until=None,
+            last_login=timezone.now(),
+        )
+        user.refresh_from_db()
+        codes = generate_recovery_codes(user)
+        revoke_all(user, "totp_enrolled", request, keep=session)
+        rotate(
+            session,
+            request,
+            stage=Stage.FULL,
+            mfa_at=timezone.now(),
+            pending_totp_nonce=None,
+            pending_totp_ciphertext=None,
+        )
+    _record(
+        "auth.totp.enrolled",
+        request,
+        user=user,
+        session=session,
+        changes={
+            "fingerprint": value.fingerprint,
+            "after_recovery": session.via_recovery_code,
+            "via_enrolment_link": session.via_enrolment_link,
+        },
+    )
+    notify.email_user(
+        user,
+        "New authenticator enrolled",
+        "A new authenticator app was enrolled for your account and your other sessions were signed out.",
+    )
+    return codes
+
+
+# --- recovery codes -------------------------------------------------------------------------------------------------
+
+
+def normalize_recovery_code(value: str) -> str:
+    return "".join((value or "").upper().split()).replace("-", "").translate(_RECOVERY_TRANSLATE)
+
+
+def _format_recovery_code(raw: str) -> str:
+    return f"{raw[:5]}-{raw[5:]}"
+
+
+def generate_recovery_codes(user: StaffUser) -> list[str]:
+    """10 new codes; the old set stops working. Only keyed digests are stored; the plaintext is returned once."""
+    raw_codes = [
+        "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(RECOVERY_CODE_LENGTH))
+        for _ in range(RECOVERY_CODE_COUNT)
+    ]
+    with transaction.atomic():
+        RecoveryCode.objects.filter(user=user).delete()
+        RecoveryCode.objects.bulk_create(
+            RecoveryCode(user=user, code_hmac=vault.keyed_digest("recovery-code", raw)) for raw in raw_codes
+        )
+    return [_format_recovery_code(raw) for raw in raw_codes]
+
+
+def use_recovery_code(user: StaffUser, value: str) -> bool:
+    """Consumes one unused code. Every unused code is compared (constant time), so timing says nothing about which
+    matched; the code is claimed with a conditional update, so it works once even under concurrency."""
+    normalized = normalize_recovery_code(value)
+    if len(normalized) != RECOVERY_CODE_LENGTH:  # guard: not-a-secret: compares a length with a constant
+        return False
+    given = vault.keyed_digest("recovery-code", normalized)
+    match = None
+    for row in RecoveryCode.objects.filter(user=user, used_at__isnull=True):
+        if constant_time_equals(row.code_hmac, given):
+            match = row
+    if match is None:
+        return False
+    return bool(RecoveryCode.objects.filter(pk=match.pk, used_at__isnull=True).update(used_at=timezone.now()))
+
+
+def regenerate_recovery_codes(user: StaffUser, request) -> list[str]:
+    codes = generate_recovery_codes(user)
+    _record("auth.recovery_codes.regenerated", request, user=user)
+    notify.email_user(
+        user, "Recovery codes replaced", "Your recovery codes were replaced; the old ones no longer work."
+    )
+    return codes
+
+
+# --- step-up ---------------------------------------------------------------------------------------------------------
+
+
+def step_up(session: UserSession, purpose: str, code: str, request) -> bool:
+    """A fresh TOTP on a full session gives a proof for one purpose, valid STEP_UP_SECONDS and used once. The
+    session key rotates. Any successful step-up also clears a pending IP-change confirmation."""
+    if session.stage != Stage.FULL or purpose not in STEP_UP_PURPOSES:
+        return False
+    if _is_locked(session.user) or not verify_user_totp(session.user, code):
+        register_failure(session.user, request)
+        _record(
+            "auth.step_up.failed",
+            request,
+            user=session.user,
+            session=session,
+            result="failed",
+            changes={"purpose": purpose},
+        )
+        return False
+    _clear_failures(session.user)
+    proof = {} if purpose == IP_CHANGED_PURPOSE else {"step_up_at": timezone.now(), "step_up_purpose": purpose}
+    rotate(session, request, ip_change_pending=False, **proof)
+    _record("auth.step_up.succeeded", request, user=session.user, session=session, changes={"purpose": purpose})
+    return True
+
+
+def consume_step_up(session: UserSession, purpose: str) -> bool:
+    """True once per proof: the proof must name ``purpose`` and be younger than STEP_UP_SECONDS."""
+    fresh_after = timezone.now() - timedelta(seconds=_conf("STEP_UP_SECONDS"))
+    consumed = UserSession.objects.filter(
+        pk=session.pk, revoked_at__isnull=True, step_up_purpose=purpose, step_up_at__gt=fresh_after
+    ).update(step_up_purpose="", step_up_at=None)
+    return bool(consumed)
+
+
+# --- single-use links (password reset, enrolment) --------------------------------------------------------------------
+
+_LINK_PATHS = {
+    AccountLink.Purpose.PASSWORD_RESET: "reset-password",
+    AccountLink.Purpose.HOST_PASSWORD: "reset-password",
+    AccountLink.Purpose.ENROLMENT: "enrol",
+}
+
+
+def create_link(user: StaffUser, purpose: str, *, created_by: StaffUser | None = None) -> str:
+    """A single-use link valid LINK_SECONDS; earlier unused links of the same purpose stop working. The token is in
+    the URL fragment, so it never reaches a server log or a Referer header."""
+    secret = _new_secret()
+    with transaction.atomic():
+        AccountLink.objects.filter(user=user, purpose=purpose, used_at__isnull=True).update(used_at=timezone.now())
+        link = AccountLink.objects.create(
+            user=user,
+            purpose=purpose,
+            token_hmac=vault.keyed_digest("account-link", secret),
+            expires_at=timezone.now() + timedelta(seconds=_conf("LINK_SECONDS")),
+            created_by=created_by,
+        )
+    return f"{settings.PUBLIC_BASE_URL}/{_LINK_PATHS[purpose]}#token={link.pk.hex}.{secret}"
+
+
+def _valid_link(token: str, purposes: set[str]) -> AccountLink | None:
+    parsed = _split_token(token)
+    if parsed is None:
+        return None
+    ident, secret = parsed
+    link = AccountLink.objects.select_related("user").filter(pk=ident).first()
+    given = vault.keyed_digest("account-link", secret)
+    if link is None or not constant_time_equals(link.token_hmac, given):
+        return None
+    if link.purpose not in purposes or link.used_at is not None or link.expires_at <= timezone.now():
+        return None
+    if not link.user.is_active:
+        return None
+    return link
+
+
+def _claim_link(link: AccountLink) -> bool:
+    return bool(AccountLink.objects.filter(pk=link.pk, used_at__isnull=True).update(used_at=timezone.now()))
+
+
+def request_password_reset(email: str, request) -> None:
+    """Always the same answer and the same work: one lookup and one queued task, with a random id when the email is
+    unknown, so neither the response nor its timing reveals whether the account exists."""
+    from .tasks import send_password_reset
+
+    user = _find_user(email)
+    eligible = user is not None and user.is_active and user.has_totp
+    send_password_reset.delay(str(user.pk if eligible else uuid.uuid4()))
+    _record(
+        "auth.password_reset.requested",
+        request,
+        user=user if eligible else None,
+        result="ok" if eligible else "failed",
+    )
+
+
+def send_password_reset_email(user_id: str) -> None:
+    user = StaffUser.objects.filter(pk=user_id, is_active=True).first()
+    if user is None or not user.has_totp:
+        return
+    url = create_link(user, AccountLink.Purpose.PASSWORD_RESET)
+    notify.email_user(
+        user,
+        "Reset your password",
+        "Open this link within 30 minutes to choose a new password. You will need your authenticator code.\n\n"
+        f"{url}\n\n"
+        "If you did not ask for this, ignore this email.",
+    )
+
+
+class LinkError(Exception):
+    """The link, the code or the credentials are not valid. One message for every cause."""
+
+
+def reset_password(token: str, new_password: str, code: str, request) -> StaffUser:
+    """Sets a new password from a reset link: an emailed link also needs a TOTP code; a host link (recover_owner)
+    does not, because the TOTP was just cleared on the host. Every session of the user is revoked."""
+    link = _valid_link(token, {AccountLink.Purpose.PASSWORD_RESET, AccountLink.Purpose.HOST_PASSWORD})
+    if link is None:
+        raise LinkError
+    user = link.user
+    emailed = link.purpose == AccountLink.Purpose.PASSWORD_RESET  # guard: not-a-secret: compares a purpose enum
+    if emailed and (_is_locked(user) or not verify_user_totp(user, code)):
+        register_failure(user, request)
+        _record("auth.password_reset.failed", request, user=user, result="failed", changes={"step": "totp"})
+        raise LinkError
+    validate_password(new_password, user)  # ValidationError: the caller shows the policy messages
+    if not _claim_link(link):
+        raise LinkError
+    user.set_password(new_password)
+    user.failed_logins, user.locked_until = 0, None
+    user.save(update_fields=["password", "failed_logins", "locked_until", "updated_at"])
+    revoke_all(user, "password_changed", request)
+    _record("auth.password.changed", request, user=user, changes={"via": link.purpose})
+    notify.email_user(user, "Password changed", "Your password was changed and all your sessions were signed out.")
+    return user
+
+
+def redeem_enrolment_link(token: str, email: str, password: str, request) -> UserSession:
+    """An enrolment link plus the account's email and password gives an ``enrolment`` session. The link alone is
+    not enough, and neither is the password alone after a TOTP reset."""
+    link = _valid_link(token, {AccountLink.Purpose.ENROLMENT})
+    if link is None:
+        _dummy_password_check(password)
+        raise LinkError
+    user = link.user
+    password_ok = user.check_password(password)
+    email_ok = constant_time_equals(user.email, StaffUser.objects.normalize(email))
+    if _is_locked(user) or not (password_ok and email_ok):
+        if not password_ok:
+            register_failure(user, request)
+        _record("auth.enrolment_link.failed", request, user=user, result="failed")
+        raise LinkError
+    if not _claim_link(link):
+        raise LinkError
+    session = create_session(user, request, Stage.ENROLMENT, via_enrolment_link=True)
+    _record("auth.enrolment_link.used", request, user=user, session=session)
+    return session
+
+
+# --- Owner and host actions -------------------------------------------------------------------------------------------
+
+
+def _clear_totp(user: StaffUser) -> None:
+    StaffUser.objects.filter(pk=user.pk).update(
+        totp_key_version=None,
+        totp_nonce=None,
+        totp_ciphertext=None,
+        totp_fingerprint="",
+        totp_confirmed_at=None,
+        last_totp_step=None,
+        enrolment_link_required=True,
+    )
+    RecoveryCode.objects.filter(user=user).delete()
+    user.refresh_from_db()
+
+
+def reset_totp(actor: StaffUser, target: StaffUser, reason: str, request) -> None:
+    """An Owner resets another user's TOTP after verifying the person out of band (SECURITY §5.3): TOTP and codes
+    cleared, sessions revoked, dangerous permissions suspended for TOTP_RESET_WAIT_HOURS, a single-use enrolment link
+    emailed to the user, the other Owners notified."""
+    with transaction.atomic():
+        _clear_totp(target)
+        revoke_all(target, "totp_reset", request)
+        until = _suspend_dangerous(target, hours=_conf("TOTP_RESET_WAIT_HOURS"))
+        url = create_link(target, AccountLink.Purpose.ENROLMENT, created_by=actor)
+    _record(
+        "users.totp_reset",
+        request,
+        actor_id=actor.pk,
+        target_type="staff_user",
+        target_id=target.pk,
+        reason=reason,
+        changes={"dangerous_suspended_until": until.isoformat()},
+    )
+    notify.email_user(
+        target,
+        "Your authenticator was reset",
+        f"An Owner reset your authenticator. Open this link within 30 minutes, sign in with your password and enrol "
+        f"a new authenticator:\n\n{url}\n\nDangerous permissions return after the waiting period.",
+    )
+    notify.owners(
+        f"TOTP reset for {target.email}",
+        f"Reset by {actor.email}. Reason: {reason}. Dangerous permissions suspended until {until.isoformat()}.",
+        exclude=actor,
+    )
+
+
+class HostCommandError(Exception):
+    pass
+
+
+def create_owner(email: str, name: str, password: str) -> StaffUser:
+    """The first Owner, created on the host. Refused if an active Owner exists: later Owners are invited (PR 3)."""
+    # guard: unscoped-ok: host-side command, no request user
+    if StaffUser.objects.filter(is_owner=True, is_active=True).exists():
+        raise HostCommandError("an active Owner already exists; invite further Owners from the app")
+    if _find_user(email) is not None:
+        raise HostCommandError("a user with this email already exists")
+    user = StaffUser(email=email, name=name, is_owner=True)
+    validate_password(password, user)
+    user.set_password(password)
+    user.save()
+    audit.record(
+        "owner.created_on_host",
+        actor_type="host",
+        target_type="staff_user",
+        target_id=user.pk,
+        changes={"email": user.email},
+    )
+    notify.telegram("critical", f"First Owner created on the host: {user.email}")
+    return user
+
+
+def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]:
+    """Last-Owner recovery on the host (SECURITY §5.3). Returns the enrolment link (and a password link); the caller
+    prints them to the terminal only. Nothing secret is logged, emailed or sent to Telegram."""
+    user = _find_user(email)
+    if user is None or not user.is_owner or not user.is_active:
+        raise HostCommandError("no active Owner with this email")
+    others = StaffUser.objects.filter(is_owner=True, is_active=True, totp_confirmed_at__isnull=False).exclude(
+        pk=user.pk
+    )
+    if others.exists():
+        raise HostCommandError("another active Owner with TOTP exists: they must reset this TOTP in the app")
+    with transaction.atomic():
+        revoke_all(user, "owner_recovered_on_host")
+        _clear_totp(user)
+        until = _suspend_dangerous(user, hours=48)
+        enrol_url = create_link(user, AccountLink.Purpose.ENROLMENT)
+        password_url = create_link(user, AccountLink.Purpose.HOST_PASSWORD) if reset_password else None
+    audit.record(
+        "owner.recovered_on_host",
+        actor_type="host",
+        target_type="staff_user",
+        target_id=user.pk,
+        changes={"new_password_link": reset_password, "dangerous_suspended_until": until.isoformat()},
+    )
+    notify.telegram("critical", f"Owner {user.email} was recovered on the host (recover_owner)")
+    notify.email_user(
+        user,
+        "Your account was recovered on the host",
+        "recover_owner was run for your account: your sessions were revoked and your authenticator cleared. The "
+        "links were shown on the host terminal only. If this was not you, treat the host as compromised.",
+    )
+    return enrol_url, password_url

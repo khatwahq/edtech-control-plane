@@ -31,18 +31,27 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 - No CORS: the SPA and `/api/` share one origin.
 - CSP `default-src 'self'`, HSTS (two steps as platform:SERVER_CONTRACT.md §5.3), `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`.
 - Rate limits: login 5/min per IP, 10/hour per account; TOTP and recovery code 5/min per session; webhooks 60/min.
+  Added in phase 1 PR 2: step-up 5/min per session; password-reset and enrolment links 5/min per IP, reset requests
+  3/hour per account. Account keys are a digest of the normalized email, for unknown emails too.
 - Secret comparison with `hmac.compare_digest` only (a grep test fails on `==` near token/secret/signature/password).
 - Every queryset from `Model.objects.for_user(user)`; every serializer has explicit `fields` (lint tests).
 - Redirects: only relative paths starting with `/` and not `//`.
-- Unauthenticated endpoints, the complete list: login, TOTP verify, `/hooks/github/` (HMAC), `/hooks/backup/` (per-server
-  HMAC), the control plane's own health (`{"status":"ok"}`). The registry has its own auth (§4.3).
+- Unauthenticated endpoints, the complete list (amended in phase 1 PR 2, owner-confirmed 2026-12-02): login (password
+  step), TOTP verify (including a recovery code), TOTP enrolment (needs the enrolment session from the password step at
+  first sign-in, or from an enrolment link), the CSRF cookie, the password-reset link (request and confirm), the
+  enrolment link, `/hooks/github/` (HMAC), `/hooks/backup/` (per-server HMAC), the control plane's own health
+  (`{"status":"ok"}`). The registry has its own auth (§4.3). Each one is on the endpoint guard's allowlist with its
+  reason (`backend/tests/guards/runtime_checks.py`); the guard also fails on any other route whose permissions are not
+  the standard deny-by-default set. Links are single-use and short-lived, compared in constant time, rate-limited,
+  and answer the same way whatever the account.
 
 ## 3. Secret storage
 
 v0: AES-256-GCM via `cryptography` with **one KEK per purpose**, each read from env: `DATA_KEK` (TOTP seeds,
 HEALTH_TOKENs, heartbeat keys) in `web`/`worker`, and `SSH_KEK` (SSH private keys) in `ssh-worker` only. Each value
 stores `key_version`, `nonce`, `ciphertext`, `fingerprint`; AAD = `table|row id|field|key_version`, so ciphertext
-cannot be moved between rows. KEKs are generated at install and kept offline in two places, never in git or in the
+cannot be moved between rows. Peppers (recovery codes, link tokens, session secrets) and the fingerprint key are
+derived from `DATA_KEK` with HKDF-SHA256, one per purpose (`vault.services`). KEKs are generated at install and kept offline in two places, never in git or in the
 backup. The API exposes only `fingerprint` and dates. There is no endpoint that returns plaintext. Destroying =
 overwrite the ciphertext and set `destroyed_at`. Per-row DEKs and a re-wrap rotation job are in the Later list.
 `key_version` is stored now, so they can be added without a migration of meaning.
@@ -154,8 +163,26 @@ the transition writes `stage`.
 Email + password → a `mfa_pending` session (TOTP endpoints only, 5 min) → TOTP → full session. The session key
 rotates at each step. TOTP is mandatory for every staff user (RFC 6238, 6 digits, 30 s, ±1 step, replay blocked by
 `last_totp_step`); enrolment comes before any other endpoint. Idle timeout 30 min, absolute 12 h, every request checks `revoked_at`.
-Dangerous permissions need a TOTP within the last 5 min (step-up) and a typed confirmation. All of a user's sessions are
+Dangerous permissions need a step-up (a fresh TOTP) and a typed confirmation. All of a user's sessions are
 revoked on password change, TOTP reset, deactivation, or removal of a dangerous permission.
+
+Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
+
+- **Sessions** are `UserSession` rows (no Django session framework). The `__Host-cp_session` cookie holds
+  `<session id>.<secret>`; only an HMAC of the secret is stored and compared in constant time. A sign-in revokes any
+  session the browser presented (fixation). Logout and revocation set `revoked_at`; the user lists and revokes their
+  own sessions. A user with a pending sign-in is anonymous to every other endpoint.
+- **Same answer for every failure**: unknown email, wrong password, locked, deactivated, and "TOTP was reset, use the
+  link" all give `400 invalid_credentials` after exactly one password-hash computation.
+- **Lockout**: 5 consecutive failures (password, TOTP, recovery code, step-up) lock the account for 1 min, doubling with
+  each further failure after a lock, up to 1 h. Failures during a lock do not extend it. 5 wrong codes end a pending
+  sign-in.
+- **Step-up proof** is bound to **one purpose**, used **once**, and valid at most **5 min** (`UserSession.step_up_at`,
+  `step_up_purpose`); the endpoint answers `403 step_up_required` with that `purpose` until then. The session key
+  rotates at each step-up. A harmless test endpoint (`POST /api/auth/step-up/test/`) proves the flow.
+- **Enrolment** sessions live 15 min. The seed being enrolled is stored encrypted on the session and moves to the user
+  only on confirmation, so an abandoned enrolment never replaces a working authenticator. Confirmation issues new
+  recovery codes and revokes every other session.
 
 ### 5.2 Recovery codes
 
@@ -165,6 +192,9 @@ revoked on password change, TOTP reset, deactivation, or removal of a dangerous 
   sessions are revoked, the unused codes are replaced, **dangerous permissions are suspended for 24 h**, and the user
   (email) and all Owners (in-app + email) are notified.
 - Regenerating codes needs a step-up and invalidates the old set.
+- Phase 1 PR 2: the suspension and the notices happen when the code is **used** (so a stolen code alerts at once);
+  revoking the other sessions and replacing the unused codes happen when the new TOTP is enrolled, as above. Codes are
+  shown as `XXXXX-XXXXX`; input is case-insensitive and ignores spaces and dashes.
 
 ### 5.3 Account recovery
 
@@ -175,6 +205,19 @@ revoked on password change, TOTP reset, deactivation, or removal of a dangerous 
 | lost TOTP **and** codes | an Owner verifies the person out of band (call with video, or in person), then resets the TOTP with step-up and a written reason. The user gets a single-use enrolment link (30 min). **Dangerous permissions return only after a wait of 48 h** (configurable 24–72 h), and the user can see the countdown. The user and all other Owners are notified at the reset and again when the permissions return; any Owner can cancel during the wait. An Owner's own TOTP can only be reset by another Owner |
 | the **last Owner** lost both factors | host-side procedure below |
 
+Phase 1 PR 2 details:
+
+- An **enrolment link** works only with the account's email and password, and is single-use. After a TOTP reset, the
+  password alone never enrols a new authenticator (`StaffUser.enrolment_link_required`).
+- Links carry their token in the URL **fragment**, which no server log or Referer header sees.
+- Until rbac (PR 3), "Owner" is a temporary `StaffUser.is_owner` flag, set only by the host commands below; no serializer
+  exposes it and no API sets it (a guard test checks both). PR 3 replaces it with the Owner role and a migration.
+- Deferred to PR 3 (they need roles): an Owner cancelling a waiting period, and the notice when dangerous permissions
+  return. The countdown is visible (`/api/me/` `dangerous_suspended_until`).
+- **First Owner** (no procedure existed): on the host, `python manage.py create_owner --email <email> --name <name>`
+  prompts for the password twice (never an argument), creates the Owner and refuses when an active Owner exists;
+  further Owners are invited from the app (PR 3). The first sign-in enrols the TOTP.
+
 **Last-Owner recovery (host side).** Only when no other active Owner with TOTP exists; the command refuses otherwise.
 
 1. From a machine that has the `deploy` key of the control-plane VPS: `ssh deploy@cp`, `tmux new -s recover`,
@@ -182,7 +225,9 @@ revoked on password change, TOTP reset, deactivation, or removal of a dangerous 
 2. `cd /opt/cp && docker compose exec web python manage.py recover_owner --email <owner email> [--reset-password]`.
 3. The command: checks the user holds the Owner role; revokes all their sessions; clears TOTP and recovery codes; prints a
    single-use enrolment link (and with `--reset-password` a password link), valid 30 min, to the terminal only; suspends dangerous
-   permissions for 48 h; writes `AuditEvent(actor_type=host, action=owner.recovered_on_host)`; sends Telegram + email.
+   permissions for 48 h; writes `AuditEvent(actor_type=host, action=owner.recovered_on_host)`; sends Telegram + email
+   (neither carries a link). The password link needs no TOTP (the TOTP was just cleared on the host); the emailed reset
+   link always needs one.
 4. The owner opens the link, sets the password if needed, enrols TOTP, stores the new recovery codes.
 5. Record it in the control plane's ops log; `exit`, `tmux kill-session -t recover`.
 
@@ -352,4 +397,7 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
 | events after the compromise | **no**: the attacker can write valid-looking new events |
 | the attacker stopping the shipper or the alerts | detectable only from outside: the owner's monthly off-host verification (a script run on the owner's machine against the bucket) sees the gap; alerts sent from the compromised host cannot be trusted |
 
+- **Phase 1 PR 2**: `audit.services.record()` exists with these fields and writes JSON lines to the `audit` logger,
+  redacting any secret-named key in `changes`. The table, the chain and shipping arrive in PR 4 behind the same
+  function; callers do not change.
 - **Retention**: 3 years, a placeholder to confirm (OPEN_QUESTIONS.md Q9).

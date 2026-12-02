@@ -44,14 +44,59 @@ def test_only_listed_endpoints_are_unauthenticated():
     assert rc.unauthenticated_endpoint_violations() == []
 
 
+def test_every_unlisted_route_uses_the_standard_access_rules():
+    """Does not trust a 401/403: every route outside the allowlist has the default authentication and
+    IsAuthenticated itself among its permissions, for every method and action (PHASES.md, phase 1 PR 2)."""
+    assert rc.non_standard_access_violations() == []
+
+
+def test_allowlist_entries_have_reasons_and_match_routes():
+    assert all(len(reason.strip()) >= 10 for reason in rc.UNAUTHENTICATED_ALLOWLIST.values())
+    assert not [v for v in rc.non_standard_access_violations() if v.startswith("allowlist entry")]
+
+
+def test_proof_static_access_guard_sees_what_the_probe_cannot():
+    urlconf = "tests.guards.fixtures.leaky_urls"
+    violations = rc.non_standard_access_violations(urlconf=urlconf, allowlist={})
+    static = {(v.split(" ")[1] if v.split(" ")[0].isupper() else v.split(" ")[0]).rstrip(":") for v in violations}
+    probed = {v.split(" ")[1] for v in rc.unauthenticated_endpoint_violations(urlconf=urlconf, allowlist=set())}
+    assert "/header-gate/" in static and "/header-gate/" not in probed  # 403 for the probe, open with a header
+    assert {"/custom/", "/allow-or-admin/", "/read-only/", "/get-permissions/1/", "/function/", "/plain/x/"} <= static
+    assert {"/api/things/reset/", "/api/things/reset.json/"} <= static
+    assert not static & {"/protected/", "/api/things/", "/api/"}, static
+
+
+def test_proof_allowlist_needs_a_reason():
+    violations = rc.non_standard_access_violations(
+        urlconf="tests.guards.fixtures.leaky_urls", allowlist={"/custom/": "ok"}
+    )
+    assert "allowlist entry /custom/ needs a written reason (10+ chars)" in violations
+
+
+# --- the temporary Owner flag (until rbac, PR 3) ------------------------------------------------------------------
+
+
+def test_no_serializer_exposes_the_owner_flag():
+    assert rc.serializer_field_violations("is_owner") == []
+
+
+def test_proof_owner_flag_guard_catches_bad_example():
+    module = "tests.guards.fixtures.owner_serializers"
+    assert rc.serializer_field_violations("is_owner", packages=[module]) == [
+        f"{module}.Declared exposes is_owner",
+        f"{module}.Listed exposes is_owner",
+    ]
+
+
 # --- settings baseline ---------------------------------------------------------------------------------------------
 
 
 def test_drf_is_deny_by_default_and_throttled():
     drf = settings.REST_FRAMEWORK
     assert drf["DEFAULT_PERMISSION_CLASSES"] == ["rest_framework.permissions.IsAuthenticated"]
+    # The one authentication class: a full UserSession from accounts' middleware, CSRF on every unsafe request.
     # guard: not-a-secret: compares DRF setting names, not credentials
-    assert drf["DEFAULT_AUTHENTICATION_CLASSES"] == ["rest_framework.authentication.SessionAuthentication"]
+    assert drf["DEFAULT_AUTHENTICATION_CLASSES"] == ["accounts.authentication.StaffSessionAuthentication"]
     assert drf["DEFAULT_THROTTLE_CLASSES"] and drf["DEFAULT_THROTTLE_RATES"]["anon"]
     assert drf["DEFAULT_RENDERER_CLASSES"] == ["rest_framework.renderers.JSONRenderer"]
 

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Provider } from "react-redux";
 import { createBrowserRouter, RouterProvider } from "react-router";
+import { toast } from "sonner";
 
 import { Toaster } from "@/components/ui/toaster";
+import { StepUpDialog } from "@/features/auth/StepUpDialog";
 import { api } from "@/lib/api/api";
 import { setUnauthorizedHandler } from "@/lib/api/session";
 import { loginPathFor } from "@/lib/safeNext";
@@ -14,9 +16,10 @@ export function App() {
   const [router] = useState(() => createBrowserRouter(routes));
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((code) => {
       const { pathname, search } = router.state.location;
       if (pathname === "/login") return;
+      if (code === "session_expired") toast.info("Your session has ended. Sign in again.", { id: "session-expired" });
       void router.navigate(loginPathFor(pathname + search), { replace: true });
       store.dispatch(api.util.resetApiState());
     });
@@ -26,6 +29,7 @@ export function App() {
   return (
     <Provider store={store}>
       <RouterProvider router={router} />
+      <StepUpDialog />
       <Toaster />
     </Provider>
   );

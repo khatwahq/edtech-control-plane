@@ -12,8 +12,19 @@ cp .env.example .env && docker compose -f docker-compose.dev.yml up --build
 `.env.example` works as-is for a local throwaway database (set `POSTGRES_HOST_PORT` if 5432 is taken). Its values are
 clearly fake placeholders that `prod.py` refuses; replace them if the machine is shared.
 
+**Phase 1 PR 2 changes the user model** (`accounts.StaffUser` from the first migration). Reset an older dev database
+once, and copy the new `DATA_KEK` placeholder into your `.env`:
+
 ```sh
+docker compose -f docker-compose.dev.yml down -v      # drops the dev database volume
+grep DATA_KEK .env.example >> .env                     # or: cp .env.example .env
+docker compose -f docker-compose.dev.yml up --build
+docker compose -f docker-compose.dev.yml exec backend python manage.py create_owner --email you@example.test --name You
 ```
+
+`create_owner` asks for the password twice and refuses when an Owner exists. Sign in at http://localhost:5173: the
+first sign-in enrols the authenticator and shows the recovery codes once. In development every email (password-reset
+and enrolment links included) is printed to the backend console, and only there.
 
 Every port is bound to `127.0.0.1`. The SPA (Vite, port 5173) proxies `/api/` to Django (port 8000), so the browser
 sees one origin and there is no CORS (SECURITY_AND_PERMISSIONS.md §2). Session and CSRF cookies are `__Host-` and
@@ -61,7 +72,8 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | CORS | `corsheaders`, `CORS_*` settings or `Access-Control-Allow-Origin` anywhere in the repo; any `Access-Control-*` header on a response |
 | browser storage | `localStorage`, `sessionStorage`, `indexedDB`, an `Authorization` header or a bearer token in `frontend/src` (ESLint enforces the same) |
 | app boundaries | an app importing another app's modules other than `services`/`models` (`core` excepted); the guard's app list must equal the project's own `INSTALLED_APPS` |
-| endpoints | **runtime**: every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist (today only `/api/health/`) fails. It judges the real answer, so custom permissions, `AllowAny \| X`, `IsAuthenticatedOrReadOnly`, `get_permissions()` and per-action permissions are all covered. A route it cannot sample fails too |
+| endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |
+| owner flag | **runtime**: no serializer in a project module declares or lists `is_owner` (temporary until rbac, PR 3) |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
 **What the guards cannot see.** They are heuristics with known gaps, not proofs:

@@ -4,8 +4,8 @@ import { baseQuery } from "./baseQuery";
 
 /**
  * The signed-in staff user as the server sees them. Permissions come from the server only; the UI uses them to
- * hide what the user cannot do, and the server checks every request again. `GET /api/me/` arrives with accounts
- * (phase 1, PR 2); until then the protected layout always sends the user to the login page.
+ * hide what the user cannot do, and the server checks every request again. `permissions` stays empty until rbac
+ * (phase 1, PR 3).
  */
 export type PermissionScope = "all" | "own";
 
@@ -14,13 +14,15 @@ export interface Me {
   email: string;
   name: string;
   permissions: Record<string, PermissionScope>;
+  /** Dangerous permissions are suspended until then (after a recovery code or a TOTP reset); null when not. */
+  dangerous_suspended_until?: string | null;
 }
 
 /** The single API slice; feature endpoints are added with injectEndpoints. */
 export const api = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Me"],
+  tagTypes: ["Me", "Sessions"],
   endpoints: (build) => ({
     getMe: build.query<Me, void>({
       query: () => "me/",

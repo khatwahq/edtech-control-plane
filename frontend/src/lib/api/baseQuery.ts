@@ -4,10 +4,13 @@ import { toast } from "sonner";
 import { CSRF_HEADER_NAME, isUnsafeMethod, readCsrfToken } from "./csrf";
 import { toApiError, type ApiError } from "./errors";
 import { notifyUnauthorized } from "./session";
+import { requestStepUp } from "./stepUp";
 
 export interface RequestOptions {
   /** The caller shows the error itself (for example a form showing field errors). */
   silent?: boolean;
+  /** Auth endpoints (login, TOTP, links): a 401 there is an answer for the form, not a signed-out session. */
+  noAuthRedirect?: boolean;
 }
 
 /** Same origin only: an absolute URL built from the page's own origin, so no request can leave it. */
@@ -29,13 +32,10 @@ const rawBaseQuery = fetchBaseQuery({
  * - unsafe methods carry the CSRF token in X-CSRFToken;
  * - every error is turned into one shape, ApiError;
  * - 401 hands over to the registered unauthorized handler (login with a safe `next`);
+ * - 403 `step_up_required` asks for a TOTP (StepUpDialog) and retries the request once;
  * - unexpected errors (network, 5xx) show one toast, unless the caller is silent.
  */
-export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError, RequestOptions> = async (
-  args,
-  api,
-  extraOptions,
-) => {
+function withCsrf(args: string | FetchArgs): FetchArgs {
   const request: FetchArgs = typeof args === "string" ? { url: args } : { ...args };
   if (isUnsafeMethod(request.method)) {
     const token = readCsrfToken();
@@ -43,13 +43,27 @@ export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError, Reque
     if (token) headers.set(CSRF_HEADER_NAME, token);
     request.headers = headers;
   }
+  return request;
+}
 
-  const result = await rawBaseQuery(request, api, extraOptions ?? {});
+export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError, RequestOptions> = async (
+  args,
+  api,
+  extraOptions,
+) => {
+  let result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
+  if (result.error) {
+    const first = toApiError(result.error);
+    if (first.status === 403 && first.code === "step_up_required" && first.purpose) {
+      // One dialog, one retry: a second step_up_required is returned to the caller, never looped.
+      if (await requestStepUp(first.purpose)) result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
+    }
+  }
   if (!result.error) return { data: result.data, meta: result.meta };
 
   const error = toApiError(result.error);
-  if (error.status === 401) {
-    notifyUnauthorized();
+  if (error.status === 401 && !extraOptions?.noAuthRedirect) {
+    notifyUnauthorized(error.code);
   } else if (!extraOptions?.silent && (error.status === 0 || error.status >= 500)) {
     toast.error(error.message, { id: `api-${error.code}` });
   }

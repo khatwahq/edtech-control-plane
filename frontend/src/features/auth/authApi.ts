@@ -1,0 +1,100 @@
+import { api } from "@/lib/api/api";
+
+/** Where the sign-in flow goes next, as the server says. */
+export type NextStage = "mfa_pending" | "enrolment" | "full";
+
+export interface Enrolment {
+  /** otpauth:// URI. Shown this once; the server never returns the seed again after confirmation. */
+  otpauth_uri: string;
+  /** The QR code as rows of "0"/"1", drawn as SVG (no image, no inline HTML). */
+  qr: string[];
+}
+
+export interface StaffSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  ip: string | null;
+  current: boolean;
+}
+
+/** Auth forms show their own errors and a 401 there is an answer, not a sign-out. */
+const FORM = { silent: true, noAuthRedirect: true } as const;
+
+export const authApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    csrf: build.query<unknown, void>({ query: () => "auth/csrf/", extraOptions: FORM }),
+    login: build.mutation<{ next: NextStage }, { email: string; password: string }>({
+      query: (body) => ({ url: "auth/login/", method: "POST", body }),
+      extraOptions: FORM,
+    }),
+    verifyTotp: build.mutation<{ next: NextStage }, { code: string } | { recovery_code: string }>({
+      query: (body) => ({ url: "auth/totp/verify/", method: "POST", body }),
+      extraOptions: FORM,
+    }),
+    startEnrolment: build.mutation<Enrolment, void>({
+      query: () => ({ url: "auth/totp/enrol/", method: "POST", body: {} }),
+      extraOptions: FORM,
+    }),
+    confirmEnrolment: build.mutation<{ recovery_codes: string[] }, { code: string }>({
+      query: (body) => ({ url: "auth/totp/enrol/confirm/", method: "POST", body }),
+      extraOptions: FORM,
+    }),
+    redeemEnrolmentLink: build.mutation<{ next: NextStage }, { token: string; email: string; password: string }>({
+      query: (body) => ({ url: "auth/enrolment-link/", method: "POST", body }),
+      extraOptions: FORM,
+    }),
+    requestPasswordReset: build.mutation<unknown, { email: string }>({
+      query: (body) => ({ url: "auth/password-reset/", method: "POST", body }),
+      extraOptions: FORM,
+    }),
+    confirmPasswordReset: build.mutation<void, { token: string; new_password: string; code: string }>({
+      query: (body) => ({ url: "auth/password-reset/confirm/", method: "POST", body }),
+      extraOptions: FORM,
+    }),
+    logout: build.mutation<void, void>({
+      query: () => ({ url: "auth/logout/", method: "POST", body: {} }),
+      extraOptions: { noAuthRedirect: true },
+    }),
+    stepUp: build.mutation<void, { purpose: string; code: string }>({
+      query: (body) => ({ url: "auth/step-up/", method: "POST", body }),
+      extraOptions: { silent: true },
+    }),
+    stepUpTest: build.mutation<{ ok: boolean }, void>({
+      query: () => ({ url: "auth/step-up/test/", method: "POST", body: {} }),
+    }),
+    regenerateRecoveryCodes: build.mutation<{ recovery_codes: string[] }, void>({
+      query: () => ({ url: "auth/recovery-codes/", method: "POST", body: {} }),
+    }),
+    sessions: build.query<StaffSession[], void>({ query: () => "auth/sessions/", providesTags: ["Sessions"] }),
+    revokeSession: build.mutation<void, string>({
+      query: (id) => ({ url: `auth/sessions/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
+      invalidatesTags: ["Sessions"],
+    }),
+  }),
+});
+
+export const {
+  useCsrfQuery,
+  useLoginMutation,
+  useVerifyTotpMutation,
+  useStartEnrolmentMutation,
+  useConfirmEnrolmentMutation,
+  useRedeemEnrolmentLinkMutation,
+  useRequestPasswordResetMutation,
+  useConfirmPasswordResetMutation,
+  useLogoutMutation,
+  useStepUpMutation,
+  useStepUpTestMutation,
+  useRegenerateRecoveryCodesMutation,
+  useSessionsQuery,
+  useRevokeSessionMutation,
+} = authApi;
+
+/** Labels for the step-up purposes the server knows (accounts.services.STEP_UP_PURPOSES). */
+export const STEP_UP_LABELS: Record<string, string> = {
+  "step_up.test": "Test the confirmation step",
+  "recovery_codes.regenerate": "Replace your recovery codes",
+  "users.reset_totp": "Reset another user's authenticator",
+  "session.ip_changed": "Your network changed. Confirm it is you before making changes",
+};
