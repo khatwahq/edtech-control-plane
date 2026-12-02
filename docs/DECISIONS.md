@@ -39,3 +39,13 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     default). Every change of a client's approval setting takes effect 24 h later and notifies all Owners. Every live deploy
     made under `single` sends a Telegram alert. Whoever removes, deactivates or re-grants a `deploy.approve` holder cannot deploy
     alone (`single_holder` or `single`) for 30 days afterwards (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
+
+## Deviations to confirm
+
+Recorded by the PR that made them; each stays here until the owner confirms or reverses it.
+
+- **One role per staff user** (phase 1 PR 3). `UserRole` is one-to-one with `StaffUser`, not the many-to-many of
+  DATA_MODEL.md. Decision 8 and rules 3–9 hold unchanged; a user's effective permissions are simply those of their one
+  role. Reason: simplest to check and to show in the UI, and every phase-1 case fits it. Going to several roles later
+  means dropping the one-to-one constraint and taking the union in `rbac.services._grants`; no API field changes shape
+  except `role` becoming a list. *Not yet confirmed by the owner.*

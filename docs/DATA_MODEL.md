@@ -28,6 +28,17 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
   `via_enrolment_link`, `pending_totp_nonce` + `pending_totp_ciphertext` (the seed being enrolled, encrypted),
   `step_up_purpose` (the proof is for one purpose, used once) and `ip_change_pending`.
 - Primary keys are UUIDv4 from `core.BaseModel` (Python 3.13 has no `uuid7`).
+
+**As built in phase 1 PR 3** (rbac):
+
+- `StaffUser.is_owner` is gone: an Owner is a user whose `UserRole` points at the Owner role (migration `rbac 0002` moved
+  the flagged users, `accounts 0002` dropped the column). Added `StaffUser.dangerous_return_notice_pending` (the "dangerous
+  permissions are back" notice is still to be sent).
+- `Role.is_system` (not `is_owner`) marks the Owner role; a partial unique constraint allows one. Role names are unique
+  case-insensitively. The Owner role has no `RolePermission` rows: it holds the whole catalog in code.
+- `UserRole` is **one-to-one** with `StaffUser` (one role per user, DECISIONS.md "Deviations to confirm"); `role` is
+  `PROTECT`, so a role in use cannot be deleted. `RolePermission` and `UserRole` carry `effective_recorded_at`, set when
+  `grant.became_effective` was written (at once for a grant without delay).
 | `Permission` | *code, not a table*: `rbac/catalog.py` (name, scopes, dangerous) | decision 8 |
 | `Role` | name (unique), description, is_owner | Owner: cannot be deleted or edited |
 | `RolePermission` | → Role, permission (validated against the catalog), scope (`all`/`own`), added_by → StaffUser, added_at, effective_at | unique (role, permission). A **dangerous** permission added to an existing role is effective 24 h after `added_at` for every holder of the role (rule 6), and `added_by` counts as the grantor for rule 11. Seeded rows: `added_by` null, effective at install |

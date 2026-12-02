@@ -27,7 +27,8 @@ from core.security import constant_time_equals
 from vault import services as vault
 
 from . import notify, totp
-from .models import AccountLink, RecoveryCode, StaffUser, UserSession
+from .exceptions import StepUpRequired
+from .models import AccountLink, RecoveryCode, StaffUser, StaffUserManager, UserSession
 
 Stage = UserSession.Stage
 
@@ -36,6 +37,8 @@ STEP_UP_PURPOSES = {
     "step_up.test": "harmless test endpoint",
     "recovery_codes.regenerate": "regenerate recovery codes",
     "users.reset_totp": "reset another user's TOTP (Owner)",
+    "users.cancel_wait": "end another user's dangerous-permission wait now (Owner)",
+    "rbac.dangerous_grant": "grant a dangerous permission, or a role that holds one",
     "session.ip_changed": "the network changed; confirm before the next write",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
@@ -137,6 +140,7 @@ def rotate(session: UserSession, request, **changes) -> None:
 
 
 def revoke(session: UserSession, reason: str, request=None) -> None:
+    # guard: unscoped-ok: a conditional write on the session row this function was given
     updated = UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(
         revoked_at=timezone.now(), revoked_reason=reason
     )
@@ -153,6 +157,7 @@ def revoke(session: UserSession, reason: str, request=None) -> None:
 
 
 def revoke_all(user: StaffUser, reason: str, request=None, *, keep: UserSession | None = None) -> int:
+    # guard: unscoped-ok: revokes every session of the given user (a system action, nothing is shown)
     sessions = UserSession.objects.filter(user=user, revoked_at__isnull=True)
     if keep is not None:
         sessions = sessions.exclude(pk=keep.pk)
@@ -176,6 +181,7 @@ def resolve_session(request) -> SessionCheck:
     if parsed is None:
         return SessionCheck(None, "expired" if request.COOKIES.get(settings.SESSION_COOKIE_NAME) else "none")
     ident, secret = parsed
+    # guard: unscoped-ok: authentication itself: finds the session named by the cookie, then checks its secret
     session = UserSession.objects.select_related("user").filter(pk=ident).first()
     if session is None or not constant_time_equals(session.session_key_hash, vault.keyed_digest("session", secret)):
         return SessionCheck(None, "expired")
@@ -211,6 +217,7 @@ def resolve_session(request) -> SessionCheck:
             changes["ip_change_pending"] = True
     if changes or now - session.last_seen_at >= timedelta(seconds=_conf("LAST_SEEN_WRITE_SECONDS")):
         changes["last_seen_at"] = now
+        # guard: unscoped-ok: a write on the session row of this request
         UserSession.objects.filter(pk=session.pk).update(**changes)
         for name, value in changes.items():
             setattr(session, name, value)
@@ -238,7 +245,8 @@ def _dummy_password_check(password: str) -> None:
 
 
 def _find_user(email: str) -> StaffUser | None:
-    return StaffUser.objects.filter(email=StaffUser.objects.normalize(email)).first()
+    # guard: unscoped-ok: authentication itself: finds the account by email before anyone is signed in
+    return StaffUser.objects.filter(email=StaffUserManager.normalize(email)).first()
 
 
 def _is_locked(user: StaffUser) -> bool:
@@ -251,12 +259,14 @@ def register_failure(user: StaffUser, request=None) -> None:
     Failures during a lock are not counted, so nobody can extend someone else's lock indefinitely."""
     if _is_locked(user):
         return
+    # guard: unscoped-ok: a write on the account row this function was given (failure counter)
     StaffUser.objects.filter(pk=user.pk).update(failed_logins=F("failed_logins") + 1)
     user.refresh_from_db(fields=["failed_logins", "locked_until"])
     over = user.failed_logins - _conf("LOCKOUT_THRESHOLD")
     if over >= 0:
         seconds = min(_conf("LOCKOUT_BASE_SECONDS") * (2 ** min(over, 20)), _conf("LOCKOUT_MAX_SECONDS"))
         until = timezone.now() + timedelta(seconds=seconds)
+        # guard: unscoped-ok: a write on the account row this function was given (lock)
         StaffUser.objects.filter(pk=user.pk).update(locked_until=until)
         user.locked_until = until
         _record(
@@ -269,6 +279,7 @@ def register_failure(user: StaffUser, request=None) -> None:
 
 
 def _clear_failures(user: StaffUser) -> None:
+    # guard: unscoped-ok: a write on the account row this function was given (failure counter)
     StaffUser.objects.filter(pk=user.pk).update(failed_logins=0, locked_until=None)
     user.failed_logins, user.locked_until = 0, None
 
@@ -332,6 +343,7 @@ def verify_user_totp(user: StaffUser, code: str) -> bool:
     if step is None:
         return False
     claimed = (
+        # guard: unscoped-ok: claims the TOTP step on the account row this function was given
         StaffUser.objects.filter(pk=user.pk)
         .filter(Q(last_totp_step__isnull=True) | Q(last_totp_step__lt=step))
         .update(last_totp_step=step)
@@ -342,6 +354,7 @@ def verify_user_totp(user: StaffUser, code: str) -> bool:
 
 def _mfa_failure(session: UserSession, request, step: str) -> None:
     register_failure(session.user, request)
+    # guard: unscoped-ok: a write on the session row of this request
     UserSession.objects.filter(pk=session.pk).update(mfa_failures=F("mfa_failures") + 1)
     session.refresh_from_db(fields=["mfa_failures"])
     _record("auth.login.failed", request, user=session.user, session=session, result="failed", changes={"step": step})
@@ -384,16 +397,23 @@ def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: 
         return None
     rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now())
     _clear_failures(user)
+    # guard: unscoped-ok: a write on the account row that just signed in
     StaffUser.objects.filter(pk=user.pk).update(last_login=timezone.now())
     _record("auth.login.succeeded", request, user=user, session=session)
     return Stage.FULL
 
 
 def _suspend_dangerous(user: StaffUser, *, hours: int):
+    """Suspends the user's dangerous permissions until now + ``hours`` (never shortens a longer suspension). When it
+    ends, beat sends the "dangerous permissions are back" notice (``announce_returned_permissions``)."""
     until = timezone.now() + timedelta(hours=hours)
     if user.dangerous_suspended_until is None or user.dangerous_suspended_until < until:
-        StaffUser.objects.filter(pk=user.pk).update(dangerous_suspended_until=until)
+        # guard: unscoped-ok: a write on the account row this function was given (suspension)
+        StaffUser.objects.filter(pk=user.pk).update(
+            dangerous_suspended_until=until, dangerous_return_notice_pending=True
+        )
         user.dangerous_suspended_until = until
+        user.dangerous_return_notice_pending = True
     return user.dangerous_suspended_until
 
 
@@ -408,6 +428,7 @@ def start_enrolment(session: UserSession) -> dict:
     this once. Starting again replaces it. The user's confirmed seed (if any) is untouched until confirmation."""
     secret = totp.new_secret()
     value = vault.encrypt(secret, table=_SESSION_TOTP[0], row_id=str(session.pk), field=_SESSION_TOTP[1])
+    # guard: unscoped-ok: a write on the enrolment session row of this request
     UserSession.objects.filter(pk=session.pk).update(
         pending_totp_nonce=value.nonce, pending_totp_ciphertext=value.ciphertext
     )
@@ -431,6 +452,7 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
     user = session.user
     value = vault.encrypt(secret, table=_USER_TOTP[0], row_id=str(user.pk), field=_USER_TOTP[1])
     with transaction.atomic():
+        # guard: unscoped-ok: a write on the account row that owns this enrolment session
         StaffUser.objects.filter(pk=user.pk).update(
             totp_key_version=value.key_version,
             totp_nonce=value.nonce,
@@ -491,6 +513,7 @@ def generate_recovery_codes(user: StaffUser) -> list[str]:
         for _ in range(RECOVERY_CODE_COUNT)
     ]
     with transaction.atomic():
+        # guard: unscoped-ok: replaces the recovery codes of the given user (nothing is shown)
         RecoveryCode.objects.filter(user=user).delete()
         RecoveryCode.objects.bulk_create(
             RecoveryCode(user=user, code_hmac=vault.keyed_digest("recovery-code", raw)) for raw in raw_codes
@@ -506,11 +529,13 @@ def use_recovery_code(user: StaffUser, value: str) -> bool:
         return False
     given = vault.keyed_digest("recovery-code", normalized)
     match = None
+    # guard: unscoped-ok: compares the given user's own unused codes in constant time
     for row in RecoveryCode.objects.filter(user=user, used_at__isnull=True):
         if constant_time_equals(row.code_hmac, given):
             match = row
     if match is None:
         return False
+    # guard: unscoped-ok: claims the matched code row once
     return bool(RecoveryCode.objects.filter(pk=match.pk, used_at__isnull=True).update(used_at=timezone.now()))
 
 
@@ -549,9 +574,19 @@ def step_up(session: UserSession, purpose: str, code: str, request) -> bool:
     return True
 
 
+def require_step_up(session: UserSession | None, purpose: str) -> None:
+    """Consumes a step-up proof for ``purpose`` or raises ``403 step_up_required``. For services that decide only
+    after validation whether a step-up is needed (a dangerous grant); call it last, inside the write's transaction."""
+    if purpose not in STEP_UP_PURPOSES:
+        raise ValueError(f"unknown step-up purpose {purpose!r}")
+    if session is None or not consume_step_up(session, purpose):
+        raise StepUpRequired(purpose)
+
+
 def consume_step_up(session: UserSession, purpose: str) -> bool:
     """True once per proof: the proof must name ``purpose`` and be younger than STEP_UP_SECONDS."""
     fresh_after = timezone.now() - timedelta(seconds=_conf("STEP_UP_SECONDS"))
+    # guard: unscoped-ok: consumes the proof on the session row of this request
     consumed = UserSession.objects.filter(
         pk=session.pk, revoked_at__isnull=True, step_up_purpose=purpose, step_up_at__gt=fresh_after
     ).update(step_up_purpose="", step_up_at=None)
@@ -572,6 +607,7 @@ def create_link(user: StaffUser, purpose: str, *, created_by: StaffUser | None =
     the URL fragment, so it never reaches a server log or a Referer header."""
     secret = _new_secret()
     with transaction.atomic():
+        # guard: unscoped-ok: supersedes the given user's earlier links (nothing is shown)
         AccountLink.objects.filter(user=user, purpose=purpose, used_at__isnull=True).update(used_at=timezone.now())
         link = AccountLink.objects.create(
             user=user,
@@ -588,6 +624,7 @@ def _valid_link(token: str, purposes: set[str]) -> AccountLink | None:
     if parsed is None:
         return None
     ident, secret = parsed
+    # guard: unscoped-ok: link redemption itself: finds the link named by the token, then checks its secret
     link = AccountLink.objects.select_related("user").filter(pk=ident).first()
     given = vault.keyed_digest("account-link", secret)
     if link is None or not constant_time_equals(link.token_hmac, given):
@@ -600,6 +637,7 @@ def _valid_link(token: str, purposes: set[str]) -> AccountLink | None:
 
 
 def _claim_link(link: AccountLink) -> bool:
+    # guard: unscoped-ok: claims the link row once
     return bool(AccountLink.objects.filter(pk=link.pk, used_at__isnull=True).update(used_at=timezone.now()))
 
 
@@ -632,6 +670,7 @@ def request_password_reset(email: str, request) -> None:
 
 
 def send_password_reset_email(user_id: str) -> None:
+    # guard: unscoped-ok: Celery task by id: the account the reset was requested for
     user = StaffUser.objects.filter(pk=user_id, is_active=True).first()
     if user is None or not user.has_totp:
         return
@@ -681,7 +720,7 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
         raise LinkError
     user = link.user
     password_ok = user.check_password(password)
-    email_ok = constant_time_equals(user.email, StaffUser.objects.normalize(email))
+    email_ok = constant_time_equals(user.email, StaffUserManager.normalize(email))
     if not (password_ok and email_ok):
         _link_failure(link, request, "auth.enrolment_link.failed", "password")
         raise LinkError
@@ -697,6 +736,7 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
 
 
 def _clear_totp(user: StaffUser) -> None:
+    # guard: unscoped-ok: a write on the account row this function was given (TOTP reset)
     StaffUser.objects.filter(pk=user.pk).update(
         totp_key_version=None,
         totp_nonce=None,
@@ -708,6 +748,7 @@ def _clear_totp(user: StaffUser) -> None:
         failed_logins=0,
         locked_until=None,
     )
+    # guard: unscoped-ok: deletes the given user's recovery codes (TOTP reset)
     RecoveryCode.objects.filter(user=user).delete()
     user.refresh_from_db()
 
@@ -748,16 +789,19 @@ class HostCommandError(Exception):
 
 
 def create_owner(email: str, name: str, password: str) -> StaffUser:
-    """The first Owner, created on the host. Refused if an active Owner exists: later Owners are invited (PR 3)."""
-    # guard: unscoped-ok: host-side command, no request user
-    if StaffUser.objects.filter(is_owner=True, is_active=True).exists():
-        raise HostCommandError("an active Owner already exists; invite further Owners from the app")
+    """The first Owner, created on the host, holding the Owner role. Refused if an active Owner exists."""
+    from rbac import services as rbac  # rbac depends on accounts; imported here to keep the import graph acyclic
+
+    if rbac.active_owner_exists():
+        raise HostCommandError("an active Owner already exists")
     if _find_user(email) is not None:
         raise HostCommandError("a user with this email already exists")
-    user = StaffUser(email=email, name=name, is_owner=True)
+    user = StaffUser(email=email, name=name)
     validate_password(password, user)
     user.set_password(password)
-    user.save()
+    with transaction.atomic():
+        user.save()
+        rbac.make_owner_on_host(user)
     audit.record(
         "owner.created_on_host",
         actor_type="host",
@@ -772,12 +816,12 @@ def create_owner(email: str, name: str, password: str) -> StaffUser:
 def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]:
     """Last-Owner recovery on the host (SECURITY §5.3). Returns the enrolment link (and a password link); the caller
     prints them to the terminal only. Nothing secret is logged, emailed or sent to Telegram."""
+    from rbac import services as rbac  # see create_owner
+
     user = _find_user(email)
-    if user is None or not user.is_owner or not user.is_active:
+    if user is None or not user.is_active or not rbac.is_owner(user):
         raise HostCommandError("no active Owner with this email")
-    others = StaffUser.objects.filter(is_owner=True, is_active=True, totp_confirmed_at__isnull=False).exclude(
-        pk=user.pk
-    )
+    others = rbac.active_owners().filter(totp_confirmed_at__isnull=False).exclude(pk=user.pk)
     if others.exists():
         raise HostCommandError("another active Owner with TOTP exists: they must reset this TOTP in the app")
     with transaction.atomic():
@@ -801,3 +845,92 @@ def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]
         "links were shown on the host terminal only. If this was not you, treat the host as compromised.",
     )
     return enrol_url, password_url
+
+
+def cancel_dangerous_wait(actor: StaffUser, target: StaffUser, reason: str, request) -> bool:
+    """An Owner ends another user's dangerous-permission wait now (SECURITY §5.3: after a TOTP reset, or the 24 h after
+    a recovery code). The user and the other Owners are told. False if there was no wait to end."""
+    now = timezone.now()
+    with transaction.atomic():
+        before = (
+            StaffUser.objects.select_for_update()  # guard: unscoped-ok: the caller found target through for_user
+            .filter(pk=target.pk, dangerous_suspended_until__gt=now)
+            .values_list("dangerous_suspended_until", flat=True)
+            .first()
+        )
+        if before is None:
+            return False
+        # guard: unscoped-ok: a write on the row the caller found through for_user
+        StaffUser.objects.filter(pk=target.pk).update(
+            dangerous_suspended_until=None, dangerous_return_notice_pending=False
+        )
+        _record(
+            "users.dangerous_wait_cancelled",
+            request,
+            actor_id=actor.pk,
+            target_type="staff_user",
+            target_id=target.pk,
+            reason=reason,
+            changes={"dangerous_suspended_until": [before.isoformat(), None]},
+        )
+    target.dangerous_suspended_until, target.dangerous_return_notice_pending = None, False
+    notify.email_user(
+        target,
+        "Dangerous permissions are active again",
+        f"An Owner ended your waiting period. Reason: {reason}. If you did not expect this, contact an Owner.",
+    )
+    notify.owners(
+        f"Waiting period ended early for {target.email}",
+        f"Ended by {actor.email}. Reason: {reason}. Their dangerous permissions are active again.",
+        exclude=actor,
+    )
+    return True
+
+
+def announce_returned_permissions(now=None) -> int:
+    """Beat: for every user whose dangerous-permission suspension has ended (recovery code, TOTP reset, host recovery),
+    once: an audit event, an email to the user and a notice to the Owners (SECURITY §5.2, §5.3)."""
+    now = now or timezone.now()
+    count = 0
+    # guard: unscoped-ok: system task over every user whose suspension ended; nothing is shown to a user
+    due = StaffUser.objects.filter(dangerous_return_notice_pending=True, dangerous_suspended_until__lte=now)
+    for user in due:
+        # guard: unscoped-ok: claims the notice once, even if two beat runs overlap
+        claimed = StaffUser.objects.filter(pk=user.pk, dangerous_return_notice_pending=True).update(
+            dangerous_return_notice_pending=False
+        )
+        if not claimed:
+            continue
+        count += 1
+        audit.record(
+            "users.dangerous_permissions_returned",
+            actor_type="system",
+            target_type="staff_user",
+            target_id=user.pk,
+            changes={"dangerous_suspended_until": user.dangerous_suspended_until.isoformat()},
+        )
+        notify.email_user(
+            user,
+            "Dangerous permissions are active again",
+            "The waiting period after your account recovery has ended: your dangerous permissions are active again.",
+        )
+        notify.owners(
+            f"Dangerous permissions are active again for {user.email}",
+            "The waiting period after an account recovery (recovery code or authenticator reset) has ended.",
+        )
+    return count
+
+
+# --- notices, for apps that have no notifications app yet (ARCHITECTURE.md §2) -------------------------------------
+
+
+def notify_user(user: StaffUser, subject: str, body: str) -> None:
+    notify.email_user(user, subject, body)
+
+
+def notify_owners(subject: str, body: str, *, exclude: StaffUser | None = None) -> None:
+    notify.owners(subject, body, exclude=exclude)
+
+
+def alert_telegram(severity: str, text: str) -> None:
+    notify.telegram(severity, text)

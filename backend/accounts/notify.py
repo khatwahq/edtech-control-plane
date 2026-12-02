@@ -33,7 +33,7 @@ def email_user(user: StaffUser, subject: str, body: str) -> None:
 
 def owners(subject: str, body: str, *, exclude: StaffUser | None = None) -> None:
     # guard: unscoped-ok: system notice to every active Owner, not a list shown to a user
-    recipients = StaffUser.objects.filter(is_owner=True, is_active=True)
+    recipients = StaffUser.objects.filter(rbac_role__role__is_system=True, is_active=True)  # the Owner role
     if exclude is not None:
         recipients = recipients.exclude(pk=exclude.pk)
     for owner in recipients:

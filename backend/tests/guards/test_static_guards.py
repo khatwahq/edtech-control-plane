@@ -36,23 +36,97 @@ def test_proof_serializer_guard_catches_bad_example():
     assert any("'__all__'" in v for v in violations) and any("exclude" in v for v in violations)
 
 
-# 2. view querysets ------------------------------------------------------------------------------------------------
+# 2. querysets: every app module (views, serializers, mixins, services, tasks, commands) --------------------------
 
 
-def test_view_querysets_come_from_for_user():
-    assert _scan_backend(s.scan_view_querysets) == []
+def _scan_apps(scanner) -> list[str]:
+    violations: list[str] = []
+    for path in s.app_python_files():
+        violations += scanner(_read(path), path)
+    return violations
 
 
-def test_proof_queryset_guard_catches_bad_example():
+def test_app_files_cover_every_kind_of_module():
+    names = {str(p.relative_to(s.BACKEND_ROOT)) for p in s.app_python_files()}
+    assert {"accounts/services.py", "accounts/serializers.py", "rbac/views.py", "rbac/services.py"} <= names
+    assert {"rbac/management/commands/remove_owner.py", "accounts/tasks.py"} <= names
+    assert not any("/migrations/" in n or n.startswith("tests/") for n in names)
+
+
+def test_querysets_come_from_for_user():
+    assert _scan_apps(s.scan_querysets) == []
+
+
+def test_proof_queryset_guard_catches_bad_view_example():
     path = FIX / "views" / "views.py"
-    violations = s.scan_view_querysets(_read(FIX / "views" / "views.py.txt"), path)
+    violations = s.scan_querysets(_read(FIX / "views" / "views.py.txt"), path)
     # .objects.all(), .objects.filter(), ._default_manager; not for_user(), not the reviewed exception
     assert [v.split(":")[1] for v in violations] == ["5", "9", "10"], violations
 
 
+def test_proof_queryset_guard_catches_services_mixins_related_managers_prefetch_and_serializers():
+    violations = s.scan_querysets(_read(FIX / "bad_querysets.py.txt"), FIX / "bad_querysets.py")
+    lines = sorted(int(v.split(":")[1]) for v in violations)
+    # 6 service, 11 get_object_or_404 in a mixin, 15 .all(), 16 .filter(), 17 note_set, 18 .get(pk=),
+    # 23 prefetch_related("notes"), 24 Prefetch with an unscoped queryset (and its .objects.all()),
+    # 29 related field with an unscoped queryset (and a bare for_user is not a call), 30 _base_manager + related field
+    assert lines == [6, 11, 15, 16, 17, 18, 23, 24, 24, 29, 30, 30], violations
+
+
 def test_proof_queryset_guard_needs_a_reason():
     source = "def v(request):\n    # guard: unscoped-ok: short\n    return M.objects.all()\n"
-    assert s.scan_view_querysets(source, Path("app/views.py")) != []
+    assert s.scan_querysets(source, Path("app/services.py")) != []
+
+
+# 2b. permission keys ----------------------------------------------------------------------------------------------
+
+
+def _project_catalog() -> dict[str, str]:
+    from rbac import catalog
+
+    own_apps = {app.split(".")[0] for app in s.APPS | {"core"}}
+    return {p.key: p.reserved for p in catalog.permissions() if p.app in own_apps}
+
+
+def test_every_permission_key_in_code_is_in_the_catalog_and_every_key_is_used_or_reserved():
+    from rbac import catalog
+
+    known = catalog.keys()
+    used: set[str] = set()
+    violations: list[str] = []
+    for path in s.app_python_files():
+        if path.name in {"catalog.py", "permission_catalog.py"}:
+            continue  # the registrations themselves are not uses
+        found, bad = s.scan_permission_keys(_read(path), path, known)
+        used |= found
+        violations += bad
+    assert violations == []
+    assert s.catalog_usage_violations(_project_catalog(), used) == []
+    assert {"users.view", "users.manage", "roles.manage"} <= used
+
+
+def test_phase_one_catalog_is_exactly_what_phase_one_needs():
+    assert _project_catalog().keys() == {
+        "users.view",
+        "users.manage",
+        "roles.manage",
+        "sessions.revoke_any",
+        "audit.view",
+    }
+
+
+def test_proof_permission_key_guard_catches_bad_example():
+    known = {"roles.manage", "users.view", "users.manage", "audit.view"}
+    used, violations = s.scan_permission_keys(
+        _read(FIX / "bad_permission_keys.py.txt"), FIX / "bad_permission_keys.py", known
+    )
+    bad = sorted(v.split("permission ")[1].split(" ")[0] for v in violations)
+    assert bad == ["'audit.veiw'", "'clients.edit'", "'role.manage'", "'roles.delete'", "'users.mange'"], violations
+    assert used == {"roles.manage", "users.view"}  # "auth.login.failed" is an audit action, not a key position
+    report = s.catalog_usage_violations({"roles.manage": "", "users.manage": "", "audit.view": "PR 4 builds it"}, used)
+    assert report == ["catalog key 'users.manage' is used by no code and not reserved (give a reason or remove it)"]
+    stale = s.catalog_usage_violations({"roles.manage": "reserved for later"}, used)
+    assert stale == ["catalog key 'roles.manage' is used now: drop its reserved reason"]
 
 
 # 3. secrets and shell ---------------------------------------------------------------------------------------------

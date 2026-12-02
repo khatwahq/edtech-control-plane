@@ -13,6 +13,7 @@ def check_scoped_managers(app_configs=None, models=None, **kwargs):
     for model in apps.get_models() if models is None else models:
         if not issubclass(model, BaseModel) or model._meta.abstract:
             continue
+        # guard: unscoped-ok: introspects the manager's class; builds no query
         queryset_class = type(model._default_manager.get_queryset())
         if not issubclass(queryset_class, ScopedQuerySet):
             errors.append(

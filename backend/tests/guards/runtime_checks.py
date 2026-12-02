@@ -193,7 +193,12 @@ def non_standard_access_violations(urlconf: str | None = None, allowlist=UNAUTHE
     return sorted(set(violations))
 
 
-# --- the temporary Owner flag is never exposed or settable through the API ---------------------------------------
+# --- who is an Owner is never settable through the API ---------------------------------------------------------------
+#
+# The temporary is_owner flag is gone (phase 1 PR 3): no serializer may declare or list it again. The Owner role's
+# marker, Role.is_system, may be shown (the roles list marks the Owner role as locked) but never written: any
+# serializer field named is_system must be read-only. Assigning the Owner role is refused by rbac.services (tested
+# per endpoint).
 
 
 def serializer_field_violations(field_name: str, packages=None) -> list[str]:
@@ -290,4 +295,55 @@ def model_serializer_violations(packages=None) -> list[str]:
             violations.append(f"{label}: Meta.exclude")
         if getattr(meta, "depth", 0):
             violations.append(f"{label}: Meta.depth")
+    return sorted(violations)
+
+
+# --- serializers never read or write related rows unscoped ----------------------------------------------------------
+
+
+def _project_serializers(packages) -> list[tuple[str, type]]:
+    import sys
+
+    from rest_framework.serializers import BaseSerializer, ModelSerializer
+
+    modules = import_modules(packages)
+    found: dict[type, str] = {}
+    for module_name in modules:
+        for attr, value in vars(sys.modules[module_name]).items():
+            if not (isinstance(value, type) and issubclass(value, BaseSerializer)):
+                continue
+            if not any(value.__module__ == p or value.__module__.startswith(f"{p}.") for p in packages):
+                continue
+            if issubclass(value, ModelSerializer) and getattr(value, "Meta", None) is None:
+                continue  # an abstract base (StrictModelSerializer itself)
+            found.setdefault(value, f"{module_name}.{attr}")
+    return sorted(((label, cls) for cls, label in found.items()), key=lambda item: item[0])
+
+
+def serializer_scope_violations(packages=None) -> list[str]:
+    """Builds every serializer's fields (implicit ones included) and flags: a writable related field (DRF gives it a
+    class-level ``queryset``, unscoped: take an id and resolve it with for_user in the view instead); a nested list of
+    model serializers (it reads a related manager unscoped: use a SerializerMethodField with for_user); a writable
+    ``is_system``; any ``is_owner``."""
+    from rest_framework import serializers as drf
+
+    packages = list(project_apps() if packages is None else packages)
+    violations = []
+    for label, cls in _project_serializers(packages):
+        try:
+            fields = cls().fields
+        except Exception as exc:  # a serializer whose fields cannot be built is not reviewed
+            violations.append(f"{label}: fields cannot be built ({exc!r})")
+            continue
+        for name, field in fields.items():
+            if isinstance(field, (drf.RelatedField, drf.ManyRelatedField)) and not field.read_only:
+                violations.append(f"{label}.{name}: writable related field (unscoped queryset)")
+            if isinstance(field, drf.ListSerializer) and isinstance(field.child, drf.ModelSerializer):
+                violations.append(
+                    f"{label}.{name}: nested list of {type(field.child).__name__} (unscoped related rows)"
+                )
+            if name == "is_system" and not field.read_only:
+                violations.append(f"{label}.{name}: is_system is writable")
+            if name == "is_owner":
+                violations.append(f"{label}.{name}: exposes is_owner")
     return sorted(violations)

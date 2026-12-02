@@ -15,11 +15,8 @@ from core.querysets import ScopedManager, ScopedQuerySet
 
 
 class StaffUserQuerySet(ScopedQuerySet):
-    def scope_for(self, user):
-        # Temporary until rbac (PR 3): an Owner sees every staff user, anyone else only themselves.
-        if getattr(user, "is_owner", False):
-            return self.all()
-        return self.filter(pk=user.pk)
+    scope_permissions = frozenset({"users.view", "users.manage"})
+    owner_field = "pk"  # SELF: the user themselves
 
 
 class StaffUserManager(BaseUserManager.from_queryset(StaffUserQuerySet)):  # type: ignore[misc]
@@ -57,11 +54,11 @@ class StaffUser(AbstractBaseUser, BaseModel):
     invited_by = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     invited_at = models.DateTimeField(null=True, blank=True)
     dangerous_suspended_until = models.DateTimeField(null=True, blank=True)
+    # Set with a suspension; cleared when the "dangerous permissions are back" notice is sent, or the wait cancelled.
+    dangerous_return_notice_pending = models.BooleanField(default=False)
     last_approver_action_at = models.DateTimeField(null=True, blank=True)
 
-    # TEMPORARY until rbac (PR 3) replaces it with the Owner role and a data migration. Set only by host-side
-    # commands (create_owner); no serializer exposes it and no API sets it (a guard test checks both).
-    is_owner = models.BooleanField(default=False)
+    # Who is an Owner: the Owner role (rbac.UserRole on the system role), set only by host-side commands.
 
     USERNAME_FIELD = "email"
     EMAIL_FIELD = "email"
@@ -85,8 +82,7 @@ class StaffUser(AbstractBaseUser, BaseModel):
 
 
 class RecoveryCodeQuerySet(ScopedQuerySet):
-    def scope_for(self, user):
-        return self.filter(user=user)
+    owner_field = "user"  # SELF only: no catalog permission lists another user's rows
 
 
 class RecoveryCode(BaseModel):
@@ -100,8 +96,7 @@ class RecoveryCode(BaseModel):
 
 
 class UserSessionQuerySet(ScopedQuerySet):
-    def scope_for(self, user):
-        return self.filter(user=user)
+    owner_field = "user"  # SELF only: no catalog permission lists another user's rows
 
     def live(self):
         return self.filter(revoked_at__isnull=True)
@@ -152,8 +147,7 @@ class UserSession(BaseModel):
 
 
 class AccountLinkQuerySet(ScopedQuerySet):
-    def scope_for(self, user):
-        return self.filter(user=user)
+    owner_field = "user"  # SELF only: no catalog permission lists another user's rows
 
 
 class AccountLink(BaseModel):

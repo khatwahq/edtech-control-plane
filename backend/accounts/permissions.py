@@ -3,6 +3,8 @@ used only by the anonymous endpoints on the guard allowlist."""
 
 from rest_framework.permissions import BasePermission
 
+from rbac import services as rbac
+
 from . import services
 from .exceptions import StepUpRequired
 
@@ -26,11 +28,11 @@ class EnrolmentSession(InSessionStage):
     stage = services.Stage.ENROLMENT
 
 
-class IsOwnerFlag(BasePermission):
-    """TEMPORARY (until rbac, PR 3): the ``is_owner`` flag set by host-side commands only."""
+class IsOwner(BasePermission):
+    """The user holds the Owner role (rbac; assigned on the host only)."""
 
     def has_permission(self, request, view):
-        return bool(getattr(request.user, "is_owner", False))
+        return rbac.is_owner(request.user)
 
 
 def step_up(purpose: str) -> type[BasePermission]:

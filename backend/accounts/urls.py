@@ -21,4 +21,5 @@ urlpatterns = [
     path("auth/step-up/test/", views.StepUpTestView.as_view(), name="auth-step-up-test"),
     path("auth/recovery-codes/", views.RecoveryCodesView.as_view(), name="auth-recovery-codes"),
     path("users/<uuid:pk>/reset-totp/", views.UserTotpResetView.as_view(), name="user-reset-totp"),
+    path("users/<uuid:pk>/cancel-wait/", views.UserCancelWaitView.as_view(), name="user-cancel-wait"),
 ]

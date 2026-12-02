@@ -61,7 +61,7 @@ def _redeem_enrolment_link_and_enrol(user: StaffUser, token: str, clock) -> byte
 
 
 def test_recover_owner_gets_a_locked_owner_back_in_even_if_the_lock_is_renewed(clock):
-    owner, _ = make_user("owner@example.test", is_owner=True)
+    owner, _ = make_user("owner@example.test", owner=True)
     _lock_from_outside(owner)
 
     out = StringIO()

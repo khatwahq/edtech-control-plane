@@ -1,4 +1,4 @@
-"""Known-bad: serializers that expose the temporary Owner flag. The guard must flag both."""
+"""Known-bad: serializers that expose the removed Owner flag. The guard must flag both."""
 
 from rest_framework import serializers
 
@@ -11,6 +11,8 @@ class Declared(serializers.Serializer):
 
 
 class Listed(StrictModelSerializer):
+    is_owner = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = StaffUser
         fields = ["id", "is_owner"]

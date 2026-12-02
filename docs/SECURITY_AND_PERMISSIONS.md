@@ -214,13 +214,20 @@ Phase 1 PR 2 details:
 - An **enrolment link** works only with the account's email and password, and is single-use. After a TOTP reset, the
   password alone never enrols a new authenticator (`StaffUser.enrolment_link_required`).
 - Links carry their token in the URL **fragment**, which no server log or Referer header sees.
-- Until rbac (PR 3), "Owner" is a temporary `StaffUser.is_owner` flag, set only by the host commands below; no serializer
-  exposes it and no API sets it (a guard test checks both). PR 3 replaces it with the Owner role and a migration.
-- Deferred to PR 3 (they need roles): an Owner cancelling a waiting period, and the notice when dangerous permissions
-  return. The countdown is visible (`/api/me/` `dangerous_suspended_until`).
+- "Owner" is the Owner role (phase 1 PR 3 replaced the temporary `StaffUser.is_owner` flag with it and a migration). It is
+  assigned only by `create_owner` and removed only by `remove_owner` (host commands); no API assigns or removes it, and no
+  serializer can write `Role.is_system` (guard tests).
+- Phase 1 PR 3: any Owner can **end** another user's waiting period (`POST /api/users/<id>/cancel-wait/`: Owner role,
+  step-up `users.cancel_wait`, a written reason; never one's own); the dangerous permissions return at once, the user and
+  the other Owners are emailed, and it is audited (`users.dangerous_wait_cancelled`). When a wait ends by itself (after a
+  recovery code, a TOTP reset or `recover_owner`), beat sends the user and the Owners a notice once
+  (`users.dangerous_permissions_returned`). The countdown is visible (`/api/me/` `dangerous_suspended_until`).
 - **First Owner** (no procedure existed): on the host, `python manage.py create_owner --email <email> --name <name>`
-  prompts for the password twice (never an argument), creates the Owner and refuses when an active Owner exists;
-  further Owners are invited from the app (PR 3). The first sign-in enrols the TOTP.
+  prompts for the password twice (never an argument), creates the Owner and refuses when an active Owner exists. The
+  first sign-in enrols the TOTP. Further Owners: not built yet (there is no invitation flow, and the API never assigns the
+  Owner role; see §6.1a).
+- **Removing an Owner** (phase 1 PR 3): on the host, `python manage.py remove_owner --email <email> (--role <name> |
+  --no-role)`. It locks every Owner row and refuses when no other active Owner would remain; Telegram + Owner notice.
 
 **Last-Owner recovery (host side).** Only when no other active Owner with TOTP exists; the command refuses otherwise.
 
@@ -326,6 +333,31 @@ Added after review:
     | 2 people | O | P is linked → `single_holder`, reason + Telegram | P eligible → `second_person`; P away → `owner_bypass`, reason + Telegram |
     | 3 people: O invited P and Q | P | O linked, Q eligible → `second_person` (Q) | O or Q approves |
     | 3 people | O | P and Q linked → `single_holder`, reason + Telegram | P or Q approves; or `owner_bypass` |
+
+### 6.1a As built in phase 1 PR 3
+
+- **Catalog** (`rbac/catalog.py`): only phase-1 keys are registered: `users.view`, `users.manage` (dangerous),
+  `roles.manage` (dangerous), `sessions.revoke_any` (dangerous, reserved: no endpoint yet), `audit.view` (reserved until the
+  audit table, PR 4). A later app adds its own keys in `<app>/permission_catalog.py` (no import of rbac); the catalog is
+  frozen after startup. A guard fails on a key used in code that is not registered, and on a key neither used nor reserved.
+  "none" is not a stored scope: it is not holding the permission.
+- **Reading roles** needs `roles.manage`, `users.view` or `users.manage` (the catalog has no `roles.view`; whoever assigns
+  roles must see them). Reading staff users needs `users.view` or `users.manage`.
+- **Rule 3, edits and deletes**: changing or deleting a role also needs every permission it holds now, at its scope (you
+  cannot strip what you could not grant). A role in use cannot be deleted (409).
+- **Rule 6, as built**: creating a role with a dangerous permission needs the step-up (`rbac.dangerous_grant`) but no
+  delay (the role has no holders; the delay applies when it is assigned). Adding a dangerous permission to an existing
+  role, or assigning a role that holds one, needs the step-up, is delayed 24 h (`RBAC.GRANT_DELAY_HOURS`) and notifies
+  all Owners; the role's other permissions apply at once. Widening a dangerous permission from `own` to `all` is refused:
+  remove it and add it again (a new 24 h grant). The Owner's immediate option needs a written reason (10+ characters),
+  writes `grant.made_immediate` and sends a critical Telegram alert. Beat writes `grant.became_effective` once.
+- **Removal**: immediate. Every user who loses a dangerous permission (removed from their role, narrowed, or by a change
+  of role) has all sessions revoked (`dangerous_permission_removed`).
+- **Rule 9**: applies to role assignment and to the Owner's TOTP reset and wait cancel. Pending and suspended permissions
+  of the target count; a suspended actor's dangerous permissions do not.
+- **Not built in PR 3**: invitations (no endpoint exists; `rbac.services.assign_role` is the check an invitation must
+  call), user deactivation, the rule-11 approver-removal bar (`deploy.approve` arrives with phase 3), and the four default
+  roles beyond Owner (Admin, Operator and Viewer are made almost only of phase-2+ permissions; an Owner creates roles).
 
 ### 6.2 Catalog v0
 

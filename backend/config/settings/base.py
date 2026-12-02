@@ -99,6 +99,9 @@ ACCOUNTS = {
 if not 24 <= ACCOUNTS["TOTP_RESET_WAIT_HOURS"] <= 72:
     raise ImproperlyConfigured("TOTP_RESET_WAIT_HOURS must be between 24 and 72")
 
+# Roles and grants (SECURITY_AND_PERMISSIONS.md §6.1 rule 6): a dangerous grant takes effect this long after it is made.
+RBAC = {"GRANT_DELAY_HOURS": 24}
+
 # Links in emails and on the host terminal point here; the token travels in the URL fragment, never to a server.
 PUBLIC_BASE_URL = env_str("PUBLIC_BASE_URL", "http://localhost:5173").rstrip("/")
 
@@ -194,6 +197,14 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_TIME_LIMIT = env_int("CELERY_TASK_TIME_LIMIT", 30 * 60)
+# beat (ARCHITECTURE.md §1): small idempotent sweeps; each claims its rows with a conditional update.
+CELERY_BEAT_SCHEDULE = {
+    "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},
+    "accounts-announce-returned-permissions": {
+        "task": "accounts.tasks.announce_returned_permissions",
+        "schedule": 5 * 60,
+    },
+}
 
 LOGGING = {
     "version": 1,

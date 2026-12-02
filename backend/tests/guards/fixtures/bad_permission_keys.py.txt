@@ -1,0 +1,15 @@
+from rbac.permissions import require, require_any
+
+
+class V(APIView):
+    permission_classes = [IsAuthenticated, require("roles.manage"), require_any("users.view", "users.mange")]
+    read_permissions = ("audit.veiw",)
+    write_permissions = {"POST": "roles.manage", "DELETE": "roles.delete"}
+
+
+def view(request, key):
+    a = Role.objects.for_user(request.user, "roles.manage")
+    b = Role.objects.for_user(request.user, "role.manage")
+    c = Role.objects.for_user(request.user, key)  # a variable: checked at run time, not here
+    d = has_permission(request.user, "clients.edit")
+    return a, b, c, d, "auth.login.failed"

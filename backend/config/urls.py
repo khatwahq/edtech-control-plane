@@ -8,4 +8,5 @@ handler500 = "core.views.server_error"
 urlpatterns = [
     path("api/health/", core_views.health, name="health"),
     path("api/", include("accounts.urls")),
+    path("api/", include("rbac.urls")),
 ]

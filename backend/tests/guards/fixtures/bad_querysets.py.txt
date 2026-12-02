@@ -1,0 +1,45 @@
+from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
+
+
+def service_lists_everything(user):
+    return Note.objects.filter(archived=False)
+
+
+class LeakyMixin:
+    def get_object(self):
+        return get_object_or_404(Note, pk=self.kwargs["pk"])
+
+
+def related_managers(request, obj):
+    mine = request.user.notes.all()
+    grants = obj.grants.filter(scope="all")
+    legacy = obj.note_set
+    one = obj.grants.get(pk=1)
+    return mine, grants, legacy, one
+
+
+def prefetches(user):
+    a = Client.objects.for_user(user, "clients.view").prefetch_related("notes")
+    b = Client.objects.for_user(user, "clients.view").prefetch_related(Prefetch("notes", queryset=Note.objects.all()))
+    return a, b
+
+
+class NoteSerializer(StrictModelSerializer):
+    client = serializers.PrimaryKeyRelatedField(queryset=Client.objects.for_user)
+    owner = serializers.SlugRelatedField(slug_field="email", queryset=StaffUser._base_manager)
+
+
+# not flagged: scoped, reviewed, or not a queryset
+def fine(request, data, mapping):
+    scoped = get_object_or_404(Note.objects.for_user(request.user, "notes.view"), pk=1)
+    pre = Client.objects.for_user(request.user, "clients.view").prefetch_related(
+        Prefetch("notes", queryset=Note.objects.for_user(request.user, "notes.view"))
+    )
+    value = request.data.get("x")
+    items = mapping.values()
+    count = data.items.count(3)
+    new = Note.objects.create(title="x")
+    # guard: unscoped-ok: system task over every note, nothing is shown
+    everything = Note.objects.all()
+    return scoped, pre, value, items, count, new, everything

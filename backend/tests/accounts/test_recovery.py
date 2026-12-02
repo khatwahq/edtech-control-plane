@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from accounts import services, totp
 from accounts.models import AccountLink, RecoveryCode, StaffUser, UserSession
+from rbac import services as rbac
 from vault import services as vault
 
 from .conftest import PASSWORD, code, cookie, login, make_user, new_client, post
@@ -123,7 +124,7 @@ def test_recovery_code_is_single_use_and_old_sets_stop_working(user, clock):
 def test_recovery_code_login_suspends_dangerous_permissions_and_forces_enrolment(user, clock):
     staff, secret = user
     old_client, codes = _codes_for(staff, clock, secret)
-    owner, _ = make_user("owner@example.test", is_owner=True)
+    owner, _ = make_user("owner@example.test", owner=True)
     mail.outbox.clear()
     client, response = _recovery_login(staff, codes[3])
     assert response.json() == {"next": "enrolment"}
@@ -199,7 +200,7 @@ def test_reset_and_link_endpoints_are_rate_limited(user):
 
 
 def _owner_client(clock):
-    owner, owner_secret = make_user("owner@example.test", is_owner=True)
+    owner, owner_secret = make_user("owner@example.test", owner=True)
     client = new_client()
     login(client, owner, owner_secret, clock)
     return client, owner, owner_secret
@@ -270,7 +271,7 @@ def test_create_owner_prompts_for_the_password_and_refuses_a_second_owner(monkey
     out = StringIO()
     call_command("create_owner", "--email", "First@Example.test", "--name", "First", stdout=out)
     owner = StaffUser.objects.get()
-    assert owner.is_owner and owner.email == "first@example.test" and not owner.has_totp
+    assert rbac.is_owner(owner) and owner.email == "first@example.test" and not owner.has_totp
     assert "a-long-owner-passphrase-1" not in out.getvalue()
     with pytest.raises(CommandError, match="already exists"):
         call_command("create_owner", "--email", "second@example.test", "--name", "Second", stdout=StringIO())
@@ -288,8 +289,8 @@ def test_create_owner_refuses_a_weak_or_mistyped_password(monkeypatch):
 
 
 def test_recover_owner_refuses_when_another_owner_with_totp_exists(clock):
-    lost, _ = make_user("lost@example.test", is_owner=True)
-    make_user("other-owner@example.test", is_owner=True)
+    lost, _ = make_user("lost@example.test", owner=True)
+    make_user("other-owner@example.test", owner=True)
     with pytest.raises(CommandError, match="another active Owner"):
         call_command("recover_owner", "--email", lost.email, stdout=StringIO())
     staff, _ = make_user("staff2@example.test")
@@ -298,7 +299,7 @@ def test_recover_owner_refuses_when_another_owner_with_totp_exists(clock):
 
 
 def test_recover_owner_does_exactly_what_the_docs_say(clock, caplog):
-    lost, secret = make_user("lost@example.test", is_owner=True)
+    lost, secret = make_user("lost@example.test", owner=True)
     old_session = new_client()
     login(old_session, lost, secret, clock)
     mail.outbox.clear()
@@ -338,13 +339,15 @@ def test_recover_owner_does_exactly_what_the_docs_say(clock, caplog):
     assert client.get("/api/me/").status_code == 200
 
 
-def test_owner_flag_is_not_exposed_or_settable(signed_in):
+def test_owner_role_is_not_settable_through_me(signed_in):
     client, staff, _ = signed_in
-    assert "is_owner" not in client.get("/api/me/").json()
+    body = client.get("/api/me/").json()
+    assert "is_owner" not in body and "is_system" not in body and body["role"] is None
+    owner_role = rbac.owner_role()
     for method in ("patch", "put", "post"):
-        getattr(client, method)("/api/me/", {"is_owner": True}, content_type="application/json")
-    staff.refresh_from_db()
-    assert not staff.is_owner
+        for payload in ({"is_owner": True}, {"role": str(owner_role.pk)}, {"role": {"id": str(owner_role.pk)}}):
+            getattr(client, method)("/api/me/", payload, content_type="application/json")
+    assert not rbac.is_owner(staff)
 
 
 def test_session_record_never_holds_the_plain_secret(signed_in):
