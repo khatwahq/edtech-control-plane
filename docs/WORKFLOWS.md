@@ -294,7 +294,7 @@ support-policy decision.
 
 | # | Change | Why | Needed by |
 | --- | --- | --- | --- |
-| P1 | deploy.sh keeps running when the SSH session drops (ignore SIGPIPE/HUP after preflight, or run detached with `setsid` and stream the log). Add a test that kills the SSH client mid-switch | §2.4: a dropped session might stop it between switch and verify (**unverified**, from reading the code) | phase 3 |
+| P1 | **Done upstream (platform `44c8518`, read 2026-12-02, not re-tested here):** deploy.sh ignores HUP/PIPE from the switch until verify/rollback ends, writes `.deploy/in_progress`, and the next run recovers it. §2.4 reconcile still to be rewritten around this (review item j). Original proposal: deploy.sh keeps running when the SSH session drops (ignore SIGPIPE/HUP after preflight, or run detached with `setsid` and stream the log). Add a test that kills the SSH client mid-switch | §2.4: a dropped session might stop it between switch and verify (**unverified**, from reading the code) | phase 3 |
 | P2 | `backup.sh` and `offsite-restic.sh` send a signed heartbeat (success **and** failure) | §9 | phase 3 |
 | P3 | ship the compose file and `deploy/*.sh` inside the backend image; deploy.sh installs them | C5 / §6 | phase 6 |
 | P4 | deploy.sh prints its own sha256 and the compose file's in the `preflight` step output | §5: verify server files without a shell | phase 3 |
