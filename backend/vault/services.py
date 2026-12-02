@@ -41,6 +41,8 @@ class EncryptedValue:
 def parse_kek(value: str, name: str = "DATA_KEK") -> bytes:
     """A KEK is 32 random bytes, urlsafe-base64 encoded (``python -c "import secrets, base64;
     print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"``)."""
+    if not value:
+        raise ImproperlyConfigured(f"{name} is missing")
     try:
         raw = base64.urlsafe_b64decode(value.encode("ascii"))
     except (binascii.Error, UnicodeEncodeError, ValueError) as exc:

@@ -111,3 +111,11 @@ A ufw source restriction would also lock out humans, who log in as `deploy` from
 (BREAK_GLASS.md) needs that login. Options: (A) keep as is; (B) restrict 22 to the control plane + a fixed admin IP or VPN
 (decision 10 says no VPN for now); (C) a second sshd port for `deploy` with its own rule. **Rec.: A** until a VPN or fixed admin
 address exists. The owner decides.
+
+## Q11. Lockout that a third party can trigger (decide in phase 1 PR 3)
+
+Anyone who knows a staff email can lock password sign-in (5 wrong passwords, then again whenever the lock ends). Since
+the fix to PR #6 this can no longer keep anyone out for good: a valid reset or enrolment link, the Owner TOTP reset and
+`recover_owner` are never refused by the lock and clear it. The nuisance remains. Options: (A) lock per (account, IP);
+(B) a soft lock that only adds delay; (C) key the account limit on (account, IP prefix), keeping a global cap that
+alerts the Owners instead of locking. **Rec.: C**, so a remote guesser is slowed without locking the real user out.

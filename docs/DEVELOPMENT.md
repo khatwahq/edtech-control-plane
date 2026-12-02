@@ -22,6 +22,11 @@ docker compose -f docker-compose.dev.yml up --build
 docker compose -f docker-compose.dev.yml exec backend python manage.py create_owner --email you@example.test --name You
 ```
 
+`DATA_KEK` must be 32 random bytes, urlsafe base64 (the dev placeholder in `.env.example` qualifies). A missing or
+malformed value stops `runserver`, `migrate` and `manage.py check` with `vault.E001` and a hint (the value is never
+printed). Generate one with
+`python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`.
+
 `create_owner` asks for the password twice and refuses when an Owner exists. Sign in at http://localhost:5173: the
 first sign-in enrols the authenticator and shows the recovery codes once. In development every email (password-reset
 and enrolment links included) is printed to the backend console, and only there.

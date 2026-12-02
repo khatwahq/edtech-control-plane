@@ -603,6 +603,18 @@ def _claim_link(link: AccountLink) -> bool:
     return bool(AccountLink.objects.filter(pk=link.pk, used_at__isnull=True).update(used_at=timezone.now()))
 
 
+def _link_failure(link: AccountLink, request, action: str, step: str) -> None:
+    """A wrong code or password with a valid link. A valid link is never refused because of the lock (it proves
+    control of the mailbox or the host), but during a lock failures are not counted, so the link would become an
+    unlimited oracle for the code or password: a failure while the account is locked therefore spends the link."""
+    user = link.user
+    if _is_locked(user):
+        _claim_link(link)
+    else:
+        register_failure(user, request)
+    _record(action, request, user=user, result="failed", changes={"step": step})
+
+
 def request_password_reset(email: str, request) -> None:
     """Always the same answer and the same work: one lookup and one queued task, with a random id when the email is
     unknown, so neither the response nor its timing reveals whether the account exists."""
@@ -645,9 +657,8 @@ def reset_password(token: str, new_password: str, code: str, request) -> StaffUs
         raise LinkError
     user = link.user
     emailed = link.purpose == AccountLink.Purpose.PASSWORD_RESET  # guard: not-a-secret: compares a purpose enum
-    if emailed and (_is_locked(user) or not verify_user_totp(user, code)):
-        register_failure(user, request)
-        _record("auth.password_reset.failed", request, user=user, result="failed", changes={"step": "totp"})
+    if emailed and not verify_user_totp(user, code):
+        _link_failure(link, request, "auth.password_reset.failed", "totp")
         raise LinkError
     validate_password(new_password, user)  # ValidationError: the caller shows the policy messages
     if not _claim_link(link):
@@ -671,13 +682,12 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
     user = link.user
     password_ok = user.check_password(password)
     email_ok = constant_time_equals(user.email, StaffUser.objects.normalize(email))
-    if _is_locked(user) or not (password_ok and email_ok):
-        if not password_ok:
-            register_failure(user, request)
-        _record("auth.enrolment_link.failed", request, user=user, result="failed")
+    if not (password_ok and email_ok):
+        _link_failure(link, request, "auth.enrolment_link.failed", "password")
         raise LinkError
     if not _claim_link(link):
         raise LinkError
+    _clear_failures(user)  # the valid link lifts the lock (SECURITY §5.3)
     session = create_session(user, request, Stage.ENROLMENT, via_enrolment_link=True)
     _record("auth.enrolment_link.used", request, user=user, session=session)
     return session
@@ -695,6 +705,8 @@ def _clear_totp(user: StaffUser) -> None:
         totp_confirmed_at=None,
         last_totp_step=None,
         enrolment_link_required=True,
+        failed_logins=0,
+        locked_until=None,
     )
     RecoveryCode.objects.filter(user=user).delete()
     user.refresh_from_db()
