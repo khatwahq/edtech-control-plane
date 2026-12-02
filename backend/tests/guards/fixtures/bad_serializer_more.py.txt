@@ -1,0 +1,33 @@
+from rest_framework import serializers
+from rest_framework.serializers import ALL_FIELDS
+
+from core.serializers import StrictModelSerializer
+
+
+class NotStrict(serializers.ModelSerializer):
+    class Meta:
+        model = object
+        fields = ("id",)
+
+
+class AllFieldsConstant(StrictModelSerializer):
+    class Meta:
+        model = object
+        fields = ALL_FIELDS
+
+
+class Deep(StrictModelSerializer):
+    class Meta:
+        model = object
+        fields = ("id",)
+        depth = 2
+
+
+class Linked(serializers.HyperlinkedModelSerializer):
+    class Meta:
+        model = object
+        fields = ("url",)
+
+
+Deep.Meta.fields = "__all__"
+setattr(Deep.Meta, "fields", serializers.ALL_FIELDS)

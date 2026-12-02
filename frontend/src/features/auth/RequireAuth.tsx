@@ -1,16 +1,25 @@
+import { ServerCrash } from "lucide-react";
 import { Navigate, Outlet, useLocation } from "react-router";
 
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
 import { useGetMeQuery } from "@/lib/api/api";
+import type { ApiError } from "@/lib/api/errors";
 import { loginPathFor } from "@/lib/safeNext";
+
+function isUnauthenticated(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as Partial<ApiError>).status === 401;
+}
 
 /**
  * The protected layout's gate. Who the user is, and what they may do, comes from the server (`GET /api/me/`), never
- * from anything stored in the browser. Any failure sends the user to the login page with a safe `next`.
+ * from anything stored in the browser. Only a 401 sends the user to the login page (with a safe `next`); any other
+ * failure (server error, network) shows an error state with a retry, so an outage never looks like a sign-out.
  */
 export function RequireAuth() {
   const location = useLocation();
-  const { data: me, isLoading, isError } = useGetMeQuery();
+  const { data: me, error, isLoading, isFetching, refetch } = useGetMeQuery();
 
   if (isLoading) {
     return (
@@ -19,8 +28,24 @@ export function RequireAuth() {
       </div>
     );
   }
-  if (isError || !me) {
+  if (isUnauthenticated(error)) {
     return <Navigate to={loginPathFor(location.pathname + location.search)} replace />;
+  }
+  if (error || !me) {
+    return (
+      <main className="grid min-h-screen place-items-center p-6">
+        <EmptyState
+          icon={ServerCrash}
+          title="The control plane is not answering"
+          description="Your session was not checked. Try again in a moment."
+          action={
+            <Button variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
+              Try again
+            </Button>
+          }
+        />
+      </main>
+    );
   }
   return <Outlet context={me} />;
 }

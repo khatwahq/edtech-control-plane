@@ -49,21 +49,58 @@ def _marker_reason(lines: list[str], lineno: int, marker: str) -> bool:
     return any(0 <= index < len(lines) and pattern.search(lines[index]) for index in (lineno - 1, lineno - 2))
 
 
-# --- 1. serializers: no fields = "__all__", no exclude -----------------------------------------------------------
+# --- 1. serializers: explicit fields only, no depth, every ModelSerializer is a StrictModelSerializer ------------
+
+_MODEL_SERIALIZER_BASES = {"ModelSerializer", "HyperlinkedModelSerializer"}
+_STRICT_DEFINITION = BACKEND_ROOT / "core" / "serializers.py"
+
+
+def _is_all_fields(value: ast.AST) -> bool:
+    if isinstance(value, ast.Constant):
+        return value.value == "__all__"
+    if isinstance(value, ast.Name):
+        return value.id == "ALL_FIELDS"
+    return isinstance(value, ast.Attribute) and value.attr == "ALL_FIELDS"
+
+
+def _target_name(target: ast.AST) -> str | None:
+    if isinstance(target, ast.Name):
+        return target.id
+    if isinstance(target, ast.Attribute):
+        return target.attr  # Meta.fields = ... / Serializer.Meta.fields = ...
+    return None
 
 
 def scan_serializer_fields(source: str, path: Path) -> list[str]:
+    where = _rel(path)
     violations = []
     for node in ast.walk(ast.parse(source, filename=str(path))):
-        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
-            continue
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        names = {target.id for target in targets if isinstance(target, ast.Name)}
-        value = node.value
-        if "fields" in names and isinstance(value, ast.Constant) and value.value == "__all__":
-            violations.append(f"{_rel(path)}:{node.lineno}: fields = '__all__' (list the fields explicitly)")
-        if "exclude" in names:
-            violations.append(f"{_rel(path)}:{node.lineno}: exclude = ... (list the fields explicitly)")
+        if isinstance(node, ast.ClassDef) and path.resolve() != _STRICT_DEFINITION:
+            for base in node.bases:
+                name = base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", None)
+                if name in _MODEL_SERIALIZER_BASES:
+                    violations.append(
+                        f"{where}:{node.lineno}: {node.name} subclasses {name}; "
+                        "use core.serializers.StrictModelSerializer"
+                    )
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names = {_target_name(target) for target in targets}
+            if "fields" in names and node.value is not None and _is_all_fields(node.value):
+                violations.append(f"{where}:{node.lineno}: fields = '__all__' (list the fields explicitly)")
+            if "exclude" in names:
+                violations.append(f"{where}:{node.lineno}: exclude = ... (list the fields explicitly)")
+            if "depth" in names and not (isinstance(node.value, ast.Constant) and node.value.value == 0):
+                violations.append(f"{where}:{node.lineno}: depth = ... (declare nested StrictModelSerializers)")
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "setattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value in {"fields", "exclude", "depth"}
+        ):
+            violations.append(f"{where}:{node.lineno}: setattr(..., {node.args[1].value!r}, ...) on a serializer Meta")
     return violations
 
 
@@ -126,7 +163,19 @@ SENSITIVE_WORDS = {
     "kek",
     "dek",
     "mac",
+    "hexdigest",
+    "code",
+    "recoverycode",
+    "auth",
+    "authorization",
 }
+
+
+# Whole identifiers that look secret-like by word but are not secrets (HTTP and process status codes).
+NON_SECRET_NAMES = {"status_code", "exit_code", "return_code", "returncode", "http_status"}
+
+# Header / mapping keys that carry a credential: request.headers.get("X-Hub-Signature-256"), META["HTTP_AUTHORIZATION"]
+_SENSITIVE_KEY_PARTS = ("signature", "token", "secret", "auth", "password", "otp", "hmac", "csrf", "api-key", "api_key")
 
 
 def _identifier_words(node: ast.AST) -> set[str]:
@@ -136,15 +185,34 @@ def _identifier_words(node: ast.AST) -> set[str]:
             names.append(sub.id)
         elif isinstance(sub, ast.Attribute):
             names.append(sub.attr)
-        elif isinstance(sub, ast.Constant) and isinstance(sub.value, str) and isinstance(node, ast.Subscript):
-            names.append(sub.value)  # request.headers["X-Hub-Signature-256"]
     words: set[str] = set()
     for name in names:
-        words.update(
-            part for part in re.split(r"[^a-z0-9]+", re.sub(r"([a-z])([A-Z])", r"\1_\2", name).lower()) if part
-        )
+        if name.lower() in NON_SECRET_NAMES:
+            continue
+        snake = re.sub(r"([a-z])([A-Z])", r"\1_\2", name).lower()
+        words.update(part for part in re.split(r"[^a-z0-9]+", snake) if part)
         words.add(name.lower().replace("_", ""))
     return words
+
+
+def _sensitive_keys(node: ast.AST) -> set[str]:
+    """String keys read from a mapping inside ``node`` (``x.get("...")``, ``x["..."]``) that name a credential."""
+    keys: list[str] = []
+    for sub in ast.walk(node):
+        if (
+            isinstance(sub, ast.Call)
+            and isinstance(sub.func, ast.Attribute)
+            and sub.func.attr == "get"
+            and sub.args
+            and isinstance(sub.args[0], ast.Constant)
+            and isinstance(sub.args[0].value, str)
+        ):
+            keys.append(sub.args[0].value)
+        elif (
+            isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Constant) and isinstance(sub.slice.value, str)
+        ):
+            keys.append(sub.slice.value)
+    return {f"key {key!r}" for key in keys if any(part in key.lower() for part in _SENSITIVE_KEY_PARTS)}
 
 
 def _is_harmless_operand(node: ast.AST) -> bool:
@@ -161,6 +229,14 @@ def scan_secret_comparisons(source: str, path: Path) -> list[str]:
     lines = source.splitlines()
     violations = []
     for node in ast.walk(ast.parse(source, filename=str(path))):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "os"
+            and (node.func.attr in {"system", "popen"} or node.func.attr.startswith(("exec", "spawn")))
+        ):
+            violations.append(f"{_rel(path)}:{node.lineno}: os.{node.func.attr}() runs a process; forbidden")
         if isinstance(node, ast.Call):
             for keyword in node.keywords:
                 if keyword.arg == "shell" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True:
@@ -181,7 +257,7 @@ def scan_secret_comparisons(source: str, path: Path) -> list[str]:
                 if not (isinstance(side, ast.Call) and isinstance(side.func, ast.Name) and side.func.id == "len")
             ]
             words = set().union(set(), *(_identifier_words(side) for side in sides))
-            hits = sorted(words & SENSITIVE_WORDS)
+            hits = sorted((words & SENSITIVE_WORDS) | set().union(set(), *(_sensitive_keys(side) for side in sides)))
             if hits and not _marker_reason(lines, node.lineno, "not-a-secret"):
                 violations.append(
                     f"{_rel(path)}:{node.lineno}: '{'==' if isinstance(op, ast.Eq) else '!='}' on a secret-like value "

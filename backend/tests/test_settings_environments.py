@@ -12,7 +12,8 @@ GOOD_KEY = "k" * 20 + "-not-a-real-key-generated-for-tests-only-" + "z" * 20
 PROBE = (
     "import json, django; django.setup(); from django.conf import settings as s; "
     "print(json.dumps({'debug': s.DEBUG, 'hosts': s.ALLOWED_HOSTS, 'ssl': s.SECURE_SSL_REDIRECT, "
-    "'hsts': s.SECURE_HSTS_SECONDS, 'cookie': s.SESSION_COOKIE_NAME}))"
+    "'hsts': s.SECURE_HSTS_SECONDS, 'cookie': s.SESSION_COOKIE_NAME, "
+    "'proxies': s.REST_FRAMEWORK['NUM_PROXIES']}))"
 )
 
 
@@ -39,6 +40,7 @@ def test_prod_defaults_are_secure():
         "hosts": ["cp.example.test"],
         "ssl": True,
         "hsts": 300,
+        "proxies": 1,
         "cookie": "__Host-cp_session",
     }
 
@@ -74,3 +76,32 @@ def test_dev_debug_is_off_unless_asked():
     common = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused"}
     assert json.loads(_run("config.settings.dev", **common).stdout)["debug"] is False
     assert json.loads(_run("config.settings.dev", DJANGO_DEBUG="1", **common).stdout)["debug"] is True
+
+
+def _env_example() -> dict[str, str]:
+    import pytest
+
+    path = BACKEND.parent / ".env.example"
+    if not path.is_file():
+        if os.environ.get("CI"):
+            pytest.fail(".env.example not found in CI")
+        pytest.skip(".env.example is not mounted here")
+    values = {}
+    for line in path.read_text().splitlines():
+        if line.strip() and not line.lstrip().startswith("#"):
+            key, _, value = line.partition("=")
+            values[key.strip()] = value.strip()
+    return values
+
+
+def test_env_example_boots_the_dev_settings():
+    example = _env_example()
+    result = _run("config.settings.dev", **example)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["debug"] is False
+
+
+def test_env_example_placeholders_are_refused_in_production():
+    example = _env_example()
+    result = _run("config.settings.prod", **{**example, "DJANGO_ALLOWED_HOSTS": "cp.example.test"})
+    assert result.returncode != 0 and "placeholder" in result.stderr

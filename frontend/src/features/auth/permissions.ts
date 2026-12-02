@@ -5,7 +5,9 @@ import type { Me, PermissionScope } from "@/lib/api/api";
  * checks every request again (SECURITY_AND_PERMISSIONS.md §6).
  */
 export function hasPermission(me: Me | undefined, code: string, scope: PermissionScope = "own"): boolean {
-  const granted = me?.permissions[code];
-  if (!granted) return false;
+  // Own keys only: "constructor", "__proto__" and friends must never count as a grant.
+  if (!me || !Object.hasOwn(me.permissions, code)) return false;
+  const granted = me.permissions[code];
+  if (granted !== "all" && granted !== "own") return false;
   return scope === "own" || granted === "all";
 }

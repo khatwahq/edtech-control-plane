@@ -93,7 +93,9 @@ SESSION_COOKIE_NAME = "__Host-cp_session"
 SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Strict"
-SESSION_COOKIE_AGE = 12 * 60 * 60  # absolute 12 h (§5.1); the 30 min idle timeout comes with accounts
+# Cookie lifetime only, NOT an absolute timeout: Django renews the expiry whenever the session is saved. The absolute
+# 12 h and the 30 min idle timeout (SECURITY_AND_PERMISSIONS.md §5.1) are enforced server-side by accounts (PR 2).
+SESSION_COOKIE_AGE = 12 * 60 * 60
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 CSRF_COOKIE_NAME = "__Host-cp_csrftoken"
 CSRF_COOKIE_SECURE = True
@@ -130,6 +132,10 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
+    # Client address for throttling. 0 = no proxy: always REMOTE_ADDR, X-Forwarded-For is ignored (local dev, tests).
+    # prod.py sets 1: production always runs behind exactly one proxy, nginx on the same host, which appends the
+    # address it saw; DRF then takes the last X-Forwarded-For entry, which a client cannot forge.
+    "NUM_PROXIES": 0,
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
 }
 

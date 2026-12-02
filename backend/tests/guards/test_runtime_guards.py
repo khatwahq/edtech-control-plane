@@ -1,10 +1,6 @@
 """Runtime guard tests (they fail CI)."""
 
 from django.conf import settings
-from django.urls import path
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
-from rest_framework.response import Response
 
 from config.celery import app as celery_app
 
@@ -48,25 +44,13 @@ def test_only_listed_endpoints_are_unauthenticated():
     assert rc.unauthenticated_endpoint_violations() == []
 
 
-def test_proof_endpoint_guard_catches_open_view():
-    @api_view(["GET"])
-    @permission_classes([AllowAny])
-    def leaky(request):
-        return Response({})
-
-    def plain(request):
-        return None
-
-    bad = [path("api/clients/", leaky), path("api/plain/", plain)]
-    assert len(rc.unauthenticated_endpoint_violations(bad)) == 2
-
-
 # --- settings baseline ---------------------------------------------------------------------------------------------
 
 
 def test_drf_is_deny_by_default_and_throttled():
     drf = settings.REST_FRAMEWORK
     assert drf["DEFAULT_PERMISSION_CLASSES"] == ["rest_framework.permissions.IsAuthenticated"]
+    # guard: not-a-secret: compares DRF setting names, not credentials
     assert drf["DEFAULT_AUTHENTICATION_CLASSES"] == ["rest_framework.authentication.SessionAuthentication"]
     assert drf["DEFAULT_THROTTLE_CLASSES"] and drf["DEFAULT_THROTTLE_RATES"]["anon"]
     assert drf["DEFAULT_RENDERER_CLASSES"] == ["rest_framework.renderers.JSONRenderer"]
@@ -110,3 +94,19 @@ def test_frontend_reads_the_same_csrf_cookie_name():
             pytest.fail("frontend/src/lib/api/csrf.ts not found in CI")
         pytest.skip("frontend is not mounted here")
     assert f'CSRF_COOKIE_NAME = "{settings.CSRF_COOKIE_NAME}"' in csrf_ts.read_text()
+
+
+def test_proof_endpoint_guard_finds_every_anonymous_route():
+    violations = rc.unauthenticated_endpoint_violations(urlconf="tests.guards.fixtures.leaky_urls", allowlist=set())
+    routes = {v.split(" ")[1] for v in violations}
+    assert routes == {
+        "/custom/",
+        "/allow-or-admin/",
+        "/read-only/",
+        "/get-permissions/1/",
+        "/function/",
+        "/plain/x/",
+        "/api/things/reset/",
+        "/api/things/reset.json/",
+    }, violations
+    assert not any(v.split(" ")[1] in {"/protected/", "/api/things/", "/api/"} for v in violations)

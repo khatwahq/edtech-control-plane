@@ -25,7 +25,9 @@ addopts = "-ra --strict-markers --ds=config.settings.test"
 
 # ---------------------------------------------------------------------------------------------------------------
 # import-linter (ARCHITECTURE.md §2). Extend these contracts whenever an app is added.
-# Cross-app access only through <app>.services / <app>.models is checked by tests/guards/test_app_boundaries.py.
+# import-linter enforces ONLY the contracts below. The "another app only through <app>.services / <app>.models" rule
+# is NOT an import-linter contract: a custom AST scanner checks it (tests/guards/scanners.py, scan_app_boundaries,
+# run by tests/guards/test_static_guards.py::test_apps_use_each_other_only_through_services_and_models).
 # ---------------------------------------------------------------------------------------------------------------
 [tool.importlinter]
 root_packages = ["config", "core", "accounts", "rbac", "audit", "vault"]

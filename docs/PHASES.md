@@ -18,6 +18,22 @@ repository by its own PRs; this repository only proposes them (WORKFLOWS.md §14
 
 Phase 6 differs from the original brief: deploy-many moved to the Later list after review.
 
+## Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
+
+Acceptance of **phase 1, PR 3**, before the first scoped model:
+
+- `Model.objects.for_user(user, permission)` with `all`/`own` scope: every manager requires a user **and** a permission
+  (ARCHITECTURE.md §2).
+- The queryset guard also scans services, serializers and mixins, and catches `get_object_or_404`, related managers and
+  `prefetch_related`.
+- The SPA's CSP at nginx (`sonner` injects a style element, so `style-src` needs a nonce or hash, not `'unsafe-inline'`).
+- Dependabot works with the hashed requirements files (or is replaced by a job that recompiles them).
+- `npm ci` does not run as root in the frontend dev container.
+- The image digests in `docker-compose.dev.yml` and CI are verified against the registries.
+
+Acceptance of **phase 1, PR 2**: the absolute session timeout (12 h) and the idle timeout (30 min), enforced
+server-side; `SESSION_COOKIE_AGE` is only the cookie lifetime and is renewed on each session save.
+
 ## Later (not scheduled)
 
 - Deploy-many and batches (`DeploymentBatch`, concurrency, stop-on-failure).

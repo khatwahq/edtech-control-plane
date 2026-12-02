@@ -45,6 +45,29 @@ describe("protected layout", () => {
     expect(screen.getByText("Nothing here yet")).toBeInTheDocument();
   });
 
+  it("shows an error state, not the login page, when the server fails", async () => {
+    const router = renderAt("/servers", 500, "<html>boom</html>");
+    expect(await screen.findByText("The control plane is not answering")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/servers");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("shows an error state, not the login page, on a network error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
+    const store = configureStore({
+      reducer: { [api.reducerPath]: api.reducer },
+      middleware: (getDefault) => getDefault().concat(api.middleware),
+    });
+    const router = createMemoryRouter(routes, { initialEntries: ["/servers"] });
+    render(
+      <Provider store={store}>
+        <RouterProvider router={router} />
+      </Provider>,
+    );
+    expect(await screen.findByText("The control plane is not answering")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/servers");
+  });
+
   it("shows not found inside the shell", async () => {
     renderAt("/nowhere", 200, ME);
     expect(await screen.findByText("Page not found")).toBeInTheDocument();
@@ -60,6 +83,13 @@ describe("permissions", () => {
     expect(hasPermission(me, "b", "all")).toBe(false);
     expect(hasPermission(me, "c")).toBe(false);
     expect(hasPermission(undefined, "a")).toBe(false);
+  });
+
+  it("ignores inherited keys such as constructor and __proto__", () => {
+    expect(hasPermission(ME, "constructor")).toBe(false);
+    expect(hasPermission(ME, "__proto__")).toBe(false);
+    expect(hasPermission(ME, "toString", "all")).toBe(false);
+    expect(hasPermission(ME, "hasOwnProperty")).toBe(false);
   });
 
   it("RequirePermission hides content the server did not grant", () => {

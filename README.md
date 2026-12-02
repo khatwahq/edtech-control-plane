@@ -21,8 +21,7 @@ The LMS itself lives in a separate repository (`edtech-platform-fullstack`). Thi
 ## Quick start (local only)
 
 ```sh
-cp .env.example .env          # then replace every placeholder with your own random values
-docker compose -f docker-compose.dev.yml up --build
+cp .env.example .env && docker compose -f docker-compose.dev.yml up --build   # placeholders work locally
 ```
 
 - SPA: http://localhost:5173 (it proxies `/api/` to Django, so the browser sees one origin)

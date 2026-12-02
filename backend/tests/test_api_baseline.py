@@ -159,3 +159,71 @@ def test_server_error_handler_reveals_nothing(rf):
 
     response = server_error(rf.get("/api/x/"))
     assert response.status_code == 500 and b"Traceback" not in response.content
+
+
+# --- throttling cannot be dodged with a forged X-Forwarded-For -------------------------------------------------------
+
+
+def _anon_limit(settings) -> int:
+    return int(settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["anon"].split("/")[0])
+
+
+def test_spoofed_forwarded_for_does_not_defeat_the_throttle_without_a_proxy(client, settings):
+    """Local dev and tests: NUM_PROXIES = 0, the header is ignored and REMOTE_ADDR counts."""
+    limit = _anon_limit(settings)
+    codes = [
+        client.get("/api/health/", HTTP_X_FORWARDED_FOR=f"10.0.{i // 250}.{i % 250}").status_code
+        for i in range(limit + 1)
+    ]
+    assert codes[-1] == 429
+
+
+def test_spoofed_forwarded_for_does_not_defeat_the_throttle_behind_nginx(client, settings):
+    """Production: NUM_PROXIES = 1. nginx appends the real client address; a forged prefix changes nothing."""
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 1}
+    limit = _anon_limit(settings)
+    codes = [
+        client.get(
+            "/api/health/",
+            REMOTE_ADDR="172.18.0.2",  # nginx
+            HTTP_X_FORWARDED_FOR=f"10.0.{i // 250}.{i % 250}, 203.0.113.7",  # forged, then what nginx appended
+        ).status_code
+        for i in range(limit + 1)
+    ]
+    assert codes[-1] == 429
+
+
+# --- StrictModelSerializer: depth, nested serializers, Meta changed after the class -------------------------------
+
+
+def test_strict_serializer_refuses_depth():
+    meta = type("Meta", (), {"model": User, "fields": ("id",), "depth": 1})
+    with pytest.raises(ImproperlyConfigured, match="depth"):
+        type("_Deep", (StrictModelSerializer,), {"Meta": meta})
+
+
+def test_strict_serializer_refuses_a_nested_plain_model_serializer():
+    # Built with type(): the repository guard rightly forbids writing a plain ModelSerializer subclass.
+    plain = type(
+        "_Plain", (serializers.ModelSerializer,), {"Meta": type("Meta", (), {"model": User, "fields": ("id",)})}
+    )
+    meta = type("Meta", (), {"model": User, "fields": ("id", "friend", "friends")})
+    with pytest.raises(ImproperlyConfigured, match="nested"):
+        type("_Outer", (StrictModelSerializer,), {"Meta": meta, "friend": plain(read_only=True)})
+    with pytest.raises(ImproperlyConfigured, match="nested"):
+        type("_Outer", (StrictModelSerializer,), {"Meta": meta, "friends": plain(many=True, read_only=True)})
+
+
+def test_strict_serializer_accepts_a_nested_strict_serializer():
+    inner = type("_Inner", (StrictModelSerializer,), {"Meta": type("Meta", (), {"model": User, "fields": ("id",)})})
+    meta = type("Meta", (), {"model": User, "fields": ("id", "friend")})
+    outer = type("_Outer", (StrictModelSerializer,), {"Meta": meta, "friend": inner(read_only=True)})
+    assert "friend" in outer._declared_fields
+
+
+def test_strict_serializer_catches_meta_changed_after_the_class():
+    good = type("_Good", (StrictModelSerializer,), {"Meta": type("Meta", (), {"model": User, "fields": ("id",)})})
+    # Meta replaced after the class body (a dict key, so the repository guard does not see an assignment)
+    good.Meta = type("Meta", (), {"model": User, "fields": ("id",), "depth": 1})
+    with pytest.raises(ImproperlyConfigured, match="depth"):
+        _ = good().fields

@@ -24,14 +24,16 @@ def _scan_backend(scanner) -> list[str]:
 # 1. serializers ---------------------------------------------------------------------------------------------------
 
 
-def test_no_all_or_exclude_in_serializers():
+def test_serializers_are_strict_with_explicit_fields():
+    """Every ModelSerializer subclasses StrictModelSerializer; no '__all__'/ALL_FIELDS, exclude, depth or setattr."""
     assert _scan_backend(s.scan_serializer_fields) == []
 
 
 def test_proof_serializer_guard_catches_bad_example():
     violations = s.scan_serializer_fields(_read(FIX / "bad_serializer.py.txt"), FIX / "bad_serializer.py")
-    assert len(violations) == 2
-    assert "'__all__'" in violations[0] and "exclude" in violations[1]
+    # both classes subclass ModelSerializer directly (2), plus '__all__' and exclude (2)
+    assert len(violations) == 4
+    assert any("'__all__'" in v for v in violations) and any("exclude" in v for v in violations)
 
 
 # 2. view querysets ------------------------------------------------------------------------------------------------
@@ -123,3 +125,37 @@ def test_frontend_keeps_no_tokens_in_browser_storage():
 def test_proof_browser_storage_guard_catches_bad_example():
     violations = s.scan_browser_storage(_read(FIX / "bad_frontend.ts.txt"), FIX / "bad_frontend.ts")
     assert len(violations) == 4, violations  # localStorage, sessionStorage, Authorization, Bearer
+
+
+# --- review of PR #2: snippets the first version missed ----------------------------------------------------------
+
+
+def test_proof_serializer_guard_catches_review_snippets():
+    violations = s.scan_serializer_fields(_read(FIX / "bad_serializer_more.py.txt"), FIX / "bad_serializer_more.py")
+    lines = sorted(int(v.split(":")[1]) for v in violations)
+    # 7 not Strict, 16 ALL_FIELDS, 23 depth, 26 Hyperlinked, 32 Meta.fields after the class, 33 setattr
+    assert lines == [7, 16, 23, 26, 32, 33], violations
+
+
+def test_proof_secret_guard_catches_review_snippets():
+    violations = s.scan_secret_comparisons(_read(FIX / "bad_secrets_more.py.txt"), FIX / "bad_secrets_more.py")
+    lines = sorted(int(v.split(":")[1]) for v in violations)
+    # hexdigest, digest, header .get, META[...], header .get with default, code, recovery_code, otp + totp;
+    # not the HTTP status code on line 21
+    assert lines == [5, 7, 9, 11, 13, 15, 17, 19, 19], violations
+
+
+def test_guard_app_list_matches_installed_apps():
+    from django.conf import settings
+
+    own = {
+        app
+        for app in settings.INSTALLED_APPS
+        if (s.BACKEND_ROOT / app.split(".")[0]).is_dir() and not app.startswith("tests.")
+    }
+    assert own == s.APPS | {"core"}, f"update APPS in tests/guards/scanners.py: {sorted(own ^ (s.APPS | {'core'}))}"
+
+
+def test_proof_process_guard_catches_os_calls():
+    violations = s.scan_secret_comparisons(_read(FIX / "bad_process.py.txt"), FIX / "bad_process.py")
+    assert sorted(int(v.split(":")[1]) for v in violations) == [5, 6, 7, 8], violations

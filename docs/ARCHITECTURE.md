@@ -33,7 +33,11 @@ The four hostnames are separate nginx server blocks from day one. A VPN or IP al
 ## 2. Modules (Django apps) and boundaries
 
 Rule: an app may import another app's `services.py` and read its models. Writes go through the owner's services.
-Signals are used only for the audit log and the activity timeline. `import-linter` contracts in CI enforce this.
+Signals are used only for the audit log and the activity timeline. What CI really enforces (docs/DEVELOPMENT.md, "Guard
+tests"): `import-linter` contracts keep `core` and `vault` free of business apps, keep apps away from the project package
+and forbid process/SSH modules; the services/models rule itself is checked only by a custom AST scanner. Both are
+**heuristics with known gaps** (renamed variables, dynamic imports, string concatenation, `getattr`, related managers),
+so code review stays mandatory.
 
 | App | Owns | Does not |
 | --- | --- | --- |
@@ -124,8 +128,9 @@ audit event**, whatever the result.
 
 1. *Surface*: the public names of `remote` are exactly `{deploy, dry_run, bootstrap}`, and their parameters are
    model ids and enums (checked with `inspect.signature`), never free `str` except the validated version.
-2. *Imports*: `import-linter` forbids `asyncssh`, `paramiko`, `subprocess`, `os.system`, `pty` everywhere except `remote`;
-   a grep test fails on `shell=True`.
+2. *Imports*: `import-linter` forbids importing `asyncssh`, `paramiko`, `subprocess`, `pty` everywhere except `remote`;
+   an AST guard fails on `shell=True` and on calls to `os.system`, `os.popen`, `os.exec*` and `os.spawn*` (import-linter
+   sees modules, not attribute calls).
 3. *Argv corpus*: a table of hostile inputs (`v1.0.0; id`, `$(id)`, newlines, two spaces, `--force`, long strings,
    unicode digits) for each function. The built argv matches the dispatcher regex exactly, or the call raises before
    connecting. Bootstrap: the argv matches its one fixed form.

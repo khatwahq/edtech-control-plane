@@ -1,0 +1,9 @@
+import os
+
+
+def run(version):
+    os.system("deploy " + version)
+    os.popen("id")
+    os.execv("/bin/sh", ["sh"])
+    os.spawnl(os.P_WAIT, "/bin/sh", "sh")
+    os.path.join("a", "b")  # allowed
