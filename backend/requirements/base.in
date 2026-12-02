@@ -1,0 +1,6 @@
+# Runtime dependencies. Exact pins; compiled with hashes into base.txt (see docs/DEVELOPMENT.md).
+Django==5.2.20
+djangorestframework==3.18.3
+celery==5.7.0
+redis==8.2.0
+psycopg[binary]==3.3.9

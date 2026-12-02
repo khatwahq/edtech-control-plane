@@ -1,0 +1,20 @@
+from rest_framework import viewsets
+
+
+class ClientViewSet(viewsets.ModelViewSet):
+    queryset = Client.objects.all()
+
+
+def server_list(request):
+    servers = Server.objects.filter(active=True)
+    everything = Server._default_manager.all()
+    return servers, everything
+
+
+def scoped(request):
+    return Client.objects.for_user(request.user)
+
+
+def reviewed(request):
+    # guard: unscoped-ok: public release list, no client data, reviewed in PR 1
+    return Release.objects.all()

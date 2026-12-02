@@ -1,0 +1,76 @@
+"""Production settings are checked in a fresh interpreter, so each case controls the whole environment."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parents[1]
+GOOD_KEY = "k" * 20 + "-not-a-real-key-generated-for-tests-only-" + "z" * 20
+
+PROBE = (
+    "import json, django; django.setup(); from django.conf import settings as s; "
+    "print(json.dumps({'debug': s.DEBUG, 'hosts': s.ALLOWED_HOSTS, 'ssl': s.SECURE_SSL_REDIRECT, "
+    "'hsts': s.SECURE_HSTS_SECONDS, 'cookie': s.SESSION_COOKIE_NAME}))"
+)
+
+
+def _run(settings_module: str, **env: str) -> subprocess.CompletedProcess:
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "POSTGRES_"))}
+    clean.update({"DJANGO_SETTINGS_MODULE": settings_module, **env})
+    return subprocess.run(
+        [sys.executable, "-c", PROBE], cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=60, check=False
+    )
+
+
+def _prod(**env):
+    base = {"DJANGO_SECRET_KEY": GOOD_KEY, "DJANGO_ALLOWED_HOSTS": "cp.example.test", "POSTGRES_PASSWORD": "unused"}
+    base.update(env)
+    return _run("config.settings.prod", **{k: v for k, v in base.items() if v is not None})
+
+
+def test_prod_defaults_are_secure():
+    result = _prod()
+    assert result.returncode == 0, result.stderr
+    values = json.loads(result.stdout)
+    assert values == {
+        "debug": False,
+        "hosts": ["cp.example.test"],
+        "ssl": True,
+        "hsts": 300,
+        "cookie": "__Host-cp_session",
+    }
+
+
+def test_prod_requires_a_secret_key():
+    result = _prod(DJANGO_SECRET_KEY=None)
+    assert result.returncode != 0 and "DJANGO_SECRET_KEY" in result.stderr
+
+
+def test_prod_refuses_a_placeholder_secret_key():
+    result = _prod(DJANGO_SECRET_KEY="change-me-" + "x" * 60)
+    assert result.returncode != 0 and "placeholder" in result.stderr
+
+
+def test_prod_refuses_debug():
+    result = _prod(DJANGO_DEBUG="1")
+    assert result.returncode != 0 and "DJANGO_DEBUG" in result.stderr
+
+
+def test_prod_requires_hosts_and_refuses_wildcards():
+    assert _prod(DJANGO_ALLOWED_HOSTS=None).returncode != 0
+    for bad in ("*", ".example.test", "cp.example.test,*.example.test"):
+        result = _prod(DJANGO_ALLOWED_HOSTS=bad)
+        assert result.returncode != 0 and "Wildcard" in result.stderr, bad
+
+
+def test_prod_requires_the_database_password():
+    result = _prod(POSTGRES_PASSWORD=None)
+    assert result.returncode != 0 and "POSTGRES_PASSWORD" in result.stderr
+
+
+def test_dev_debug_is_off_unless_asked():
+    common = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused"}
+    assert json.loads(_run("config.settings.dev", **common).stdout)["debug"] is False
+    assert json.loads(_run("config.settings.dev", DJANGO_DEBUG="1", **common).stdout)["debug"] is True

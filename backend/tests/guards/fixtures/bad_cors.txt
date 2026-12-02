@@ -1,0 +1,3 @@
+INSTALLED_APPS += ["corsheaders"]
+CORS_ALLOWED_ORIGINS = ["https://evil.example"]
+response["Access-Control-Allow-Origin"] = "*"

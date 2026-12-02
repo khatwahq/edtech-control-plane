@@ -1,0 +1,3 @@
+localStorage.setItem("access", data.access);
+const token = sessionStorage.getItem("token");
+headers.set("Authorization", `Bearer ${token}`);
