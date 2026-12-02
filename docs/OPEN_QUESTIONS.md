@@ -69,8 +69,11 @@ design keeps it **out** (SECURITY_AND_PERMISSIONS.md §4.2), so a compromised co
 added by PR #37 to SERVER_CONTRACT (interrupted deploy) says the control plane should "read `deploy-log.jsonl` / `current_version`
 after a lost session"; the control plane can only run `deploy vX.Y.Z [--dry-run]`, so it must read "control plane: re-run
 `deploy <target>` and read its result (exit 3 while the first run is still finishing)" (WORKFLOWS.md §2.4). **Rec.:** change all
-four texts in one platform docs PR. Platform PR #38 (**open**, head `e8ccd18`) covers (b), (c) and (d) and adds the reconcile
-dry-run rule (WORKFLOWS.md §2.4); (a) remains. Nothing is changed by this repository.
+four texts in one platform docs PR. Platform PR #38, **merged** (main `0c20455`), did (b), (c) and (d) and added the reconcile
+dry-run rule (WORKFLOWS.md §2.4). Still open on the platform side: (a), whose text is still in SERVER_CONTRACT §2.1 at
+`0c20455`; the code comment on line 4 of `scripts/server/edtech-ops-setup.sh` ("Run as root by the control plane's bootstrap
+(never by hand …)"), which should match (b); and the possible ufw source restriction (Q10). Nothing is changed by this
+repository.
 
 ## Q6. Off-host audit storage
 

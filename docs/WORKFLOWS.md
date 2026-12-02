@@ -104,7 +104,7 @@ of a re-run (ARCHITECTURE.md §4). Reading those files is for a human (BREAK_GLA
    **reconcile** (a new `Deployment` of kind `reconcile`, `reconciles` = the original, same target, `approval_rule =
    not_required`). It needs `deploy.<stage>` + step-up, no new approval. It is exempt from the concurrency pre-check and the
    one-active-deployment index (DATA_MODEL.md §1); the ssh-worker re-validates it with the reconcile column of ARCHITECTURE.md §3.
-   Per platform PR #38 (**open**, not yet merged), re-running `deploy <target>` after a completed rollback is a **new attempt**
+   Per platform PR #38 (**merged**, main `0c20455`), re-running `deploy <target>` after a completed rollback is a **new attempt**
    (another switch), so a reconcile always starts with a dry-run, which changes nothing:
    - `deploy <target> --dry-run` reports **`recover`** (an unfinished switch) → run `deploy <target>`: it finishes or rolls back
      that switch first; its result line is authoritative (`unchanged`, 20 or 21).
