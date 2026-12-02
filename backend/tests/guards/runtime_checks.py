@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import importlib
+import pkgutil
 import re
 import uuid
 from contextlib import nullcontext
+from pathlib import Path
 
+from django.conf import settings
 from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import URLPattern, URLResolver, get_resolver, resolve
@@ -16,7 +20,7 @@ from django.urls.resolvers import RoutePattern
 # the two signed webhooks are added by the PRs that build them.
 UNAUTHENTICATED_ALLOWLIST = {"/api/health/"}
 
-METHODS = ("get", "head", "options", "post", "put", "patch", "delete")
+METHODS = ("get", "head", "options", "post", "put", "patch", "delete", "trace")
 DENIED = {401, 403}
 
 
@@ -103,3 +107,79 @@ def unauthenticated_endpoint_violations(urlconf: str | None = None, allowlist=UN
                 if status not in DENIED:
                     violations.append(f"{method.upper()} {path} -> {status} for an anonymous user")
     return violations
+
+
+# --- every ModelSerializer in the project is a StrictModelSerializer ------------------------------------------------
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
+def project_apps() -> list[str]:
+    """The project's own apps (a top-level package in backend/), from INSTALLED_APPS; test apps excluded."""
+    return [
+        app
+        for app in settings.INSTALLED_APPS
+        if (BACKEND_ROOT / app.split(".")[0]).is_dir() and not app.startswith("tests.")
+    ]
+
+
+def import_modules(packages) -> list[str]:
+    """Imports every module of ``packages`` (serializers, views, services, mixins, …). An import error fails loudly."""
+    imported = []
+    for name in packages:
+        package = importlib.import_module(name)
+        imported.append(name)
+        for info in pkgutil.walk_packages(getattr(package, "__path__", []), prefix=f"{name}."):
+            importlib.import_module(info.name)
+            imported.append(info.name)
+    return imported
+
+
+def _subclasses(cls):
+    for sub in cls.__subclasses__():
+        yield sub
+        yield from _subclasses(sub)
+
+
+def model_serializer_violations(packages=None) -> list[str]:
+    """Walks ModelSerializer.__subclasses__() after importing ``packages``: catches aliases (``ModelSerializer as MS``,
+    ``Base = serializers.ModelSerializer``) and classes built with ``type()``, which no source scan sees."""
+    import sys
+
+    from rest_framework.serializers import ALL_FIELDS, HyperlinkedModelSerializer, ModelSerializer
+
+    from core.serializers import StrictModelSerializer
+
+    packages = list(project_apps() if packages is None else packages)
+    modules = import_modules(packages)
+
+    def ours(module: str) -> bool:
+        return any(module == p or module.startswith(f"{p}.") for p in packages)
+
+    # 1. classes whose __module__ is ours; 2. any class bound in one of our modules' namespaces, whatever its
+    # __module__: a class built with type() through DRF's metaclass reports "rest_framework.serializers".
+    found: dict[type, str] = {
+        cls: f"{cls.__module__}.{cls.__qualname__}" for cls in _subclasses(ModelSerializer) if ours(cls.__module__)
+    }
+    for module_name in modules:
+        for attr, value in vars(sys.modules[module_name]).items():
+            if isinstance(value, type) and issubclass(value, ModelSerializer) and value not in found:
+                found[value] = f"{module_name}.{attr}"
+    for base in (ModelSerializer, HyperlinkedModelSerializer, StrictModelSerializer):  # imported names, not ours
+        found.pop(base, None)
+
+    violations = []
+    for cls, label in found.items():
+        if not issubclass(cls, StrictModelSerializer):
+            violations.append(f"{label}: not a StrictModelSerializer")
+        meta = getattr(cls, "Meta", None)
+        if meta is None:
+            continue
+        fields = getattr(meta, "fields", None)
+        if fields == ALL_FIELDS or (isinstance(fields, (list, tuple)) and ALL_FIELDS in fields):
+            violations.append(f"{label}: Meta.fields is '__all__'")
+        if hasattr(meta, "exclude"):
+            violations.append(f"{label}: Meta.exclude")
+        if getattr(meta, "depth", 0):
+            violations.append(f"{label}: Meta.depth")
+    return sorted(violations)

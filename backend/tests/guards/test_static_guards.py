@@ -159,3 +159,9 @@ def test_guard_app_list_matches_installed_apps():
 def test_proof_process_guard_catches_os_calls():
     violations = s.scan_secret_comparisons(_read(FIX / "bad_process.py.txt"), FIX / "bad_process.py")
     assert sorted(int(v.split(":")[1]) for v in violations) == [5, 6, 7, 8], violations
+
+
+def test_proof_process_guard_catches_aliases_and_getattr():
+    violations = s.scan_secret_comparisons(_read(FIX / "bad_process_more.py.txt"), FIX / "bad_process_more.py")
+    # from os import system / popen / execv, o.system, getattr(o, "spawnl"), getattr(os, "system"); not o.path.join
+    assert sorted(int(v.split(":")[1]) for v in violations) == [2, 3, 4, 8, 9, 10], violations

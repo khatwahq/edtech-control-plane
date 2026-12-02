@@ -17,11 +17,11 @@ PROBE = (
 )
 
 
-def _run(settings_module: str, **env: str) -> subprocess.CompletedProcess:
+def _run(settings_module: str, probe: str = PROBE, **env: str) -> subprocess.CompletedProcess:
     clean = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "POSTGRES_"))}
     clean.update({"DJANGO_SETTINGS_MODULE": settings_module, **env})
     return subprocess.run(
-        [sys.executable, "-c", PROBE], cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=60, check=False
+        [sys.executable, "-c", probe], cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=60, check=False
     )
 
 
@@ -105,3 +105,35 @@ def test_env_example_placeholders_are_refused_in_production():
     example = _env_example()
     result = _run("config.settings.prod", **{**example, "DJANGO_ALLOWED_HOSTS": "cp.example.test"})
     assert result.returncode != 0 and "placeholder" in result.stderr
+
+
+def test_prod_throttle_ignores_a_spoofed_forwarded_for(client, settings):
+    """Loads the project's real prod REST_FRAMEWORK (not a value set here) and runs the anonymous throttle through it:
+    behind nginx, a client that forges X-Forwarded-For is still counted by the address nginx appended."""
+    probe = (
+        "import json, django; django.setup(); from django.conf import settings as s; "
+        "print(json.dumps(s.REST_FRAMEWORK))"
+    )
+    result = _run(
+        "config.settings.prod",
+        probe=probe,
+        DJANGO_SECRET_KEY=GOOD_KEY,
+        DJANGO_ALLOWED_HOSTS="cp.example.test",
+        POSTGRES_PASSWORD="unused",
+    )
+    assert result.returncode == 0, result.stderr
+    prod_drf = json.loads(result.stdout)
+    assert prod_drf["NUM_PROXIES"] == 1
+
+    settings.REST_FRAMEWORK = prod_drf
+    limit = int(prod_drf["DEFAULT_THROTTLE_RATES"]["anon"].split("/")[0])
+    codes = [
+        client.get(
+            "/api/health/",
+            REMOTE_ADDR="172.18.0.2",  # nginx on the same host
+            HTTP_X_FORWARDED_FOR=f"10.0.{i // 250}.{i % 250}, 203.0.113.7",  # forged by the client, then nginx's entry
+        ).status_code
+        for i in range(limit + 1)
+    ]
+    assert codes[:limit] == [200] * limit
+    assert codes[-1] == 429

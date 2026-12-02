@@ -178,21 +178,6 @@ def test_spoofed_forwarded_for_does_not_defeat_the_throttle_without_a_proxy(clie
     assert codes[-1] == 429
 
 
-def test_spoofed_forwarded_for_does_not_defeat_the_throttle_behind_nginx(client, settings):
-    """Production: NUM_PROXIES = 1. nginx appends the real client address; a forged prefix changes nothing."""
-    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 1}
-    limit = _anon_limit(settings)
-    codes = [
-        client.get(
-            "/api/health/",
-            REMOTE_ADDR="172.18.0.2",  # nginx
-            HTTP_X_FORWARDED_FOR=f"10.0.{i // 250}.{i % 250}, 203.0.113.7",  # forged, then what nginx appended
-        ).status_code
-        for i in range(limit + 1)
-    ]
-    assert codes[-1] == 429
-
-
 # --- StrictModelSerializer: depth, nested serializers, Meta changed after the class -------------------------------
 
 

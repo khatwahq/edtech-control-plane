@@ -110,3 +110,26 @@ def test_proof_endpoint_guard_finds_every_anonymous_route():
         "/api/things/reset.json/",
     }, violations
     assert not any(v.split(" ")[1] in {"/protected/", "/api/things/", "/api/"} for v in violations)
+
+
+# --- every ModelSerializer is strict, whatever the import style -----------------------------------------------------
+
+
+def test_every_project_model_serializer_is_strict():
+    imported = rc.import_modules(rc.project_apps())
+    assert "core.serializers" in imported  # every module of every project app is imported, not just a few
+    assert rc.model_serializer_violations() == []
+
+
+def test_proof_runtime_serializer_guard_catches_aliases_and_type():
+    violations = rc.model_serializer_violations(packages=["tests.guards.fixtures.serializer_aliases"])
+    module = "tests.guards.fixtures.serializer_aliases"
+    assert violations == sorted(
+        [
+            f"{module}.Aliased: not a StrictModelSerializer",
+            f"{module}.Built: not a StrictModelSerializer",
+            f"{module}.StrictThenWidened: Meta.depth",
+            f"{module}.StrictThenWidened: Meta.fields is '__all__'",
+            f"{module}.ViaVariable: not a StrictModelSerializer",
+        ]
+    ), violations

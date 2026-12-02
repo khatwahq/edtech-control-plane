@@ -1,0 +1,11 @@
+import os as o
+from os import system
+from os import popen as p, path
+from os import execv
+
+
+def run(version):
+    o.system("deploy " + version)
+    getattr(o, "spawnl")(o.P_WAIT, "/bin/sh", "sh")
+    getattr(os, "system")("id")
+    o.path.join("a", "b")  # allowed

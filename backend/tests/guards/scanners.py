@@ -225,18 +225,47 @@ def _is_harmless_operand(node: ast.AST) -> bool:
     )
 
 
+def _is_process_function(name: str) -> bool:
+    return name in {"system", "popen"} or name.startswith(("exec", "spawn"))
+
+
 def scan_secret_comparisons(source: str, path: Path) -> list[str]:
     lines = source.splitlines()
     violations = []
-    for node in ast.walk(ast.parse(source, filename=str(path))):
+    tree = ast.parse(source, filename=str(path))
+    # every name bound to the os module: "os" itself and "import os as o"
+    os_names = {"os"} | {
+        alias.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "os" and alias.asname
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "os":
+            for alias in node.names:
+                if _is_process_function(alias.name):
+                    violations.append(f"{_rel(path)}:{node.lineno}: from os import {alias.name}; forbidden")
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "os"
-            and (node.func.attr in {"system", "popen"} or node.func.attr.startswith(("exec", "spawn")))
+            and node.func.value.id in os_names
+            and _is_process_function(node.func.attr)
         ):
             violations.append(f"{_rel(path)}:{node.lineno}: os.{node.func.attr}() runs a process; forbidden")
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id in os_names
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+            and _is_process_function(node.args[1].value)
+        ):
+            violations.append(f"{_rel(path)}:{node.lineno}: getattr(os, {node.args[1].value!r}); forbidden")
         if isinstance(node, ast.Call):
             for keyword in node.keywords:
                 if keyword.arg == "shell" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True:

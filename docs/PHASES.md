@@ -31,8 +31,13 @@ Acceptance of **phase 1, PR 3**, before the first scoped model:
 - `npm ci` does not run as root in the frontend dev container.
 - The image digests in `docker-compose.dev.yml` and CI are verified against the registries.
 
-Acceptance of **phase 1, PR 2**: the absolute session timeout (12 h) and the idle timeout (30 min), enforced
-server-side; `SESSION_COOKIE_AGE` is only the cookie lifetime and is renewed on each session save.
+Acceptance of **phase 1, PR 2**:
+
+- The absolute session timeout (12 h) and the idle timeout (30 min), enforced server-side; `SESSION_COOKIE_AGE` is only
+  the cookie lifetime and is renewed on each session save.
+- The endpoint guard does not trust any 401/403 by itself: every view or action whose permissions are not the standard
+  deny-by-default set (login, CSRF, recovery, and later the signed webhooks) is on the allowlist with a written reason,
+  and the guard fails on any non-standard permission set that is not listed.
 
 ## Later (not scheduled)
 
