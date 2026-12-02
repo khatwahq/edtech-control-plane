@@ -1,0 +1,13 @@
+from rest_framework import serializers
+
+
+class ClientSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = object
+        fields = "__all__"
+
+
+class ServerSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = object
+        exclude = ("ssh_key",)

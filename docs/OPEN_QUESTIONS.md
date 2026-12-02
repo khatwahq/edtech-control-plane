@@ -4,6 +4,10 @@ Owner decisions are in [DECISIONS.md](DECISIONS.md). Questions settled by them a
 importance, with options, trade-offs and a recommendation (**Rec.**). Third-party facts come from their official docs,
 read 2026-12-02; anything else is marked **unverified**.
 
+**Phase 0 accepted (2026-12-02, owner-confirmed):** merging PR #1 is the owner's acceptance of Phase 0. Q1–Q4 are deferred
+to the phases the docs name (Q1 registry: phase 2). Q5 items (c) and (d) are done by platform PRs #37 and #38; still open
+from Q5 are the setup-script comment and Q10 (ufw source restriction).
+
 ## Settled since the first review
 
 | Former question | Settled by |

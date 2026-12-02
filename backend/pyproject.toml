@@ -1,0 +1,58 @@
+[project]
+name = "control-plane-backend"
+version = "0.0.0"
+requires-python = ">=3.13,<3.14"
+# Dependencies are pinned with hashes in requirements/*.txt (see docs/DEVELOPMENT.md).
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["tests/guards/fixtures", "**/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "S", "DJ", "C4", "SIM", "RUF"]
+ignore = ["RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607"]
+"config/settings/*.py" = ["F405"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+python_files = ["test_*.py"]
+testpaths = ["tests", "core"]
+addopts = "-ra --strict-markers --ds=config.settings.test"
+
+# ---------------------------------------------------------------------------------------------------------------
+# import-linter (ARCHITECTURE.md §2). Extend these contracts whenever an app is added.
+# import-linter enforces ONLY the contracts below. The "another app only through <app>.services / <app>.models" rule
+# is NOT an import-linter contract: a custom AST scanner checks it (tests/guards/scanners.py, scan_app_boundaries,
+# run by tests/guards/test_static_guards.py::test_apps_use_each_other_only_through_services_and_models).
+# ---------------------------------------------------------------------------------------------------------------
+[tool.importlinter]
+root_packages = ["config", "core", "accounts", "rbac", "audit", "vault"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "core is the base layer: it imports no other app"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["accounts", "rbac", "audit", "vault"]
+
+[[tool.importlinter.contracts]]
+name = "vault depends on no business app"
+type = "forbidden"
+source_modules = ["vault"]
+forbidden_modules = ["accounts", "rbac", "audit"]
+
+[[tool.importlinter.contracts]]
+name = "apps never import the project package (settings come from django.conf)"
+type = "forbidden"
+source_modules = ["core", "accounts", "rbac", "audit", "vault"]
+forbidden_modules = ["config"]
+
+[[tool.importlinter.contracts]]
+name = "no process or SSH execution outside the future remote app (ARCHITECTURE.md §4)"
+type = "forbidden"
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault"]
+forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]
