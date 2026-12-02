@@ -5,6 +5,8 @@ Security baseline: docs/SECURITY_AND_PERMISSIONS.md §2 (decision 9).
 
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 from config.env import checked_hosts, env_bool, env_int, env_list, env_str
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -14,10 +16,10 @@ DEBUG = env_bool("DJANGO_DEBUG", default=False)
 ALLOWED_HOSTS = checked_hosts(env_list("DJANGO_ALLOWED_HOSTS"))
 
 # Only what Phase 1 needs. No django.contrib.admin, no CORS app: the SPA and /api/ share one origin.
+# No django.contrib.sessions: sessions are accounts.UserSession rows (server-side, revocable, SECURITY §5).
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
-    "django.contrib.sessions",
     "rest_framework",
     "core",
     "accounts",
@@ -30,10 +32,10 @@ MIDDLEWARE = [
     "core.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "core.middleware.ContentSecurityPolicyMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Replaces Django's session and authentication middleware: request.user comes from a live, full UserSession.
+    "accounts.middleware.StaffSessionMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -70,6 +72,45 @@ CACHES = {
         "LOCATION": REDIS_URL,
     }
 }
+
+# --- Accounts (SECURITY_AND_PERMISSIONS.md §5) -------------------------------------------------------------------
+AUTH_USER_MODEL = "accounts.StaffUser"
+AUTHENTICATION_BACKENDS: list[str] = []  # no Django login(): accounts.services authenticates and creates sessions
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]  # argon2id
+
+# Key-encryption key for TOTP seeds and the peppers derived from it (SECURITY_AND_PERMISSIONS.md §3).
+DATA_KEK = env_str("DATA_KEK")
+
+ACCOUNTS = {
+    "SESSION_IDLE_SECONDS": 30 * 60,
+    "SESSION_ABSOLUTE_SECONDS": 12 * 60 * 60,
+    "MFA_PENDING_SECONDS": 5 * 60,
+    "ENROLMENT_SECONDS": 15 * 60,
+    "STEP_UP_SECONDS": 5 * 60,
+    "LINK_SECONDS": 30 * 60,
+    "MFA_MAX_FAILURES_PER_SESSION": 5,
+    "LOCKOUT_THRESHOLD": 5,  # consecutive failures before the first lockout
+    "LOCKOUT_BASE_SECONDS": 60,  # doubles with each further failure
+    "LOCKOUT_MAX_SECONDS": 60 * 60,
+    "RECOVERY_CODE_SUSPENSION_HOURS": 24,
+    "TOTP_RESET_WAIT_HOURS": env_int("TOTP_RESET_WAIT_HOURS", 48),  # 24-72 (SECURITY §5.3); checked below
+    "LAST_SEEN_WRITE_SECONDS": 60,
+}
+if not 24 <= ACCOUNTS["TOTP_RESET_WAIT_HOURS"] <= 72:
+    raise ImproperlyConfigured("TOTP_RESET_WAIT_HOURS must be between 24 and 72")
+
+# Links in emails and on the host terminal point here; the token travels in the URL fragment, never to a server.
+PUBLIC_BASE_URL = env_str("PUBLIC_BASE_URL", "http://localhost:5173").rstrip("/")
+
+# --- Email (accounts.notify). SMTP from the environment; no provider chosen yet. dev.py prints to the console. ---
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_HOST = env_str("EMAIL_HOST", "localhost")
+EMAIL_PORT = env_int("EMAIL_PORT", 587)
+EMAIL_HOST_USER = env_str("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env_str("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", default=True)
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = env_str("DEFAULT_FROM_EMAIL", "control-plane@localhost")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -119,7 +160,7 @@ SECURE_HSTS_PRELOAD = False
 
 # --- DRF: deny by default, throttled, JSON only ------------------------------------------------------------------
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["accounts.authentication.StaffSessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
@@ -128,6 +169,13 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": env_str("API_THROTTLE_ANON", "60/min"),
         "user": env_str("API_THROTTLE_USER", "600/min"),
+        # SECURITY_AND_PERMISSIONS.md §2
+        "login_ip": "5/min",
+        "login_account": "10/hour",
+        "mfa_session": "5/min",
+        "link_ip": "5/min",
+        "reset_account": "3/hour",
+        "step_up_session": "5/min",
     },
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
@@ -152,4 +200,6 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": env_str("DJANGO_LOG_LEVEL", "INFO")},
+    # audit.record() writes here until the AuditEvent table arrives (PR 4); never below INFO.
+    "loggers": {"audit": {"handlers": ["console"], "level": "INFO", "propagate": False}},
 }

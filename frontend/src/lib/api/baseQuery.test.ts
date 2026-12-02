@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api } from "./api";
 import { CSRF_COOKIE_NAME, readCsrfToken } from "./csrf";
 import { setUnauthorizedHandler } from "./session";
+import { setStepUpHandler } from "./stepUp";
 
 const extended = api.injectEndpoints({
   endpoints: (build) => ({
@@ -47,6 +48,64 @@ describe("readCsrfToken", () => {
 describe("baseQuery", () => {
   afterEach(() => {
     setUnauthorizedHandler(null);
+    setStepUpHandler(null);
+  });
+
+  function stubSequence(...answers: Array<[number, unknown]>) {
+    const fetchMock = vi.fn<(input: Request) => Promise<Response>>();
+    for (const [status, body] of answers) {
+      fetchMock.mockImplementationOnce(
+        async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }),
+      );
+    }
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const STEP_UP = { status: 403, code: "step_up_required", message: "Confirm.", fields: {}, purpose: "step_up.test" };
+
+  it("asks for a step-up on 403 step_up_required and retries once", async () => {
+    const fetchMock = stubSequence([403, STEP_UP], [201, { ok: true }]);
+    const handler = vi.fn(async () => true);
+    setStepUpHandler(handler);
+    const result = await makeStore().dispatch(extended.endpoints.save.initiate());
+    expect(handler).toHaveBeenCalledWith("step_up.test");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.data).toEqual({ ok: true });
+  });
+
+  it("never loops: a second step_up_required goes back to the caller", async () => {
+    const fetchMock = stubSequence([403, STEP_UP], [403, STEP_UP]);
+    const handler = vi.fn(async () => true);
+    setStepUpHandler(handler);
+    const result = await makeStore().dispatch(extended.endpoints.save.initiate());
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.error).toMatchObject({ status: 403, code: "step_up_required", purpose: "step_up.test" });
+  });
+
+  it("does not retry when the step-up is cancelled", async () => {
+    const fetchMock = stubSequence([403, STEP_UP]);
+    setStepUpHandler(async () => false);
+    const result = await makeStore().dispatch(extended.endpoints.save.initiate());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.error).toMatchObject({ code: "step_up_required" });
+  });
+
+  it("does not open a step-up for any other 403", async () => {
+    stubSequence([403, { status: 403, code: "permission_denied", message: "No.", fields: {} }]);
+    const handler = vi.fn(async () => true);
+    setStepUpHandler(handler);
+    await makeStore().dispatch(extended.endpoints.save.initiate());
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("tells the unauthorized handler when a session expired", async () => {
+    stubSequence([401, { status: 401, code: "session_expired", message: "Sign in again.", fields: {} }]);
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    await makeStore().dispatch(extended.endpoints.ping.initiate());
+    expect(onUnauthorized).toHaveBeenCalledWith("session_expired");
   });
 
   it("calls the same-origin API with cookies and no Authorization header", async () => {
@@ -74,6 +133,7 @@ describe("baseQuery", () => {
     setUnauthorizedHandler(onUnauthorized);
     const result = await makeStore().dispatch(extended.endpoints.ping.initiate());
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith("not_authenticated");
     expect(result.error).toEqual({ status: 401, code: "not_authenticated", message: "Sign in.", fields: {} });
   });
 

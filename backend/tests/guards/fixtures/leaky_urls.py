@@ -1,5 +1,6 @@
 """A URLconf full of routes that anonymous users can reach. The endpoint guard must flag every one except
-``protected/``. Never included in the project's URLconf."""
+``protected/`` (and the router's views that keep the default permissions); ``header-gate/`` answers 403 to an
+anonymous request, so only the static access check flags it. Never included in the project's URLconf."""
 
 from django.http import JsonResponse
 from django.urls import include, path
@@ -53,6 +54,20 @@ class ThingViewSet(viewsets.ViewSet):
         return Response({})
 
 
+class LetsInAHeader(permissions.BasePermission):
+    """Denies the anonymous probe (403) yet lets anyone in who sends a header: only the static check sees it."""
+
+    def has_permission(self, request, view):
+        return "HTTP_X_LET_ME_IN" in request.META
+
+
+class HeaderGate(APIView):
+    permission_classes = [LetsInAHeader]
+
+    def get(self, request):
+        return Response({})
+
+
 class Protected(APIView):
     def get(self, request):
         return Response({})
@@ -78,6 +93,7 @@ urlpatterns = [
     path("get-permissions/<int:pk>/", OverridesGetPermissions.as_view()),
     path("function/", any_function),
     path("plain/<slug:name>/", plain_django),
+    path("header-gate/", HeaderGate.as_view()),
     path("protected/", Protected.as_view()),
     path("api/", include(router.urls)),
 ]

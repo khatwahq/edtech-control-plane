@@ -57,6 +57,10 @@ so code review stays mandatory.
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
 | `portal` (later) | Teacher Panel API under `/portal/api/`, client users only | staff endpoints |
 
+Until `notifications` exists, `accounts.notify` (phase 1 PR 2) sends email through Django's email backend (SMTP from
+the environment; the console in development) and only logs in-app and Telegram notices. Its three functions keep their
+signatures when the notifications app takes them over.
+
 ## 3. Job model and Celery
 
 Every slow or remote action is a `Job` run by Celery. The HTTP request creates the job and returns its id. The SPA
@@ -180,7 +184,10 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 - **Data layer: RTK Query** (one `createApi`, one `baseQuery`).
 - **Base query**: `credentials: 'include'`, `X-CSRFToken` on unsafe methods, one error shape
   `{status, code, message, fields}`. `401 session_expired` → clear the cache, go to login with a validated
-  **relative** `next`. `403 step_up_required` → TOTP dialog, retry once. There is no token refresh, because sessions are
+  **relative** `next`. `403 step_up_required` → TOTP dialog, retry once. As built in phase 1 PR 2: not signed in is
+  `401` (`not_authenticated`, or `session_expired` when a presented session ended), never `403`; a
+  `step_up_required` body adds `purpose`, the one purpose the proof must be for. Every `/api/` response is
+  `Cache-Control: no-store`. There is no token refresh, because sessions are
   server-side cookies (decision 9). That is the one change from pattern 14.
 - **Toasts: `sonner`. Dialogs: Radix Dialog / AlertDialog** (shadcn). `ConfirmDestructive` asks the user to type the target name.
 - `DataTable` with filters/sort/page in the URL and a side panel (`?panel=<id>`); stat cards; `RequirePermission`

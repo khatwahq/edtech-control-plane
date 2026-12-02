@@ -16,9 +16,21 @@ from django.urls import URLPattern, URLResolver, get_resolver, resolve
 from django.urls.exceptions import Resolver404
 from django.urls.resolvers import RoutePattern
 
-# SECURITY_AND_PERMISSIONS.md §2: the complete list of unauthenticated endpoints, as URL paths. Login, TOTP verify and
-# the two signed webhooks are added by the PRs that build them.
-UNAUTHENTICATED_ALLOWLIST = {"/api/health/"}
+# SECURITY_AND_PERMISSIONS.md §2 (amended in phase 1, PR 2): the complete list of unauthenticated endpoints, as URL
+# paths, each with the reason it must be reachable without a full session. The two signed webhooks are added by the
+# PR that builds them. A path listed here that no longer exists fails the guard, so the list cannot go stale.
+UNAUTHENTICATED_ALLOWLIST: dict[str, str] = {
+    "/api/health/": "the control plane's own health for monitoring; says only {'status': 'ok'}",
+    "/api/auth/csrf/": "sets the CSRF cookie the SPA needs before its first POST (the login)",
+    "/api/auth/login/": "login, password step; gives only an mfa_pending session",
+    "/api/auth/totp/verify/": "TOTP verify (or a recovery code); needs the mfa_pending session from the password step",
+    "/api/auth/totp/enrol/": "TOTP enrolment; needs an enrolment session (password at first sign-in, or an "
+    "enrolment link plus the password)",
+    "/api/auth/totp/enrol/confirm/": "TOTP enrolment confirmation; same enrolment session as above",
+    "/api/auth/password-reset/": "password-reset link request; one answer whatever the email",
+    "/api/auth/password-reset/confirm/": "password-reset link; single-use token plus a TOTP code",
+    "/api/auth/enrolment-link/": "enrolment link; single-use token plus the account's email and password",
+}
 
 METHODS = ("get", "head", "options", "post", "put", "patch", "delete", "trace")
 DENIED = {401, 403}
@@ -107,6 +119,102 @@ def unauthenticated_endpoint_violations(urlconf: str | None = None, allowlist=UN
                 if status not in DENIED:
                     violations.append(f"{method.upper()} {path} -> {status} for an anonymous user")
     return violations
+
+
+# --- every view outside the allowlist uses the standard deny-by-default set -----------------------------------------
+#
+# A 401/403 for an anonymous request proves little: a custom permission can deny anonymous users and still let anyone
+# with some header in. So the guard also inspects what decides access, per route and per method (and action): the
+# authentication classes must be exactly the default ones, IsAuthenticated itself (not a subclass, not inside |, ~
+# or &) must be among the permissions (others may only narrow it, DRF ANDs them), and the view must not override
+# the methods that run those checks. Plain Django views are non-standard by definition.
+
+_CHECK_METHODS = ("initial", "check_permissions", "perform_authentication", "get_authenticators")
+
+
+def _default_authenticators() -> list[type]:
+    from rest_framework.settings import api_settings
+
+    return list(api_settings.DEFAULT_AUTHENTICATION_CLASSES)
+
+
+def non_standard_access_violations(urlconf: str | None = None, allowlist=UNAUTHENTICATED_ALLOWLIST) -> list[str]:
+    from rest_framework.permissions import IsAuthenticated
+    from rest_framework.request import Request
+    from rest_framework.test import APIRequestFactory
+    from rest_framework.views import APIView
+
+    violations: list[str] = []
+    factory = APIRequestFactory()
+    seen: set[str] = set()
+    with override_settings(ROOT_URLCONF=urlconf) if urlconf else nullcontext():
+        resolver = get_resolver(urlconf)
+        default_auth = _default_authenticators()
+        for sample, pattern in _walk(resolver.url_patterns):
+            path = "/" + sample.lstrip("/")
+            seen.add(path)
+            if path in allowlist:
+                continue
+            callback = pattern.callback
+            cls = getattr(callback, "cls", None)
+            if cls is None or not issubclass(cls, APIView):
+                violations.append(f"{path}: not a DRF view, so not deny-by-default; allowlist it with a reason")
+                continue
+            for name in _CHECK_METHODS:
+                if getattr(cls, name) is not getattr(APIView, name):
+                    violations.append(f"{path}: {cls.__name__} overrides {name}()")
+            actions = getattr(callback, "actions", None) or {}
+            try:
+                kwargs = resolve(path, urlconf).kwargs
+            except Resolver404:
+                kwargs = {}
+            for method in METHODS:
+                view = cls(**getattr(callback, "initkwargs", {}))
+                view.action_map = actions
+                view.action = actions.get(method)
+                view.args, view.kwargs, view.format_kwarg, view.headers = (), kwargs, None, {}
+                view.request = Request(factory.generic(method.upper(), path))
+                try:
+                    permissions = view.get_permissions()
+                    authenticators = view.get_authenticators()
+                except Exception as exc:  # a view whose permissions cannot be read is not reviewed
+                    violations.append(f"{method.upper()} {path}: permissions cannot be read ({exc!r})")
+                    continue
+                # guard: not-a-secret: compares authentication classes, not credentials
+                if [type(a) for a in authenticators] != default_auth:
+                    violations.append(f"{method.upper()} {path}: non-standard authentication classes")
+                if not any(type(p) is IsAuthenticated for p in permissions):
+                    names = ", ".join(type(p).__name__ for p in permissions) or "none"
+                    violations.append(f"{method.upper()} {path}: no IsAuthenticated in its permissions ({names})")
+    stale = sorted(set(allowlist) - seen) if allowlist is UNAUTHENTICATED_ALLOWLIST else []
+    violations += [f"allowlist entry {path} matches no route; remove it" for path in stale]
+    reasons = allowlist.items() if isinstance(allowlist, dict) else ()
+    violations += [f"allowlist entry {p} needs a written reason (10+ chars)" for p, r in reasons if len(r.strip()) < 10]
+    return sorted(set(violations))
+
+
+# --- the temporary Owner flag is never exposed or settable through the API ---------------------------------------
+
+
+def serializer_field_violations(field_name: str, packages=None) -> list[str]:
+    """Every Serializer class bound in a project module must not declare or list ``field_name``."""
+    import sys
+
+    from rest_framework.serializers import BaseSerializer
+
+    packages = list(project_apps() if packages is None else packages)
+    modules = import_modules(packages)
+    violations = []
+    for module_name in modules:
+        for attr, value in vars(sys.modules[module_name]).items():
+            if not (isinstance(value, type) and issubclass(value, BaseSerializer)):
+                continue
+            if not any(value.__module__ == p or value.__module__.startswith(f"{p}.") for p in packages):
+                continue
+            meta_fields = getattr(getattr(value, "Meta", None), "fields", ()) or ()
+            if field_name in getattr(value, "_declared_fields", {}) or field_name in meta_fields:
+                violations.append(f"{module_name}.{attr} exposes {field_name}")
+    return sorted(set(violations))
 
 
 # --- every ModelSerializer in the project is a StrictModelSerializer ------------------------------------------------

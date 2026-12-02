@@ -1,0 +1,226 @@
+"""Accounts API (SECURITY_AND_PERMISSIONS.md §5).
+
+Anonymous endpoints (each on the endpoint guard's allowlist with its reason, tests/guards/runtime_checks.py): CSRF
+cookie, login (password step), TOTP verify (code or recovery code), TOTP enrolment (after the password at first
+sign-in, or from an enrolment link), password-reset request and confirm, enrolment link. Everything else uses the
+default ``IsAuthenticated`` (a full session), narrowed further where needed (Owner flag, step-up).
+"""
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
+from rest_framework import status
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
+
+from . import serializers as s
+from . import services
+from .exceptions import InvalidCredentials, InvalidLink
+from .models import StaffUser, UserSession
+from .permissions import EnrolmentSession, IsOwnerFlag, MfaPendingSession, step_up
+from .throttles import (
+    LinkIPThrottle,
+    LoginAccountThrottle,
+    LoginIPThrottle,
+    ResetAccountThrottle,
+    SessionThrottle,
+    StepUpThrottle,
+)
+
+
+def _valid(serializer_class, request):
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+# --- anonymous (allowlisted) ------------------------------------------------------------------------------------
+
+
+@method_decorator(ensure_csrf_cookie, name="get")
+class CsrfView(APIView):
+    """Sets the CSRF cookie so the SPA can send X-CSRFToken on its first POST (login)."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [AnonRateThrottle]
+
+    def get(self, request):
+        return Response({})
+
+
+class LoginView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginIPThrottle, LoginAccountThrottle]
+
+    def post(self, request):
+        data = _valid(s.LoginSerializer, request)
+        session = services.password_login(data["email"], data["password"], request._request)
+        if session is None:
+            raise InvalidCredentials
+        return Response({"next": session.stage})
+
+
+class TotpVerifyView(APIView):
+    permission_classes = [MfaPendingSession]
+    throttle_classes = [SessionThrottle]
+
+    def post(self, request):
+        data = _valid(s.MfaSerializer, request)
+        next_stage = services.verify_mfa(
+            request._request.staff_session,
+            request._request,
+            code=data.get("code", ""),
+            recovery_code=data.get("recovery_code", ""),
+        )
+        if next_stage is None:
+            raise InvalidCredentials
+        return Response({"next": next_stage})
+
+
+class EnrolmentStartView(APIView):
+    """The provisioning URI and QR of a new seed, shown this once; never returned again after confirmation."""
+
+    permission_classes = [EnrolmentSession]
+    throttle_classes = [SessionThrottle]
+
+    def post(self, request):
+        return Response(services.start_enrolment(request._request.staff_session))
+
+
+class EnrolmentConfirmView(APIView):
+    permission_classes = [EnrolmentSession]
+    throttle_classes = [SessionThrottle]
+
+    def post(self, request):
+        data = _valid(s.CodeSerializer, request)
+        codes = services.confirm_enrolment(request._request.staff_session, data["code"], request._request)
+        if codes is None:
+            raise InvalidCredentials
+        return Response({"recovery_codes": codes})
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [LinkIPThrottle, ResetAccountThrottle]
+
+    def post(self, request):
+        data = _valid(s.EmailSerializer, request)
+        services.request_password_reset(data["email"], request._request)
+        return Response(
+            {"detail": "If the account exists and has an authenticator, a link is on its way."},
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [LinkIPThrottle]
+
+    def post(self, request):
+        data = _valid(s.PasswordResetSerializer, request)
+        try:
+            services.reset_password(data["token"], data["new_password"], data["code"], request._request)
+        except services.LinkError as exc:
+            raise InvalidLink from exc
+        except DjangoValidationError as exc:
+            raise ValidationError({"new_password": list(exc.messages)}) from exc
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class EnrolmentLinkView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [LinkIPThrottle, LoginAccountThrottle]
+
+    def post(self, request):
+        data = _valid(s.EnrolmentLinkSerializer, request)
+        try:
+            session = services.redeem_enrolment_link(data["token"], data["email"], data["password"], request._request)
+        except services.LinkError as exc:
+            raise InvalidLink from exc
+        return Response({"next": session.stage})
+
+
+# --- a full session (the default IsAuthenticated) ---------------------------------------------------------------
+
+
+class MeView(APIView):
+    def get(self, request):
+        return Response(s.MeSerializer(request.user).data)
+
+
+class LogoutView(APIView):
+    allowed_during_ip_change = True
+
+    def post(self, request):
+        services.logout(request._request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SessionListView(APIView):
+    def get(self, request):
+        sessions = (
+            UserSession.objects.for_user(request.user)
+            .live()
+            .filter(stage=UserSession.Stage.FULL)
+            .order_by("-last_seen_at")
+        )
+        context = {"current_session": request.auth}
+        return Response(s.SessionSerializer(sessions, many=True, context=context).data)
+
+
+class SessionRevokeView(APIView):
+    def post(self, request, pk):
+        session = UserSession.objects.for_user(request.user).live().filter(pk=pk).first()
+        if session is None:
+            raise NotFound
+        services.revoke(session, "revoked_by_user", request._request)
+        current_session = request.auth  # the UserSession of this request (StaffSessionAuthentication)
+        if session.pk == current_session.pk:
+            services.logout(request._request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class StepUpView(APIView):
+    allowed_during_ip_change = True
+    throttle_classes = [StepUpThrottle]
+
+    def post(self, request):
+        data = _valid(s.StepUpSerializer, request)
+        if not services.step_up(request.auth, data["purpose"], data["code"], request._request):
+            raise InvalidCredentials("The code is not valid.")
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class StepUpTestView(APIView):
+    """Harmless: proves the step-up flow end to end. Changes nothing."""
+
+    permission_classes = [IsAuthenticated, step_up("step_up.test")]
+
+    def post(self, request):
+        return Response({"ok": True})
+
+
+class RecoveryCodesView(APIView):
+    permission_classes = [IsAuthenticated, step_up("recovery_codes.regenerate")]
+
+    def post(self, request):
+        return Response({"recovery_codes": services.regenerate_recovery_codes(request.user, request._request)})
+
+
+class UserTotpResetView(APIView):
+    """An Owner resets another user's TOTP (SECURITY §5.3). TEMPORARY Owner flag until rbac (PR 3)."""
+
+    permission_classes = [IsAuthenticated, IsOwnerFlag, step_up("users.reset_totp")]
+
+    def post(self, request, pk):
+        data = _valid(s.ReasonSerializer, request)
+        target = StaffUser.objects.for_user(request.user).filter(pk=pk, is_active=True).first()
+        if target is None:
+            raise NotFound
+        if target.pk == request.user.pk:
+            raise PermissionDenied("Another Owner must reset your own authenticator.")
+        services.reset_totp(request.user, target, data["reason"], request._request)
+        return Response(status=status.HTTP_204_NO_CONTENT)

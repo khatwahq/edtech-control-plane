@@ -1,0 +1,218 @@
+import { configureStore } from "@reduxjs/toolkit";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Provider } from "react-redux";
+import { createMemoryRouter, RouterProvider } from "react-router";
+
+import { routes } from "@/app/router";
+import { api } from "@/lib/api/api";
+import { requestStepUp } from "@/lib/api/stepUp";
+
+import { StepUpDialog } from "./StepUpDialog";
+
+type Answer = [number, unknown];
+
+/** A fetch stub that answers by "METHOD path" and records what was sent. */
+function stubApi(answers: Record<string, Answer | Answer[]>) {
+  const sent: Array<{ key: string; body: unknown }> = [];
+  const queues = Object.fromEntries(
+    Object.entries(answers).map(([key, value]) => [key, Array.isArray(value[0]) ? [...(value as Answer[])] : [value]]),
+  ) as Record<string, Answer[]>;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const key = `${request.method} ${new URL(request.url).pathname}`;
+      const text = await request.text();
+      sent.push({ key, body: text ? JSON.parse(text) : undefined });
+      const queue = queues[key] ?? [];
+      const [status, body] = (queue.length > 1 ? queue.shift() : queue[0]) ?? [404, { code: "not_found", message: "" }];
+      return new Response(status === 204 ? null : JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+  return sent;
+}
+
+function renderApp(path: string) {
+  const store = configureStore({
+    reducer: { [api.reducerPath]: api.reducer },
+    middleware: (getDefault) => getDefault().concat(api.middleware),
+  });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(
+    <Provider store={store}>
+      <RouterProvider router={router} />
+      <StepUpDialog />
+    </Provider>,
+  );
+  return router;
+}
+
+const ME = { id: "u1", email: "op@example.test", name: "Op Erator", permissions: {}, dangerous_suspended_until: null };
+const INVALID = { status: 400, code: "invalid_credentials", message: "The sign-in details are not valid.", fields: {} };
+
+describe("sign-in", () => {
+  it("goes password → TOTP → the page it came from", async () => {
+    const sent = stubApi({
+      "GET /api/auth/csrf/": [200, {}],
+      "POST /api/auth/login/": [200, { next: "mfa_pending" }],
+      "POST /api/auth/totp/verify/": [200, { next: "full" }],
+      "GET /api/me/": [200, ME],
+    });
+    const router = renderApp("/login?next=%2Faccount%2Fsecurity");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "op@example.test");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/account/security"));
+    expect(sent.find((s) => s.key === "POST /api/auth/totp/verify/")?.body).toEqual({ code: "123456" });
+  });
+
+  it("shows the one generic error and never redirects to an external next", async () => {
+    stubApi({ "GET /api/auth/csrf/": [200, {}], "POST /api/auth/login/": [400, INVALID] });
+    renderApp("/login?next=https%3A%2F%2Fevil.example");
+    expect(screen.getByTestId("next-path")).toHaveTextContent("/");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "x@example.test");
+    await user.type(screen.getByLabelText("Password"), "wrong");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The sign-in details are not valid.");
+  });
+
+  it("accepts a recovery code and then sends the user to enrol", async () => {
+    const sent = stubApi({
+      "GET /api/auth/csrf/": [200, {}],
+      "POST /api/auth/login/": [200, { next: "mfa_pending" }],
+      "POST /api/auth/totp/verify/": [200, { next: "enrolment" }],
+    });
+    const router = renderApp("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "op@example.test");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: /recovery code/ }));
+    await user.type(screen.getByLabelText("Recovery code"), "ABCDE-FGHJK");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/enrol"));
+    expect(sent.find((s) => s.key === "POST /api/auth/totp/verify/")?.body).toEqual({ recovery_code: "ABCDE-FGHJK" });
+  });
+
+  it("returns to the password step when the pending sign-in expired", async () => {
+    stubApi({
+      "GET /api/auth/csrf/": [200, {}],
+      "POST /api/auth/login/": [200, { next: "mfa_pending" }],
+      "POST /api/auth/totp/verify/": [401, { status: 401, code: "session_expired", message: "", fields: {} }],
+    });
+    renderApp("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "op@example.test");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your sign-in expired");
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+  });
+});
+
+describe("enrolment", () => {
+  it("takes the link token from the fragment, shows the QR, then the recovery codes once", async () => {
+    window.history.replaceState(null, "", "/enrol#token=abc.def");
+    const sent = stubApi({
+      "GET /api/auth/csrf/": [200, {}],
+      "POST /api/auth/enrolment-link/": [200, { next: "enrolment" }],
+      "POST /api/auth/totp/enrol/": [200, { otpauth_uri: "otpauth://totp/CP:x?secret=JBSWY3DPEHPK3PXP", qr: ["101", "010", "101"] }],
+      "POST /api/auth/totp/enrol/confirm/": [200, { recovery_codes: ["AAAAA-BBBBB", "CCCCC-DDDDD"] }],
+      "GET /api/me/": [200, ME],
+    });
+    expect(window.location.hash).toBe("#token=abc.def");
+    const router = renderApp("/enrol");
+    expect(window.location.hash).toBe(""); // removed from the address bar at once
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "op@example.test");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(sent.find((s) => s.key === "POST /api/auth/enrolment-link/")?.body).toMatchObject({ token: "abc.def" });
+    await user.click(await screen.findByRole("button", { name: "Show my QR code" }));
+    expect(await screen.findByRole("img", { name: /QR code/ })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Authenticator code"), "654321");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("list", { name: "Recovery codes" })).toHaveTextContent("AAAAA-BBBBB");
+    expect(screen.queryByRole("img", { name: /QR code/ })).not.toBeInTheDocument();
+
+    const createObjectURL = vi.fn(() => "blob:codes");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await user.click(screen.getByRole("button", { name: "Download once" }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Downloaded" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await user.click(screen.getByLabelText("I have stored my recovery codes"));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+});
+
+describe("step-up dialog", () => {
+  it("asks for a code, proves it to the server and resolves true", async () => {
+    const sent = stubApi({ "POST /api/auth/step-up/": [[400, INVALID], [204, null]] });
+    renderApp("/login");
+    let outcome: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      outcome = requestStepUp("step_up.test");
+    });
+    const user = userEvent.setup();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Test the confirmation step");
+    await user.type(screen.getAllByLabelText("Authenticator code").at(-1)!, "000000");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("The sign-in details are not valid.")).toBeInTheDocument();
+    await user.clear(screen.getAllByLabelText("Authenticator code").at(-1)!);
+    await user.type(screen.getAllByLabelText("Authenticator code").at(-1)!, "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await expect(outcome).resolves.toBe(true);
+    expect(sent.at(-1)?.body).toEqual({ purpose: "step_up.test", code: "123456" });
+  });
+
+  it("resolves false when cancelled", async () => {
+    stubApi({});
+    renderApp("/login");
+    let outcome: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      outcome = requestStepUp("recovery_codes.regenerate");
+    });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Cancel" }));
+    await expect(outcome).resolves.toBe(false);
+  });
+});
+
+describe("signed in", () => {
+  it("signs out: the server destroys the session and the app goes to login", async () => {
+    const sent = stubApi({ "GET /api/me/": [200, ME], "POST /api/auth/logout/": [204, null] });
+    const router = renderApp("/");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(sent.some((s) => s.key === "POST /api/auth/logout/")).toBe(true);
+  });
+
+  it("lists own sessions and signs another one out", async () => {
+    const sessions = [
+      { id: "s1", created_at: "2026-12-01T10:00:00Z", last_seen_at: "2026-12-01T10:05:00Z", ip: "10.0.0.1", current: true },
+      { id: "s2", created_at: "2026-12-01T09:00:00Z", last_seen_at: "2026-12-01T09:05:00Z", ip: "10.0.0.2", current: false },
+    ];
+    const sent = stubApi({
+      "GET /api/me/": [200, ME],
+      "GET /api/auth/sessions/": [200, sessions],
+      "POST /api/auth/sessions/s2/revoke/": [204, null],
+    });
+    renderApp("/account/security");
+    expect(await screen.findByText(/10\.0\.0\.2/)).toBeInTheDocument();
+    const buttons = screen.getAllByRole("button", { name: "Sign out" });
+    await userEvent.setup().click(buttons.at(-1)!);
+    await waitFor(() => expect(sent.some((s) => s.key === "POST /api/auth/sessions/s2/revoke/")).toBe(true));
+  });
+});

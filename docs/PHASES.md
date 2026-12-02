@@ -39,6 +39,28 @@ Acceptance of **phase 1, PR 2**:
   deny-by-default set (login, CSRF, recovery, and later the signed webhooks) is on the allowlist with a written reason,
   and the guard fails on any non-standard permission set that is not listed.
 
+Carried into **phase 1, PR 3** from PR 2 (recorded 2026-12-02):
+
+- Replace the temporary `StaffUser.is_owner` flag with the Owner role and a data migration; keep the guard that no
+  serializer exposes, and no API sets, who is an Owner.
+- Owners can cancel a dangerous-permission waiting period; notify the user and the Owners when it ends (SECURITY §5.3).
+- Revoke a user's sessions when a dangerous permission is removed (SECURITY §5.1); `/api/me/` returns real permissions.
+
+Also carried into PR 3 from the independent auth review of PR #6:
+
+- Lockout a third party can trigger: lock per (account, IP), or a soft lock, or key the account limit on (account, IP
+  prefix), so knowing an email is not enough to keep its owner out (OPEN_QUESTIONS Q11). Today a valid link or the host
+  command always gets the user back in.
+- A request with a method the step-up view does not serve (for example a GET) spends the step-up proof before the 405:
+  spend it only on the view's real methods.
+- `create_owner` could set `enrolment_link_required` and print an enrolment link, so a leaked password alone cannot
+  enrol the first Owner's authenticator.
+- A failed sign-in on a real account records the victim as `actor_id`: use a correct audit actor (anonymous, with the
+  account as the target).
+- The peppers (sessions, recovery codes, links) carry no key version, so rotating `DATA_KEK` invalidates every session
+  and recovery code: add key versioning before the first rotation.
+- The threat model (T3) promises a new-session email and nothing sends one yet: build it.
+
 ## Later (not scheduled)
 
 - Deploy-many and batches (`DeploymentBatch`, concurrency, stop-on-failure).

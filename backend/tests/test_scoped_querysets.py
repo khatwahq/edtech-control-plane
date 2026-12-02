@@ -1,8 +1,9 @@
 import pytest
-from django.contrib.auth.models import AnonymousUser, User
+from django.contrib.auth.models import AnonymousUser
 from django.db import models
 from django.test.utils import isolate_apps
 
+from accounts.models import StaffUser as User
 from core.checks import check_scoped_managers
 from core.models import BaseModel
 from tests.scopedapp.models import Note, Unscoped
@@ -12,8 +13,8 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def users():
-    alice = User.objects.create_user("alice", password="x-test-only-x")
-    bob = User.objects.create_user("bob", password="x-test-only-x")
+    alice = User.objects.create(email="alice@example.test", name="alice")
+    bob = User.objects.create(email="bob@example.test", name="bob")
     Note.objects.create(owner=alice, title="a1")
     Note.objects.create(owner=alice, title="a2")
     Note.objects.create(owner=bob, title="b1")

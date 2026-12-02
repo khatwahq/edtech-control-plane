@@ -1,4 +1,9 @@
-"""One error shape for the whole API: ``{status, code, message, fields}`` (ARCHITECTURE.md §8)."""
+"""One error shape for the whole API: ``{status, code, message, fields}`` (ARCHITECTURE.md §8).
+
+Two additions: a 401 for a request whose session cookie is no longer valid (revoked, expired, or bound to another
+browser) has the code ``session_expired``; an exception with an ``extra`` dict (``step_up_required`` names its
+``purpose``) adds those keys to the body.
+"""
 
 from rest_framework import status as http_status
 from rest_framework.response import Response
@@ -35,8 +40,16 @@ def api_exception_handler(exc, context):
         message = _first_message(inner)
     if response.status_code == http_status.HTTP_429_TOO_MANY_REQUESTS:
         code = "throttled"
+    request = context.get("request")
+    if response.status_code == http_status.HTTP_401_UNAUTHORIZED and (
+        getattr(request, "session_state", None) == "expired"
+    ):
+        code, message = "session_expired", "Your session has ended. Sign in again."
+    body = {"status": response.status_code, "code": str(code), "message": message, "fields": fields}
+    for key, value in (getattr(exc, "extra", None) or {}).items():
+        body.setdefault(key, value)
     return Response(
-        {"status": response.status_code, "code": str(code), "message": message, "fields": fields},
+        body,
         status=response.status_code,
         headers={key: value for key, value in response.items() if key in {"Retry-After", "WWW-Authenticate"}},
     )

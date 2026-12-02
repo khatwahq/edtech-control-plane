@@ -1,11 +1,11 @@
 import pytest
-from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.test import APIRequestFactory
 from rest_framework.views import APIView
 
+from accounts.models import StaffUser as User
 from core.security import constant_time_equals
 from core.serializers import StrictModelSerializer
 
@@ -44,9 +44,9 @@ def test_request_id_is_kept_only_when_plain(client):
 
 def test_view_without_permissions_denies_anonymous():
     response = _DefaultView.as_view()(APIRequestFactory().get("/x"))
-    assert response.status_code == 403
+    assert response.status_code == 401  # 401, not 403: the SPA tells "sign in" from "forbidden" (ARCHITECTURE §8)
     assert response.data == {
-        "status": 403,
+        "status": 401,
         "code": "not_authenticated",
         "message": "Authentication credentials were not provided.",
         "fields": {},
@@ -58,7 +58,7 @@ def test_view_without_permissions_allows_authenticated_user():
     from rest_framework.test import force_authenticate
 
     request = APIRequestFactory().get("/x")
-    force_authenticate(request, user=User.objects.create_user("u", password="x-test-only-x"))
+    force_authenticate(request, user=User.objects.create(email="u@example.test", name="u"))
     assert _DefaultView.as_view()(request).status_code == 200
 
 
@@ -110,9 +110,9 @@ def test_strict_serializer_accepts_explicit_fields():
     class _Good(StrictModelSerializer):
         class Meta:
             model = User
-            fields = ("id", "username")
+            fields = ("id", "email")
 
-    assert set(_Good().fields) == {"id", "username"}
+    assert set(_Good().fields) == {"id", "email"}
 
 
 # --- constant-time compare ----------------------------------------------------------------------------------------

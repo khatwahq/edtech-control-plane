@@ -1,22 +1,118 @@
-import { useSearchParams } from "react-router";
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { Button } from "@/components/ui/button";
+import { Field, FormError, Input } from "@/components/ui/input";
+import { api } from "@/lib/api/api";
 import { safeNext } from "@/lib/safeNext";
+import { useAppDispatch } from "@/app/hooks";
 
-/** Placeholder until accounts (phase 1, PR 2) brings password + TOTP sign-in. */
+import { AuthCard } from "./AuthCard";
+import { authErrorMessage } from "./authErrors";
+import { useCsrfQuery, useLoginMutation, useVerifyTotpMutation, type NextStage } from "./authApi";
+
+/**
+ * Sign-in: email and password, then a code from the authenticator (or a recovery code). The server answers every
+ * failure the same way. Before the first enrolment, or after a recovery code, it sends the user to enrol.
+ */
 export function LoginPage() {
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
+  const navigate = useNavigate();
+  const dispatch = useAppDispatch();
+  useCsrfQuery(); // sets the CSRF cookie before the first POST
+  const [step, setStep] = useState<"password" | "totp">("password");
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [login, loginState] = useLoginMutation();
+  const [verify, verifyState] = useVerifyTotpMutation();
+  const [error, setError] = useState<string | null>(null);
+
+  function proceed(stage: NextStage) {
+    if (stage === "mfa_pending") {
+      setStep("totp");
+    } else if (stage === "enrolment") {
+      navigate(`/enrol?next=${encodeURIComponent(next)}`, { replace: true });
+    } else {
+      dispatch(api.util.resetApiState());
+      navigate(next, { replace: true });
+    }
+  }
+
+  async function submitPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setError(null);
+    const result = await login({ email: String(form.get("email")), password: String(form.get("password")) });
+    if (result.error) setError(authErrorMessage(result.error));
+    else proceed(result.data.next);
+  }
+
+  async function submitCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = String(new FormData(event.currentTarget).get("code")).trim();
+    setError(null);
+    const result = await verify(useRecovery ? { recovery_code: value } : { code: value });
+    if (!result.error) return proceed(result.data.next);
+    if ((result.error as { status?: number }).status === 401) {
+      setStep("password"); // the 5-minute sign-in window ended, or too many wrong codes
+      setError("Your sign-in expired. Enter your password again.");
+    } else {
+      setError(authErrorMessage(result.error));
+    }
+  }
+
+  if (step === "totp") {
+    return (
+      <AuthCard
+        title="Two-step verification"
+        description={useRecovery ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
+      >
+        {/* keys: React must never reuse the email input's DOM node (and its value) for the code field */}
+        <form key={useRecovery ? "recovery" : "totp"} className="space-y-4" onSubmit={submitCode}>
+          <Field label={useRecovery ? "Recovery code" : "Authenticator code"}>
+            <Input
+              name="code"
+              required
+              autoFocus
+              autoComplete="one-time-code"
+              inputMode={useRecovery ? "text" : "numeric"}
+              maxLength={useRecovery ? 16 : 6}
+            />
+          </Field>
+          <FormError message={error} />
+          <Button type="submit" className="w-full" disabled={verifyState.isLoading}>
+            Verify
+          </Button>
+        </form>
+        <button type="button" className="text-sm text-brand underline" onClick={() => setUseRecovery(!useRecovery)}>
+          {useRecovery ? "Use the authenticator app instead" : "Lost your authenticator? Use a recovery code"}
+        </button>
+      </AuthCard>
+    );
+  }
+
   return (
-    <main className="grid min-h-screen place-items-center bg-surface-muted p-6">
-      <section className="w-full max-w-sm rounded-xl border border-border bg-surface p-8 shadow-sm">
-        <h1 className="text-lg font-semibold text-ink">Sign in</h1>
-        <p className="mt-2 text-sm text-ink-muted">
-          Sign-in with password and authenticator code arrives in the next pull request.
-        </p>
-        <p className="mt-4 text-xs text-ink-muted" data-testid="next-path">
-          After sign-in you will return to <code>{next}</code>.
-        </p>
-      </section>
-    </main>
+    <AuthCard title="Sign in">
+      <form key="password" className="space-y-4" onSubmit={submitPassword}>
+        <Field label="Email">
+          <Input name="email" type="email" required autoFocus autoComplete="username" />
+        </Field>
+        <Field label="Password">
+          <Input name="password" type="password" required autoComplete="current-password" />
+        </Field>
+        <FormError message={error} />
+        <Button type="submit" className="w-full" disabled={loginState.isLoading}>
+          Continue
+        </Button>
+      </form>
+      <div className="flex justify-between text-sm">
+        <Link to="/forgot-password" className="text-brand underline">
+          Forgot your password?
+        </Link>
+      </div>
+      <p className="text-xs text-ink-muted" data-testid="next-path">
+        After sign-in you will return to <code>{next}</code>.
+      </p>
+    </AuthCard>
   );
 }

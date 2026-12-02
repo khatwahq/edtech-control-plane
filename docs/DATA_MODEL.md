@@ -14,6 +14,20 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
 | `ClientUser` | email, name, → Client, password, totp…, is_active | Teacher Panel users; separate table, auth backend and cookie; never has staff roles |
 | `RecoveryCode` | → user (generic), code_hmac, used_at | 10 per user (SECURITY_AND_PERMISSIONS.md §5.2) |
 | `UserSession` | → user (generic), session_key_hash, created_at, last_seen_at, ip, ip_prefix, ua_hash, mfa_at, step_up_at, revoked_at, revoked_reason | server-side, revocable, bound to the device cheaply (§5.4 there) |
+| `AccountLink` | → StaffUser, purpose (`password_reset`/`host_password`/`enrolment`), token_hmac, expires_at, used_at, created_by → StaffUser | single-use links, 30 min (SECURITY_AND_PERMISSIONS.md §5.3); added in phase 1 PR 2 |
+
+**As built in phase 1 PR 2** (differences from the rows above):
+
+- `StaffUser.email` is stored lower-case with a unique constraint on `lower(email)`, not `citext` (Django 5.1 removed
+  the citext fields). The encrypted `totp_secret` is four columns: `totp_key_version`, `totp_nonce`,
+  `totp_ciphertext`, `totp_fingerprint`. Added: `enrolment_link_required` (after a TOTP reset the password alone never
+  enrols) and a **temporary** `is_owner` flag (host commands only; PR 3 replaces it with the Owner role).
+- `RecoveryCode.user` and `UserSession.user` are foreign keys to `StaffUser`, not generic: `ClientUser` will get its
+  own tables, as §5.5 there says ("a separate table, cookie and URL prefix").
+- `UserSession` also has: `stage` (`mfa_pending`/`enrolment`/`full`), `mfa_failures`, `via_recovery_code`,
+  `via_enrolment_link`, `pending_totp_nonce` + `pending_totp_ciphertext` (the seed being enrolled, encrypted),
+  `step_up_purpose` (the proof is for one purpose, used once) and `ip_change_pending`.
+- Primary keys are UUIDv4 from `core.BaseModel` (Python 3.13 has no `uuid7`).
 | `Permission` | *code, not a table*: `rbac/catalog.py` (name, scopes, dangerous) | decision 8 |
 | `Role` | name (unique), description, is_owner | Owner: cannot be deleted or edited |
 | `RolePermission` | → Role, permission (validated against the catalog), scope (`all`/`own`), added_by → StaffUser, added_at, effective_at | unique (role, permission). A **dangerous** permission added to an existing role is effective 24 h after `added_at` for every holder of the role (rule 6), and `added_by` counts as the grantor for rule 11. Seeded rows: `added_by` null, effective at install |

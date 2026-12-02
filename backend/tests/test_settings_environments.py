@@ -1,5 +1,6 @@
 """Production settings are checked in a fresh interpreter, so each case controls the whole environment."""
 
+import base64
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
 GOOD_KEY = "k" * 20 + "-not-a-real-key-generated-for-tests-only-" + "z" * 20
+GOOD_KEK = base64.urlsafe_b64encode(b"t" * 32).decode()  # a well-formed test value, not a real key
 
 PROBE = (
     "import json, django; django.setup(); from django.conf import settings as s; "
@@ -18,7 +20,7 @@ PROBE = (
 
 
 def _run(settings_module: str, probe: str = PROBE, **env: str) -> subprocess.CompletedProcess:
-    clean = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "POSTGRES_"))}
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "POSTGRES_", "DATA_KEK"))}
     clean.update({"DJANGO_SETTINGS_MODULE": settings_module, **env})
     return subprocess.run(
         [sys.executable, "-c", probe], cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=60, check=False
@@ -26,7 +28,12 @@ def _run(settings_module: str, probe: str = PROBE, **env: str) -> subprocess.Com
 
 
 def _prod(**env):
-    base = {"DJANGO_SECRET_KEY": GOOD_KEY, "DJANGO_ALLOWED_HOSTS": "cp.example.test", "POSTGRES_PASSWORD": "unused"}
+    base = {
+        "DJANGO_SECRET_KEY": GOOD_KEY,
+        "DJANGO_ALLOWED_HOSTS": "cp.example.test",
+        "POSTGRES_PASSWORD": "unused",
+        "DATA_KEK": GOOD_KEK,
+    }
     base.update(env)
     return _run("config.settings.prod", **{k: v for k, v in base.items() if v is not None})
 
@@ -72,8 +79,21 @@ def test_prod_requires_the_database_password():
     assert result.returncode != 0 and "POSTGRES_PASSWORD" in result.stderr
 
 
+def test_prod_requires_a_well_formed_data_kek():
+    assert "DATA_KEK" in _prod(DATA_KEK=None).stderr
+    for bad in ("short", base64.urlsafe_b64encode(b"x" * 31).decode(), "not base64 !!"):
+        result = _prod(DATA_KEK=bad)
+        assert result.returncode != 0 and "DATA_KEK" in result.stderr, bad
+
+
+def test_prod_refuses_the_dev_placeholder_kek():
+    placeholder = _env_example()["DATA_KEK"]
+    result = _prod(DATA_KEK=placeholder)
+    assert result.returncode != 0 and "placeholder" in result.stderr
+
+
 def test_dev_debug_is_off_unless_asked():
-    common = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused"}
+    common = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DATA_KEK": GOOD_KEK}
     assert json.loads(_run("config.settings.dev", **common).stdout)["debug"] is False
     assert json.loads(_run("config.settings.dev", DJANGO_DEBUG="1", **common).stdout)["debug"] is True
 
@@ -118,6 +138,7 @@ def test_prod_throttle_ignores_a_spoofed_forwarded_for(client, settings):
         "config.settings.prod",
         probe=probe,
         DJANGO_SECRET_KEY=GOOD_KEY,
+        DATA_KEK=GOOD_KEK,
         DJANGO_ALLOWED_HOSTS="cp.example.test",
         POSTGRES_PASSWORD="unused",
     )

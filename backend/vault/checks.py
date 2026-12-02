@@ -1,0 +1,26 @@
+"""System check: DATA_KEK is a well-formed key, in every environment.
+
+Without it, a placeholder or malformed DATA_KEK only shows up at the first sign-in, as a 500. ``runserver``,
+``migrate`` and ``check`` run this check, so the problem is reported at startup instead. The message never contains
+the value. (Production settings also refuse the dev placeholder at import: config/settings/prod.py.)
+"""
+
+from django.conf import settings
+from django.core import checks
+from django.core.exceptions import ImproperlyConfigured
+
+from .services import parse_kek
+
+GENERATE_HINT = (
+    "Set DATA_KEK in your environment (.env) to 32 random bytes, urlsafe base64. Generate one with: "
+    'python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"'
+)
+
+
+@checks.register()
+def check_data_kek(app_configs=None, **kwargs):
+    try:
+        parse_kek(str(getattr(settings, "DATA_KEK", "") or ""))
+    except ImproperlyConfigured as exc:
+        return [checks.Error(f"DATA_KEK is not a valid key: {exc}.", hint=GENERATE_HINT, id="vault.E001")]
+    return []
