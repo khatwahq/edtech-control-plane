@@ -1,0 +1,41 @@
+# Decisions
+
+Made by the owner. Not reopened by these docs; reviewers check the design against this list.
+
+1. One product only (the LMS). No Product entity. A second product gets its own control plane.
+2. Servers are bought manually (by us, or by the teacher, who gives access once). Hooks for a hosting-provider API
+   later; not designed now.
+3. **One stack per client**, which flips from `uat` to `live` at launch (`Client.stage`). There is no simultaneous UAT
+   and Live on one server. New releases are tested first on **our own staging server** (an internal client).
+4. A Teacher Panel comes after the foundation. Its API and a separate `client` user type (distinct from staff) are
+   designed from the start; its screens are not.
+5. Payments are recorded manually. No payment gateway.
+6. Releases are detected by a signed GitHub webhook (HMAC verified) plus a daily poll as a safety net.
+7. Per-client support policy, set by contract: after support ends either `stop updates` or `keep updating`, with an
+   optional pinned version. The control plane refuses to deploy anything newer than the pinned version.
+8. Roles are dynamic: an admin creates roles and picks permissions at any time. The permission catalog is fixed in
+   code; each permission has a scope (all / own); dangerous ones are flagged. The Owner role cannot be deleted;
+   nobody grants a permission they do not hold; every role change is audited. No field-level permissions.
+9. Security baseline from day one: httpOnly cookies (no tokens in localStorage), mandatory TOTP, server-side
+   revocable sessions, rate limiting, constant-time secret comparison, secrets only from env and encrypted at rest,
+   signed webhooks, every queryset scoped to the user, every serializer with explicit fields, full audit log.
+10. No VPN for now. Application-level security is the main defense; a VPN or IP allowlist can be added later
+    without a redesign.
+11. Stack: Django + DRF + Postgres + Celery/Redis; React + TypeScript + Tailwind (shadcn style), one data layer, one
+    toast/dialog library. Modular monolith, API first.
+12. Notifications: in-app + email; Telegram only for critical alerts (failed deploy, stale backup, server down).
+13. One path per client, from sale to support (lead … support), one activity timeline and reminders throughout.
+    Pipeline stages are data (a table), not code.
+14. Patterns to re-create (written from scratch) and patterns to avoid, as listed in the Phase 0 brief.
+15. A live deploy needs a **second approval when the requester has at least one eligible approver**: a holder of
+    `deploy.approve` who is not excluded by the 30-day invite/grant rule (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
+    Otherwise the requester deploys alone as `single_holder`, with a written reason and a critical Telegram alert. A
+    per-client `always_two` setting blocks instead. An Owner bypass needs a written reason and sends a Telegram alert.
+    *Amendment (a), 2026-12-02, approved by Moataz. Original wording, kept as history: "A live deploy needs a second approver only
+    when at least two people hold deploy permission for that client; configurable per client. An Owner bypass needs a
+    written reason and sends a Telegram alert."*
+    *Amendment (b), 2026-12-02, architect-recommended, owner-confirmed:* a per-client `single` setting (no second approval) is
+    kept, but only an Owner can set it (its own dangerous permission, `clients.live_approval`, held by the Owner role by
+    default). Every change of a client's approval setting takes effect 24 h later and notifies all Owners. Every live deploy
+    made under `single` sends a Telegram alert. Whoever removes, deactivates or re-grants a `deploy.approve` holder cannot deploy
+    alone (`single_holder` or `single`) for 30 days afterwards (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).

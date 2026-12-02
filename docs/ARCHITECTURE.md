@@ -1,0 +1,218 @@
+# Architecture
+
+Phase 0 design. Written 2026-12-02 against the platform repo `edtech-platform-fullstack` (read only; first at
+`ea6f31b`; deploy.sh re-read at `44c8518`, the head of platform PR #37, which is merged into main as `12bec79`: re-test
+against it in phase 2.5). Platform documents are cited as `platform:<file> §n`. Owner decisions:
+[DECISIONS.md](DECISIONS.md). Anything not checked is marked **unverified**.
+
+## 1. Shape
+
+One Django project, API first, modular monolith. One React SPA for staff. Later, one Teacher Panel SPA on a separate API
+surface. Postgres is the only source of truth. Redis is only the Celery broker, the cache and the rate-limit
+counters, and nothing in it must survive a restart.
+
+```
+                  internet
+                     │
+        ┌────────────┴─────────────────────────────────────────┐
+        │ nginx (TLS) on the control-plane VPS                 │
+        │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
+        │  hooks.<domain>     /hooks/github/ , /hooks/backup/  (public, signed)
+        │  registry.<domain>  Zot image registry               (public, client servers pull)
+        │  portal.<domain>    Teacher Panel (later)            (public, client users)
+        └────────────┬─────────────────────────────────────────┘
+                     │
+   web (gunicorn)   worker (Celery)   ssh-worker (Celery, queue "ssh")   beat   zot
+                     │            │                  │
+                  Postgres      Redis           client servers (SSH as edtech-ops)
+```
+
+The four hostnames are separate nginx server blocks from day one. A VPN or IP allowlist can later close
+`cp.<domain>` alone (decision 10).
+
+## 2. Modules (Django apps) and boundaries
+
+Rule: an app may import another app's `services.py` and read its models. Writes go through the owner's services.
+Signals are used only for the audit log and the activity timeline. `import-linter` contracts in CI enforce this.
+
+| App | Owns | Does not |
+| --- | --- | --- |
+| `core` | base model (UUID pk, timestamps), `ScopedQuerySet` (every manager requires a user), base serializer that forbids `__all__`/`exclude`, request id | business rules |
+| `accounts` | `StaffUser`, `ClientUser` (separate tables and auth backends), `UserSession`, TOTP, recovery codes, login throttling, step-up | roles |
+| `rbac` | permission catalog (code), `Role`, `RolePermission`, `UserRole`, grant and separation-of-duty rules | — |
+| `audit` | `AuditEvent` (append-only, hash-chained), `audit.record()`, the off-host shipper | nothing else writes the table |
+| `crm` | `Client`, `Contact`, `PipelineStage`, `Note`, `Todo`, `Activity`, `Reminder` | servers, money |
+| `commercial` | `Contract`, `SupportPeriod` (policy + pin), `Subscription`, `Payment` (manual) | gateways (decision 5) |
+| `fleet` | `Server`, `ServerCredential`, `HealthSample`, `BackupSignal`, `ServerFileSet` | SSH itself |
+| `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
+| `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
+| `deployments` | `Deployment`, `DeploymentStep`, `Approval`, pre-checks, the deploy state machine, exit-code map | opening SSH |
+| `remote` | **the only code that opens SSH**. Exactly three functions: `deploy`, `dry_run`, `bootstrap`. Runs only in `ssh-worker` | anything else |
+| `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
+| `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
+| `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
+| `portal` (later) | Teacher Panel API under `/portal/api/`, client users only | staff endpoints |
+
+## 3. Job model and Celery
+
+Every slow or remote action is a `Job` run by Celery. The HTTP request creates the job and returns its id. The SPA
+polls `GET /api/jobs/<id>/log?after=<seq>` every 1 s while the job runs.
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | fixed enum: `release.sync`, `release.mirror`, `deploy.dry_run`, `deploy.run`, `health.poll`, `backup.check`, `server.bootstrap`, `audit.ship`, `notify.send`, … |
+| `idempotency_key` | unique, for example `deploy.run:<deployment_id>`. Creating it twice returns the first job. A redelivered task sees `state != queued` and does nothing |
+| `dry_run`, `state` (`queued → running → succeeded / succeeded_with_warning / failed / unknown / cancelled`), `exit_code`, `result` (JSON), `lock_key` (`server:<id>`, a Postgres advisory lock held for the run), `requested_by`, `started_at`, `finished_at`, `heartbeat_at` | — |
+| log | `JobLogLine(job, seq, at, stream, data)`; for a deploy one row per JSON step line |
+
+Rules:
+
+- **Celery uses JSON only**: `task_serializer = result_serializer = "json"`, `accept_content = ["json"]` (no pickle).
+  Task arguments are UUIDs only, never a command, version string or credential.
+- **Remote jobs are never retried automatically.** A lost connection gives `unknown` and the reconcile flow
+  (WORKFLOWS.md §2.4). Internal jobs (`release.sync`, `notify.send`, `audit.ship`) are idempotent and retry with backoff.
+- `running` with `heartbeat_at` older than 2 min → `unknown` (a worker died).
+- Deploy time limit: 25 min (deploy.sh: backup + pull + `HEALTH_TIMEOUT` 300 s for verify + 300 s for rollback verify).
+
+**ssh-worker re-validation.** Before it opens any connection, the ssh-worker loads the records by id in one
+transaction (`select_for_update`) and checks everything again, without trusting what `web` decided:
+
+| Check | Deploy / dry-run | Reconcile re-run (`kind = reconcile`) | Bootstrap |
+| --- | --- | --- | --- |
+| state | `Deployment.state = queued` (run) or `dry_running`; no other active deployment on the server | the deployment it reconciles (`reconciles`) is `unknown`, `reconciling` or `needs_human`, and this is its only active reconcile; no other active deployment on the server. A real run only if this reconcile's own dry-run reported `recover` or `unchanged` (WORKFLOWS.md §2.4) | `Server.state ∈ {bootstrapping, bootstrap_failed}` for `run`/`harden`; any state for `close`; the bootstrap private key not yet destroyed, and for `run`/`harden` not past its deadline; `close` runs **before** the key is destroyed (WORKFLOWS.md §4, "Close order") |
+| person | requester still active, TOTP enrolled, permission still effective (not in a grant delay, not suspended) | same for `deploy.<stage>`, with step-up | same for `servers.bootstrap`; `close` at the deadline is a system action |
+| approval | `approval_rule` evaluated again (SECURITY_AND_PERMISSIONS.md §6.1 rule 11): for `second_person` the approver still eligible, not expired, bound to this version and dry-run digest; `single_holder`/`single_mode` still allowed and the requester not under the approver-removal bar; `owner_bypass` still allowed; `single_mode` only when `live_approval = single` is effective (not pending); `not_required` only for uat, internal, or first deploys of a client that is not live (a replacement server of a live client is a live deploy) | **not checked**: `approval_rule = not_required`; the target was approved for the original deployment | n/a |
+| target | release `available`, not withdrawn, ≤ pin, > current, client deployable, staging rule passed | exactly the original deployment's target; no pin or "> current" check (that version may already run) | bundle sha256 list matches the stored list for the platform tag |
+| command | built from the `RemoteAction` enum + version regex `^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` ≤ 32 chars | the same `dry_run` function first, then `deploy` only after `recover`/`unchanged`; never after exit 20 or a finished rollback | mode enum `run`/`harden`/`close`, slug and domain regexes |
+| host | host key pinned and matching | same | pinned after the owner confirms it |
+
+**Plain statement.** The ssh-worker trusts the database. Anyone who can write the database (code execution in
+`web`, a stolen DB password) can forge a requester, an approval and a `queued` deployment, and the ssh-worker will
+run it. So with DB write alone (T5, SECURITY_AND_PERMISSIONS.md §1)
+an attacker can deploy any **genuine** mirrored release to any server; the mirror rules (§4.3 there) keep foreign images out
+of the mirror. With the worker (T6) an attacker can push an **arbitrary** image and deploy it to every server, because deploy.sh
+checks labels only, until the image-integrity gate (§4.4 there) ships. Neither reads or copies the SSH keys unless it also
+gets into the ssh-worker. Re-validation stops bugs, races and malformed tasks. It does not stop an attacker who can write
+the database.
+
+## 4. How the control plane talks to a server
+
+Normal path: **only** `ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]`, with the registry password on stdin
+(platform:DEPLOY_SCRIPT.md, EDTECH_OPS.md). The server refuses everything else (dispatcher, exit 126). The control
+plane has its own whitelist too, so a bug on one side alone is not enough.
+
+- `remote` builds the argv from an enum and a validated version. No parameter takes a command string.
+- **What the control plane reads from a server**: only the JSON lines and the exit code of `deploy`. It never reads a file on
+  the server (`deploy-log.jsonl`, `current_version`, `in_progress`): edtech-ops cannot run anything that would. After a lost
+  session it runs `deploy <same target> --dry-run` and, only if that reports `recover` or `unchanged`, `deploy <same target>`
+  (reconcile, WORKFLOWS.md §2.4), and reads each run's output. Reading the files by
+  hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile uses only `dry_run` and `deploy`, so the surface below stays
+  `{deploy, dry_run, bootstrap}`.
+- SSH library: `asyncssh` (choice **unverified**, confirm in phase 1). Host key pinned per server; unknown or changed →
+  fail closed + critical alert. No agent forwarding, no pty, no port forwarding, **one connection per deploy**
+  (platform:SERVER_CONTRACT.md §3: `ufw limit` + fail2ban).
+- Health is polled over HTTPS, never over SSH (platform:SERVER_CONTRACT.md §10).
+
+**`remote.bootstrap` is a run-command path, and is treated as one.** It connects as root with a one-time key,
+uploads a bundle and runs `bootstrap.sh` (WORKFLOWS.md §4). That is root code execution. Its limits: the bundle files
+must match a sha256 list (platform files from the tag, our `bootstrap.sh` from this repo); the only command is
+`bash /root/edtech-bootstrap/bootstrap.sh <mode> <slug> <domain>` with mode from the enum; it runs only in the server
+states above; it needs `servers.bootstrap` + step-up; **every use notifies all Owners (in-app + email) and writes an
+audit event**, whatever the result.
+
+**Tests that prove there is no generic "run command" path** (phase 1 and 5, in CI):
+
+1. *Surface*: the public names of `remote` are exactly `{deploy, dry_run, bootstrap}`, and their parameters are
+   model ids and enums (checked with `inspect.signature`), never free `str` except the validated version.
+2. *Imports*: `import-linter` forbids `asyncssh`, `paramiko`, `subprocess`, `os.system`, `pty` everywhere except `remote`;
+   a grep test fails on `shell=True`.
+3. *Argv corpus*: a table of hostile inputs (`v1.0.0; id`, `$(id)`, newlines, two spaces, `--force`, long strings,
+   unicode digits) for each function. The built argv matches the dispatcher regex exactly, or the call raises before
+   connecting. Bootstrap: the argv matches its one fixed form.
+4. *Tasks and API*: no Celery task has a parameter other than UUIDs. No OpenAPI field is named `command`, `cmd`,
+   `script` or `args`.
+5. *Bootstrap*: a tampered bundle file (one byte changed) is refused before upload. A call in state `ready` is refused.
+   Each call (success or failure) produces exactly one audit event and one Owner notification.
+6. *End to end*: against the platform's throwaway server container (`scripts/server/tests/`, used read-only as a
+   fixture), a deploy works, and a deliberately patched `remote` that sends `id` gets exit 126 (the second layer).
+
+## 5. GitHub integration
+
+| Item | Design |
+| --- | --- |
+| Identity | a GitHub App on the platform repo only: `contents: read`, `metadata: read`; webhook event `release`. GHCR read for the mirror: see OPEN_QUESTIONS.md Q4 |
+| Webhook | `POST https://hooks.<domain>/hooks/github/`; verify `X-Hub-Signature-256` with `hmac.compare_digest` on the raw body **before** parsing; reject → 401 + audit; drop repeated `X-GitHub-Delivery`; body ≤ 1 MB; only enqueues `release.sync(tag)`, returns 202 |
+| Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
+
+## 6. Notifications
+
+`notifications.notify(event, severity, target)` is the only entry point.
+
+| Severity | Examples | Channels |
+| --- | --- | --- |
+| `info` | release available, deploy succeeded, todo due | in-app |
+| `warning` | succeeded with warning, version mismatch, TLS < 14 days, support ends soon | in-app + email |
+| `security` | `remote.bootstrap` used, TOTP reset, recovery code used, dangerous grant requested or effective after its delay, a `live_approval` change requested, cancelled or effective | in-app + email to all Owners |
+| `critical` | deploy exit 21 or `unknown`, server down, backup stale or failed, audit chain or shipping broken, mirror refusal (foreign ref, changed digest), bootstrap key past its deadline or `bootstrap.sh close` failed; and the **always-Telegram** events: an Owner bypass, a live deploy as `single_holder` or `single_mode`, an approver action (removing, deactivating or re-granting a `deploy.approve` holder), a dangerous grant made immediate (decision 15 with amendments (a) and (b); SECURITY_AND_PERMISSIONS.md §6.1 rules 6 and 11) | in-app + email + **Telegram** (decision 12) |
+
+Alerts are deduplicated by `(kind, target)` while open; one message on open, one on resolve. Repeat escalation is in
+the Later list (PHASES.md). Telegram messages carry no secrets and no personal data.
+
+## 7. Background jobs (beat)
+
+| Schedule | Job |
+| --- | --- |
+| 60 s | public health probes (async HTTP, 10 s timeout) |
+| 5 min | detailed health (`X-Health-Token`); `audit.ship` |
+| 1 min | reminders due; job heartbeat reaper; bootstrap deadlines |
+| daily 06:00 | release poll, TLS expiry, support expiry, backup freshness |
+| daily 02:00 | audit chain verify, control-plane backup |
+
+## 8. Frontend
+
+React + TypeScript + Tailwind, shadcn-style components owned in the repo.
+
+- **Data layer: RTK Query** (one `createApi`, one `baseQuery`).
+- **Base query**: `credentials: 'include'`, `X-CSRFToken` on unsafe methods, one error shape
+  `{status, code, message, fields}`. `401 session_expired` → clear the cache, go to login with a validated
+  **relative** `next`. `403 step_up_required` → TOTP dialog, retry once. There is no token refresh, because sessions are
+  server-side cookies (decision 9). That is the one change from pattern 14.
+- **Toasts: `sonner`. Dialogs: Radix Dialog / AlertDialog** (shadcn). `ConfirmDestructive` asks the user to type the target name.
+- `DataTable` with filters/sort/page in the URL and a side panel (`?panel=<id>`); stat cards; `RequirePermission`
+  route guard from `/api/me` (UI only; the server always checks). No `localStorage` for anything sensitive.
+
+## 9. Deployment of the control plane itself
+
+- One VPS, Docker Compose: `nginx`, `web`, `worker`, `ssh-worker`, `beat`, `postgres`, `redis`, `zot`. Ubuntu 24.04 with
+  the same baseline as a client server (platform:SERVER_CONTRACT.md §1, §3).
+- Images built by this repo's CI, pinned by digest; Python deps with hashes, `npm ci` with a lockfile; security
+  updates through Renovate/Dependabot PRs merged by a human.
+- Deployed by a human: `ssh deploy@cp` → tmux root shell → `cp-deploy.sh vX.Y.Z` (backup, pull by digest, migrate,
+  switch, verify, roll back). The control plane never deploys itself.
+- **Secrets per container** (env files, root 0600):
+
+| Secret | `web` | `worker` | `ssh-worker` |
+| --- | --- | --- | --- |
+| `DATA_KEK` (TOTP seeds, HEALTH_TOKENs, heartbeat keys) | yes | yes | no |
+| `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes |
+| Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no |
+| write access to Zot's htpasswd file (per-deploy pull passwords) | no | no | yes |
+| GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no |
+| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only |
+
+  `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
+  the worker fetches.
+- **Fixed egress IP.** It goes into the `from="<cp IP>"` option of each server's edtech-ops (and bootstrap) key line.
+  That pin means a copied key does not work from any other address. It does **not** protect against an attacker
+  who is on the control-plane host or controls its IP. It is not a firewall: port 22 stays open to the world under
+  `ufw limit`, and it does nothing for the `deploy` user's password login. The control plane IP is **not** put in
+  fail2ban `ignoreip`. The control plane needs only one connection per deploy, and a compromised control plane must
+  not be able to brute-force `deploy`'s password without being banned.
+
+**Own backups.** Every 6 h: `pg_dump -Fc` → encrypted with `age` to an offline public key → restic to off-site storage at
+another provider or region. Retention 7 daily, 4 weekly, 12 monthly. Zot storage is not backed up; it is re-mirrored from
+GHCR. KEKs are not in the backup; they are kept offline in two places. Monthly restore drill. DR: OPEN_QUESTIONS.md Q2.
+
+**VPS sizing** (15 clients, 10 staff): 4 vCPU / 8 GB, 160 GB SSD, fixed IPv4 (2 vCPU / 4 GB is enough for phases 1–2).
+Registry: the v1.0.0 `release.json` reports backend 263 MB, client frontend ≈ 35 MB and dashboard ≈ 29 MB (whether
+these are compressed sizes is **unverified**). 15 clients ≈ 1.2 GB per release before layer sharing; 10 releases ≤ 12 GB.
