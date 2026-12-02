@@ -1,7 +1,7 @@
 # Workflows
 
 Platform references: `platform:<file> §n` (repo `edtech-platform-fullstack`, read at `44c8518`, the head of PR #37, merged into main as `12bec79`). Platform changes
-this design needs are numbered **P1…P9** in §14; this repository changes nothing there. Decisions:
+this design needs are numbered **P1…P10** in §14; this repository changes nothing there. Decisions:
 [DECISIONS.md](DECISIONS.md). Manual procedures: [BREAK_GLASS.md](BREAK_GLASS.md).
 
 ## 1. Release → available
@@ -26,14 +26,15 @@ it has been verified on the internal staging client (decision 3; `Release.stagin
 
 ### 2.1 Request
 
-A user with `deploy.uat` (client `stage = uat`, or a first deploy) or `deploy.live` (`stage = live`) picks a client and a version.
-For an `internal` (staging) client, `deploy.uat` is enough. A `Deployment` is created in `draft`, then `checking`.
+A user with `deploy.uat` (client `stage = uat`, or a first deploy of a client that is not yet live) or `deploy.live`
+(`stage = live`, **including a first deploy on a replacement server** of a live client) picks a client and a version. For an
+`internal` (staging) client, `deploy.uat` is enough. A `Deployment` is created in `draft`, then `checking`.
 
 ### 2.2 Pre-checks
 
 | Check | Update (`Server.state = ready`) | First deploy (`awaiting_first_deploy`) |
 | --- | --- | --- |
-| permission | `deploy.<stage>` covering the client, effective (not in a grant delay, not suspended) | `deploy.uat` |
+| permission | `deploy.<stage>` covering the client, effective (not in a grant delay, not suspended) | `deploy.uat`; `deploy.live` if the client's `stage = live` (replacement server) |
 | release | `available`, not withdrawn, client deployable, mirrored, staging-verified (customer clients) | same |
 | support policy | never > `pinned_version`; after `ends_on`: `stop_updates` → refused, `keep_updating` → allowed up to the pin (decision 7) | same (a SupportPeriod exists from the contract stage) |
 | version | > `current_version` (equal only as a reconcile re-run; older → refused: deploy.sh has no downgrade guard yet, P5) | no current version: skipped |
@@ -59,11 +60,16 @@ dry-run that also runs the read-only gate.
    reconcile (§2.4).
 2. The requester confirms by typing the client slug (step-up).
 3. Approval (decision 15, SECURITY_AND_PERMISSIONS.md §6.1 rule 11), recorded in `Deployment.approval_rule`:
-   - uat, internal or first deploys, and live with `live_approval = single` → `not_required`, queued at once;
+   "Live" means `Client.stage = live`, a first deploy on a replacement server included.
+   - uat or internal deploys, and first deploys of a client that is not live → `not_required`, queued at once;
+   - live with `live_approval = single` → `single_mode`, queued at once, **Telegram alert**;
    - live with at least one eligible approver (`auto`, `always_two`) → `second_person`: an eligible approver within 30 min,
      bound to version + dry-run digest; or, if the requester is an Owner, `owner_bypass` with a written reason + Telegram;
    - live, `auto`, no eligible approver → `single_holder`, with a written reason + Telegram;
-   - live, `always_two`, no eligible approver → blocked (Owner bypass only).
+   - live, `always_two`, no eligible approver → blocked (Owner bypass only);
+   - the requester is under the **approver-removal bar** (they removed, deactivated or re-granted a `deploy.approve` holder in
+     the last 30 days): `single_mode` and `single_holder` are not available; `second_person`, or, with no eligible approver, an
+     Owner bypass only.
 
 ### 2.4 Run, verify, reconcile
 
@@ -146,7 +152,7 @@ checks are code in v0 (DATA_MODEL.md §2.1).
 | Stage | Done when | Reminders |
 | --- | --- | --- |
 | lead / proposal | contact recorded / proposal sent | follow up after 3 / 7 days |
-| contract | contract signed, `SupportPeriod` set (after_end, optional pin, `live_approval`) | first payment |
+| contract | contract signed, `SupportPeriod` set (after_end, optional pin); `live_approval` starts at `auto` (only an Owner changes it, 24 h delayed: SECURITY_AND_PERMISSIONS.md §6.1 rule 11) | first payment |
 | intake | brand assets, domain, content plan | DNS access |
 | brand_build | `clients/<slug>/` merged in the platform repo, `build.json` `apiOrigin` set, `build-client` run | — |
 | server | `Server.state = awaiting_first_deploy` (§4) | — |
@@ -196,11 +202,22 @@ flow in SERVER_CONTRACT §2.1 / C10 (OPEN_QUESTIONS.md Q5).
 
 **Bootstrap key deadline.** The bootstrap key opens root access (pinned by `from=`), so it lives at most **24 h from issue**, in
 every state that holds it: `awaiting_access`, `bootstrapping` (including the wait at the gate in step 8) and `bootstrap_failed`
-(DATA_MODEL.md §2.4). Warning alert at +12 h, critical at +20 h. At +24 h the control plane destroys the private key (the
-installed public key is then useless), runs `bootstrap.sh close` if the host key is pinned and the server answers (it only
-removes the bootstrap key line and is safe at any point), moves the server to `bootstrap_closed` and raises a critical alert. A
-retry needs a new bootstrap key (new 24 h), installed by the owner as in step 3. If `close` cannot connect, the alert stays
-critical and the owner removes the line by hand (BREAK_GLASS.md §4 step 3).
+(DATA_MODEL.md §2.4). Warning alert at +12 h, critical at +20 h.
+
+**Close order: close first, destroy second.** `bootstrap.sh close` connects as root **with the one-time key itself**, so it must
+run while that key still exists. From +20 h (with the critical alert), if the server has not finished bootstrap, the control plane:
+
+1. runs `bootstrap.sh close` as root with the bootstrap key, if the host key is pinned (it only removes the bootstrap key line and
+   is safe at any point);
+2. checks that a root login with the bootstrap key is now refused;
+3. only then destroys the private key and moves the server to `bootstrap_closed`.
+
+If `close` fails (no answer, no pinned host key, an error), the key is **kept**, the alert stays critical, and `close` is retried
+every 15 min until +24 h. At +24 h the private key is destroyed whatever happened (the installed public key is then useless) and
+the server moves to `bootstrap_closed`; if `close` never succeeded, the alert stays critical and the owner removes the line by hand
+(BREAK_GLASS.md §4 step 3). A retry of the bootstrap needs a new bootstrap key (new 24 h), installed by the owner as in step 3.
+The normal end of a bootstrap (steps 9–10) already follows this order: `harden` removes the line, the refusal is checked, then the
+key is destroyed.
 
 The root password after bootstrap is known only to the owner (for the provider console). Root cannot use SSH.
 
@@ -285,10 +302,10 @@ shipping gap: critical alert; an Owner switch freezes all dangerous permissions 
 | P2 | `backup.sh` / `offsite-restic.sh` send a signed heartbeat on success and failure; a failed POST never fails the backup | §9 | before phase 3 |
 | P3 | ship the compose file and `deploy/*.sh` in the backend image; deploy.sh installs them | §6 (C5) | phase 6 |
 | P4 | deploy.sh prints its own sha256 and the compose file's in the `preflight` output | §5 | before phase 3 |
-| P5 | deploy.sh refuses a target older than `current_version` | T6 | before phase 3 |
+| P5 | deploy.sh refuses a target older than `current_version` | T6; with option B it also stops the replay of an older signed `release.json` | before phase 3; required together with P10 |
 | P6 | deploy.sh verifies image signatures (cosign) against a key pinned at bootstrap | T6 (SECURITY_AND_PERMISSIONS.md §4.4, option A) | **gate before the first live client**, if phase 2 picks A |
 | P8 | `deploy` reads a `docker save` stream on stdin | only if there is no registry (OPEN_QUESTIONS.md Q1) | if chosen |
 | P9 | `--dry-run` runs `release_gate` (read-only) in a throwaway container of the new backend image, and reports `blocked` with exit 13. With a registry the images are not local at dry-run time, so the dry-run also reads the pull password and pulls them (no switch, no state; prune removes them later) | §2.2: show a blocking migration before the run | before phase 3 |
-| P10 | deploy.sh accepts a signed `release.json` on stdin, verifies it with a public key pinned at bootstrap, and pulls and checks images **by the digests it lists** | T6 (SECURITY_AND_PERMISSIONS.md §4.4, option B, recommended) | **gate before the first live client**, if phase 2 picks B |
+| P10 | deploy.sh accepts a signed `release.json` on stdin, verifies it (`ssh-keygen -Y verify`, one fixed namespace) with a public key pinned at bootstrap, refuses it unless its version equals the requested `vX.Y.Z` and it lists the server's slug, and pulls and checks images **by the digests it lists**. Ships with P5 | T6 (SECURITY_AND_PERMISSIONS.md §4.4, option B, recommended) | **gate before the first live client**, if phase 2 picks B |
 
 P7 (two stacks per server) is withdrawn: decision 3.

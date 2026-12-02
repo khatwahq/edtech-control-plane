@@ -94,7 +94,8 @@ When the control plane is suspected compromised. For **each** server in the offl
 2. `rm -f /var/lib/edtech-ops/.ssh/authorized_keys`. The setup script cannot write an empty key list
    (platform:SERVER_CONTRACT.md §2.1, "Revoking").
 3. `grep -c . /root/.ssh/authorized_keys 2>/dev/null` and remove any leftover bootstrap key line (comment `cp-bootstrap-…`).
-   Also used alone when a bootstrap key expired and `bootstrap.sh close` could not connect (WORKFLOWS.md §4).
+   Also used alone when `bootstrap.sh close` never succeeded before the 24 h deadline, so the control plane destroyed the private
+   key with the public line still installed (WORKFLOWS.md §4, "Close order").
 4. `journalctl -t edtech-ops --since "<incident start>"` and the auth log: list every accepted `deploy` and note it.
 5. Check `.deploy/current_version` against what the business expects; if a release you did not approve was deployed, run §2
    with the right version.

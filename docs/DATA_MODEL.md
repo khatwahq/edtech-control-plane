@@ -10,7 +10,7 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `StaffUser` | email (unique, citext), name, password (argon2id), is_active, totp_secret (encrypted), totp_confirmed_at, last_totp_step, failed_logins, locked_until, invited_by → StaffUser, invited_at, dangerous_suspended_until | `invited_by` + `invited_at` feed the approver-independence window (SECURITY_AND_PERMISSIONS.md §6.1 rule 11) |
+| `StaffUser` | email (unique, citext), name, password (argon2id), is_active, totp_secret (encrypted), totp_confirmed_at, last_totp_step, failed_logins, locked_until, invited_by → StaffUser, invited_at, dangerous_suspended_until, last_approver_action_at | `invited_by` + `invited_at` feed the approver-independence window; `last_approver_action_at` feeds the approver-removal bar (SECURITY_AND_PERMISSIONS.md §6.1 rule 11) |
 | `ClientUser` | email, name, → Client, password, totp…, is_active | Teacher Panel users; separate table, auth backend and cookie; never has staff roles |
 | `RecoveryCode` | → user (generic), code_hmac, used_at | 10 per user (SECURITY_AND_PERMISSIONS.md §5.2) |
 | `UserSession` | → user (generic), session_key_hash, created_at, last_seen_at, ip, ip_prefix, ua_hash, mfa_at, step_up_at, revoked_at, revoked_reason | server-side, revocable, bound to the device cheaply (§5.4 there) |
@@ -25,7 +25,7 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
 | --- | --- | --- |
 | `PipelineStage` | key, name, order, phase (`sales`/`delivery`/`operations`), is_terminal, sla_days, is_active | **data** (decision 13): names, order, SLA and active flag are editable. Seeded: lead, proposal, contract, intake, brand_build, server, deploy, uat, live, support, lost, offboarded |
 | *transitions* | code in v0: the allowed moves and their checks (§2.1) | editable transitions are in the Later list |
-| `Client` | slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`, = platform `clients/<slug>`), name, legal_name, kind (`customer`/`internal`), → pipeline_stage, stage (`uat`/`live`, null before the first deploy), live_approval (`auto`/`always_two`/`single`), account_manager → StaffUser, assignees (M2M), domain, archived_at | `kind=internal` = our staging server (decision 3). `live_approval`: decision 15 |
+| `Client` | slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`, = platform `clients/<slug>`), name, legal_name, kind (`customer`/`internal`), → pipeline_stage, stage (`uat`/`live`, null before the first deploy), live_approval (`auto`/`always_two`/`single`, default `auto`), live_approval_pending, live_approval_effective_at, live_approval_requested_by → StaffUser, account_manager → StaffUser, assignees (M2M), domain, archived_at | `kind=internal` = our staging server (decision 3). `live_approval`: decision 15; set only with `clients.live_approval` (Owner), any change effective 24 h later (rule 11) |
 | `Contact` | → Client, name, role, phone, email, is_primary | personal data, scoped like the client |
 | `Contract` | → Client, number, signed_at, starts_on, ends_on, amount, currency, document, status | |
 | `SupportPeriod` | → Client, → Contract (nullable), starts_on, ends_on, after_end (`stop_updates`/`keep_updating`), pinned_version (nullable) | decision 7; built in phase 2 because deploys need it |
@@ -44,7 +44,7 @@ stay separate. Both rows are written in the same transaction, so the timeline ne
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Server` | → Client (unique), name, public_ipv4, ssh_port, host_key_fingerprint, provider, bought_by (`us`/`teacher`), provider_ref (hook for a provider API later, decision 2), state, state_deadline, bootstrap_key_deadline (issued + 24 h; null once the key is destroyed), app_dir, backup_dir, current_version, previous_version, health_state, ready_at | one stack per client (decision 3) |
+| `Server` | → Client (unique among servers not `decommissioned`), name, public_ipv4, ssh_port, host_key_fingerprint, provider, bought_by (`us`/`teacher`), provider_ref (hook for a provider API later, decision 2), state, state_deadline, bootstrap_key_deadline (issued + 24 h; null once the key is destroyed), app_dir, backup_dir, current_version, previous_version, health_state, ready_at | one stack per client (decision 3). A replacement server's first deploy is a live deploy when the client is live (SECURITY_AND_PERMISSIONS.md §6.1 rule 11) |
 | `ServerCredential` | → Server, kind (`ssh_edtech_ops` / `ssh_bootstrap` / `health_token` / `backup_heartbeat`), public_part (public key or fingerprint), secret (encrypted), created_at, rotated_at, revoked_at | one active row per (server, kind); **one SSH key per server**. `ssh_*` encrypted with `SSH_KEK`, the others with `DATA_KEK` |
 | `RegistryAccount` | → Client, username (= slug), repositories (the three `edtech/…` names), state (`no_password`/`active`/`revoked`), password_set_at, revoked_at | no password stored in the per-deploy model (SECURITY_AND_PERMISSIONS.md §4.3) |
 | `ServerFileSet` | → Server, deploy_sh_sha256, dispatch_sha256, compose_sha256, scripts_sha256 (JSON), from_version, installed_at, installed_by, source (`bootstrap`/`manual`) | which server files are installed |
@@ -58,7 +58,7 @@ stay separate. Both rows are written in the same transaction, so the timeline ne
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Deployment` | → Client, → Server, → Release, from_version, kind (`first`/`update`/`reconcile`), reconciles → Deployment (only for `reconcile`), stage_at_request, requested_by, approval_rule (`not_required`/`second_person`/`single_holder`/`owner_bypass`), bypass_reason, state, checks (JSON), dry_run_job, run_job, exit_code, result, warning, backup_path, expected_version, started_at, finished_at | one non-terminal deployment per server: partial unique index on `server` where the state is non-terminal **and** `kind ≠ reconcile`; a second partial unique index on `reconciles` (one active re-run per deployment). The deployment being reconciled waits in `reconciling` |
+| `Deployment` | → Client, → Server, → Release, from_version, kind (`first`/`update`/`reconcile`), reconciles → Deployment (only for `reconcile`), stage_at_request, requested_by, approval_rule (`not_required`/`second_person`/`single_holder`/`single_mode`/`owner_bypass`), bypass_reason, state, checks (JSON), dry_run_job, run_job, exit_code, result, warning, backup_path, expected_version, started_at, finished_at | one non-terminal deployment per server: partial unique index on `server` where the state is non-terminal **and** `kind ≠ reconcile`; a second partial unique index on `reconciles` (one active re-run per deployment). The deployment being reconciled waits in `reconciling` |
 | `DeploymentStep` | → Deployment, seq, step, status (`ok`/`failed`/`planned`/`warning`), start, end, duration_ms, exit_code, output | one row per JSON line |
 | `Approval` | → Deployment, approver, decided_at, decision, reason, dry_run_digest | rules: SECURITY_AND_PERMISSIONS.md §6.1 rules 9–11 |
 | `Job`, `JobLogLine` | ARCHITECTURE.md §3 | |
@@ -86,8 +86,8 @@ lead ─► proposal ─► contract ─► intake ─► brand_build ─► ser
 | --- | --- |
 | contract → intake | signed contract and a `SupportPeriod` |
 | server → deploy | `Server.state = awaiting_first_deploy` |
-| deploy → uat | first deployment verified; sets `Client.stage = uat` |
-| uat → live | UAT sign-off recorded; `clients.go_live` (dangerous) + step-up; off-site backup ok; **image-integrity gate passed** (SECURITY_AND_PERMISSIONS.md §4.4); sets `Client.stage = live` (the same stack flips, decision 3); audit `client.went_live`. This transition is the only writer of `Client.stage` (read-only in every serializer) |
+| deploy → uat | first deployment verified; sets `Client.stage` from null to `uat` (the only other writer of `stage`). A first deploy on a replacement server of a live client changes no stage |
+| uat → live | UAT sign-off recorded; `clients.go_live` (dangerous) + step-up; off-site backup ok; **image-integrity gate passed** (SECURITY_AND_PERMISSIONS.md §4.4); sets `Client.stage = live` (the same stack flips, decision 3); audit `client.went_live`. This transition is the **only writer of `live`**; `Client.stage` is read-only in every serializer, and no transition sets it back from `live` |
 | live → support | when the client goes live, or manual |
 | → offboarded | WORKFLOWS.md §12 finished |
 
@@ -111,7 +111,7 @@ draft ─► checking ─┬─► rejected_by_checks
                                                                ├─► awaiting_approval ─┬─► rejected / expired
                                                                │   (live, rule needs   └─► queued
                                                                │    a second person)
-                                                               └─► queued   (uat, internal, single holder, Owner bypass)
+                                                               └─► queued   (uat, internal, single holder, single mode, Owner bypass)
 queued ─► running ─┬─► succeeded                 exit 0 "deployed", no warning step
                    ├─► succeeded_with_warning    exit 0 "deployed", a step with status "warning"
                    ├─► unchanged                 exit 0 "unchanged"
@@ -132,8 +132,9 @@ no approval; its result is copied to the deployment it reconciles, which leaves 
 ```
 
 `awaiting_confirmation` / `awaiting_approval` expire 30 min after the dry-run. `approval_rule` is set when the deployment
-leaves `awaiting_confirmation`: `not_required` for uat, internal, first and reconcile deploys and for `live_approval = single`;
-otherwise per SECURITY_AND_PERMISSIONS.md §6.1 rule 11.
+leaves `awaiting_confirmation`: `not_required` for uat, internal and reconcile deploys and for first deploys of a client that is not
+live; for every live deploy (a replacement server of a live client included) per SECURITY_AND_PERMISSIONS.md §6.1 rule 11
+(`second_person`, `single_holder`, `single_mode` or `owner_bypass`).
 
 ### 2.4 Server
 
@@ -146,11 +147,12 @@ ready ⇄ maintenance        ready ─► decommissioning ─► decommissioned
 
 - **Bootstrap key deadline.** The clock starts when the bootstrap key is **issued** (`bootstrap_key_deadline = issued + 24 h`)
   and runs in every state that holds it: `awaiting_access`, `bootstrapping` (including the wait at the owner's gate, WORKFLOWS.md
-  §4 step 8) and `bootstrap_failed`. A warning alert fires at issue + 12 h, a critical one at + 20 h. At the deadline the
-  control plane destroys the private key (that alone makes the installed public key useless), runs `bootstrap.sh close` if the
-  host key is pinned and the server answers (removes the key line), moves the server to `bootstrap_closed` and raises a
-  critical alert. If `close` could not run, the alert asks the owner to remove the line by hand. A new attempt issues a new key
-  with a new 24 h deadline.
+  §4 step 8) and `bootstrap_failed`. A warning alert fires at issue + 12 h, a critical one at + 20 h. Close order (WORKFLOWS.md §4):
+  from + 20 h the control plane runs `bootstrap.sh close` as root **with the bootstrap key while it still works**, checks that the
+  key is refused, and **then** destroys the private key and moves the server to `bootstrap_closed`. If `close` fails, the key is
+  kept, the alert stays critical and `close` is retried every 15 min until + 24 h. At + 24 h the private key is destroyed whatever
+  happened (the installed public key is then useless), the server moves to `bootstrap_closed`, and if `close` never succeeded the
+  alert asks the owner to remove the line by hand. A new attempt issues a new key with a new 24 h deadline.
 - `awaiting_first_deploy`: bootstrap verified, no version yet. It takes the first deploy under its own pre-checks
   (WORKFLOWS.md §2.2). A first deploy that reaches `verified` moves the server to `ready`.
 - `health_state` (`unknown`/`up`/`degraded`/`down`) is separate from `state`. Deploys need `health_state ≠ down`,

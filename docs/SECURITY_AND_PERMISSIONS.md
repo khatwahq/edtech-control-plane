@@ -14,13 +14,13 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 | T1 | Internet attacker on the panel | deploy, data theft | mandatory TOTP; argon2id; per-IP and per-account limits + lockout; server-side sessions; `cp.<domain>` can later go behind a VPN/allowlist |
 | T2 | Phished password | as T1 | a password alone is useless (TOTP); step-up for dangerous actions |
 | T3 | Phished TOTP (real-time proxy) | session theft | session key rotated at login and step-up; `SameSite=Strict`; TOTP replay blocked; session bound to IP prefix + user agent (§5.4); new-session email; passkeys later |
-| T4 | Malicious or careless insider | wrong deploy, data leak | least privilege; no grant escalation; separation of duties (§6.1); 24 h delay on dangerous grants. Live deploy: a second approver **when at least one eligible approver exists** (decision 15, configurable per client; eligibility in §6.1 rule 11). Otherwise the requester deploys alone as `single_holder`, with a written reason and a Telegram alert. An Owner may skip an available approver only as a bypass, with a written reason and a Telegram alert. Every action is audited and shipped off the host |
+| T4 | Malicious or careless insider | wrong deploy, data leak | least privilege; no grant escalation; separation of duties (§6.1); 24 h delay on dangerous grants. Live deploy: a second approver **when at least one eligible approver exists** (decision 15, configurable per client; eligibility in §6.1 rule 11). Otherwise the requester deploys alone as `single_holder`, with a written reason and a Telegram alert. An Owner may skip an available approver only as a bypass, with a written reason and a Telegram alert. `single` mode is set only by an Owner, 24 h after the change, and each deploy under it sends a Telegram alert. Removing, deactivating or re-granting an approver alerts all Owners at once and bars the actor from deploying alone for 30 days. **Accepted by design:** in a 2-person team, a stolen account invited in the last 30 days can deploy to a live client alone, with a written reason and a Telegram alert, because its only possible approver is the person who invited it. Every action is audited and shipped off the host |
 | T5 | Code execution in `web` only | read/write the DB; act as any user; deploy any **genuine** release to any server | `web` holds no SSH key, no SSH_KEK, no registry credential, no GitHub credential, no signing key. **But** with DB write it can forge a deploy request and approval, which the ssh-worker will run (ARCHITECTURE.md §3, "plain statement"). It reads what `DATA_KEK` protects (TOTP seeds, HEALTH_TOKENs, heartbeat keys). Without the mirror rules of §4.3 it could also write a `Release` row pointing at a foreign image and let the worker mirror it, so **an arbitrary image** would reach every server. The mirror rules close that path: the worker re-fetches `release.json` from GitHub itself and accepts only the platform's own GHCR refs. It cannot steal SSH keys |
 | T6 | Code execution in `worker` (or the whole host) | **an arbitrary image deployed to every server**; with the host, also SSH key theft | The worker holds the mirror (push) account and DB write. It can push any image under a release tag, with whatever labels deploy.sh expects, and queue deploys of it. **deploy.sh checks labels only**, so that image runs on every server it reaches, with the client's database and media. Closed only by the image-integrity gate (§4.4, P6 or P10), required **before the first live client**. Until then it is limited by: immutable tags (§4.3), per-server keys + `from=` pin (§4.2), edtech-ops running only `deploy vX.Y.Z` (no shell), the shipped audit log, fleet key revocation ([BREAK_GLASS.md](BREAK_GLASS.md) §4) |
 | — | **Summary** | **T5 and T6 are different** | `web` alone (T5): any genuine mirrored release to any server, nothing else. `worker` or host (T6): an **arbitrary** image to every server, until the integrity gate ships. What holds in both: the server runs only deploy.sh; deploy.sh's migration gate, health check and automatic rollback; the shipped audit log; break-glass |
 | T7 | Compromised client server attacks the control plane | lateral movement | the only credentials on a server are: during a deploy, the pull password for its own three repositories (revoked at the end, §4.3); and the backup heartbeat key, which can only post heartbeats for that server. No path from a server to the panel |
 | T8 | Forged webhook / malicious release | untrusted code | HMAC before parsing; `release.json` re-fetched from the API; stable releases only; digests; staging first (decision 3); a human picks the version |
-| T9 | Compromised GitHub / CI | a "valid" malicious release | platform branch protection; staging, then UAT, then live with approval |
+| T9 | Compromised GitHub / CI | a "valid" malicious release | platform branch protection; staging, then UAT, then live with approval. The image-integrity gate (§4.4) does **not** help here: under option B, whoever controls GitHub Actions (or the signing environment's reviewers) signs any `release.json`, and deploy.sh accepts it. Narrowed only by the signing environment's required reviewers (PHASES.md gate) |
 | T10 | Secrets in logs, errors, backups | key exposure | write-only secret fields; a log redaction filter; backups hold ciphertext only; KEKs stored separately |
 | T11 | Lost control plane | no deploys or monitoring | servers keep running; [BREAK_GLASS.md](BREAK_GLASS.md); restore (OPEN_QUESTIONS.md Q2) |
 
@@ -117,17 +117,32 @@ cannot forge.
 | Option | How | Stops T6? | Cost |
 | --- | --- | --- | --- |
 | A. P6 image signatures | platform CI signs each image (cosign); deploy.sh verifies against a public key pinned on the server at bootstrap | yes | cosign on every server; offline verification details **unverified** |
-| B. P10 signed `release.json` | platform CI signs `release.json` (`ssh-keygen -Y sign`, already on Ubuntu); the control plane passes the signed file on stdin; deploy.sh verifies it with a pinned public key and pulls and checks **by the digests it lists**, refusing anything else | yes | one CI step; the stdin protocol gains a second item (platform change) |
+| B. P10 signed `release.json` | platform CI signs `release.json` (`ssh-keygen -Y sign` with one fixed namespace, already on Ubuntu); the control plane passes the signed file on stdin; deploy.sh verifies it with a pinned public key, checks that the signed version **equals the version it was asked to deploy** and that its own slug is listed, and pulls and checks **by the digests it lists**, refusing anything else | yes (not T9) | one CI step; the stdin protocol gains a second item (platform change); needs P5 |
 | C. immutable tags + digests sent by the control plane | Zot refuses tag overwrites; the control plane sends the expected digests | **no**: a compromised worker sends its own digests | defense in depth only (immutable tags are in §4.3 anyway) |
 
 **Rec.: B** (one key, one check, no new tool on the servers); A if the platform adopts cosign for other reasons. **Phase 2 decides
-A or B** (PHASES.md). The signing key lives in platform CI only, never on the control plane. **Gate:** it applies when a client's
+A or B** (PHASES.md). The signing key lives in platform CI only, never on the control plane.
+
+What B does and does not stop:
+
+- A compromised `web` or `worker` cannot forge a signature. It **can replay** any older, genuinely signed `release.json`, so
+  deploy.sh must refuse a signed file whose version differs from the requested `vX.Y.Z` or that does not list its own slug, and
+  the **P5 downgrade guard ships together with B**. Otherwise an attacker can roll a server back to an old release that has
+  known holes.
+- It does **not** protect against a compromised GitHub or Actions (T9): the signer signs whatever the workflow gives it.
+- Before the gate opens (PHASES.md, "Gate: first live client"), these must be written down and tested: key storage (an Actions
+  **environment** secret whose environment has required reviewers) and who can trigger a signing; the fixed `ssh-keygen -Y`
+  namespace; how the pinned public key is rotated and revoked on every server (as root, [BREAK_GLASS.md](BREAK_GLASS.md) §5).
+
+**Gate:** it applies when a client's
 stage **becomes** `live`. Until the chosen option is merged in the platform repo and tested end to end, the go-live transition
 is refused, and the control plane deploys to no client with `Client.stage = live`. It does not apply while a client is `uat`:
 the internal staging server, and Captain English, which is a UAT client with demo data and no real students (phase 3).
 
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
-serializer and is changed only by the `uat → live` transition (DATA_MODEL.md §2.1). That transition needs `clients.go_live`
+serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
+deployment, and `uat → live` is the **only writer of `live`**. Nothing sets it back from `live`: a first deploy on a replacement
+server leaves it `live` and counts as a live deploy (rule 11). That transition needs `clients.go_live`
 (dangerous) + step-up + a typed confirmation, checks the gate, the UAT sign-off and the off-site backup, and writes
 `AuditEvent(action=client.went_live)` with the gate result; all Owners are notified. A test fails if any code path other than
 the transition writes `stage`.
@@ -201,7 +216,8 @@ Decision 8:
 7. Every change of a role, its permissions or a user's roles writes an `AuditEvent` with before/after: `role.created`,
    `role.deleted`, `role.permission_added` (with `added_by`, `effective_at`), `role.permission_removed`, `user.role_granted`
    (with `granted_by`, `effective_at`), `user.role_revoked`, `grant.made_immediate` (with the reason), and
-   `grant.became_effective` (written by beat when a delay ends).
+   `grant.became_effective` (written by beat when a delay ends); for rule 11, `client.live_approval_requested`,
+   `client.live_approval_effective`, `client.live_approval_cancelled` and `approver.action` (with the target user and the action).
 8. No field-level permissions.
 
 Added after review:
@@ -219,25 +235,40 @@ Added after review:
     - **Recent link**, within `APPROVAL_INDEPENDENCE_DAYS` (default **30**, configurable 7–90 with `settings.manage`, step-up;
       the change is audited and notifies all Owners): A invited or created R; or R invited or created A; or R made the grant that
       gave A `deploy.approve` (a `UserRole` with `granted_by = R`, or a `RolePermission` on A's role with `added_by = R`). The
-      window runs from the invite, or from the grant's `effective_at`. After it, the link no longer excludes anyone.
+      window for a pair starts at the **later** of the invite (`invited_at`) and the `effective_at` of that grant, whichever of
+      them exist. After it, the link no longer excludes anyone.
+    - **A live deploy** is any deploy to a client with `stage = live`, including a first deploy on a **replacement server** of such a
+      client: it needs `deploy.live` and this rule, never `not_required` by being a first deploy.
     - **What happens** (`Client.live_approval`; the result is stored in `Deployment.approval_rule`):
 
       | Mode | at least one eligible approver | no eligible approver |
       | --- | --- | --- |
       | `auto` | a second approver is required: `second_person` | R deploys alone: `single_holder`, with a written reason and a Telegram alert |
       | `always_two` | required: `second_person` | blocked; only an Owner bypass |
-      | `single` | not required: `not_required` | `not_required` |
+      | `single` | not required: `single_mode`, Telegram alert | `single_mode`, Telegram alert |
 
-    - **Owner bypass**: an Owner who is the requester may skip a required approval (an approver exists but is not available),
+    - **Setting `live_approval`** (decision 15 amendment (b)) needs `clients.live_approval` (dangerous, Owner-only at install; not
+      part of `support_policy.manage`) + step-up. Every change, in any direction, is stored as pending, notifies all Owners at
+      once, and takes effect **24 h** later (`Client.live_approval_pending`, `live_approval_effective_at`); any Owner can cancel it
+      during the wait. A new client starts at `auto`.
+    - **Approver-removal bar.** An *approver action* is: removing `deploy.approve` from a user who holds it (effective or pending),
+      by revoking a `UserRole` or removing the `RolePermission` from their role; deactivating such a user; or revoking and granting
+      again such a user's role. Each one notifies all Owners **immediately** (in-app, email, Telegram) and sets
+      `StaffUser.last_approver_action_at` on the actor. For `APPROVAL_INDEPENDENCE_DAYS` (30) after that, the actor gets neither
+      `single_holder` nor `single_mode`: their live deploy needs an eligible approver (`second_person`), and if none exists the only
+      way is an Owner bypass (written reason + Telegram), so a barred non-Owner must ask an Owner to deploy.
+    - **Owner bypass**: an Owner who is the requester may skip a required approval (an approver exists but is not available, or none is eligible
+      while the Owner is under the approver-removal bar),
       with a written reason and a Telegram alert: `owner_bypass`. A non-Owner waits for an approver, or asks an Owner.
-    - `not_required` is also the value for uat, internal-client and first deploys, and for reconcile re-runs (WORKFLOWS.md
-      §2.3, §2.4).
-    - Eligibility is computed at request time, again when the approver approves, and again in the ssh-worker before the run.
-    - This is decision 15 as amended on 2026-12-02 (DECISIONS.md). Counting holders, as the original wording did, locked a
-      two-person team out, because the Owner always invited the other person (review of `9e88c34`).
+    - `not_required` is the value for uat and internal-client deploys, for first deploys of a client that is not `live`, and for
+      reconcile re-runs (WORKFLOWS.md §2.3, §2.4). It is never the value for a live deploy.
+    - Eligibility and the approver-removal bar are computed at request time, again when the approver approves, and again in the
+      ssh-worker before the run.
+    - This is decision 15 with amendments (a) and (b) of 2026-12-02 (DECISIONS.md). Counting holders, as the original wording did,
+      locked a two-person team out, because the Owner always invited the other person (review of `9e88c34`).
 
-    Worked cases (live client, `auto`, window 30 days; O = Owner; everyone holds `deploy.live` and `deploy.approve`; days count
-    from when the invited person's role became effective):
+    Worked cases (live client, `auto`, window 30 days; O = Owner; everyone holds `deploy.live` and `deploy.approve`; no
+    approver-removal bar; days count from the later of the invite and the invited person's role `effective_at`, as above):
 
     | Team | Requester | Days 1–30 | After day 30 |
     | --- | --- | --- | --- |
@@ -256,7 +287,8 @@ Added after review:
 | `clients.go_live` (uat → live) | all, own | **yes** |
 | `contacts.view` / `contacts.edit`, `notes.view` / `notes.create`, `todos.manage` | all, own | |
 | `contracts.view` / `contracts.manage`, `subscriptions.view` / `subscriptions.manage`, `payments.view` / `payments.record` | all, own | |
-| `support_policy.manage` (after_end, pin, `live_approval`) | all | **yes** (it gates deploys) |
+| `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
+| `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
 | `servers.manage` (metadata, maintenance, downloading the server-file bundle) | all | |
@@ -278,11 +310,11 @@ Added after review:
 | Role | Holds |
 | --- | --- |
 | **Owner** (system) | everything |
-| **Admin** | users, roles, sessions, settings; all `clients.*`, contacts, notes, todos, contracts, subscriptions, payments, `support_policy.manage`, `pipeline.configure`; `servers.view`, `releases.view`, `alerts.*`, `audit.view`. **No `deploy.*`, no `servers.bootstrap/secrets/decommission`** |
+| **Admin** | users, roles, sessions, settings; all `clients.*` except `clients.live_approval`, contacts, notes, todos, contracts, subscriptions, payments, `support_policy.manage`, `pipeline.configure`; `servers.view`, `releases.view`, `alerts.*`, `audit.view`. **No `deploy.*`, no `servers.bootstrap/secrets/decommission`** |
 | **Operator** | `clients.view`, `notes.*`; `servers.view/manage/bootstrap`; `releases.*`; `deploy.uat`, `deploy.live`, `deploy.approve`; `alerts.*` |
 | **Viewer** | every `.view` except `audit.view` and `users.view` |
 
-`servers.secrets` and `servers.decommission` are Owner-only at install. Account manager, Sales and Finance roles are in
+`servers.secrets`, `servers.decommission` and `clients.live_approval` are Owner-only at install. Account manager, Sales and Finance roles are in
 the Later list; an Admin can create them at any time.
 
 ### 6.4 Review finding: Admin + users.manage + deploy.live + deploy.approve
@@ -293,7 +325,9 @@ it), and approve their own live deploy with it. Fixed by four independent rules:
 permission; rule 11 excludes, for 30 days, an approver invited by, created by, or given `deploy.approve` by the requester
 (through a user grant or by adding the permission to the approver's role); rule 6 delays the new grant 24 h with an Owner
 notification, whichever way it is made; and a puppet is never an eligible approver in its first 30 days, so the requester
-either needs a real approver or deploys as `single_holder`, which sends a Telegram alert.
+either needs a real approver or deploys as `single_holder`, which sends a Telegram alert. The opposite route, making a real
+approver ineligible (removing their `deploy.approve`, deactivating them, or re-granting their role so that they become linked),
+alerts all Owners at once and bars the actor from deploying alone for 30 days (rule 11, approver-removal bar).
 
 ## 7. Audit log
 

@@ -37,7 +37,9 @@ Zot fails these checks. Until phase 2 ships: the manual image copy (BREAK_GLASS.
 **Image integrity (phase 2 decides, gate before the first live client).** A registry alone does not stop a compromised worker
 (T6): deploy.sh checks labels only, so an image pushed with the mirror account runs anywhere. Options (SECURITY_AND_PERMISSIONS.md
 §4.4): **A** image signatures verified by deploy.sh (P6); **B** a signed `release.json` verified by deploy.sh, which pulls by its
-digests (P10); C immutable tags + digests from the control plane (does not stop T6; kept as defense in depth). **Rec.: B.**
+digests (P10); C immutable tags + digests from the control plane (does not stop T6; kept as defense in depth). **Rec.: B**, with
+P5 and a version + slug check against replay; B does not cover a compromised GitHub or Actions (T9). Key storage, signing
+triggers, namespace and key rotation are gate items (PHASES.md).
 Not required for the internal staging server or Captain English's UAT path.
 
 ## Q2. Disaster recovery of the control plane

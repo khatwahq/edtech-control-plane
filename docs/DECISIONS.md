@@ -31,6 +31,11 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     `deploy.approve` who is not excluded by the 30-day invite/grant rule (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
     Otherwise the requester deploys alone as `single_holder`, with a written reason and a critical Telegram alert. A
     per-client `always_two` setting blocks instead. An Owner bypass needs a written reason and sends a Telegram alert.
-    *Amended 2026-12-02, approved by Moataz. Original wording, kept as history: "A live deploy needs a second approver only
+    *Amendment (a), 2026-12-02, approved by Moataz. Original wording, kept as history: "A live deploy needs a second approver only
     when at least two people hold deploy permission for that client; configurable per client. An Owner bypass needs a
     written reason and sends a Telegram alert."*
+    *Amendment (b), 2026-12-02, architect-recommended, owner-confirmed:* a per-client `single` setting (no second approval) is
+    kept, but only an Owner can set it (its own dangerous permission, `clients.live_approval`, held by the Owner role by
+    default). Every change of a client's approval setting takes effect 24 h later and notifies all Owners. Every live deploy
+    made under `single` sends a Telegram alert. Whoever removes, deactivates or re-grants a `deploy.approve` holder cannot deploy
+    alone (`single_holder` or `single`) for 30 days afterwards (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
