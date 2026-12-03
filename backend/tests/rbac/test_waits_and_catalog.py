@@ -48,7 +48,8 @@ def test_an_owner_ends_another_users_wait_with_step_up_and_reason(owner, clock, 
     assert target.user.dangerous_suspended_until is None and not target.user.dangerous_return_notice_pending
     assert target.get("/api/me/").json()["permissions"] == {"users.view": "all", "users.manage": "all"}
     assert {m.to[0] for m in mail.outbox} == {target.user.email, other_owner.email, owner.user.email}
-    assert any("users.dangerous_wait_cancelled" in r.getMessage() for r in caplog.records)
+    [event] = AuditEvent.objects.filter(action="users.dangerous_wait_cancelled")
+    assert event.actor_id == owner.user.pk and event.details["reason_given"] is True
 
 
 def test_wait_cancel_needs_a_reason_and_a_wait_and_never_on_yourself(owner, clock):

@@ -381,3 +381,60 @@ def test_no_row_lock_or_row_change_after_the_head_lock_in_the_same_transaction()
         StaffUser.objects.select_for_update().get(pk=user.pk)
     assert StaffUser.objects.get(pk=user.pk).name != "late"
     assert audit.verify_chain().ok and audit.verify_chain().checked == 3
+
+
+# --- review blockers of PR 4: nothing a person or a client typed reaches the table ---------------------------------
+
+
+@pytest.mark.django_db
+def test_a_client_chosen_request_id_is_never_stored_only_the_server_one():
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    from core.middleware import RequestIdMiddleware
+
+    session_like = "0123456789abcdef0123456789abcdef"  # the shape of a session id
+    seen = {}
+
+    def view(request):
+        seen["request"] = request
+        return HttpResponse()
+
+    response = RequestIdMiddleware(view)(RequestFactory().get("/", HTTP_X_REQUEST_ID=session_like))
+    request = seen["request"]
+    assert response["X-Request-ID"] == request.request_id == session_like  # still echoed for correlation
+    audit.record("auth.step_up", actor=audit.SYSTEM, request=request, details={"purpose": "x"})
+    event = AuditEvent.objects.get()
+    assert event.request_id == request.server_request_id and len(event.request_id) == 32
+    assert session_like not in str(list(AuditEvent.objects.values_list()))
+
+
+@pytest.mark.django_db
+def test_an_anonymous_lockout_is_not_attributed_to_the_target_account():
+    from accounts import services as accounts
+    from tests.rbac.conftest import as_request
+
+    staff, _ = make_user("victim@example.test")
+    request = as_request(staff)
+    for _ in range(10):
+        accounts.register_failure(staff, request)
+    [event] = AuditEvent.objects.filter(action="auth.lockout")[:1]
+    assert (event.actor_id, event.actor_label, event.target_id) == (None, "anonymous", str(staff.pk))
+    assert not AuditEvent.objects.filter(action="auth.lockout", actor=staff).exists()
+
+
+@pytest.mark.django_db
+def test_free_text_reasons_and_role_names_are_not_stored():
+    for action in ("users.totp_reset", "users.dangerous_wait_cancelled", "grants.dangerous_wait_started"):
+        assert "reason" not in catalog.get(action).details and "reason_given" in catalog.get(action).details
+    for action in ("roles.created", "roles.updated", "roles.deleted", "host.make_owner"):
+        assert not {"name", "name_before", "name_after", "roles_replaced"} & catalog.get(action).details
+
+
+@pytest.mark.django_db
+def test_verify_with_an_anchor_at_the_tip_checks_the_anchor_hash():
+    _append(3)
+    head = AuditChainHead.objects.get()
+    assert audit.verify_chain(head.seq + 1, head.hash).ok
+    report = audit.verify_chain(head.seq + 1, "f" * 64)  # a wrong stored anchor, no rows after it
+    assert not report.ok

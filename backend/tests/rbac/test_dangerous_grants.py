@@ -217,7 +217,8 @@ def test_an_owner_can_make_a_grant_immediate_with_a_reason(
     assert ok.status_code == 200, ok.content
     assert services.effective_permissions(target) == {"roles.manage": "all"}
     [immediate] = AuditEvent.objects.filter(action="grants.dangerous_wait_started", target_id=str(target.pk))
-    assert immediate.details["immediate"] is True and immediate.details["reason"] == "an urgent need today"
+    assert immediate.details["immediate"] is True and immediate.details["reason_given"] is True
+    assert "an urgent need today" not in str(AuditEvent.objects.values_list("details", flat=True))  # free text: never
     assert immediate.details["permissions"] == ["roles.manage"] and immediate.actor_id == owner.user.pk
     assert any("telegram critical" in r.getMessage() and "made immediate" in r.getMessage() for r in caplog.records)
 
@@ -311,15 +312,17 @@ def test_every_role_permission_and_assignment_change_is_audited(owner, clock, ca
     created, renamed, narrowed, given, taken, deleted = (
         e for e in events if e.action.startswith(("roles.", "users.roles"))
     )
-    assert created.details == {"name": "Readers", "permissions_after": ["users.view:all"]}
-    assert renamed.details["name_before"] == "Readers" and renamed.details["name_after"] == "Viewers"
+    assert created.details == {"permissions_after": ["users.view:all"]}
+    assert renamed.details["renamed"] is True and narrowed.details["renamed"] is False
     assert renamed.details["permissions_before"] == ["users.view:all"]
     assert renamed.details["permissions_after"] == ["audit.view:all", "users.view:all"]
     assert narrowed.details["permissions_after"] == ["audit.view:all"]
     assert given.details["roles_before"] == [] and given.details["roles_after"] == [created.target_id]
     assert given.details["permissions_after"] == ["audit.view:all"]
     assert taken.details["roles_before"] == [created.target_id] and taken.details["roles_after"] == []
-    assert deleted.details == {"name": "Viewers", "permissions_before": ["audit.view:all"]}
+    assert deleted.details == {"permissions_before": ["audit.view:all"]}
+    stored = str(list(AuditEvent.objects.values_list("details", flat=True)))
+    assert "Readers" not in stored and "Viewers" not in stored  # role names are free text: never stored
 
 
 def test_beat_records_grant_became_effective_once(caplog):

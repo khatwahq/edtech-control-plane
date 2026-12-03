@@ -493,7 +493,7 @@ def create_role(actor, *, name: str, description: str = "", permissions: dict[st
                 actor,
                 target_type="role",
                 target_id=role.pk,
-                details={"name": name, "permissions_after": _keys(wanted)},
+                details={"permissions_after": _keys(wanted)},  # no free text: the role is the target
             )
     except IntegrityError as exc:
         raise Conflict("A role with this name exists.", "name_taken") from exc
@@ -614,8 +614,7 @@ def update_role(
                     target_type="role",
                     target_id=role.pk,
                     details={
-                        "name_before": name_before,
-                        "name_after": role.name,
+                        "renamed": name_before != role.name,
                         "description_changed": description_before != role.description,
                         "permissions_before": _keys(current),
                         "permissions_after": _keys(wanted),
@@ -632,7 +631,7 @@ def update_role(
                         "permissions": gained_keys,
                         "effective_at": delayed_until,
                         "immediate": immediate,
-                        "reason": reason if immediate else "",
+                        "reason_given": bool(immediate and reason),  # the text goes to the Owners' notice, not the log
                         "via_role": str(role.pk),
                     },
                 )
@@ -672,7 +671,7 @@ def delete_role(actor, role: Role, *, request=None) -> None:
             actor,
             target_type="role",
             target_id=role_id,
-            details={"name": role.name, "permissions_before": _keys(current)},
+            details={"permissions_before": _keys(current)},
         )
 
 
@@ -805,7 +804,7 @@ def set_roles(
                     "permissions": gained_keys,
                     "effective_at": delayed_until,
                     "immediate": immediate,
-                    "reason": reason if immediate else "",
+                    "reason_given": bool(immediate and reason),  # the text goes to the Owners' notice, not the log
                 },
             )
         _bump_roles_version(target)
@@ -902,6 +901,7 @@ def promote_owner_on_host(user: StaffUser) -> list[str]:
             UserRole.objects.select_for_update(of=("self",)).select_related("role").filter(user=user).order_by("pk")
         )
         replaced = [row.role.name for row in rows]
+        replaced_ids = sorted(str(row.role_id) for row in rows)
         now = timezone.now()
         for row in rows:
             row.delete()
@@ -913,7 +913,7 @@ def promote_owner_on_host(user: StaffUser) -> list[str]:
             None,
             target_type="staff_user",
             target_id=user.pk,
-            details={"roles_replaced": replaced},
+            details={"roles_before": replaced_ids},
         )
         email = user.email
 

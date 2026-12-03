@@ -160,7 +160,8 @@ def record(
         "target_type": (target_type or "")[:32],
         "target_id": str(target_id)[:64] if target_id is not None else "",
         "outcome": outcome,
-        "request_id": str(getattr(request, "request_id", "") or "")[:64],
+        # the server-generated id only: an X-Request-ID a client chose never reaches the table
+        "request_id": str(getattr(request, "server_request_id", "") or "")[:64],
         "ip": (client_ip(request) or "") if request is not None else "",
         "details": clean_details(action, details, outcome),
     }
@@ -213,8 +214,8 @@ def _append(events: list[dict]) -> None:
             _writer.reset(token)
         # guard: unscoped-ok: moves the chain head this transaction holds
         AuditChainHead.objects.filter(pk=HEAD_ID).update(seq=seq, hash=prev_hash, updated_at=now)
-    for event in events:
-        logger.info("audit %s", json.dumps(event, sort_keys=True, default=str))
+    lines = [json.dumps(event, sort_keys=True, default=str) for event in events]
+    transaction.on_commit(lambda: [logger.info("audit %s", line) for line in lines])  # only what was committed
 
 
 # --- refused privileged actions ------------------------------------------------------------------------------------
@@ -409,7 +410,7 @@ def verify_chain(from_seq: int = 1, prev_hash: str | None = None) -> Report:
     head = AuditChainHead.objects.filter(pk=HEAD_ID).first()
     if head is None:
         return Report(checked, last_seq, (Break(last_seq, "the chain head row is missing"),))
-    if head.seq != last_seq or (last_seq >= from_seq and not constant_time_equals(head.hash, prev_hash)):
+    if head.seq != last_seq or not constant_time_equals(head.hash, prev_hash):
         return Report(
             checked, last_seq, (Break(last_seq + 1, f"the head names seq {head.seq}, the log ends at {last_seq}"),)
         )

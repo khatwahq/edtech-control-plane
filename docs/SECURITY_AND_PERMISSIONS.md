@@ -530,7 +530,10 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   never whole objects. A field whose name could carry a secret or personal data (password, token, secret, code,
   cookie, session, link, email, ...) is refused when the catalog loads and again by `record()`: nothing is written.
   Never in an event: a password, TOTP seed or code, recovery code, link token, session id, cookie or personal data
-  other than the actor's email label and the client address.
+  other than the actor's email label and the client address. Free text a person typed is not stored either (a
+  reason becomes `reason_given: true`, a role is named by its id; the reason text goes only to the Owners' notice),
+  and `request_id` is the server-generated id, never an `X-Request-ID` a client sent. An event made by nobody signed
+  in (a lockout, a password reset by link) has actor `anonymous`, not the account it concerns, which is its target.
 - **What is recorded (phase 1)**: sign-in (after the second factor), sign-out and every session revocation with its
   reason, lockout transitions (not each failed password: the throttle and lockout counters hold those, so an attacker
   cannot flood the table), the new-sign-in email, recovery-code sign-in, TOTP enrolment, recovery codes regenerated,

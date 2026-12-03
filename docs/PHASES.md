@@ -134,6 +134,25 @@ Authentication items carried from the independent review of PR #6 were completed
 - **Later**: retention and monthly partitioning as a host-level procedure (DEVELOPMENT.md, "Audit log"), once
   OPEN_QUESTIONS.md Q9 is answered.
 
+### Review notes on PR 4 (recorded 2026-12-03)
+
+The independent review (Codex, read-only) found four BLOCKERs, all fixed before the push: free-text reasons and role
+names were stored (now `reason_given` and ids), a client-chosen `X-Request-ID` was stored (now the server-generated
+id only), and an anonymous lockout or password-reset event was labelled with the target account (now `anonymous`).
+Its NOTEs:
+
+- Fixed: `verify_audit_chain --from-seq N+1 --prev-hash H` with no rows after the anchor did not compare the head hash
+  with `H` (it now does); the `audit` log line was written before the commit (now after it, only for what committed);
+  `auth.new_session_email_sent` was recorded when the mail backend failed (now only on success) and the reset event's
+  label claimed an email was sent (now "link made, emailed next").
+- Open: `verify_chain` reads the events and the head row in separate snapshots, so an append committed between them
+  reports a false break; run it in one REPEATABLE READ transaction.
+- Open: nested `audit.batch()` blocks share one list: if a caller catches the rollback of an inner savepoint and then
+  commits the outer transaction, the inner block's events are still appended. No caller does this today; give each
+  savepoint its own list if one ever does.
+- Open: `details` lists are cut at 200 items; a role assignment of more than 200 roles would record a truncated
+  before/after list. Limit role lists to 200 in the serializer, or store a count and a digest beyond that.
+
 ### Follow-ups after PR 3g (recorded 2026-12-03)
 
 PR 3g closed two items of PR 3f: role edits and role assignments now carry a version, checked by the server (409

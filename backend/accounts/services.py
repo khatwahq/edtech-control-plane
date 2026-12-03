@@ -67,12 +67,19 @@ def ua_hash(request) -> str:
     return hashlib.sha256(request.META.get("HTTP_USER_AGENT", "").encode("utf-8", "replace")).hexdigest()
 
 
-def _record(action: str, request=None, *, user=None, actor=None, outcome: str = audit.SUCCESS, details=None) -> None:
-    """One audit event about the account ``user`` (the target); ``actor`` defaults to that account (self-service).
-    Inside the transaction of the change it describes (audit.services); never a secret in ``details``."""
+_SELF_SERVICE = object()
+
+
+def _record(
+    action: str, request=None, *, user=None, actor=_SELF_SERVICE, outcome: str = audit.SUCCESS, details=None
+) -> None:
+    """One audit event about the account ``user`` (the target). ``actor`` omitted: that account acted itself (a
+    signed-in self-service action); ``actor=None``: nobody signed in (an anonymous request, labelled ``anonymous``,
+    so the target's label, address and request id are never attributed to someone who did not act). Inside the
+    transaction of the change it describes (audit.services); never a secret in ``details``."""
     audit.record(
         action,
-        actor=user if actor is None else actor,
+        actor=user if actor is _SELF_SERVICE else actor,
         target_type="staff_user" if user is not None else "",
         target_id=user.pk if user is not None else None,
         outcome=outcome,
@@ -1209,7 +1216,7 @@ def reset_totp(actor: StaffUser, target: StaffUser, reason: str, request) -> Non
             request,
             user=target,
             actor=actor,
-            details={"reason": reason, "dangerous_suspended_until": until},
+            details={"reason_given": bool(reason), "dangerous_suspended_until": until},  # the text: Owners' notice
         )
     notify.email_user(
         target,
@@ -1309,7 +1316,7 @@ def cancel_dangerous_wait(actor: StaffUser, target: StaffUser, reason: str, requ
             request,
             user=target,
             actor=actor,
-            details={"reason": reason, "suspended_until_before": before},
+            details={"reason_given": bool(reason), "suspended_until_before": before},  # the text: Owners' notice
         )
     target.dangerous_suspended_until, target.dangerous_return_notice_pending = None, False
     notify.email_user(
