@@ -144,8 +144,8 @@ Authentication items carried from the independent review of PR #6 were completed
 
 - Skipped: running `npm ci` as a non-root user in the **dev** frontend container. Its `node_modules` named volume is
   root-owned, so switching the service to `user: node` breaks every existing checkout until the volume is recreated,
-  and a fresh volume is root-owned too unless a small dev image creates `/app/node_modules` as `node`. Needs Moataz's
-  decision: add that dev image and recreate the volume once (`docker compose down` and remove
+  and a fresh volume is root-owned too unless a small dev image creates `/app/node_modules` as `node`. Needs the
+  owner's decision: add that dev image and recreate the volume once (`docker compose down` and remove
   `control-plane-dev_frontend_node_modules`).
 - Skipped: a production compose file and the edge nginx (TLS, the four server blocks, HSTS). They belong to the deploy
   phase; DEVELOPMENT.md ("Build hardening") states what they must do with the SPA image: proxy `/` to it on 8080, send
