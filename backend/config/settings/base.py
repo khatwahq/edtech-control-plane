@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "rbac",
     "audit",
     "vault",
+    "fleet",
 ]
 
 MIDDLEWARE = [

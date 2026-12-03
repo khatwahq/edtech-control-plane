@@ -18,49 +18,134 @@ repository by its own PRs; this repository only proposes them (WORKFLOWS.md §14
 
 Phase 6 differs from the original brief: deploy-many moved to the Later list after review.
 
-## Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
+## How this list is kept
 
-Acceptance of **phase 1, PR 3**, before the first scoped model:
+New deferred items are added under the heading for when they must be done. The index with triggers also lives
+in the project's "Deferred Items Register". Each item keeps the heading it was recorded under ("From ...").
 
-- `Model.objects.for_user(user, permission)` with `all`/`own` scope: every manager requires a user **and** a permission
-  (ARCHITECTURE.md §2).
-- The queryset guard also scans services, serializers and mixins, and catches `get_object_or_404`, related managers and
-  `prefetch_related`.
-- The SPA's CSP at nginx (`sonner` injects a style element, so `style-src` needs a nonce or hash, not `'unsafe-inline'`).
-  Done in PR 3c (hash for sonner, a per-response nonce for Radix's scroll lock).
-- Dependabot works with the hashed requirements files (or is replaced by a job that recompiles them).
-- `npm ci` does not run as root in the frontend dev container. The SPA image builds as `node` since PR 3c; the dev
-  container still runs as root (see "Follow-ups after PR 3c").
-- The image digests in `docker-compose.dev.yml` and CI are verified against the registries. Done 2026-12-03 in PR 3c
-  (all four matched); the `image digests` guard now requires a digest on every image.
+## Before first deployment of the panel
 
-Acceptance of **phase 1, PR 2**:
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
-- The absolute session timeout (12 h) and the idle timeout (30 min), enforced server-side; `SESSION_COOKIE_AGE` is only
-  the cookie lifetime and is renewed on each session save.
-- The endpoint guard does not trust any 401/403 by itself: every view or action whose permissions are not the standard
-  deny-by-default set (login, CSRF, recovery, and later the signed webhooks) is on the allowlist with a written reason,
-  and the guard fails on any non-standard permission set that is not listed.
+- PR 2c: the fleet pages in the frontend (clients, contacts, servers), including the step-up prompt for
+  `servers.set_host_key` and the 409 rebase on a stale `version`, as the Roles and Staff forms do.
 
-Carried into **phase 1, PR 3** from PR 2 (recorded 2026-12-02):
+### From: RBAC follow-ups after PR 3
 
-- Replace the temporary `StaffUser.is_owner` flag with the Owner role and a data migration; keep the guard that no
-  serializer exposes, and no API sets, who is an Owner.
-- Owners can cancel a dangerous-permission waiting period; notify the user and the Owners when it ends (SECURITY §5.3).
-- Revoke a user's sessions when a dangerous permission is removed (SECURITY §5.1); `/api/me/` returns real permissions.
+- Phase 2 or later adds the default roles beyond Owner.
 
-Authentication items carried from the independent review of PR #6 were completed in PR 3b:
+### From: Follow-ups after PR 3d (recorded 2026-12-03)
 
-- Password and MFA locks apply per account and address (exact IPv4 or IPv6 /64), for at most 15 minutes; no request
-  sleeps; each link burns after 5 failed attempts (Q11).
-- Only a served unsafe method spends a step-up proof.
-- The first Owner uses the host-printed enrolment link with their email and password.
-- A failed sign-in records the attempted account as actor and target, including inactive accounts.
-- Stored digests and TOTP ciphertext carry a key version. Retired keys can verify or decrypt old credentials.
-- A full sign-in queues a new-session email after commit (T3).
-- A valid recovery link is spent before credential checks while any network is locked.
+- `reset_password` still runs the account-dependent password rule (similarity to the address) before reserving its
+  attempt; give it the order `accept_invitation` now has.
+- The four credential-race tests in `tests/rbac/test_lock_order.py` ignore the writer's exception: assert it is the
+  expected refusal (or success), so an unrelated writer failure cannot satisfy their final-state assertions.
 
-## Later (not scheduled)
+### From: Review notes on PR 4 (recorded 2026-12-03)
+
+- Open: `verify_chain` reads the events and the head row in separate snapshots, so an append committed between them
+  reports a false break; run it in one REPEATABLE READ transaction.
+- Open: `details` lists are cut at 200 items; a role assignment of more than 200 roles would record a truncated
+  before/after list. Limit role lists to 200 in the serializer, or store a count and a digest beyond that.
+
+### From: Follow-ups after PR 3c (recorded 2026-12-03)
+
+- Skipped: a production compose file and the edge nginx (TLS, the four server blocks, HSTS). They belong to the deploy
+  phase; DEVELOPMENT.md ("Build hardening") states what they must do with the SPA image: proxy `/` to it on 8080, send
+  `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
+
+## After first deployment
+
+### From: Auth follow-ups after PR 3b (recorded 2026-12-03)
+
+- New-session email through an outbox with per-session deduplication, so a queue or mail outage cannot lose it.
+- Migration `accounts 0003`: document that a rollback strips digests to 64 characters (credentials minted under a
+  later key stop verifying) and measure how long its credential-table updates hold their locks on production data.
+- Measure login timing for unknown, inactive, locked and active accounts and record whether it is uniform.
+
+### From: Follow-ups after PR 3d (recorded 2026-12-03)
+
+- The invitation email is sent inside the request after the commit (up to `EMAIL_TIMEOUT`, 10 s); an outbox is a later
+  option.
+- `update_role` locks its holders' sessions (step 3) without their account rows (step 1): the holders are known only
+  under the Role lock (step 2), and locking accounts there would invert the order `set_roles` and `deactivate` use.
+  Deadlock interleaving: (1) `update_role` holds the Owner Role and the edited Role and locks holder H's existing
+  session S_b; (2) H signs in (H's account row, insert session S_a whose id sorts before S_b) and commits;
+  (3) a deactivation of H locks the actor's and H's account rows, then H's sessions by ascending id: it takes S_a and
+  waits on S_b; (4) `update_role` reaches `revoke_all(H)`, whose re-scan includes S_a, and waits on the deactivation.
+  Fix later with a holder set taken before the Role lock (lock the holders' accounts by ascending id, lock the role,
+  re-scan the holders, retry if the set changed), or by revoking only the sessions locked in step 3.
+
+### From: Follow-ups after PR 3c (recorded 2026-12-03)
+
+- The SPA's CSP has no `report-to` endpoint: violations are visible only in the browser console. Add a reporting
+  endpoint when the API has a place for it.
+- The Permissions-Policy deny-list needs review when browsers add features: a feature not listed keeps its browser
+  default. Recheck with `document.permissionsPolicy.allowedFeatures()` in Chrome on the served page (empty on
+  2026-12-03).
+- `verify-spa.mjs` checks a fixed list and cannot see Chrome's effective policy; the Chrome re-check above stays manual.
+
+## Before first real use
+
+### From: Auth follow-ups after PR 3b (recorded 2026-12-03)
+
+- Bind a step-up proof to the exact action (method, route and target), not only to its purpose, and spend it only after
+  the request has passed validation.
+- Encrypt TOTP seeds with a key derived independently from the key ring (HKDF per purpose), not with the ring entry.
+- `recover_owner` when another Owner exists but is suspended: today that Owner blocks host recovery even though they
+  cannot perform the in-app reset.
+
+### From: Skipped by PR 5, frontend basics (recorded 2026-12-03)
+
+PR 5 is frontend only and uses only endpoints that exist. Done: the audit log page (`/audit`), "My account and
+security" (`/account`; `/account/security` redirects there), the home page from `GET /api/me/`, a 404 page, route error
+boundaries, list skeletons, and the test that Redux DevTools stay off in production builds. Skipped, because the API
+has no endpoint for it:
+
+- **Change password while signed in**: there is only the reset link (`/api/auth/password-reset/`). The account page
+  points to "Forgot password". Needs an endpoint that asks for the current password and a step-up, and ends the other
+  sessions.
+- **Sign out all other sessions at once**: no endpoint; each session is signed out on its own.
+
+### From: Deferred by PR 4, the audit chain (recorded 2026-12-03, decision 16)
+
+- **Before the first real use**: ship the audit log off the host to an object-lock (compliance mode) bucket with a
+  put-only credential (`audit.ship`, `AuditShipment`), and the nightly comparison (SECURITY_AND_PERMISSIONS.md §7).
+  Until then the owner stores `audit_anchor` lines off the server.
+
+## Phase 3 (engine)
+
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
+
+- The `uat -> live` transition: no endpoint writes `Client.stage` yet (it is read-only in the API). It comes with
+  `clients.go_live` (dangerous, step-up) and the image-integrity gate, and decides whether `live_approval`
+  (decision 15) moves into `fleet.Client`.
+- PR 2b/2d: the pinned release of a client's support policy, with releases.
+
+### From: Later (not scheduled)
+
+- Zot htpasswd write locking: deploys on different servers may write the file at once; one lock or one writer task is enough.
+- A holder count lowered by a recent suspension or TOTP reset keeps "approval still required": closes the 2-person suspension
+  route; needs a rule for how long.
+
+### From: RBAC follow-ups after PR 3
+
+- Phase 3 implements the approver-removal rule for `deploy.approve`.
+
+### From: Deferred by PR 4, the audit chain (recorded 2026-12-03, decision 16)
+
+- **Phase 3, with the alerts**: a Telegram sink that sends the `audit_anchor` line on a schedule (no sink interface was
+  built in PR 4).
+
+## Phase 4 and later
+
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
+
+- `own` scope for the fleet permissions (an account-manager field on `Client`); PR 2a offers `all` only.
+- The catalog v0's finer client keys (`clients.create`/`edit`/`archive`, `contacts.*`, `servers.decommission`) are
+  covered by `clients.manage` and `servers.manage` for now; split them if a role needs less.
+
+### From: Later (not scheduled)
 
 - Deploy-many and batches (`DeploymentBatch`, concurrency, stop-on-failure).
 - Editable pipeline transitions and their checks (v0: stages are data, transitions are code).
@@ -74,67 +159,21 @@ Authentication items carried from the independent review of PR #6 were completed
 - Separate Postgres roles for `web` and `ssh-worker`, so `web` cannot write `Approval` (narrows T5).
 - Rules for verifying the Object Lock objects (reject unexpected or duplicate batches): needed for the owner's off-host check,
   not for shipping itself.
-- Zot htpasswd write locking: deploys on different servers may write the file at once; one lock or one writer task is enough.
-- A holder count lowered by a recent suspension or TOTP reset keeps "approval still required": closes the 2-person suspension
-  route; needs a rule for how long.
-- The `id` → 126 probe (WORKFLOWS.md §4 step 7, BREAK_GLASS.md §5) vs the `remote` surface test: make it a fixed probe inside
-  `bootstrap`/`dry_run` or drop it; decide in phase 1.
 
-### Auth follow-ups after PR 3b (recorded 2026-12-03)
+### From: Auth follow-ups after PR 3b (recorded 2026-12-03)
 
-- Bind a step-up proof to the exact action (method, route and target), not only to its purpose, and spend it only after
-  the request has passed validation.
-- Encrypt TOTP seeds with a key derived independently from the key ring (HKDF per purpose), not with the ring entry.
-- `recover_owner` when another Owner exists but is suspended: today that Owner blocks host recovery even though they
-  cannot perform the in-app reset.
-- New-session email through an outbox with per-session deduplication, so a queue or mail outage cannot lose it.
-- Migration `accounts 0003`: document that a rollback strips digests to 64 characters (credentials minted under a
-  later key stop verifying) and measure how long its credential-table updates hold their locks on production data.
-- Measure login timing for unknown, inactive, locked and active accounts and record whether it is uniform.
 - password hash upgrade on login: not implemented; design later with a credential version column so hash upgrades
   cannot disturb the stored-hash compare; only needed when a second hasher is introduced
 
-### RBAC follow-ups after PR 3
-
-- PR 3d adds the invitations endpoint and staff deactivation before the frontend pages (done:
-  SECURITY_AND_PERMISSIONS.md §6.1b).
-- Phase 2 or later adds the default roles beyond Owner.
-- Phase 3 implements the approver-removal rule for `deploy.approve`.
-
-### Follow-ups after PR 3d (recorded 2026-12-03)
+### From: Follow-ups after PR 3d (recorded 2026-12-03)
 
 - Derive the permission matrix of the lifecycle routes from the URL conf instead of maintaining it by hand.
 - A guard that a caller uses an approved unscoped helper (`# guard: unscoped-ok`) only on a target it is authorized for;
   the queryset guard cannot establish that today.
-- The invitation email is sent inside the request after the commit (up to `EMAIL_TIMEOUT`, 10 s); an outbox is a later
-  option.
-- PR 3f: the frontend enrolment page must accept invitations (send `new_password`, not `password`, for an invitation
-  link). Done in PR 3f.
-- `reset_password` still runs the account-dependent password rule (similarity to the address) before reserving its
-  attempt; give it the order `accept_invitation` now has.
-- `update_role` locks its holders' sessions (step 3) without their account rows (step 1): the holders are known only
-  under the Role lock (step 2), and locking accounts there would invert the order `set_roles` and `deactivate` use.
-  Deadlock interleaving: (1) `update_role` holds the Owner Role and the edited Role and locks holder H's existing
-  session S_b; (2) H signs in (H's account row, insert session S_a whose id sorts before S_b) and commits;
-  (3) a deactivation of H locks the actor's and H's account rows, then H's sessions by ascending id: it takes S_a and
-  waits on S_b; (4) `update_role` reaches `revoke_all(H)`, whose re-scan includes S_a, and waits on the deactivation.
-  Fix later with a holder set taken before the Role lock (lock the holders' accounts by ascending id, lock the role,
-  re-scan the holders, retry if the set changed), or by revoking only the sessions locked in step 3.
-- The four credential-race tests in `tests/rbac/test_lock_order.py` ignore the writer's exception: assert it is the
-  expected refusal (or success), so an unrelated writer failure cannot satisfy their final-state assertions.
 
-### Skipped by PR 5, frontend basics (recorded 2026-12-03)
+### From: Skipped by PR 5, frontend basics (recorded 2026-12-03)
 
-PR 5 is frontend only and uses only endpoints that exist. Done: the audit log page (`/audit`), "My account and
-security" (`/account`; `/account/security` redirects there), the home page from `GET /api/me/`, a 404 page, route error
-boundaries, list skeletons, and the test that Redux DevTools stay off in production builds. Skipped, because the API
-has no endpoint for it:
-
-- **Change password while signed in**: there is only the reset link (`/api/auth/password-reset/`). The account page
-  points to "Forgot password". Needs an endpoint that asks for the current password and a step-up, and ends the other
-  sessions.
 - **Edit own name or email**: no profile endpoint.
-- **Sign out all other sessions at once**: no endpoint; each session is signed out on its own.
 - **A user status on the home page**: `GET /api/me/` has no status field (only a signed-in, active user gets an
   answer). The page shows the roles, a dangerous-permission suspension and pending grants instead.
 - **Audit filters by actor name and an action list**: the API filters by actor id (a row's actor sets it) and by an
@@ -142,58 +181,19 @@ has no endpoint for it:
 - **Permission names on the home page**: `GET /api/permissions/` needs a roles or staff permission, so the home page
   shows permission keys and scopes, not their labels.
 
-### Review notes on PR 5 (recorded 2026-12-03)
+### From: Deferred by PR 4, the audit chain (recorded 2026-12-03, decision 16)
 
-The independent review (a fresh-context subagent; the Codex run stopped at its usage limit before a verdict) found
-no BLOCKER. Its NOTEs:
-
-- Fixed: `/enrol`, `/forgot-password` and `/reset-password` had no `errorElement`, so React Router's default error
-  screen (with the stack in development) would show. They now use the same error page as the other routes.
-- Fixed: DEVELOPMENT.md said to reset the recovery-code mutation "once copied". The code resets it as soon as the
-  request settles, which is safer, and the doc now says that.
-- Confirmed, no change: the audit page uses only the `cursor` of the server's page links and never follows or renders
-  them; every API value is rendered as React text (`ip` and `hash` are not shown); the audit page makes only GET
-  requests; the `/audit` gate matches the server's check; the error page never reads the error; nothing in the
-  frontend writes browser storage or cookies or logs to the console; the PHASES.md items removed by PR 5 are done.
-
-### Deferred by PR 4, the audit chain (recorded 2026-12-03, decision 16)
-
-- **Before the first real use**: ship the audit log off the host to an object-lock (compliance mode) bucket with a
-  put-only credential (`audit.ship`, `AuditShipment`), and the nightly comparison (SECURITY_AND_PERMISSIONS.md §7).
-  Until then the owner stores `audit_anchor` lines off the server.
-- **Phase 3, with the alerts**: a Telegram sink that sends the `audit_anchor` line on a schedule (no sink interface was
-  built in PR 4).
 - **Later**: retention and monthly partitioning as a host-level procedure (DEVELOPMENT.md, "Audit log"), once
   OPEN_QUESTIONS.md Q9 is answered.
 
-### Review notes on PR 4 (recorded 2026-12-03)
+### From: Review notes on PR 4 (recorded 2026-12-03)
 
-The independent review (Codex, read-only) found four BLOCKERs, all fixed before the push: free-text reasons and role
-names were stored (now `reason_given` and ids), a client-chosen `X-Request-ID` was stored (now the server-generated
-id only), and an anonymous lockout or password-reset event was labelled with the target account (now `anonymous`).
-Its NOTEs:
-
-- Fixed: `verify_audit_chain --from-seq N+1 --prev-hash H` with no rows after the anchor did not compare the head hash
-  with `H` (it now does); the `audit` log line was written before the commit (now after it, only for what committed);
-  `auth.new_session_email_sent` was recorded when the mail backend failed (now only on success) and the reset event's
-  label claimed an email was sent (now "link made, emailed next").
-- Open: `verify_chain` reads the events and the head row in separate snapshots, so an append committed between them
-  reports a false break; run it in one REPEATABLE READ transaction.
 - Open: nested `audit.batch()` blocks share one list: if a caller catches the rollback of an inner savepoint and then
   commits the outer transaction, the inner block's events are still appended. No caller does this today; give each
   savepoint its own list if one ever does.
-- Open: `details` lists are cut at 200 items; a role assignment of more than 200 roles would record a truncated
-  before/after list. Limit role lists to 200 in the serializer, or store a count and a digest beyond that.
 
-### Follow-ups after PR 3g (recorded 2026-12-03)
+### From: Follow-ups after PR 3g (recorded 2026-12-03)
 
-PR 3g closed two items of PR 3f: role edits and role assignments now carry a version, checked by the server (409
-`stale_version`, step-up retries included), and the Roles and Staff forms keep the person's unsaved edits on a stale
-save (the 409 carries the current state, so no second read can fail and replace the form).
-
-- A stale role assignment whose role set gained, meanwhile, a role the actor could not have built answers 403
-  `escalation`, not 409: the "you give or take only roles you could have built" check is an authorization check and runs
-  before the version comparison. Nothing changes; the form shows the refusal, and reopening the panel shows why.
 - Deleting a role, inviting and re-inviting take no version: a delete needs the role to have no holders (409
   otherwise), and an invitation or re-invitation sets the first role set of an account nobody else can be assigning
   roles to at that moment (re-invitation still raises `roles_version`). Add a version to a delete if roles become
@@ -214,40 +214,168 @@ save (the 409 carries the current state, so no second read can fail and replace 
   - The role form stays editable while a save is pending and rebases from the draft taken at submit: a 409 can drop
     edits made during the request. Disable the form while saving, as the Staff assignment form does.
 
-### Follow-ups after PR 3f (recorded 2026-12-03)
+### From: Follow-ups after PR 3f (recorded 2026-12-03)
 
 - Review note: the dangerous-role hint in the staff role picker now says that only a permission the user does not hold
   yet needs a step-up and waits 24 hours, and that for an invitation the wait starts at activation. If the server
   exposes which dangerous permissions an assignment would newly grant, show exactly those instead of a hint per role.
 
-### Follow-ups after PR 3c (recorded 2026-12-03)
+### From: Follow-ups after PR 3c (recorded 2026-12-03)
 
-- Skipped: running `npm ci` as a non-root user in the **dev** frontend container. Its `node_modules` named volume is
-  root-owned, so switching the service to `user: node` breaks every existing checkout until the volume is recreated,
-  and a fresh volume is root-owned too unless a small dev image creates `/app/node_modules` as `node`. Needs the
-  owner's decision: add that dev image and recreate the volume once (`docker compose down` and remove
-  `control-plane-dev_frontend_node_modules`).
-- Skipped: a production compose file and the edge nginx (TLS, the four server blocks, HSTS). They belong to the deploy
-  phase; DEVELOPMENT.md ("Build hardening") states what they must do with the SPA image: proxy `/` to it on 8080, send
-  `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
+- The image-digest guard handles quoted `"image":` keys and covers flow-style YAML and `.yaml` files (a line-based
+  heuristic: an image spread over several lines, or set through YAML anchors or variables, is not seen).
+
+## Platform and owner items
+
+### From: Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
+
+- Dependabot works with the hashed requirements files (or is replaced by a job that recompiles them).
+
+### From: Follow-ups after PR 3c (recorded 2026-12-03)
+
 - Dependabot may not open a security PR that needs a major bump while majors are ignored: GitHub's docs say plainly
   that `allow` `update-types` affect version updates only, but not what an `ignore` of semver-major does to security
   updates. Verify in the repository's GitHub settings and on the first such alert (alerts are never suppressed); if the
   PR was suppressed, do the update by hand.
 - Dependabot and the uv-compiled, hashed requirements files: confirm on the first pip PR that it rewrites both files with
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
-- The SPA's CSP has no `report-to` endpoint: violations are visible only in the browser console. Add a reporting
-  endpoint when the API has a place for it.
+
+## Open decisions
+
+### From: Review notes on PR 2a (recorded 2026-12-03)
+
+- The review (Codex, read-only) labelled as BLOCKER that `servers.manage` sets a server's address and fingerprint while
+  it is `planned`, including in the request that moves it to `provisioned`. This is the rule agreed for PR 2a (only
+  after `planned` does a change need `servers.set_host_key`), kept as is. If a provisioned server's first trusted
+  address and key should also need the dangerous permission, require `servers.set_host_key` for the move out of
+  `planned` when either field is set.
+- The same review labelled as BLOCKER that fleet audit events carry the acting staff member's email (`actor_label`)
+  and the request address, as every audit event has since PR 4 (DATA_MODEL.md, `AuditEvent`). PR 2a does not change
+  the audit writer. Whether staff identity in the audit log should become an id only is an owner decision for the
+  audit rules as a whole.
+
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
+
+- Decision 17 (no credentials in the panel's records) and the phase-3 design's `ServerCredential` (an encrypted
+  per-server SSH key, DATA_MODEL.md) disagree: decide where the deploy key lives before phase 3.
+
+### From: Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
+
+- `npm ci` does not run as root in the frontend dev container. The SPA image builds as `node` since PR 3c; the dev
+  container still runs as root (see "Follow-ups after PR 3c").
+
+### From: Later (not scheduled)
+
+- The `id` → 126 probe (WORKFLOWS.md §4 step 7, BREAK_GLASS.md §5) vs the `remote` surface test: make it a fixed probe inside
+  `bootstrap`/`dry_run` or drop it; decide in phase 1.
+
+### From: Follow-ups after PR 3c (recorded 2026-12-03)
+
+- Skipped: running `npm ci` as a non-root user in the **dev** frontend container. Its `node_modules` named volume is
+  root-owned, so switching the service to `user: node` breaks every existing checkout until the volume is recreated,
+  and a fresh volume is root-owned too unless a small dev image creates `/app/node_modules` as `node`. Needs the
+  owner's decision: add that dev image and recreate the volume once (`docker compose down` and remove
+  `control-plane-dev_frontend_node_modules`).
+
+## History (done or closed, kept for the record)
+
+### From: Review notes on PR 2a (recorded 2026-12-03)
+
+- Fixed in PR 2a after the review: renaming a server to a taken label answered 500 (now 409 `label_taken`);
+  archiving a server whose client changed between the first read and the lock could miss a live client (now 409
+  `stale_version`); `ram_mb` and `disk_gb` above the column range answered 500 (now 400). Each has a test that fails
+  without the fix.
+- Review note: the PHASES.md reorganisation and the new PR 2a items are separate commits; the first one is moves
+  only.
+
+### From: Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
+
+Acceptance of **phase 1, PR 3**, before the first scoped model:
+
+- `Model.objects.for_user(user, permission)` with `all`/`own` scope: every manager requires a user **and** a permission
+  (ARCHITECTURE.md §2).
+- The queryset guard also scans services, serializers and mixins, and catches `get_object_or_404`, related managers and
+  `prefetch_related`.
+- The SPA's CSP at nginx (`sonner` injects a style element, so `style-src` needs a nonce or hash, not `'unsafe-inline'`).
+  Done in PR 3c (hash for sonner, a per-response nonce for Radix's scroll lock).
+- The image digests in `docker-compose.dev.yml` and CI are verified against the registries. Done 2026-12-03 in PR 3c
+  (all four matched); the `image digests` guard now requires a digest on every image.
+Acceptance of **phase 1, PR 2**:
+
+- The absolute session timeout (12 h) and the idle timeout (30 min), enforced server-side; `SESSION_COOKIE_AGE` is only
+  the cookie lifetime and is renewed on each session save.
+- The endpoint guard does not trust any 401/403 by itself: every view or action whose permissions are not the standard
+  deny-by-default set (login, CSRF, recovery, and later the signed webhooks) is on the allowlist with a written reason,
+  and the guard fails on any non-standard permission set that is not listed.
+Carried into **phase 1, PR 3** from PR 2 (recorded 2026-12-02):
+
+- Replace the temporary `StaffUser.is_owner` flag with the Owner role and a data migration; keep the guard that no
+  serializer exposes, and no API sets, who is an Owner.
+- Owners can cancel a dangerous-permission waiting period; notify the user and the Owners when it ends (SECURITY §5.3).
+- Revoke a user's sessions when a dangerous permission is removed (SECURITY §5.1); `/api/me/` returns real permissions.
+Authentication items carried from the independent review of PR #6 were completed in PR 3b:
+
+- Password and MFA locks apply per account and address (exact IPv4 or IPv6 /64), for at most 15 minutes; no request
+  sleeps; each link burns after 5 failed attempts (Q11).
+- Only a served unsafe method spends a step-up proof.
+- The first Owner uses the host-printed enrolment link with their email and password.
+- A failed sign-in records the attempted account as actor and target, including inactive accounts.
+- Stored digests and TOTP ciphertext carry a key version. Retired keys can verify or decrypt old credentials.
+- A full sign-in queues a new-session email after commit (T3).
+- A valid recovery link is spent before credential checks while any network is locked.
+
+### From: RBAC follow-ups after PR 3
+
+- PR 3d adds the invitations endpoint and staff deactivation before the frontend pages (done:
+  SECURITY_AND_PERMISSIONS.md §6.1b).
+
+### From: Follow-ups after PR 3d (recorded 2026-12-03)
+
+- PR 3f: the frontend enrolment page must accept invitations (send `new_password`, not `password`, for an invitation
+  link). Done in PR 3f.
+
+### From: Review notes on PR 5 (recorded 2026-12-03)
+
+The independent review (a fresh-context subagent; the Codex run stopped at its usage limit before a verdict) found
+no BLOCKER. Its NOTEs:
+
+- Fixed: `/enrol`, `/forgot-password` and `/reset-password` had no `errorElement`, so React Router's default error
+  screen (with the stack in development) would show. They now use the same error page as the other routes.
+- Fixed: DEVELOPMENT.md said to reset the recovery-code mutation "once copied". The code resets it as soon as the
+  request settles, which is safer, and the doc now says that.
+- Confirmed, no change: the audit page uses only the `cursor` of the server's page links and never follows or renders
+  them; every API value is rendered as React text (`ip` and `hash` are not shown); the audit page makes only GET
+  requests; the `/audit` gate matches the server's check; the error page never reads the error; nothing in the
+  frontend writes browser storage or cookies or logs to the console; the PHASES.md items removed by PR 5 are done.
+
+### From: Review notes on PR 4 (recorded 2026-12-03)
+
+The independent review (Codex, read-only) found four BLOCKERs, all fixed before the push: free-text reasons and role
+names were stored (now `reason_given` and ids), a client-chosen `X-Request-ID` was stored (now the server-generated
+id only), and an anonymous lockout or password-reset event was labelled with the target account (now `anonymous`).
+Its NOTEs:
+
+- Fixed: `verify_audit_chain --from-seq N+1 --prev-hash H` with no rows after the anchor did not compare the head hash
+  with `H` (it now does); the `audit` log line was written before the commit (now after it, only for what committed);
+  `auth.new_session_email_sent` was recorded when the mail backend failed (now only on success) and the reset event's
+  label claimed an email was sent (now "link made, emailed next").
+
+### From: Follow-ups after PR 3g (recorded 2026-12-03)
+
+PR 3g closed two items of PR 3f: role edits and role assignments now carry a version, checked by the server (409
+`stale_version`, step-up retries included), and the Roles and Staff forms keep the person's unsaved edits on a stale
+save (the 409 carries the current state, so no second read can fail and replace the form).
+
+- A stale role assignment whose role set gained, meanwhile, a role the actor could not have built answers 403
+  `escalation`, not 409: the "you give or take only roles you could have built" check is an authorization check and runs
+  before the version comparison. Nothing changes; the form shows the refusal, and reopening the panel shows why.
+
+### From: Follow-ups after PR 3c (recorded 2026-12-03)
+
 - Review notes on PR 3c, all addressed in the PR: the verification script now compares the whole Permissions-Policy
   list in both modes (it checked two features and skipped the header when live); the image-digest guard also reads
   `.yaml` files and flow-style `image:` keys; the github-actions updates follow the same minor/patch grouping, cap and
   manual majors; a missing asset's 404 no longer carries the one-year immutable cache header.
-- The Permissions-Policy deny-list needs review when browsers add features: a feature not listed keeps its browser
-  default. Recheck with `document.permissionsPolicy.allowedFeatures()` in Chrome on the served page (empty on
-  2026-12-03).
-- `verify-spa.mjs` checks a fixed list and cannot see Chrome's effective policy; the Chrome re-check above stays manual.
-- The image-digest guard handles quoted `"image":` keys and covers flow-style YAML and `.yaml` files (a line-based
-  heuristic: an image spread over several lines, or set through YAML anchors or variables, is not seen).
 - Re-verification notes on PR 3c: `unload` and the client hints are now denied too (`ch-ua-high-entropy-values` also
   gates `navigator.userAgentData.getHighEntropyValues()`); the digest guard reads quoted `"image":` keys; the docs say
   the immutable header is added on success statuses only, not that a 404 is never cached. The verify script compares a

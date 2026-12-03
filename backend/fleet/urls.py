@@ -1,0 +1,27 @@
+from django.urls import path
+
+from . import views
+
+# No DELETE route on clients or servers: they are archived and restored (a contact, personal data, is removed).
+urlpatterns = [
+    path("clients/", views.ClientListView.as_view(), name="fleet-clients"),
+    path("clients/<uuid:pk>/", views.ClientDetailView.as_view(), name="fleet-client"),
+    path("clients/<uuid:pk>/archive/", views.ClientArchiveView.as_view(), name="fleet-client-archive"),
+    path("clients/<uuid:pk>/restore/", views.ClientRestoreView.as_view(), name="fleet-client-restore"),
+    path("clients/<uuid:pk>/contacts/", views.ClientContactListView.as_view(), name="fleet-client-contacts"),
+    path(
+        "clients/<uuid:pk>/contacts/<uuid:contact_pk>/",
+        views.ClientContactDetailView.as_view(),
+        name="fleet-client-contact",
+    ),
+    path(
+        "clients/<uuid:pk>/contacts/<uuid:contact_pk>/remove/",
+        views.ClientContactRemoveView.as_view(),
+        name="fleet-client-contact-remove",
+    ),
+    path("servers/", views.ServerListView.as_view(), name="fleet-servers"),
+    path("servers/<uuid:pk>/", views.ServerDetailView.as_view(), name="fleet-server"),
+    path("servers/<uuid:pk>/archive/", views.ServerArchiveView.as_view(), name="fleet-server-archive"),
+    path("servers/<uuid:pk>/restore/", views.ServerRestoreView.as_view(), name="fleet-server-restore"),
+    path("servers/<uuid:pk>/host-key/", views.ServerHostKeyView.as_view(), name="fleet-server-host-key"),
+]

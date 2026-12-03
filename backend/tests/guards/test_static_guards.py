@@ -105,13 +105,20 @@ def test_every_permission_key_in_code_is_in_the_catalog_and_every_key_is_used_or
     assert {"users.view", "users.manage", "roles.manage"} <= used
 
 
-def test_phase_one_catalog_is_exactly_what_phase_one_needs():
-    assert _project_catalog().keys() == {
+def test_catalog_is_exactly_what_is_built():
+    """Phase 1 keys and phase 2 PR 2a's fleet keys; a new key is added here by the PR that adds it."""
+    catalog = _project_catalog()
+    assert catalog.keys() == {
         "users.view",
         "users.manage",
         "roles.manage",
         "sessions.revoke_any",
         "audit.view",
+        "clients.view",
+        "clients.manage",
+        "servers.view",
+        "servers.manage",
+        "servers.set_host_key",
     }
 
 
@@ -345,3 +352,34 @@ def test_proof_audit_writer_guard_catches_writes_inside_the_audit_app():
     violations = s.scan_audit_writers(_read(FIX / "bad_audit_inside.py.txt"), FIX / "x.py", owner="audit")
     lines = sorted({int(v.split(":")[1]) for v in violations})
     assert lines == [6, 7, 8, 9, 13], violations
+
+
+# 11. no credentials in models -----------------------------------------------------------------------------------------
+
+
+def test_no_model_outside_accounts_has_a_credential_like_field():
+    violations: list[str] = []
+    for path in s.backend_python_files():
+        if path.name == "models.py" and s._owning_app(path):
+            violations += s.scan_credential_fields(_read(path), path)
+    assert violations == []
+
+
+@pytest.mark.django_db
+def test_no_installed_model_outside_accounts_has_a_credential_like_field():
+    from django.apps import apps
+
+    found = [
+        f"{model._meta.label}.{field.name}"
+        for model in apps.get_models()
+        if model._meta.app_label not in s.CREDENTIAL_APPS
+        for field in model._meta.get_fields()
+        if hasattr(field, "attname") and s.credential_like_field(model._meta.app_label, field.name)
+    ]
+    assert found == []
+
+
+def test_proof_credential_field_guard_catches_bad_example():
+    found = s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="fleet")
+    assert [line.split(":")[1] for line in found] == ["6", "7", "8", "9", "10"]
+    assert s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="accounts") == []

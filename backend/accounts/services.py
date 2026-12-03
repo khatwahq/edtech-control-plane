@@ -47,6 +47,7 @@ STEP_UP_PURPOSES = {
     "users.reinvite": "re-invite a deactivated staff user with a role that holds a dangerous permission",
     "users.deactivate": "deactivate a staff user",
     "session.ip_changed": "the network changed; confirm before the next write",
+    "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 

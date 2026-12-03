@@ -1,0 +1,490 @@
+"""Writes to clients, contacts and servers (DATA_MODEL.md, "fleet"; SECURITY_AND_PERMISSIONS.md §6.3).
+
+Every write runs in one transaction, in the global lock order (DEVELOPMENT.md, "Lock order"):
+
+1. the actor's account row (``rbac.services.lock_actor``), and the actor's permissions recomputed under it;
+2b. fleet rows: ``Client`` rows by ascending id, then the ``Server`` row (``FOR NO KEY UPDATE``); a contact is written
+   only under its client's row;
+3. the actor's session confirmed live (``rbac.services.require_session``), then the step-up proof if one is needed;
+5. the audit event (``audit.record``), last.
+
+Each edit names the ``version`` it was made on; it is compared on the locked row after every authorization check and
+before any other check or write (as rbac does since PR 3g): missing, 428 ``version_required``; stale, 409
+``stale_version``, nothing changed. Every write raises the version by one.
+
+The audit event carries only ids and the NAMES of the changed fields: never a value, a name, contact details, a host
+name, an address or notes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from accounts import services as accounts
+from audit import services as audit
+from rbac import services as rbac
+
+from .exceptions import Conflict, Forbidden, NotFound, StaleVersion, VersionRequired
+from .models import CLIENT_READERS, Client, ClientContact, Server
+
+HOST_KEY_PURPOSE = "servers.set_host_key"
+CLIENT_FIELDS = (
+    "name",
+    "kind",
+    "status",
+    "support_policy",
+    "support_until",
+    "contract_start",
+    "contract_end",
+    "notes",
+)
+CONTACT_FIELDS = ("name", "email", "phone", "role_label")
+SERVER_FIELDS = (
+    "label",
+    "provider",
+    "region",
+    "address",
+    "os",
+    "vcpu",
+    "ram_mb",
+    "disk_gb",
+    "status",
+    "renewal_date",
+    "ssh_host_key_fingerprint",
+    "notes",
+)
+HOST_FIELDS = ("address", "ssh_host_key_fingerprint")  # after 'planned', only servers.set_host_key changes these
+# Forward only; 'decommissioned' is terminal and may be reached from any other status.
+NEXT_STATUS = {
+    Server.Status.PLANNED: {Server.Status.PROVISIONED, Server.Status.DECOMMISSIONED},
+    Server.Status.PROVISIONED: {Server.Status.READY, Server.Status.DECOMMISSIONED},
+    Server.Status.READY: {Server.Status.DECOMMISSIONED},
+    Server.Status.DECOMMISSIONED: set(),
+}
+
+
+# --- shared steps ----------------------------------------------------------------------------------------------------
+
+
+def _require(permissions: dict[str, str], key: str) -> None:
+    if key not in permissions:
+        raise Forbidden(f"You need the {key} permission.", "permission_denied")
+
+
+def _check_version(seen: int | None, current: int) -> None:
+    if seen is None:
+        raise VersionRequired("Name the version this change was made on.", "version_required")
+    if seen != current:
+        raise StaleVersion()
+
+
+def _session(request):
+    return getattr(request, "staff_session", None)
+
+
+def _lock_clients(ids: Iterable) -> dict:
+    """Step 2b: the client rows, by ascending id."""
+    wanted = sorted({pk for pk in ids if pk is not None}, key=str)
+    # guard: unscoped-ok: rows the caller found through for_user or must check itself, locked in id order
+    rows = Client.objects.select_for_update(no_key=True).filter(pk__in=wanted).order_by("pk")
+    return {row.pk: row for row in rows}
+
+
+def _lock_server(pk) -> Server:
+    # guard: unscoped-ok: the server the view found through for_user, locked after its clients (step 2b)
+    server = Server.objects.select_for_update(no_key=True).filter(pk=pk).first()
+    if server is None:
+        raise NotFound("This server no longer exists.", "not_found")
+    return server
+
+
+def _changed(row, changes: dict, fields: Iterable[str]) -> list[str]:
+    return sorted(name for name in fields if name in changes and getattr(row, name) != changes[name])
+
+
+def _client_is_live(client: Client | None) -> bool:
+    """A live client still in use: its server may not be unassigned, decommissioned or archived (decision 17)."""
+    return client is not None and client.stage == Client.Stage.LIVE and client.status == Client.Status.ACTIVE
+
+
+def _record(action: str, request, actor, *, target_type: str, target_id, details: dict | None = None) -> None:
+    audit.record(action, actor=actor, target_type=target_type, target_id=target_id, request=request, details=details)
+
+
+def _check_dates(values: dict) -> None:
+    start, end, support = values.get("contract_start"), values.get("contract_end"), values.get("support_until")
+    errors = {}
+    if start and support and support < start:
+        errors["support_until"] = ["Cannot be before the contract start."]
+    if start and end and end < start:
+        errors["contract_end"] = ["Cannot be before the contract start."]
+    if errors:
+        raise ValidationError(errors)
+
+
+# --- clients ---------------------------------------------------------------------------------------------------------
+
+
+@audit.refusals("clients.created", target_type="client")
+def create_client(actor, *, data: dict, request=None) -> Client:
+    _check_dates(data)
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "clients.manage")
+        rbac.require_session(actor, request)
+        try:
+            with transaction.atomic():
+                client = Client.objects.create(**data)
+        except IntegrityError:
+            raise Conflict("A client with this slug exists.", "slug_taken") from None
+        _record(
+            "clients.created",
+            request,
+            actor,
+            target_type="client",
+            target_id=client.pk,
+            details={"fields": sorted(data)},
+        )
+    return client
+
+
+@audit.refusals("clients.updated", target_type="client", target_arg="client")
+def update_client(actor, client: Client, *, changes: dict, version: int | None, request=None) -> Client:
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "clients.manage")
+        client = _lock_clients([client.pk])[client.pk]
+        _check_version(version, client.version)
+        if client.status == Client.Status.ARCHIVED:
+            raise Conflict("Restore the client before editing it.", "archived")
+        if changes.get("status") == Client.Status.ARCHIVED:
+            raise ValidationError({"status": ["Archive the client with the archive action."]})
+        _check_dates(
+            {
+                name: changes.get(name, getattr(client, name))
+                for name in ("contract_start", "contract_end", "support_until")
+            }
+        )
+        fields = _changed(client, changes, CLIENT_FIELDS)
+        rbac.require_session(actor, request)
+        if fields:
+            for name in fields:
+                setattr(client, name, changes[name])
+            client.version += 1
+            client.save(update_fields=[*fields, "version", "updated_at"])
+            _record(
+                "clients.updated", request, actor, target_type="client", target_id=client.pk, details={"fields": fields}
+            )
+    return client
+
+
+def _set_client_status(actor, client: Client, version, request, *, archive: bool) -> Client:
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "clients.manage")
+        client = _lock_clients([client.pk])[client.pk]
+        _check_version(version, client.version)
+        archived = client.status == Client.Status.ARCHIVED
+        if archived == archive:
+            raise Conflict(
+                "The client is already archived." if archive else "The client is not archived.",
+                "already_archived" if archive else "not_archived",
+            )
+        rbac.require_session(actor, request)
+        client.status = Client.Status.ARCHIVED if archive else Client.Status.ACTIVE
+        client.version += 1
+        client.save(update_fields=["status", "version", "updated_at"])
+        if archive:
+            _record("clients.archived", request, actor, target_type="client", target_id=client.pk)
+        else:
+            _record("clients.restored", request, actor, target_type="client", target_id=client.pk)
+    return client
+
+
+@audit.refusals("clients.archived", target_type="client", target_arg="client")
+def archive_client(actor, client: Client, *, version: int | None, request=None) -> Client:
+    return _set_client_status(actor, client, version, request, archive=True)
+
+
+@audit.refusals("clients.restored", target_type="client", target_arg="client")
+def restore_client(actor, client: Client, *, version: int | None, request=None) -> Client:
+    return _set_client_status(actor, client, version, request, archive=False)
+
+
+# --- contacts: personal data, written only under their client's row, which they version -------------------------------
+
+
+def _contact_write(actor, client: Client, version, request):
+    actor, permissions = rbac.lock_actor(actor)
+    _require(permissions, "clients.manage")
+    client = _lock_clients([client.pk])[client.pk]
+    _check_version(version, client.version)
+    if client.status == Client.Status.ARCHIVED:
+        raise Conflict("Restore the client before changing its contacts.", "archived")
+    rbac.require_session(actor, request)
+    return actor, client
+
+
+def _bump(client: Client) -> None:
+    client.version += 1
+    client.save(update_fields=["version", "updated_at"])
+
+
+@audit.refusals("clients.contact_added", target_type="client", target_arg="client")
+def add_contact(actor, client: Client, *, data: dict, version: int | None, request=None) -> ClientContact:
+    with transaction.atomic():
+        actor, client = _contact_write(actor, client, version, request)
+        contact = ClientContact.objects.create(client=client, **data)
+        _bump(client)
+        _record(
+            "clients.contact_added",
+            request,
+            actor,
+            target_type="client",
+            target_id=client.pk,
+            details={"contact_id": str(contact.pk)},
+        )
+    return contact
+
+
+def _contact_of(client: Client, contact_id) -> ClientContact:
+    # guard: unscoped-ok: a contact of the client this transaction holds locked
+    contact = ClientContact.objects.filter(client=client, pk=contact_id).first()
+    if contact is None:
+        raise NotFound("This contact no longer exists.", "not_found")
+    return contact
+
+
+@audit.refusals("clients.contact_updated", target_type="client", target_arg="client")
+def update_contact(actor, client: Client, contact_id, *, changes: dict, version: int | None, request=None):
+    with transaction.atomic():
+        actor, client = _contact_write(actor, client, version, request)
+        contact = _contact_of(client, contact_id)
+        fields = _changed(contact, changes, CONTACT_FIELDS)
+        if fields:
+            for name in fields:
+                setattr(contact, name, changes[name])
+            contact.save(update_fields=[*fields, "updated_at"])
+            _bump(client)
+            _record(
+                "clients.contact_updated",
+                request,
+                actor,
+                target_type="client",
+                target_id=client.pk,
+                details={"contact_id": str(contact.pk), "fields": fields},
+            )
+    return contact
+
+
+@audit.refusals("clients.contact_removed", target_type="client", target_arg="client")
+def remove_contact(actor, client: Client, contact_id, *, version: int | None, request=None) -> None:
+    """A contact is personal data: removing it deletes the row (the audit event keeps only its id)."""
+    with transaction.atomic():
+        actor, client = _contact_write(actor, client, version, request)
+        contact = _contact_of(client, contact_id)
+        contact_pk = str(contact.pk)
+        contact.delete()
+        _bump(client)
+        _record(
+            "clients.contact_removed",
+            request,
+            actor,
+            target_type="client",
+            target_id=client.pk,
+            details={"contact_id": contact_pk},
+        )
+
+
+# --- servers ---------------------------------------------------------------------------------------------------------
+
+
+def _visible_client(permissions: dict[str, str], clients: dict, pk) -> Client:
+    """The client a server is assigned to must exist and be one the actor may see (else 404, not a hint)."""
+    client = clients.get(pk)
+    if client is None or not any(key in permissions for key in CLIENT_READERS):
+        raise NotFound("No such client.", "client_not_found")
+    if client.status == Client.Status.ARCHIVED:
+        raise Conflict("A server can be assigned only to a client that is not archived.", "client_archived")
+    return client
+
+
+@audit.refusals("servers.created", target_type="server")
+def create_server(actor, *, data: dict, request=None) -> Server:
+    data = dict(data)
+    client_id = data.pop("client", None)
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.manage")
+        clients = _lock_clients([client_id])
+        client = _visible_client(permissions, clients, client_id) if client_id else None
+        rbac.require_session(actor, request)
+        try:
+            with transaction.atomic():
+                server = Server.objects.create(client=client, **data)  # always 'planned'
+        except IntegrityError:
+            raise Conflict("A server with this label exists.", "label_taken") from None
+        _record(
+            "servers.created",
+            request,
+            actor,
+            target_type="server",
+            target_id=server.pk,
+            details={"fields": sorted([*data, *(["client"] if client else [])])},
+        )
+    return server
+
+
+def _check_status(server: Server, wanted: str) -> None:
+    if wanted != server.status and wanted not in NEXT_STATUS[server.status]:
+        raise ValidationError({"status": [f"A server cannot go from {server.status} to {wanted}."]})
+
+
+@audit.refusals("servers.updated", target_type="server", target_arg="server")
+def update_server(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
+    """Edits a server, assigns it (``client``: an id) or takes it off its client (``client``: None)."""
+    changes = dict(changes)
+    assigning = "client" in changes
+    new_client_id = changes.pop("client", None)
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.manage")
+        # guard: unscoped-ok: re-reads the client id of the server found through for_user, to lock clients first
+        old_client_id = Server.objects.filter(pk=server.pk).values_list("client_id", flat=True).first()
+        clients = _lock_clients([old_client_id, new_client_id if assigning else None])
+        server = _lock_server(server.pk)
+        host_fields = _changed(server, changes, HOST_FIELDS)
+        if host_fields and server.status != Server.Status.PLANNED:
+            raise Forbidden(
+                "Once a server is provisioned, only servers.set_host_key changes its address or host key.",
+                "host_key_permission_required",
+            )
+        _check_version(version, server.version)  # after every authorization check, before any other
+        if server.client_id != old_client_id:  # moved between the read and the lock: the version changed too
+            raise StaleVersion()
+        if server.archived_at is not None:
+            raise Conflict("Restore the server before editing it.", "archived")
+        current_client = clients.get(server.client_id)
+        if "status" in changes:
+            _check_status(server, changes["status"])
+        fields = _changed(server, changes, SERVER_FIELDS)
+        moving = assigning and new_client_id != server.client_id
+        new_client = _visible_client(permissions, clients, new_client_id) if moving and new_client_id else None
+        if moving and server.status == Server.Status.DECOMMISSIONED:
+            raise Conflict("A decommissioned server cannot be assigned.", "decommissioned")
+        leaving_live = moving or ("status" in fields and changes["status"] == Server.Status.DECOMMISSIONED)
+        if leaving_live and _client_is_live(current_client):
+            raise Conflict("Suspend or archive the live client before taking its server away.", "client_live")
+        rbac.require_session(actor, request)
+        if not fields and not moving:
+            return server
+        for name in fields:
+            setattr(server, name, changes[name])
+        if moving:
+            server.client = new_client
+        server.version += 1
+        try:
+            with transaction.atomic():  # a savepoint: a taken label is a 409, not a broken transaction
+                server.save(update_fields=[*fields, *(["client"] if moving else []), "version", "updated_at"])
+        except IntegrityError:
+            raise Conflict("A server with this label exists.", "label_taken") from None
+        if fields:
+            _record(
+                "servers.updated", request, actor, target_type="server", target_id=server.pk, details={"fields": fields}
+            )
+        if moving and new_client is not None:
+            _record(
+                "servers.assigned",
+                request,
+                actor,
+                target_type="server",
+                target_id=server.pk,
+                details={
+                    "client_id": str(new_client.pk),
+                    "previous_client_id": str(old_client_id) if old_client_id else None,
+                },
+            )
+        elif moving:
+            _record(
+                "servers.unassigned",
+                request,
+                actor,
+                target_type="server",
+                target_id=server.pk,
+                details={"previous_client_id": str(old_client_id)},
+            )
+    return server
+
+
+def _set_server_archived(actor, server: Server, version, request, *, archive: bool) -> Server:
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.manage")
+        # guard: unscoped-ok: re-reads the client id of the server found through for_user, to lock clients first
+        client_id = Server.objects.filter(pk=server.pk).values_list("client_id", flat=True).first()
+        clients = _lock_clients([client_id])
+        server = _lock_server(server.pk)
+        _check_version(version, server.version)
+        if server.client_id != client_id:  # moved between the read and the lock: its client was not locked
+            raise StaleVersion()
+        if (server.archived_at is not None) == archive:
+            raise Conflict(
+                "The server is already archived." if archive else "The server is not archived.",
+                "already_archived" if archive else "not_archived",
+            )
+        if archive and _client_is_live(clients.get(server.client_id)):
+            raise Conflict("Suspend or archive the live client before archiving its server.", "client_live")
+        rbac.require_session(actor, request)
+        server.archived_at = timezone.now() if archive else None
+        server.version += 1
+        server.save(update_fields=["archived_at", "version", "updated_at"])
+        if archive:
+            _record("servers.archived", request, actor, target_type="server", target_id=server.pk)
+        else:
+            _record("servers.restored", request, actor, target_type="server", target_id=server.pk)
+    return server
+
+
+@audit.refusals("servers.archived", target_type="server", target_arg="server")
+def archive_server(actor, server: Server, *, version: int | None, request=None) -> Server:
+    return _set_server_archived(actor, server, version, request, archive=True)
+
+
+@audit.refusals("servers.restored", target_type="server", target_arg="server")
+def restore_server(actor, server: Server, *, version: int | None, request=None) -> Server:
+    return _set_server_archived(actor, server, version, request, archive=False)
+
+
+@audit.refusals("servers.host_key_changed", target_type="server", target_arg="server")
+def set_host_key(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
+    """Changes a server's address and/or SSH host-key fingerprint: ``servers.set_host_key`` (dangerous) and a fresh
+    step-up, spent only on a change that would happen."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.set_host_key")
+        server = _lock_server(server.pk)
+        _check_version(version, server.version)
+        if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
+            raise Conflict("An archived or decommissioned server's host cannot change.", "archived")
+        fields = _changed(server, changes, HOST_FIELDS)
+        if not fields:
+            raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), HOST_KEY_PURPOSE)
+        for name in fields:
+            setattr(server, name, changes[name])
+        server.version += 1
+        server.save(update_fields=[*fields, "version", "updated_at"])
+        _record(
+            "servers.host_key_changed",
+            request,
+            actor,
+            target_type="server",
+            target_id=server.pk,
+            details={"fields": fields},
+        )
+    return server
