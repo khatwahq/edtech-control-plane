@@ -62,9 +62,14 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
       const edits: typeof changes = { ...changes };
       if (edits.permissions) {
         // The server replaces the whole map: replay this edit on the role as it is now, not as it was when opened.
-        const fresh = await loadRole(role.id);
-        if (!fresh.data) return setLoadError(fresh.error);
-        const current = Object.fromEntries(fresh.data.permissions.map((grant) => [grant.key, grant.scope]));
+        // unwrap: a failed read throws even when an older copy is still cached, so a stale map is never sent
+        let fresh: Role;
+        try {
+          fresh = await loadRole(role.id).unwrap();
+        } catch (failure) {
+          return setLoadError(failure);
+        }
+        const current = Object.fromEntries(fresh.permissions.map((grant) => [grant.key, grant.scope]));
         edits.permissions = replayMapEdits(current, initialPermissions, permissions);
       }
       result = await update({ id: role.id, ...edits });

@@ -19,11 +19,15 @@ const ann = {
   activated_at: null, invited_at: "2025-01-02",
 };
 
-function renderStaff(path = "/staff", target = ann, now: typeof ann | null = null) {
+function renderStaff(path = "/staff", target = ann, now: typeof ann | "fail" | null = null) {
   let staff = target;
-  let reads = 0; // `now`, when given, is what every read of Ann after the first returns
+  let reads = 0; // `now`, when given, is what every read of Ann after the first returns ("fail": a 503)
   const fetch = vi.fn(async (request: Request) => {
     const pathname = new URL(request.url).pathname;
+    const laterRead = pathname === "/api/users/ann/" && request.method === "GET" && reads++ > 0;
+    if (laterRead && now === "fail") {
+      return Response.json({ code: "server_error", message: "Down.", fields: {} }, { status: 503 });
+    }
     if (request.method === "POST" && pathname.endsWith("/reinvite/")) {
       staff = { ...staff, status: "invited" };
       return Response.json(staff);
@@ -33,7 +37,7 @@ function renderStaff(path = "/staff", target = ann, now: typeof ann | null = nul
     }
     const data: Record<string, unknown> = {
       "/api/users/": [staff, { ...ann, id: "lee", name: "Lee", email: "lee@example.test", status: "active" }],
-      "/api/users/ann/": pathname === "/api/users/ann/" && request.method === "GET" && reads++ > 0 && now ? now : staff,
+      "/api/users/ann/": laterRead && now ? now : staff,
       "/api/roles/": roles,
       "/api/permissions/": [],
     };
@@ -73,6 +77,17 @@ describe("Staff", () => {
     } finally {
       roles.pop();
     }
+  });
+
+  it("sends no role list when the fresh read fails, even with the panel's copy cached", async () => {
+    const { fetch } = renderStaff("/staff?user=ann", ann, "fail");
+    const user = userEvent.setup();
+    const panel = within(await screen.findByRole("dialog"));
+    await user.click(await panel.findByRole("checkbox", { name: "Tutor" }));
+    await user.click(panel.getByRole("button", { name: "Save roles" }));
+    // the failed refresh replaces the panel with its error state; nothing is written
+    expect(await screen.findByText("Could not load staff details")).toBeVisible();
+    expect(fetch.mock.calls.some(([call]) => call.method === "PUT")).toBe(false);
   });
 
   it("keeps the Owner role out of invitation and assignment and explains a rejected role change", async () => {

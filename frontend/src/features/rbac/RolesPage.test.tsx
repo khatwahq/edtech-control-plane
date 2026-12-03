@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
@@ -8,8 +8,9 @@ import { api } from "@/lib/api/api";
 
 import { RolesPage } from "./RolesPage";
 
-function renderRoles() {
+function renderRoles({ freshReads = Infinity } = {}) {
   const updates: unknown[] = [];
+  let reads = 0; // reads of the role's detail; after `freshReads` of them the server fails
   const role = { id: "owner", name: "Owner", description: "", is_system: true, holders: 1, permissions: [] };
   const permission = { key: "users.view", label: "View staff", scopes: ["own", "all"], dangerous: false };
   const roles = [role, {
@@ -22,6 +23,9 @@ function renderRoles() {
       return Response.json({ code: "escalation", message: "scope error", fields: {} }, { status: 403 });
     }
     const pathname = new URL(request.url).pathname;
+    if (pathname === "/api/roles/reader/" && ++reads > freshReads) {
+      return Response.json({ code: "server_error", message: "Down.", fields: {} }, { status: 503 });
+    }
     if (pathname === "/api/roles/reader/") {
       // as it is now: another administrator granted sessions.revoke after this page loaded
       const reader = roles[1]!;
@@ -62,6 +66,20 @@ describe("RolesPage", () => {
     expect(updates).toHaveLength(1);
     // this edit replayed on the role as it is now: the grant added meanwhile is kept, nothing else is restored
     expect(updates[0]).toEqual({ permissions: { "roles.manage": "all", "sessions.revoke": "all", "users.view": "own" } });
+  });
+
+  it("sends no permission map when the fresh read fails, even with an older copy cached", async () => {
+    const user = userEvent.setup();
+    const updates = renderRoles({ freshReads: 1 });
+    const role = within(await screen.findByRole("row", { name: /Reader/ }));
+    await user.click(role.getByRole("button", { name: "Edit" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit role Reader" }));
+    await user.click(await dialog.findByRole("checkbox", { name: /View staff/ }));
+    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    await dialog.findByRole("alert"); // first save: read succeeded, the server refused the change
+    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(dialog.getByRole("alert")).toHaveTextContent("Down."));
+    expect(updates).toHaveLength(1);
   });
 
   it("explains why a role with holders cannot be deleted", async () => {

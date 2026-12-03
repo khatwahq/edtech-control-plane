@@ -51,9 +51,15 @@ function Assignment({ user, ...options }: StaffProps) {
   async function saveRoles() {
     setLoadError(null);
     // The server replaces the whole list: replay this change on the user's roles as they are now.
-    const fresh = await loadUser(user.id);
-    if (!fresh.data) return setLoadError(fresh.error);
-    const result = await save({ id: user.id, roles: replayListEdits(assignableIds(fresh.data), opened, roles) });
+    // unwrap: a failed read throws even when the copy that opened this panel is still cached, so a stale list is
+    // never sent
+    let fresh: StaffUser;
+    try {
+      fresh = await loadUser(user.id).unwrap();
+    } catch (failure) {
+      return setLoadError(failure);
+    }
+    const result = await save({ id: user.id, roles: replayListEdits(assignableIds(fresh), opened, roles) });
     if (result.data) {
       // the saved list becomes the new baseline (the form is not remounted, so a refusal stays on screen)
       setOpened(assignableIds(result.data));
