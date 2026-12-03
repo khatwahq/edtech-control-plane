@@ -272,9 +272,9 @@ def test_create_owner_prompts_for_the_password_and_refuses_a_second_owner(monkey
     call_command("create_owner", "--email", "First@Example.test", "--name", "First", stdout=out)
     owner = StaffUser.objects.get()
     assert rbac.holds_owner_role(owner) and owner.email == "first@example.test" and not owner.has_totp
-    password = "a-long-owner-passphrase-1"
-    assert password not in out.getvalue()
-    credentials = {"email": owner.email, "password": password}
+    typed = "a-long-owner-passphrase-1"
+    assert typed not in out.getvalue()
+    credentials = {"email": owner.email, "password": typed}
     client = new_client()
     assert post(client, "/api/auth/login/", credentials).status_code == 400
     body = {**credentials, "token": _token(out.getvalue().splitlines()[-1])}
