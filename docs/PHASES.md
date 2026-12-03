@@ -142,6 +142,20 @@ has no endpoint for it:
 - **Permission names on the home page**: `GET /api/permissions/` needs a roles or staff permission, so the home page
   shows permission keys and scopes, not their labels.
 
+### Review notes on PR 5 (recorded 2026-12-03)
+
+The independent review (a fresh-context subagent; the Codex run stopped at its usage limit before a verdict) found
+no BLOCKER. Its NOTEs:
+
+- Fixed: `/enrol`, `/forgot-password` and `/reset-password` had no `errorElement`, so React Router's default error
+  screen (with the stack in development) would show. They now use the same error page as the other routes.
+- Fixed: DEVELOPMENT.md said to reset the recovery-code mutation "once copied". The code resets it as soon as the
+  request settles, which is safer, and the doc now says that.
+- Confirmed, no change: the audit page uses only the `cursor` of the server's page links and never follows or renders
+  them; every API value is rendered as React text (`ip` and `hash` are not shown); the audit page makes only GET
+  requests; the `/audit` gate matches the server's check; the error page never reads the error; nothing in the
+  frontend writes browser storage or cookies or logs to the console; the PHASES.md items removed by PR 5 are done.
+
 ### Deferred by PR 4, the audit chain (recorded 2026-12-03, decision 16)
 
 - **Before the first real use**: ship the audit log off the host to an object-lock (compliance mode) bucket with a

@@ -332,13 +332,13 @@ gunicorn directly, and never put a second proxy in front without changing this v
   page's links. This shapes the UI only: the server checks every request.
 - **States**: a list or table shows `TableSkeleton` while loading, `EmptyState` when empty, and `EmptyState` with the
   shared error text (`describeApiError`) and a "Try again" button when the request fails.
-- **Errors**: the routes have an `errorElement` inside the shell and one at the root. They show a fixed message, never
-  the error or its stack.
+- **Errors**: every top-level route (sign-in, enrolment, password reset, the protected tree) and the shell's pages have
+  an `errorElement`. It shows a fixed message, never the error or its stack. A new top-level route gets one too.
 - **Server text**: render it as React text only. Values whose shape is not fixed (audit `details`) go through a
   formatter that shows scalars and lists of scalars and hides anything else; never `dangerouslySetInnerHTML` and never
   a raw JSON dump.
 - **Secrets shown once** (recovery codes): keep them in component state only. Call `reset()` on the mutation's request
-  once copied, so the API cache does not keep them either; never browser storage.
+  as soon as it settles, so the API cache does not keep them either; never browser storage.
 - **Tests**: `src/test/renderApp.tsx` renders the real routes for a given `/api/me/` answer with `fetch` stubbed.
 
 ## Merging
