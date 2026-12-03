@@ -24,11 +24,11 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-ink-muted">
+      <p className="text-label text-ink-muted-on-soft">
         Store these codes somewhere safe, offline. Each one signs you in once if you lose your authenticator. They
         will not be shown again.
       </p>
-      <ol className="grid grid-cols-2 gap-2 rounded-md border border-border bg-surface-muted p-3 font-mono text-sm" aria-label="Recovery codes">
+      <ol className="grid grid-cols-2 gap-2 rounded-control border border-border bg-surface-soft p-3 font-mono text-label" aria-label="Recovery codes">
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}
@@ -37,7 +37,7 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
         <Download className="h-4 w-4" aria-hidden="true" />
         {downloaded ? "Downloaded" : "Download once"}
       </Button>
-      <label className="flex items-center gap-2 text-sm text-ink">
+      <label className="flex items-center gap-2 text-label text-ink">
         <input type="checkbox" checked={stored} onChange={(event) => setStored(event.target.checked)} />
         I have stored my recovery codes
       </label>

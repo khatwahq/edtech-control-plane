@@ -1,3 +1,4 @@
+import { Info } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -37,23 +38,26 @@ export function SecurityPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <h1 className="text-xl font-semibold text-ink">Account security</h1>
+      <h1 className="text-h3 font-semibold text-ink">Account security</h1>
       {me.dangerous_suspended_until ? (
-        <p role="status" className="rounded-md bg-brand-soft p-3 text-sm text-ink">
-          Dangerous permissions are suspended until {when(me.dangerous_suspended_until)} (after a recovery code or an
-          authenticator reset).
+        <p role="status" className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3 text-label text-ink">
+          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+          <span>
+            Dangerous permissions are suspended until {when(me.dangerous_suspended_until)} (after a recovery code or an
+            authenticator reset).
+          </span>
         </p>
       ) : null}
 
       <section className="space-y-3">
-        <h2 className="text-base font-semibold text-ink">Signed-in sessions</h2>
+        <h2 className="text-body font-semibold text-ink">Signed-in sessions</h2>
         {sessions.isLoading ? <Spinner /> : null}
-        <ul className="divide-y divide-border rounded-md border border-border bg-surface">
+        <ul className="divide-y divide-border rounded-control border border-border bg-surface">
           {(sessions.data ?? []).map((session) => (
-            <li key={session.id} className="flex items-center justify-between gap-4 p-3 text-sm">
+            <li key={session.id} className="flex items-center justify-between gap-4 p-3 text-label">
               <div>
                 <div className="font-medium text-ink">
-                  {session.ip ?? "unknown address"} {session.current ? <span className="text-brand">(this browser)</span> : null}
+                  {session.ip ?? "unknown address"} {session.current ? <span className="text-primary">(this browser)</span> : null}
                 </div>
                 <div className="text-ink-muted">
                   Signed in {when(session.created_at)} · last seen {when(session.last_seen_at)}
@@ -70,7 +74,7 @@ export function SecurityPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-base font-semibold text-ink">Recovery codes</h2>
+        <h2 className="text-body font-semibold text-ink">Recovery codes</h2>
         {codes ? (
           <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />
         ) : (
@@ -81,8 +85,8 @@ export function SecurityPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-base font-semibold text-ink">Confirmation step</h2>
-        <p className="text-sm text-ink-muted">Changes nothing: checks that the authenticator confirmation works.</p>
+        <h2 className="text-body font-semibold text-ink">Confirmation step</h2>
+        <p className="text-label text-ink-muted-on-soft">Changes nothing: checks that the authenticator confirmation works.</p>
         <Button variant="secondary" onClick={() => void runTest()} disabled={testState.isLoading}>
           Test the confirmation step
         </Button>

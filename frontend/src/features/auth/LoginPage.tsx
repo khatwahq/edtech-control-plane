@@ -84,7 +84,7 @@ export function LoginPage() {
             Verify
           </Button>
         </form>
-        <button type="button" className="text-sm text-brand underline" onClick={() => setUseRecovery(!useRecovery)}>
+        <button type="button" className="text-label text-primary underline" onClick={() => setUseRecovery(!useRecovery)}>
           {useRecovery ? "Use the authenticator app instead" : "Lost your authenticator? Use a recovery code"}
         </button>
       </AuthCard>
@@ -105,12 +105,12 @@ export function LoginPage() {
           Continue
         </Button>
       </form>
-      <div className="flex justify-between text-sm">
-        <Link to="/forgot-password" className="text-brand underline">
+      <div className="flex justify-between text-label">
+        <Link to="/forgot-password" className="text-primary underline">
           Forgot your password?
         </Link>
       </div>
-      <p className="text-xs text-ink-muted" data-testid="next-path">
+      <p className="text-caption text-ink-muted" data-testid="next-path">
         After sign-in you will return to <code>{next}</code>.
       </p>
     </AuthCard>

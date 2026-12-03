@@ -23,6 +23,8 @@ export default defineConfig({
   },
   build: {
     sourcemap: false,
+    // Never inline assets as data: URIs: fonts and the logo stay separate same-origin files (the planned CSP).
+    assetsInlineLimit: 0,
   },
   test: {
     environment: "jsdom",

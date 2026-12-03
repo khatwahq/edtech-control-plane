@@ -1,23 +1,105 @@
 @import "tailwindcss";
 
-/* Our own neutral palette with a deep teal accent. Tokens are the only colours components use. */
+/*
+ * Brand design tokens (docs/BRAND.md). Light mode only. Components use these names and never a raw colour.
+ * Every colour below is classified in styles/contrast.test.ts: a pair it declares must meet WCAG AA, and a colour
+ * it does not know fails the build.
+ */
 @theme {
-  --color-surface: oklch(0.995 0.002 250);
-  --color-surface-muted: oklch(0.97 0.004 250);
-  --color-border: oklch(0.9 0.006 250);
-  --color-ink: oklch(0.24 0.02 255);
-  --color-ink-muted: oklch(0.52 0.02 255);
-  --color-brand: oklch(0.5 0.09 195);
-  --color-brand-strong: oklch(0.42 0.09 195);
-  --color-brand-soft: oklch(0.95 0.03 195);
-  --color-brand-ink: oklch(0.99 0 0);
-  --color-danger: oklch(0.55 0.2 27);
-  --color-danger-strong: oklch(0.48 0.2 27);
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-*: initial;
+
+  /* Surfaces and text */
+  --color-surface: #ffffff;
+  --color-surface-soft: #f5f5ff;
+  --color-ink: #111827;
+  /* Muted text: on WHITE only. On the soft surface it is 4.39:1, below AA, so use ink-muted-on-soft there. */
+  --color-ink-muted: #64748b;
+  --color-ink-muted-on-soft: #475569;
+  --color-white: #ffffff;
+
+  /* Action colour: buttons, links, selected states, focus ring */
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-primary-active: #3730a3;
+  --color-on-primary: #ffffff;
+
+  /* Decorative only. Never text, never the only carrier of meaning. */
+  --color-lavender: #a5b4fc;
+
+  /* Lines. border: dividers only (1.23:1). border-input: the boundary of controls (>= 3:1 against their surface). */
+  --color-border: #e2e8f0;
+  --color-border-input: #64748b;
+
+  /* Semantic. Always paired with text or an icon, never colour alone. */
+  --color-success: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-error: #b91c1c;
+  --color-error-hover: #991b1b;
+  --color-error-soft: #fef2f2;
+  /* Info: pending approval (the proposed #1D4ED8 is too close to the indigo primary). */
+  --color-info: #0369a1;
+  --color-info-soft: #f0f9ff;
+
+  /* Type: Inter for UI, IBM Plex Sans Arabic for Arabic, then system fallbacks. */
+  --font-sans: "Inter", "IBM Plex Sans Arabic", system-ui, "Noto Sans Arabic", sans-serif;
+  --font-brand: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --text-*: initial;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.125rem;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.625rem;
+  --text-h3: 1.5rem;
+  --text-h3--line-height: 2rem;
+  --text-h2: 2.25rem;
+  --text-h2--line-height: 2.75rem;
+  --text-h1: 3rem;
+  --text-h1--line-height: 3.5rem;
+
+  /* Shape and depth: 8 px controls, 12 px cards, subtle shadows. */
+  --radius-*: initial;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --shadow-*: initial;
+  --shadow-card: 0 1px 2px 0 rgb(17 24 39 / 0.06);
+  --shadow-overlay: 0 8px 24px -4px rgb(17 24 39 / 0.14), 0 2px 6px 0 rgb(17 24 39 / 0.06);
 }
 
-html,
-body,
-#root {
-  height: 100%;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  /* One visible focus ring for every interactive element: 2 px indigo, 6.29:1 on white. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  :where(input, select, textarea)::placeholder {
+    color: var(--color-ink-muted);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* A busy indicator still has to read as busy: slow it down instead of stopping it. */
+  .animate-spin {
+    animation-duration: 3s !important;
+  }
 }
