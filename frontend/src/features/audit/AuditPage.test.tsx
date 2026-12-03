@@ -73,7 +73,8 @@ describe("Audit page", () => {
     expect(router.state.location.search).toContain("from=2026-12-01");
     await waitFor(() => expect(auditRequests(fetch).at(-1)!.searchParams.get("since")).toBe(dayBoundary("2026-12-01", false)));
 
-    await user.click(screen.getByRole("button", { name: "lee@example.test" }));
+    // the new filters refetch the page: wait for the rows to come back before using one
+    await user.click(await screen.findByRole("button", { name: "lee@example.test" }));
     await waitFor(() => expect(router.state.location.search).toContain(`actor=${event.actor_id}`));
   });
 
