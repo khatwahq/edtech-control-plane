@@ -25,7 +25,7 @@ from tests.accounts.conftest import make_user, new_client, post
 from tests.accounts.test_recovery import _token
 from tests.accounts.test_review_blockers import _in_another_connection, _run_named
 
-from .conftest import give, make_role
+from .conftest import give, make_role, role_version, roles_version
 from .test_staff_races import RACE, _join, _lock_waiters, _pause_after, _request, _wait_until
 
 
@@ -171,9 +171,11 @@ def test_an_operation_admitted_before_its_actor_was_deactivated_does_not_commit(
         "cancel": lambda: staff.cancel(stale, invited, request=request),
         "reinvite": lambda: staff.reinvite(stale, closed, roles=[], request=request),
         "deactivate": lambda: staff.deactivate(stale, active, request=request),
-        "set_roles": lambda: rbac.set_roles(stale, active, [spare], request=request),
+        "set_roles": lambda: rbac.set_roles(stale, active, [spare], version=roles_version(active), request=request),
         "create_role": lambda: rbac.create_role(stale, name="Made late", permissions={}, request=request),
-        "update_role": lambda: rbac.update_role(stale, spare, description="changed late", request=request),
+        "update_role": lambda: rbac.update_role(
+            stale, spare, description="changed late", version=role_version(spare), request=request
+        ),
         "delete_role": lambda: rbac.delete_role(stale, spare, request=request),
     }[operation]
     before = _state()
@@ -352,12 +354,16 @@ def test_a_role_edit_waiting_behind_one_that_removes_the_actors_grant_is_refused
     entered, release = _pause_after(monkeypatch, rbac, "_revoke_if_lost", "remove")
     results: dict = {}
     removing = _run_named(
-        "remove", lambda: rbac.update_role(owner, shared, permissions={}, request=_request(owner)), results
+        "remove",
+        lambda: rbac.update_role(owner, shared, permissions={}, version=role_version(shared), request=_request(owner)),
+        results,
     )
     assert entered.wait(timeout=10)  # P is removed from the shared role; that edit has not committed
     granting = _run_named(
         "grant",
-        lambda: rbac.update_role(editor, target, permissions={"users.view": "all"}, request=_request(editor)),
+        lambda: rbac.update_role(
+            editor, target, permissions={"users.view": "all"}, version=role_version(target), request=_request(editor)
+        ),
         results,
     )
     _wait_until(lambda: _lock_waiters() >= 1, "the second edit to wait on the role-edit lock")

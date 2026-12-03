@@ -1,5 +1,5 @@
 import { KeyRound } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import {
@@ -17,30 +17,30 @@ import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { replayMapEdits } from "./merge";
 import { PermissionPicker } from "./PermissionPicker";
 import {
-  useCreateRoleMutation, useDeleteRoleMutation, useGetPermissionsQuery, useGetRolesQuery, useLazyGetRoleQuery, useUpdateRoleMutation,
+  staleCurrent, useCreateRoleMutation, useDeleteRoleMutation, useGetPermissionsQuery, useGetRolesQuery, useUpdateRoleMutation,
   type Role, type Scope,
 } from "./rbacApi";
+
+const grantMap = (role?: Role): Record<string, Scope> =>
+  Object.fromEntries((role?.permissions ?? []).map((grant) => [grant.key, grant.scope]));
 
 function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
   role?: Role;
   actorPermissions: Record<string, Scope>;
   onSaved: () => void;
 }) {
-  // Keep the opening values as the baseline if the list refreshes while editing.
-  const [role] = useState(currentRole);
+  // The role these edits are made on, at its version: the opening values (kept if the list refreshes while editing),
+  // or the current role a 409 stale_version sent back.
+  const [role, setRole] = useState(currentRole);
   const catalog = useGetPermissionsQuery();
   const [create, creation] = useCreateRoleMutation();
   const [update, updating] = useUpdateRoleMutation();
-  const [loadRole, loading] = useLazyGetRoleQuery();
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const saving = creation.isLoading || updating.isLoading || loading.isFetching;
-  const error = loadError ?? creation.error ?? updating.error;
+  const saving = creation.isLoading || updating.isLoading;
+  const error = creation.error ?? updating.error;
   const fields = fieldErrors(error);
   const [name, setName] = useState(role?.name ?? "");
   const [description, setDescription] = useState(role?.description ?? "");
-  const [initialPermissions] = useState<Record<string, Scope>>(() =>
-    Object.fromEntries((role?.permissions ?? []).map((grant) => [grant.key, grant.scope])),
-  );
+  const initialPermissions = useMemo(() => grantMap(role), [role]);
 
   const [permissions, setPermissions] = useState(initialPermissions);
   const newName = name.trim();
@@ -56,27 +56,21 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!catalog.data || catalog.isError || saving) return;
-    setLoadError(null);
-    let result;
-    if (role) {
-      const edits: typeof changes = { ...changes };
-      if (edits.permissions) {
-        // The server replaces the whole map: replay this edit on the role as it is now, not as it was when opened.
-        // unwrap: a failed read throws even when an older copy is still cached, so a stale map is never sent
-        let fresh: Role;
-        try {
-          fresh = await loadRole(role.id).unwrap();
-        } catch (failure) {
-          return setLoadError(failure);
-        }
-        const current = Object.fromEntries(fresh.permissions.map((grant) => [grant.key, grant.scope]));
-        edits.permissions = replayMapEdits(current, initialPermissions, permissions);
+    const result = role
+      ? await update({ id: role.id, version: role.version, ...changes })
+      : await create({ name: newName, description: newDescription, permissions });
+    if ("error" in result) {
+      const current = role && staleCurrent<Role>(result.error);
+      if (current) {
+        // Changed by someone else meanwhile: nothing was saved. Show the role as it is now with this person's own
+        // edits replayed on it, to review and save again (on the new version).
+        setPermissions(replayMapEdits(grantMap(current), initialPermissions, permissions));
+        if (newName === role.name) setName(current.name);
+        if (newDescription === role.description) setDescription(current.description);
+        setRole(current);
       }
-      result = await update({ id: role.id, ...edits });
-    } else {
-      result = await create({ name: newName, description: newDescription, permissions });
+      return;
     }
-    if ("error" in result) return;
     toast.success(role ? "Role updated." : "Role created.");
     onSaved();
   }

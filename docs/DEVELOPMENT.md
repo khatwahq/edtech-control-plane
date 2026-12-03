@@ -232,6 +232,11 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
 4. **Credential rows**, by table and by ascending id inside each: `AccountLink`, then `RecoveryCode`, then `LoginLock`.
 
+**Version checks take no lock of their own.** The optimistic-concurrency check of a role edit compares `Role.version` on
+the role row `update_role` already holds (step 2, after the Owner `Role`), and that of a role assignment compares
+`StaffUser.roles_version` on the target's account row `set_roles` already holds (step 1). Each raises its version with
+an update of that same row, so the order below is unchanged.
+
 A transaction takes a lock of a step only while it holds none of a later step. The statements that touch a link or a
 session without the account lock (an attempt reservation, a session's last-seen time, a step-up proof) are single
 autocommit updates that lock one row and wait for nothing while holding it, so they cannot close a cycle.

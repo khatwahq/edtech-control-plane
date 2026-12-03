@@ -15,7 +15,7 @@ from rbac import services
 from rbac.models import RolePermission, UserRole
 from tests.accounts.conftest import make_user
 
-from .conftest import DANGEROUS, give, make_role, past, sign_in
+from .conftest import DANGEROUS, give, make_role, past, role_version, roles_version, sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -44,7 +44,7 @@ def test_assigning_a_dangerous_role_needs_a_fresh_step_up(manager, clock, owner)
     target, _ = make_user("target@example.test")
     role = make_role({"roles.manage": "all"})
     path = f"/api/users/{target.pk}/roles/"
-    response = manager.send("put", path, {"roles": [str(role.pk)]})
+    response = manager.send("put", path, {"version": roles_version(target), "roles": [str(role.pk)]})
     assert response.status_code == 403 and response.json() == {
         "status": 403,
         "code": "step_up_required",
@@ -54,18 +54,25 @@ def test_assigning_a_dangerous_role_needs_a_fresh_step_up(manager, clock, owner)
     }
     assert not UserRole.objects.filter(user=target).exists()
     manager.step_up(clock, purpose="step_up.test")  # a proof for another purpose does not count
-    assert manager.send("put", path, {"roles": [str(role.pk)]}).status_code == 403
+    assert manager.send("put", path, {"version": roles_version(target), "roles": [str(role.pk)]}).status_code == 403
     manager.step_up(clock)
-    assert manager.send("put", path, {"roles": [str(role.pk)]}).status_code == 200
-    assert manager.send("put", path, {"roles": []}).status_code == 200  # removal: no step-up
-    manager_role_change = manager.send("put", path, {"roles": [str(role.pk)]})
+    assert manager.send("put", path, {"version": roles_version(target), "roles": [str(role.pk)]}).status_code == 200
+    assert (
+        manager.send("put", path, {"version": roles_version(target), "roles": []}).status_code == 200
+    )  # removal: no step-up
+    manager_role_change = manager.send("put", path, {"version": roles_version(target), "roles": [str(role.pk)]})
     assert manager_role_change.status_code == 403  # the proof was used once
 
 
 def test_non_dangerous_grants_need_no_step_up(manager):
     target, _ = make_user("target@example.test")
     role = make_role({"users.view": "all"})
-    assert manager.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(role.pk)]}).status_code == 200
+    assert (
+        manager.send(
+            "put", f"/api/users/{target.pk}/roles/", {"version": roles_version(target), "roles": [str(role.pk)]}
+        ).status_code
+        == 200
+    )
     created = manager.send("post", "/api/roles/", {"name": "Readers", "permissions": {"users.view": "all"}})
     assert created.status_code == 201
 
@@ -74,7 +81,9 @@ def test_putting_a_dangerous_permission_into_a_role_needs_a_step_up(manager, clo
     body = {"name": "Admins", "permissions": {"roles.manage": "all"}}
     assert manager.send("post", "/api/roles/", body).json()["purpose"] == DANGEROUS
     target = make_role({})
-    edit = manager.send("patch", f"/api/roles/{target.pk}/", {"permissions": {"users.manage": "all"}})
+    edit = manager.send(
+        "patch", f"/api/roles/{target.pk}/", {"version": role_version(target), "permissions": {"users.manage": "all"}}
+    )
     assert edit.json()["purpose"] == DANGEROUS
     manager.step_up(clock)
     assert manager.send("post", "/api/roles/", body).status_code == 201
@@ -85,11 +94,17 @@ def test_a_refused_request_does_not_spend_the_step_up_proof(manager, clock):
     target, _ = make_user("stronger@example.test")
     give(target, make_role({"sessions.revoke_any": "all"}))
     refused = manager.send(
-        "put", f"/api/users/{target.pk}/roles/", {"roles": [str(make_role({"roles.manage": "all"}).pk)]}
+        "put",
+        f"/api/users/{target.pk}/roles/",
+        {"version": roles_version(target), "roles": [str(make_role({"roles.manage": "all"}).pk)]},
     )
     assert refused.status_code == 403 and refused.json()["code"] == "not_a_subset"
     other, _ = make_user("other@example.test")
-    ok = manager.send("put", f"/api/users/{other.pk}/roles/", {"roles": [str(make_role({"roles.manage": "all"}).pk)]})
+    ok = manager.send(
+        "put",
+        f"/api/users/{other.pk}/roles/",
+        {"version": roles_version(other), "roles": [str(make_role({"roles.manage": "all"}).pk)]},
+    )
     assert ok.status_code == 200, ok.content
 
 
@@ -104,7 +119,11 @@ def test_a_dangerous_role_reaches_the_user_after_24_hours_and_owners_are_told(
     manager.step_up(clock)
     mail.outbox.clear()
     with django_capture_on_commit_callbacks(execute=True):
-        response = manager.send("put", f"/api/users/{target_actor.user.pk}/roles/", {"roles": [str(role.pk)]})
+        response = manager.send(
+            "put",
+            f"/api/users/{target_actor.user.pk}/roles/",
+            {"version": roles_version(target_actor.user), "roles": [str(role.pk)]},
+        )
     assert response.status_code == 200
     assignment = UserRole.objects.get(user=target_actor.user)
     assert timedelta(hours=23, minutes=59) < assignment.effective_at - timezone.now() <= timedelta(hours=24)
@@ -126,7 +145,9 @@ def test_a_dangerous_permission_added_to_an_existing_role_waits_24_hours_for_eve
     mail.outbox.clear()
     with django_capture_on_commit_callbacks(execute=True):
         response = manager.send(
-            "patch", f"/api/roles/{role.pk}/", {"permissions": {"users.view": "all", "users.manage": "all"}}
+            "patch",
+            f"/api/roles/{role.pk}/",
+            {"version": role_version(role), "permissions": {"users.view": "all", "users.manage": "all"}},
         )
     assert response.status_code == 200, response.content
     row = RolePermission.objects.get(role=role, permission="users.manage")
@@ -148,7 +169,9 @@ def test_widening_a_dangerous_permission_is_remove_then_add(owner, clock):
     try:
         role = make_role({"users.manage": "own"})
         owner.step_up(clock)
-        response = owner.send("patch", f"/api/roles/{role.pk}/", {"permissions": {"users.manage": "all"}})
+        response = owner.send(
+            "patch", f"/api/roles/{role.pk}/", {"version": role_version(role), "permissions": {"users.manage": "all"}}
+        )
         assert response.status_code == 400 and response.json()["code"] == "remove_then_add"
     finally:
         catalog._registry["users.manage"] = catalog.Permission(
@@ -163,15 +186,33 @@ def test_an_owner_can_make_a_grant_immediate_with_a_reason(
     role = make_role({"roles.manage": "all"})
     path = f"/api/users/{target.pk}/roles/"
     owner.step_up(clock)
-    short = owner.send("put", path, {"roles": [str(role.pk)], "immediate": True, "reason": "now"})
+    short = owner.send(
+        "put", path, {"version": roles_version(target), "roles": [str(role.pk)], "immediate": True, "reason": "now"}
+    )
     assert short.status_code == 400 and short.json()["code"] == "reason_required"
     manager.step_up(clock)
     not_owner = manager.send(
-        "put", path, {"roles": [str(role.pk)], "immediate": True, "reason": "an urgent need today"}
+        "put",
+        path,
+        {
+            "version": roles_version(target),
+            "roles": [str(role.pk)],
+            "immediate": True,
+            "reason": "an urgent need today",
+        },
     )
     assert not_owner.status_code == 403 and not_owner.json()["code"] == "owner_only"
     with caplog.at_level("INFO"), django_capture_on_commit_callbacks(execute=True):
-        ok = owner.send("put", path, {"roles": [str(role.pk)], "immediate": True, "reason": "an urgent need today"})
+        ok = owner.send(
+            "put",
+            path,
+            {
+                "version": roles_version(target),
+                "roles": [str(role.pk)],
+                "immediate": True,
+                "reason": "an urgent need today",
+            },
+        )
     assert ok.status_code == 200, ok.content
     assert services.effective_permissions(target) == {"roles.manage": "all"}
     immediate = _events(caplog, "grant.made_immediate")
@@ -192,7 +233,11 @@ def test_suspended_dangerous_permissions_are_not_effective(clock):
 def test_removing_a_dangerous_permission_from_a_role_revokes_its_holders_sessions(owner, clock):
     holder = sign_in(clock, "holder@example.test", {"users.view": "all", "users.manage": "all"})
     bystander = sign_in(clock, "bystander@example.test", {"users.view": "all"})
-    response = owner.send("patch", f"/api/roles/{holder.role.pk}/", {"permissions": {"users.view": "all"}})
+    response = owner.send(
+        "patch",
+        f"/api/roles/{holder.role.pk}/",
+        {"version": role_version(holder.role), "permissions": {"users.view": "all"}},
+    )
     assert response.status_code == 200
     assert holder.get("/api/me/").status_code == 401  # signed out at once
     assert bystander.get("/api/me/").status_code == 200
@@ -201,14 +246,23 @@ def test_removing_a_dangerous_permission_from_a_role_revokes_its_holders_session
 
 def test_removing_a_non_dangerous_permission_keeps_sessions(owner, clock):
     holder = sign_in(clock, "holder@example.test", {"users.view": "all"})
-    assert owner.send("patch", f"/api/roles/{holder.role.pk}/", {"permissions": {}}).status_code == 200
+    assert (
+        owner.send(
+            "patch", f"/api/roles/{holder.role.pk}/", {"version": role_version(holder.role), "permissions": {}}
+        ).status_code
+        == 200
+    )
     assert holder.get("/api/me/").status_code == 200
     assert holder.get("/api/me/").json()["permissions"] == {}
 
 
 def test_moving_a_user_off_a_dangerous_role_revokes_their_sessions(owner, clock):
     holder = sign_in(clock, "holder@example.test", {"users.manage": "all"})
-    response = owner.send("put", f"/api/users/{holder.user.pk}/roles/", {"roles": [str(make_role({}).pk)]})
+    response = owner.send(
+        "put",
+        f"/api/users/{holder.user.pk}/roles/",
+        {"version": roles_version(holder.user), "roles": [str(make_role({}).pk)]},
+    )
     assert response.status_code == 200
     assert holder.get("/api/me/").status_code == 401
 
@@ -227,10 +281,20 @@ def test_every_role_permission_and_assignment_change_is_audited(owner, clock, ca
     with caplog.at_level("INFO"):
         created = owner.send("post", "/api/roles/", {"name": "Readers", "permissions": {"users.view": "all"}}).json()
         path = f"/api/roles/{created['id']}/"
-        owner.send("patch", path, {"name": "Viewers", "permissions": {"users.view": "all", "audit.view": "all"}})
-        owner.send("patch", path, {"permissions": {"audit.view": "all"}})
-        owner.send("put", f"/api/users/{target.pk}/roles/", {"roles": [created["id"]]})
-        owner.send("put", f"/api/users/{target.pk}/roles/", {"roles": []})
+        owner.send(
+            "patch",
+            path,
+            {
+                "version": role_version(created["id"]),
+                "name": "Viewers",
+                "permissions": {"users.view": "all", "audit.view": "all"},
+            },
+        )
+        owner.send("patch", path, {"version": role_version(created["id"]), "permissions": {"audit.view": "all"}})
+        owner.send(
+            "put", f"/api/users/{target.pk}/roles/", {"version": roles_version(target), "roles": [created["id"]]}
+        )
+        owner.send("put", f"/api/users/{target.pk}/roles/", {"version": roles_version(target), "roles": []})
         owner.send("delete", path)
     actions = [e["action"] for e in (json.loads(r.getMessage()[6:]) for r in caplog.records if r.name == "audit")]
     for action in (

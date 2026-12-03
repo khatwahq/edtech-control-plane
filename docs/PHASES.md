@@ -123,17 +123,37 @@ Authentication items carried from the independent review of PR #6 were completed
 - The four credential-race tests in `tests/rbac/test_lock_order.py` ignore the writer's exception: assert it is the
   expected refusal (or success), so an unrelated writer failure cannot satisfy their final-state assertions.
 
+### Follow-ups after PR 3g (recorded 2026-12-03)
+
+PR 3g closed two items of PR 3f: role edits and role assignments now carry a version, checked by the server (409
+`stale_version`, step-up retries included), and the Roles and Staff forms keep the person's unsaved edits on a stale
+save (the 409 carries the current state, so no second read can fail and replace the form).
+
+- A stale role assignment whose role set gained, meanwhile, a role the actor could not have built answers 403
+  `escalation`, not 409: the "you give or take only roles you could have built" check is an authorization check and runs
+  before the version comparison. Nothing changes; the form shows the refusal, and reopening the panel shows why.
+- Deleting a role, inviting and re-inviting take no version: a delete needs the role to have no holders (409
+  otherwise), and an invitation or re-invitation sets the first role set of an account nobody else can be assigning
+  roles to at that moment (re-invitation still raises `roles_version`). Add a version to a delete if roles become
+  editable by many people at once.
+- A role edit that changes only the name or description also needs the version, and raises it, so an open permission
+  edit of the same role is then stale. Split the versions if that proves noisy.
+- Review notes on PR 3g (independent review, verdict MERGE):
+  - The version is compared before the Owner-only `immediate` check (`_check_immediate`) in both write paths, so a
+    non-Owner who passes every other check gets 409 with the current state for a stale `immediate` request and
+    `owner_only` on the current version. The 409 body shows only what the actor may already read; move the version
+    check after `_check_immediate` if the answers should match.
+  - A stale rename can answer `name_taken` (checked before the transaction), and a stale Staff save can answer 404 when
+    a role in the draft was taken from the user and then deleted (role ids are resolved by the view). Neither answer
+    triggers the form's rebase: the person reloads.
+  - A re-invitation raises `roles_version` even when the old and new role sets are both empty, and it takes no
+    version: an old re-invite dialog can still submit after the account went through another invitation and back to
+    inactive.
+  - The role form stays editable while a save is pending and rebases from the draft taken at submit: a 409 can drop
+    edits made during the request. Disable the form while saving, as the Staff assignment form does.
+
 ### Follow-ups after PR 3f (recorded 2026-12-03)
 
-- Role edits (`PATCH /api/roles/<id>/` with `permissions`) and role assignment (`PUT /api/users/<id>/roles/`) replace
-  the whole list, and the server has no version check. The Roles and Staff pages now re-read the current value just
-  before saving and replay only the operator's own changes on it, which leaves the window between that read and the
-  write. Close it on the server: an `If-Match` (the role's `updated_at`, or a version on the user's assignments) that
-  answers 409 `role_changed` on a stale write.
-  That window can include the time spent entering an authenticator code: after a step-up the data layer retries the
-  original request with the payload built before it.
-- When the read before a role save fails, the staff panel shows its error state and the unsaved selection is lost;
-  keep the selection and show the error inside the form instead.
 - Review note: the dangerous-role hint in the staff role picker now says that only a permission the user does not hold
   yet needs a step-up and waits 24 hours, and that for an invitation the wait starts at activation. If the server
   exposes which dangerous permissions an assignment would newly grant, show exactly those instead of a hint per role.

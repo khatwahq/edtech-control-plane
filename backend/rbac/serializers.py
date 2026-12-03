@@ -46,7 +46,17 @@ class RoleSerializer(StrictModelSerializer):
 
     class Meta:
         model = Role
-        fields = ["id", "name", "description", "is_system", "permissions", "holders", "created_at", "updated_at"]
+        fields = [
+            "id",
+            "name",
+            "description",
+            "is_system",
+            "permissions",
+            "holders",
+            "version",
+            "created_at",
+            "updated_at",
+        ]
         read_only_fields = fields
 
     def get_permissions(self, obj) -> list[dict]:
@@ -73,6 +83,7 @@ class StaffUserSerializer(StrictModelSerializer):
             "invited_at",
             "activated_at",
             "roles",
+            "roles_version",
             "dangerous_suspended_until",
         ]
         read_only_fields = fields
@@ -104,6 +115,12 @@ def _scope_map():
     return serializers.DictField(child=serializers.ChoiceField(choices=catalog.SCOPES), allow_empty=True)
 
 
+def _version():
+    # Optional here so that a missing version is answered by the service after its authorization checks (428
+    # version_required), the same order as a stale one (409 stale_version).
+    return serializers.IntegerField(min_value=1, required=False)
+
+
 class RoleCreateSerializer(ClosedSerializer):
     name = serializers.CharField(max_length=80)
     description = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
@@ -118,6 +135,7 @@ class RoleUpdateSerializer(ClosedSerializer):
     )
     immediate = serializers.BooleanField(required=False, default=False)
     reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+    version = _version()  # Role.version as last read
 
 
 class _RoleIds(serializers.ListField):
@@ -151,6 +169,7 @@ class RolesSetSerializer(ClosedSerializer):
     roles = serializers.ListField(child=serializers.UUIDField(), allow_empty=True)
     immediate = serializers.BooleanField(required=False, default=False)
     reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+    version = _version()  # StaffUser.roles_version as last read
 
     def validate_roles(self, roles):
         if len(set(roles)) != len(roles):

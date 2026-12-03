@@ -8,7 +8,7 @@ import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 
 import { replayListEdits, sameMembers } from "./merge";
-import { type StaffUser, useCancelInvitationMutation, useLazyGetUserQuery, useDeactivateUserMutation, useReinviteUserMutation, useResendInvitationMutation, useSetUserRolesMutation } from "./rbacApi";
+import { type StaffUser, staleCurrent, useCancelInvitationMutation, useDeactivateUserMutation, useReinviteUserMutation, useResendInvitationMutation, useSetUserRolesMutation } from "./rbacApi";
 import { availableActions, type StaffAction } from "./staffActions";
 import { StaffRolePicker, type RoleOptions } from "./StaffRolePicker";
 
@@ -39,40 +39,37 @@ const assignableIds = (user: StaffUser) => user.roles.filter((role) => !role.is_
 type LifecycleAction = Exclude<StaffAction, "assign">;
 
 function Assignment({ user, ...options }: StaffProps) {
-  const [opened, setOpened] = useState(() => assignableIds(user));
-  const [roles, setRoles] = useState(opened);
+  // The role set these changes are made on and its version: as the panel opened, as last saved, or as a 409
+  // stale_version sent it back.
+  const [opened, setOpened] = useState(() => ({ roles: assignableIds(user), version: user.roles_version }));
+  const [roles, setRoles] = useState(opened.roles);
   const [save, saving] = useSetUserRolesMutation();
-  const [loadUser, loading] = useLazyGetUserQuery();
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const error = loadError ?? saving.error;
-  const isLoading = saving.isLoading || loading.isFetching;
+  const error = saving.error;
   const roleErrors = fieldErrors(error).roles;
 
   async function saveRoles() {
-    setLoadError(null);
-    // The server replaces the whole list: replay this change on the user's roles as they are now.
-    // unwrap: a failed read throws even when the copy that opened this panel is still cached, so a stale list is
-    // never sent
-    let fresh: StaffUser;
-    try {
-      fresh = await loadUser(user.id).unwrap();
-    } catch (failure) {
-      return setLoadError(failure);
-    }
-    const result = await save({ id: user.id, roles: replayListEdits(assignableIds(fresh), opened, roles) });
+    const result = await save({ id: user.id, version: opened.version, roles });
     if (result.data) {
       // the saved list becomes the new baseline (the form is not remounted, so a refusal stays on screen)
-      setOpened(assignableIds(result.data));
+      setOpened({ roles: assignableIds(result.data), version: result.data.roles_version });
       setRoles(assignableIds(result.data));
       toast.success("Roles saved.");
+      return;
+    }
+    const current = staleCurrent<StaffUser>(result.error);
+    if (current) {
+      // Changed by someone else meanwhile: nothing was saved. Replay this person's changes on the user's roles as they
+      // are now, to review and save again (on the new version).
+      setRoles(replayListEdits(assignableIds(current), opened.roles, roles));
+      setOpened({ roles: assignableIds(current), version: current.roles_version });
     }
   }
 
   return (
-    <fieldset disabled={isLoading} className="space-y-3 border-t border-border pt-4">
+    <fieldset disabled={saving.isLoading} className="space-y-3 border-t border-border pt-4">
       <StaffRolePicker {...options} value={roles} onChange={setRoles} errors={roleErrors} />
       <FormError message={error && !roleErrors?.length ? describeApiError(error) : undefined} />
-      <Button onClick={saveRoles} disabled={sameMembers(roles, opened)}>Save roles</Button>
+      <Button onClick={saveRoles} disabled={sameMembers(roles, opened.roles)}>Save roles</Button>
     </fieldset>
   );
 }

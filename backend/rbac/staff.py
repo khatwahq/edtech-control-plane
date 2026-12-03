@@ -305,6 +305,7 @@ def reinvite(actor, target: StaffUser, *, roles: Iterable[Role], request=None) -
             },
         )
         _assign(actor, target, wanted, now, request)
+        services._bump_roles_version(target)  # the role set was replaced (any open PUT of the old set is stale)
         url = accounts.create_link(target, AccountLink.Purpose.ENROLMENT, created_by=actor)
         _send_after_commit(target, url)
     return target

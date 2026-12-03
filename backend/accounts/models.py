@@ -60,6 +60,10 @@ class StaffUser(AbstractBaseUser, BaseModel):
     last_approver_action_at = models.DateTimeField(null=True, blank=True)
 
     # Who is an Owner: the Owner role (rbac.UserRole on the system role), set only by host-side commands.
+    # Optimistic concurrency for this user's role set: raised by one in the same transaction as every change of the
+    # set (rbac.services.set_roles, rbac.staff.reinvite, the host Owner commands); PUT /api/users/<id>/roles/ must name
+    # the version it was made on (409 otherwise). Written only by rbac, under this row's lock.
+    roles_version = models.PositiveIntegerField(default=1)
 
     USERNAME_FIELD = "email"
     EMAIL_FIELD = "email"

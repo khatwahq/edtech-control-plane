@@ -5,7 +5,7 @@ import { availableActions } from "./staffActions";
 const manager: Me = { id: "manager", name: "", email: "manager@example.test", permissions: { "users.manage": "all" } };
 const user: StaffUser = {
   id: "staff", name: "", email: "staff@example.test", roles: [], status: "active", is_active: true,
-  invited_at: null, activated_at: null,
+  invited_at: null, activated_at: null, roles_version: 1,
 };
 
 describe("availableActions", () => {

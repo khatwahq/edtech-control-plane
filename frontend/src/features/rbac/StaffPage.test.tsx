@@ -16,17 +16,16 @@ const roles = [
 const ann = {
   id: "ann", name: "Ann", email: "ann@example.test", status: "invited", is_active: true,
   roles: [{ ...roles[1], assigned_at: "2025-01-02", effective_at: "2025-01-02" }],
-  activated_at: null, invited_at: "2025-01-02",
+  activated_at: null, invited_at: "2025-01-02", roles_version: 1,
 };
 
-function renderStaff(path = "/staff", target = ann, now: typeof ann | "fail" | null = null) {
+function renderStaff(path = "/staff", target = ann, current: typeof ann | null = null) {
   let staff = target;
-  let reads = 0; // `now`, when given, is what every read of Ann after the first returns ("fail": a 503)
+  let puts = 0; // with `current`, the first PUT of roles is refused as stale and carries it
   const fetch = vi.fn(async (request: Request) => {
     const pathname = new URL(request.url).pathname;
-    const laterRead = pathname === "/api/users/ann/" && request.method === "GET" && reads++ > 0;
-    if (laterRead && now === "fail") {
-      return Response.json({ code: "server_error", message: "Down.", fields: {} }, { status: 503 });
+    if (request.method === "PUT" && current && puts++ === 0) {
+      return Response.json({ status: 409, code: "stale_version", message: "Changed.", fields: {}, version: current.roles_version, current }, { status: 409 });
     }
     if (request.method === "POST" && pathname.endsWith("/reinvite/")) {
       staff = { ...staff, status: "invited" };
@@ -37,7 +36,7 @@ function renderStaff(path = "/staff", target = ann, now: typeof ann | "fail" | n
     }
     const data: Record<string, unknown> = {
       "/api/users/": [staff, { ...ann, id: "lee", name: "Lee", email: "lee@example.test", status: "active" }],
-      "/api/users/ann/": laterRead && now ? now : staff,
+      "/api/users/ann/": staff,
       "/api/roles/": roles,
       "/api/permissions/": [],
     };
@@ -57,12 +56,14 @@ function renderStaff(path = "/staff", target = ann, now: typeof ann | "fail" | n
 }
 
 describe("Staff", () => {
-  it("saves roles only after a change, replayed on the user's roles as they are now", async () => {
+  it("sends the version it opened; a stale save shows the roles as they are now with the person's change kept", async () => {
     const support = { ...roles[1]!, id: "support", name: "Support" };
     roles.push(support);
     try {
       // another administrator gave Ann the Support role after this page loaded
-      const assignedMeanwhile = { ...ann, roles: [...ann.roles, { ...support, assigned_at: "2025-01-03", effective_at: "2025-01-03" }] };
+      const assignedMeanwhile = {
+        ...ann, roles_version: 2, roles: [...ann.roles, { ...support, assigned_at: "2025-01-03", effective_at: "2025-01-03" }],
+      };
       const { fetch } = renderStaff("/staff?user=ann", ann, assignedMeanwhile);
       const user = userEvent.setup();
       const panel = within(await screen.findByRole("dialog"));
@@ -70,24 +71,22 @@ describe("Staff", () => {
       expect(save).toBeDisabled();
       await user.click(await panel.findByRole("checkbox", { name: "Tutor" }));
       expect(save).toBeEnabled();
+      const readsBefore = fetch.mock.calls.filter(([call]) => call.method === "GET").length;
       await user.click(save);
-      await panel.findByRole("alert");
-      const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === "PUT")!;
-      expect(await request.json()).toEqual({ roles: ["support"] });
+      expect(await panel.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile. It has been reloaded with your changes kept");
+      const puts = () => fetch.mock.calls.map(([call]) => call).filter((call) => call.method === "PUT");
+      expect(await puts()[0]!.json()).toEqual({ roles: [], version: 1 });
+      // the panel shows the current roles (from the 409, no second request), and the person's change stays selected
+      expect(fetch.mock.calls.filter(([call]) => call.method === "GET")).toHaveLength(readsBefore);
+      expect(panel.getByRole("checkbox", { name: "Tutor" })).not.toBeChecked();
+      expect(panel.getByRole("checkbox", { name: "Support" })).toBeChecked();
+      await waitFor(() => expect(panel.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Tutor", "Support"]));
+      await user.click(save);
+      await waitFor(() => expect(puts()).toHaveLength(2));
+      expect(await puts()[1]!.json()).toEqual({ roles: ["support"], version: 2 });
     } finally {
       roles.pop();
     }
-  });
-
-  it("sends no role list when the fresh read fails, even with the panel's copy cached", async () => {
-    const { fetch } = renderStaff("/staff?user=ann", ann, "fail");
-    const user = userEvent.setup();
-    const panel = within(await screen.findByRole("dialog"));
-    await user.click(await panel.findByRole("checkbox", { name: "Tutor" }));
-    await user.click(panel.getByRole("button", { name: "Save roles" }));
-    // the failed refresh replaces the panel with its error state; nothing is written
-    expect(await screen.findByText("Could not load staff details")).toBeVisible();
-    expect(fetch.mock.calls.some(([call]) => call.method === "PUT")).toBe(false);
   });
 
   it("keeps the Owner role out of invitation and assignment and explains a rejected role change", async () => {
@@ -108,7 +107,7 @@ describe("Staff", () => {
     expect(await panel.findByRole("alert")).toHaveTextContent("You can't grant a permission you don't hold at that scope.");
     const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === "PUT")!;
     expect(new URL(request.url).pathname).toBe("/api/users/ann/roles/");
-    expect(await request.json()).toEqual({ roles: [] });
+    expect(await request.json()).toEqual({ roles: [], version: 1 });
   });
 
   it("confirms re-invitation with an Owner-free selection and refreshes the panel", async () => {

@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
@@ -8,29 +8,29 @@ import { api } from "@/lib/api/api";
 
 import { RolesPage } from "./RolesPage";
 
-function renderRoles({ freshReads = Infinity } = {}) {
+function renderRoles() {
   const updates: unknown[] = [];
-  let reads = 0; // reads of the role's detail; after `freshReads` of them the server fails
-  const role = { id: "owner", name: "Owner", description: "", is_system: true, holders: 1, permissions: [] };
+  const detailReads: string[] = [];
+  const role = { id: "owner", name: "Owner", description: "", is_system: true, holders: 1, permissions: [], version: 1 };
   const permission = { key: "users.view", label: "View staff", scopes: ["own", "all"], dangerous: false };
   const roles = [role, {
     ...role, id: "reader", name: "Reader", is_system: false, holders: 2,
     permissions: [{ key: "roles.manage", scope: "all", added_at: null, effective_at: "2099-01-01T00:00:00Z" }],
   }];
+  // as it is now: another administrator granted sessions.revoke after this page loaded
+  const reader = roles[1]!;
+  const current = { ...reader, version: 2, permissions: [...reader.permissions, { key: "sessions.revoke", scope: "all", added_at: null, effective_at: null }] };
   vi.stubGlobal("fetch", vi.fn(async (request: Request) => {
+    const pathname = new URL(request.url).pathname;
     if (request.method === "PATCH") {
       updates.push(await request.json());
+      if (updates.length === 1) {
+        const stale = { status: 409, code: "stale_version", message: "Changed.", fields: {}, version: 2, current };
+        return Response.json(stale, { status: 409 });
+      }
       return Response.json({ code: "escalation", message: "scope error", fields: {} }, { status: 403 });
     }
-    const pathname = new URL(request.url).pathname;
-    if (pathname === "/api/roles/reader/" && ++reads > freshReads) {
-      return Response.json({ code: "server_error", message: "Down.", fields: {} }, { status: 503 });
-    }
-    if (pathname === "/api/roles/reader/") {
-      // as it is now: another administrator granted sessions.revoke after this page loaded
-      const reader = roles[1]!;
-      return Response.json({ ...reader, permissions: [...reader.permissions, { key: "sessions.revoke", scope: "all", added_at: null, effective_at: null }] });
-    }
+    if (pathname.startsWith("/api/roles/") && pathname !== "/api/roles/") detailReads.push(pathname);
     return Response.json(pathname === "/api/roles/" ? roles : [permission]);
   }));
   const me = { id: "u1", email: "staff@example.test", name: "Staff", permissions: { "roles.manage": "all", "users.view": "own" } };
@@ -40,7 +40,7 @@ function renderRoles({ freshReads = Infinity } = {}) {
   });
   const router = createMemoryRouter([{ element: <Outlet context={me} />, children: [{ index: true, element: <RolesPage /> }] }]);
   render(<Provider store={store}><RouterProvider router={router} /></Provider>);
-  return updates;
+  return { updates, detailReads };
 }
 
 describe("RolesPage", () => {
@@ -52,34 +52,25 @@ describe("RolesPage", () => {
     expect(owner.queryByRole("button", { name: /edit|delete/i })).toBeNull();
   });
 
-  it("keeps existing grants in a scope update and displays a rejected change in the editor", async () => {
+  it("sends the version it opened; a stale save shows the role as it is now with the person's edit kept", async () => {
     const user = userEvent.setup();
-    const updates = renderRoles();
+    const { updates, detailReads } = renderRoles();
     const role = within(await screen.findByRole("row", { name: /Reader/ }));
     expect(role.getByText("Waiting")).toBeVisible();
     expect(role.getByText(/Waiting until/)).toHaveTextContent(new Date("2099-01-01T00:00:00Z").toLocaleString());
     await user.click(role.getByRole("button", { name: "Edit" }));
     const dialog = within(screen.getByRole("dialog", { name: "Edit role Reader" }));
-    await user.click(await dialog.findByRole("checkbox", { name: /View staff/ }));
+    const viewStaff = await dialog.findByRole("checkbox", { name: /View staff/ });
+    await user.click(viewStaff);
+    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile. It has been reloaded with your changes kept");
+    expect(updates[0]).toEqual({ version: 1, permissions: { "roles.manage": "all", "users.view": "own" } });
+    expect(viewStaff).toBeChecked(); // the person's edit is still on screen
+    expect(detailReads).toEqual([]); // the 409 carried the current role: no second request
     await user.click(dialog.getByRole("button", { name: "Save changes" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("You can't grant a permission you don't hold at that scope.");
-    expect(updates).toHaveLength(1);
-    // this edit replayed on the role as it is now: the grant added meanwhile is kept, nothing else is restored
-    expect(updates[0]).toEqual({ permissions: { "roles.manage": "all", "sessions.revoke": "all", "users.view": "own" } });
-  });
-
-  it("sends no permission map when the fresh read fails, even with an older copy cached", async () => {
-    const user = userEvent.setup();
-    const updates = renderRoles({ freshReads: 1 });
-    const role = within(await screen.findByRole("row", { name: /Reader/ }));
-    await user.click(role.getByRole("button", { name: "Edit" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Edit role Reader" }));
-    await user.click(await dialog.findByRole("checkbox", { name: /View staff/ }));
-    await user.click(dialog.getByRole("button", { name: "Save changes" }));
-    await dialog.findByRole("alert"); // first save: read succeeded, the server refused the change
-    await user.click(dialog.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(dialog.getByRole("alert")).toHaveTextContent("Down."));
-    expect(updates).toHaveLength(1);
+    // saved again on the new version, with the edit replayed on the role as it is now: the grant added meanwhile is kept
+    expect(updates[1]).toEqual({ version: 2, permissions: { "roles.manage": "all", "sessions.revoke": "all", "users.view": "own" } });
   });
 
   it("explains why a role with holders cannot be deleted", async () => {

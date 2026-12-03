@@ -18,6 +18,8 @@ const messages: Record<string, string> = {
   email_taken: "A staff user with this email already exists.",
   name_taken: "A role with this name already exists.",
   role_changed: "A role was changed meanwhile. Reload and try again.",
+  stale_version: "Someone else changed this meanwhile. It has been reloaded with your changes kept: review them and save again.",
+  version_required: "This page is out of date. Reload it and try again.",
   remove_then_add: "To widen a dangerous permission, remove it, save, then add it again (it waits 24 hours).",
   permission_denied: "You don't have permission to do this.",
   throttled: "Too many requests. Wait a little and try again.",

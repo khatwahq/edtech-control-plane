@@ -43,6 +43,14 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
   `PROTECT`, so a role in use cannot be deleted. `RolePermission` and `UserRole` carry `effective_recorded_at`, set when
   beat records `grant.became_effective`. Grants effective immediately start with that field populated.
 
+**As built in phase 1 PR 3g** (migrations `rbac 0005_role_version`, `accounts 0006_staffuser_roles_version`):
+`Role.version` and `StaffUser.roles_version`, positive integers starting at 1, for optimistic concurrency on the two
+whole-list writes (SECURITY_AND_PERMISSIONS.md §6, "Concurrent whole-list writes"). `Role.version` rises by one with
+every change of the role's name, description or permission map; `roles_version` with every change of the user's role
+set (assignment, reinvitation, the host Owner commands). Each is raised in the transaction that makes the change, on
+the row it already holds locked; nothing else writes them. Editing a role does not change its holders'
+`roles_version`.
+
 **As built in phase 1 PR 3d**: `StaffUser.activated_at` (null: an invited account, which holds no usable permission;
 set when the invitation's first TOTP enrolment is confirmed). Migration `accounts 0005` sets it to `created_at` for
 every account that existed before. No Invitation table: SECURITY_AND_PERMISSIONS.md §6.1b.

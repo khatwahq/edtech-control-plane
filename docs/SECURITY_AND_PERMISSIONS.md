@@ -395,6 +395,19 @@ Added after review:
   Only host commands change Owner membership. `users.view` may see who holds Owner.
   The actor must hold every added and removed role's permissions at the required scope.
   Authorization and `/api/me/` use the union of all roles, taking the widest effective scope per key.
+- **Concurrent whole-list writes** (phase 1 PR 3g): a role edit (`PATCH /api/roles/<id>/`) and a role assignment
+  (`PUT /api/users/<id>/roles/`) replace a whole list, so each names in its body the `version` it was made on (the
+  role's `version`, the user's `roles_version`, both returned by the reads). The service compares it inside its
+  transaction, on the row it already holds locked (the edited role after the Owner-role lock; the target's account
+  row), after the actor's permissions are recomputed and after every authorization check (`roles.manage` or
+  `users.manage`, own role, the subset rule, rule 3), and before any other check, the step-up or any write. Missing:
+  428 `version_required`. Stale: 409 `stale_version` with the current version and state; nothing changes, and the
+  step-up proof is not spent. An actor who may not act gets the same refusal whatever version they send, so the
+  comparison reveals nothing about a role or user they may not change. A step-up retry replays the original request,
+  version included, so a change made while the code was being typed refuses it. Only a write that changes something
+  raises the version, by one, in the same transaction; a refused or no-op write leaves it. The two versions are
+  independent: editing a role does not make its holders' open assignments stale. A reinvitation and the host Owner
+  commands also replace a user's role set and raise `roles_version`.
 - Adding a dangerous permission to a role requires step-up. Assignment requires step-up only on a net gain.
   Overlapping effective grants keep access and sessions. Widening a dangerous role permission in place is refused.
 - Cancelling a recovery waiting period ends it early. Dangerous permissions return immediately.
