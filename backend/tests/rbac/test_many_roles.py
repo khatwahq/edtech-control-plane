@@ -9,7 +9,7 @@ from django.db import connection
 from rbac import services
 from tests.accounts.conftest import make_user
 
-from .conftest import give, make_role, sign_in
+from .conftest import as_request, give, make_role, sign_in
 
 pytestmark = pytest.mark.django_db
 KEY = "scopedapp.notes_view"
@@ -49,12 +49,12 @@ def test_overlapping_grants_only_last_loss_revokes(owner, clock, django_capture_
     second = make_role({"users.manage": "all"})
     mail.outbox.clear()
     with django_capture_on_commit_callbacks(execute=True):
-        services.set_roles(owner.user, actor.user, [actor.role, second])
+        services.set_roles(owner.user, actor.user, [actor.role, second], request=as_request(owner.user))
     assert not mail.outbox
     assert services.assignments_of(actor.user)[0].effective_at <= services.timezone.now()
-    services.set_roles(owner.user, actor.user, [second])
+    services.set_roles(owner.user, actor.user, [second], request=as_request(owner.user))
     assert actor.get("/api/me/").json()["permissions"] == {"users.manage": "all"}
-    services.set_roles(owner.user, actor.user, [])
+    services.set_roles(owner.user, actor.user, [], request=as_request(owner.user))
     assert actor.get("/api/me/").status_code == 401
 
 
@@ -73,7 +73,7 @@ def test_shared_role_edit_revokes_only_real_losers(owner, clock):
     loser = sign_in(clock, "single@example.test", {"roles.manage": "all"})
     keeper = sign_in(clock, "overlap@example.test", {"roles.manage": "all"})
     give(keeper.user, loser.role)
-    services.update_role(owner.user, loser.role, permissions={})
+    services.update_role(owner.user, loser.role, permissions={}, request=as_request(owner.user))
     assert loser.get("/api/me/").status_code == 401
     assert keeper.get("/api/me/").json()["permissions"] == {"roles.manage": "all"}
 
@@ -95,7 +95,7 @@ def test_concurrent_assignments_replace_full_list(monkeypatch):
 
     def assign(role):
         try:
-            services.set_roles(actor, target, [role])
+            services.set_roles(actor, target, [role], request=as_request(actor))
         finally:
             connection.close()
 
@@ -113,7 +113,7 @@ def test_shared_grant_keeps_existing_access_after_removing_overlap(owner, clock)
     owner.step_up(clock)
     response = owner.send("patch", f"/api/roles/{shared.pk}/", {"permissions": {"roles.manage": "all"}})
     assert response.status_code == 200
-    services.set_roles(owner.user, keeper.user, [shared])
+    services.set_roles(owner.user, keeper.user, [shared], request=as_request(owner.user))
     assert keeper.get("/api/me/").json()["permissions"] == {"roles.manage": "all"}
     assert services.effective_permissions(newcomer) == {}
 
@@ -143,7 +143,7 @@ def test_concurrent_role_edits_revoke_on_last_loss(clock, monkeypatch):
 
     def remove(role):
         try:
-            services.update_role(actor, role, permissions={})
+            services.update_role(actor, role, permissions={}, request=as_request(actor))
         finally:
             connection.close()
 

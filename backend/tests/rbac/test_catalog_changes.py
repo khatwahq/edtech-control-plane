@@ -7,7 +7,7 @@ from rbac import catalog, services
 from rbac.models import RolePermission
 from tests.accounts.conftest import make_user
 
-from .conftest import give, make_role
+from .conftest import as_request, give, make_role
 
 pytestmark = pytest.mark.django_db
 
@@ -32,10 +32,10 @@ def test_catalog_bounds_every_grant_reader(owner, monkeypatch, stored, allowed, 
     assert services.effective_permissions(user) == services.role_permissions(role) == expected
     assert {g["key"]: g["scope"] for g in services.role_grants(role)} == expected
     assert services._gained_dangerous({key: "own"}, [role]) == {}
-    services.update_role(owner.user, role, description="metadata only")
+    services.update_role(owner.user, role, description="metadata only", request=as_request(owner.user))
     assert RolePermission.objects.get(role=role).scope == stored
     if expected:
-        services.update_role(owner.user, role, permissions=expected)
+        services.update_role(owner.user, role, permissions=expected, request=as_request(owner.user))
         assert RolePermission.objects.get(role=role).scope == allowed
 
 

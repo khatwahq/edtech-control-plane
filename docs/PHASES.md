@@ -97,3 +97,15 @@ Authentication items carried from the independent review of PR #6 were completed
   SECURITY_AND_PERMISSIONS.md §6.1b).
 - Phase 2 or later adds the default roles beyond Owner.
 - Phase 3 implements the approver-removal rule for `deploy.approve`.
+
+### Follow-ups after PR 3d (recorded 2026-12-03)
+
+- Derive the permission matrix of the lifecycle routes from the URL conf instead of maintaining it by hand.
+- A guard that a caller uses an approved unscoped helper (`# guard: unscoped-ok`) only on a target it is authorized for;
+  the queryset guard cannot establish that today.
+- The invitation email is sent inside the request after the commit (up to `EMAIL_TIMEOUT`, 10 s); an outbox is a later
+  option.
+- PR 3f: the frontend enrolment page must accept invitations (send `new_password`, not `password`, for an invitation
+  link).
+- `reset_password` still runs the account-dependent password rule (similarity to the address) before reserving its
+  attempt; give it the order `accept_invitation` now has.

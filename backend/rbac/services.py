@@ -331,6 +331,53 @@ def _session(request):
     return getattr(request, "staff_session", None)
 
 
+# --- the actor, read again under the lock ----------------------------------------------------------------------------
+#
+# Every role and lifecycle operation (create_role, update_role, delete_role, set_roles; rbac.staff: invite, resend,
+# cancel, deactivate, reinvite; accounts: reset_totp, cancel_dangerous_wait) decides inside its transaction, on the
+# actor as it is after its account row is locked, never on the request's copy: a deactivation or a lost role that
+# committed first refuses the operation, and one that comes later waits for it. The request's session is confirmed
+# live by a conditional update at lock order step 3, just before the first write.
+
+
+def lock_actor(actor, *, others: Iterable = ()) -> tuple[StaffUser, dict[str, str]]:
+    """Lock order step 1: the actor's account row and those of ``others`` (the accounts the operation changes), by
+    ascending id (``accounts.locked_account``); then the actor re-read (active and activated) and its effective
+    permissions computed after the lock. These, never a snapshot from before the transaction, feed every check."""
+    try:
+        fresh = accounts.locked_account(actor.pk, accounts.ACTIVE, others=others)
+    except accounts.AccountStateError as exc:
+        raise Forbidden("Your account is no longer active.", "actor_inactive") from exc
+    return fresh, effective_permissions(fresh)
+
+
+def require_session(actor: StaffUser, request, *also) -> None:
+    """Lock order step 3, after the account and rbac rows: the session rows of the actor and of ``also`` (accounts
+    whose sessions this transaction may revoke) by ascending id, then the request's own session confirmed live by one
+    conditional update (``accounts.require_live_session``: 401 when it was revoked meanwhile)."""
+    accounts.lock_sessions(actor.pk, *also)
+    accounts.require_live_session(_session(request), actor)
+
+
+def lock_owner_action(actor, target: StaffUser, session) -> tuple[StaffUser, StaffUser]:
+    """An Owner's action on another account (accounts.reset_totp, cancel_dangerous_wait), inside its transaction: both
+    account rows by ascending id, the actor still an Owner, the target still active or invited, not the actor, and one
+    the actor may act on (rule 9); then both accounts' sessions (step 3) and the actor's own confirmed live."""
+    fresh, permissions = lock_actor(actor, others=[target.pk])
+    if not is_owner(fresh):
+        raise Forbidden("Only an Owner can do this.", "owner_only")
+    try:
+        target = accounts.locked_account(target.pk, accounts.ACTIVE, accounts.INVITED)
+    except accounts.AccountStateError as exc:
+        raise Conflict("This user is deactivated.", "user_inactive") from exc
+    if target.pk == fresh.pk:
+        raise Forbidden("You cannot do this to your own account.", "own_account")
+    check_can_act_on(fresh, target, actor_permissions=permissions)
+    accounts.lock_sessions(fresh.pk, target.pk)
+    accounts.require_live_session(session, fresh)
+    return fresh, target
+
+
 def _record(action: str, request, actor, **fields) -> None:
     context = accounts.audit_context(request)
     context.update(fields)
@@ -379,17 +426,19 @@ def _announce_dangerous(
 
 
 def create_role(actor, *, name: str, description: str = "", permissions: dict[str, str], request=None) -> Role:
-    actor_permissions = effective_permissions(actor)
-    _require(actor_permissions, "roles.manage")
+    _require(effective_permissions(actor), "roles.manage")  # an early answer; decided again under the lock
     name = _clean_name(name)
     wanted = _clean_permissions(permissions)
-    _check_grantable(actor_permissions, wanted)
     dangerous = sorted(key for key in wanted if catalog.get(key).dangerous)
     if _name_taken(name):
         raise Conflict("A role with this name exists.", "name_taken")
     now = timezone.now()
     try:
         with transaction.atomic():
+            actor, actor_permissions = lock_actor(actor)  # step 1
+            _require(actor_permissions, "roles.manage")
+            _check_grantable(actor_permissions, wanted)
+            require_session(actor, request)  # step 3
             if dangerous:  # putting a dangerous permission into a role is a grant (rule 3): fresh step-up
                 accounts.require_step_up(_session(request), DANGEROUS_GRANT_PURPOSE)
             role = Role.objects.create(name=name, description=description or "")
@@ -453,12 +502,12 @@ def update_role(
     wanted = _clean_permissions(permissions) if permissions is not None else None
     try:
         with transaction.atomic():
+            actor, actor_permissions = lock_actor(actor)  # step 1
             # Different roles can supply the same key to the same holder. Serialize role edits so two removals
-            # cannot each see the other's uncommitted grant and both skip revocation.
+            # cannot each see the other's uncommitted grant and both skip revocation (step 2).
             # guard: unscoped-ok: the permanent system role coordinates edits across overlapping roles
             Role.objects.select_for_update(no_key=True).get(is_system=True)
             role = Role.objects.select_for_update().get(pk=role.pk)  # guard: unscoped-ok: found through for_user
-            actor_permissions = effective_permissions(actor)
             _require(actor_permissions, "roles.manage")
             if role.pk in _role_ids(actor):
                 raise Forbidden("You cannot edit a role you hold.", "own_role")
@@ -495,6 +544,7 @@ def update_role(
                 1 for user in holders if any(not catalog.covers(before[user.pk].get(k), added[k]) for k in gained_keys)
             )
             _check_immediate(actor, immediate, reason, gained_keys)
+            require_session(actor, request, *(user.pk for user in holders))  # step 3: holders' sessions may go
             if dangerous_added:  # putting a dangerous permission into a role is a grant: fresh step-up (as built)
                 accounts.require_step_up(_session(request), DANGEROUS_GRANT_PURPOSE)
             delayed_until = now if immediate else now + grant_delay()
@@ -594,17 +644,19 @@ def update_role(
 def delete_role(actor, role: Role, *, request=None) -> None:
     if role.is_system:
         raise Forbidden("The Owner role cannot be deleted.", "owner_role_locked")
-    actor_permissions = effective_permissions(actor)
-    _require(actor_permissions, "roles.manage")
-    if role.pk in _role_ids(actor):
-        raise Forbidden("You cannot delete a role you hold.", "own_role")
+    _require(effective_permissions(actor), "roles.manage")  # an early answer; decided again under the lock
     with transaction.atomic():
+        actor, actor_permissions = lock_actor(actor)  # step 1
+        _require(actor_permissions, "roles.manage")
+        if role.pk in _role_ids(actor):
+            raise Forbidden("You cannot delete a role you hold.", "own_role")
         role = Role.objects.select_for_update().get(pk=role.pk)  # guard: unscoped-ok: found through for_user
         current = role_permissions(role)
         _check_grantable(actor_permissions, {k: s for k, s in current.items() if catalog.exists(k)})
         count = holders_count(role)
         if count:
             raise Conflict(f"{count} user(s) hold this role: take it from them first.", "role_in_use")
+        require_session(actor, request)  # step 3
         _record(
             "role.deleted",
             request,
@@ -618,19 +670,16 @@ def delete_role(actor, role: Role, *, request=None) -> None:
 
 # --- assignments ------------------------------------------------------------------------------------------------------
 #
-# Lock order, the same in every path that changes who holds what or what an account can do (set_roles,
-# make_owner_on_host, promote_owner_on_host, remove_owner_on_host, and rbac.staff: invite, resend, cancel, deactivate,
-# reinvite; accounts: confirm_enrolment, accept_invitation, reset_password), so two of them never wait on each other
-# in a cycle:
-#   1. the target user's StaffUser row (one account per transaction; a new invitation inserts its own row);
-#   2. UserRole rows: the Owner role's rows (host paths only, by pk), then the target's own rows (by pk);
-#   3. the current and requested Role rows (by pk). update_role locks the permanent Owner Role first to serialize
-#      shared-role edits, then the edited Role. delete_role locks its Role directly;
-#   4. the target's AccountLink rows (claimed, superseded or burnt);
-#   5. the target's UserSession rows (revoked), then its RecoveryCode and LoginLock rows.
-# A path that touches 4 or 5 of an account it also locks takes 1 first. The statements that touch a link or a
-# session without the account lock are single autocommit updates (an attempt reservation, a session's last-seen
-# time, a step-up proof) and hold their row lock only for that statement.
+# The global lock order (DEVELOPMENT.md, "Lock order"; accounts.services), the same in every path that takes more
+# than one lock, so two of them never wait on each other in a cycle:
+#   1. StaffUser rows: the actor's and every target's, by ascending id (lock_actor / accounts.locked_account); a new
+#      invitation inserts its own row;
+#   2. rbac rows: UserRole rows (the Owner role's rows on host paths, then the target's own, by pk), then Role rows
+#      (by pk). update_role locks the permanent Owner Role first to serialize shared-role edits, then the edited Role;
+#   3. UserSession rows by ascending id: the actor's and the targets' (require_session), before any session write;
+#   4. credential rows: AccountLink, then RecoveryCode, then LoginLock, each by ascending id.
+# The statements that touch a link or a session without the account lock are single autocommit updates (an attempt
+# reservation, a session's last-seen time, a step-up proof) and hold their row lock only for that statement.
 
 
 def _gained_dangerous(before: dict[str, str], roles: Iterable[Role]) -> dict[str, list[str]]:
@@ -665,10 +714,11 @@ def set_roles(
     if any(role.is_system for role in wanted.values()):
         raise Forbidden("The Owner role is given only on the host.", "owner_role_locked")
     with transaction.atomic():
-        # guard: unscoped-ok: lock the target found through for_user while allowing FK references
-        target = StaffUser.objects.select_for_update(no_key=True).get(pk=target.pk)
-        if not target.is_active:  # read under the lock: a deactivation that committed first is seen here
-            raise Conflict("This user is deactivated: re-invite them to give them roles.", "user_inactive")
+        actor, actor_permissions = lock_actor(actor, others=[target.pk])  # step 1: both rows, ascending id
+        try:  # read under the lock: a deactivation that committed first is seen here
+            target = accounts.locked_account(target.pk, accounts.ACTIVE, accounts.INVITED)
+        except accounts.AccountStateError as exc:
+            raise Conflict("This user is deactivated: re-invite them to give them roles.", "user_inactive") from exc
         if immediate and target.activated_at is None:
             raise Invalid("An invited user's dangerous permissions wait from activation.", "not_activated")
         # guard: unscoped-ok: assignments of the locked target
@@ -682,7 +732,6 @@ def set_roles(
         locked = {role.pk: role for role in changed_roles}
         if set(locked) != set(current) | set(wanted):
             raise Invalid("A role was deleted or changed meanwhile; reload and try again.", "role_changed")
-        actor_permissions = effective_permissions(actor)
         _require(actor_permissions, "users.manage")
         check_can_act_on(actor, target, actor_permissions=actor_permissions)
         if not added_ids and not removed_ids:
@@ -694,6 +743,7 @@ def set_roles(
         gained = _gained_dangerous(before, (locked[pk] for pk in sorted(added_ids)))
         gained_keys = sorted({key for keys in gained.values() for key in keys})
         _check_immediate(actor, immediate, reason, gained_keys)
+        require_session(actor, request, target.pk)  # step 3: the target's sessions may be revoked below
         if gained_keys:  # checked last: a refused request does not spend the proof
             accounts.require_step_up(_session(request), DANGEROUS_GRANT_PURPOSE)
         delayed_until = now if immediate else now + grant_delay()

@@ -342,7 +342,25 @@ def test_roles_changed_before_activation_also_wait_from_activation(owner, clock)
 # --- resend and cancel ------------------------------------------------------------------------------------------------
 
 
-def test_resend_burns_the_previous_link_and_what_it_made(manager, clock):
+def test_resend_burns_the_previous_link_while_it_is_still_unused(manager, clock):
+    _invite(manager)
+    invited = StaffUser.objects.get(email="new@example.test")
+    old_token = _token(_link_from_mail())  # never redeemed before the resend
+    old_link = AccountLink.objects.get(user=invited, used_at__isnull=True)
+    assert old_link.attempts == 0
+    response = manager.send("post", f"/api/users/{invited.pk}/resend-invitation/")
+    assert response.status_code == 200 and response.json()["status"] == "invited"
+    new_token = _token(_link_from_mail())
+    assert new_token != old_token  # guard: not-a-secret: a test checks the resend issued another link
+    old_link.refresh_from_db()
+    assert old_link.used_at is not None and old_link.attempts == 0  # burnt by the resend, not by a redemption
+    assert _accept(old_token, invited.email)[1].status_code == 400  # redeemed only after the resend: refused
+    invited.refresh_from_db()
+    assert not invited.has_usable_password()
+    _activate(new_token, invited.email, clock)
+
+
+def test_resend_also_ends_what_an_already_redeemed_link_made(manager, clock):
     _invite(manager)
     invited = StaffUser.objects.get(email="new@example.test")
     old_token = _token(_link_from_mail())

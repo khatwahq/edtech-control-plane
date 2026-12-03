@@ -71,6 +71,25 @@ def sign_in(clock: Clock, email: str, perms: dict[str, str] | None = None, *, ow
     return Actor(client, user, secret, role)
 
 
+def as_request(user):
+    """A request carrying a live full session of ``user``, as the middleware attaches it: a service called directly
+    confirms that session under its locks (``rbac.services.require_session``)."""
+    from django.test import RequestFactory
+
+    from accounts.models import UserSession
+    from tests.accounts.conftest import UA
+
+    request = RequestFactory().post("/", REMOTE_ADDR="198.51.100.7", HTTP_USER_AGENT=UA)
+    request.staff_session = UserSession.objects.create(
+        user=user,
+        stage=UserSession.Stage.FULL,
+        session_key_hash="test-only",
+        ua_hash="test-only",
+        mfa_at=timezone.now(),
+    )
+    return request
+
+
 def past(hours: int = 25):
     return timezone.now() - timedelta(hours=hours)
 

@@ -92,6 +92,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | app boundaries | an app importing another app's modules other than `services`/`models` (`core` excepted); the guard's app list must equal the project's own `INSTALLED_APPS` |
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
+| credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
 **What the guards cannot see.** They are heuristics with known gaps, not proofs:
@@ -135,6 +136,60 @@ which the reviewer checks.
 business app; apps never import `config`; nothing imports `subprocess`, `pty`, `asyncssh` or `paramiko` until the
 `remote` app exists. The services/models rule between apps is **not** an import-linter contract: the custom scanner
 above checks it. Extend both whenever an app is added.
+
+## Lock order and credential writers
+
+**One global lock order.** Every transaction that takes more than one row lock takes them in this order, and inside each
+step by ascending id, so two transactions never wait on each other in a cycle:
+
+1. **`StaffUser` rows**: the actor's and every target's, by ascending id, `FOR NO KEY UPDATE`, only through
+   `accounts.services.locked_account` (directly, or through `rbac.services.lock_actor` / `lock_owner_action`). A new
+   invitation inserts its own row. Host commands may then take a stronger lock on a row they already hold.
+2. **rbac rows**: `UserRole` rows (the Owner role's rows on host paths, then the target's own), then `Role` rows, by id.
+   `update_role` locks the permanent Owner `Role` first to serialize shared-role edits.
+3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
+   included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
+   conditional update (`require_live_session`). A path that touches only its own session locks that one row.
+4. **Credential rows**, by table and by ascending id inside each: `AccountLink`, then `RecoveryCode`, then `LoginLock`.
+
+A transaction takes a lock of a step only while it holds none of a later step. The statements that touch a link or a
+session without the account lock (an attempt reservation, a session's last-seen time, a step-up proof) are single
+autocommit updates that lock one row and wait for nothing while holding it, so they cannot close a cycle.
+
+| Path | Locks, in order |
+| --- | --- |
+| deactivate, cancel, resend, reinvite | actor + target accounts → (reinvite: target's UserRole, Role) → actor + target sessions → links, codes, address locks |
+| invite | actor account (+ the inserted row) → Role → actor session → the new account's link |
+| set_roles | actor + target accounts → target's UserRole → Role → actor + target sessions |
+| create_role, delete_role | actor account → (delete: Role) → actor session |
+| update_role | actor account → Owner Role, Role, RolePermission → actor + holders' sessions |
+| reset_totp, cancel_dangerous_wait | actor + target accounts → actor + target sessions → link, codes, address locks |
+| verify_mfa (code or recovery code) | account → its session → recovery code / address lock |
+| confirm_enrolment | account → UserRole (activation) → every session of the account → recovery codes, address locks |
+| reset_password, accept_invitation, redeem link, sign-in | account → (reset: sessions) → link → address locks |
+| regenerate recovery codes, start enrolment, reset email | account → (its session) → codes / link |
+| recover_owner, create_owner (host) | account → (create: Owner rows) → sessions → links, codes |
+
+**The actor is read again under its row.** Every role and lifecycle operation decides on the actor as it is after step
+1 (`lock_actor`: active and activated, permissions recomputed then), never on the request's copy, and confirms the
+request's session live at step 3. A deactivation or a lost role that committed first refuses it; one that comes later
+waits for it.
+
+**Credential writers.** Every function that creates, updates or deletes credential state (recovery codes, links, the
+TOTP seed or a pending seed, the password hash) first calls `locked_account(user_id, *allowed_statuses)` inside its
+transaction: the account row is locked and its status (`active`, `invited`, `inactive`) checked there, so a deactivation
+that committed after the request was admitted leaves nothing behind, and one that comes later waits and wipes it. A
+write on a session (a pending seed) is also a conditional update on a live session. The credential primitives
+(`create_link`, `generate_recovery_codes`, `_burn_links`, `close_account`, ...) assume their caller holds the row.
+
+The guard (`tests/guards`, "credential writers") checks this by AST, in source order. **Its gaps**: it sees only
+`accounts/services.py` and `rbac/staff.py`; it checks the call order in the source, not the run-time path (a gate inside
+a branch that is not taken counts); a write through `**kwargs` (`rotate(session, request, pending_totp_ciphertext=...)`
+passes its fields as `**changes`), a raw SQL statement, a write through a variable holding a queryset or a model class,
+an in-memory assignment saved later without `update_fields`, and a new row created with a credential at construction
+(`StaffUser(..., password=...)`) are not seen; a gate is recognised by name; the spend-only functions (`_reserve_attempt`,
+`_claim_link`, `use_recovery_code`) and the primitives are listed by hand, and a primitive's body is not checked. Review
+every new write to these models and fields.
 
 ## Proxies and throttling
 

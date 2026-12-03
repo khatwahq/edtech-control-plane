@@ -32,17 +32,18 @@ RACE = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 
 def _request(user=None, purpose: str | None = None, ip: str = "198.51.100.7"):
-    """A request; with ``purpose``, carrying a session of ``user`` that holds a fresh step-up proof for it."""
+    """A request; with ``user``, carrying a live full session of theirs (as the middleware would attach), and with
+    ``purpose`` that session also holds a fresh step-up proof for it."""
     request = RequestFactory().post("/", REMOTE_ADDR=ip, HTTP_USER_AGENT=UA)
-    if purpose is not None:
+    if user is not None:
+        proof = {"step_up_at": timezone.now(), "step_up_purpose": purpose} if purpose is not None else {}
         request.staff_session = UserSession.objects.create(
             user=user,
             stage=UserSession.Stage.FULL,
             session_key_hash="test-only",
             ua_hash="test-only",
             mfa_at=timezone.now(),
-            step_up_at=timezone.now(),
-            step_up_purpose=purpose,
+            **proof,
         )
     return request
 
@@ -101,7 +102,7 @@ def test_two_concurrent_invitations_of_one_address_make_one_account(monkeypatch)
 
     monkeypatch.setattr(accounts, "email_taken", check_then_meet)
     results: dict = {}
-    work = lambda: staff.invite(owner, email="same@example.test", name="", roles=[], request=_request())  # noqa: E731
+    work = lambda: staff.invite(owner, email="same@example.test", name="", roles=[], request=_request(owner))  # noqa: E731
     threads = [_run_named(f"invite-{i}", work, results) for i in range(2)]
     _join(*threads)
     outcomes = sorted(type(value).__name__ for value in results.values())
@@ -131,7 +132,7 @@ def test_set_roles_waiting_behind_a_deactivation_is_refused(monkeypatch):
         results,
     )
     assert entered.wait(timeout=10)  # the account row is locked and marked inactive, not committed yet
-    assigning = _run_named("set_roles", lambda: rbac.set_roles(owner, stale, [role], request=_request()), results)
+    assigning = _run_named("set_roles", lambda: rbac.set_roles(owner, stale, [role], request=_request(owner)), results)
     _wait_until(lambda: _lock_waiters() >= 1, "set_roles to wait on the account row")
     release.set()
     _join(deactivating, assigning)
@@ -148,19 +149,19 @@ def test_a_role_given_just_before_the_deactivation_lock_counts_in_the_subset_che
     give(manager, make_role({"users.manage": "all"}))
     target, _ = make_user("target-r3@example.test")
     bigger = make_role({"roles.manage": "all"})  # the manager does not hold roles.manage
-    original = accounts.lock_account
+    original = accounts.locked_account
     granted = {}
 
-    def owner_grants_then_lock(user_id, **kwargs):
+    def owner_grants_then_lock(user_id, *args, **kwargs):
         if threading.current_thread().name == "deactivate" and not granted:
             # an Owner's role change commits on another connection after the request started, before the lock
             work = lambda: rbac.set_roles(  # noqa: E731
                 owner, target, [bigger], request=_request(owner, rbac.DANGEROUS_GRANT_PURPOSE)
             )
             _in_another_connection(lambda: granted.update(rows=work()))
-        return original(user_id, **kwargs)
+        return original(user_id, *args, **kwargs)
 
-    monkeypatch.setattr(accounts, "lock_account", owner_grants_then_lock)
+    monkeypatch.setattr(accounts, "locked_account", owner_grants_then_lock)
     results: dict = {}
     thread = _run_named(
         "deactivate",
@@ -201,7 +202,7 @@ def test_an_enrolment_cannot_complete_on_an_account_closed_meanwhile(monkeypatch
     entered, release = _pause_after(monkeypatch, accounts, "close_account", "close")
     results: dict = {}
     run = getattr(staff, action)
-    request = _request(owner, staff.DEACTIVATE_PURPOSE) if action == "deactivate" else _request()
+    request = _request(owner, staff.DEACTIVATE_PURPOSE) if action == "deactivate" else _request(owner)
     closing = _run_named("close", lambda: run(owner, target, request=request), results)
     assert entered.wait(timeout=10)
     confirming = _run_named(
@@ -258,15 +259,15 @@ def test_a_password_reset_and_a_deactivation_take_locks_in_one_order(monkeypatch
     owner, _ = make_user("owner-r6@example.test", owner=True)
     target, _ = make_user("target-r6@example.test")
     token = _token(accounts.create_link(target, AccountLink.Purpose.HOST_PASSWORD))
-    paused, release, original = threading.Event(), threading.Event(), accounts._lock_user
+    paused, release, original = threading.Event(), threading.Event(), accounts.locked_account
 
-    def pause_before_the_account_lock(user_id):
+    def pause_before_the_account_lock(user_id, *args, **kwargs):
         if threading.current_thread().name == "reset":
             paused.set()  # whatever reset_password locked before the account row stays locked meanwhile
             release.wait(timeout=15)
-        return original(user_id)
+        return original(user_id, *args, **kwargs)
 
-    monkeypatch.setattr(accounts, "_lock_user", pause_before_the_account_lock)
+    monkeypatch.setattr(accounts, "locked_account", pause_before_the_account_lock)
     results: dict = {}
     resetting = _run_named(
         "reset", lambda: accounts.reset_password(token, "a-brand-new-passphrase-r6", "", _request()), results

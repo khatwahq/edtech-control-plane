@@ -17,7 +17,11 @@ Rules, the same as role assignment (``set_roles``):
 - acting on an existing account (resend, cancel, deactivate, reinvite) needs rule 9: its permissions, pending and
   suspended included, are a subset of the actor's; never one's own account; never an Owner (host commands only).
 
-Locks follow ``rbac.services``' order: the account row, its UserRole rows, Role rows, then links and sessions.
+Every operation decides inside its transaction, following the global lock order (DEVELOPMENT.md, "Lock order"): the
+actor's and the target's account rows by ascending id, with the actor read again there (active, its permissions
+recomputed: ``services.lock_actor``) and the target's status checked there (``accounts.locked_account``); then the
+target's UserRole and Role rows; then both accounts' session rows, with the request's session confirmed live
+(``services.require_session``); then links, recovery codes and address locks.
 """
 
 from __future__ import annotations
@@ -103,6 +107,24 @@ def _actor_permissions(actor) -> dict[str, str]:
     return permissions
 
 
+def _begin(actor, target: StaffUser, allowed: tuple[str, ...], refusals: dict) -> tuple:
+    """Step 1 of an operation on an existing account: both account rows locked by ascending id, the actor read again
+    (``users.manage`` effective now), the target read again with a status in ``allowed`` (otherwise the Conflict of
+    ``refusals`` for its status), then the rules for acting on it with the permissions computed under the lock."""
+    actor, actor_permissions = services.lock_actor(actor, others=[target.pk])
+    services._require(actor_permissions, "users.manage")
+    try:
+        target = accounts.locked_account(target.pk, *allowed)
+    except accounts.AccountStateError as exc:
+        message, code = refusals[exc.status]
+        raise Conflict(message, code) from exc
+    _check_target(actor, target, actor_permissions)
+    return actor, target, actor_permissions
+
+
+_NOT_INVITED = ("This user has no open invitation.", "not_invited")
+
+
 def _check_target(actor, target: StaffUser, actor_permissions: dict[str, str]) -> None:
     """Rules for acting on an existing account, read under its row lock."""
     if target.pk == actor.pk:
@@ -122,11 +144,13 @@ def invite(actor, *, email: str, name: str, roles: Iterable[Role], request=None)
     role_ids = [role.pk for role in roles]
     if any(role.is_system for role in roles):
         raise Forbidden("The Owner role is given only on the host.", "owner_role_locked")
-    actor_permissions = _actor_permissions(actor)
+    _actor_permissions(actor)  # an early answer (no address is checked for a non-manager); decided again under the lock
     if accounts.email_taken(email):
         raise Conflict("A staff user with this email already exists.", "email_taken")
     now = timezone.now()
     with transaction.atomic():
+        actor, actor_permissions = services.lock_actor(actor)  # step 1: deactivated meanwhile? refused here
+        services._require(actor_permissions, "users.manage")
         target = StaffUser(
             email=email,
             name=name,
@@ -142,8 +166,9 @@ def invite(actor, *, email: str, name: str, roles: Iterable[Role], request=None)
                 target.save(force_insert=True)
         except IntegrityError as exc:
             raise Conflict("A staff user with this email already exists.", "email_taken") from exc
-        locked = _lock_roles(role_ids)
+        locked = _lock_roles(role_ids)  # step 2
         dangerous = _check_roles(actor_permissions, locked)
+        services.require_session(actor, request)  # step 3
         if dangerous:  # checked last: a refused request does not spend the proof
             accounts.require_step_up(services._session(request), INVITE_PURPOSE)
         _record(
@@ -167,19 +192,15 @@ def invite(actor, *, email: str, name: str, roles: Iterable[Role], request=None)
 # --- resend and cancel (an invitation not yet activated) --------------------------------------------------------------
 
 
-def _lock_invited(actor, target: StaffUser) -> tuple[StaffUser, dict[str, str]]:
-    target = accounts.lock_account(target.pk, no_key=True)  # lock order step 1
-    if not target.is_active or target.activated_at is not None:
-        raise Conflict("This user has no open invitation.", "not_invited")
-    actor_permissions = _actor_permissions(actor)
-    _check_target(actor, target, actor_permissions)
-    return target, actor_permissions
+def _begin_invited(actor, target: StaffUser) -> tuple:
+    return _begin(actor, target, (accounts.INVITED,), {accounts.ACTIVE: _NOT_INVITED, accounts.INACTIVE: _NOT_INVITED})
 
 
 def resend(actor, target: StaffUser, *, request=None) -> None:
     """Burns the previous link (and anything made with it) and emails a new one."""
     with transaction.atomic():
-        target, _ = _lock_invited(actor, target)
+        actor, target, _ = _begin_invited(actor, target)  # step 1
+        services.require_session(actor, request, target.pk)  # step 3
         burnt = accounts.reset_invitation(target, request)
         url = accounts.create_link(target, AccountLink.Purpose.ENROLMENT, created_by=actor)
         _record("users.invitation_resent", request, actor, target, changes=burnt)
@@ -189,7 +210,8 @@ def resend(actor, target: StaffUser, *, request=None) -> None:
 def cancel(actor, target: StaffUser, *, request=None) -> None:
     """Burns the link and deactivates the never-activated account (as complete as a deactivation)."""
     with transaction.atomic():
-        target, _ = _lock_invited(actor, target)
+        actor, target, _ = _begin_invited(actor, target)  # step 1
+        services.require_session(actor, request, target.pk)  # step 3
         closed = accounts.close_account(target, "invitation_cancelled", request)
         _record("users.invitation_cancelled", request, actor, target, changes=closed)
 
@@ -204,15 +226,20 @@ def deactivate(actor, target: StaffUser, *, request=None) -> None:
     the account inactive and is refused. All Owners are told when the account held a dangerous permission (pending
     and suspended included)."""
     with transaction.atomic():
-        target = accounts.lock_account(target.pk, no_key=True)  # lock order step 1
-        if not target.is_active:
-            raise Conflict("This user is already inactive.", "user_inactive")
-        if target.activated_at is None:
-            raise Conflict("This user is invited, not active: cancel the invitation instead.", "not_activated")
-        actor_permissions = _actor_permissions(actor)
-        _check_target(actor, target, actor_permissions)
+        # step 1: the actor's and the target's rows by ascending id, so two managers deactivating each other wait on
+        # the first row instead of each holding its own step-up session while revoking the other's
+        actor, target, _ = _begin(
+            actor,
+            target,
+            (accounts.ACTIVE,),
+            {
+                accounts.INACTIVE: ("This user is already inactive.", "user_inactive"),
+                accounts.INVITED: ("This user is invited, not active: cancel the invitation instead.", "not_activated"),
+            },
+        )
         held = services.held_permissions(target)
         dangerous = sorted(key for key in held if catalog.get(key).dangerous)
+        services.require_session(actor, request, target.pk)  # step 3: both accounts' sessions, ascending id
         accounts.require_step_up(services._session(request), DEACTIVATE_PURPOSE)  # last
         closed = accounts.close_account(target, "user_deactivated", request)
         _record("users.deactivated", request, actor, target, changes={**closed, "dangerous_held": dangerous})
@@ -238,11 +265,10 @@ def reinvite(actor, target: StaffUser, *, roles: Iterable[Role], request=None) -
     if any(role.is_system for role in roles):
         raise Forbidden("The Owner role is given only on the host.", "owner_role_locked")
     with transaction.atomic():
-        target = accounts.lock_account(target.pk, no_key=True)  # lock order step 1
-        if target.is_active:
-            raise Conflict("This user is not deactivated.", "user_active")
-        actor_permissions = _actor_permissions(actor)
-        _check_target(actor, target, actor_permissions)
+        not_deactivated = ("This user is not deactivated.", "user_active")
+        actor, target, actor_permissions = _begin(  # step 1
+            actor, target, (accounts.INACTIVE,), {accounts.ACTIVE: not_deactivated, accounts.INVITED: not_deactivated}
+        )
         # guard: unscoped-ok: assignments of the locked target (lock order step 2)
         current_rows = UserRole.objects.select_for_update(of=("self",)).select_related("role")
         current = {row.role_id: row for row in current_rows.filter(user=target).order_by("pk")}
@@ -251,6 +277,7 @@ def reinvite(actor, target: StaffUser, *, roles: Iterable[Role], request=None) -
             services._check_grantable(actor_permissions, services.role_permissions(locked[pk]))
         wanted = {pk: locked[pk] for pk in role_ids}
         dangerous = _check_roles(actor_permissions, wanted)
+        services.require_session(actor, request, target.pk)  # step 3
         if dangerous:
             accounts.require_step_up(services._session(request), REINVITE_PURPOSE)  # last
         if not accounts.reopen_account(target, actor, request):

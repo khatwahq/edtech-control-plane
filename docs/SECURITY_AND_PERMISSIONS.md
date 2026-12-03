@@ -414,13 +414,15 @@ Added after review:
   for the inviter (who may list every user anyway); two concurrent invitations of one address make one account.
 - **The link** is the enrolment link (keyed digest, 30 min, single use, 5 attempts). It is created in the invitation's
   transaction and emailed only **after the commit**, from that request (no task argument, no response, no log or audit
-  carries it). The email has a fixed subject and plain-text body; no name or other request text is put in it.
+  carries it). The email has a fixed subject and plain-text body; no name or other request text is put in it. It is sent
+  by the request itself after the commit, so a slow mail server delays that response by up to `EMAIL_TIMEOUT` (10 s).
   Invitations, resends and re-invitations are limited to **10 per hour per actor** (`invitation_actor`).
 - **Accepting**: `POST /api/auth/enrolment-link/` with the token, the invited address and `new_password` (an enrolment
-  link after a TOTP reset still takes `password`; each kind of link refuses the other form). The policy is answered
-  first without an attempt; one conditional update reserves an attempt before the address is checked; the password is
-  hashed with no lock held; then the account row is locked and must still be the same invitation. The result is an
-  enrolment session.
+  link after a TOTP reset still takes `password`; each kind of link refuses the other form). The password rules that do
+  not read the account (length, common, numeric) are answered first without an attempt; one conditional update
+  reserves an attempt before anything that depends on the account: the address check, and only once it succeeds the
+  rule that reads the account (similarity to the address). The password is hashed with no lock held; then the account
+  row is locked and must still be the same invitation. The result is an enrolment session.
 - **Activation** is the confirmation of that first TOTP enrolment, under the account row lock. Every dangerous
   permission of the account's roles starts its 24 h wait **then** (rule 6), whatever was set at invitation time, and all
   Owners are notified then. An Owner cannot make an invited account's grant immediate (`not_activated`).
@@ -437,9 +439,11 @@ Added after review:
   on both old and new roles (as `set_roles`), step-up `users.reinvite` for a dangerous role, never an Owner. The account
   returns to `invited` with every credential wiped (password unusable, TOTP seed cleared, recovery codes, links,
   sessions, waits and locks gone), `invited_by`/`invited_at` set anew, exactly the chosen roles, and a new link.
-- **Lock order** (documented in `rbac/services.py`): the account row, its UserRole rows, Role rows, then its links and
-  sessions. `reset_password` now locks the account row before claiming its link (the old order could deadlock against a
-  deactivation, which holds the row and burns the links).
+- **Lock order** (docs/DEVELOPMENT.md, "Lock order and credential writers"): account rows (actor and targets, by
+  ascending id), rbac rows, session rows (by ascending id), then links, recovery codes and address locks. Every role and
+  lifecycle operation re-reads its actor under that lock (active, permissions recomputed) and confirms the request's
+  session live; every credential writer locks the account row and checks its status before writing, so a deactivation
+  that commits between a request's admission and its write leaves no code, link or seed behind.
 - Every action is audited (`users.invited`, `users.invitation_resent`, `users.invitation_cancelled`, `users.activated`,
   `users.deactivated`, `users.reinvited`, plus `user.role_granted`/`user.role_revoked`); no payload carries a link,
   token or code.
