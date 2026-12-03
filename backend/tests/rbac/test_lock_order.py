@@ -336,3 +336,35 @@ def test_reciprocal_deactivations_never_deadlock(monkeypatch):
         False,
         True,
     ]
+
+
+# --- 5. update_role decides on the actor's permissions read after the role-edit lock -----------------------------
+
+
+@RACE
+def test_a_role_edit_waiting_behind_one_that_removes_the_actors_grant_is_refused(monkeypatch):
+    owner, _ = make_user("owner-e1@example.test", owner=True)
+    editor, _ = make_user("editor-e1@example.test")
+    give(editor, make_role({"roles.manage": "all"}, name="Role editors e1"))
+    shared = make_role({"users.view": "all"}, name="Shared e1")  # P = users.view, not dangerous
+    give(editor, shared)
+    target = make_role({}, name="Target e1")
+    entered, release = _pause_after(monkeypatch, rbac, "_revoke_if_lost", "remove")
+    results: dict = {}
+    removing = _run_named(
+        "remove", lambda: rbac.update_role(owner, shared, permissions={}, request=_request(owner)), results
+    )
+    assert entered.wait(timeout=10)  # P is removed from the shared role; that edit has not committed
+    granting = _run_named(
+        "grant",
+        lambda: rbac.update_role(editor, target, permissions={"users.view": "all"}, request=_request(editor)),
+        results,
+    )
+    _wait_until(lambda: _lock_waiters() >= 1, "the second edit to wait on the role-edit lock")
+    release.set()
+    _join(removing, granting)
+    assert results["remove"] == shared, results["remove"]
+    assert isinstance(results["grant"], Forbidden), results["grant"]
+    # guard: not-a-secret: an API error code, not a secret
+    assert results["grant"].code == "escalation"
+    assert rbac.role_permissions(Role.objects.get(pk=target.pk)) == {}

@@ -109,3 +109,13 @@ Authentication items carried from the independent review of PR #6 were completed
   link).
 - `reset_password` still runs the account-dependent password rule (similarity to the address) before reserving its
   attempt; give it the order `accept_invitation` now has.
+- `update_role` locks its holders' sessions (step 3) without their account rows (step 1): the holders are known only
+  under the Role lock (step 2), and locking accounts there would invert the order `set_roles` and `deactivate` use.
+  Deadlock interleaving: (1) `update_role` holds the Owner Role and the edited Role and locks holder H's existing
+  session S_b; (2) H signs in (H's account row, insert session S_a whose id sorts before S_b) and commits;
+  (3) a deactivation of H locks the actor's and H's account rows, then H's sessions by ascending id: it takes S_a and
+  waits on S_b; (4) `update_role` reaches `revoke_all(H)`, whose re-scan includes S_a, and waits on the deactivation.
+  Fix later with a holder set taken before the Role lock (lock the holders' accounts by ascending id, lock the role,
+  re-scan the holders, retry if the set changed), or by revoking only the sessions locked in step 3.
+- The four credential-race tests in `tests/rbac/test_lock_order.py` ignore the writer's exception: assert it is the
+  expected refusal (or success), so an unrelated writer failure cannot satisfy their final-state assertions.

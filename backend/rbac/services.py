@@ -502,12 +502,15 @@ def update_role(
     wanted = _clean_permissions(permissions) if permissions is not None else None
     try:
         with transaction.atomic():
-            actor, actor_permissions = lock_actor(actor)  # step 1
+            actor, _ = lock_actor(actor)  # step 1: the actor's row, active
             # Different roles can supply the same key to the same holder. Serialize role edits so two removals
             # cannot each see the other's uncommitted grant and both skip revocation (step 2).
             # guard: unscoped-ok: the permanent system role coordinates edits across overlapping roles
             Role.objects.select_for_update(no_key=True).get(is_system=True)
             role = Role.objects.select_for_update().get(pk=role.pk)  # guard: unscoped-ok: found through for_user
+            # Only now, after the role-edit lock: an edit that committed while this one waited (a grant removed
+            # from a role the actor holds) is part of the permissions every check below uses.
+            actor_permissions = effective_permissions(actor)
             _require(actor_permissions, "roles.manage")
             if role.pk in _role_ids(actor):
                 raise Forbidden("You cannot edit a role you hold.", "own_role")
