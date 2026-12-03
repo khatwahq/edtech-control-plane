@@ -242,6 +242,18 @@ has no endpoint for it:
 
 ## Open decisions
 
+### From: Review notes on PR 2a (recorded 2026-12-03)
+
+- The review (Codex, read-only) labelled as BLOCKER that `servers.manage` sets a server's address and fingerprint while
+  it is `planned`, including in the request that moves it to `provisioned`. This is the rule agreed for PR 2a (only
+  after `planned` does a change need `servers.set_host_key`), kept as is. If a provisioned server's first trusted
+  address and key should also need the dangerous permission, require `servers.set_host_key` for the move out of
+  `planned` when either field is set.
+- The same review labelled as BLOCKER that fleet audit events carry the acting staff member's email (`actor_label`)
+  and the request address, as every audit event has since PR 4 (DATA_MODEL.md, `AuditEvent`). PR 2a does not change
+  the audit writer. Whether staff identity in the audit log should become an id only is an owner decision for the
+  audit rules as a whole.
+
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
 - Decision 17 (no credentials in the panel's records) and the phase-3 design's `ServerCredential` (an encrypted
@@ -266,6 +278,15 @@ has no endpoint for it:
   `control-plane-dev_frontend_node_modules`).
 
 ## History (done or closed, kept for the record)
+
+### From: Review notes on PR 2a (recorded 2026-12-03)
+
+- Fixed in PR 2a after the review: renaming a server to a taken label answered 500 (now 409 `label_taken`);
+  archiving a server whose client changed between the first read and the lock could miss a live client (now 409
+  `stale_version`); `ram_mb` and `disk_gb` above the column range answered 500 (now 400). Each has a test that fails
+  without the fix.
+- Review note: the PHASES.md reorganisation and the new PR 2a items are separate commits; the first one is moves
+  only.
 
 ### From: Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
 

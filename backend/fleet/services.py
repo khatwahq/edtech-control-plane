@@ -387,7 +387,11 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
         if moving:
             server.client = new_client
         server.version += 1
-        server.save(update_fields=[*fields, *(["client"] if moving else []), "version", "updated_at"])
+        try:
+            with transaction.atomic():  # a savepoint: a taken label is a 409, not a broken transaction
+                server.save(update_fields=[*fields, *(["client"] if moving else []), "version", "updated_at"])
+        except IntegrityError:
+            raise Conflict("A server with this label exists.", "label_taken") from None
         if fields:
             _record(
                 "servers.updated", request, actor, target_type="server", target_id=server.pk, details={"fields": fields}
@@ -425,6 +429,8 @@ def _set_server_archived(actor, server: Server, version, request, *, archive: bo
         clients = _lock_clients([client_id])
         server = _lock_server(server.pk)
         _check_version(version, server.version)
+        if server.client_id != client_id:  # moved between the read and the lock: its client was not locked
+            raise StaleVersion()
         if (server.archived_at is not None) == archive:
             raise Conflict(
                 "The server is already archived." if archive else "The server is not archived.",

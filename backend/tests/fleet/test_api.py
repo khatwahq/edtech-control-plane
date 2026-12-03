@@ -212,6 +212,19 @@ def test_validation_of_label_address_and_fingerprint(manager):
     assert ok.status_code == 201 and ok.json()["status"] == "planned"
 
 
+def test_a_taken_label_on_rename_and_oversized_numbers_are_refused_not_500(manager):
+    make_server(label="server-taken")
+    server = make_server()
+    renamed = manager.send("patch", f"/api/servers/{server.pk}/", {"version": 1, "label": "server-taken"})
+    assert renamed.status_code == 409 and _error(renamed) == "label_taken"
+    assert version_of(server) == 1
+    for field in ("ram_mb", "disk_gb"):
+        assert manager.send("post", "/api/servers/", {"label": f"big-{field[0]}", field: 2**31}).status_code == 400
+    assert (
+        manager.send("patch", f"/api/servers/{server.pk}/", {"version": 1, "label": "server-free"}).status_code == 200
+    )
+
+
 def test_assign_and_unassign_and_the_archived_client_rule(manager):
     client, archived = make_client(), make_client(status="archived")
     server = make_server()

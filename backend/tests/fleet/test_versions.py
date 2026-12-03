@@ -73,3 +73,32 @@ def test_two_server_assignments_on_one_version_the_second_is_refused(monkeypatch
     assert isinstance(results["first"], Server), results["first"]
     assert isinstance(results["second"], StaleVersion), results["second"]
     assert Server.objects.get(pk=server.pk).client_id == a.pk
+
+
+@RACE
+def test_archiving_a_server_whose_client_changed_after_the_first_read_is_refused(monkeypatch):
+    """The archive path reads the server's client, locks that client, then the server: a server moved to a live
+    client in between is refused as stale, never archived away from the live client."""
+    from django.db.models import QuerySet
+
+    actor = _manager("archiver-f3@example.test")
+    live = make_client(name="Client L", slug="client-l", stage="live")
+    server = make_server(status="ready")
+    original = QuerySet.first
+    moved = []
+
+    def first_then_move(self):
+        result = original(self)
+        if self.model is Server and not moved:
+            moved.append(True)
+            Server.objects.filter(pk=server.pk).update(client=live)  # what a concurrent assignment commits
+        return result
+
+    monkeypatch.setattr(QuerySet, "first", first_then_move)
+    try:
+        fleet.archive_server(actor, server, version=1, request=_request(actor))
+    except StaleVersion:
+        pass
+    else:
+        raise AssertionError("archived a live client's server")
+    assert Server.objects.get(pk=server.pk).archived_at is None
