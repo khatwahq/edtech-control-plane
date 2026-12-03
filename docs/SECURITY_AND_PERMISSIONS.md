@@ -189,16 +189,29 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
   Every other address still signs in, and host recovery (`recover_owner`) always works. The real mitigation is to
   expose the panel only over the VPN, so no stranger shares the address; until then this is accepted.
 - **Links have their own budget.** Each reset or enrolment link allows **5 credential checks** (code, password or
-  email), whatever the network, so 5 failures burn it. Each check is reserved by one conditional update **before** it
-  runs, so concurrent requests cannot get more checks than the budget. A password that fails the password policy uses
-  no attempt. The final claim is one conditional update: unused, not expired and within the budget at that moment. Redeeming a link is not subject to the account login limit (only the per-IP link limit), so a locked-out
+  email), whatever the network, so 5 failures burn it. Every check, on every path, is preceded by ONE conditional
+  update that takes an attempt and requires the link unused, not expired and under the budget; while any address of
+  the account is locked, that same statement also spends the link. So no interleaving of requests gets a sixth check.
+  A successful check then marks the link used with one conditional update (unused and not expired at that moment).
+  A password that fails the password policy uses no attempt.
+- **Reset answers the password policy before the TOTP check.** A reset with a too-weak new password gets the policy
+  messages before its TOTP code is checked, and without using an attempt. This is accepted: link tokens carry 256
+  random bits and are unguessable, so the answer only tells someone who already holds a valid token that it is valid,
+  and the policy messages are public.
+- **Rollout note.** Locks were keyed on IPv4 /24 before this change. Old /24 lock rows no longer match sign-ins (now
+  keyed on the exact address), but until they expire (one hour at most) they still count as "an address is locked",
+  so a valid link presented in that hour is spent before its credentials are checked. No installation exists yet, so
+  no data migration clears them. Redeeming a link is not subject to the account login limit (only the per-IP link limit), so a locked-out
   user can still use a valid link. If any address is locked, a valid link is spent before credentials are checked.
   Otherwise a wrong code, password or enrolment email counts against the link and the address. This includes a wrong
   email with the right password. Successful redemption, enrolment confirmation, Owner TOTP reset and host recovery
   clear every address lock.
-- **Password changes and sign-ins do not interleave.** A sign-in checks the password and creates its pending session
-  while holding the account row; a reset or enrolment redemption takes the same row lock, so a password change either
-  happens before the check (the old password fails) or after the session exists (the change revokes it).
+- **Password changes and sign-ins do not interleave, and no lock is held across a hash.** A sign-in (and an
+  enrolment redemption) reads the stored hash without a lock and verifies the password outside any transaction. A
+  short transaction then locks the account row, re-reads the stored hash and compares it with the one just verified:
+  if a reset changed it in between, the sign-in fails; otherwise the session is created in that same transaction. A
+  reset hashes the new password first, then locks the row only to write it and revoke the sessions. The row lock is
+  held for milliseconds, so concurrent sign-ins for one account never queue workers behind a password hash.
 - **Step-up proof** is bound to **one purpose**, used **once**, and valid at most **5 min** (`UserSession.step_up_at`,
   `step_up_purpose`); the endpoint answers `403 step_up_required` with that `purpose` until then. The session key
   rotates at each step-up. Only an unsafe method served by the view spends the proof. Every session write is a

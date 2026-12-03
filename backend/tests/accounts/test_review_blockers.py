@@ -11,7 +11,8 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from django.db import connection
+from django.contrib.auth.hashers import MD5PasswordHasher
+from django.db import DatabaseError, connection, transaction
 from django.test import RequestFactory
 from django.utils import timezone
 
@@ -82,15 +83,17 @@ def test_the_account_login_throttle_does_not_apply_to_a_valid_enrolment_link(use
 def test_a_reset_committed_during_a_sign_in_leaves_no_session_from_the_old_password(monkeypatch):
     staff, _ = make_user("race@example.test")
     token = _token(services.create_link(staff, AccountLink.Purpose.HOST_PASSWORD))
-    checked, reset_done = threading.Event(), threading.Event()
-    original = services.create_session
+    hashing, reset_done = threading.Event(), threading.Event()
+    original = MD5PasswordHasher.verify
 
-    def create_after_the_password_check(*args, **kwargs):
-        checked.set()  # the old password has been verified; let the reset run now
-        reset_done.wait(timeout=3)  # with the fix the reset is blocked on the user row, so this times out
-        return original(*args, **kwargs)
+    def verify_then_let_the_reset_run(self, password, encoded):
+        ok = original(self, password, encoded)  # the old password has just been verified
+        if threading.current_thread().name == "sign-in":
+            hashing.set()
+            reset_done.wait(timeout=3)
+        return ok
 
-    monkeypatch.setattr(services, "create_session", create_after_the_password_check)
+    monkeypatch.setattr(MD5PasswordHasher, "verify", verify_then_let_the_reset_run)
     results = {}
 
     def sign_in():
@@ -101,22 +104,120 @@ def test_a_reset_committed_during_a_sign_in_leaves_no_session_from_the_old_passw
 
     def reset():
         try:
-            checked.wait(timeout=5)
+            hashing.wait(timeout=5)
             services.reset_password(token, "a-brand-new-passphrase-race", "", _request("198.51.100.2"))
             results["reset"] = True
         finally:
             reset_done.set()
             connection.close()
 
-    threads = [threading.Thread(target=sign_in), threading.Thread(target=reset)]
+    threads = [threading.Thread(target=sign_in, name="sign-in"), threading.Thread(target=reset)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=30)
     assert results.get("reset") is True
-    session = results.get("session")
-    if session is not None:
-        assert UserSession.objects.get(pk=session.pk).revoked_at is not None, "a live session from the old password"
+    assert not UserSession.objects.filter(user=staff, revoked_at__isnull=True).exists(), "a live session"
+
+
+def _gate(monkeypatch, method: str, thread_name: str, user_id):
+    """In the named thread, EVERY call of the password hasher's ``method`` first checks from another connection that
+    the account row can be locked at once (NOWAIT), then pauses until released (the first call; later calls pass)."""
+    entered, release, free, original = threading.Event(), threading.Event(), [], getattr(MD5PasswordHasher, method)
+
+    def gated(self, *args, **kwargs):
+        if threading.current_thread().name == thread_name:
+            free.append(_row_lock_free(user_id))
+            entered.set()
+            release.wait(timeout=10)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(MD5PasswordHasher, method, gated)
+    return entered, release, free
+
+
+def _row_lock_free(user_id) -> bool:
+    """From another connection: can the account row be locked at once (NOWAIT)?"""
+    outcome = {}
+
+    def probe():
+        try:
+            with transaction.atomic():
+                StaffUser.objects.select_for_update(nowait=True).filter(pk=user_id).exists()
+            outcome["free"] = True
+        except DatabaseError:
+            outcome["free"] = False
+        finally:
+            connection.close()
+
+    _in_another_connection(probe)
+    return outcome["free"]
+
+
+def _run_named(name: str, work, results: dict) -> threading.Thread:
+    def run():
+        try:
+            results[name] = work()
+        except Exception as exc:  # recorded for the assertion
+            results[name] = exc
+        finally:
+            connection.close()
+
+    thread = threading.Thread(target=run, name=name)
+    thread.start()
+    return thread
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_a_sign_in_holds_no_row_lock_while_hashing_and_a_reset_can_complete(monkeypatch):
+    staff, _ = make_user("hashing@example.test")
+    token = _token(services.create_link(staff, AccountLink.Purpose.HOST_PASSWORD))
+    entered, release, free = _gate(monkeypatch, "verify", "sign-in", staff.pk)
+    results = {}
+    thread = _run_named("sign-in", lambda: services.password_login(staff.email, PASSWORD, _request()), results)
+    assert entered.wait(timeout=10)
+    reset = {}
+    _in_another_connection(
+        lambda: reset.update(
+            ok=services.reset_password(token, "a-brand-new-passphrase-nowait", "", _request("198.51.100.3"))
+        )
+    )
+    release.set()
+    thread.join(timeout=30)
+    assert free and all(free), "the account row was locked during the password hash"
+    assert "ok" in reset, "the reset could not complete during the hash"
+    assert results["sign-in"] is None  # the password changed meanwhile: the sign-in fails
+    assert not UserSession.objects.filter(user=staff, revoked_at__isnull=True).exists()
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_a_reset_holds_no_row_lock_while_hashing_the_new_password(monkeypatch):
+    staff, _ = make_user("resethash@example.test")
+    token = _token(services.create_link(staff, AccountLink.Purpose.HOST_PASSWORD))
+    entered, release, free = _gate(monkeypatch, "encode", "reset", staff.pk)
+    results = {}
+    new = "a-brand-new-passphrase-encode"
+    thread = _run_named("reset", lambda: services.reset_password(token, new, "", _request()), results)
+    assert entered.wait(timeout=10)
+    release.set()
+    thread.join(timeout=30)
+    assert free and all(free), "the account row was locked while the new password was hashed"
+    assert isinstance(results["reset"], StaffUser)
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_an_enrolment_link_redemption_holds_no_row_lock_while_hashing(monkeypatch):
+    staff, _ = make_user("enrolhash@example.test")
+    token = _token(services.create_link(staff, AccountLink.Purpose.ENROLMENT))
+    entered, release, free = _gate(monkeypatch, "verify", "redeem", staff.pk)
+    results = {}
+    redeem = lambda: services.redeem_enrolment_link(token, staff.email, PASSWORD, _request())  # noqa: E731
+    thread = _run_named("redeem", redeem, results)
+    assert entered.wait(timeout=10)
+    release.set()
+    thread.join(timeout=30)
+    assert free and all(free), "the account row was locked during the password hash"
+    assert isinstance(results["redeem"], UserSession)
 
 
 # --- blocker 3: a link has its own guess budget; the final claim is one conditional update ------------------------
@@ -175,6 +276,39 @@ def test_a_reset_link_is_burnt_after_5_wrong_codes(user, clock):
     right = {**body, "code": code(secret, clock)}
     response = post(new_client(), "/api/auth/password-reset/confirm/", right, REMOTE_ADDR="10.9.3.1")
     assert response.status_code == 400, response.content  # the right code no longer helps: the link is burnt
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_a_locked_path_request_cannot_take_a_sixth_check_after_another_request_took_the_fifth(monkeypatch):
+    staff, _ = make_user("interleave@example.test")
+    token = _token(services.create_link(staff, AccountLink.Purpose.ENROLMENT))
+    checks, verify = [], MD5PasswordHasher.verify
+    monkeypatch.setattr(MD5PasswordHasher, "verify", lambda self, *a: checks.append(1) or verify(self, *a))
+    for i in range(4):  # four wrong guesses, one per address: no lock yet
+        with pytest.raises(services.LinkError):
+            services.redeem_enrolment_link(token, staff.email, "wrong-guess", _request(f"10.{i}.4.1"))
+    assert len(checks) == 4
+    validated, go, valid_link = threading.Event(), threading.Event(), services._valid_link
+
+    def validate_then_wait(*args, **kwargs):
+        link = valid_link(*args, **kwargs)
+        if threading.current_thread().name == "locked-path":
+            validated.set()  # this request has validated the link at attempts == 4
+            go.wait(timeout=10)
+        return link
+
+    monkeypatch.setattr(services, "_valid_link", validate_then_wait)
+    results = {}
+    first = lambda: services.redeem_enrolment_link(token, staff.email, PASSWORD, _request("10.8.4.1"))  # noqa: E731
+    thread = _run_named("locked-path", first, results)
+    assert validated.wait(timeout=10)
+    with pytest.raises(services.LinkError):  # another request takes the fifth attempt (ordinary path)
+        services.redeem_enrolment_link(token, staff.email, "wrong-guess", _request("10.9.4.1"))
+    LoginLock.objects.create(user=staff, network="192.0.2.1/32", locked_until=timezone.now() + timedelta(minutes=5))
+    go.set()  # the first request now goes down the locked path
+    thread.join(timeout=30)
+    assert len(checks) == 5, f"{len(checks)} credential checks on one link"
+    assert isinstance(results["locked-path"], services.LinkError), "the sixth attempt was not refused"
 
 
 def test_a_link_that_expired_after_validation_cannot_be_claimed(user):
