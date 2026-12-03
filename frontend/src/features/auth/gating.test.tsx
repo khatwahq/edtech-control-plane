@@ -45,7 +45,7 @@ describe("protected layout", () => {
     renderAt("/", 200, ME);
     expect(await screen.findByText("Op Erator")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(screen.getByText("Nothing here yet")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome, Op Erator" })).toBeInTheDocument();
   });
 
   it("shows an error state, not the login page, when the server fails", async () => {

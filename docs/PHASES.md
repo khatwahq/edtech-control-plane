@@ -123,6 +123,39 @@ Authentication items carried from the independent review of PR #6 were completed
 - The four credential-race tests in `tests/rbac/test_lock_order.py` ignore the writer's exception: assert it is the
   expected refusal (or success), so an unrelated writer failure cannot satisfy their final-state assertions.
 
+### Skipped by PR 5, frontend basics (recorded 2026-12-03)
+
+PR 5 is frontend only and uses only endpoints that exist. Done: the audit log page (`/audit`), "My account and
+security" (`/account`; `/account/security` redirects there), the home page from `GET /api/me/`, a 404 page, route error
+boundaries, list skeletons, and the test that Redux DevTools stay off in production builds. Skipped, because the API
+has no endpoint for it:
+
+- **Change password while signed in**: there is only the reset link (`/api/auth/password-reset/`). The account page
+  points to "Forgot password". Needs an endpoint that asks for the current password and a step-up, and ends the other
+  sessions.
+- **Edit own name or email**: no profile endpoint.
+- **Sign out all other sessions at once**: no endpoint; each session is signed out on its own.
+- **A user status on the home page**: `GET /api/me/` has no status field (only a signed-in, active user gets an
+  answer). The page shows the roles, a dangerous-permission suspension and pending grants instead.
+- **Audit filters by actor name and an action list**: the API filters by actor id (a row's actor sets it) and by an
+  exact action key; there is no endpoint listing the action catalog or searching actors by name.
+- **Permission names on the home page**: `GET /api/permissions/` needs a roles or staff permission, so the home page
+  shows permission keys and scopes, not their labels.
+
+### Review notes on PR 5 (recorded 2026-12-03)
+
+The independent review (a fresh-context subagent; the Codex run stopped at its usage limit before a verdict) found
+no BLOCKER. Its NOTEs:
+
+- Fixed: `/enrol`, `/forgot-password` and `/reset-password` had no `errorElement`, so React Router's default error
+  screen (with the stack in development) would show. They now use the same error page as the other routes.
+- Fixed: DEVELOPMENT.md said to reset the recovery-code mutation "once copied". The code resets it as soon as the
+  request settles, which is safer, and the doc now says that.
+- Confirmed, no change: the audit page uses only the `cursor` of the server's page links and never follows or renders
+  them; every API value is rendered as React text (`ip` and `hash` are not shown); the audit page makes only GET
+  requests; the `/audit` gate matches the server's check; the error page never reads the error; nothing in the
+  frontend writes browser storage or cookies or logs to the console; the PHASES.md items removed by PR 5 are done.
+
 ### Deferred by PR 4, the audit chain (recorded 2026-12-03, decision 16)
 
 - **Before the first real use**: ship the audit log off the host to an object-lock (compliance mode) bucket with a
@@ -130,7 +163,6 @@ Authentication items carried from the independent review of PR #6 were completed
   Until then the owner stores `audit_anchor` lines off the server.
 - **Phase 3, with the alerts**: a Telegram sink that sends the `audit_anchor` line on a schedule (no sink interface was
   built in PR 4).
-- **PR 5**: the audit viewer page in the SPA (reads `GET /api/audit/`).
 - **Later**: retention and monthly partitioning as a host-level procedure (DEVELOPMENT.md, "Audit log"), once
   OPEN_QUESTIONS.md Q9 is answered.
 
@@ -187,8 +219,6 @@ save (the 409 carries the current state, so no second read can fail and replace 
 - Review note: the dangerous-role hint in the staff role picker now says that only a permission the user does not hold
   yet needs a step-up and waits 24 hours, and that for an invitation the wait starts at activation. If the server
   exposes which dangerous permissions an assignment would newly grant, show exactly those instead of a hint per role.
-- Redux DevTools are off in production builds (mutation arguments such as passwords and link tokens travel in
-  actions); development builds keep them. A guard that the store keeps `devTools` tied to the build mode is open.
 
 ### Follow-ups after PR 3c (recorded 2026-12-03)
 

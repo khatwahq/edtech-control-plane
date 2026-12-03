@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormError, Input } from "@/components/ui/input";
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
@@ -159,7 +160,7 @@ export function RolesPage() {
       {roles.isError ? (
         <EmptyState icon={KeyRound} title="Could not load roles" description={describeApiError(roles.error)}
           action={<Button variant="secondary" onClick={() => void roles.refetch()}>Try again</Button>} />
-      ) : !roles.data ? <Spinner /> : !roles.data.length ? (
+      ) : !roles.data ? <TableSkeleton label="Loading roles" /> : !roles.data.length ? (
         <EmptyState icon={KeyRound} title="No roles yet" />
       ) : (
         <div className="overflow-x-auto rounded-card border border-border bg-surface">

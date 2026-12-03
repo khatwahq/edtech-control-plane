@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input } from "@/components/ui/input";
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
@@ -51,7 +52,7 @@ export function StaffPage() {
 
   const failed = [users, roles, permissions].find((query) => query.isError);
   if (failed) return <QueryError title="Could not load staff" error={failed.error} retry={failed.refetch} />;
-  if (!users.data || !roles.data || (canManage && !permissions.data)) return <div role="status" aria-label="Loading staff"><Spinner /></div>;
+  if (!users.data || !roles.data || (canManage && !permissions.data)) return <TableSkeleton label="Loading staff" />;
 
   const options = {
     roles: roles.data,

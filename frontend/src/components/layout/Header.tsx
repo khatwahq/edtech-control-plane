@@ -26,8 +26,8 @@ export function Header({ me }: { me: Me }) {
         <div className="text-label font-medium text-ink">{me.name}</div>
         <div className="text-caption text-ink-muted">{me.email}</div>
       </div>
-      <Button asChild variant="ghost" size="icon" aria-label="Account security">
-        <Link to="/account/security">
+      <Button asChild variant="ghost" size="icon" aria-label="My account and security">
+        <Link to="/account">
           <ShieldCheck className="h-4 w-4" />
         </Link>
       </Button>

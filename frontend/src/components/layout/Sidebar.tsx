@@ -1,10 +1,9 @@
 import { NavLink } from "react-router";
 
-import { hasPermission } from "@/features/auth/permissions";
 import type { Me } from "@/lib/api/api";
 import { cn } from "@/lib/utils";
 
-import { NAV_ITEMS, type NavItem } from "./navigation";
+import { NAV_ITEMS, type NavItem, visibleNavItems } from "./navigation";
 
 interface SidebarProps {
   me: Me;
@@ -13,10 +12,7 @@ interface SidebarProps {
 
 /** Lists only the entries the server says this user may open. */
 export function Sidebar({ me, items = NAV_ITEMS }: SidebarProps) {
-  const visible = items.filter(({ permission, anyPermission }) =>
-    (!permission || hasPermission(me, permission)) &&
-    (!anyPermission || anyPermission.some((key) => hasPermission(me, key))),
-  );
+  const visible = visibleNavItems(me, items);
   return (
     <nav aria-label="Main" className="flex h-full w-60 shrink-0 flex-col border-e border-border bg-surface">
       <ul className="flex-1 space-y-1 px-3 py-2">
