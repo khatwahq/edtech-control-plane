@@ -71,7 +71,86 @@ uv pip compile requirements/dev.in  --generate-hashes --python-version 3.13 --py
 ```
 
 Frontend: `npm install <pkg>@<exact version>` (`.npmrc` has `save-exact`), commit `package-lock.json`. CI installs with
-`npm ci` and `pip install --require-hashes`. Dependabot opens update PRs; a human merges them.
+`npm ci` and `pip install --require-hashes`; the backend image installs with `--require-hashes` too, so a requirement
+without a hash, or a file whose hash changed, fails the build. Dependabot opens update PRs; a human merges them.
+
+Dependabot (`.github/dependabot.yml`) proposes minor and patch updates only, grouped into one PR per ecosystem per week,
+at most 3 open per ecosystem. Major versions, and a new Python (3.14+), Node (25+), nginx (1.31+) or Postgres line,
+are manual: one reviewed PR that also updates the docs, the guards and every place the version is named. Security
+updates are separate PRs and stay on.
+
+## Build hardening
+
+### Images
+
+| Image | Built from | Runs as | Notes |
+| --- | --- | --- | --- |
+| backend (dev) | `backend/Dockerfile` | `app` (system user) | `pip install --require-hashes`; the production image comes in a later phase |
+| SPA | `frontend/Dockerfile` | build: `node`; serve: uid 101 | `npm ci --ignore-scripts` from the lockfile; served by `nginx-unprivileged` on port **8080** |
+
+The SPA image serves files only (`frontend/nginx/spa.conf`). In production the edge nginx on the VPS terminates TLS,
+proxies `cp.<domain>/` to the SPA container on 8080 and `cp.<domain>/api/` straight to gunicorn, so the API still has
+exactly one proxy (`NUM_PROXIES = 1`, "Proxies and throttling" below). There is no production compose file yet; it
+maps no host port for the SPA, only the edge reaches it. Locally: `docker build -t control-plane-spa frontend` and
+`docker run --rm -p 127.0.0.1:8080:8080 control-plane-spa`.
+
+### SPA security headers and CSP
+
+`frontend/nginx/security-headers.conf` is included in every location (an `add_header` in a location replaces the
+inherited ones). It sets the CSP below, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: same-origin`, a `Permissions-Policy` that denies the features listed in that file (84 on
+2026-12-03, client hints and `unload` included; the SPA uses none of them; `ch-ua-high-entropy-values` also gates a
+JavaScript API, `navigator.userAgentData.getHighEntropyValues()`). Any feature not listed keeps its browser default,
+often `self`, so the list is reviewed when a browser adds a feature: `verify-spa.mjs` compares the configured list
+exactly, and `document.permissionsPolicy.allowedFeatures()` in Chrome on the served page shows what is still allowed (it
+returned an empty list on 2026-12-03). Allow a feature only when the app starts using it. It also sets `Cross-Origin-Opener-Policy`/`Cross-Origin-Resource-Policy: same-origin`. The page is
+`Cache-Control: no-store` (its nonce changes per response); `/assets/` carry the one-year immutable header only on the statuses
+nginx adds a header to without `always` (200, 201, 204, 206, 301, 302, 303, 304, 307 and 308, so a 206 or 304 can carry
+it too). A missing asset is a 404 without that header, never the page; a client or cache may still cache that 404
+heuristically for a short time.
+
+```
+default-src 'self'; script-src 'self';
+style-src 'self' 'nonce-<per response>' 'sha256-<sonner's stylesheet>' 'sha256-<empty string>';
+img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
+frame-ancestors 'none'
+```
+
+No inline script, no `eval`, no `'unsafe-inline'` anywhere. Two libraries insert `<style>` elements at run time, so
+`style-src` allows exactly those:
+
+- **sonner** inserts one fixed stylesheet when it loads: allowed by its hash. It first appends the element empty, so the
+  hash of the empty string is listed too; the browser checks the element again when its text is added, so that hash
+  allows an empty stylesheet and nothing else (a test injection proved it).
+- **Radix's scroll lock** (react-style-singleton, used by every modal dialog) writes a stylesheet with pixel values, so
+  a hash cannot work. It tags its element with the nonce: nginx writes `$request_id` (128 random bits) into the page's
+  `csp-nonce` meta tag and into the header on every response, and `src/cspNonce.ts` hands it to the library and removes
+  the tag. The nonce allows styles only.
+
+**HSTS is not set by this image**: it does not terminate TLS. The edge nginx sets `Strict-Transport-Security` on every
+HTTPS response of `cp.<domain>` (the two steps in SECURITY_AND_PERMISSIONS.md §2).
+
+`frontend/scripts/verify-spa.mjs` checks this, and CI runs it in the frontend job: statically after `npm run build`
+(the exact directives, no `unsafe-*`/wildcard/scheme sources, the sonner hash recomputed from `node_modules`, no inline
+script, event handler or style in `dist/index.html`, no `eval`/`new Function` or `data:` URI in the bundle), then
+against the built image (`--url`: the served CSP equals the configured one with that response's nonce, the nonce
+differs per response, every header is served, the image does not run as root). **A sonner update that changes its
+stylesheet fails this check**: put the new hash it prints into `security-headers.conf`.
+
+### Image digests
+
+Every `FROM` and every compose or workflow `image:` names `<image>:<tag>@sha256:<digest>`: the digest is what is
+pulled, the tag says what it is (the `image digests` guard fails otherwise). Digests are those of the multi-platform
+index, resolved from the registry, never typed by hand:
+
+```sh
+docker buildx imagetools inspect node:24-alpine --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])'
+```
+
+To update a pinned image safely: resolve the digest for the **same tag**, replace it in every file that names that image
+(the postgres image is in both `docker-compose.dev.yml` and `.github/workflows/ci.yml`; no Dependabot ecosystem reads
+the workflow's service image), rebuild what uses it, run the full checks, and let CI pass before merging. A tag change
+(a new line) is a manual major update (above).
 
 ## Guard tests (`backend/tests/guards/`)
 
@@ -88,6 +167,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | processes | `shell=True`; `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, also through `import os as o`, `from os import system` and `getattr(os, "system")` |
 | Celery | serializers other than JSON in the configured app; `pickle` in code |
 | CORS | `corsheaders`, `CORS_*` settings or `Access-Control-Allow-Origin` anywhere in the repo; any `Access-Control-*` header on a response |
+| image digests | a Dockerfile `FROM` (other than an earlier stage or `scratch`) or a compose/workflow `image:` (`.yml` or `.yaml`, block or flow style) that is not `<image>:<tag>@sha256:<64 hex>`, including an image named through a build argument; the scan must find the backend and SPA Dockerfiles, the dev compose file and the CI workflow |
 | browser storage | `localStorage`, `sessionStorage`, `indexedDB`, an `Authorization` header or a bearer token in `frontend/src` (ESLint enforces the same) |
 | app boundaries | an app importing another app's modules other than `services`/`models` (`core` excepted); the guard's app list must equal the project's own `INSTALLED_APPS` |
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |

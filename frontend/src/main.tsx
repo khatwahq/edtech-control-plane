@@ -1,3 +1,5 @@
+import "./cspNonce"; // first: sets the style nonce before anything renders
+
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 

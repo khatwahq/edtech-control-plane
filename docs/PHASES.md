@@ -27,9 +27,12 @@ Acceptance of **phase 1, PR 3**, before the first scoped model:
 - The queryset guard also scans services, serializers and mixins, and catches `get_object_or_404`, related managers and
   `prefetch_related`.
 - The SPA's CSP at nginx (`sonner` injects a style element, so `style-src` needs a nonce or hash, not `'unsafe-inline'`).
+  Done in PR 3c (hash for sonner, a per-response nonce for Radix's scroll lock).
 - Dependabot works with the hashed requirements files (or is replaced by a job that recompiles them).
-- `npm ci` does not run as root in the frontend dev container.
-- The image digests in `docker-compose.dev.yml` and CI are verified against the registries.
+- `npm ci` does not run as root in the frontend dev container. The SPA image builds as `node` since PR 3c; the dev
+  container still runs as root (see "Follow-ups after PR 3c").
+- The image digests in `docker-compose.dev.yml` and CI are verified against the registries. Done 2026-12-03 in PR 3c
+  (all four matched); the `image digests` guard now requires a digest on every image.
 
 Acceptance of **phase 1, PR 2**:
 
@@ -136,3 +139,36 @@ Authentication items carried from the independent review of PR #6 were completed
   exposes which dangerous permissions an assignment would newly grant, show exactly those instead of a hint per role.
 - Redux DevTools are off in production builds (mutation arguments such as passwords and link tokens travel in
   actions); development builds keep them. A guard that the store keeps `devTools` tied to the build mode is open.
+
+### Follow-ups after PR 3c (recorded 2026-12-03)
+
+- Skipped: running `npm ci` as a non-root user in the **dev** frontend container. Its `node_modules` named volume is
+  root-owned, so switching the service to `user: node` breaks every existing checkout until the volume is recreated,
+  and a fresh volume is root-owned too unless a small dev image creates `/app/node_modules` as `node`. Needs the
+  owner's decision: add that dev image and recreate the volume once (`docker compose down` and remove
+  `control-plane-dev_frontend_node_modules`).
+- Skipped: a production compose file and the edge nginx (TLS, the four server blocks, HSTS). They belong to the deploy
+  phase; DEVELOPMENT.md ("Build hardening") states what they must do with the SPA image: proxy `/` to it on 8080, send
+  `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
+- Dependabot may not open a security PR that needs a major bump while majors are ignored: GitHub's docs say plainly
+  that `allow` `update-types` affect version updates only, but not what an `ignore` of semver-major does to security
+  updates. Verify in the repository's GitHub settings and on the first such alert (alerts are never suppressed); if the
+  PR was suppressed, do the update by hand.
+- Dependabot and the uv-compiled, hashed requirements files: confirm on the first pip PR that it rewrites both files with
+  hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
+- The SPA's CSP has no `report-to` endpoint: violations are visible only in the browser console. Add a reporting
+  endpoint when the API has a place for it.
+- Review notes on PR 3c, all addressed in the PR: the verification script now compares the whole Permissions-Policy
+  list in both modes (it checked two features and skipped the header when live); the image-digest guard also reads
+  `.yaml` files and flow-style `image:` keys; the github-actions updates follow the same minor/patch grouping, cap and
+  manual majors; a missing asset's 404 no longer carries the one-year immutable cache header.
+- The Permissions-Policy deny-list needs review when browsers add features: a feature not listed keeps its browser
+  default. Recheck with `document.permissionsPolicy.allowedFeatures()` in Chrome on the served page (empty on
+  2026-12-03).
+- `verify-spa.mjs` checks a fixed list and cannot see Chrome's effective policy; the Chrome re-check above stays manual.
+- The image-digest guard handles quoted `"image":` keys and covers flow-style YAML and `.yaml` files (a line-based
+  heuristic: an image spread over several lines, or set through YAML anchors or variables, is not seen).
+- Re-verification notes on PR 3c: `unload` and the client hints are now denied too (`ch-ua-high-entropy-values` also
+  gates `navigator.userAgentData.getHighEntropyValues()`); the digest guard reads quoted `"image":` keys; the docs say
+  the immutable header is added on success statuses only, not that a 404 is never cached. The verify script compares a
+  fixed list; it cannot see the browser's effective policy, which stays a manual check (above).

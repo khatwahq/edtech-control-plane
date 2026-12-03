@@ -589,6 +589,51 @@ def scan_browser_storage(text: str, path: Path) -> list[str]:
     return violations
 
 
+# --- base images: every image is pinned by digest ---------------------------------------------------------------------
+#
+# A Dockerfile ``FROM`` and a compose/workflow ``image:`` must name ``<image>:<tag>@sha256:<64 hex>``: the digest is
+# what is pulled, the tag is for people (docs/DEVELOPMENT.md, "Image digests"). ``FROM <earlier stage>`` and
+# ``FROM scratch`` need none. A line-based heuristic: an image named through a build argument or a variable fails, on
+# purpose.
+
+_PINNED_IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*(?::[0-9]+)?(?:/[a-z0-9._-]+)*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$")
+_FROM_LINE = re.compile(r"^\s*FROM\s+(?P<rest>.+?)\s*$", re.IGNORECASE)
+_IMAGE_KEY = re.compile(r"(?<![\w-])[\"']?image[\"']?:\s*[\"']?(?P<ref>[^\"'\s#,}]+)")  # block and flow style
+
+
+def image_pin_files() -> list[Path]:
+    """Every Dockerfile, compose file and workflow of the repository (``node_modules`` and ``.git`` excluded)."""
+    patterns = ("**/Dockerfile", "**/Dockerfile.*", "**/*.Dockerfile")
+    patterns += tuple(f"**/{name}.{ext}" for name in ("docker-compose*", "compose*") for ext in ("yml", "yaml"))
+    found = {path for pattern in patterns for path in REPO_ROOT.glob(pattern)}
+    for ext in ("yml", "yaml"):
+        found |= set((REPO_ROOT / ".github" / "workflows").glob(f"*.{ext}"))
+    skip = {"node_modules", ".git", "dist", "fixtures"}
+    return sorted(path for path in found if path.is_file() and not skip & set(path.relative_to(REPO_ROOT).parts))
+
+
+def scan_image_pins(text: str, path: Path) -> list[str]:
+    violations: list[str] = []
+    stages: set[str] = set()
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        refs: list[str] = []
+        if match := _FROM_LINE.match(line):
+            words = [word for word in match["rest"].split() if not word.startswith("--")]
+            if len(words) >= 3 and words[1].lower() == "as":
+                stages.add(words[2].lower())
+            ref = words[0] if words else ""
+            if ref.lower() not in stages and ref != "scratch":
+                refs.append(ref)
+        else:
+            refs = [found["ref"] for found in _IMAGE_KEY.finditer(line)]
+        for ref in refs:
+            if not _PINNED_IMAGE.match(ref):
+                violations.append(
+                    f"{_rel(path)}:{lineno}: image {ref!r} is not pinned as <image>:<tag>@sha256:<digest>"
+                )
+    return violations
+
+
 # --- credential writers: the account row is locked and its status checked before any credential write -----------------
 #
 # A heuristic over the modules that write credentials (docs/DEVELOPMENT.md, "Credential writers"): in every function,

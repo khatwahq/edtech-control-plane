@@ -1,15 +1,95 @@
-# Security updates arrive as PRs and are merged by a human (ARCHITECTURE.md §9).
+# Update PRs are merged by a human after CI is green (ARCHITECTURE.md §9).
+#
+# Major updates are manual. On 2026-12-03 we closed the major-jump PRs Dependabot had opened: a major version (and a new
+# Python, Node, nginx or Postgres line) changes behaviour and needs its own reviewed PR with the docs and guards updated,
+# not a bot bump. So version updates here are minor and patch only, grouped into one PR per ecosystem per week, with at
+# most 3 open at a time.
+#
+# Security updates stay on (repository setting "Dependabot security updates"). They are separate PRs; groups below apply
+# to version updates only, and open-pull-requests-limit does not cap them. Whether an ignored major version also
+# suppresses a security PR that needs it is not stated plainly by GitHub's docs: Dependabot *alerts* are never affected,
+# so a major-only fix still shows up as an alert and is then done by hand (docs/PHASES.md).
 version: 2
+
 updates:
   - package-ecosystem: pip
     directory: /backend/requirements
     schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      pip-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Dockerfiles (backend dev image, frontend SPA image). Digests and patch tags only; a new language or server line is
+  # manual: Python 3.14+, Node 25+ (odd Node lines are not LTS), nginx 1.31+ (odd nginx lines are mainline).
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        versions: [">=3.14"]
+      - dependency-name: node
+        versions: [">=25"]
+      - dependency-name: nginxinc/nginx-unprivileged
+        versions: [">=1.31"]
+    groups:
+      docker-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # docker-compose.dev.yml (Postgres, Redis, Node). The postgres service image in .github/workflows/ci.yml is not read
+  # by any ecosystem: update it by hand together with the compose file (docs/DEVELOPMENT.md, "Image digests").
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        versions: [">=3.14"]
+      - dependency-name: node
+        versions: [">=25"]
+      - dependency-name: nginxinc/nginx-unprivileged
+        versions: [">=1.31"]
+    groups:
+      compose-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Actions are pinned by commit SHA with the version in a comment; a new major is manual like the rest.
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
-  - package-ecosystem: docker
-    directory: /backend
-    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]

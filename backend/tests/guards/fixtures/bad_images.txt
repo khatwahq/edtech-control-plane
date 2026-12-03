@@ -1,0 +1,23 @@
+# Dockerfile lines
+FROM python:3.13-slim
+FROM python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+ARG BASE=node:24-alpine
+FROM ${BASE} AS build
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS good
+FROM good
+FROM scratch
+# compose / workflow lines
+services:
+  a:
+    image: redis:latest
+  b:
+    image: postgres:17-alpine
+  c:
+    image: "nginx:1.30-alpine"
+  e: { image: nginx:1.30-alpine, restart: always }
+  g: { "image": "node:24-alpine" }
+  h:
+    'image': python:3.13-slim
+  f: { image: "redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483" }
+  d:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
