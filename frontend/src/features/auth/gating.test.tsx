@@ -15,7 +15,10 @@ const ME: Me = { id: "u1", email: "op@example.test", name: "Op Erator", permissi
 function renderAt(path: string, status: number, body: unknown) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })),
+    vi.fn(async (request: Request) => new Response(
+      JSON.stringify(new URL(request.url).pathname === "/api/me/" ? body : []),
+      { status, headers: { "Content-Type": "application/json" } },
+    )),
   );
   const store = configureStore({
     reducer: { [api.reducerPath]: api.reducer },
@@ -66,6 +69,27 @@ describe("protected layout", () => {
     );
     expect(await screen.findByText("The control plane is not answering")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/servers");
+  });
+
+  it.each([
+    ["/staff", "Staff"],
+    ["/roles", "Roles"],
+  ])("hides the nav link and denies direct access to %s without a read permission", async (path, label) => {
+    renderAt(path, 200, ME);
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(screen.queryByRole("link", { name: label })).toBeNull();
+  });
+
+  it.each([
+    ["/staff", "Staff", "users.view"],
+    ["/staff", "Staff", "users.manage"],
+    ["/roles", "Roles", "users.view"],
+    ["/roles", "Roles", "users.manage"],
+    ["/roles", "Roles", "roles.manage"],
+  ])("opens %s and shows its %s link with %s", async (path, label, permission) => {
+    renderAt(path, 200, { ...ME, permissions: { [permission]: "all" } });
+    expect(await screen.findByRole("heading", { name: label })).toBeVisible();
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", path);
   });
 
   it("shows not found inside the shell", async () => {

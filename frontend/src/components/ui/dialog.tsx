@@ -12,13 +12,18 @@ export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
-export function DialogContent({ className, children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+export function DialogContent({
+  className, children, variant = "center", ...props
+}: ComponentProps<typeof DialogPrimitive.Content> & { variant?: "center" | "sheet" }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-ink/40" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-card border border-border bg-surface p-6 shadow-overlay",
+          "fixed z-50 w-full max-w-lg border-border bg-surface p-6 shadow-overlay",
+          variant === "sheet"
+            ? "inset-y-0 end-0 overflow-y-auto border-s"
+            : "start-1/2 top-1/2 -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 rounded-card border",
           className,
         )}
         {...props}

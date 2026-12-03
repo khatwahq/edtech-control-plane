@@ -120,6 +120,50 @@ describe("sign-in", () => {
 });
 
 describe("enrolment", () => {
+  const linkRequest = "POST /api/auth/enrolment-link/";
+  const newPassword = "a-test-only-password";
+
+  async function openInvitation(answer: Answer, confirmation = newPassword) {
+    window.history.replaceState(null, "", "/enrol#token=example-invitation");
+    const sent = stubApi({ "GET /api/auth/csrf/": [200, {}], [linkRequest]: answer });
+    renderApp("/enrol");
+    const user = userEvent.setup();
+    expect(screen.getByRole("radio", { name: "I was invited and need to choose a password" })).toBeChecked();
+    await user.type(screen.getByLabelText("Email"), "invitee@example.test");
+    await user.type(screen.getByLabelText("New password"), newPassword);
+    await user.type(screen.getByLabelText("Confirm new password"), confirmation);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    return sent;
+  }
+
+  it("accepts an invitation with the chosen password and continues to authenticator setup", async () => {
+    const sent = await openInvitation([200, { next: "enrolment" }]);
+    expect(await screen.findByRole("button", { name: "Show my QR code" })).toBeInTheDocument();
+    expect(sent.find((request) => request.key === linkRequest)?.body).toEqual({
+      token: "example-invitation", email: "invitee@example.test", new_password: newPassword,
+    });
+  });
+
+  it("requires matching passwords before redeeming an invitation", async () => {
+    const sent = await openInvitation([200, {}], "different-test-password");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The passwords don't match.");
+    expect(sent.some((request) => request.key === linkRequest)).toBe(false);
+  });
+
+  it("associates password validation errors with the new password input", async () => {
+    await openInvitation([400, { code: "invalid", message: "Invalid.", fields: { new_password: ["Too common.", "Too similar."] } }]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too common. Too similar.");
+    expect(screen.getByLabelText("New password")).toHaveAccessibleDescription(/Too common\. Too similar\./);
+  });
+
+  it("uses a generic link error for an invalid invitation", async () => {
+    await openInvitation([400, { code: "invalid_link", message: "Internal details.", fields: {} }]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This link is not valid, has been used or has expired, or the details don't match. Check which option applies to you, or ask for a new link.",
+    );
+    expect(screen.queryByText("Internal details.")).not.toBeInTheDocument();
+  });
+
   it("takes the link token from the fragment, shows the QR, then the recovery codes once", async () => {
     window.history.replaceState(null, "", "/enrol#token=abc.def");
     const sent = stubApi({
@@ -133,10 +177,13 @@ describe("enrolment", () => {
     const router = renderApp("/enrol");
     expect(window.location.hash).toBe(""); // removed from the address bar at once
     const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "I already have a password (my authenticator was reset)" }));
     await user.type(screen.getByLabelText("Email"), "op@example.test");
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(sent.find((s) => s.key === "POST /api/auth/enrolment-link/")?.body).toMatchObject({ token: "abc.def" });
+    expect(sent.find((s) => s.key === linkRequest)?.body).toEqual({
+      token: "abc.def", email: "op@example.test", password: "a-long-password",
+    });
     await user.click(await screen.findByRole("button", { name: "Show my QR code" }));
     expect(await screen.findByRole("img", { name: /QR code/ })).toBeInTheDocument();
     await user.type(screen.getByLabelText("Authenticator code"), "654321");

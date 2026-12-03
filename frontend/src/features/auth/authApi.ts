@@ -44,6 +44,10 @@ export const authApi = api.injectEndpoints({
       query: (body) => ({ url: "auth/enrolment-link/", method: "POST", body }),
       extraOptions: FORM,
     }),
+    acceptInvitation: build.mutation<{ next: NextStage }, { token: string; email: string; new_password: string }>({
+      query: (body) => ({ url: "auth/enrolment-link/", method: "POST", body }),
+      extraOptions: FORM,
+    }),
     requestPasswordReset: build.mutation<unknown, { email: string }>({
       query: (body) => ({ url: "auth/password-reset/", method: "POST", body }),
       extraOptions: FORM,
@@ -81,6 +85,7 @@ export const {
   useStartEnrolmentMutation,
   useConfirmEnrolmentMutation,
   useRedeemEnrolmentLinkMutation,
+  useAcceptInvitationMutation,
   useRequestPasswordResetMutation,
   useConfirmPasswordResetMutation,
   useLogoutMutation,
@@ -96,5 +101,10 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "step_up.test": "Test the confirmation step",
   "recovery_codes.regenerate": "Replace your recovery codes",
   "users.reset_totp": "Reset another user's authenticator",
+  "rbac.dangerous_grant": "Grant a dangerous permission",
+  "users.invite": "Invite someone with a dangerous permission",
+  "users.reinvite": "Re-invite someone with a dangerous permission",
+  "users.deactivate": "Deactivate a staff user",
+  "users.cancel_wait": "End another user's waiting period",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };
