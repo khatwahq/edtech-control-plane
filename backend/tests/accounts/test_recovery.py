@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from accounts import services, totp
 from accounts.models import AccountLink, RecoveryCode, StaffUser, UserSession
+from audit.models import AuditEvent
 from rbac import services as rbac
 from vault import services as vault
 
@@ -322,8 +323,9 @@ def test_recover_owner_does_exactly_what_the_docs_say(clock, caplog):
     assert not lost.has_totp and lost.enrolment_link_required
     assert lost.dangerous_suspended_until - timezone.now() > timedelta(hours=47)
     assert old_session.get("/api/me/").status_code == 401
-    host_events = [r.getMessage() for r in caplog.records if "owner.recovered_on_host" in r.getMessage()]
-    assert host_events and '"actor_type": "host"' in host_events[0]
+    [event] = AuditEvent.objects.filter(action="host.recover_owner")
+    assert (event.actor_id, event.actor_label, event.target_id) == (None, "host", str(lost.pk))
+    assert event.details["sign_in_reset"] is True
     for link in links:  # terminal only
         token = _token(link)
         assert token not in caplog.text and all(token not in m.body for m in mail.outbox)

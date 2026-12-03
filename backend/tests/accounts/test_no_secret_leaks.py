@@ -9,6 +9,8 @@ import pytest
 from django.conf import settings
 from django.core import mail
 
+from accounts.models import UserSession
+from audit.models import AuditEvent
 from audit.services import record
 
 from .conftest import PASSWORD, code, cookie, make_user, new_client, post
@@ -68,27 +70,22 @@ def test_a_full_journey_leaks_no_secret_into_logs_or_other_responses(caplog, clo
             if not allowed:
                 assert value not in body, f"{name} is in the response of {path}"
     assert settings.SESSION_COOKIE_NAME not in logs
+    # The audit table (PR 4): the journey's events are there, and none holds a secret, a cookie or a session id.
+    rows = list(AuditEvent.objects.order_by("seq").values())
+    assert {"auth.mfa_enrolled", "auth.step_up"} <= {row["action"] for row in rows}
+    stored = json.dumps(rows, default=str)
+    for name, value in secrets_.items():
+        assert value not in stored, f"{name} is in the audit log"
+    sessions = [str(pk) for pk in UserSession.objects.values_list("pk", flat=True)]
+    assert sessions and not any(pk in stored for pk in sessions)
 
 
-def test_audit_redacts_secret_keys_and_rejects_unknown_actor_types(caplog):
-    caplog.set_level(logging.INFO, logger="audit")
-    event = record(
-        "test.event",
-        changes={
-            "password": "p",
-            "nested": {"totp_secret": "s", "recovery_codes": ["a"], "name": "kept"},
-            "fingerprint": "f1",
-            "session_key": "k",
-        },
-    )
-    assert event["changes"] == {
-        "password": "<redacted>",
-        "nested": {"totp_secret": "<redacted>", "recovery_codes": "<redacted>", "name": "kept"},
-        "fingerprint": "f1",
-        "session_key": "<redacted>",
-    }
-    logged = json.loads(caplog.records[-1].getMessage().split(" ", 1)[1])
-    # guard: not-a-secret: a test assertion on test values, not a runtime check
-    assert logged["action"] == "test.event" and logged["changes"]["password"] == "<redacted>"
+def test_audit_refuses_secret_fields_unknown_actions_and_unknown_actors():
+    # PR 4: a secret-named or undeclared detail field is refused (not redacted), so nothing is written at all.
+    for field in ("password", "token", "secret", "code", "session_key", "recovery_codes"):
+        with pytest.raises(ValueError):
+            record("auth.step_up", details={field: "x"})
+    with pytest.raises(KeyError):
+        record("test.event")
     with pytest.raises(ValueError):
-        record("x", actor_type="robot")
+        record("auth.step_up", actor="robot")

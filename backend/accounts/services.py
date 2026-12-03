@@ -8,6 +8,7 @@ secrets, recovery codes, link tokens), and never logged or passed to ``audit.rec
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import secrets
 import uuid
@@ -66,25 +67,30 @@ def ua_hash(request) -> str:
     return hashlib.sha256(request.META.get("HTTP_USER_AGENT", "").encode("utf-8", "replace")).hexdigest()
 
 
-def audit_context(request, session: UserSession | None = None) -> dict:
-    if request is None:
-        return {}
-    session = session if session is not None else getattr(request, "staff_session", None)
-    return {
-        "ip": client_ip(request),
-        "user_agent": request.META.get("HTTP_USER_AGENT", ""),
+def _record(action: str, request=None, *, user=None, actor=None, outcome: str = audit.SUCCESS, details=None) -> None:
+    """One audit event about the account ``user`` (the target); ``actor`` defaults to that account (self-service).
+    Inside the transaction of the change it describes (audit.services); never a secret in ``details``."""
+    audit.record(
+        action,
+        actor=user if actor is None else actor,
+        target_type="staff_user" if user is not None else "",
+        target_id=user.pk if user is not None else None,
+        outcome=outcome,
+        request=request,
+        details=details,
+    )
+
+
+def _log_only(action: str, request=None, *, user=None, **fields) -> None:
+    """A failed unauthenticated attempt: logged, never written to the audit table (the throttle and lockout counters
+    hold it; an attacker must not be able to flood the audit log)."""
+    entry = {
+        "action": action,
+        "user_id": str(user.pk) if user is not None else None,
         "request_id": getattr(request, "request_id", None),
-        "session_id": session.pk if session is not None else None,
+        **fields,
     }
-
-
-def _record(action: str, request=None, *, user=None, session=None, **fields) -> None:
-    context = audit_context(request, session)
-    context.update(fields)
-    context.setdefault("actor_id", user.pk if user is not None else None)
-    context.setdefault("target_type", "staff_user" if user is not None else None)
-    context.setdefault("target_id", user.pk if user is not None else None)
-    audit.record(action, **context)
+    logging.getLogger("audit").info("attempt %s", json.dumps(entry, sort_keys=True, default=str))
 
 
 # --- tokens: "<uuid hex>.<secret>" -----------------------------------------------------------------------------
@@ -152,23 +158,30 @@ def rotate(session: UserSession, request, **changes) -> bool:
 
 
 def revoke(session: UserSession, reason: str, request=None) -> None:
-    # guard: unscoped-ok: a conditional write on the session row this function was given
-    updated = UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(
-        revoked_at=timezone.now(), revoked_reason=reason
-    )
+    """Ends one session and records it in the same transaction (``auth.signed_out`` for a sign-out, otherwise
+    ``auth.session_revoked`` by the system with the reason)."""
+    with transaction.atomic():
+        # guard: unscoped-ok: a conditional write on the session row this function was given
+        updated = UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(
+            revoked_at=timezone.now(), revoked_reason=reason
+        )
+        if updated and reason == "logout":
+            _record("auth.signed_out", request, user=session.user)
+        elif updated:
+            _record(
+                "auth.session_revoked",
+                request,
+                user=session.user,
+                actor=audit.SYSTEM,
+                details={"reason": reason, "count": 1},
+            )
     session.revoked_at = session.revoked_at or timezone.now()
     session.revoked_reason = session.revoked_reason or reason
-    if updated:
-        _record(
-            "auth.session.revoked",
-            request,
-            user=session.user,
-            session=session,
-            changes={"revoked_session": str(session.pk), "reason_code": reason},
-        )
 
 
-def revoke_all(user: StaffUser, reason: str, request=None, *, keep: UserSession | None = None) -> int:
+def revoke_all(user: StaffUser, reason: str, request=None, *, keep: UserSession | None = None, actor=None) -> int:
+    """Ends every live session of ``user`` (but ``keep``) and records it in the same transaction. A caller that keeps
+    working after this call wraps its transaction in ``audit.batch()`` (the head lock is the last lock)."""
     # guard: unscoped-ok: revokes every session of the given user (a system action, nothing is shown)
     sessions = UserSession.objects.filter(user=user, revoked_at__isnull=True)
     if keep is not None:
@@ -177,8 +190,14 @@ def revoke_all(user: StaffUser, reason: str, request=None, *, keep: UserSession 
         ids = _ordered_lock(sessions)  # lock order step 3: session rows by ascending id
         # guard: unscoped-ok: the session rows of the given user locked just above
         count = UserSession.objects.filter(pk__in=ids).update(revoked_at=timezone.now(), revoked_reason=reason)
-    if count:
-        _record("auth.session.revoked_all", request, user=user, changes={"count": count, "reason_code": reason})
+        if count:
+            _record(
+                "auth.session_revoked",
+                request,
+                user=user,
+                actor=actor or audit.SYSTEM,
+                details={"reason": reason, "count": count},
+            )
     return count
 
 
@@ -219,21 +238,18 @@ def resolve_session(request) -> SessionCheck:
 
     changes: dict = {}
     current_prefix = ip_prefix(client_ip(request))
-    if current_prefix != session.ip_prefix:
-        _record(
-            "auth.session.ip_changed",
-            request,
-            user=session.user,
-            session=session,
-            changes={"ip_prefix": [session.ip_prefix, current_prefix]},
-        )
+    ip_changed = current_prefix != session.ip_prefix
+    if ip_changed:
         changes.update(ip_prefix=current_prefix, ip=client_ip(request))
         if session.stage == Stage.FULL:
             changes["ip_change_pending"] = True
     if changes or now - session.last_seen_at >= timedelta(seconds=_conf("LAST_SEEN_WRITE_SECONDS")):
         changes["last_seen_at"] = now
-        # guard: unscoped-ok: a write on the session row of this request
-        UserSession.objects.filter(pk=session.pk).update(**changes)
+        with transaction.atomic():
+            # guard: unscoped-ok: a write on the session row of this request
+            UserSession.objects.filter(pk=session.pk).update(**changes)
+            if ip_changed:  # recorded last, in the same transaction
+                _record("auth.session_ip_changed", request, user=session.user)
         for name, value in changes.items():
             setattr(session, name, value)
     return SessionCheck(session, "ok")
@@ -362,14 +378,16 @@ def register_failure(user: StaffUser, request=None) -> None:
     seconds = _backoff(lock.failures, _conf("LOCKOUT_BASE_SECONDS"), _conf("LOCKOUT_MAX_SECONDS"))
     if seconds:
         lock.locked_until = now + timedelta(seconds=seconds)
+    lock.save()
+    if seconds:  # a lockout transition (not every failure): recorded last, after the lock row is written
         _record(
             "auth.lockout",
             request,
             user=user,
-            result="denied",
-            changes={"failures": lock.failures, "locked_seconds": seconds},
+            actor=None,
+            outcome=audit.REFUSED,
+            details={"failures": lock.failures, "locked_seconds": seconds},
         )
-    lock.save()
 
 
 def _clear_failures(user: StaffUser, request=None) -> None:
@@ -430,16 +448,9 @@ def password_login(email: str, password: str, request) -> UserSession | None:
                 stage = Stage.MFA_PENDING if user.has_totp else Stage.ENROLMENT
                 session = create_session(user, request, stage)
     if session is None:
-        _record(
-            "auth.login.failed",
-            request,
-            user=user,
-            result="denied" if reason else "failed",
-            reason=reason,
-            changes={"step": "password"},
-        )
+        _log_only("auth.login.failed", request, user=user, step="password", reason=reason)
         return None
-    _record("auth.login.password_ok", request, user=user, session=session, changes={"next": stage})
+    _log_only("auth.login.password_ok", request, user=user, next=stage)  # the sign-in is recorded after the TOTP
     return session
 
 
@@ -486,17 +497,22 @@ def _mfa_failure(session: UserSession, request, step: str) -> None:
     UserSession.objects.filter(pk=session.pk).update(mfa_failures=F("mfa_failures") + 1)
     register_failure(session.user, request)
     session.refresh_from_db(fields=["mfa_failures"])
-    _record("auth.login.failed", request, user=session.user, session=session, result="failed", changes={"step": step})
+    _log_only("auth.login.failed", request, user=session.user, step=step)
     if session.mfa_failures >= _conf("MFA_MAX_FAILURES_PER_SESSION"):
         revoke(session, "too_many_failures", request)
         _set_cookie(request, None)
 
 
-@transaction.atomic
 def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: str = "") -> str | None:
     """Step 2, on an ``mfa_pending`` session. Returns the next stage (``full``, or ``enrolment`` after a recovery
     code) or None. Lock order: the account row first, then this session, then the recovery code or the address lock;
-    a deactivation takes the account row first too, so neither holds a row the other is already waiting on."""
+    a deactivation takes the account row first too, so neither holds a row the other is already waiting on. The
+    audit events (a lockout, a revoked session, the sign-in) are appended when the transaction's work is done."""
+    with transaction.atomic(), audit.batch():
+        return _verify_mfa(session, request, code=code, recovery_code=recovery_code)
+
+
+def _verify_mfa(session: UserSession, request, *, code: str, recovery_code: str) -> str | None:
     try:
         user = locked_account(session.user_id)  # step 1: a deactivation that committed first refuses this
     except AccountStateError:
@@ -515,13 +531,7 @@ def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: 
         suspended_until = _suspend_dangerous(user, hours=_conf("RECOVERY_CODE_SUSPENSION_HOURS"))
         if not rotate(session, request, stage=Stage.ENROLMENT, via_recovery_code=True, mfa_at=timezone.now()):
             return None
-        _record(
-            "auth.recovery_code.used",
-            request,
-            user=user,
-            session=session,
-            changes={"dangerous_suspended_until": suspended_until.isoformat(), "next": Stage.ENROLMENT},
-        )
+        _record("auth.recovery_code_used", request, user=user, details={"dangerous_suspended_until": suspended_until})
         notify.email_user(
             user,
             "A recovery code was used",
@@ -539,8 +549,13 @@ def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: 
     _queue_session_notice(session)
     # guard: unscoped-ok: a write on the account row that just signed in
     StaffUser.objects.filter(pk=user.pk).update(last_login=timezone.now())
-    _record("auth.login.succeeded", request, user=user, session=session)
+    _record("auth.signed_in", request, user=user, details={"via": "totp"})
     return Stage.FULL
+
+
+def record_new_session_email(session: UserSession) -> None:
+    """Called by the worker once the new-sign-in notice was handed to the mail backend."""
+    _record("auth.new_session_email_sent", user=session.user, actor=audit.SYSTEM)
 
 
 def _queue_session_notice(session: UserSession) -> None:
@@ -621,7 +636,7 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
     user = session.user
     value = vault.encrypt(secret, table=_USER_TOTP[0], row_id=str(user.pk), field=_USER_TOTP[1])
     activation = None
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         # Lock order step 1: the account row, before its roles, sessions, codes and address locks. A deactivation or
         # cancellation that committed first is seen here, and one that comes later waits for this commit and then
         # revokes the session made here.
@@ -658,20 +673,15 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
             return None
         codes = generate_recovery_codes(user)  # step 4: recovery codes, then address locks
         _clear_failures(user)
+        _record(
+            "auth.mfa_enrolled",
+            request,
+            user=user,
+            details={"after_recovery": session.via_recovery_code, "via_invitation": activation is not None},
+        )
     _queue_session_notice(session)
     if activation is not None:
         _announce_activation(user, activation)
-    _record(
-        "auth.totp.enrolled",
-        request,
-        user=user,
-        session=session,
-        changes={
-            "fingerprint": value.fingerprint,
-            "after_recovery": session.via_recovery_code,
-            "via_enrolment_link": session.via_enrolment_link,
-        },
-    )
     notify.email_user(
         user,
         "New authenticator enrolled",
@@ -690,13 +700,7 @@ def _activate(user: StaffUser, request, session: UserSession) -> dict:
     StaffUser.objects.filter(pk=user.pk, is_active=True, activated_at__isnull=True).update(activated_at=now)
     user.activated_at = now
     waits = rbac.start_waits_on_activation(user, now)
-    _record(
-        "users.activated",
-        request,
-        user=user,
-        session=session,
-        changes={"activated_at": now.isoformat(), **waits},
-    )
+    _record("users.activated", request, user=user, details=waits)  # inside confirm_enrolment's audit.batch()
     return waits
 
 
@@ -771,7 +775,7 @@ def regenerate_recovery_codes(user: StaffUser, request) -> list[str]:
             raise SessionEnded from exc
         require_live_session(getattr(request, "staff_session", None), user)  # step 3
         codes = generate_recovery_codes(user)  # step 4
-    _record("auth.recovery_codes.regenerated", request, user=user)
+        _record("auth.recovery_codes_regenerated", request, user=user)
     notify.email_user(
         user, "Recovery codes replaced", "Your recovery codes were replaced; the old ones no longer work."
     )
@@ -788,20 +792,15 @@ def step_up(session: UserSession, purpose: str, code: str, request) -> bool:
         return False
     if _is_locked(session.user, request) or not verify_user_totp(session.user, code):
         register_failure(session.user, request)
-        _record(
-            "auth.step_up.failed",
-            request,
-            user=session.user,
-            session=session,
-            result="failed",
-            changes={"purpose": purpose},
-        )
+        # a failure of an authenticated, privileged step: recorded in its own short transaction
+        _record("auth.step_up", request, user=session.user, outcome=audit.REFUSED, details={"purpose": purpose})
         return False
     _clear_failures(session.user, request)
     proof = {} if purpose == IP_CHANGED_PURPOSE else {"step_up_at": timezone.now(), "step_up_purpose": purpose}
-    if not rotate(session, request, ip_change_pending=False, **proof):
-        return False
-    _record("auth.step_up.succeeded", request, user=session.user, session=session, changes={"purpose": purpose})
+    with transaction.atomic():
+        if not rotate(session, request, ip_change_pending=False, **proof):
+            return False
+        _record("auth.step_up", request, user=session.user, details={"purpose": purpose})
     return True
 
 
@@ -902,7 +901,7 @@ def _link_failure(link: AccountLink, request, action: str, step: str, spent: boo
     counts against the address."""
     if not spent:
         register_failure(link.user, request)
-    _record(action, request, user=link.user, result="failed", changes={"step": step})
+    _log_only(action, request, user=link.user, step=step)
 
 
 def request_password_reset(email: str, request) -> None:
@@ -913,12 +912,8 @@ def request_password_reset(email: str, request) -> None:
     user = _find_user(email)
     eligible = user is not None and user.is_active and user.has_totp
     send_password_reset.delay(str(user.pk if eligible else uuid.uuid4()))
-    _record(
-        "auth.password_reset.requested",
-        request,
-        user=user,
-        result="ok" if eligible else "failed",
-    )
+    # Recorded by the worker when the email is made (send_password_reset_email), never here: the answer and its
+    # timing must not depend on whether the account exists, and an unknown address writes nothing.
 
 
 def send_password_reset_email(user_id: str) -> None:
@@ -932,6 +927,7 @@ def send_password_reset_email(user_id: str) -> None:
         if not user.has_totp:
             return
         url = create_link(user, AccountLink.Purpose.PASSWORD_RESET)
+        _record("auth.password_reset_requested", user=user, actor=None)
     notify.email_user(
         user,
         "Reset your password",
@@ -959,7 +955,7 @@ def reset_password(token: str, new_password: str, code: str, request) -> StaffUs
         _link_failure(link, request, "auth.password_reset.failed", "totp", spent)
         raise LinkError
     encoded = make_password(new_password)  # hashed before the row lock, never under it
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         # Lock order: the account row first (a sign-in that verified the old hash sees the change and fails), then
         # its sessions, then its link and address locks, as a deactivation takes them.
         try:
@@ -973,7 +969,7 @@ def reset_password(token: str, new_password: str, code: str, request) -> StaffUs
         user.save(update_fields=["password", "updated_at"])
         revoke_all(user, "password_changed", request)
         _clear_failures(user)
-    _record("auth.password.changed", request, user=user, changes={"via": link.purpose})
+        _record("auth.password_reset_completed", request, user=user, actor=None, details={"via": link.purpose})
     notify.email_user(user, "Password changed", "Your password was changed and all your sessions were signed out.")
     return user
 
@@ -1005,10 +1001,10 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
                 user = current
                 _clear_failures(user)  # the valid link lifts the lock (SECURITY §5.3)
                 session = create_session(user, request, Stage.ENROLMENT, via_enrolment_link=True)
+                _record("auth.enrolment_started", request, user=user)
     if not (password_ok and email_ok):
         _link_failure(link, request, "auth.enrolment_link.failed", "password", spent)
         raise LinkError
-    _record("auth.enrolment_link.used", request, user=user, session=session)
     return session
 
 
@@ -1055,7 +1051,7 @@ def accept_invitation(token: str, email: str, new_password: str, request) -> Use
         current.password = encoded
         _clear_failures(current)
         session = create_session(current, request, Stage.ENROLMENT, via_enrolment_link=True)
-    _record("auth.invitation.accepted", request, user=current, session=session)
+        _record("auth.invitation_accepted", request, user=current)
     return session
 
 
@@ -1193,6 +1189,7 @@ def _clear_totp(user: StaffUser) -> None:
     user.refresh_from_db()
 
 
+@audit.refusals("users.totp_reset", target_type="staff_user", target_arg="target")
 def reset_totp(actor: StaffUser, target: StaffUser, reason: str, request) -> None:
     """An Owner resets another user's TOTP after verifying the person out of band (SECURITY §5.3): TOTP and codes
     cleared, sessions revoked, dangerous permissions suspended for TOTP_RESET_WAIT_HOURS, a single-use enrolment link
@@ -1201,21 +1198,19 @@ def reset_totp(actor: StaffUser, target: StaffUser, reason: str, request) -> Non
     one the actor may act on, so a deactivation or a lost Owner role in between leaves no link behind."""
     from rbac import services as rbac  # see create_owner
 
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, target = rbac.lock_owner_action(actor, target, getattr(request, "staff_session", None))
-        revoke_all(target, "totp_reset", request)  # step 3 (sessions locked by lock_owner_action)
+        revoke_all(target, "totp_reset", request, actor=actor)  # step 3 (sessions locked by lock_owner_action)
         until = _suspend_dangerous(target, hours=_conf("TOTP_RESET_WAIT_HOURS"))
         url = create_link(target, AccountLink.Purpose.ENROLMENT, created_by=actor)  # step 4: link, codes, locks
         _clear_totp(target)
-    _record(
-        "users.totp_reset",
-        request,
-        actor_id=actor.pk,
-        target_type="staff_user",
-        target_id=target.pk,
-        reason=reason,
-        changes={"dangerous_suspended_until": until.isoformat()},
-    )
+        _record(
+            "users.totp_reset",
+            request,
+            user=target,
+            actor=actor,
+            details={"reason": reason, "dangerous_suspended_until": until},
+        )
     notify.email_user(
         target,
         "Your authenticator was reset",
@@ -1244,18 +1239,12 @@ def create_owner(email: str, name: str, password: str) -> str:
     user = StaffUser(email=email, name=name, enrolment_link_required=True, activated_at=timezone.now())
     validate_password(password, user)
     user.set_password(password)
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         user.save()
         locked_account(user.pk)  # step 1, then the Owner rows (step 2) and the link (step 4)
         rbac.make_owner_on_host(user)
         link = create_link(user, AccountLink.Purpose.ENROLMENT)
-    audit.record(
-        "owner.created_on_host",
-        actor_type="host",
-        target_type="staff_user",
-        target_id=user.pk,
-        changes={"email": user.email},
-    )
+        _record("host.create_owner", user=user, actor=audit.HOST)
     notify.telegram("critical", f"First Owner created on the host: {user.email}")
     return link
 
@@ -1271,24 +1260,23 @@ def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]
     others = rbac.active_owners().filter(totp_confirmed_at__isnull=False).exclude(pk=user.pk)
     if others.exists():
         raise HostCommandError("another active Owner with TOTP exists: they must reset this TOTP in the app")
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         try:
             user = locked_account(user.pk)  # step 1
         except AccountStateError as exc:
             raise HostCommandError("no active Owner with this email") from exc
         lock_sessions(user.pk)
-        revoke_all(user, "owner_recovered_on_host")  # step 3
+        revoke_all(user, "owner_recovered_on_host", actor=audit.HOST)  # step 3
         until = _suspend_dangerous(user, hours=48)
         enrol_url = create_link(user, AccountLink.Purpose.ENROLMENT)  # step 4: links, codes, address locks
         password_url = create_link(user, AccountLink.Purpose.HOST_PASSWORD) if reset_password else None
         _clear_totp(user)
-    audit.record(
-        "owner.recovered_on_host",
-        actor_type="host",
-        target_type="staff_user",
-        target_id=user.pk,
-        changes={"new_password_link": reset_password, "dangerous_suspended_until": until.isoformat()},
-    )
+        _record(
+            "host.recover_owner",
+            user=user,
+            actor=audit.HOST,
+            details={"sign_in_reset": reset_password, "dangerous_suspended_until": until},
+        )
     notify.telegram("critical", f"Owner {user.email} was recovered on the host (recover_owner)")
     notify.email_user(
         user,
@@ -1299,6 +1287,7 @@ def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]
     return enrol_url, password_url
 
 
+@audit.refusals("users.dangerous_wait_cancelled", target_type="staff_user", target_arg="target")
 def cancel_dangerous_wait(actor: StaffUser, target: StaffUser, reason: str, request) -> bool:
     """An Owner ends another user's dangerous-permission wait now (SECURITY §5.3: after a TOTP reset, or the 24 h after
     a recovery code). The user and all Owners are told. False if there was no wait to end. As ``reset_totp``, it is
@@ -1318,11 +1307,9 @@ def cancel_dangerous_wait(actor: StaffUser, target: StaffUser, reason: str, requ
         _record(
             "users.dangerous_wait_cancelled",
             request,
-            actor_id=actor.pk,
-            target_type="staff_user",
-            target_id=target.pk,
-            reason=reason,
-            changes={"dangerous_suspended_until": [before.isoformat(), None]},
+            user=target,
+            actor=actor,
+            details={"reason": reason, "suspended_until_before": before},
         )
     target.dangerous_suspended_until, target.dangerous_return_notice_pending = None, False
     notify.email_user(
@@ -1345,20 +1332,21 @@ def announce_returned_permissions(now=None) -> int:
     # guard: unscoped-ok: system task over every user whose suspension ended; nothing is shown to a user
     due = StaffUser.objects.filter(dangerous_return_notice_pending=True, dangerous_suspended_until__lte=now)
     for user in due:
-        # guard: unscoped-ok: claims the notice once, even if two beat runs overlap
-        claimed = StaffUser.objects.filter(pk=user.pk, dangerous_return_notice_pending=True).update(
-            dangerous_return_notice_pending=False
-        )
+        with transaction.atomic():  # the claim and its event commit together
+            # guard: unscoped-ok: claims the notice once, even if two beat runs overlap
+            claimed = StaffUser.objects.filter(pk=user.pk, dangerous_return_notice_pending=True).update(
+                dangerous_return_notice_pending=False
+            )
+            if claimed:
+                _record(
+                    "users.dangerous_permissions_returned",
+                    user=user,
+                    actor=audit.SYSTEM,
+                    details={"suspended_until": user.dangerous_suspended_until},
+                )
         if not claimed:
             continue
         count += 1
-        audit.record(
-            "users.dangerous_permissions_returned",
-            actor_type="system",
-            target_type="staff_user",
-            target_id=user.pk,
-            changes={"dangerous_suspended_until": user.dangerous_suspended_until.isoformat()},
-        )
         notify.email_user(
             user,
             "Dangerous permissions are active again",

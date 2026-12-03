@@ -31,3 +31,4 @@ def send_new_session_email(session_id: str) -> None:
             f"Time (UTC): {session.mfa_at.astimezone(UTC).isoformat()}\n"
             f"Network: {session.sign_in_network}\nUser agent: {session.user_agent[:200]}",
         )
+        services.record_new_session_email(session)

@@ -1,0 +1,13 @@
+# Known-bad: other apps touching the audit log directly (scanned as if it were rbac/services.py).
+from audit.models import AuditEvent
+from audit import models as audit_models
+
+
+def tamper(event_id):
+    AuditEvent.objects.filter(pk=event_id).update(outcome="success")
+    AuditEvent.objects.filter(pk=event_id).delete()
+    audit_models.AuditChainHead.objects.update(seq=0)
+
+
+def raw(cursor):
+    cursor.execute("DELETE FROM audit_auditevent WHERE seq > 10")

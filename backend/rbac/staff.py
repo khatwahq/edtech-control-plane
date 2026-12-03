@@ -33,6 +33,7 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from accounts.models import AccountLink, StaffUser, StaffUserManager
+from audit import services as audit
 
 from . import catalog, services
 from .exceptions import Conflict, Forbidden, Invalid
@@ -43,8 +44,8 @@ REINVITE_PURPOSE = "users.reinvite"
 DEACTIVATE_PURPOSE = "users.deactivate"
 
 
-def _record(action: str, request, actor, target: StaffUser, **fields) -> None:
-    services._record(action, request, actor, target_type="staff_user", target_id=target.pk, **fields)
+def _record(action: str, request, actor, target: StaffUser, details: dict | None = None) -> None:
+    services._record(action, request, actor, target_type="staff_user", target_id=target.pk, details=details)
 
 
 def _lock_roles(role_ids: Iterable) -> dict:
@@ -68,7 +69,7 @@ def _check_roles(actor_permissions: dict[str, str], roles: dict) -> list[str]:
     return sorted(dangerous)
 
 
-def _assign(actor, target: StaffUser, roles: dict, now, request) -> None:
+def _assign(actor, target: StaffUser, roles: dict, now) -> None:
     """The invitation's assignments. Nothing is usable before activation, which restarts every dangerous wait."""
     for pk in sorted(roles):
         dangerous = services.role_dangerous(roles[pk])
@@ -81,19 +82,11 @@ def _assign(actor, target: StaffUser, roles: dict, now, request) -> None:
             effective_at=effective_at,
             effective_recorded_at=None if dangerous else now,
         )
-        _record(
-            "user.role_granted",
-            request,
-            actor,
-            target,
-            changes={
-                "role": str(pk),
-                "role_name": roles[pk].name,
-                "assigned_by": str(actor.pk),
-                "effective_at": "at activation" if dangerous else now.isoformat(),
-                "dangerous_gained": dangerous,
-            },
-        )
+
+
+def _closed(closed: dict) -> dict:
+    """What ``accounts.close_account`` ended, as audit details (counts only)."""
+    return {"revoked_count": closed.get("sessions_revoked", 0), "invitations_closed": closed.get("links_burnt", 0)}
 
 
 def _send_after_commit(target: StaffUser, url: str, *, again: bool = False) -> None:
@@ -137,6 +130,7 @@ def _check_target(actor, target: StaffUser, actor_permissions: dict[str, str]) -
 # --- invite ---------------------------------------------------------------------------------------------------------
 
 
+@audit.refusals("users.invited", target_type="staff_user")
 def invite(actor, *, email: str, name: str, roles: Iterable[Role], request=None) -> StaffUser:
     """A new invited account holding ``roles``, and its one-time enrolment link by email after the commit. An address
     that already belongs to a staff user (whatever its state) is a 409 for the inviter, who may list every user."""
@@ -148,7 +142,7 @@ def invite(actor, *, email: str, name: str, roles: Iterable[Role], request=None)
     if accounts.email_taken(email):
         raise Conflict("A staff user with this email already exists.", "email_taken")
     now = timezone.now()
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, actor_permissions = services.lock_actor(actor)  # step 1: deactivated meanwhile? refused here
         services._require(actor_permissions, "users.manage")
         target = StaffUser(
@@ -171,20 +165,11 @@ def invite(actor, *, email: str, name: str, roles: Iterable[Role], request=None)
         services.require_session(actor, request)  # step 3
         if dangerous:  # checked last: a refused request does not spend the proof
             accounts.require_step_up(services._session(request), INVITE_PURPOSE)
-        _record(
-            "users.invited",
-            request,
-            actor,
-            target,
-            changes={
-                "email": email,
-                "roles": [str(pk) for pk in sorted(locked)],
-                "dangerous": dangerous,
-                "invited_by": str(actor.pk),
-            },
-        )
-        _assign(actor, target, locked, now, request)
+        _assign(actor, target, locked, now)
         url = accounts.create_link(target, AccountLink.Purpose.ENROLMENT, created_by=actor)
+        _record(
+            "users.invited", request, actor, target, {"roles": sorted(str(pk) for pk in locked), "dangerous": dangerous}
+        )
         _send_after_commit(target, url)
     return target
 
@@ -196,36 +181,39 @@ def _begin_invited(actor, target: StaffUser) -> tuple:
     return _begin(actor, target, (accounts.INVITED,), {accounts.ACTIVE: _NOT_INVITED, accounts.INACTIVE: _NOT_INVITED})
 
 
+@audit.refusals("users.invitation_resent", target_type="staff_user", target_arg="target")
 def resend(actor, target: StaffUser, *, request=None) -> None:
     """Burns the previous link (and anything made with it) and emails a new one."""
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, target, _ = _begin_invited(actor, target)  # step 1
         services.require_session(actor, request, target.pk)  # step 3
         burnt = accounts.reset_invitation(target, request)
         url = accounts.create_link(target, AccountLink.Purpose.ENROLMENT, created_by=actor)
-        _record("users.invitation_resent", request, actor, target, changes=burnt)
+        _record("users.invitation_resent", request, actor, target, {"invitations_closed": burnt["links_burnt"]})
         _send_after_commit(target, url, again=True)
 
 
+@audit.refusals("users.invitation_cancelled", target_type="staff_user", target_arg="target")
 def cancel(actor, target: StaffUser, *, request=None) -> None:
     """Burns the link and deactivates the never-activated account (as complete as a deactivation)."""
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, target, _ = _begin_invited(actor, target)  # step 1
         services.require_session(actor, request, target.pk)  # step 3
         closed = accounts.close_account(target, "invitation_cancelled", request)
-        _record("users.invitation_cancelled", request, actor, target, changes=closed)
+        _record("users.invitation_cancelled", request, actor, target, _closed(closed))
 
 
 # --- deactivate -------------------------------------------------------------------------------------------------------
 
 
+@audit.refusals("users.deactivated", target_type="staff_user", target_arg="target")
 def deactivate(actor, target: StaffUser, *, request=None) -> None:
     """ONE transaction: the account inactive, every session revoked, every unspent link burnt, every step-up proof
     and pending seed cleared, the recovery codes burnt (``accounts.close_account``). Every check is made under the
     account row lock, so a role change that commits first is part of the subset check, and one that comes later sees
     the account inactive and is refused. All Owners are told when the account held a dangerous permission (pending
     and suspended included)."""
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         # step 1: the actor's and the target's rows by ascending id, so two managers deactivating each other wait on
         # the first row instead of each holding its own step-up session while revoking the other's
         actor, target, _ = _begin(
@@ -242,7 +230,7 @@ def deactivate(actor, target: StaffUser, *, request=None) -> None:
         services.require_session(actor, request, target.pk)  # step 3: both accounts' sessions, ascending id
         accounts.require_step_up(services._session(request), DEACTIVATE_PURPOSE)  # last
         closed = accounts.close_account(target, "user_deactivated", request)
-        _record("users.deactivated", request, actor, target, changes={**closed, "dangerous_held": dangerous})
+        _record("users.deactivated", request, actor, target, {**_closed(closed), "dangerous_held": dangerous})
         if dangerous:
             email, actor_email = target.email, actor.email
             transaction.on_commit(
@@ -257,6 +245,7 @@ def deactivate(actor, target: StaffUser, *, request=None) -> None:
 # --- reinvite (reactivation) ------------------------------------------------------------------------------------------
 
 
+@audit.refusals("users.reinvited", target_type="staff_user", target_arg="target")
 def reinvite(actor, target: StaffUser, *, roles: Iterable[Role], request=None) -> StaffUser:
     """A deactivated account returns to the invited state with every credential wiped (``accounts.reopen_account``),
     exactly ``roles`` (chosen under the invitation rules; the old ones are taken away, which needs rule 9 and their
@@ -264,7 +253,7 @@ def reinvite(actor, target: StaffUser, *, roles: Iterable[Role], request=None) -
     role_ids = [role.pk for role in roles]
     if any(role.is_system for role in roles):
         raise Forbidden("The Owner role is given only on the host.", "owner_role_locked")
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         not_deactivated = ("This user is not deactivated.", "user_active")
         actor, target, actor_permissions = _begin(  # step 1
             actor, target, (accounts.INACTIVE,), {accounts.ACTIVE: not_deactivated, accounts.INVITED: not_deactivated}
@@ -284,27 +273,15 @@ def reinvite(actor, target: StaffUser, *, roles: Iterable[Role], request=None) -
             raise Conflict("This user is not deactivated.", "user_active")
         for pk in sorted(current):
             current[pk].delete()
-            _record(
-                "user.role_revoked",
-                request,
-                actor,
-                target,
-                changes={"role": str(pk), "role_name": locked[pk].name},
-            )
         now = timezone.now()
         _record(
             "users.reinvited",
             request,
             actor,
             target,
-            changes={
-                "roles": [str(pk) for pk in sorted(wanted)],
-                "dangerous": dangerous,
-                "credentials_wiped": True,
-                "invited_by": str(actor.pk),
-            },
+            {"roles": sorted(str(pk) for pk in wanted), "dangerous": dangerous},
         )
-        _assign(actor, target, wanted, now, request)
+        _assign(actor, target, wanted, now)
         services._bump_roles_version(target)  # the role set was replaced (any open PUT of the old set is stale)
         url = accounts.create_link(target, AccountLink.Purpose.ENROLMENT, created_by=actor)
         _send_after_commit(target, url)

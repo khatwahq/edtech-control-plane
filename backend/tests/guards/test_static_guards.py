@@ -323,3 +323,25 @@ def test_proof_credential_writer_guard_catches_bad_example():
     violations = s.scan_credential_writers(source, FIX / "bad_credential_writer.py", gates)
     assert sorted(int(v.split(":")[1]) for v in violations) == [2, 8, 12, 16], violations
     assert s.scan_primitive_calls("def view(u):\n    services.create_link(u, 'x')\n", Path("app/views.py"))
+
+
+# 10. the audit log ------------------------------------------------------------------------------------------------
+
+
+def test_only_audit_record_writes_the_audit_log():
+    violations: list[str] = []
+    for path in s.app_python_files():
+        violations += s.scan_audit_writers(_read(path), path)
+    assert violations == []
+
+
+def test_proof_audit_writer_guard_catches_other_apps():
+    violations = s.scan_audit_writers(_read(FIX / "bad_audit_writers.py.txt"), FIX / "x.py", owner="rbac")
+    lines = sorted({int(v.split(":")[1]) for v in violations})
+    assert lines == [2, 7, 8, 9, 13], violations
+
+
+def test_proof_audit_writer_guard_catches_writes_inside_the_audit_app():
+    violations = s.scan_audit_writers(_read(FIX / "bad_audit_inside.py.txt"), FIX / "x.py", owner="audit")
+    lines = sorted({int(v.split(":")[1]) for v in violations})
+    assert lines == [6, 7, 8, 9, 13], violations

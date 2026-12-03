@@ -1,0 +1,13 @@
+# Known-bad: a module of the audit app (scanned as audit/views.py) that writes rows itself.
+from .models import AuditChainHead, AuditEvent
+
+
+def forge(fields):
+    AuditEvent(**fields).save()
+    AuditEvent.objects.create(**fields)
+    AuditEvent.objects.bulk_update([], ["details"])
+    AuditChainHead.objects.filter(pk=1).update(seq=0)
+
+
+def wipe(cursor):
+    cursor.execute("TRUNCATE audit_auditevent")

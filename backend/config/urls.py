@@ -9,4 +9,5 @@ urlpatterns = [
     path("api/health/", core_views.health, name="health"),
     path("api/", include("accounts.urls")),
     path("api/", include("rbac.urls")),
+    path("api/", include("audit.urls")),
 ]

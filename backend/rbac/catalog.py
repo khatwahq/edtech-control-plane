@@ -150,7 +150,7 @@ register(
 )
 register(
     "audit.view",
-    "View the audit log",
+    "View the audit log (own: the events you did)",
     app="rbac",
-    reserved="the AuditEvent table and its API arrive in PR 4; until then audit.record() only logs",
+    scopes=(ALL, OWN),
 )

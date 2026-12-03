@@ -7,6 +7,7 @@ import pytest
 
 from accounts import services
 from accounts.models import LoginLock
+from audit.models import AuditEvent
 from core.net import lockout_network
 
 from .conftest import PASSWORD, login, make_user, new_client
@@ -45,10 +46,13 @@ def test_failed_login_audit_identifies_attempted_account(user, caplog):
     for staff in (None, user[0], inactive):
         caplog.clear()
         _login(new_client(), staff.email if staff else "unknown@example.test", "wrong")
-        events = [json.loads(r.getMessage().removeprefix("audit ")) for r in caplog.records if r.name == "audit"]
-        [event] = [e for e in events if e["action"] == "auth.login.failed"]
-        assert event["actor_id"] == event["target_id"] == (str(staff.pk) if staff else None)
-        assert event["target_type"] == ("staff_user" if staff else None)
+        messages = [r.getMessage() for r in caplog.records if r.name == "audit"]
+        attempts = [json.loads(m.removeprefix("attempt ")) for m in messages if m.startswith("attempt ")]
+        [event] = [e for e in attempts if e["action"] == "auth.login.failed"]
+        assert event["user_id"] == (str(staff.pk) if staff else None)
+    # A failed unauthenticated password is logged only: the throttle and lockout counters hold it, and an attacker
+    # cannot flood the audit table (SECURITY §7).
+    assert not AuditEvent.objects.filter(action__startswith="auth.").exists()
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
