@@ -496,6 +496,32 @@ Added after review:
 | `roles.manage`, `sessions.revoke_any`, `settings.manage` | all | **yes** |
 | `portal_users.manage` | all, own | **yes** |
 
+### 6.2a As built in phase 2 PR 2a (fleet: clients and servers, data only)
+
+The catalog v0 above is the design. PR 2a registers five keys in `fleet/permission_catalog.py` (discovered by rbac at
+startup; no migration, because no grant of a new key can exist yet), all with scope `all` only (a client or server has
+no owner field yet):
+
+| Permission | Allows | Dangerous |
+| --- | --- | --- |
+| `clients.view` | list and read clients and their contacts (`GET /api/clients/`, `/api/clients/<id>/`) | |
+| `clients.manage` | also create and edit clients, archive and restore them, add, edit and remove contacts | |
+| `servers.view` | list and read servers | |
+| `servers.manage` | also create and edit servers, move their status forward, assign them to a client or take them off, archive and restore them; the address and host-key fingerprint **only while the server is `planned`** | |
+| `servers.set_host_key` | change a server's address or SSH host-key fingerprint once it has left `planned` (`POST /api/servers/<id>/host-key/`), with a fresh step-up (`servers.set_host_key`) each time | **yes** |
+
+**Why `servers.set_host_key` is dangerous.** The address and the pinned host-key fingerprint will decide where
+deployments connect and which host is trusted to be the client's server. Whoever can change both can point a later
+deploy at a machine they control. So it follows the dangerous rules: granting it needs the granter's step-up and waits
+24 h for the holder (rule 6), all Owners are told, losing it ends the holder's sessions, and each use needs a fresh
+step-up. `servers.manage` alone cannot change either field after `planned` (403 `host_key_permission_required`), and
+`servers.set_host_key` alone edits nothing else.
+
+The catalog v0's `clients.edit`/`create`/`archive`, `contacts.*` and `servers.decommission` are covered for now by
+`clients.manage` and `servers.manage` (decommissioning is a status change); `clients.go_live` (uat -> live) is not
+built: no endpoint writes `stage`. A client's contacts are personal data: they are shown with the client's permissions
+and never written to the audit log, which keeps only ids and the names of changed fields.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |

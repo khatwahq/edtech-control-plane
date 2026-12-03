@@ -174,6 +174,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
 | credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
 | audit writers | outside `audit/`, any name of `AuditEvent`/`AuditChainHead` or SQL on their tables (other apps call `audit.services.record`); inside `audit/`, a write (`save`, `create`, `update`, `delete`, `bulk_*`, a model constructor, SQL that writes the tables) anywhere but `audit.services._append`. At run time the model, its queryset and the database triggers refuse every change; the lock-order guard (step 5 below) refuses a lock after the head lock |
+| no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash) and `fleet.ssh_host_key_fingerprint` (public). Decision 17 |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
 **What the guards cannot see.** They are heuristics with known gaps, not proofs:
@@ -228,6 +229,8 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    invitation inserts its own row. Host commands may then take a stronger lock on a row they already hold.
 2. **rbac rows**: `UserRole` rows (the Owner role's rows on host paths, then the target's own), then `Role` rows, by id.
    `update_role` locks the permanent Owner `Role` first to serialize shared-role edits.
+2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
+   the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
@@ -238,6 +241,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    (`audit.services.lock_guard`, installed on every connection) refuses it, in production as in tests. A path that
    records and then keeps working (a role edit that revokes sessions, a deactivation) wraps its transaction body in
    `audit.batch()`: the events wait and are appended together when the body ends, so the head lock is still last.
+
+**Fleet versions** (phase 2 PR 2a) follow the same pattern: a client, contact or server write compares the `version` it
+names on the `Client` or `Server` row it already holds (step 2b) and raises it with an update of that row.
 
 **Version checks take no lock of their own.** The optimistic-concurrency check of a role edit compares `Role.version` on
 the role row `update_role` already holds (step 2, after the Owner `Role`), and that of a role assignment compares
@@ -262,6 +268,9 @@ autocommit updates that lock one row and wait for nothing while holding it, so t
 | reset_password, accept_invitation, redeem link, sign-in | account → (reset: sessions) → link → address locks |
 | regenerate recovery codes, start enrolment, reset email | account → (its session) → codes / link |
 | recover_owner, create_owner (host) | account → (create: Owner rows) → sessions → links, codes |
+| fleet: client edit, archive, restore, contact add / edit / remove | actor account → Client → actor session |
+| fleet: server create, edit, assign, archive, restore | actor account → Client(s) (old and new, by id) → Server → actor session |
+| fleet: host-key change | actor account → Server → actor session (+ step-up proof) |
 
 **The actor is read again under its row.** Every role and lifecycle operation decides on the actor as it is after step
 1 (`lock_actor`: active and activated, permissions recomputed then), never on the request's copy, and confirms the

@@ -30,29 +30,36 @@ addopts = "-ra --strict-markers --ds=config.settings.test"
 # run by tests/guards/test_static_guards.py::test_apps_use_each_other_only_through_services_and_models).
 # ---------------------------------------------------------------------------------------------------------------
 [tool.importlinter]
-root_packages = ["config", "core", "accounts", "rbac", "audit", "vault"]
+root_packages = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "core is the base layer: it imports no other app"
 type = "forbidden"
 source_modules = ["core"]
-forbidden_modules = ["accounts", "rbac", "audit", "vault"]
+forbidden_modules = ["accounts", "rbac", "audit", "vault", "fleet"]
 
 [[tool.importlinter.contracts]]
 name = "vault depends on no business app"
 type = "forbidden"
 source_modules = ["vault"]
-forbidden_modules = ["accounts", "rbac", "audit"]
+forbidden_modules = ["accounts", "rbac", "audit", "fleet"]
 
 [[tool.importlinter.contracts]]
 name = "apps never import the project package (settings come from django.conf)"
 type = "forbidden"
-source_modules = ["core", "accounts", "rbac", "audit", "vault"]
+source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet"]
 forbidden_modules = ["config"]
+
+[[tool.importlinter.contracts]]
+name = "fleet is data only: no network, mail or SSH client of its own (phase 2 PR 2a)"
+type = "forbidden"
+source_modules = ["fleet"]
+forbidden_modules = ["socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "no process or SSH execution outside the future remote app (ARCHITECTURE.md §4)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet"]
 forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]

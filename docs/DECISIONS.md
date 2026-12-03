@@ -44,6 +44,16 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     the first real use (PHASES.md). Nobody can edit or delete an audit row through the application, not even an
     Owner. Until the bucket exists, the owner stores the chain head off the server (`audit_anchor`,
     SECURITY_AND_PERMISSIONS.md §7), which is what limits a host-level rewrite.
+17. **Fleet model; support policy `stop` by default; no credentials in the panel's records** (recorded 2026-12-03,
+    phase 2 PR 2a). Clients and servers are data in the `fleet` app: a client has one stack that moves from `uat` to
+    `live`, and may have more than one server (a replacement, our staging server as an `internal` client); a server
+    belongs to at most one client, or to none (inventory). After a client's support ends, the default policy is `stop`
+    (stop updates); `continue` is the other choice, and a pinned release comes with releases (PR 2b/2d). Clients and
+    servers are archived, never deleted. **No fleet record holds a credential**: no password, private key, API token,
+    SSH key or cloud-provider key; a server's SSH host-key *fingerprint* is public and allowed. A guard fails on any
+    model field outside `accounts` whose name suggests a credential. The phase-3 design's encrypted per-server SSH key
+    (`ServerCredential`, DATA_MODEL.md) conflicts with "no credentials ever stored in the panel": open decision
+    (PHASES.md, "Open decisions").
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

@@ -25,6 +25,11 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
+
+- PR 2c: the fleet pages in the frontend (clients, contacts, servers), including the step-up prompt for
+  `servers.set_host_key` and the 409 rebase on a stale `version`, as the Roles and Staff forms do.
+
 ### From: RBAC follow-ups after PR 3
 
 - Phase 2 or later adds the default roles beyond Owner.
@@ -110,6 +115,13 @@ has no endpoint for it:
 
 ## Phase 3 (engine)
 
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
+
+- The `uat -> live` transition: no endpoint writes `Client.stage` yet (it is read-only in the API). It comes with
+  `clients.go_live` (dangerous, step-up) and the image-integrity gate, and decides whether `live_approval`
+  (decision 15) moves into `fleet.Client`.
+- PR 2b/2d: the pinned release of a client's support policy, with releases.
+
 ### From: Later (not scheduled)
 
 - Zot htpasswd write locking: deploys on different servers may write the file at once; one lock or one writer task is enough.
@@ -126,6 +138,12 @@ has no endpoint for it:
   built in PR 4).
 
 ## Phase 4 and later
+
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
+
+- `own` scope for the fleet permissions (an account-manager field on `Client`); PR 2a offers `all` only.
+- The catalog v0's finer client keys (`clients.create`/`edit`/`archive`, `contacts.*`, `servers.decommission`) are
+  covered by `clients.manage` and `servers.manage` for now; split them if a role needs less.
 
 ### From: Later (not scheduled)
 
@@ -223,6 +241,11 @@ has no endpoint for it:
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
 
 ## Open decisions
+
+### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
+
+- Decision 17 (no credentials in the panel's records) and the phase-3 design's `ServerCredential` (an encrypted
+  per-server SSH key, DATA_MODEL.md) disagree: decide where the deploy key lives before phase 3.
 
 ### From: Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
 

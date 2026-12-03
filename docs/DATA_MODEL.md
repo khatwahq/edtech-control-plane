@@ -111,6 +111,20 @@ stay separate. Both rows are written in the same transaction, so the timeline ne
 | `AuditChainHead` (PR 4) | id (always 1), seq, hash, updated_at | the one row `record()` locks to append; a trigger lets it move only forward, to an existing event, and refuses its deletion |
 | `AuditShipment` (deferred, decision 16) | first_seq, last_seq, last_hash, object_key, shipped_at, verified_at | one row per off-host batch, when shipping is built. The full design's `client_id` and `job_id` arrive with the apps that need them; session ids and user agents are not stored in the audit log |
 
+### Fleet as built (phase 2 PR 2a, app `fleet`; decision 17)
+
+The rows above are the design. PR 2a builds clients and servers as data only (no SSH, no network call):
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Client` | name, slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`), kind (`customer`/`internal`), stage (`uat`/`live`, default `uat`; read-only in the API), status (`active`/`suspended`/`archived`), support_policy (`stop`/`continue`, default `stop`), support_until, contract_start, contract_end (dates, optional), notes (1000 characters), version | `support_until` and `contract_end` may not precede `contract_start` (validation and database checks). Archived, never deleted; archived clients are hidden from lists unless asked for. The pinned release arrives with releases (PR 2b/2d) |
+| `ClientContact` | → Client, name, email, phone, role_label | personal data: shown with the client's permissions, never in the audit log. Written only under the client's row lock; a contact change raises the client's version. Removing a contact deletes it |
+| `Server` | label (unique, slug form), provider, region, address (an IP address or a fully qualified host name), os, vcpu, ram_mb, disk_gb, status (`planned` → `provisioned` → `ready` → `decommissioned`, forward only, `decommissioned` reachable from any status and terminal), renewal_date, ssh_host_key_fingerprint (public, OpenSSH `SHA256:` form), notes, → Client (nullable: inventory), archived_at, version | a server belongs to at most one client; a client may have several. Assignable only to a client that is not archived. The server of a `live` client that is `active` cannot be taken off it, decommissioned or archived (409 `client_live`) until the client is suspended or archived. After `planned`, only `servers.set_host_key` changes the address or the fingerprint |
+
+No fleet field holds a credential (decision 17; a guard checks the field names). `Client 1─* Server` as built,
+instead of the planned `1─1`: one stack per client still holds (decision 3); the extra rows are replacements and
+inventory history.
+
 Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Subscription/Payment/Note/Todo/Activity`,
 `Release 1─* ReleaseImage/ReleaseMigration`, `Server 1─* ServerCredential/Deployment`, `Deployment 1─* DeploymentStep`, `Deployment 1─2 Job`,
 `Deployment 0─* Approval`, `StaffUser *─* Role` via `UserRole`.

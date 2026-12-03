@@ -160,7 +160,7 @@ def test_unknown_keys_fail_loudly(clock):
 
     user = sign_in(clock, "x@example.test", {}).user
     with pytest.raises(catalog.UnknownPermission):
-        services.has_permission(user, "clients.view")
+        services.has_permission(user, "nothing.registered")
     with pytest.raises(catalog.UnknownPermission):
         services.scope_of(user, "nope.nope")
 

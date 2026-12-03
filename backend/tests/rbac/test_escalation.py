@@ -88,7 +88,7 @@ def test_cannot_change_the_roles_of_a_user_who_holds_more_than_you(clock):
 
 def test_invalid_permission_keys_and_scopes_are_refused(clock):
     actor = sign_in(clock, "admin@example.test", {"roles.manage": "all"})
-    unknown = actor.send("post", "/api/roles/", {"name": "X", "permissions": {"clients.view": "all"}})
+    unknown = actor.send("post", "/api/roles/", {"name": "X", "permissions": {"nothing.registered": "all"}})
     assert unknown.status_code == 400 and _error_of(unknown) == "unknown_permission"
     scope = actor.send("post", "/api/roles/", {"name": "Y", "permissions": {"roles.manage": "own"}})
     assert scope.status_code == 400 and _error_of(scope) == "invalid_scope"

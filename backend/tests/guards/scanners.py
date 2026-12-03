@@ -513,7 +513,7 @@ def scan_pickle(source: str, path: Path) -> list[str]:
 
 # --- 4. app boundaries: another app only through <app>.services / <app>.models ------------------------------------
 
-APPS = {"accounts", "rbac", "audit", "vault"}  # core is the base layer and may be imported freely
+APPS = {"accounts", "rbac", "audit", "vault", "fleet"}  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
 
@@ -831,4 +831,55 @@ def scan_audit_writers(source: str, path: Path, owner: str | None = None) -> lis
             and re.search(r"\b(update|delete|insert|truncate)\b", node.value, re.I)
         ):
             violations.append(f"{where}:{node.lineno}: SQL that writes an audit table")
+    return violations
+
+
+# --- 11. no credentials in models: only accounts holds credential material (hashed or encrypted) --------------------
+#
+# DECISIONS.md decision 17: the panel never stores a password, private key, API token, SSH key or cloud-provider key.
+# A model field whose name suggests one fails, in every app but ``accounts`` (staff credentials, decision 9). Two names
+# are reviewed exceptions: an audit row's ``key_id`` (which key of the ring made the hash, not a key) and a server's
+# ``ssh_host_key_fingerprint`` (public: what ``ssh-keygen -lf`` prints).
+
+CREDENTIAL_APPS = {"accounts"}
+ALLOWED_CREDENTIAL_LIKE_FIELDS = {("audit", "key_id"), ("fleet", "ssh_host_key_fingerprint")}
+_CREDENTIAL_NAME = re.compile(
+    r"pass|secret|token|private|credential|cert|otp|seed|cookie|pem|nonce|cipher|hmac|apikey|api_key|access_key"
+    r"|ssh_key|(^|_)keys?(_|$)",
+    re.I,
+)
+
+
+def credential_like_field(app: str, name: str) -> bool:
+    return (app, name) not in ALLOWED_CREDENTIAL_LIKE_FIELDS and bool(_CREDENTIAL_NAME.search(name))
+
+
+def scan_credential_fields(source: str, path: Path, app: str | None = None) -> list[str]:
+    """Class-body assignments ``name = <something>Field(...)`` (or ForeignKey and friends) in a models module."""
+    app = app if app is not None else _owning_app(path)
+    if app is None or app in CREDENTIAL_APPS:
+        return []
+    violations = []
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for statement in node.body:
+            targets = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else ([statement.target] if isinstance(statement, ast.AnnAssign) else [])
+            )
+            value = getattr(statement, "value", None)
+            if not isinstance(value, ast.Call):
+                continue
+            func = value.func
+            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            if not (called.endswith("Field") or called in {"ForeignKey", "OneToOneField", "ManyToManyField"}):
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name) and credential_like_field(app, target.id):
+                    violations.append(
+                        f"{_rel(path)}:{statement.lineno}: field {node.name}.{target.id} looks like a credential; "
+                        "the panel stores none (decision 17)"
+                    )
     return violations
