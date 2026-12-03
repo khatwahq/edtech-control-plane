@@ -29,7 +29,8 @@ UNAUTHENTICATED_ALLOWLIST: dict[str, str] = {
     "/api/auth/totp/enrol/confirm/": "TOTP enrolment confirmation; same enrolment session as above",
     "/api/auth/password-reset/": "password-reset link request; one answer whatever the email",
     "/api/auth/password-reset/confirm/": "password-reset link; single-use token plus a TOTP code",
-    "/api/auth/enrolment-link/": "enrolment link; single-use token plus the account's email and password",
+    "/api/auth/enrolment-link/": "enrolment link; single-use token plus the account's email and password, or for "
+    "an invitation the invited email and a new password",
 }
 
 METHODS = ("get", "head", "options", "post", "put", "patch", "delete", "trace")

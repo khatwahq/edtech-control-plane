@@ -136,7 +136,7 @@ def covers(held: str | None, wanted: str) -> bool:
 register("users.view", "View staff users and their roles", app="rbac")
 register(
     "users.manage",
-    "Manage staff users: assign roles (later: invite, deactivate)",
+    "Manage staff users: invite, assign roles, deactivate, re-invite",
     app="rbac",
     dangerous=True,
 )

@@ -35,8 +35,9 @@ def _give(user, role, **fields):
 
 @pytest.fixture
 def users():
-    alice = User.objects.create(email="alice@example.test", name="alice")
-    bob = User.objects.create(email="bob@example.test", name="bob")
+    # activated accounts: an invited one (activated_at null) holds no permission at all
+    alice = User.objects.create(email="alice@example.test", name="alice", activated_at=timezone.now())
+    bob = User.objects.create(email="bob@example.test", name="bob", activated_at=timezone.now())
     Note.objects.create(owner=alice, title="a1")
     Note.objects.create(owner=alice, title="a2")
     Note.objects.create(owner=bob, title="b1")

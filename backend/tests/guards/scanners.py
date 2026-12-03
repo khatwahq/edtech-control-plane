@@ -587,3 +587,125 @@ def scan_browser_storage(text: str, path: Path) -> list[str]:
             if pattern.search(line):
                 violations.append(f"{_rel(path)}:{lineno}: {what} is forbidden in the frontend")
     return violations
+
+
+# --- credential writers: the account row is locked and its status checked before any credential write -----------------
+#
+# A heuristic over the modules that write credentials (docs/DEVELOPMENT.md, "Credential writers"): in every function,
+# a call to a gate (``locked_account`` or a function built on it) must come, in source order, before the first
+# credential write. Its gaps are documented there.
+
+CREDENTIAL_MODULES = ("accounts/services.py", "rbac/staff.py")
+CREDENTIAL_GATE_MODULES = ("rbac/services.py",)
+CREDENTIAL_MODELS = {"RecoveryCode", "AccountLink"}
+CREDENTIAL_FIELDS = {
+    "password",
+    "totp_key_version",
+    "totp_nonce",
+    "totp_ciphertext",
+    "totp_fingerprint",
+    "totp_confirmed_at",
+    "pending_totp_key_version",
+    "pending_totp_nonce",
+    "pending_totp_ciphertext",
+}
+_WRITE_METHODS = {"create", "bulk_create", "update", "delete", "get_or_create", "update_or_create"}
+CREDENTIAL_GATES = {"locked_account", "lock_actor", "lock_owner_action"}
+# Spend only: they consume what a link or a code already allows (an attempt, a claim) and never issue one.
+CREDENTIAL_SPENDERS = {"_reserve_attempt", "_claim_link", "use_recovery_code"}
+# Primitives: they write for a caller that already holds the account row; their calls count as writes in the caller.
+CREDENTIAL_PRIMITIVES = {
+    "create_link",
+    "generate_recovery_codes",
+    "_delete_recovery_codes",
+    "_burn_links",
+    "_revoke_and_clear",
+    "_clear_totp",
+    "close_account",
+    "reset_invitation",
+    "reopen_account",
+}
+
+
+def _chain_names(node: ast.AST) -> set[str]:
+    return {sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name)}
+
+
+def _is_credential_write(call: ast.Call) -> bool:
+    name = _func_name(call)
+    if name in CREDENTIAL_PRIMITIVES:
+        return True
+    if not isinstance(call.func, ast.Attribute):
+        return False
+    if name in _WRITE_METHODS and _chain_names(call.func.value) & CREDENTIAL_MODELS:
+        return True
+    if name == "update" and any(keyword.arg in CREDENTIAL_FIELDS for keyword in call.keywords):
+        return True
+    if name == "save":
+        for keyword in call.keywords:
+            if keyword.arg == "update_fields" and isinstance(keyword.value, (ast.List, ast.Tuple, ast.Set)):
+                fields = {e.value for e in keyword.value.elts if isinstance(e, ast.Constant)}
+                if fields & CREDENTIAL_FIELDS:
+                    return True
+    return False
+
+
+def _calls(function: ast.AST) -> list[ast.Call]:
+    return sorted(
+        (node for node in ast.walk(function) if isinstance(node, ast.Call)),
+        key=lambda node: (node.lineno, node.col_offset),
+    )
+
+
+def _functions(tree: ast.AST) -> list[ast.FunctionDef]:
+    return [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+
+
+def credential_gates(sources: dict[str, str]) -> set[str]:
+    """``CREDENTIAL_GATES`` plus every function of these modules that writes nothing and calls a gate (a helper that
+    only locks and checks, such as ``rbac.staff._begin``), to a fixed point."""
+    functions = [f for source in sources.values() for f in _functions(ast.parse(source))]
+    gates = set(CREDENTIAL_GATES)
+    changed = True
+    while changed:
+        changed = False
+        for function in functions:
+            calls = _calls(function)
+            if function.name in gates or any(_is_credential_write(call) for call in calls):
+                continue
+            if any(_func_name(call) in gates for call in calls):
+                gates.add(function.name)
+                changed = True
+    return gates
+
+
+def scan_credential_writers(source: str, path: Path, gates: set[str]) -> list[str]:
+    violations: list[str] = []
+    for function in _functions(ast.parse(source)):
+        if function.name in CREDENTIAL_SPENDERS | CREDENTIAL_PRIMITIVES:
+            continue
+        calls = _calls(function)
+        writes = [call for call in calls if _is_credential_write(call)]
+        if not writes:
+            continue
+        first_gate = next((call for call in calls if _func_name(call) in gates), None)
+        first_write = writes[0]
+        if first_gate is None or (first_gate.lineno, first_gate.col_offset) > (
+            first_write.lineno,
+            first_write.col_offset,
+        ):
+            violations.append(
+                f"{_rel(path)}:{first_write.lineno}: {function.name}() writes credential state "
+                f"({_func_name(first_write)}) before calling locked_account()"
+            )
+    return violations
+
+
+def scan_primitive_calls(source: str, path: Path) -> list[str]:
+    """Outside the credential modules no app module calls a primitive: it would write without the account row."""
+    return [
+        f"{_rel(path)}:{call.lineno}: {_func_name(call)}() is a credential primitive; call it only from "
+        f"{' or '.join(CREDENTIAL_MODULES)} after locked_account()"
+        for call in _calls(ast.parse(source))
+        if _func_name(call) in CREDENTIAL_PRIMITIVES
+    ]

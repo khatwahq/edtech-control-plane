@@ -62,8 +62,11 @@ def enrol(user: StaffUser, secret: bytes | None = None) -> bytes:
 def make_user(email: str = "staff@example.test", *, with_totp: bool = True, owner: bool = False, **fields):
     """A staff user (with an enrolled TOTP unless told otherwise); ``owner=True`` gives them the Owner role, as the
     host command does."""
+    from django.utils import timezone
+
     from rbac import services as rbac
 
+    fields.setdefault("activated_at", timezone.now())  # an account made by a test is activated unless told otherwise
     user = StaffUser(email=email, name=email.split("@")[0], **fields)
     user.set_password(PASSWORD)
     user.save()

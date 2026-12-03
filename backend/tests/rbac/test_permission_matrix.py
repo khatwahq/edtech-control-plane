@@ -39,6 +39,10 @@ def _routes(target_user, target_role):
         "user": f"/api/users/{target_user.pk}/",
         "user_role": f"/api/users/{target_user.pk}/roles/",
         "cancel_wait": f"/api/users/{target_user.pk}/cancel-wait/",
+        "resend": f"/api/users/{target_user.pk}/resend-invitation/",
+        "cancel": f"/api/users/{target_user.pk}/cancel-invitation/",
+        "deactivate": f"/api/users/{target_user.pk}/deactivate/",
+        "reinvite": f"/api/users/{target_user.pk}/reinvite/",
     }
 
 
@@ -104,6 +108,7 @@ def test_methods_a_route_does_not_serve_never_succeed(actors):
     target_user, _ = make_user("target@example.test")
     owner = actors["owner"]
     served = {(route, method) for route, method, *_ in MATRIX} | {("cancel_wait", "post")}
+    served |= {("users", "post"), ("resend", "post"), ("cancel", "post"), ("deactivate", "post"), ("reinvite", "post")}
     for route, path in _routes(target_user, make_role({})).items():
         for method in ("get", "post", "put", "patch", "delete"):
             if (route, method) in served:
@@ -131,3 +136,72 @@ def test_unknown_role_or_user_is_404_for_those_allowed(actors):
     assert owner.send("put", f"/api/users/{missing}/roles/", {"roles": []}).status_code == 404
     real_user = actors["none"].user
     assert owner.send("put", f"/api/users/{real_user.pk}/roles/", {"roles": [missing]}).status_code == 404
+
+
+# --- phase 1 PR 3d: invitations and deactivation ------------------------------------------------------------------
+
+
+def _lifecycle_target(route: str, tag: str):
+    """A target in the state the route acts on, holding nothing (so rule 9 never decides the answer here)."""
+    from tests.accounts.conftest import make_user
+
+    email = f"{route}-{tag}@example.test"
+    if route in {"resend", "cancel"}:
+        return make_user(email, with_totp=False, activated_at=None)[0]
+    if route == "reinvite":
+        return make_user(email, is_active=False)[0]
+    return make_user(email)[0]
+
+
+# (route, kinds allowed, the status they get, the code when it is a 403 for them)
+LIFECYCLE = [
+    ("users", MANAGE_USERS, 201, None),
+    ("resend", MANAGE_USERS, 200, None),
+    ("cancel", MANAGE_USERS, 200, None),
+    ("deactivate", MANAGE_USERS, 403, "step_up_required"),  # always a step-up: the matrix stops before it
+    ("reinvite", MANAGE_USERS, 200, None),
+]
+
+
+@pytest.mark.parametrize(("route", "allowed", "ok", "ok_code"), LIFECYCLE, ids=lambda v: str(v)[:24])
+def test_lifecycle_permission_matrix(actors, route, allowed, ok, ok_code):
+    for kind, actor in actors.items():
+        tag = kind.replace(".", "-")
+        target = _lifecycle_target(route, tag)
+        if route == "users":
+            data = {"email": f"invitee-{tag}@example.test", "roles": []}
+        elif route == "reinvite":
+            data = {"roles": []}
+        else:
+            data = {}
+        before = target.status
+        response = actor.send("post", _routes(target, make_role({}))[route], data)
+        if kind in allowed:
+            assert response.status_code == ok, (kind, route, response.content)
+            if ok_code:
+                # guard: not-a-secret: an API error code, not a secret
+                assert response.json()["code"] == ok_code, (kind, route)
+        else:
+            assert response.status_code == 403, (kind, route, response.content)
+            assert response.json()["code"] == "permission_denied", (kind, route, response.json())
+        target.refresh_from_db()
+        if kind not in allowed or ok == 403:  # a refused request changed nothing
+            assert target.status == before, (kind, route)
+
+
+def test_lifecycle_routes_refuse_the_anonymous_and_the_wrong_permission(actors):
+    from tests.accounts.conftest import new_client
+
+    anonymous = new_client()
+    for route in ("users", "resend", "cancel", "deactivate", "reinvite"):
+        target = _lifecycle_target(route, "anon")
+        path = _routes(target, make_role({}))[route]
+        before = (target.is_active, target.activated_at)
+        for method in METHODS:
+            response = getattr(anonymous, method)(path)
+            assert response.status_code in {401, 403}, (route, method, response.status_code)
+        for kind in ("none", "users.view", "roles.manage"):
+            response = actors[kind].send("post", path, {"email": "x@example.test", "roles": []})
+            assert response.status_code == 403, (kind, route)
+        target.refresh_from_db()
+        assert (target.is_active, target.activated_at) == before, route

@@ -257,3 +257,44 @@ def test_proof_literal_key_keywords():
         f"{path}:{line}: permission 'bad.{key}' is not in the catalog"
         for line, key in enumerate(["read", "check", "scope", "require", "any"], 1)
     ]
+
+
+# credential writers: the account row is locked and its status checked first (docs/DEVELOPMENT.md) -----------------
+
+
+def _credential_sources() -> dict[str, str]:
+    paths = (*s.CREDENTIAL_MODULES, *s.CREDENTIAL_GATE_MODULES)
+    return {name: _read(s.BACKEND_ROOT / name) for name in paths}
+
+
+def test_every_credential_writer_takes_the_account_lock_first():
+    sources = _credential_sources()
+    gates = s.credential_gates(sources)
+    violations = []
+    for name in s.CREDENTIAL_MODULES:
+        violations += s.scan_credential_writers(sources[name], s.BACKEND_ROOT / name, gates)
+    assert violations == []
+
+
+def test_the_credential_lists_name_real_functions():
+    defined = {f.name for source in _credential_sources().values() for f in s._functions(s.ast.parse(source))}
+    listed = s.CREDENTIAL_GATES | s.CREDENTIAL_SPENDERS | s.CREDENTIAL_PRIMITIVES
+    assert listed - defined == set(), "update the credential lists in tests/guards/scanners.py"
+
+
+def test_no_app_module_calls_a_credential_primitive_from_outside():
+    inside = {s.BACKEND_ROOT / name for name in s.CREDENTIAL_MODULES}
+    violations = []
+    for path in s.app_python_files():
+        if path not in inside:
+            violations += s.scan_primitive_calls(_read(path), path)
+    assert violations == []
+
+
+def test_proof_credential_writer_guard_catches_bad_example():
+    source = _read(FIX / "bad_credential_writer.py.txt")
+    gates = s.credential_gates({"bad": source})
+    assert "_begin" in gates
+    violations = s.scan_credential_writers(source, FIX / "bad_credential_writer.py", gates)
+    assert sorted(int(v.split(":")[1]) for v in violations) == [2, 8, 12, 16], violations
+    assert s.scan_primitive_calls("def view(u):\n    services.create_link(u, 'x')\n", Path("app/views.py"))

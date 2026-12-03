@@ -43,6 +43,10 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
   `PROTECT`, so a role in use cannot be deleted. `RolePermission` and `UserRole` carry `effective_recorded_at`, set when
   beat records `grant.became_effective`. Grants effective immediately start with that field populated.
 
+**As built in phase 1 PR 3d**: `StaffUser.activated_at` (null: an invited account, which holds no usable permission;
+set when the invitation's first TOTP enrolment is confirmed). Migration `accounts 0005` sets it to `created_at` for
+every account that existed before. No Invitation table: SECURITY_AND_PERMISSIONS.md §6.1b.
+
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `Permission` | *code, not a table*: `rbac/catalog.py` (name, scopes, dangerous) | decision 8 |

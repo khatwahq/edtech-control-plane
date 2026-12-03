@@ -43,9 +43,18 @@ class PasswordResetSerializer(serializers.Serializer):
 
 
 class EnrolmentLinkSerializer(serializers.Serializer):
+    """An enrolment link after a TOTP reset takes the account's ``password``; an invitation link takes the invited
+    address and a ``new_password`` (the invited account has none). Exactly one of the two."""
+
     token = serializers.CharField(max_length=200)
     email = serializers.CharField(max_length=254)
-    password = serializers.CharField(max_length=256, trim_whitespace=False)
+    password = serializers.CharField(max_length=256, trim_whitespace=False, required=False)
+    new_password = serializers.CharField(max_length=256, trim_whitespace=False, required=False)
+
+    def validate(self, attrs):
+        if ("password" in attrs) == ("new_password" in attrs):
+            raise serializers.ValidationError("Give either password or new_password.")
+        return attrs
 
 
 class ReasonSerializer(serializers.Serializer):

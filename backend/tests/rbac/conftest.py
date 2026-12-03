@@ -71,6 +71,25 @@ def sign_in(clock: Clock, email: str, perms: dict[str, str] | None = None, *, ow
     return Actor(client, user, secret, role)
 
 
+def as_request(user):
+    """A request carrying a live full session of ``user``, as the middleware attaches it: a service called directly
+    confirms that session under its locks (``rbac.services.require_session``)."""
+    from django.test import RequestFactory
+
+    from accounts.models import UserSession
+    from tests.accounts.conftest import UA
+
+    request = RequestFactory().post("/", REMOTE_ADDR="198.51.100.7", HTTP_USER_AGENT=UA)
+    request.staff_session = UserSession.objects.create(
+        user=user,
+        stage=UserSession.Stage.FULL,
+        session_key_hash="test-only",
+        ua_hash="test-only",
+        mfa_at=timezone.now(),
+    )
+    return request
+
+
 def past(hours: int = 25):
     return timezone.now() - timedelta(hours=hours)
 
@@ -78,3 +97,19 @@ def past(hours: int = 25):
 @pytest.fixture
 def owner(db, clock):
     return sign_in(clock, "owner@example.test", owner=True)
+
+
+@pytest.fixture
+def commit_per_request(monkeypatch, django_capture_on_commit_callbacks):
+    """In production each request commits at its end, and the callbacks it registered with ``on_commit`` (emails,
+    notices) run then. Inside a test's transaction they never would: this runs them at the end of each test-client
+    request. Callbacks of a block that rolled back are discarded by Django, as in production."""
+    from django.test import Client
+
+    original = Client.request
+
+    def request(self, **kwargs):
+        with django_capture_on_commit_callbacks(execute=True):
+            return original(self, **kwargs)
+
+    monkeypatch.setattr(Client, "request", request)

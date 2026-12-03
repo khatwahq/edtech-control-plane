@@ -6,12 +6,18 @@ narrowed by catalog permissions per method; every queryset comes from ``for_user
 | ``/api/permissions/`` | roles.manage, users.view or users.manage | | | | |
 | ``/api/roles/`` | roles.manage, users.view or users.manage | roles.manage | | | |
 | ``/api/roles/<id>/`` | roles.manage, users.view or users.manage | | roles.manage | | roles.manage |
-| ``/api/users/`` | users.view or users.manage | | | | |
+| ``/api/users/`` | users.view or users.manage | users.manage (invite) | | | |
 | ``/api/users/<id>/`` | users.view or users.manage | | | | |
 | ``/api/users/<id>/roles/`` | | | | users.manage | |
+| ``/api/users/<id>/resend-invitation/`` | | users.manage | | | |
+| ``/api/users/<id>/cancel-invitation/`` | | users.manage | | | |
+| ``/api/users/<id>/deactivate/`` | | users.manage | | | |
+| ``/api/users/<id>/reinvite/`` | | users.manage | | | |
 
-Dangerous grants also need a fresh step-up (``rbac.dangerous_grant``), checked by the service once the request is
-otherwise valid, so a proof is spent only on a change that would happen.
+Dangerous grants also need a fresh step-up (``rbac.dangerous_grant``; for an invitation ``users.invite``, for a
+re-invitation ``users.reinvite``), checked by the service once the request is otherwise valid, so a proof is spent only
+on a change that would happen. Deactivation always needs ``users.deactivate``. Invitations, resends and re-invitations
+are rate-limited per actor (``InvitationThrottle``). No response carries an invitation link.
 """
 
 from __future__ import annotations
@@ -20,14 +26,16 @@ from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.models import StaffUser
 
-from . import catalog, services
+from . import catalog, services, staff
 from . import serializers as s
 from .models import ROLE_READERS, Role
 from .permissions import require, require_any
+from .throttles import InvitationThrottle
 
 USER_READERS = ("users.view", "users.manage")
 
@@ -121,12 +129,39 @@ class RoleDetailView(_MethodPermissions):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _roles(request, ids) -> list[Role]:
+    roles = list(Role.objects.for_user(request.user, "users.manage").filter(pk__in=ids))
+    if len(roles) != len(ids):
+        raise NotFound("No such role.")
+    return roles
+
+
+def _user_out(request, user, *, status_code=status.HTTP_200_OK) -> Response:
+    user.refresh_from_db()
+    return Response(s.StaffUserSerializer(user, context={"viewer": request.user}).data, status=status_code)
+
+
 class StaffUserListView(_MethodPermissions):
+    """GET lists staff users (with their status); POST invites one. The answer never carries the link."""
+
     read_permissions = USER_READERS
+    write_permissions = {"POST": "users.manage"}
+    throttle_classes = [AnonRateThrottle, UserRateThrottle, InvitationThrottle]
 
     def get(self, request):
         users = StaffUser.objects.for_user(request.user, _reader_key(request.user, USER_READERS)).order_by("email")
         return Response(s.StaffUserSerializer(users, many=True, context={"viewer": request.user}).data)
+
+    def post(self, request):
+        data = _valid(s.InviteSerializer, request)
+        user = staff.invite(
+            request.user,
+            email=data["email"],
+            name=data.get("name", ""),
+            roles=_roles(request, data["roles"]),
+            request=request._request,
+        )
+        return _user_out(request, user, status_code=status.HTTP_201_CREATED)
 
 
 class StaffUserDetailView(_MethodPermissions):
@@ -167,3 +202,52 @@ class StaffUserRolesView(_MethodPermissions):
         )
         target.refresh_from_db()
         return Response(s.StaffUserSerializer(target, context={"viewer": request.user}).data)
+
+
+class _StaffUserAction(_MethodPermissions):
+    """POST on one staff user, with ``users.manage``. The target is found through ``for_user``; every rule is checked
+    again by the service under the target's row lock."""
+
+    read_permissions = ("users.manage",)
+    write_permissions = {"POST": "users.manage"}
+    input_serializer = s.EmptySerializer
+
+    def _target(self, request, pk) -> StaffUser:
+        target = StaffUser.objects.for_user(request.user, "users.manage").filter(pk=pk).first()
+        if target is None:
+            raise NotFound
+        return target
+
+    def post(self, request, pk):
+        target = self._target(request, pk)
+        data = _valid(self.input_serializer, request)
+        self.act(request, target, data)
+        return _user_out(request, target)
+
+    def act(self, request, target, data) -> None:  # pragma: no cover - every subclass defines it
+        raise NotImplementedError
+
+
+class StaffUserResendInvitationView(_StaffUserAction):
+    throttle_classes = [AnonRateThrottle, UserRateThrottle, InvitationThrottle]
+
+    def act(self, request, target, data):
+        staff.resend(request.user, target, request=request._request)
+
+
+class StaffUserCancelInvitationView(_StaffUserAction):
+    def act(self, request, target, data):
+        staff.cancel(request.user, target, request=request._request)
+
+
+class StaffUserDeactivateView(_StaffUserAction):
+    def act(self, request, target, data):
+        staff.deactivate(request.user, target, request=request._request)
+
+
+class StaffUserReinviteView(_StaffUserAction):
+    input_serializer = s.ReinviteSerializer
+    throttle_classes = [AnonRateThrottle, UserRateThrottle, InvitationThrottle]
+
+    def act(self, request, target, data):
+        staff.reinvite(request.user, target, roles=_roles(request, data["roles"]), request=request._request)

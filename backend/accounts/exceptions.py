@@ -24,3 +24,11 @@ class InvalidLink(exceptions.APIException):
     status_code = status.HTTP_400_BAD_REQUEST
     default_code = "invalid_link"
     default_detail = "This link, code or password is not valid, or the link has expired."
+
+
+class SessionEnded(exceptions.NotAuthenticated):
+    """401: the request's session was revoked, or its account closed, after the request was admitted. Read again under
+    the account row lock by every write that depends on the session (``require_live_session``)."""
+
+    default_code = "session_ended"
+    default_detail = "Your session has ended. Sign in again."

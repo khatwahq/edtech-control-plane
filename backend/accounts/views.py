@@ -134,15 +134,26 @@ class PasswordResetConfirmView(APIView):
 
 
 class EnrolmentLinkView(APIView):
+    """An enrolment link: after a TOTP reset (email and password), or an invitation (email and a new password)."""
+
     permission_classes = [AllowAny]
     throttle_classes = [LinkIPThrottle]  # the link has its own attempt budget (LINK_MAX_ATTEMPTS)
 
     def post(self, request):
         data = _valid(s.EnrolmentLinkSerializer, request)
         try:
-            session = services.redeem_enrolment_link(data["token"], data["email"], data["password"], request._request)
+            if "new_password" in data:  # an invitation: the invited account chooses its password here
+                session = services.accept_invitation(
+                    data["token"], data["email"], data["new_password"], request._request
+                )
+            else:
+                session = services.redeem_enrolment_link(
+                    data["token"], data["email"], data["password"], request._request
+                )
         except services.LinkError as exc:
             raise InvalidLink from exc
+        except DjangoValidationError as exc:
+            raise ValidationError({"new_password": list(exc.messages)}) from exc
         return Response({"next": session.stage})
 
 
