@@ -65,6 +65,7 @@ export const rbacApi = api.injectEndpoints({
       providesTags: ["Permissions"],
     }),
     getRoles: build.query<Role[], void>({ query: () => "roles/", providesTags: ["Roles"] }),
+    getRole: build.query<Role, string>({ query: rolePath, providesTags: ["Roles"] }),
     createRole: build.mutation<Role, RoleInput>({
       query: (body) => ({ url: "roles/", method: "POST", body }),
       ...mutationOptions,
@@ -107,7 +108,7 @@ export const rbacApi = api.injectEndpoints({
 });
 
 export const {
-  useGetPermissionsQuery, useGetRolesQuery, useCreateRoleMutation, useUpdateRoleMutation, useDeleteRoleMutation,
-  useGetUsersQuery, useGetUserQuery, useInviteUserMutation, useSetUserRolesMutation, useResendInvitationMutation,
+  useGetPermissionsQuery, useGetRolesQuery, useLazyGetRoleQuery, useCreateRoleMutation, useUpdateRoleMutation, useDeleteRoleMutation,
+  useGetUsersQuery, useGetUserQuery, useLazyGetUserQuery, useInviteUserMutation, useSetUserRolesMutation, useResendInvitationMutation,
   useCancelInvitationMutation, useDeactivateUserMutation, useReinviteUserMutation,
 } = rbacApi;

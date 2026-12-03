@@ -106,7 +106,7 @@ Authentication items carried from the independent review of PR #6 were completed
 - The invitation email is sent inside the request after the commit (up to `EMAIL_TIMEOUT`, 10 s); an outbox is a later
   option.
 - PR 3f: the frontend enrolment page must accept invitations (send `new_password`, not `password`, for an invitation
-  link).
+  link). Done in PR 3f.
 - `reset_password` still runs the account-dependent password rule (similarity to the address) before reserving its
   attempt; give it the order `accept_invitation` now has.
 - `update_role` locks its holders' sessions (step 3) without their account rows (step 1): the holders are known only
@@ -119,3 +119,16 @@ Authentication items carried from the independent review of PR #6 were completed
   re-scan the holders, retry if the set changed), or by revoking only the sessions locked in step 3.
 - The four credential-race tests in `tests/rbac/test_lock_order.py` ignore the writer's exception: assert it is the
   expected refusal (or success), so an unrelated writer failure cannot satisfy their final-state assertions.
+
+### Follow-ups after PR 3f (recorded 2026-12-03)
+
+- Role edits (`PATCH /api/roles/<id>/` with `permissions`) and role assignment (`PUT /api/users/<id>/roles/`) replace
+  the whole list, and the server has no version check. The Roles and Staff pages now re-read the current value just
+  before saving and replay only the operator's own changes on it, which leaves the window between that read and the
+  write. Close it on the server: an `If-Match` (the role's `updated_at`, or a version on the user's assignments) that
+  answers 409 `role_changed` on a stale write.
+- Review note: the dangerous-role hint in the staff role picker now says that only a permission the user does not hold
+  yet needs a step-up and waits 24 hours, and that for an invitation the wait starts at activation. If the server
+  exposes which dangerous permissions an assignment would newly grant, show exactly those instead of a hint per role.
+- Redux DevTools are off in production builds (mutation arguments such as passwords and link tokens travel in
+  actions); development builds keep them. A guard that the store keeps `devTools` tied to the build mode is open.

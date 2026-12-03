@@ -30,7 +30,7 @@ export function StaffRolePicker({ roles, dangerousKeys, value, onChange, errors 
                 <span className="ms-2 inline-flex items-center gap-1 rounded-control bg-warning-soft px-2 text-caption text-warning">
                   <TriangleAlert aria-hidden="true" size={14} /> Dangerous
                 </span>
-                <span className="block text-caption text-ink-muted">Needs your authenticator code; takes effect after 24 hours.</span>
+                <span className="block text-caption text-ink-muted">Holds a dangerous permission: a permission they don't hold yet needs your authenticator code and starts 24 hours after it is granted (for an invitation, 24 hours after they activate).</span>
               </>}
             </span>
           </label>

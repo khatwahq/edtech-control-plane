@@ -19,8 +19,9 @@ const ann = {
   activated_at: null, invited_at: "2025-01-02",
 };
 
-function renderStaff(path = "/staff", target = ann) {
+function renderStaff(path = "/staff", target = ann, now: typeof ann | null = null) {
   let staff = target;
+  let reads = 0; // `now`, when given, is what every read of Ann after the first returns
   const fetch = vi.fn(async (request: Request) => {
     const pathname = new URL(request.url).pathname;
     if (request.method === "POST" && pathname.endsWith("/reinvite/")) {
@@ -32,7 +33,7 @@ function renderStaff(path = "/staff", target = ann) {
     }
     const data: Record<string, unknown> = {
       "/api/users/": [staff, { ...ann, id: "lee", name: "Lee", email: "lee@example.test", status: "active" }],
-      "/api/users/ann/": staff,
+      "/api/users/ann/": pathname === "/api/users/ann/" && request.method === "GET" && reads++ > 0 && now ? now : staff,
       "/api/roles/": roles,
       "/api/permissions/": [],
     };
@@ -52,6 +53,28 @@ function renderStaff(path = "/staff", target = ann) {
 }
 
 describe("Staff", () => {
+  it("saves roles only after a change, replayed on the user's roles as they are now", async () => {
+    const support = { ...roles[1]!, id: "support", name: "Support" };
+    roles.push(support);
+    try {
+      // another administrator gave Ann the Support role after this page loaded
+      const assignedMeanwhile = { ...ann, roles: [...ann.roles, { ...support, assigned_at: "2025-01-03", effective_at: "2025-01-03" }] };
+      const { fetch } = renderStaff("/staff?user=ann", ann, assignedMeanwhile);
+      const user = userEvent.setup();
+      const panel = within(await screen.findByRole("dialog"));
+      const save = await panel.findByRole("button", { name: "Save roles" });
+      expect(save).toBeDisabled();
+      await user.click(await panel.findByRole("checkbox", { name: "Tutor" }));
+      expect(save).toBeEnabled();
+      await user.click(save);
+      await panel.findByRole("alert");
+      const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === "PUT")!;
+      expect(await request.json()).toEqual({ roles: ["support"] });
+    } finally {
+      roles.pop();
+    }
+  });
+
   it("keeps the Owner role out of invitation and assignment and explains a rejected role change", async () => {
     const { fetch } = renderStaff();
     const user = userEvent.setup();

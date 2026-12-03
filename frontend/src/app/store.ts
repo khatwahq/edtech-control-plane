@@ -7,6 +7,8 @@ export function makeStore() {
   return configureStore({
     reducer: { [api.reducerPath]: api.reducer },
     middleware: (getDefault) => getDefault().concat(api.middleware),
+    // Mutation arguments (passwords, link tokens) travel in actions: never hand them to a browser extension in a build.
+    devTools: import.meta.env.DEV,
   });
 }
 

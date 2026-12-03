@@ -7,7 +7,8 @@ import { FormError } from "@/components/ui/input";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 
-import { type StaffUser, useCancelInvitationMutation, useDeactivateUserMutation, useReinviteUserMutation, useResendInvitationMutation, useSetUserRolesMutation } from "./rbacApi";
+import { replayListEdits, sameMembers } from "./merge";
+import { type StaffUser, useCancelInvitationMutation, useLazyGetUserQuery, useDeactivateUserMutation, useReinviteUserMutation, useResendInvitationMutation, useSetUserRolesMutation } from "./rbacApi";
 import { availableActions, type StaffAction } from "./staffActions";
 import { StaffRolePicker, type RoleOptions } from "./StaffRolePicker";
 
@@ -32,24 +33,40 @@ export function RoleNames({ roles }: Pick<StaffUser, "roles">) {
 }
 
 type StaffProps = RoleOptions & { user: StaffUser };
+
+/** The user's roles a picker may hold: never the Owner role (host commands only). */
+const assignableIds = (user: StaffUser) => user.roles.filter((role) => !role.is_system).map((role) => role.id);
 type LifecycleAction = Exclude<StaffAction, "assign">;
 
 function Assignment({ user, ...options }: StaffProps) {
-  const [roles, setRoles] = useState(() => user.roles.filter((role) => !role.is_system).map((role) => role.id));
-  const [save, { error, isLoading }] = useSetUserRolesMutation();
-
+  const [opened, setOpened] = useState(() => assignableIds(user));
+  const [roles, setRoles] = useState(opened);
+  const [save, saving] = useSetUserRolesMutation();
+  const [loadUser, loading] = useLazyGetUserQuery();
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const error = loadError ?? saving.error;
+  const isLoading = saving.isLoading || loading.isFetching;
   const roleErrors = fieldErrors(error).roles;
 
   async function saveRoles() {
-    const result = await save({ id: user.id, roles });
-    if (result.data) toast.success("Roles saved.");
+    setLoadError(null);
+    // The server replaces the whole list: replay this change on the user's roles as they are now.
+    const fresh = await loadUser(user.id);
+    if (!fresh.data) return setLoadError(fresh.error);
+    const result = await save({ id: user.id, roles: replayListEdits(assignableIds(fresh.data), opened, roles) });
+    if (result.data) {
+      // the saved list becomes the new baseline (the form is not remounted, so a refusal stays on screen)
+      setOpened(assignableIds(result.data));
+      setRoles(assignableIds(result.data));
+      toast.success("Roles saved.");
+    }
   }
 
   return (
     <fieldset disabled={isLoading} className="space-y-3 border-t border-border pt-4">
       <StaffRolePicker {...options} value={roles} onChange={setRoles} errors={roleErrors} />
       <FormError message={error && !roleErrors?.length ? describeApiError(error) : undefined} />
-      <Button onClick={saveRoles}>Save roles</Button>
+      <Button onClick={saveRoles} disabled={sameMembers(roles, opened)}>Save roles</Button>
     </fieldset>
   );
 }
@@ -62,7 +79,7 @@ const lifecycle = {
 };
 
 function LifecycleForm({ user, action, close, ...options }: StaffProps & { action: LifecycleAction; close: () => void }) {
-  const [roles, setRoles] = useState(() => user.roles.filter((role) => !role.is_system).map((role) => role.id));
+  const [roles, setRoles] = useState(() => assignableIds(user));
   const [resend, resendState] = useResendInvitationMutation();
   const [cancel, cancelState] = useCancelInvitationMutation();
   const [deactivate, deactivateState] = useDeactivateUserMutation();
@@ -114,7 +131,6 @@ function LifecycleDialog({ action, ...props }: StaffProps & { action: LifecycleA
 export function StaffDetails({ user, ...options }: StaffProps) {
   const me = useMe();
   const actions = availableActions(me, user);
-  const assignmentKey = user.roles.map(({ id }) => id).sort().join(",");
   return (
     <div className="mt-5 space-y-5">
       <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 text-label">
@@ -124,7 +140,7 @@ export function StaffDetails({ user, ...options }: StaffProps) {
         <dt>Current roles</dt><dd><RoleNames roles={user.roles} /></dd>
       </dl>
       {user.roles.some((role) => role.is_system) && <p className="text-label text-ink-muted">Owners are managed with the host commands.</p>}
-      {actions.includes("assign") && <Assignment key={assignmentKey} user={user} {...options} />}
+      {actions.includes("assign") && <Assignment key={user.id} user={user} {...options} />}
       <div className="flex flex-wrap gap-2">
         {actions.map((action) => action !== "assign" &&
           <LifecycleDialog key={action} action={action} user={user} {...options} />

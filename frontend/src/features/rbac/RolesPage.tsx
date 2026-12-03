@@ -14,9 +14,10 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 
+import { replayMapEdits } from "./merge";
 import { PermissionPicker } from "./PermissionPicker";
 import {
-  useCreateRoleMutation, useDeleteRoleMutation, useGetPermissionsQuery, useGetRolesQuery, useUpdateRoleMutation,
+  useCreateRoleMutation, useDeleteRoleMutation, useGetPermissionsQuery, useGetRolesQuery, useLazyGetRoleQuery, useUpdateRoleMutation,
   type Role, type Scope,
 } from "./rbacApi";
 
@@ -30,8 +31,10 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
   const catalog = useGetPermissionsQuery();
   const [create, creation] = useCreateRoleMutation();
   const [update, updating] = useUpdateRoleMutation();
-  const saving = creation.isLoading || updating.isLoading;
-  const error = creation.error ?? updating.error;
+  const [loadRole, loading] = useLazyGetRoleQuery();
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const saving = creation.isLoading || updating.isLoading || loading.isFetching;
+  const error = loadError ?? creation.error ?? updating.error;
   const fields = fieldErrors(error);
   const [name, setName] = useState(role?.name ?? "");
   const [description, setDescription] = useState(role?.description ?? "");
@@ -53,9 +56,21 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!catalog.data || catalog.isError || saving) return;
-    const result = role
-      ? await update({ id: role.id, ...changes })
-      : await create({ name: newName, description: newDescription, permissions });
+    setLoadError(null);
+    let result;
+    if (role) {
+      const edits: typeof changes = { ...changes };
+      if (edits.permissions) {
+        // The server replaces the whole map: replay this edit on the role as it is now, not as it was when opened.
+        const fresh = await loadRole(role.id);
+        if (!fresh.data) return setLoadError(fresh.error);
+        const current = Object.fromEntries(fresh.data.permissions.map((grant) => [grant.key, grant.scope]));
+        edits.permissions = replayMapEdits(current, initialPermissions, permissions);
+      }
+      result = await update({ id: role.id, ...edits });
+    } else {
+      result = await create({ name: newName, description: newDescription, permissions });
+    }
     if ("error" in result) return;
     toast.success(role ? "Role updated." : "Role created.");
     onSaved();

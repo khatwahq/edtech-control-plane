@@ -21,7 +21,13 @@ function renderRoles() {
       updates.push(await request.json());
       return Response.json({ code: "escalation", message: "scope error", fields: {} }, { status: 403 });
     }
-    return Response.json(new URL(request.url).pathname === "/api/roles/" ? roles : [permission]);
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/api/roles/reader/") {
+      // as it is now: another administrator granted sessions.revoke after this page loaded
+      const reader = roles[1]!;
+      return Response.json({ ...reader, permissions: [...reader.permissions, { key: "sessions.revoke", scope: "all", added_at: null, effective_at: null }] });
+    }
+    return Response.json(pathname === "/api/roles/" ? roles : [permission]);
   }));
   const me = { id: "u1", email: "staff@example.test", name: "Staff", permissions: { "roles.manage": "all", "users.view": "own" } };
   const store = configureStore({
@@ -54,7 +60,8 @@ describe("RolesPage", () => {
     await user.click(dialog.getByRole("button", { name: "Save changes" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("You can't grant a permission you don't hold at that scope.");
     expect(updates).toHaveLength(1);
-    expect(updates[0]).toMatchObject({ permissions: { "roles.manage": "all", "users.view": "own" } });
+    // this edit replayed on the role as it is now: the grant added meanwhile is kept, nothing else is restored
+    expect(updates[0]).toEqual({ permissions: { "roles.manage": "all", "sessions.revoke": "all", "users.view": "own" } });
   });
 
   it("explains why a role with holders cannot be deleted", async () => {
