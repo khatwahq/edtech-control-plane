@@ -15,7 +15,7 @@ from releases.models import ReleasePollState
 
 from .conftest import SHA_A, release, sign_in
 
-SENTINEL = "SENTINEL-not-a-real-token-5e1f0c"
+SENTINEL = "SENTINEL_not_a_real_token_5e1f0c"
 
 
 def _database_text() -> str:
@@ -64,6 +64,15 @@ def test_the_token_appears_nowhere_but_the_authorization_header(clock, fake_gith
         with pytest.raises(github.FetchError) as fetched:
             github.fetch()
         seen.append(str(fetched.value) + repr(fetched.value))
+    for bad in (f"{SENTINEL}\nX-Injected: 1", f"{SENTINEL} trailing"):  # unusable tokens: refused, never echoed
+        monkeypatch.setenv(github.TOKEN_ENV, bad)
+        reset()
+        seen.append(manager.send("post", "/api/releases/poll/", {}).content.decode())
+        reset()
+        with pytest.raises(CommandError) as caught:
+            call_command("poll_releases")
+        seen.append(str(caught.value))
+    monkeypatch.setenv(github.TOKEN_ENV, SENTINEL)
     sent = [r["headers"].get("Authorization") for r in fake_github.requests]
     assert sent and all(header == f"Bearer {SENTINEL}" for header in sent)  # the token was in use throughout
     assert {r["host"] for r in fake_github.requests} == {"api.github.com"}

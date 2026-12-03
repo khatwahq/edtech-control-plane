@@ -39,10 +39,10 @@ def test_the_token_is_sent_only_when_set(fake_github, monkeypatch):
     fake_github.serve({}, [])
     github.fetch()
     assert all("Authorization" not in r["headers"] for r in fake_github.requests)
-    monkeypatch.setenv(github.TOKEN_ENV, "fake-token-for-header-test")
+    monkeypatch.setenv(github.TOKEN_ENV, "fake_token_for_header_test_0001")
     github.fetch()
     # guard: not-a-secret: a fake value set by this test, compared to prove the header is built from it
-    assert fake_github.requests[-1]["headers"]["Authorization"] == "Bearer fake-token-for-header-test"
+    assert fake_github.requests[-1]["headers"]["Authorization"] == "Bearer fake_token_for_header_test_0001"
 
 
 @pytest.mark.parametrize("repo", ["", "no-slash", "evil.example/x", "../x/y", "a/b/c", "owner/..", "owner/na me"])
@@ -109,7 +109,7 @@ def test_pagination_is_bounded(fake_github):
 
 
 def test_only_strict_semver_tags_of_published_releases_are_kept(fake_github):
-    good = ["v1.2.3", "v0.0.1", "v10.20.30", "v1.2.3-rc.1", "v1.0.0-alpha-2.x"]
+    good = ["v1.2.3", "v0.0.1", "v10.20.30", "v1.2.3-rc.1", "v1.0.0-alpha-2.x", "v1.0.0-0", "v1.0.0-0a.10"]
     bad = [
         "1.2.3",
         "v1.2",
@@ -140,3 +140,19 @@ def test_only_strict_semver_tags_of_published_releases_are_kept(fake_github):
     assert fetched.ignored == len(bad) + 6
     entry = next(e for e in fetched.entries if e.tag == "v1.2.3")
     assert entry.commit_sha == tags["v1.2.3"] and entry.html_url == f"https://github.com/{REPO}/releases/tag/v1.2.3"
+
+
+def test_the_tag_pattern_matches_the_models():
+    from releases.models import TAG_PATTERN
+
+    assert github._TAG.pattern == TAG_PATTERN
+
+
+@pytest.mark.parametrize("token", ["line\nbreak_token_value_0001", "has space token value 0001", "short", "é" * 30])
+def test_an_unusable_token_is_refused_before_any_connection_and_never_echoed(fake_github, monkeypatch, token):
+    monkeypatch.setenv(github.TOKEN_ENV, token)
+    fake_github.serve({}, [])
+    with pytest.raises(github.FetchError) as caught:
+        github.fetch()
+    assert str(caught.value) in {"not_configured"} and token not in str(caught.value) + repr(caught.value)
+    assert fake_github.requests == []

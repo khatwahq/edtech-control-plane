@@ -395,9 +395,9 @@ def test_no_module_but_releases_github_imports_a_network_client():
     for path in s.network_scan_files():
         violations += s.scan_network_imports(_read(path), path)
     assert violations == []
-    assert any(
-        str(p.relative_to(s.BACKEND_ROOT)) == s.NETWORK_MODULE_ALLOWED for p in s.network_scan_files()
-    )  # the allowed file exists
+    scanned = {str(p.relative_to(s.BACKEND_ROOT)) for p in s.network_scan_files()}
+    assert s.NETWORK_MODULE_ALLOWED in scanned and "manage.py" in scanned  # every backend module but the tests
+    assert not any(name.startswith("tests/") for name in scanned)
 
 
 def test_proof_network_import_guard_catches_bad_example():

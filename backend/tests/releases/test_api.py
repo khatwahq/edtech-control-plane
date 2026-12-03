@@ -240,3 +240,16 @@ def test_services_refuse_without_the_permission(clock):
         services.withdraw(viewer.user, row, version=1)
     with pytest.raises(Forbidden, match=r"releases\.manage"):
         services.poll(viewer.user)
+
+
+def test_an_older_poll_finishing_late_does_not_overwrite_a_newer_polls_state(db):
+    services.poll_state()
+    older = services.timezone.now()
+    ReleasePollState.objects.filter(pk=1).update(
+        last_attempt_at=older + services.COOLDOWN, last_error_code="network", consecutive_failures=3
+    )  # a newer poll claimed and failed meanwhile
+    services.record_releases(services.github.Fetched([], 0), services.SYSTEM, claimed_at=older)
+    services._failed("bad_response", claimed_at=older)
+    state = ReleasePollState.objects.get()
+    assert state.consecutive_failures == 3 and state.last_success_at is None
+    assert state.last_error_code in {"network"}  # the newer failure, untouched

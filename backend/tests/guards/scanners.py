@@ -888,7 +888,8 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
 # --- 12. network code only in releases.github -------------------------------------------------------------------------
 #
 # DECISIONS.md decision 18: the one module that talks to a network service is ``releases.github`` (GitHub's API, one
-# fixed host). Any other project module (``config`` included; tests excluded) importing a network client fails.
+# fixed host). Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded)
+# importing a network client fails.
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
@@ -905,9 +906,9 @@ def _network_module(name: str) -> bool:
 
 
 def network_scan_files() -> Iterator[Path]:
+    """Every backend module but the tests: manage.py, config, every app and any package added later."""
     for path in backend_python_files():
-        parts = path.relative_to(BACKEND_ROOT).parts
-        if parts[0] in APPS | {"core", "config"} and "tests" not in parts:
+        if path.relative_to(BACKEND_ROOT).parts[0] != "tests":
             yield path
 
 

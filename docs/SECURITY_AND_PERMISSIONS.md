@@ -546,7 +546,9 @@ it saw, sets `integrity_alert`, and records `release.tag_moved` once; it never o
 **The token.** `RELEASES_GITHUB_TOKEN` (optional, read-only) is read from the environment when a poll runs and only
 goes into the Authorization header of requests to `api.github.com`. It is never stored, logged, audited, returned by
 the API or put into an error (a test with a sentinel token searches the logs, every database table, every response
-and every error text). The poll talks to one fixed host over verified TLS, follows no redirect, reads at most 1 MiB
+and every error text). A token that is not ASCII letters, digits and underscores (a newline above all) is refused as
+`not_configured` before any connection, because the HTTP library's own header check would quote it in its error. A
+poll's result changes the poll state only if no newer poll has started since. The poll talks to one fixed host over verified TLS, follows no redirect, reads at most 1 MiB
 per response and 5 pages per list, and makes one attempt per poll; failures are fixed codes, never response text.
 
 ### 6.3 Default roles at first install (4)

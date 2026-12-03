@@ -16,8 +16,12 @@ from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 
 RELEASE_READERS = ("releases.view", "releases.manage")
-# vMAJOR.MINOR.PATCH with an optional -prerelease (semver 2.0 identifiers, no build metadata), at most 64 characters.
-TAG_PATTERN = r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$"
+# vMAJOR.MINOR.PATCH with an optional -prerelease (semver 2.0: numeric identifiers without leading zeros; no build
+# metadata), at most 64 characters. releases.github uses the same pattern (a test checks they match).
+TAG_PATTERN = (
+    r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+)
 SHA_PATTERN = r"^[0-9a-f]{40}$"
 URL_PATTERN = r"^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/tag/[0-9A-Za-z.+-]+$"
 

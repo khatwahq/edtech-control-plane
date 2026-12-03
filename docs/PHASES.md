@@ -314,6 +314,16 @@ has no endpoint for it:
 
 ## History (done or closed, kept for the record)
 
+### From: Review notes on PR 2b (recorded 2026-12-03)
+
+- Fixed in PR 2b after the review (Codex, read-only), each with a test that fails without the fix: a token holding a
+  newline reached `http.client`, whose header check raises an error quoting the whole header (the review's BLOCKER;
+  the token is now checked first and refused as `not_configured`, and that error is caught); an older poll finishing
+  after a newer one could overwrite the newer poll's state (results now apply only to the poll that holds the latest
+  claim); the tag filter accepted leading zeros in numeric prerelease identifiers (`v1.2.3-01`; now refused in code
+  and in the database check); the network-import guard scanned listed packages only (it now scans every backend
+  module but the tests, `manage.py` included).
+
 ### From: Review notes on PR 2a (recorded 2026-12-03)
 
 - Fixed in PR 2a after the review: renaming a server to a taken label answered 500 (now 409 `label_taken`);

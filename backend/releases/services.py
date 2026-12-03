@@ -74,7 +74,7 @@ def poll_state() -> ReleasePollState:
 # --- polling ---------------------------------------------------------------------------------------------------------
 
 
-def _claim(actor, request) -> None:
+def _claim(actor, request):
     """Step 1 of a poll: authorization (staff only) and the cooldown, atomically."""
     poll_state()
     with transaction.atomic():
@@ -92,14 +92,19 @@ def _claim(actor, request) -> None:
             raise CoolingDown(max(1, int((last + COOLDOWN - now).total_seconds()) + 1))
         if _is_staff(actor):
             rbac.require_session(actor, request)
+    return now
 
 
-def _failed(code: str) -> None:
+def _state_of(claimed_at):
+    """The poll-state row, only while no newer poll has claimed it: an older poll finishing late changes no state."""
+    # guard: unscoped-ok: the single poll-state row
+    rows = ReleasePollState.objects.filter(pk=1)
+    return rows if claimed_at is None else rows.filter(last_attempt_at=claimed_at)
+
+
+def _failed(code: str, claimed_at=None) -> None:
     with transaction.atomic():
-        # guard: unscoped-ok: the single poll-state row
-        ReleasePollState.objects.filter(pk=1).update(
-            last_error_code=code, consecutive_failures=F("consecutive_failures") + 1
-        )
+        _state_of(claimed_at).update(last_error_code=code, consecutive_failures=F("consecutive_failures") + 1)
     logger.warning("release poll failed: %s", code)  # the fixed code only
 
 
@@ -118,7 +123,7 @@ def _insert(entry: github.Entry) -> Release | None:
         return None
 
 
-def record_releases(fetched: github.Fetched, actor, request=None) -> Outcome:
+def record_releases(fetched: github.Fetched, actor, request=None, claimed_at=None) -> Outcome:
     """Step 3 of a poll: records what was fetched. Idempotent; safe against a concurrent poll."""
     new = unchanged = alerts = 0
     moved: list = []
@@ -138,8 +143,7 @@ def record_releases(fetched: github.Fetched, actor, request=None) -> Outcome:
                 row.version += 1
                 row.save(update_fields=["integrity_alert", "version", "updated_at"])
                 moved.append(row.pk)
-        # guard: unscoped-ok: the single poll-state row, after the release rows (step 2c)
-        ReleasePollState.objects.filter(pk=1).update(
+        _state_of(claimed_at).update(  # the single poll-state row, after the release rows (step 2c)
             last_success_at=timezone.now(),
             last_error_code=ReleasePollState.ErrorCode.NONE,
             consecutive_failures=0,
@@ -170,13 +174,13 @@ def record_releases(fetched: github.Fetched, actor, request=None) -> Outcome:
 @audit.refusals("release.poll", target_type="release_poll")
 def poll(actor, request=None) -> Outcome:
     """A poll: by a staff user with ``releases.manage`` (the API), ``"host"`` (the command) or ``"system"`` (beat)."""
-    _claim(actor, request)
+    claimed_at = _claim(actor, request)
     try:
         fetched = github.fetch()
     except github.FetchError as exc:
-        _failed(exc.code)
+        _failed(exc.code, claimed_at)
         raise PollFailed(exc.code) from None
-    return record_releases(fetched, actor, request)
+    return record_releases(fetched, actor, request, claimed_at)
 
 
 # --- withdraw and restore ---------------------------------------------------------------------------------------------

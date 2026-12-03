@@ -32,8 +32,14 @@ MAX_PAGES = 5
 REPO_ENV = "RELEASES_GITHUB_REPO"
 TOKEN_ENV = "RELEASES_GITHUB_TOKEN"  # noqa: S105 (the variable's name, not a token)
 _REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
-_TAG = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")
+_TAG = re.compile(
+    r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+# GitHub tokens are ASCII letters, digits and underscores (ghp_..., github_pat_...). Anything else, a newline above all,
+# is refused BEFORE it reaches http.client, whose header check would quote the whole value in its error.
+_TOKEN = re.compile(r"^[A-Za-z0-9_]{20,255}$")
 MAX_TAG = 64
 
 NETWORK, RATE_LIMITED, UNAUTHORIZED, BAD_RESPONSE, NOT_CONFIGURED = (
@@ -81,8 +87,10 @@ def _headers() -> dict[str, str]:
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "control-plane-release-poller",
     }
-    token = os.environ.get(TOKEN_ENV, "").strip()
+    token = os.environ.get(TOKEN_ENV, "")
     if token:
+        if not _TOKEN.match(token):
+            raise FetchError(NOT_CONFIGURED)  # never echoed: the code says only that the setting is unusable
         headers["Authorization"] = f"Bearer {token}"
     return headers
 
@@ -93,14 +101,15 @@ def _reject_constant(value: str):
 
 def _get(path: str) -> list:
     """One GET of ``path`` on the fixed host; a JSON list, or FetchError."""
+    headers = _headers()
     connection = http.client.HTTPSConnection(HOST, PORT, timeout=TIMEOUT_SECONDS, context=ssl.create_default_context())
     try:
-        connection.request("GET", path, headers=_headers())
+        connection.request("GET", path, headers=headers)
         response = connection.getresponse()
         body = response.read(MAX_BODY + 1)
         status = response.status
         remaining = response.getheader("X-RateLimit-Remaining")
-    except (OSError, http.client.HTTPException):
+    except (OSError, http.client.HTTPException, ValueError):  # ValueError's text may quote a header: dropped
         raise FetchError(NETWORK) from None
     finally:
         connection.close()
@@ -140,6 +149,7 @@ def _published(value) -> datetime | None:
 def fetch() -> Fetched:
     """The releases with a strict-semver tag, each with the commit its tag points at now."""
     repo = _repository()
+    _headers()  # an unusable token fails here, before any connection
     shas: dict[str, str] = {}
     for tag in _pages(f"/repos/{repo}/tags"):
         name, commit = tag.get("name"), tag.get("commit")

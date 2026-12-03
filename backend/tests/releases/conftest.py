@@ -4,6 +4,7 @@ client ``releases.github`` uses): no test reaches the network. Every value is fa
 
 from __future__ import annotations
 
+import http.client
 import json
 
 import pytest
@@ -73,6 +74,9 @@ class FakeGitHub:
                 self.host, self.port, self.timeout, self.context = host, port, timeout, context
 
             def request(self, method, path, body=None, headers=None):
+                for name, value in (headers or {}).items():  # http.client's own header check, as the real one runs it
+                    if http.client._is_illegal_header_value(str(value).encode("latin-1", "replace")):
+                        raise ValueError(f"Invalid header value {value!r} for {name}")
                 fake.requests.append(
                     {
                         "host": self.host,
