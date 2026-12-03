@@ -30,6 +30,12 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
   `SameSite=Strict`. CSRF cookie + `X-CSRFToken`. No token in `localStorage`.
 - No CORS: the SPA and `/api/` share one origin.
 - CSP `default-src 'self'`, HSTS (two steps as platform:SERVER_CONTRACT.md §5.3), `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`.
+  As built in phase 1 PR 3c, the SPA image sends `default-src 'self'`, `script-src 'self'` (no inline script, no
+  `eval`), `style-src 'self'` plus one per-response nonce and two hashes for the two libraries that insert `<style>`
+  elements (never `'unsafe-inline'`), `img-src`/`font-src`/`connect-src 'self'`, `object-src 'none'`,
+  `base-uri`/`form-action 'self'`, `frame-ancestors 'none'`, with `nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: same-origin`, a deny-all `Permissions-Policy` and COOP/CORP `same-origin` (DEVELOPMENT.md, "SPA
+  security headers and CSP"). HSTS is set by the edge nginx, which terminates TLS, not by the SPA image.
 - Rate limits: login 5/min per IP, 10/hour per (account, network); TOTP and recovery code 5/min per session; webhooks 60/min.
   Added in phase 1 PR 2: step-up 5/min per session; password-reset and enrolment links 5/min per IP, reset requests
   3/hour per account. Account keys are a digest of the normalized email, for unknown emails too.

@@ -201,6 +201,30 @@ def test_proof_browser_storage_guard_catches_bad_example():
     assert len(violations) == 4, violations  # localStorage, sessionStorage, Authorization, Bearer
 
 
+# 6b. base images pinned by digest ----------------------------------------------------------------------------------
+
+
+def test_every_base_image_is_pinned_by_digest():
+    files = s.image_pin_files()
+    names = {path.relative_to(s.REPO_ROOT).as_posix() for path in files}
+    if "docker-compose.dev.yml" not in names:
+        if os.environ.get("CI"):
+            pytest.fail("the repository root is not mounted in CI")
+        pytest.skip("only backend/ is mounted here (backend-only container)")
+    # the images this repository builds or runs; a new one is added here when it is added to the repo
+    assert {"backend/Dockerfile", "frontend/Dockerfile", "docker-compose.dev.yml", ".github/workflows/ci.yml"} <= names
+    violations: list[str] = []
+    for path in files:
+        violations += s.scan_image_pins(_read(path), path)
+    assert violations == []
+
+
+def test_proof_image_pin_guard_catches_bad_example():
+    violations = s.scan_image_pins(_read(FIX / "bad_images.txt"), FIX / "bad_images.txt")
+    # FROM tag only, FROM digest without a tag, FROM via build argument, image: latest, image: tag only, quoted image
+    assert len(violations) == 6, violations
+
+
 # --- review of PR #2: snippets the first version missed ----------------------------------------------------------
 
 

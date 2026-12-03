@@ -122,6 +122,15 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: SPA headers and build output (CSP, no inline script, sonner style hash)
+        run: node scripts/verify-spa.mjs
+      - name: SPA image (non-root build, unprivileged nginx) serves the headers
+        run: |
+          docker build -t control-plane-spa:ci .
+          docker run -d --name spa -p 127.0.0.1:8080:8080 control-plane-spa:ci
+          for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && break; sleep 0.5; done
+          test "$(docker exec spa id -u)" != 0
+          node scripts/verify-spa.mjs --url http://127.0.0.1:8080/
 
   dependency-audit:
     name: dependency audit (pip-audit, npm audit)
