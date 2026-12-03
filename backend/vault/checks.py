@@ -9,7 +9,7 @@ from django.conf import settings
 from django.core import checks
 from django.core.exceptions import ImproperlyConfigured
 
-from .services import parse_kek
+from .services import parse_ring
 
 GENERATE_HINT = (
     "Set DATA_KEK in your environment (.env) to 32 random bytes, urlsafe base64. Generate one with: "
@@ -20,7 +20,7 @@ GENERATE_HINT = (
 @checks.register()
 def check_data_kek(app_configs=None, **kwargs):
     try:
-        parse_kek(str(getattr(settings, "DATA_KEK", "") or ""))
+        parse_ring(settings.DATA_KEK_ID, settings.DATA_KEK, settings.DATA_KEK_RETIRED)
     except ImproperlyConfigured as exc:
         return [checks.Error(f"DATA_KEK is not a valid key: {exc}.", hint=GENERATE_HINT, id="vault.E001")]
     return []

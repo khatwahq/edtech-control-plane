@@ -63,8 +63,7 @@ def test_wait_cancel_needs_a_reason_and_a_wait_and_never_on_yourself(owner, cloc
     assert owner.send("post", own_path, REASON).status_code == 403  # never on yourself
     _suspend(owner.user)
     owner.step_up(clock, purpose="users.cancel_wait")
-    # suspended, the Owner holds no dangerous permission (users.manage) now, so cannot even find a user to act on
-    assert owner.send("post", own_path, REASON).status_code == 404
+    assert owner.send("post", own_path, REASON).status_code == 403
     owner.user.refresh_from_db()
     assert owner.user.dangerous_suspended_until is not None
 
@@ -185,3 +184,56 @@ def test_request_restores_expired_suspension_before_notice_job(clock):
     _suspend(target.user, hours=-1)
     assert target.get("/api/me/").json()["permissions"] == {"roles.manage": "all"}
     assert target.user.dangerous_return_notice_pending
+
+
+@pytest.mark.parametrize(
+    ("action", "purpose"), [("reset-totp", "users.reset_totp"), ("cancel-wait", "users.cancel_wait")]
+)
+def test_suspended_owner_refused_before_spending_step_up(owner, clock, action, purpose):
+    from accounts.models import UserSession
+
+    target, _ = make_user()
+    _suspend(target)
+    _suspend(owner.user)
+    owner.step_up(clock, purpose)
+    session = UserSession.objects.get(user=owner.user, stage="full", revoked_at__isnull=True)
+    proof_at = session.step_up_at
+    assert proof_at and session.step_up_purpose == purpose
+    response = owner.send("post", f"/api/users/{target.pk}/{action}/", REASON)
+    assert response.status_code == 403
+    session.refresh_from_db()
+    assert session.step_up_at == proof_at and session.step_up_purpose == purpose
+
+
+def test_suspended_owner_authority_and_membership(owner, clock):
+    from rbac import services
+    from rbac.exceptions import Forbidden
+
+    manager = sign_in(clock, "manager@example.test", {"users.manage": "all"})
+    _suspend(owner.user)
+    assert services.holds_owner_role(owner.user)
+    assert not services.is_owner(owner.user)
+    with pytest.raises(Forbidden, match="Only an Owner can act on an Owner"):
+        services.check_can_act_on(manager.user, owner.user)
+    with pytest.raises(Forbidden, match="Only an Owner can make"):
+        services._check_immediate(owner.user, True, REASON["reason"], ["users.manage"])
+
+
+@pytest.mark.parametrize("viewer", ["users.view", "users.manage", "Owner"])
+def test_staff_countdown_visibility(clock, viewer):
+    from django.utils.dateparse import parse_datetime
+
+    actor = sign_in(
+        clock, "reader@example.test", None if viewer == "Owner" else {viewer: "all"}, owner=viewer == "Owner"
+    )
+    target, _ = make_user()
+    _suspend(target)
+    detail = actor.get(f"/api/users/{target.pk}/")
+    listing = actor.get("/api/users/")
+    assert detail.status_code == listing.status_code == 200
+    for row in [detail.json(), next(item for item in listing.json() if item["id"] == str(target.pk))]:
+        assert row["email"] == target.email
+        if viewer == "users.view":
+            assert "dangerous_suspended_until" not in row
+        else:
+            assert parse_datetime(row["dangerous_suspended_until"]) == target.dangerous_suspended_until

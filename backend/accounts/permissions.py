@@ -1,7 +1,7 @@
 """Permission classes of accounts. Each one only narrows the default ``IsAuthenticated``; the pending-stage class is
 used only by the anonymous endpoints on the guard allowlist."""
 
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from rbac import services as rbac
 
@@ -46,8 +46,11 @@ def step_up(purpose: str) -> type[BasePermission]:
         step_up_purpose = purpose
 
         def has_permission(self, request, view):
-            if request.method == "OPTIONS":  # metadata only: never spend a proof on it
+            if request.method in SAFE_METHODS:
                 raise StepUpRequired(purpose)
+            method = request.method.lower()
+            if method not in view.http_method_names or not callable(getattr(view, method, None)):
+                return False
             session = request.auth
             if session is None or not services.consume_step_up(session, purpose):
                 raise StepUpRequired(purpose)

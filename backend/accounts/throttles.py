@@ -1,10 +1,12 @@
-"""Rate limits of SECURITY_AND_PERMISSIONS.md §2: login 5/min per IP and 10/hour per account; TOTP and recovery
-codes 5/min per session; reset and enrolment links 5/min per IP and 3/hour per account. Account keys use a digest of
-the normalized email, for unknown emails too, so a limit never reveals whether an account exists."""
+"""Login limits apply per IP and per (email digest, address: exact IPv4 or IPv6 /64). Link limits apply per IP
+(each link also has its own failure budget) and reset requests also have a per-email limit. MFA and step-up limits
+apply per session (SECURITY_AND_PERMISSIONS.md §2)."""
 
 import hashlib
 
 from rest_framework.throttling import SimpleRateThrottle
+
+from core.net import client_ip, lockout_network
 
 
 def _email_key(request) -> str | None:
@@ -21,8 +23,8 @@ class LoginIPThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
 
 
-class LoginAccountThrottle(SimpleRateThrottle):
-    scope = "login_account"
+class ResetAccountThrottle(SimpleRateThrottle):
+    scope = "reset_account"
 
     def get_cache_key(self, request, view):
         key = _email_key(request)
@@ -33,8 +35,14 @@ class LinkIPThrottle(LoginIPThrottle):
     scope = "link_ip"
 
 
-class ResetAccountThrottle(LoginAccountThrottle):
-    scope = "reset_account"
+class LoginAccountThrottle(SimpleRateThrottle):
+    scope = "login_account"
+
+    def get_cache_key(self, request, view):
+        key = _email_key(request)
+        if key is None:
+            return None
+        return self.cache_format % {"scope": self.scope, "ident": f"{key}:{lockout_network(client_ip(request))}"}
 
 
 class SessionThrottle(SimpleRateThrottle):

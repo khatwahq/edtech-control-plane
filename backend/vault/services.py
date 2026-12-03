@@ -14,6 +14,7 @@ import binascii
 import hashlib
 import hmac
 import os
+import re
 from dataclasses import dataclass
 
 from cryptography.hazmat.primitives import hashes
@@ -22,7 +23,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-KEY_VERSION = 1  # stored with every value; a rotation job (Later list) re-wraps old versions
+from core.security import constant_time_equals
+
 _NONCE_BYTES = 12
 
 
@@ -43,29 +45,57 @@ def parse_kek(value: str, name: str = "DATA_KEK") -> bytes:
     print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"``)."""
     if not value:
         raise ImproperlyConfigured(f"{name} is missing")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", value):
+        raise ImproperlyConfigured(f"{name} must be urlsafe base64")
     try:
         raw = base64.urlsafe_b64decode(value.encode("ascii"))
     except (binascii.Error, UnicodeEncodeError, ValueError) as exc:
         raise ImproperlyConfigured(f"{name} must be urlsafe base64") from exc
     if len(raw) != 32:
         raise ImproperlyConfigured(f"{name} must decode to exactly 32 bytes")
+    if not constant_time_equals(base64.urlsafe_b64encode(raw).decode(), value):
+        raise ImproperlyConfigured(f"{name} must be canonical urlsafe base64")
     return raw
 
 
-def _data_kek() -> bytes:
-    return parse_kek(settings.DATA_KEK)
+def parse_ring(current_id: int, current: str, retired: str) -> dict[int, bytes]:
+    # TOTP key versions are stored in PostgreSQL smallint columns.
+    if type(current_id) is not int or not 1 <= current_id <= 32767:
+        raise ImproperlyConfigured("DATA_KEK_ID must be between 1 and 32767")
+    ring = {current_id: parse_kek(current)}
+    for entry in retired.split(",") if retired else ():
+        ident, _, encoded = entry.strip().partition(":")
+        if not re.fullmatch(r"[1-9][0-9]{0,4}", ident) or int(ident) > 32767 or int(ident) in ring:
+            raise ImproperlyConfigured("DATA_KEK_RETIRED needs distinct valid key ids")
+        ring[int(ident)] = parse_kek(encoded, "DATA_KEK_RETIRED")
+    if len(set(ring.values())) != len(ring):
+        raise ImproperlyConfigured("DATA_KEK_RETIRED must not repeat key material under another key id")
+    if max(ring) != current_id:
+        raise ImproperlyConfigured("DATA_KEK_ID must be higher than every DATA_KEK_RETIRED key id")
+    return ring
 
 
-def derive_key(purpose: str) -> bytes:
-    """A 32-byte key for one purpose (a pepper, a fingerprint key), derived from DATA_KEK with HKDF-SHA256."""
-    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=f"cp/{purpose}".encode()).derive(_data_kek())
+def _ring() -> dict[int, bytes]:
+    return parse_ring(settings.DATA_KEK_ID, settings.DATA_KEK, settings.DATA_KEK_RETIRED)
+
+
+def _digest(key: bytes, purpose: str, value: str | bytes) -> str:
+    pepper = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=f"cp/{purpose}".encode()).derive(key)
+    data = value.encode() if isinstance(value, str) else value
+    return hmac.new(pepper, data, hashlib.sha256).hexdigest()
 
 
 def keyed_digest(purpose: str, value: str | bytes) -> str:
-    """HMAC-SHA256 of ``value`` with the key for ``purpose``, hex. For values stored only as a digest (recovery
-    codes, single-use link tokens, session secrets)."""
-    data = value.encode("utf-8") if isinstance(value, str) else value
-    return hmac.new(derive_key(purpose), data, hashlib.sha256).hexdigest()
+    version = settings.DATA_KEK_ID
+    return f"{version}${_digest(_ring()[version], purpose, value)}"
+
+
+def verify_digest(purpose: str, value: str | bytes, stored: str) -> bool:
+    ident, _, digest = stored.partition("$")
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", ident):
+        return False
+    key = _ring().get(int(ident))
+    return key is not None and constant_time_equals(_digest(key, purpose, value), digest)
 
 
 def _aad(table: str, row_id: str, field: str, key_version: int) -> bytes:
@@ -74,16 +104,19 @@ def _aad(table: str, row_id: str, field: str, key_version: int) -> bytes:
 
 def encrypt(plaintext: bytes, *, table: str, row_id: str, field: str) -> EncryptedValue:
     nonce = os.urandom(_NONCE_BYTES)
-    ciphertext = AESGCM(_data_kek()).encrypt(nonce, plaintext, _aad(table, str(row_id), field, KEY_VERSION))
-    fingerprint = keyed_digest("fingerprint", plaintext)[:16]
-    return EncryptedValue(KEY_VERSION, nonce, ciphertext, fingerprint)
+    version = settings.DATA_KEK_ID
+    key = _ring()[version]
+    ciphertext = AESGCM(key).encrypt(nonce, plaintext, _aad(table, str(row_id), field, version))
+    fingerprint = _digest(key, "fingerprint", plaintext)[:16]
+    return EncryptedValue(version, nonce, ciphertext, fingerprint)
 
 
 def decrypt(value: EncryptedValue, *, table: str, row_id: str, field: str) -> bytes:
-    if value.key_version != KEY_VERSION:
+    key = _ring().get(value.key_version)
+    if key is None:
         raise DecryptionError("unknown key version")
     try:
-        return AESGCM(_data_kek()).decrypt(
+        return AESGCM(key).decrypt(
             bytes(value.nonce), bytes(value.ciphertext), _aad(table, str(row_id), field, value.key_version)
         )
     except Exception as exc:  # InvalidTag and friends: never say more

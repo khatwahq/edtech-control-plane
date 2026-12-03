@@ -239,3 +239,21 @@ def test_proof_process_guard_catches_aliases_and_getattr():
     violations = s.scan_secret_comparisons(_read(FIX / "bad_process_more.py.txt"), FIX / "bad_process_more.py")
     # from os import system / popen / execv, o.system, getattr(o, "spawnl"), getattr(os, "system"); not o.path.join
     assert sorted(int(v.split(":")[1]) for v in violations) == [2, 3, 4, 8, 9, 10], violations
+
+
+def test_proof_raw_queries_and_constructors():
+    path = Path("app/example.py")
+    names = ["cursor", "cursor", "raw", "RawSQL", "extra", "QuerySet", "ScopedQuerySet", "QuerySet"]
+    assert s.scan_querysets(_read(FIX / "raw_queries.py.txt"), path) == [
+        f"{path}:{line}: {name}() bypasses for_user()" for line, name in enumerate(names, 1)
+    ]
+
+
+def test_proof_literal_key_keywords():
+    path = Path("app/example.py")
+    used, bad = s.scan_permission_keys(_read(FIX / "key_keywords.py.txt"), path, {"known.read"})
+    assert used == {"known.read"}
+    assert bad == [
+        f"{path}:{line}: permission 'bad.{key}' is not in the catalog"
+        for line, key in enumerate(["read", "check", "scope", "require", "any"], 1)
+    ]

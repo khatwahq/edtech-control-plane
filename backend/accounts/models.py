@@ -48,9 +48,6 @@ class StaffUser(AbstractBaseUser, BaseModel):
     # password alone never enrols a new authenticator.
     enrolment_link_required = models.BooleanField(default=False)
 
-    failed_logins = models.PositiveIntegerField(default=0)
-    locked_until = models.DateTimeField(null=True, blank=True)
-
     invited_by = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     invited_at = models.DateTimeField(null=True, blank=True)
     dangerous_suspended_until = models.DateTimeField(null=True, blank=True)
@@ -81,18 +78,30 @@ class StaffUser(AbstractBaseUser, BaseModel):
         return self.totp_confirmed_at is not None and self.totp_ciphertext is not None
 
 
-class RecoveryCodeQuerySet(ScopedQuerySet):
+class SelfOwnedQuerySet(ScopedQuerySet):
     owner_field = "user"  # SELF only: no catalog permission lists another user's rows
+
+
+class LoginLock(BaseModel):
+    user = models.ForeignKey(StaffUser, on_delete=models.CASCADE, related_name="+")
+    network = models.CharField(max_length=64)
+    failures = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(SelfOwnedQuerySet)()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "network"], name="accounts_unique_login_network")]
 
 
 class RecoveryCode(BaseModel):
     """One of 10 single-use codes; only an HMAC (pepper derived from DATA_KEK) is stored."""
 
     user = models.ForeignKey(StaffUser, on_delete=models.CASCADE, related_name="+")
-    code_hmac = models.CharField(max_length=64)
+    code_hmac = models.CharField(max_length=80)
     used_at = models.DateTimeField(null=True, blank=True)
 
-    objects = ScopedManager.from_queryset(RecoveryCodeQuerySet)()
+    objects = ScopedManager.from_queryset(SelfOwnedQuerySet)()
 
 
 class UserSessionQuerySet(ScopedQuerySet):
@@ -113,16 +122,19 @@ class UserSession(BaseModel):
 
     user = models.ForeignKey(StaffUser, on_delete=models.CASCADE, related_name="+")
     stage = models.CharField(max_length=16, choices=Stage.choices)
-    session_key_hash = models.CharField(max_length=64)
+    session_key_hash = models.CharField(max_length=80)
     last_seen_at = models.DateTimeField(default=timezone.now)
     ip = models.GenericIPAddressField(null=True, blank=True)
     ip_prefix = models.CharField(max_length=64, blank=True, default="")
+    user_agent = models.CharField(max_length=256, blank=True, default="")
+    sign_in_network = models.CharField(max_length=64, blank=True, default="")
     ua_hash = models.CharField(max_length=64)
     mfa_at = models.DateTimeField(null=True, blank=True)
     mfa_failures = models.PositiveSmallIntegerField(default=0)
     via_recovery_code = models.BooleanField(default=False)
     via_enrolment_link = models.BooleanField(default=False)
     # TOTP seed being enrolled by this session, encrypted (AAD bound to this row); moved to the user on confirm.
+    pending_totp_key_version = models.PositiveSmallIntegerField(default=1)
     pending_totp_nonce = models.BinaryField(null=True, blank=True)
     pending_totp_ciphertext = models.BinaryField(null=True, blank=True)
     # Step-up proof: one purpose, single use, valid STEP_UP_TTL after step_up_at.
@@ -161,9 +173,12 @@ class AccountLink(BaseModel):
 
     user = models.ForeignKey(StaffUser, on_delete=models.CASCADE, related_name="+")
     purpose = models.CharField(max_length=16, choices=Purpose.choices)
-    token_hmac = models.CharField(max_length=64)
+    token_hmac = models.CharField(max_length=80)
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True, blank=True)
+    # Credential checks made with this link, from any network, each reserved before the check; once LINK_MAX_ATTEMPTS
+    # are used without success the link is burnt.
+    attempts = models.PositiveSmallIntegerField(default=0)
     created_by = models.ForeignKey(StaffUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     objects = ScopedManager.from_queryset(AccountLinkQuerySet)()

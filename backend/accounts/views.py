@@ -135,7 +135,7 @@ class PasswordResetConfirmView(APIView):
 
 class EnrolmentLinkView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [LinkIPThrottle, LoginAccountThrottle]
+    throttle_classes = [LinkIPThrottle]  # the link has its own attempt budget (LINK_MAX_ATTEMPTS)
 
     def post(self, request):
         data = _valid(s.EnrolmentLinkSerializer, request)

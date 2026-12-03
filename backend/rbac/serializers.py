@@ -64,6 +64,13 @@ class StaffUserSerializer(StrictModelSerializer):
         fields = ["id", "email", "name", "is_active", "roles", "dangerous_suspended_until"]
         read_only_fields = fields
 
+    def get_fields(self):
+        fields = super().get_fields()
+        viewer = self.context.get("viewer")
+        if not (services.has_permission(viewer, "users.manage") or services.is_owner(viewer)):
+            fields.pop("dangerous_suspended_until")
+        return fields
+
     def get_roles(self, obj) -> list[dict]:
         return [
             {

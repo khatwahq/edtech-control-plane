@@ -203,20 +203,23 @@ def test_step_up_is_rate_limited_per_session(signed_in):
     assert statuses[:5] == [400] * 5 and statuses[5] == 429
 
 
-def test_options_never_spends_a_step_up_proof(signed_in, clock):
+def test_only_served_unsafe_method_spends_a_step_up_proof(signed_in, clock):
     client, _, secret = signed_in
     _step_up(client, secret, clock)
-    assert client.options("/api/auth/step-up/test/").status_code == 403
+    for method in ("GET", "HEAD", "OPTIONS", "PUT"):
+        assert client.generic(method, "/api/auth/step-up/test/").status_code == 403
     assert post(client, "/api/auth/step-up/test/").json() == {"ok": True}
+
+    assert post(client, "/api/auth/step-up/test/").status_code == 403
 
 
 def test_failures_during_a_lock_do_not_extend_it(signed_in, clock):
-    from accounts.models import StaffUser
+    from accounts.models import LoginLock
 
     client, staff, _ = signed_in
     until = timezone.now() + timedelta(seconds=30)
-    StaffUser.objects.filter(pk=staff.pk).update(locked_until=until, failed_logins=5)
+    lock = LoginLock.objects.create(user=staff, network="127.0.0.0/24", locked_until=until, failures=5)
     for _ in range(3):
         post(client, "/api/auth/step-up/", {"purpose": "step_up.test", "code": "000000"})
-    staff.refresh_from_db()
-    assert staff.locked_until == until and staff.failed_logins == 5
+    lock.refresh_from_db()
+    assert lock.locked_until == until and lock.failures == 5

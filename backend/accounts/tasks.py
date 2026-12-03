@@ -1,8 +1,11 @@
 """Celery tasks of accounts. Arguments are ids only (ARCHITECTURE.md §3)."""
 
+from datetime import UTC
+
 from celery import shared_task
 
-from . import services
+from . import notify, services
+from .models import UserSession
 
 
 @shared_task(ignore_result=True)
@@ -15,3 +18,16 @@ def send_password_reset(user_id: str) -> None:
 def announce_returned_permissions() -> None:
     """Beat: tells the user and the Owners, once, when a dangerous-permission suspension has ended."""
     services.announce_returned_permissions()
+
+
+@shared_task(ignore_result=True)
+def send_new_session_email(session_id: str) -> None:
+    # guard: unscoped-ok: committed sign-in task reads only its own session and recipient
+    session = UserSession.objects.select_related("user").filter(pk=session_id).first()
+    if session and session.mfa_at:
+        notify.email_user(
+            session.user,
+            "New sign-in",
+            f"Time (UTC): {session.mfa_at.astimezone(UTC).isoformat()}\n"
+            f"Network: {session.sign_in_network}\nUser agent: {session.user_agent[:200]}",
+        )

@@ -11,9 +11,9 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 
 | # | Threat | Impact | Mitigation |
 | --- | --- | --- | --- |
-| T1 | Internet attacker on the panel | deploy, data theft | mandatory TOTP; argon2id; per-IP and per-account limits + lockout; server-side sessions; `cp.<domain>` can later go behind a VPN/allowlist |
+| T1 | Internet attacker on the panel | deploy, data theft | mandatory TOTP; argon2id; per-IP and per-(account, address) limits; address lockout (max 15 min) and per-link failure budget; server-side sessions; email on full sign-in; `cp.<domain>` can later go behind a VPN/allowlist |
 | T2 | Phished password | as T1 | a password alone is useless (TOTP); step-up for dangerous actions |
-| T3 | Phished TOTP (real-time proxy) | session theft | session key rotated at login and step-up; `SameSite=Strict`; TOTP replay blocked; session bound to IP prefix + user agent (§5.4); new-session email (not sent yet: PR 3); passkeys later |
+| T3 | Phished TOTP (real-time proxy) | session theft | session key rotated at login and step-up; `SameSite=Strict`; TOTP replay blocked; session bound to IP prefix + user agent (§5.4); new-session email with UTC time, network and user agent; passkeys later |
 | T4 | Malicious or careless insider | wrong deploy, data leak | least privilege; no grant escalation; separation of duties (§6.1); 24 h delay on dangerous grants. Live deploy: a second approver **when at least one eligible approver exists** (decision 15, configurable per client; eligibility in §6.1 rule 11). Otherwise the requester deploys alone as `single_holder`, with a written reason and a Telegram alert. An Owner may skip an available approver only as a bypass, with a written reason and a Telegram alert. `single` mode is set only by an Owner, 24 h after the change, and each deploy under it sends a Telegram alert. Removing, deactivating or re-granting an approver alerts all Owners at once and bars the actor from deploying alone for 30 days. **Accepted by design:** in a 2-person team, a stolen account invited in the last 30 days can deploy to a live client alone, with a written reason and a Telegram alert, because its only possible approver is the person who invited it. Every action is audited and shipped off the host |
 | T5 | Code execution in `web` only | read/write the DB; act as any user; deploy any **genuine** release to any server | `web` holds no SSH key, no SSH_KEK, no registry credential, no GitHub credential, no signing key. **But** with DB write it can forge a deploy request and approval, which the ssh-worker will run (ARCHITECTURE.md §3, "plain statement"). It reads what `DATA_KEK` protects (TOTP seeds, HEALTH_TOKENs, heartbeat keys). Without the mirror rules of §4.3 it could also write a `Release` row pointing at a foreign image and let the worker mirror it, so **an arbitrary image** would reach every server. The mirror rules close that path: the worker re-fetches `release.json` from GitHub itself and accepts only the platform's own GHCR refs. It cannot steal SSH keys |
 | T6 | Code execution in `worker` (or the whole host) | **an arbitrary image deployed to every server**; with the host, also SSH key theft | The worker holds the mirror (push) account and DB write. It can push any image under a release tag, with whatever labels deploy.sh expects, and queue deploys of it. **deploy.sh checks labels only**, so that image runs on every server it reaches, with the client's database and media. Closed only by the image-integrity gate (§4.4, P6 or P10), required **before the first live client**. Until then it is limited by: immutable tags (§4.3), per-server keys + `from=` pin (§4.2), edtech-ops running only `deploy vX.Y.Z` (no shell), the shipped audit log, fleet key revocation ([BREAK_GLASS.md](BREAK_GLASS.md) §4) |
@@ -30,7 +30,7 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
   `SameSite=Strict`. CSRF cookie + `X-CSRFToken`. No token in `localStorage`.
 - No CORS: the SPA and `/api/` share one origin.
 - CSP `default-src 'self'`, HSTS (two steps as platform:SERVER_CONTRACT.md §5.3), `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`.
-- Rate limits: login 5/min per IP, 10/hour per account; TOTP and recovery code 5/min per session; webhooks 60/min.
+- Rate limits: login 5/min per IP, 10/hour per (account, network); TOTP and recovery code 5/min per session; webhooks 60/min.
   Added in phase 1 PR 2: step-up 5/min per session; password-reset and enrolment links 5/min per IP, reset requests
   3/hour per account. Account keys are a digest of the normalized email, for unknown emails too.
 - Secret comparison with `hmac.compare_digest` only (a grep test fails on `==` near token/secret/signature/password).
@@ -55,6 +55,11 @@ derived from `DATA_KEK` with HKDF-SHA256, one per purpose (`vault.services`). KE
 backup. The API exposes only `fingerprint` and dates. There is no endpoint that returns plaintext. Destroying =
 overwrite the ciphertext and set `destroyed_at`. Per-row DEKs and a re-wrap rotation job are in the Later list.
 `key_version` is stored now, so they can be added without a migration of meaning.
+
+**Rotating DATA_KEK.** Generate a new 32-byte key. Increase `DATA_KEK_ID` by one, set `DATA_KEK` to the new key,
+and add the previous `id:key` to `DATA_KEK_RETIRED` on every web and worker process. Retired keys verify old
+digests and decrypt old ciphertext. Remove one only after all its sessions and links expire or are replaced,
+its recovery codes are replaced, and its TOTP seeds are re-enrolled or re-wrapped. Automated re-wrap is a Later job.
 
 ## 4. Server access
 
@@ -174,16 +179,44 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
   own sessions. A user with a pending sign-in is anonymous to every other endpoint.
 - **Same answer for every failure**: unknown email, wrong password, locked, deactivated, and "TOTP was reset, use the
   link" all give `400 invalid_credentials` after exactly one password-hash computation.
-- **Lockout**: 5 consecutive failures (password, TOTP, recovery code, step-up) lock the account for 1 min, doubling with
-  each further failure after a lock, up to 1 h. Failures during a lock do not extend it. 5 wrong codes end a pending
-  sign-in. The lock applies to password sign-in, unchanged. It never refuses a **valid** single-use reset or enrolment
-  link (the link proves control of the mailbox or the host); a successful redemption clears the lock, and a wrong code
-  or password with a valid link during a lock spends the link (failures are not counted then, so the link must not
-  become a guessing oracle). `recover_owner` and the Owner TOTP reset also clear the lock. Nothing else bypasses it.
-  Known gap (PR 3): a third party who knows only the email can keep re-locking password sign-in (OPEN_QUESTIONS Q11).
+- **Lockout** applies to one account and one address: the exact IPv4 address, or the IPv6 /64. Five consecutive
+  failures lock that pair for one minute. Each failure after expiry doubles the lock, up to **15 minutes**. Attempts
+  during the lock leave it unchanged. Five wrong codes end a pending sign-in. No request ever waits or sleeps: there is
+  no cross-network delay, so failures can never tie up a server worker. The per-IP limits and the per-(account,
+  address) login limit stay. Full sign-in clears the signing address.
+- **What a third party can still do.** Anyone on the **same public address** as the user (the same office NAT, VPN exit
+  or carrier-grade NAT) can lock that address for that account for up to 15 minutes at a time, and keep renewing it.
+  Every other address still signs in, and host recovery (`recover_owner`) always works. The real mitigation is to
+  expose the panel only over the VPN, so no stranger shares the address; until then this is accepted.
+- **Links have their own budget.** Each reset or enrolment link allows **5 credential checks** (code, password or
+  email), whatever the network, so 5 failures burn it. Every check, on every path, is preceded by ONE conditional
+  update that takes an attempt and requires the link unused, not expired and under the budget; while any address of
+  the account is locked, that same statement also spends the link. So no interleaving of requests gets a sixth check.
+  A successful check then marks the link used with one conditional update (unused and not expired at that moment).
+  A password that fails the password policy uses no attempt.
+- **Reset answers the password policy before the TOTP check.** A reset with a too-weak new password gets the policy
+  messages before its TOTP code is checked, and without using an attempt. This is accepted: link tokens carry 256
+  random bits and are unguessable, so the answer only tells someone who already holds a valid token that it is valid,
+  and the policy messages are public.
+- **Rollout note.** Locks were keyed on IPv4 /24 before this change. Old /24 lock rows no longer match sign-ins (now
+  keyed on the exact address), but until they expire (one hour at most) they still count as "an address is locked",
+  so a valid link presented in that hour is spent before its credentials are checked. No installation exists yet, so
+  no data migration clears them. Redeeming a link is not subject to the account login limit (only the per-IP link limit), so a locked-out
+  user can still use a valid link. If any address is locked, a valid link is spent before credentials are checked.
+  Otherwise a wrong code, password or enrolment email counts against the link and the address. This includes a wrong
+  email with the right password. Successful redemption, enrolment confirmation, Owner TOTP reset and host recovery
+  clear every address lock.
+- **Password changes and sign-ins do not interleave, and no lock is held across a hash.** A sign-in (and an
+  enrolment redemption) reads the stored hash without a lock and verifies the password outside any transaction. A
+  short transaction then locks the account row, re-reads the stored hash and compares it with the one just verified:
+  if a reset changed it in between, the sign-in fails; otherwise the session is created in that same transaction. A
+  reset hashes the new password first, then locks the row only to write it and revoke the sessions. The row lock is
+  held for milliseconds, so concurrent sign-ins for one account never queue workers behind a password hash.
 - **Step-up proof** is bound to **one purpose**, used **once**, and valid at most **5 min** (`UserSession.step_up_at`,
   `step_up_purpose`); the endpoint answers `403 step_up_required` with that `purpose` until then. The session key
-  rotates at each step-up. A harmless test endpoint (`POST /api/auth/step-up/test/`) proves the flow.
+  rotates at each step-up. Only an unsafe method served by the view spends the proof. Every session write is a
+  conditional update of the fields that operation owns, on a session that is not revoked, so a stale copy can never
+  write a spent proof back or undo a revocation. A harmless test endpoint (`POST /api/auth/step-up/test/`) proves the flow.
 - **Enrolment** sessions live 15 min. The seed being enrolled is stored encrypted on the session and moves to the user
   only on confirmation, so an abandoned enrolment never replaces a working authenticator. Confirmation issues new
   recovery codes and revokes every other session.
@@ -211,7 +244,8 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
 
 Phase 1 PR 2 details:
 
-- An **enrolment link** works only with the account's email and password, and is single-use. After a TOTP reset, the
+- An **enrolment link** works only with the account's email and password, and is single-use. A wrong email with the right password counts
+  toward the network lock. If any network is already locked, the attempt spends the link first. After a TOTP reset, the
   password alone never enrols a new authenticator (`StaffUser.enrolment_link_required`).
 - Links carry their token in the URL **fragment**, which no server log or Referer header sees.
 - "Owner" is the Owner role (phase 1 PR 3 replaced the temporary `StaffUser.is_owner` flag with it and a migration). It is
@@ -222,9 +256,9 @@ Phase 1 PR 2 details:
   all Owners are emailed, and it is audited (`users.dangerous_wait_cancelled`). When a wait ends by itself (after a
   recovery code, a TOTP reset or `recover_owner`), beat sends the user and the Owners a notice once
   (`users.dangerous_permissions_returned`). The countdown is visible (`/api/me/` `dangerous_suspended_until`).
-- **First Owner** (no procedure existed): on the host, `python manage.py create_owner --email <email> --name <name>`
-  prompts for the password twice (never an argument), creates the Owner and refuses when an active Owner exists. The
-  first sign-in enrols the TOTP. Promote additional active staff with enrolled TOTP using `python manage.py make_owner --email <email>`.
+- **First Owner**: on the host, `python manage.py create_owner --email <email> --name <name>`
+  prompts for the password twice (never an argument), creates the Owner and refuses when an active Owner exists. It prints a single-use enrolment link on the host terminal only.
+  Open it and enter the email and password to enrol TOTP. Promote additional active staff with enrolled TOTP using `python manage.py make_owner --email <email>`.
   Promotion replaces all roles with Owner, records the change and notifies Owners after commit.
 - **Removing an Owner** (phase 1 PR 3): on the host, `python manage.py remove_owner --email <email> (--role <name> |
   --no-role)`. It locks every Owner row and refuses when no other active Owner would remain; Telegram + Owner notice.
@@ -339,8 +373,15 @@ Added after review:
   audit table, PR 4). A later app adds its own keys in `<app>/permission_catalog.py` (no import of rbac); the catalog is
   frozen after startup. A guard fails on a key used in code that is not registered, and on a key neither used nor reserved.
   "none" is not a stored scope: it is not holding the permission.
+- **Catalog changes**. Stored scopes grant at most what the catalog permits. An unknown key grants nothing and
+  database check `rbac.E002` requires restoring the key or deleting its rows in a data migration. Each stored
+  grant records whether the key was dangerous when written. If a key becomes dangerous, affected grants stop
+  working and `rbac.E003` identifies them. A data migration must set the snapshot to true, set `effective_at`
+  to migration time plus `GRANT_DELAY_HOURS`, clear retained access for these grants, reset the effective-event
+  marker and record the grant events.
 - **Reading roles** needs `roles.manage`, `users.view` or `users.manage` (the catalog has no `roles.view`; whoever assigns
-  roles must see them). Reading staff users needs `users.view` or `users.manage`.
+  roles must see them). Reading staff users needs `users.view` or `users.manage`. The staff API shows a recovery
+  countdown to an effective `users.manage` holder or an unsuspended Owner. Everyone can see their own countdown on `/api/me/`.
 - **Rule 3, edits and deletes**: changing or deleting a role also needs every permission it holds now, at its scope (you
   cannot strip what you could not grant). A role in use cannot be deleted (409).
 - `PUT /api/users/<id>/roles/` sets the full list of role IDs (an empty list clears it). Owner is exclusive.
@@ -354,7 +395,8 @@ Added after review:
 - **Removal**: immediate. Every user who loses a dangerous permission (removed from their role, narrowed, or by a change
   of role) has all sessions revoked (`dangerous_permission_removed`).
 - **Rule 9**: applies to role assignment and to the Owner's TOTP reset and wait cancel. Pending and suspended permissions
-  of the target count; a suspended actor's dangerous permissions do not.
+  of the target count. A suspended Owner cannot exercise Owner authority, including reset, wait cancellation and
+  immediate grants. They retain Owner protection and remain eligible for last-Owner recovery.
 - **Not built in PR 3**: invitations (no endpoint exists; `rbac.services.set_roles` is the check an invitation must
   call), user deactivation, the rule-11 approver-removal bar (`deploy.approve` arrives with phase 3), and the four default
   roles beyond Owner (Admin, Operator and Viewer are made almost only of phase-2+ permissions; an Owner creates roles).

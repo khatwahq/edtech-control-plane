@@ -336,13 +336,15 @@ def serializer_scope_violations(packages=None) -> list[str]:
             violations.append(f"{label}: fields cannot be built ({exc!r})")
             continue
         for name, field in fields.items():
-            if isinstance(field, (drf.RelatedField, drf.ManyRelatedField)) and not field.read_only:
+            if isinstance(field, drf.ManyRelatedField):
+                violations.append(f"{label}.{name}: to-many related field (use SerializerMethodField with for_user)")
+            elif isinstance(field, drf.RelatedField) and not field.read_only:
                 violations.append(f"{label}.{name}: writable related field (unscoped queryset)")
             if isinstance(field, drf.ListSerializer) and isinstance(field.child, drf.ModelSerializer):
                 violations.append(
                     f"{label}.{name}: nested list of {type(field.child).__name__} (unscoped related rows)"
                 )
-            if name == "is_system" and not field.read_only:
+            if (name == "is_system" or field.source_attrs[-1:] == ["is_system"]) and not field.read_only:
                 violations.append(f"{label}.{name}: is_system is writable")
             if name == "is_owner":
                 violations.append(f"{label}.{name}: exposes is_owner")

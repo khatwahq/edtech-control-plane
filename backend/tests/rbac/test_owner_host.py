@@ -25,10 +25,10 @@ def test_remove_owner_moves_an_owner_to_another_role_but_never_the_last(clock):
     second, _ = make_user("second@example.test", owner=True)
     viewer = make_role({"users.view": "all"}, name="Viewer")
     call_command("remove_owner", "--email", second.email, "--role", "viewer", stdout=StringIO())
-    assert not services.is_owner(second) and services.roles_of(second) == [viewer]
+    assert not services.holds_owner_role(second) and services.roles_of(second) == [viewer]
     with pytest.raises(CommandError, match="last active Owner"):
         call_command("remove_owner", "--email", first.email, "--no-role", stdout=StringIO())
-    assert services.is_owner(first)
+    assert services.holds_owner_role(first)
 
 
 @pytest.mark.django_db
@@ -61,7 +61,8 @@ def test_create_owner_assigns_the_owner_role_and_refuses_a_second(monkeypatch):
     from accounts.models import StaffUser
 
     owner = StaffUser.objects.get(email="first@example.test")
-    assert services.is_owner(owner) and services.roles_of(owner) == [services.owner_role()]
+    assert owner.enrolment_link_required
+    assert services.holds_owner_role(owner) and services.roles_of(owner) == [services.owner_role()]
     with pytest.raises(CommandError, match="already exists"):
         call_command("create_owner", "--email", "second@example.test", "--name", "Second", stdout=StringIO())
 

@@ -104,6 +104,12 @@ def test_serializers_never_read_or_write_related_rows_unscoped():
 def test_proof_serializer_scope_guard_catches_bad_examples():
     module = "tests.guards.fixtures.rbac_serializers"
     assert rc.serializer_scope_violations(packages=[module]) == [
+        f"{module}.Aliases.direct: is_system is writable",
+        f"{module}.Aliases.nested: is_system is writable",
+        f"{module}.Collections.ids: to-many related field (use SerializerMethodField with for_user)",
+        f"{module}.Collections.names: to-many related field (use SerializerMethodField with for_user)",
+        f"{module}.Collections.slugs: to-many related field (use SerializerMethodField with for_user)",
+        f"{module}.Collections.writable: to-many related field (use SerializerMethodField with for_user)",
         f"{module}.DeclaredOwnerFlag.is_owner: exposes is_owner",
         f"{module}.DeclaredOwnerFlag.is_system: is_system is writable",
         f"{module}.ImplicitForeignKey.role: writable related field (unscoped queryset)",

@@ -1,26 +1,20 @@
 """Production. Every value that matters must come from the environment; nothing falls back to a dev default."""
 
-import base64
-import binascii
-
 from django.core.exceptions import ImproperlyConfigured
 
 from config.env import checked_hosts, env_int, env_list
+from vault.services import parse_ring
 
 from .base import *  # noqa: F403
-from .base import DATA_KEK, DEBUG, SECRET_KEY
+from .base import DATA_KEK, DATA_KEK_ID, DATA_KEK_RETIRED, DEBUG, SECRET_KEY
 
 if DEBUG:
     raise ImproperlyConfigured("DJANGO_DEBUG must be off in production")
 if len(SECRET_KEY) < 50 or SECRET_KEY.lower().startswith(("change-me", "placeholder", "django-insecure")):
     raise ImproperlyConfigured("DJANGO_SECRET_KEY is missing, too short or a placeholder")
 
-try:
-    _kek = base64.urlsafe_b64decode(DATA_KEK.encode("ascii"))
-except (binascii.Error, UnicodeEncodeError, ValueError):
-    _kek = b""
-if len(_kek) != 32 or _kek.startswith(b"dev-only"):
-    raise ImproperlyConfigured("DATA_KEK is missing, not 32 bytes of urlsafe base64, or the dev placeholder")
+if any(key.startswith(b"dev-only") for key in parse_ring(DATA_KEK_ID, DATA_KEK, DATA_KEK_RETIRED).values()):
+    raise ImproperlyConfigured("DATA_KEK must not use a dev placeholder")
 
 ALLOWED_HOSTS = checked_hosts(env_list("DJANGO_ALLOWED_HOSTS"))
 if not ALLOWED_HOSTS:

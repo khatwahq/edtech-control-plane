@@ -242,7 +242,9 @@ def scan_querysets(source: str, path: Path) -> list[str]:
         if not isinstance(node, ast.Call):
             continue
         name = _func_name(node)
-        if name in {"get_object_or_404", "get_list_or_404"}:
+        if name in {"cursor", "raw", "RawSQL", "extra", "QuerySet", "ScopedQuerySet"}:
+            flag(node, f"{name}() bypasses for_user()")
+        elif name in {"get_object_or_404", "get_list_or_404"}:
             if not node.args or not _chain_has_for_user(node.args[0]):
                 flag(node, f"{name}() without a for_user() queryset")
         elif name == "prefetch_related" and not _prefetch_is_scoped(node):
@@ -291,6 +293,13 @@ def scan_permission_keys(source: str, path: Path, known: set[str]) -> tuple[set[
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = _func_name(node)
+            for kw in node.keywords:
+                if (
+                    (name == "for_user" and kw.arg == "permission")
+                    or (name in _KEY_FUNCTIONS and kw.arg == "key")
+                    or name == "require_any"
+                ):
+                    positions += _string_constants(kw.value)
             if name == "for_user" and len(node.args) >= 2:
                 positions += _string_constants(node.args[1])
             elif name in _KEY_FUNCTIONS:

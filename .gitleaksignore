@@ -1,0 +1,4 @@
+# Test-only placeholder password (the value create_owner's getpass is monkeypatched to return in
+# backend/tests/accounts/test_recovery.py), committed in ca3312b. Not a real credential and not derived from any secret.
+# The line was changed in a later commit so the working tree no longer matches; this ignores only that one finding in history.
+ca3312bdaf20873c888e15668cb12f80d6ba51ff:backend/tests/accounts/test_recovery.py:generic-api-key:275

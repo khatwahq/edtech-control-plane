@@ -33,8 +33,11 @@ Use `python manage.py remove_owner --email <email> --role <name>` or `--no-role`
 The last active Owner must remain. Dev Compose starts Celery beat. Its five-minute sweeps record grant expiry
 and send suspension-return notices. Authorization reads the timestamps on each request.
 
-`create_owner` asks for the password twice and refuses when an Owner exists. Sign in at http://localhost:5173: the
-first sign-in enrols the authenticator and shows the recovery codes once. In development every email (password-reset
+`DATA_KEK_ID` defaults to 1 and fits the TOTP key-version column (1–32767). During rotation, increment it and list previous keys in `DATA_KEK_RETIRED`
+as comma-separated `id:urlsafe-base64-key` entries. See SECURITY_AND_PERMISSIONS.md §3 before retiring a key.
+
+`create_owner` asks for the password twice and refuses when an active Owner exists. Open the single-use link printed
+on the host terminal and enter your email and password. Enrol the authenticator and save the recovery codes shown once. In development every email (password-reset
 and enrolment links included) is printed to the backend console, and only there.
 
 Every port is bound to `127.0.0.1`. The SPA (Vite, port 5173) proxies `/api/` to Django (port 8000), so the browser
@@ -76,9 +79,9 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | Guard | Fails on |
 | --- | --- |
 | serializers | a class that subclasses `ModelSerializer`/`HyperlinkedModelSerializer` instead of `core.serializers.StrictModelSerializer`; `fields = "__all__"` or `ALL_FIELDS`; `exclude`; `depth` other than 0; `X.Meta.fields = ...` after the class; `setattr(Meta, "fields"/"exclude"/"depth", ...)`. `StrictModelSerializer` itself refuses `__all__`, `exclude`, `depth` and nested non-strict model serializers when the class is defined and again when it builds its fields. **Runtime**: every module of every project app (taken from `INSTALLED_APPS`) is imported, then every `ModelSerializer` subclass (walking `__subclasses__()`, plus every serializer class bound in a project module) must be a `StrictModelSerializer` without `depth`, `'__all__'` or `exclude`; this catches aliases (`ModelSerializer as MS`, `Base = serializers.ModelSerializer`) and classes built with `type()` |
-| querysets | **every module of every project app** (views, viewsets, serializers, mixins, permissions, services, tasks, host commands; not migrations or tests): any `Model.objects.<x>` other than `Model.objects.for_user(user, permission)` (`create`/`bulk_create` read nothing and pass); `_default_manager`/`_base_manager`; `get_object_or_404`/`get_list_or_404` whose first argument is not built from `for_user`; related managers (a queryset method on an attribute: `obj.notes.all()`, `user.grants.filter(...)`, `obj.grants.get(pk=...)`, any `x_set`); `prefetch_related(...)` unless every lookup is `Prefetch(..., queryset=<for_user>)`; a related serializer field (`PrimaryKeyRelatedField(queryset=...)` …) whose queryset is not built from `for_user`. Reviewed exception: `# guard: unscoped-ok: <reason, 10+ chars>` on the line or the line above |
-| serializer related fields | **runtime**: every serializer of every project app is built (implicit fields included); a writable related field (DRF gives it an unscoped class-level queryset: take an id and resolve it with `for_user`), a nested list of model serializers (it reads a related manager unscoped: use a `SerializerMethodField` with `for_user`), a writable `is_system`, or any `is_owner` fails |
-| permission catalog | every literal permission key in a key position (`for_user`'s second argument; `require`, `require_any`, `has_permission`, `scope_of`, `_require`; `scope_permissions`, `read_permissions`, `write_permissions`, `*_READERS`) is in the catalog; every project catalog key is used by code or carries a `reserved` reason, and a reserved key that is used fails. At startup rbac refuses a model whose queryset names an unknown key, or allows an `own`-scoped permission without an explicit `owner_field` that points at the staff user |
+| querysets | **every module of every project app** (views, viewsets, serializers, mixins, permissions, services, tasks, host commands; not migrations or tests): any `Model.objects.<x>` other than `Model.objects.for_user(user, permission)` (`create`/`bulk_create` read nothing and pass); `_default_manager`/`_base_manager`; `get_object_or_404`/`get_list_or_404` whose first argument is not built from `for_user`; related managers (a queryset method on an attribute: `obj.notes.all()`, `user.grants.filter(...)`, `obj.grants.get(pk=...)`, any `x_set`); `prefetch_related(...)` unless every lookup is `Prefetch(..., queryset=<for_user>)`; a related serializer field (`PrimaryKeyRelatedField(queryset=...)` …) whose queryset is not built from `for_user`. Direct cursor calls, `.raw()`, `RawSQL()`, `.extra()` and direct `QuerySet` or `ScopedQuerySet` construction also fail. Reviewed exception: `# guard: unscoped-ok: <reason, 10+ chars>` on the line or the line above |
+| serializer related fields | **runtime**: every serializer of every project app is built (implicit fields included); a writable related field (DRF gives it an unscoped class-level queryset: take an id and resolve it with `for_user`), a nested list of model serializers (it reads a related manager unscoped: use a `SerializerMethodField` with `for_user`), any to-many related field (including read-only), a writable field named or sourced from `is_system`, or any `is_owner` fails |
+| permission catalog | every literal permission key in a key position (`for_user`'s second argument or `permission=`; literal key keywords as well as positional keys in `require`, `require_any`, `has_permission`, `scope_of`, `_require`; `scope_permissions`, `read_permissions`, `write_permissions`, `*_READERS`) is in the catalog; every project catalog key is used by code or carries a `reserved` reason, and a reserved key that is used fails. At startup rbac refuses a model whose queryset names an unknown key, or allows an `own`-scoped permission without an explicit `owner_field` that points at the staff user |
 | secrets | `==`/`!=` where either side names a secret-like value (token, secret, signature, password, hmac, digest, hexdigest, totp, otp, code, recovery_code, csrf, auth, …), calls `.hexdigest()`/`.digest()`, or reads a header/mapping key containing signature/token/secret/auth/password (`headers.get("X-Hub-Signature-256")`, `META["HTTP_AUTHORIZATION"]`); unless the other side is `None`, a number, a boolean or an empty literal. `status_code`/`exit_code`/`returncode` are not secrets. Use `core.security.constant_time_equals`, the only allowed way. Exception: `# guard: not-a-secret: <reason>` |
 | processes | `shell=True`; `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, also through `import os as o`, `from os import system` and `getattr(os, "system")` |
 | Celery | serializers other than JSON in the configured app; `pickle` in code |
@@ -101,11 +104,19 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 - a queryset built by a helper function that returns an unscoped queryset (`rbac.services.active_owners()` is reviewed
   that way): the scanner sees the helper's body, not its callers;
 - `select_related` (a to-one join from a row the user can already see) is not flagged; a nested **to-one** model
-  serializer is allowed for the same reason;
+  serializer and read-only to-one related fields are allowed for the same reason;
 - a permission key passed in a variable (`for_user(user, key)`) is not checked statically; at run time `for_user`
   refuses a key its model does not declare and every rbac function refuses an unknown key;
 - "used" catalog keys are string literals equal to a key anywhere in app code, so a key that only appears in a string
   that is not a permission check would count as used;
+- an imported alias for `RawSQL` or `QuerySet` (`from django.db.models.expressions import RawSQL as R`, then `R(...)`):
+  the raw-SQL rule matches the call by name;
+- a permission check called through a function alias with a literal keyword (`check = rbac.has_permission`, then
+  `check(user, permission="no.such_key")`): keyword keys are checked only on the known function names;
+- a writable `source="*"` field whose value is a mapping holding `is_system`: the `is_system` rule sees the field's
+  `source`, not what its value contains;
+- a plain nested `Serializer(many=True, read_only=True)` (not a `ModelSerializer`) that reads related rows: the
+  to-many rule flags related fields and nested model serializers only;
 - the reviewed exceptions in `accounts/services.py` (the authentication core) are many: each is a system lookup or a
   write on a row the function was given, and each must be read in review, not trusted because it is marked.
 

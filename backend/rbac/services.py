@@ -72,6 +72,20 @@ def assignments_of(user) -> list[UserRole]:
     return list(UserRole.objects.select_related("role").filter(user_id=user.pk).order_by("role__name", "pk"))
 
 
+def _stored_scope(row: RolePermission) -> str | None:
+    """Interpret a stored grant against today's catalog, including its write-time risk snapshot."""
+    if not catalog.exists(row.permission):
+        return None
+    permission = catalog.get(row.permission)
+    if permission.dangerous and not row.dangerous:
+        return None
+    if row.scope in permission.scopes:
+        return row.scope
+    if row.scope == ALL and OWN in permission.scopes:
+        return OWN
+    return None
+
+
 def _grants(assignments: list[UserRole]) -> list[Grant]:
     """Every grant reaching the user through any of their roles, with when each starts."""
     grants: list[Grant] = []
@@ -85,7 +99,8 @@ def _grants(assignments: list[UserRole]) -> list[Grant]:
         return grants
     # guard: unscoped-ok: the permission check itself reads the rows of the user's own roles
     for row in RolePermission.objects.filter(role_id__in=list(by_role)):
-        if not catalog.exists(row.permission):  # a key removed from the code grants nothing
+        scope = _stored_scope(row)
+        if scope is None:
             continue
         permission = catalog.get(row.permission)
         effective_at = row.effective_at
@@ -93,10 +108,10 @@ def _grants(assignments: list[UserRole]) -> list[Grant]:
             assignment = by_role[row.role_id]
             effective_at = max(effective_at, assignment.effective_at)
             retained = assignment.retained_scopes.get(str(row.pk)) or row.retained_holder_scopes.get(str(assignment.pk))
-            if retained:
-                scope = row.scope if retained == ALL else OWN
-                grants.append(Grant(row.permission, scope, True, max(assignment.assigned_at, row.added_at)))
-        grants.append(Grant(row.permission, row.scope, permission.dangerous, effective_at))
+            retained_scope = scope if retained == ALL else retained
+            if retained_scope in permission.scopes:
+                grants.append(Grant(row.permission, retained_scope, True, max(assignment.assigned_at, row.added_at)))
+        grants.append(Grant(row.permission, scope, permission.dangerous, effective_at))
     return grants
 
 
@@ -185,10 +200,12 @@ def _role_ids(user) -> set:
     return {assignment.role_id for assignment in assignments_of(user)}
 
 
-def is_owner(user) -> bool:
-    if user is None or not getattr(user, "is_active", False):
-        return False
+def holds_owner_role(user) -> bool:
     return any(assignment.role.is_system for assignment in assignments_of(user))
+
+
+def is_owner(user) -> bool:
+    return _usable(user) and not _is_suspended(user, timezone.now()) and holds_owner_role(user)
 
 
 def owner_role() -> Role:
@@ -208,7 +225,8 @@ def role_permissions(role: Role) -> dict[str, str]:
     if role.is_system:
         return {p.key: p.widest for p in catalog.permissions()}
     # guard: unscoped-ok: rows of a role the caller already found through for_user
-    return {row.permission: row.scope for row in RolePermission.objects.filter(role=role)}
+    rows = RolePermission.objects.filter(role=role)
+    return {row.permission: scope for row in rows if (scope := _stored_scope(row)) is not None}
 
 
 def role_grants(role: Role) -> list[dict]:
@@ -220,7 +238,9 @@ def role_grants(role: Role) -> list[dict]:
     # guard: unscoped-ok: rows of a role the caller already found through for_user
     rows = RolePermission.objects.filter(role=role).order_by("permission")
     return [
-        {"key": r.permission, "scope": r.scope, "effective_at": r.effective_at, "added_at": r.added_at} for r in rows
+        {"key": r.permission, "scope": scope, "effective_at": r.effective_at, "added_at": r.added_at}
+        for r in rows
+        if (scope := _stored_scope(r)) is not None
     ]
 
 
@@ -251,7 +271,7 @@ def _check_grantable(actor_permissions: dict[str, str], wanted: dict[str, str]) 
 def check_can_act_on(actor, target, *, actor_permissions: dict[str, str] | None = None) -> None:
     """Rule 9: ``target``'s permissions (pending ones included) are a subset of ``actor``'s effective ones; only an
     Owner acts on an Owner."""
-    if is_owner(target) and not is_owner(actor):
+    if holds_owner_role(target) and not is_owner(actor):
         raise Forbidden("Only an Owner can act on an Owner.", "owner_only")
     actor_permissions = effective_permissions(actor) if actor_permissions is None else actor_permissions
     missing = _missing(actor_permissions, held_permissions(target))
@@ -372,6 +392,7 @@ def create_role(actor, *, name: str, description: str = "", permissions: dict[st
                 RolePermission(
                     role=role,
                     permission=key,
+                    dangerous=catalog.get(key).dangerous,
                     scope=scope,
                     added_by=actor,
                     added_at=now,
@@ -438,13 +459,17 @@ def update_role(
             now = timezone.now()
             # guard: unscoped-ok: rows of the role being edited, under its lock
             rows = {row.permission: row for row in RolePermission.objects.select_for_update().filter(role=role)}
-            current = {key: row.scope for key, row in rows.items() if catalog.exists(key)}
+            current = {key: scope for key, row in rows.items() if (scope := _stored_scope(row)) is not None}
             _check_grantable(actor_permissions, current)  # you cannot strip what you could not grant
             wanted = current if wanted is None else wanted
             _check_grantable(actor_permissions, wanted)
+            if wanted.keys() & (rows.keys() - current.keys()):
+                raise Invalid("Remove an obsolete grant before granting it again.", "remove_then_add")
             added = {k: s for k, s in wanted.items() if k not in rows}
-            removed = {k: row.scope for k, row in rows.items() if k not in wanted}
-            changed = {k: s for k, s in wanted.items() if k in rows and rows[k].scope != s}
+            removed = {k: row.scope for k, row in rows.items() if permissions is not None and k not in wanted}
+            changed = {
+                k: s for k, s in wanted.items() if permissions is not None and k in current and rows[k].scope != s
+            }
             widened_dangerous = sorted(k for k, s in changed.items() if s == ALL and catalog.get(k).dangerous)
             if widened_dangerous:
                 raise Invalid(
@@ -493,6 +518,7 @@ def update_role(
                 RolePermission.objects.create(
                     role=role,
                     permission=key,
+                    dangerous=catalog.get(key).dangerous,
                     scope=scope,
                     added_by=actor,
                     added_at=now,
@@ -518,7 +544,8 @@ def update_role(
                     },
                 )
             for key, scope in sorted(changed.items()):
-                RolePermission.objects.filter(pk=rows[key].pk).update(scope=scope)  # guard: unscoped-ok: locked row
+                # guard: unscoped-ok: update the locked grant after validating its new scope
+                RolePermission.objects.filter(pk=rows[key].pk).update(scope=scope, dangerous=catalog.get(key).dangerous)
                 _record(
                     "role.permission_scope_changed",
                     request,

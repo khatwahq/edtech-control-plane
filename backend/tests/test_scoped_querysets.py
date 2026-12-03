@@ -65,7 +65,12 @@ def test_all_scope_sees_every_row(users):
 def test_idor_own_scope_cannot_reach_another_users_row_by_id(users):
     alice, bob = users
     _give(bob, _role("Reader (own)", "own"))
-    alices_note = Note.objects.for_user(alice, SELF).first()
+    scoped = Note.objects.for_user(bob, KEY)
+    # Verify the owner restriction is present before reading any note through this queryset.
+    _, params = scoped.query.sql_with_params()
+    assert bob.pk in params
+    assert _titles(scoped) == ["b1"]
+    alices_note = Note.objects.for_user(alice, SELF).get(title="a1")
     assert not Note.objects.for_user(bob, KEY).filter(pk=alices_note.pk).exists()
     assert Note.objects.for_user(bob, KEY).filter(title="a1").count() == 0
 

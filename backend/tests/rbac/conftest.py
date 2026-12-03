@@ -10,6 +10,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from rbac import catalog
 from rbac.models import Role, RolePermission, UserRole
 from tests.accounts import conftest as accounts_conftest
 from tests.accounts.conftest import Clock, code, login, make_user, new_client, post
@@ -24,7 +25,11 @@ def make_role(perms: dict[str, str] | None = None, *, name: str | None = None, e
     role = Role.objects.create(name=name or f"Role {next(_names)}")
     for key, scope in (perms or {}).items():
         RolePermission.objects.create(
-            role=role, permission=key, scope=scope, effective_at=effective_at or timezone.now()
+            role=role,
+            permission=key,
+            dangerous=catalog.get(key).dangerous,
+            scope=scope,
+            effective_at=effective_at or timezone.now(),
         )
     return role
 

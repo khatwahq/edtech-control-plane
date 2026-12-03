@@ -271,8 +271,15 @@ def test_create_owner_prompts_for_the_password_and_refuses_a_second_owner(monkey
     out = StringIO()
     call_command("create_owner", "--email", "First@Example.test", "--name", "First", stdout=out)
     owner = StaffUser.objects.get()
-    assert rbac.is_owner(owner) and owner.email == "first@example.test" and not owner.has_totp
-    assert "a-long-owner-passphrase-1" not in out.getvalue()
+    assert rbac.holds_owner_role(owner) and owner.email == "first@example.test" and not owner.has_totp
+    typed = "a-long-owner-passphrase-1"
+    assert typed not in out.getvalue()
+    credentials = {"email": owner.email, "password": typed}
+    client = new_client()
+    assert post(client, "/api/auth/login/", credentials).status_code == 400
+    body = {**credentials, "token": _token(out.getvalue().splitlines()[-1])}
+    assert post(client, "/api/auth/enrolment-link/", body).json() == {"next": "enrolment"}
+    assert post(client, "/api/auth/enrolment-link/", body).status_code == 400
     with pytest.raises(CommandError, match="already exists"):
         call_command("create_owner", "--email", "second@example.test", "--name", "Second", stdout=StringIO())
 
@@ -300,6 +307,8 @@ def test_recover_owner_refuses_when_another_owner_with_totp_exists(clock):
 
 def test_recover_owner_does_exactly_what_the_docs_say(clock, caplog):
     lost, secret = make_user("lost@example.test", owner=True)
+    lost.dangerous_suspended_until = timezone.now() + timedelta(hours=1)
+    lost.save(update_fields=["dangerous_suspended_until"])
     old_session = new_client()
     login(old_session, lost, secret, clock)
     mail.outbox.clear()
@@ -348,14 +357,14 @@ def test_owner_role_is_not_settable_through_me(signed_in):
         for payload in ({"is_owner": True}, {"roles": [str(owner_role.pk)]}, {"roles": [{"id": str(owner_role.pk)}]}):
             response = getattr(client, method)("/api/me/", payload, content_type="application/json")
             assert response.status_code == 405
-    assert not rbac.is_owner(staff)
+    assert not rbac.holds_owner_role(staff)
 
 
 def test_session_record_never_holds_the_plain_secret(signed_in):
     client, *_ = signed_in
     secret = cookie(client).split(".", 1)[1]
     session = UserSession.objects.get()
-    assert secret not in session.session_key_hash and len(session.session_key_hash) == 64
+    assert secret not in session.session_key_hash and re.fullmatch(r"1\$[0-9a-f]{64}", session.session_key_hash)
 
 
 def test_totp_helpers_refuse_malformed_codes():

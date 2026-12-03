@@ -10,7 +10,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from accounts import totp
-from accounts.models import StaffUser, UserSession
+from accounts.models import LoginLock, StaffUser, UserSession
 
 from .conftest import PASSWORD, code, cookie, login, make_user, new_client, post
 
@@ -29,12 +29,15 @@ def _login(client, email, password=PASSWORD, ip="10.0.0.1"):
 
 def test_unknown_user_wrong_password_locked_and_inactive_answer_the_same(monkeypatch, user):
     staff, _ = user
-    locked, _ = make_user("locked@example.test", locked_until=timezone.now() + timedelta(minutes=5))
+    locked, _ = make_user("locked@example.test")
+    LoginLock.objects.create(user=locked, network="10.0.1.2/32", locked_until=timezone.now() + timedelta(minutes=5))
     inactive, _ = make_user("gone@example.test", is_active=False)
     reset, _ = make_user("reset@example.test", with_totp=False, enrolment_link_required=True)
     calls = []
-    original = MD5PasswordHasher.verify
-    monkeypatch.setattr(MD5PasswordHasher, "verify", lambda self, p, e: calls.append(1) or original(self, p, e))
+    original = MD5PasswordHasher.encode
+    monkeypatch.setattr(
+        MD5PasswordHasher, "encode", lambda self, *args, **kwargs: calls.append(1) or original(self, *args, **kwargs)
+    )
 
     answers = []
     cases = [
@@ -47,14 +50,14 @@ def test_unknown_user_wrong_password_locked_and_inactive_answer_the_same(monkeyp
     for index, (email, password) in enumerate(cases):
         calls.clear()
         response = _login(new_client(), email, password, ip=f"10.0.1.{index}")
-        answers.append((response.status_code, response.json()))
+        answers.append((response.status_code, response.content))
         assert len(calls) == 1, (email, calls)  # the same work for every case
         assert (
             settings.SESSION_COOKIE_NAME not in response.cookies
             or not response.cookies[settings.SESSION_COOKIE_NAME].value
         )
     assert all(answer == answers[0] for answer in answers), answers
-    assert answers[0][0] == 400 and answers[0][1]["code"] == "invalid_credentials"
+    assert answers[0][0] == 400 and response.json()["code"] == "invalid_credentials"
 
 
 def test_email_case_and_spaces_do_not_create_a_second_identity(user):
@@ -74,10 +77,15 @@ def test_login_is_limited_to_5_per_minute_per_ip(user):
     assert statuses[:5] == [400] * 5 and statuses[5] == 429
 
 
-def test_login_is_limited_to_10_per_hour_per_account_even_across_ips_and_for_unknown_emails(user):
+def test_login_is_limited_to_10_per_hour_per_account_and_address_for_unknown_emails_too(user):
     for email in (user[0].email, "nobody@example.test"):
-        statuses = [_login(new_client(), email, "wrong", ip=f"10.3.{i}.1").status_code for i in range(11)]
+        statuses = []
+        for _ in range(11):
+            cache.delete("throttle_login_ip_10.3.0.1")  # the per-IP limit aside: this test is about the account limit
+            statuses.append(_login(new_client(), email, "wrong", ip="10.3.0.1").status_code)
         assert statuses[10] == 429, (email, statuses)
+        neighbour = _login(new_client(), email, "wrong", ip="10.3.0.2").status_code
+        assert neighbour == 400, (email, neighbour)  # the limit is per exact address
 
 
 def test_lockout_after_5_failures_with_backoff(user):
@@ -87,18 +95,19 @@ def test_lockout_after_5_failures_with_backoff(user):
         assert _login(new_client(), staff.email, "wrong").status_code == 400
     cache.clear()
     staff.refresh_from_db()
-    first_lock = staff.locked_until - timezone.now()
+    lock = LoginLock.objects.get(user=staff)
+    first_lock = lock.locked_until - timezone.now()
     assert timedelta(seconds=50) < first_lock <= timedelta(seconds=60)
     # the right password during the lockout: the same refusal
     assert _login(new_client(), staff.email).json()["code"] == "invalid_credentials"
     # failures during the lock do not extend it; the next failure after it doubles the lock (backoff)
-    StaffUser.objects.filter(pk=staff.pk).update(locked_until=timezone.now() - timedelta(seconds=1))
+    LoginLock.objects.filter(user=staff).update(locked_until=timezone.now() - timedelta(seconds=1))
     cache.clear()
     _login(new_client(), staff.email, "wrong")
-    staff.refresh_from_db()
-    assert staff.locked_until - timezone.now() > timedelta(seconds=110)
+    lock.refresh_from_db()
+    assert lock.locked_until - timezone.now() > timedelta(seconds=110)
     # once the lock has passed, the right password works and resets the counter after the TOTP
-    StaffUser.objects.filter(pk=staff.pk).update(locked_until=timezone.now() - timedelta(seconds=1))
+    LoginLock.objects.filter(user=staff).update(locked_until=timezone.now() - timedelta(seconds=1))
     cache.clear()
     response = _login(new_client(), staff.email)
     assert response.status_code == 200
@@ -145,7 +154,8 @@ def test_too_many_totp_failures_revoke_the_pending_session_and_count_towards_loc
         assert post(client, VERIFY, {"code": "000000"}).status_code == 400
     assert post(client, VERIFY, {"code": code(secret, clock)}).status_code == 401  # no pending session any more
     staff.refresh_from_db()
-    assert staff.failed_logins == 5 and staff.locked_until is not None
+    lock = LoginLock.objects.get(user=staff)
+    assert lock.failures == 5 and lock.locked_until is not None
 
 
 def test_pending_session_expires_after_5_minutes(user, clock):
@@ -171,7 +181,7 @@ def test_successful_login_gives_a_full_session_with_a_safe_cookie(user, clock):
     assert me.status_code == 200 and me.json()["email"] == staff.email
     assert me["Cache-Control"] == "no-store"
     staff.refresh_from_db()
-    assert staff.failed_logins == 0 and staff.last_login is not None
+    assert not LoginLock.objects.filter(user=staff).exists() and staff.last_login is not None
 
 
 # --- session fixation ----------------------------------------------------------------------------------------------

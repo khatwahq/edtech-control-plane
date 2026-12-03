@@ -118,7 +118,7 @@ def test_cannot_change_your_own_role_or_raise_your_own_permissions(clock):
 def test_owner_cannot_change_their_own_role_either(owner):
     response = owner.send("put", f"/api/users/{owner.user.pk}/roles/", {"roles": []})
     assert response.status_code == 403
-    assert services.is_owner(owner.user)
+    assert services.holds_owner_role(owner.user)
 
 
 # --- rule 5: the Owner role -------------------------------------------------------------------------------------------
@@ -153,7 +153,7 @@ def test_nobody_assigns_the_owner_role_through_the_api(owner, clock):
         owner.step_up(clock)  # a proof is there: the refusal is not about step-up
         response = actor.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(owner_role.pk)]})
         assert response.status_code in {403, 404}, response.content
-        assert not services.is_owner(target)
+        assert not services.holds_owner_role(target)
     mixed = {"roles": [str(make_role({}).pk), str(owner_role.pk)]}
     assert owner.send("put", f"/api/users/{target.pk}/roles/", mixed).status_code == 403
     assert services.roles_of(target) == []
@@ -167,7 +167,7 @@ def test_nobody_removes_or_changes_an_owner_through_the_api(owner, clock):
     for body in ({"roles": [str(plain.pk)]}, {"roles": []}):
         response = owner.send("put", f"/api/users/{other.pk}/roles/", body)
         assert response.status_code == 403 and _error_of(response) == "owner_role_locked", response.content
-    assert services.is_owner(other)
+    assert services.holds_owner_role(other)
 
 
 def test_owner_role_name_is_reserved(owner, clock):
@@ -223,3 +223,19 @@ def test_user_endpoints_are_read_only(owner):
         assert response.status_code == 405
     target.refresh_from_db()
     assert target.email == "target@example.test" and target.is_active
+
+
+@pytest.mark.parametrize(
+    ("serializer_name", "data"),
+    [
+        ("RoleCreateSerializer", {"name": "Readers", "permissions": {}}),
+        ("RoleUpdateSerializer", {"name": "Readers"}),
+        ("RolesSetSerializer", {"roles": []}),
+    ],
+)
+def test_closed_input_schema_rejects_extra_fields(serializer_name, data):
+    from rbac import serializers
+
+    serializer = getattr(serializers, serializer_name)(data={**data, "unexpected": True})
+    assert not serializer.is_valid()
+    assert serializer.errors == {"unexpected": ["Unknown field."]}
