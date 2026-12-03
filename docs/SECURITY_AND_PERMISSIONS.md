@@ -158,7 +158,7 @@ What B does and does not stop:
 **Gate:** it applies when a client's
 stage **becomes** `live`. Until the chosen option is merged in the platform repo and tested end to end, the go-live transition
 is refused, and the control plane deploys to no client with `Client.stage = live`. It does not apply while a client is `uat`:
-the internal staging server, and Captain English, which is a UAT client with demo data and no real students (phase 3).
+the internal staging server, and the first client, which is a UAT client with demo data and no real students (phase 3).
 
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified

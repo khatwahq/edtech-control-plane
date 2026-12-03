@@ -44,7 +44,7 @@ Zot fails these checks. Until phase 2 ships: the manual image copy (BREAK_GLASS.
 digests (P10); C immutable tags + digests from the control plane (does not stop T6; kept as defense in depth). **Rec.: B**, with
 P5 and a version + slug check against replay; B does not cover a compromised GitHub or Actions (T9). Key storage, signing
 triggers, namespace and key rotation are gate items (PHASES.md).
-Not required for the internal staging server or Captain English's UAT path.
+Not required for the internal staging server or the first client's UAT path.
 
 ## Q2. Disaster recovery of the control plane
 
@@ -87,13 +87,13 @@ The design needs object storage with Object Lock in compliance mode and a put-on
 documents both (S3-compatible Object Lock support varies: **unverified**), in a different account from the backups. Fallback:
 a separate small log host that accepts appends only.
 
-## Q7. Bringing Captain English under the control plane
+## Q7. Bringing the first client under the control plane
 
-Captain has no edtech-ops, HEALTH_TOKEN last recorded unset, `/root/backups`, no swap, no off-site backup
+The first client's server has no edtech-ops, HEALTH_TOKEN last recorded unset, `/root/backups`, no swap, no off-site backup
 (platform:SERVER_CONTRACT.md §11). **Rec.:** phase 3, BREAK_GLASS.md §5 + HEALTH_TOKEN + heartbeat key + restic, set to `ready`
-directly (it already runs v1.0.0), then 2 weeks of dry-runs before the first panel deploy. Captain is a **UAT** client
+directly (it already runs v1.0.0), then 2 weeks of dry-runs before the first panel deploy. That client is a **UAT** client
 (`Client.stage = uat`): demo data, no real students. The first-live-client gate (SECURITY_AND_PERMISSIONS.md §4.4) applies when
-any client's stage becomes `live`, Captain included.
+any client's stage becomes `live`, the first client included.
 
 ## Q8. Hosting, email, Telegram
 
