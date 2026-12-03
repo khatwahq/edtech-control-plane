@@ -5,12 +5,14 @@ import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
 import { Field, FormError, Input } from "@/components/ui/input";
 import { api } from "@/lib/api/api";
+import { fieldErrors } from "@/lib/api/errorMessages";
 import { takeLinkToken } from "@/lib/linkToken";
 import { safeNext } from "@/lib/safeNext";
 
 import { AuthCard } from "./AuthCard";
 import { authErrorMessage } from "./authErrors";
 import {
+  useAcceptInvitationMutation,
   useConfirmEnrolmentMutation,
   useCsrfQuery,
   useRedeemEnrolmentLinkMutation,
@@ -20,9 +22,102 @@ import {
 import { QrCode } from "./QrCode";
 import { RecoveryCodes } from "./RecoveryCodes";
 
+const LINK_ERROR =
+  "This link is not valid, has been used or has expired, or the details don't match. Check which option applies to you, or ask for a new link.";
+
+function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () => void }) {
+  const [invited, setInvited] = useState(true);
+  const [error, setError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [accept, acceptState] = useAcceptInvitationMutation();
+  const [redeem, redeemState] = useRedeemEnrolmentLinkMutation();
+  const busy = acceptState.isLoading || redeemState.isLoading;
+
+  function changeMode(invitation: boolean) {
+    setInvited(invitation);
+    setError("");
+    setPasswordError("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email"));
+    const password = String(form.get(invited ? "new_password" : "password"));
+    setError("");
+    setPasswordError("");
+    if (invited && password !== form.get("confirmation")) {
+      setError("The passwords don't match.");
+      return;
+    }
+    const result = invited
+      ? await accept({ token, email, new_password: password })
+      : await redeem({ token, email, password });
+    if (!result.error) return onSuccess();
+    if (invited && "status" in result.error && result.error.status === 400 && result.error.code !== "invalid_link") {
+      const messages = fieldErrors(result.error).new_password;
+      if (messages?.length) return setPasswordError(messages.join(" "));
+    }
+    const { status, code } = result.error as { status?: number; code?: string };
+    // Throttling, a network failure or an expired page say so; every other refusal is the one generic message,
+    // so the form never tells whether an account exists.
+    setError(status === 0 || code === "throttled" || code === "csrf_failed" ? authErrorMessage(result.error) ?? LINK_ERROR : LINK_ERROR);
+  }
+
+  return (
+    <AuthCard title="Set up your authenticator" description="Confirm your account to use this single-use link.">
+      <form className="space-y-4" onSubmit={submit}>
+        <fieldset className="space-y-2 text-label" disabled={busy}>
+          <legend className="font-medium">Which applies to you?</legend>
+          <label className="flex items-baseline gap-2">
+            <input type="radio" name="mode" checked={invited} onChange={() => changeMode(true)} />
+            I was invited and need to choose a password
+          </label>
+          <label className="flex items-baseline gap-2">
+            <input type="radio" name="mode" checked={!invited} onChange={() => changeMode(false)} />
+            I already have a password (my authenticator was reset)
+          </label>
+        </fieldset>
+        <Field label="Email">
+          <Input name="email" type="email" required autoComplete="username" />
+        </Field>
+        {invited ? (
+          <>
+            <div className="space-y-1.5">
+              <Field label="New password">
+                <Input
+                  name="new_password"
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  aria-invalid={Boolean(passwordError)}
+                  aria-describedby={passwordError ? "password-hint password-error" : "password-hint"}
+                />
+              </Field>
+              <p id="password-hint" className="text-caption text-ink-muted">
+                At least 12 characters, not a common password, and not too similar to your email.
+              </p>
+              {passwordError && <div id="password-error"><FormError message={passwordError} /></div>}
+            </div>
+            <Field label="Confirm new password">
+              <Input name="confirmation" type="password" required autoComplete="new-password" />
+            </Field>
+          </>
+        ) : (
+          <Field label="Password">
+            <Input name="password" type="password" required autoComplete="current-password" />
+          </Field>
+        )}
+        <FormError message={error} />
+        <Button type="submit" className="w-full" disabled={busy}>Continue</Button>
+      </form>
+    </AuthCard>
+  );
+}
+
 /**
- * TOTP enrolment: mandatory at first sign-in, after a recovery code, and from a single-use enrolment link (which
- * also needs the account's email and password). Shows the QR and the key once, then the recovery codes once.
+ * TOTP enrolment at first sign-in, after a recovery code, or through an invitation or authenticator reset link.
+ * Shows the QR and the key once, then the recovery codes once.
  */
 export function EnrolPage() {
   const [params] = useSearchParams();
@@ -35,25 +130,11 @@ export function EnrolPage() {
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [redeem, redeemState] = useRedeemEnrolmentLinkMutation();
   const [start, startState] = useStartEnrolmentMutation();
   const [confirm, confirmState] = useConfirmEnrolmentMutation();
 
   function signInAgain() {
     navigate(`/login?next=${encodeURIComponent(next)}`, { replace: true });
-  }
-
-  async function submitLink(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setError(null);
-    const result = await redeem({
-      token: linkToken ?? "",
-      email: String(form.get("email")),
-      password: String(form.get("password")),
-    });
-    if (result.error) setError(authErrorMessage(result.error));
-    else setStage("start");
   }
 
   async function begin() {
@@ -88,23 +169,8 @@ export function EnrolPage() {
     navigate(next, { replace: true });
   }
 
-  if (stage === "link") {
-    return (
-      <AuthCard title="Set up your authenticator" description="Confirm your account to use this single-use link.">
-        <form key="link" className="space-y-4" onSubmit={submitLink}>
-          <Field label="Email">
-            <Input name="email" type="email" required autoComplete="username" />
-          </Field>
-          <Field label="Password">
-            <Input name="password" type="password" required autoComplete="current-password" />
-          </Field>
-          <FormError message={error} />
-          <Button type="submit" className="w-full" disabled={redeemState.isLoading}>
-            Continue
-          </Button>
-        </form>
-      </AuthCard>
-    );
+  if (stage === "link" && linkToken) {
+    return <EnrolmentLinkForm token={linkToken} onSuccess={() => setStage("start")} />;
   }
 
   if (stage === "codes") {

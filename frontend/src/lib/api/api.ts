@@ -4,8 +4,7 @@ import { baseQuery } from "./baseQuery";
 
 /**
  * The signed-in staff user as the server sees them. Permissions come from the server only; the UI uses them to
- * hide what the user cannot do, and the server checks every request again. `permissions` stays empty until rbac
- * (phase 1, PR 3).
+ * hide what the user cannot do, and the server checks every request again.
  */
 export type PermissionScope = "all" | "own";
 
@@ -13,6 +12,8 @@ export interface Me {
   id: string;
   email: string;
   name: string;
+  roles?: { id: string; name: string }[];
+  pending_permissions?: { key: string; scope: PermissionScope; effective_at: string }[];
   permissions: Record<string, PermissionScope>;
   /** Dangerous permissions are suspended until then (after a recovery code or a TOTP reset); null when not. */
   dangerous_suspended_until?: string | null;
@@ -22,7 +23,7 @@ export interface Me {
 export const api = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Me", "Sessions"],
+  tagTypes: ["Me", "Sessions", "Roles", "Users", "Permissions"],
   endpoints: (build) => ({
     getMe: build.query<Me, void>({
       query: () => "me/",
