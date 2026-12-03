@@ -54,7 +54,7 @@ describe("Account page", () => {
   });
 
   it("replaces recovery codes after the step-up, shows them once and keeps them nowhere in the browser", async () => {
-    const stores = [vi.spyOn(Storage.prototype, "setItem")]; // localStorage and sessionStorage alike
+    const stores = [vi.spyOn(Storage.prototype, "setItem")]; // both kinds of web storage
     const cookieBefore = document.cookie;
     const log = [vi.spyOn(console, "log"), vi.spyOn(console, "info"), vi.spyOn(console, "warn"), vi.spyOn(console, "error")];
     const { store } = renderApp("/account", me, accountServer());
