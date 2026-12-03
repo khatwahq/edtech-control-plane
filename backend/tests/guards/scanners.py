@@ -598,7 +598,7 @@ def scan_browser_storage(text: str, path: Path) -> list[str]:
 
 _PINNED_IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*(?::[0-9]+)?(?:/[a-z0-9._-]+)*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$")
 _FROM_LINE = re.compile(r"^\s*FROM\s+(?P<rest>.+?)\s*$", re.IGNORECASE)
-_IMAGE_KEY = re.compile(r"(?<![\w-])image:\s*[\"']?(?P<ref>[^\"'\s#,}]+)")  # block and flow style
+_IMAGE_KEY = re.compile(r"(?<![\w-])[\"']?image[\"']?:\s*[\"']?(?P<ref>[^\"'\s#,}]+)")  # block and flow style
 
 
 def image_pin_files() -> list[Path]:

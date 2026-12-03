@@ -162,4 +162,8 @@ Authentication items carried from the independent review of PR #6 were completed
   `.yaml` files and flow-style `image:` keys; the github-actions updates follow the same minor/patch grouping, cap and
   manual majors; a missing asset's 404 no longer carries the one-year immutable cache header.
 - Recheck the Permissions-Policy list when browsers add features (`document.permissionsPolicy.allowedFeatures()` in
-  Chrome on the served page must list only `ch-*`).
+  Chrome on the served page must return an empty list).
+- Re-verification notes on PR 3c: `unload` and the client hints are now denied too (`ch-ua-high-entropy-values` also
+  gates `navigator.userAgentData.getHighEntropyValues()`); the digest guard reads quoted `"image":` keys; the docs say
+  the immutable header is added on success statuses only, not that a 404 is never cached. The verify script compares a
+  fixed list; it cannot see the browser's effective policy, which stays a manual check (above).

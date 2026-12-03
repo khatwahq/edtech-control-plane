@@ -15,6 +15,9 @@ services:
   c:
     image: "nginx:1.30-alpine"
   e: { image: nginx:1.30-alpine, restart: always }
+  g: { "image": "node:24-alpine" }
+  h:
+    'image': python:3.13-slim
   f: { image: "redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483" }
   d:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73

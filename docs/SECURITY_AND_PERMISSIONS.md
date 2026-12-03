@@ -34,7 +34,7 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
   `eval`), `style-src 'self'` plus one per-response nonce and two hashes for the two libraries that insert `<style>`
   elements (never `'unsafe-inline'`), `img-src`/`font-src`/`connect-src 'self'`, `object-src 'none'`,
   `base-uri`/`form-action 'self'`, `frame-ancestors 'none'`, with `nosniff`, `X-Frame-Options: DENY`,
-  `Referrer-Policy: same-origin`, a `Permissions-Policy` that denies every policy-controlled feature except the client hints (the SPA uses none) and COOP/CORP `same-origin` (DEVELOPMENT.md, "SPA
+  `Referrer-Policy: same-origin`, a `Permissions-Policy` that denies every feature Chrome allowed by default on 2026-12-03, client hints included, plus `unload` (the SPA uses none) and COOP/CORP `same-origin` (DEVELOPMENT.md, "SPA
   security headers and CSP"). HSTS is set by the edge nginx, which terminates TLS, not by the SPA image.
 - Rate limits: login 5/min per IP, 10/hour per (account, network); TOTP and recovery code 5/min per session; webhooks 60/min.
   Added in phase 1 PR 2: step-up 5/min per session; password-reset and enrolment links 5/min per IP, reset requests

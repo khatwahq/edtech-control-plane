@@ -98,13 +98,15 @@ maps no host port for the SPA, only the edge reaches it. Locally: `docker build 
 
 `frontend/nginx/security-headers.conf` is included in every location (an `add_header` in a location replaces the
 inherited ones). It sets the CSP below, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-`Referrer-Policy: same-origin`, a `Permissions-Policy` that denies every policy-controlled feature Chrome knew on 2026-12-03
-except the client hints (`ch-*`, which only choose request headers): 59 features, the SPA uses none. A feature left
+`Referrer-Policy: same-origin`, a `Permissions-Policy` that denies every feature Chrome allowed by default on 2026-12-03 (what
+`document.permissionsPolicy.allowedFeatures()` listed on the served page, client hints included) plus `unload`:
+84 features, the SPA uses none, and on that date Chrome reports no allowed feature for the page. A feature left
 out keeps its browser default, often `self`, so the check compares the list exactly; a feature browsers add later stays
-allowed until it is added (`document.permissionsPolicy.allowedFeatures()` in Chrome lists what is still allowed).
+allowed until it is added (rerun `allowedFeatures()` in Chrome: it must return an empty list).
 Allow one only when the app starts using it, and `Cross-Origin-Opener-Policy`/`Cross-Origin-Resource-Policy: same-origin`. The page is
-`Cache-Control: no-store` (its nonce changes per response); `/assets/` are immutable for a year on a 200 only, and a
-missing asset is an uncached 404, never the page.
+`Cache-Control: no-store` (its nonce changes per response); `/assets/` are marked immutable for a year only on success
+(nginx adds the header to 200, 201, 204, 206, 301, 302, 303, 304, 307 and 308), so a missing asset is a 404 without
+that header, never the page.
 
 ```
 default-src 'self'; script-src 'self';
