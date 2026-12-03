@@ -54,6 +54,14 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     model field outside `accounts` whose name suggests a credential. The phase-3 design's encrypted per-server SSH key
     (`ServerCredential`, DATA_MODEL.md) conflicts with "no credentials ever stored in the panel": open decision
     (PHASES.md, "Open decisions").
+18. **Releases: polling first, record only, no release notes** (recorded 2026-12-03, phase 2 PR 2b). The panel learns
+    which platform versions exist by polling the GitHub REST API (daily, by command, or on demand with a 60 s
+    cooldown). The webhook comes later: it needs a public URL. A release row is a **record only**: nothing trusts it
+    for a deployment until the signed `release.json` (platform item P10) exists. Release notes and other free text
+    from GitHub are never stored (untrusted text, XSS and size). The first commit seen for a tag is kept for good; a
+    later different commit raises an integrity alert instead of overwriting it. The repository and an optional
+    read-only token come from the environment at run time; the token is never stored, logged, audited or returned.
+    `releases.github` is the only network code in the project (an import-linter contract and a guard test).
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

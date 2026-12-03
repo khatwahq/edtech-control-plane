@@ -149,3 +149,12 @@ _register("servers.unassigned", "Server taken off its client", "previous_client_
 _register("servers.archived", "Server archived")
 _register("servers.restored", "Server restored from the archive")
 _register("servers.host_key_changed", "Server address or SSH host-key fingerprint changed", "fields")
+
+# --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
+# Only ids, counts and field names: never a tag, a URL, error text or the token.
+_register("release.poll", "Releases polled from GitHub", "new", "unchanged", "ignored", "alerts")
+_register(
+    "release.tag_moved", "A release tag now points at another commit (kept the first; alert)", "release_id", "fields"
+)
+_register("release.withdraw", "Release withdrawn", "release_id")
+_register("release.restore", "Release restored", "release_id")

@@ -43,7 +43,7 @@ What this can and cannot verify. The `digest` in `release.json` is the **manifes
 **config** digest, a different value, and `docker load` drops `RepoDigests`, so the manifest digest **cannot** be checked on the
 server. The chain that holds instead: the Mac pulls by digest (Docker verifies it); the Mac records each image ID and its labels
 (`.ids`); the tar's sha256 is compared on both ends; on the server the loaded image IDs and labels must equal the `.ids` file.
-This is the check the Captain English onboarding used. Caveat (**unverified** per Docker version): with Docker's containerd image
+This is the check the first client's onboarding used. Caveat (**unverified** per Docker version): with Docker's containerd image
 store (a Docker Desktop option), `.Id` on the Mac may be the manifest or index digest rather than the config digest, so it will
 not equal the server's. Then the IDs cannot be compared; rely on the tar hash and the labels, and say so in the deploy log.
 
@@ -108,7 +108,7 @@ per-server keys. Then re-install access with §5 for each server.
 ## 5. Manual edtech-ops setup (key rotation, onboarding an existing server, file updates)
 
 SERVER_CONTRACT §2 says edtech-ops is "created only by `edtech-ops-setup.sh`, run by the control plane's bootstrap, never by
-hand". In practice the same script must also be run by the owner for key rotation, Captain English onboarding, deploy.sh updates
+hand". In practice the same script must also be run by the owner for key rotation, the first client's onboarding, deploy.sh updates
 and re-installs after §4. "Never by hand" should read: **never edited by hand; changed only by running the setup script**, by the
 bootstrap or by the owner in the tmux root shell (OPEN_QUESTIONS.md Q5). Steps:
 
@@ -117,7 +117,7 @@ bootstrap or by the owner in the tmux root shell (OPEN_QUESTIONS.md Q5). Steps:
 2. Copy both to the server (`scp … deploy@<server>:`), open the tmux root shell, compare each `sha256sum` with step 1.
 3. `install -o root -g root -m 0755 deploy.sh edtech-ops-dispatch /usr/local/lib/edtech/` if they are new, then
    `bash edtech-ops-setup.sh --pubkey cp-<slug>.pub --app-dir <APP_DIR> --backup-dir <BACKUP_DIR> --from <cp IP>`
-   (Captain: `--app-dir /opt/captain-english --backup-dir /root/backups`). Read its `changed:` summary.
+   (the first client: `--app-dir /opt/<client-slug> --backup-dir /root/backups`). Read its `changed:` summary.
 4. From the control plane: `deploy <current> --dry-run` → exit 0, and the `id` check → 126. Record the file hashes
    (`ServerFileSet`, source `manual`). For a rotation, the control plane then destroys the old key.
 5. Remove the copied files; `exit`; `tmux kill-session`. Record it in the deploy log.

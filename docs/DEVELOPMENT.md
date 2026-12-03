@@ -174,6 +174,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
 | credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
 | audit writers | outside `audit/`, any name of `AuditEvent`/`AuditChainHead` or SQL on their tables (other apps call `audit.services.record`); inside `audit/`, a write (`save`, `create`, `update`, `delete`, `bulk_*`, a model constructor, SQL that writes the tables) anywhere but `audit.services._append`. At run time the model, its queryset and the database triggers refuse every change; the lock-order guard (step 5 below) refuses a lock after the head lock |
+| network code | an import of a network client (`socket`, `ssl`, `http`, `urllib.request`, `urllib3`, `requests`, `httpx`, `aiohttp`, `smtplib`, `ftplib`, `xmlrpc`, SSH clients, …, also through `__import__` or `importlib.import_module` with a literal) in any backend module but `releases/github.py` (`manage.py`, `config`, every app and any package added later; tests excluded); `urllib.parse` is allowed. An import-linter contract enforces the same for the top-level packages. Decision 18 |
 | no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash) and `fleet.ssh_host_key_fingerprint` (public). Decision 17 |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
@@ -231,6 +232,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    `update_role` locks the permanent Owner `Role` first to serialize shared-role edits.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
    the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
+2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent
+   poll waits on the unique index and then compares instead of duplicating), then the one `ReleasePollState` row.
+   The network call of a poll runs with no transaction open; the cooldown claim is its own short transaction.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
@@ -271,6 +275,9 @@ autocommit updates that lock one row and wait for nothing while holding it, so t
 | fleet: client edit, archive, restore, contact add / edit / remove | actor account → Client → actor session |
 | fleet: server create, edit, assign, archive, restore | actor account → Client(s) (old and new, by id) → Server → actor session |
 | fleet: host-key change | actor account → Server → actor session (+ step-up proof) |
+| releases: poll claim (API) | actor account → ReleasePollState (conditional update: the cooldown) → actor session |
+| releases: poll record (API, command, beat) | Release rows by tag (insert or lock) → ReleasePollState → audit head |
+| releases: withdraw, restore | actor account → Release → actor session |
 
 **The actor is read again under its row.** Every role and lifecycle operation decides on the actor as it is after step
 1 (`lock_actor`: active and activated, permissions recomputed then), never on the request's copy, and confirms the

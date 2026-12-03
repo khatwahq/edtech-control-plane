@@ -125,6 +125,15 @@ No fleet field holds a credential (decision 17; a guard checks the field names).
 instead of the planned `1─1`: one stack per client still holds (decision 3); the extra rows are replacements and
 inventory history.
 
+### Releases as built (phase 2 PR 2b, app `releases`; decision 18)
+
+The `Release` row above is the design for deployments. PR 2b records what GitHub shows, and nothing more:
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Release` | tag (unique; strict `vMAJOR.MINOR.PATCH` with an optional semver `-prerelease`, numeric identifiers without leading zeros; also a database check), commit_sha (40 lowercase hex, database check), published_at, prerelease, html_url (`https://github.com/<configured repository>/releases/tag/<tag>`, checked when read), withdrawn (default false), integrity_alert (default false), first_seen_at, version | `commit_sha` is the commit the tag pointed at when first seen and is never overwritten: a later poll that sees another commit sets `integrity_alert`. No release notes or other text from GitHub. Never deleted; a withdrawn release stays in history. Record only: not trusted for a deployment |
+| `ReleasePollState` | one row (id 1, database check): last_attempt_at, last_success_at, last_error_code (fixed: `network`, `rate_limited`, `unauthorized`, `bad_response`, `not_configured`, or empty; database check), consecutive_failures, releases_seen | `last_attempt_at` is also the cooldown claim: a poll starts only if it is unset or older than 60 s |
+
 Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Subscription/Payment/Note/Todo/Activity`,
 `Release 1─* ReleaseImage/ReleaseMigration`, `Server 1─* ServerCredential/Deployment`, `Deployment 1─* DeploymentStep`, `Deployment 1─2 Job`,
 `Deployment 0─* Approval`, `StaffUser *─* Role` via `UserRole`.
