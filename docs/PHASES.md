@@ -127,6 +127,10 @@ Authentication items carried from the independent review of PR #6 were completed
   before saving and replay only the operator's own changes on it, which leaves the window between that read and the
   write. Close it on the server: an `If-Match` (the role's `updated_at`, or a version on the user's assignments) that
   answers 409 `role_changed` on a stale write.
+  That window can include the time spent entering an authenticator code: after a step-up the data layer retries the
+  original request with the payload built before it.
+- When the read before a role save fails, the staff panel shows its error state and the unsaved selection is lost;
+  keep the selection and show the error inside the form instead.
 - Review note: the dangerous-role hint in the staff role picker now says that only a permission the user does not hold
   yet needs a step-up and waits 24 hours, and that for an invitation the wait starts at activation. If the server
   exposes which dangerous permissions an assignment would newly grant, show exactly those instead of a hint per role.
