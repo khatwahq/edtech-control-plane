@@ -150,9 +150,10 @@ Authentication items carried from the independent review of PR #6 were completed
 - Skipped: a production compose file and the edge nginx (TLS, the four server blocks, HSTS). They belong to the deploy
   phase; DEVELOPMENT.md ("Build hardening") states what they must do with the SPA image: proxy `/` to it on 8080, send
   `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
-- Dependabot: GitHub's docs say plainly that `allow` `update-types` affect version updates only, but not whether an
-  `ignore` of semver-major also suppresses a security PR that needs a major version. Alerts are never suppressed. Check
-  the first such case and, if the PR was suppressed, do the update by hand.
+- Dependabot may not open a security PR that needs a major bump while majors are ignored: GitHub's docs say plainly
+  that `allow` `update-types` affect version updates only, but not what an `ignore` of semver-major does to security
+  updates. Verify in the repository's GitHub settings and on the first such alert (alerts are never suppressed); if the
+  PR was suppressed, do the update by hand.
 - Dependabot and the uv-compiled, hashed requirements files: confirm on the first pip PR that it rewrites both files with
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
 - The SPA's CSP has no `report-to` endpoint: violations are visible only in the browser console. Add a reporting
@@ -161,8 +162,12 @@ Authentication items carried from the independent review of PR #6 were completed
   list in both modes (it checked two features and skipped the header when live); the image-digest guard also reads
   `.yaml` files and flow-style `image:` keys; the github-actions updates follow the same minor/patch grouping, cap and
   manual majors; a missing asset's 404 no longer carries the one-year immutable cache header.
-- Recheck the Permissions-Policy list when browsers add features (`document.permissionsPolicy.allowedFeatures()` in
-  Chrome on the served page must return an empty list).
+- The Permissions-Policy deny-list needs review when browsers add features: a feature not listed keeps its browser
+  default. Recheck with `document.permissionsPolicy.allowedFeatures()` in Chrome on the served page (empty on
+  2026-12-03).
+- `verify-spa.mjs` checks a fixed list and cannot see Chrome's effective policy; the Chrome re-check above stays manual.
+- The image-digest guard handles quoted `"image":` keys and covers flow-style YAML and `.yaml` files (a line-based
+  heuristic: an image spread over several lines, or set through YAML anchors or variables, is not seen).
 - Re-verification notes on PR 3c: `unload` and the client hints are now denied too (`ch-ua-high-entropy-values` also
   gates `navigator.userAgentData.getHighEntropyValues()`); the digest guard reads quoted `"image":` keys; the docs say
   the immutable header is added on success statuses only, not that a 404 is never cached. The verify script compares a

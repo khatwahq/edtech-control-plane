@@ -98,15 +98,16 @@ maps no host port for the SPA, only the edge reaches it. Locally: `docker build 
 
 `frontend/nginx/security-headers.conf` is included in every location (an `add_header` in a location replaces the
 inherited ones). It sets the CSP below, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-`Referrer-Policy: same-origin`, a `Permissions-Policy` that denies every feature Chrome allowed by default on 2026-12-03 (what
-`document.permissionsPolicy.allowedFeatures()` listed on the served page, client hints included) plus `unload`:
-84 features, the SPA uses none, and on that date Chrome reports no allowed feature for the page. A feature left
-out keeps its browser default, often `self`, so the check compares the list exactly; a feature browsers add later stays
-allowed until it is added (rerun `allowedFeatures()` in Chrome: it must return an empty list).
-Allow one only when the app starts using it, and `Cross-Origin-Opener-Policy`/`Cross-Origin-Resource-Policy: same-origin`. The page is
-`Cache-Control: no-store` (its nonce changes per response); `/assets/` are marked immutable for a year only on success
-(nginx adds the header to 200, 201, 204, 206, 301, 302, 303, 304, 307 and 308), so a missing asset is a 404 without
-that header, never the page.
+`Referrer-Policy: same-origin`, a `Permissions-Policy` that denies the features listed in that file (84 on
+2026-12-03, client hints and `unload` included; the SPA uses none of them; `ch-ua-high-entropy-values` also gates a
+JavaScript API, `navigator.userAgentData.getHighEntropyValues()`). Any feature not listed keeps its browser default,
+often `self`, so the list is reviewed when a browser adds a feature: `verify-spa.mjs` compares the configured list
+exactly, and `document.permissionsPolicy.allowedFeatures()` in Chrome on the served page shows what is still allowed (it
+returned an empty list on 2026-12-03). Allow a feature only when the app starts using it. It also sets `Cross-Origin-Opener-Policy`/`Cross-Origin-Resource-Policy: same-origin`. The page is
+`Cache-Control: no-store` (its nonce changes per response); `/assets/` carry the one-year immutable header only on the statuses
+nginx adds a header to without `always` (200, 201, 204, 206, 301, 302, 303, 304, 307 and 308, so a 206 or 304 can carry
+it too). A missing asset is a 404 without that header, never the page; a client or cache may still cache that 404
+heuristically for a short time.
 
 ```
 default-src 'self'; script-src 'self';
