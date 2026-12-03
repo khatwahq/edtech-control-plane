@@ -116,3 +116,39 @@ def test_shared_grant_keeps_existing_access_after_removing_overlap(owner, clock)
     services.set_roles(owner.user, keeper.user, [shared])
     assert keeper.get("/api/me/").json()["permissions"] == {"roles.manage": "all"}
     assert services.effective_permissions(newcomer) == {}
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_concurrent_role_edits_revoke_on_last_loss(clock, monkeypatch):
+    from accounts.models import UserSession
+
+    actor, _ = make_user("owner@example.test", owner=True)
+    holder = sign_in(clock, "holder@example.test", {"users.manage": "all"})
+    other = make_role({"users.manage": "all"})
+    give(holder.user, other)
+    live = UserSession.objects.get(user=holder.user, stage="full", revoked_at__isnull=True)
+    barrier = Barrier(2, timeout=2)
+    holders = services._holders
+
+    def check_serialized(role):
+        # A second editor entering here before the first commits violates the lock contract.
+        # Abort before either transaction changes a grant.
+        try:
+            barrier.wait()
+        except BrokenBarrierError:
+            return holders(role)
+        pytest.fail("two role edits entered the protected section together")
+
+    monkeypatch.setattr(services, "_holders", check_serialized)
+
+    def remove(role):
+        try:
+            services.update_role(actor, role, permissions={})
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(remove, [holder.role, other]))
+    live.refresh_from_db()
+    assert live.revoked_at and live.revoked_reason == "dangerous_permission_removed"
+    assert not UserSession.objects.filter(user=holder.user, revoked_at__isnull=True).exists()

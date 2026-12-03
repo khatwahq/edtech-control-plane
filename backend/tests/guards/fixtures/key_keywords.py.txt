@@ -1,0 +1,5 @@
+rows.for_user(user, permission="bad.read")
+has_permission(user, key="bad.check", scope="all")
+scope_of(user, key="bad.scope")
+require(key="bad.require")
+require_any(keys=("bad.any", "known.read"))

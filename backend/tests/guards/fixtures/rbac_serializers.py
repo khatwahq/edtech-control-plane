@@ -52,3 +52,15 @@ class Fine(StrictModelSerializer):
         model = UserRole
         fields = ["id", "role"]
         read_only_fields = fields
+
+
+class Aliases(serializers.Serializer):
+    direct = serializers.BooleanField(source="is_system")
+    nested = serializers.BooleanField(source="role.is_system")
+
+
+class Collections(serializers.Serializer):
+    names = serializers.StringRelatedField(many=True)
+    ids = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
+    slugs = serializers.SlugRelatedField(many=True, read_only=True, slug_field="name")
+    writable = serializers.PrimaryKeyRelatedField(many=True, queryset=Role.objects.all())

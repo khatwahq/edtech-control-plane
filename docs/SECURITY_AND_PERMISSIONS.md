@@ -347,8 +347,15 @@ Added after review:
   audit table, PR 4). A later app adds its own keys in `<app>/permission_catalog.py` (no import of rbac); the catalog is
   frozen after startup. A guard fails on a key used in code that is not registered, and on a key neither used nor reserved.
   "none" is not a stored scope: it is not holding the permission.
+- **Catalog changes**. Stored scopes grant at most what the catalog permits. An unknown key grants nothing and
+  database check `rbac.E002` requires restoring the key or deleting its rows in a data migration. Each stored
+  grant records whether the key was dangerous when written. If a key becomes dangerous, affected grants stop
+  working and `rbac.E003` identifies them. A data migration must set the snapshot to true, set `effective_at`
+  to migration time plus `GRANT_DELAY_HOURS`, clear retained access for these grants, reset the effective-event
+  marker and record the grant events.
 - **Reading roles** needs `roles.manage`, `users.view` or `users.manage` (the catalog has no `roles.view`; whoever assigns
-  roles must see them). Reading staff users needs `users.view` or `users.manage`.
+  roles must see them). Reading staff users needs `users.view` or `users.manage`. The staff API shows a recovery
+  countdown to an effective `users.manage` holder or an unsuspended Owner. Everyone can see their own countdown on `/api/me/`.
 - **Rule 3, edits and deletes**: changing or deleting a role also needs every permission it holds now, at its scope (you
   cannot strip what you could not grant). A role in use cannot be deleted (409).
 - `PUT /api/users/<id>/roles/` sets the full list of role IDs (an empty list clears it). Owner is exclusive.
@@ -362,7 +369,8 @@ Added after review:
 - **Removal**: immediate. Every user who loses a dangerous permission (removed from their role, narrowed, or by a change
   of role) has all sessions revoked (`dangerous_permission_removed`).
 - **Rule 9**: applies to role assignment and to the Owner's TOTP reset and wait cancel. Pending and suspended permissions
-  of the target count; a suspended actor's dangerous permissions do not.
+  of the target count. A suspended Owner cannot exercise Owner authority, including reset, wait cancellation and
+  immediate grants. They retain Owner protection and remain eligible for last-Owner recovery.
 - **Not built in PR 3**: invitations (no endpoint exists; `rbac.services.set_roles` is the check an invitation must
   call), user deactivation, the rule-11 approver-removal bar (`deploy.approve` arrives with phase 3), and the four default
   roles beyond Owner (Admin, Operator and Viewer are made almost only of phase-2+ permissions; an Owner creates roles).

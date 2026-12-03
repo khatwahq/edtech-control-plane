@@ -58,3 +58,19 @@ def test_existing_assignments_keep_identity_grantor_and_dates():
         assert assignments.filter(user_id=user.pk).count() == 2
     finally:
         _migrate(latest)
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_dangerous_snapshot_backfills_existing_grants():
+    latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+    old = _migrate([("rbac", "0003_many_roles_per_user")])
+    try:
+        role = old.get_model("rbac", "Role").objects.create(name="Pre-existing")
+        rows = old.get_model("rbac", "RolePermission").objects
+        for key in ("users.view", "users.manage"):
+            rows.create(role=role, permission=key, scope="all")
+        new = _migrate(latest)
+        snapshots = new.get_model("rbac", "RolePermission").objects.filter(role_id=role.pk)
+        assert dict(snapshots.values_list("permission", "dangerous")) == {"users.manage": True, "users.view": False}
+    finally:
+        _migrate(latest)

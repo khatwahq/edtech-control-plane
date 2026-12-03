@@ -255,7 +255,9 @@ def test_every_role_permission_and_assignment_change_is_audited(owner, clock, ca
 def test_beat_records_grant_became_effective_once(caplog):
     user, _ = make_user("late@example.test")
     role = make_role({})
-    RolePermission.objects.create(role=role, permission="roles.manage", scope="all", effective_at=past(1))
+    RolePermission.objects.create(
+        role=role, permission="roles.manage", dangerous=True, scope="all", effective_at=past(1)
+    )
     UserRole.objects.create(user=user, role=role, effective_at=past(1))
     with caplog.at_level("INFO"):
         assert services.record_effective_grants() == 2

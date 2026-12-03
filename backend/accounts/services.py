@@ -894,7 +894,7 @@ def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]
     from rbac import services as rbac  # see create_owner
 
     user = _find_user(email)
-    if user is None or not user.is_active or not rbac.is_owner(user):
+    if user is None or not user.is_active or not rbac.holds_owner_role(user):
         raise HostCommandError("no active Owner with this email")
     others = rbac.active_owners().filter(totp_confirmed_at__isnull=False).exclude(pk=user.pk)
     if others.exists():

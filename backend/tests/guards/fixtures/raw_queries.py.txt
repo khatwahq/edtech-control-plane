@@ -1,0 +1,10 @@
+django.db.connection.cursor()
+connections["default"].cursor()
+rows.raw(query)
+RawSQL(query, params)
+rows.extra(where=clauses)
+QuerySet(Note)
+ScopedQuerySet(Note)
+models.QuerySet(model=Note)
+# guard: unscoped-ok: introspect the database schema before migrating
+connection.cursor()

@@ -126,7 +126,7 @@ class StaffUserListView(_MethodPermissions):
 
     def get(self, request):
         users = StaffUser.objects.for_user(request.user, _reader_key(request.user, USER_READERS)).order_by("email")
-        return Response(s.StaffUserSerializer(users, many=True).data)
+        return Response(s.StaffUserSerializer(users, many=True, context={"viewer": request.user}).data)
 
 
 class StaffUserDetailView(_MethodPermissions):
@@ -136,7 +136,7 @@ class StaffUserDetailView(_MethodPermissions):
         user = StaffUser.objects.for_user(request.user, _reader_key(request.user, USER_READERS)).filter(pk=pk).first()
         if user is None:
             raise NotFound
-        return Response(s.StaffUserSerializer(user).data)
+        return Response(s.StaffUserSerializer(user, context={"viewer": request.user}).data)
 
 
 class StaffUserRolesView(_MethodPermissions):
@@ -166,4 +166,4 @@ class StaffUserRolesView(_MethodPermissions):
             request=request._request,
         )
         target.refresh_from_db()
-        return Response(s.StaffUserSerializer(target).data)
+        return Response(s.StaffUserSerializer(target, context={"viewer": request.user}).data)

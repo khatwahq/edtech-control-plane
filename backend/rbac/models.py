@@ -58,6 +58,7 @@ class RolePermissionQuerySet(ScopedQuerySet):
 class RolePermission(BaseModel):
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="grants")
     permission = models.CharField(max_length=64)  # a catalog key, validated by rbac.services
+    dangerous = models.BooleanField(default=False)
     scope = models.CharField(max_length=8, choices=[(s, s) for s in SCOPES])
     added_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
