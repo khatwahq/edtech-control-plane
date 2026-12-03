@@ -112,10 +112,7 @@ A ufw source restriction would also lock out humans, who log in as `deploy` from
 (decision 10 says no VPN for now); (C) a second sshd port for `deploy` with its own rule. **Rec.: A** until a VPN or fixed admin
 address exists. The owner decides.
 
-## Q11. Lockout that a third party can trigger (decide in phase 1 PR 3)
+## Q11. Third-party lockout (decided in phase 1 PR 3b)
 
-Anyone who knows a staff email can lock password sign-in (5 wrong passwords, then again whenever the lock ends). Since
-the fix to PR #6 this can no longer keep anyone out for good: a valid reset or enrolment link, the Owner TOTP reset and
-`recover_owner` are never refused by the lock and clear it. The nuisance remains. Options: (A) lock per (account, IP);
-(B) a soft lock that only adds delay; (C) key the account limit on (account, IP prefix), keeping a global cap that
-alerts the Owners instead of locking. **Rec.: C**, so a remote guesser is slowed without locking the real user out.
+Lock and throttle by (account, network), with IPv4 /24 and IPv6 /64 networks. Failures across networks add a
+per-email delay capped at 30 seconds. An unlocked network can still sign in. See SECURITY_AND_PERMISSIONS.md §5.1.

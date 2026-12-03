@@ -108,3 +108,8 @@ def signed_in(user, clock):
     client = new_client()
     login(client, staff, secret, clock)
     return client, staff, secret
+
+
+@pytest.fixture(autouse=True)
+def skip_login_delay(monkeypatch):
+    monkeypatch.setattr("accounts.services._sleep", lambda seconds: None)

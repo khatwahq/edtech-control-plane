@@ -8,27 +8,31 @@ secrets, recovery codes, link tokens), and never logged or passed to ``audit.rec
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
+from time import sleep as _sleep
 
 import segno
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
 from audit import services as audit
-from core.net import client_ip, ip_prefix
+from core.net import client_ip, ip_prefix, lockout_network
+from core.querysets import SELF
 from core.security import constant_time_equals
 from vault import services as vault
 
 from . import notify, totp
 from .exceptions import StepUpRequired
-from .models import AccountLink, RecoveryCode, StaffUser, StaffUserManager, UserSession
+from .models import AccountLink, LoginLock, RecoveryCode, StaffUser, StaffUserManager, UserSession
 
 Stage = UserSession.Stage
 
@@ -122,6 +126,7 @@ def create_session(user: StaffUser, request, stage: str, **flags) -> UserSession
         ip=ip,
         ip_prefix=ip_prefix(ip),
         ua_hash=ua_hash(request),
+        user_agent=request.META.get("HTTP_USER_AGENT", "")[:256],
         **flags,
     )
     _set_cookie(request, f"{session.pk.hex}.{secret}")
@@ -183,7 +188,7 @@ def resolve_session(request) -> SessionCheck:
     ident, secret = parsed
     # guard: unscoped-ok: authentication itself: finds the session named by the cookie, then checks its secret
     session = UserSession.objects.select_related("user").filter(pk=ident).first()
-    if session is None or not constant_time_equals(session.session_key_hash, vault.keyed_digest("session", secret)):
+    if session is None or not vault.verify_digest("session", secret, session.session_key_hash):
         return SessionCheck(None, "expired")
     request.presented_session = session
     if session.revoked_at is not None:
@@ -233,15 +238,10 @@ def logout(request) -> None:
 
 # --- password step -----------------------------------------------------------------------------------------------
 
-_DUMMY_HASH: str | None = None
-
 
 def _dummy_password_check(password: str) -> None:
-    """Spends the same time as a real check, so an unknown email answers as slowly as a known one."""
-    global _DUMMY_HASH
-    if _DUMMY_HASH is None:
-        _DUMMY_HASH = make_password(secrets.token_urlsafe(24))
-    check_password(password, _DUMMY_HASH)
+    # Match one password hash even on the first request after worker startup.
+    make_password(password)
 
 
 def _find_user(email: str) -> StaffUser | None:
@@ -249,39 +249,76 @@ def _find_user(email: str) -> StaffUser | None:
     return StaffUser.objects.filter(email=StaffUserManager.normalize(email)).first()
 
 
-def _is_locked(user: StaffUser) -> bool:
-    return user.locked_until is not None and user.locked_until > timezone.now()
+def _network(request) -> str:
+    return lockout_network(client_ip(request) if request is not None else None)
 
 
+def _is_locked(user: StaffUser, request) -> bool:
+    return (
+        LoginLock.objects.for_user(user, SELF)
+        .filter(network=_network(request), locked_until__gt=timezone.now())
+        .exists()
+    )
+
+
+def _backoff(count: int, base: int, maximum: int) -> int:
+    over = count - _conf("LOCKOUT_THRESHOLD")
+    return 0 if over < 0 else min(base * 2 ** min(over, maximum.bit_length()), maximum)
+
+
+@transaction.atomic
 def register_failure(user: StaffUser, request=None) -> None:
-    """One more consecutive failure (password, TOTP, recovery code, step-up, reset link). From LOCKOUT_THRESHOLD on,
-    the account is locked for LOCKOUT_BASE_SECONDS, doubling with each further failure up to LOCKOUT_MAX_SECONDS.
-    Failures during a lock are not counted, so nobody can extend someone else's lock indefinitely."""
-    if _is_locked(user):
+    lock, _ = (
+        LoginLock.objects.for_user(user, SELF).select_for_update().get_or_create(user=user, network=_network(request))
+    )
+    now = timezone.now()
+    if lock.locked_until and lock.locked_until > now:
         return
-    # guard: unscoped-ok: a write on the account row this function was given (failure counter)
-    StaffUser.objects.filter(pk=user.pk).update(failed_logins=F("failed_logins") + 1)
-    user.refresh_from_db(fields=["failed_logins", "locked_until"])
-    over = user.failed_logins - _conf("LOCKOUT_THRESHOLD")
-    if over >= 0:
-        seconds = min(_conf("LOCKOUT_BASE_SECONDS") * (2 ** min(over, 20)), _conf("LOCKOUT_MAX_SECONDS"))
-        until = timezone.now() + timedelta(seconds=seconds)
-        # guard: unscoped-ok: a write on the account row this function was given (lock)
-        StaffUser.objects.filter(pk=user.pk).update(locked_until=until)
-        user.locked_until = until
+    lock.failures += 1
+    seconds = _backoff(lock.failures, _conf("LOCKOUT_BASE_SECONDS"), _conf("LOCKOUT_MAX_SECONDS"))
+    if seconds:
+        lock.locked_until = now + timedelta(seconds=seconds)
         _record(
             "auth.lockout",
             request,
             user=user,
             result="denied",
-            changes={"failed_logins": user.failed_logins, "locked_seconds": seconds},
+            changes={"failures": lock.failures, "locked_seconds": seconds},
         )
+    lock.save()
 
 
-def _clear_failures(user: StaffUser) -> None:
-    # guard: unscoped-ok: a write on the account row this function was given (failure counter)
-    StaffUser.objects.filter(pk=user.pk).update(failed_logins=0, locked_until=None)
-    user.failed_logins, user.locked_until = 0, None
+def _delay_key(email: str) -> str:
+    digest = hashlib.sha256(StaffUserManager.normalize(email).encode()).hexdigest()
+    return f"login-delay:{digest}"
+
+
+def _password_delay(email: str, *, failed: bool) -> None:
+    key = _delay_key(email)
+    if failed:
+        while True:
+            if cache.add(key, 1, timeout=3600):
+                count = 1
+                break
+            try:
+                count = cache.incr(key)
+            except ValueError:
+                continue  # expired or cleared after add
+            cache.touch(key, 3600)
+            break
+    else:
+        count = cache.get(key, 0)
+    seconds = _backoff(count, _conf("LOGIN_DELAY_BASE_SECONDS"), _conf("LOGIN_DELAY_MAX_SECONDS"))
+    if seconds:
+        _sleep(seconds)
+
+
+def _clear_failures(user: StaffUser, request=None) -> None:
+    locks = LoginLock.objects.for_user(user, SELF)
+    if request is not None:
+        locks = locks.filter(network=_network(request))
+    locks.delete()
+    cache.delete(_delay_key(user.email))
 
 
 def password_login(email: str, password: str, request) -> UserSession | None:
@@ -289,25 +326,34 @@ def password_login(email: str, password: str, request) -> UserSession | None:
     unknown email, a wrong password, a locked or inactive account, and an account that needs an enrolment link all
     give None after exactly one password-hash computation."""
     user = _find_user(email)
+    reason = ""
     if user is None or not user.is_active:
         _dummy_password_check(password)
-        _record("auth.login.failed", request, result="failed", changes={"step": "password"}, actor_id=None)
-        return None
-    password_ok = user.check_password(password)
-    if _is_locked(user):
-        _record("auth.login.failed", request, user=user, result="denied", reason="locked", changes={"step": "password"})
-        return None
-    if not password_ok:
-        register_failure(user, request)
-        _record("auth.login.failed", request, user=user, result="failed", changes={"step": "password"})
-        return None
-    if not user.has_totp and user.enrolment_link_required:
+        password_ok = False
+    elif _is_locked(user, request):
+        _dummy_password_check(password)
+        password_ok = False
+        reason = "locked"
+    elif user.enrolment_link_required:
+        # Verify once without a hash upgrade on a denied sign-in.
+        password_ok = check_password(password, user.password)
+        if password_ok:
+            reason = "enrolment link required"
+        else:
+            register_failure(user, request)
+    else:
+        password_ok = user.check_password(password)
+        if not password_ok:
+            register_failure(user, request)
+    failed = not password_ok or bool(reason)
+    _password_delay(email, failed=failed)
+    if failed:
         _record(
             "auth.login.failed",
             request,
             user=user,
-            result="denied",
-            reason="TOTP was reset: enrolment needs the single-use link",
+            result="denied" if reason else "failed",
+            reason=reason,
             changes={"step": "password"},
         )
         return None
@@ -329,7 +375,10 @@ def _user_secret(user: StaffUser) -> bytes | None:
     value = vault.EncryptedValue(
         user.totp_key_version or 0, user.totp_nonce, user.totp_ciphertext, user.totp_fingerprint
     )
-    return vault.decrypt(value, table=_USER_TOTP[0], row_id=str(user.pk), field=_USER_TOTP[1])
+    try:
+        return vault.decrypt(value, table=_USER_TOTP[0], row_id=str(user.pk), field=_USER_TOTP[1])
+    except vault.DecryptionError:
+        return None
 
 
 def verify_user_totp(user: StaffUser, code: str) -> bool:
@@ -363,11 +412,12 @@ def _mfa_failure(session: UserSession, request, step: str) -> None:
         _set_cookie(request, None)
 
 
+@transaction.atomic
 def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: str = "") -> str | None:
     """Step 2, on an ``mfa_pending`` session. Returns the next stage (``full``, or ``enrolment`` after a recovery
     code) or None."""
     user = session.user
-    if session.stage != Stage.MFA_PENDING or _is_locked(user):
+    if session.stage != Stage.MFA_PENDING or _is_locked(user, request):
         _mfa_failure(session, request, "totp")
         return None
     if recovery_code:
@@ -376,7 +426,6 @@ def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: 
             return None
         suspended_until = _suspend_dangerous(user, hours=_conf("RECOVERY_CODE_SUSPENSION_HOURS"))
         rotate(session, request, stage=Stage.ENROLMENT, via_recovery_code=True, mfa_at=timezone.now())
-        _clear_failures(user)
         _record(
             "auth.recovery_code.used",
             request,
@@ -395,12 +444,25 @@ def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: 
     if not verify_user_totp(user, code):
         _mfa_failure(session, request, "totp")
         return None
-    rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now())
-    _clear_failures(user)
+    rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now(), sign_in_network=_network(request))
+    _clear_failures(user, request)
+    _queue_session_notice(session)
     # guard: unscoped-ok: a write on the account row that just signed in
     StaffUser.objects.filter(pk=user.pk).update(last_login=timezone.now())
     _record("auth.login.succeeded", request, user=user, session=session)
     return Stage.FULL
+
+
+def _queue_session_notice(session: UserSession) -> None:
+    from .tasks import send_new_session_email
+
+    def enqueue():
+        try:
+            send_new_session_email.delay(str(session.pk))
+        except Exception:
+            logging.getLogger(__name__).error("Could not queue new-session email")
+
+    transaction.on_commit(enqueue)
 
 
 def _suspend_dangerous(user: StaffUser, *, hours: int):
@@ -430,7 +492,9 @@ def start_enrolment(session: UserSession) -> dict:
     value = vault.encrypt(secret, table=_SESSION_TOTP[0], row_id=str(session.pk), field=_SESSION_TOTP[1])
     # guard: unscoped-ok: a write on the enrolment session row of this request
     UserSession.objects.filter(pk=session.pk).update(
-        pending_totp_nonce=value.nonce, pending_totp_ciphertext=value.ciphertext
+        pending_totp_key_version=value.key_version,
+        pending_totp_nonce=value.nonce,
+        pending_totp_ciphertext=value.ciphertext,
     )
     uri = totp.provisioning_uri(secret, session.user.email)
     return {"otpauth_uri": uri, "qr": qr_matrix(uri)}
@@ -443,8 +507,13 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
     session.refresh_from_db()
     if session.stage != Stage.ENROLMENT or session.pending_totp_ciphertext is None:
         return None
-    pending = vault.EncryptedValue(vault.KEY_VERSION, session.pending_totp_nonce, session.pending_totp_ciphertext, "")
-    secret = vault.decrypt(pending, table=_SESSION_TOTP[0], row_id=str(session.pk), field=_SESSION_TOTP[1])
+    pending = vault.EncryptedValue(
+        session.pending_totp_key_version, session.pending_totp_nonce, session.pending_totp_ciphertext, ""
+    )
+    try:
+        secret = vault.decrypt(pending, table=_SESSION_TOTP[0], row_id=str(session.pk), field=_SESSION_TOTP[1])
+    except vault.DecryptionError:
+        return None
     step = totp.matching_step(secret, code)
     if step is None:
         _mfa_failure(session, request, "enrolment")
@@ -461,21 +530,22 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
             totp_confirmed_at=timezone.now(),
             last_totp_step=step,
             enrolment_link_required=False,
-            failed_logins=0,
-            locked_until=None,
             last_login=timezone.now(),
         )
         user.refresh_from_db()
+        _clear_failures(user)
         codes = generate_recovery_codes(user)
         revoke_all(user, "totp_enrolled", request, keep=session)
         rotate(
             session,
             request,
             stage=Stage.FULL,
+            sign_in_network=_network(request),
             mfa_at=timezone.now(),
             pending_totp_nonce=None,
             pending_totp_ciphertext=None,
         )
+    _queue_session_notice(session)
     _record(
         "auth.totp.enrolled",
         request,
@@ -527,11 +597,10 @@ def use_recovery_code(user: StaffUser, value: str) -> bool:
     normalized = normalize_recovery_code(value)
     if len(normalized) != RECOVERY_CODE_LENGTH:  # guard: not-a-secret: compares a length with a constant
         return False
-    given = vault.keyed_digest("recovery-code", normalized)
     match = None
     # guard: unscoped-ok: compares the given user's own unused codes in constant time
     for row in RecoveryCode.objects.filter(user=user, used_at__isnull=True):
-        if constant_time_equals(row.code_hmac, given):
+        if vault.verify_digest("recovery-code", normalized, row.code_hmac):
             match = row
     if match is None:
         return False
@@ -556,7 +625,7 @@ def step_up(session: UserSession, purpose: str, code: str, request) -> bool:
     session key rotates. Any successful step-up also clears a pending IP-change confirmation."""
     if session.stage != Stage.FULL or purpose not in STEP_UP_PURPOSES:
         return False
-    if _is_locked(session.user) or not verify_user_totp(session.user, code):
+    if _is_locked(session.user, request) or not verify_user_totp(session.user, code):
         register_failure(session.user, request)
         _record(
             "auth.step_up.failed",
@@ -567,7 +636,7 @@ def step_up(session: UserSession, purpose: str, code: str, request) -> bool:
             changes={"purpose": purpose},
         )
         return False
-    _clear_failures(session.user)
+    _clear_failures(session.user, request)
     proof = {} if purpose == IP_CHANGED_PURPOSE else {"step_up_at": timezone.now(), "step_up_purpose": purpose}
     rotate(session, request, ip_change_pending=False, **proof)
     _record("auth.step_up.succeeded", request, user=session.user, session=session, changes={"purpose": purpose})
@@ -626,8 +695,7 @@ def _valid_link(token: str, purposes: set[str]) -> AccountLink | None:
     ident, secret = parsed
     # guard: unscoped-ok: link redemption itself: finds the link named by the token, then checks its secret
     link = AccountLink.objects.select_related("user").filter(pk=ident).first()
-    given = vault.keyed_digest("account-link", secret)
-    if link is None or not constant_time_equals(link.token_hmac, given):
+    if link is None or not vault.verify_digest("account-link", secret, link.token_hmac):
         return None
     if link.purpose not in purposes or link.used_at is not None or link.expires_at <= timezone.now():
         return None
@@ -641,16 +709,19 @@ def _claim_link(link: AccountLink) -> bool:
     return bool(AccountLink.objects.filter(pk=link.pk, used_at__isnull=True).update(used_at=timezone.now()))
 
 
-def _link_failure(link: AccountLink, request, action: str, step: str) -> None:
-    """A wrong code or password with a valid link. A valid link is never refused because of the lock (it proves
-    control of the mailbox or the host), but during a lock failures are not counted, so the link would become an
-    unlimited oracle for the code or password: a failure while the account is locked therefore spends the link."""
-    user = link.user
-    if _is_locked(user):
-        _claim_link(link)
-    else:
-        register_failure(user, request)
-    _record(action, request, user=user, result="failed", changes={"step": step})
+def _spend_if_locked(link: AccountLink) -> bool:
+    # Any active network lock spends the link BEFORE checking a code, password or email.
+    if not LoginLock.objects.for_user(link.user, SELF).filter(locked_until__gt=timezone.now()).exists():
+        return False
+    if not _claim_link(link):
+        raise LinkError
+    return True
+
+
+def _link_failure(link: AccountLink, request, action: str, step: str, spent: bool) -> None:
+    if not spent:
+        register_failure(link.user, request)
+    _record(action, request, user=link.user, result="failed", changes={"step": step})
 
 
 def request_password_reset(email: str, request) -> None:
@@ -664,7 +735,7 @@ def request_password_reset(email: str, request) -> None:
     _record(
         "auth.password_reset.requested",
         request,
-        user=user if eligible else None,
+        user=user,
         result="ok" if eligible else "failed",
     )
 
@@ -694,18 +765,20 @@ def reset_password(token: str, new_password: str, code: str, request) -> StaffUs
     link = _valid_link(token, {AccountLink.Purpose.PASSWORD_RESET, AccountLink.Purpose.HOST_PASSWORD})
     if link is None:
         raise LinkError
+    spent = _spend_if_locked(link)
     user = link.user
     emailed = link.purpose == AccountLink.Purpose.PASSWORD_RESET  # guard: not-a-secret: compares a purpose enum
     if emailed and not verify_user_totp(user, code):
-        _link_failure(link, request, "auth.password_reset.failed", "totp")
+        _link_failure(link, request, "auth.password_reset.failed", "totp", spent)
         raise LinkError
     validate_password(new_password, user)  # ValidationError: the caller shows the policy messages
-    if not _claim_link(link):
-        raise LinkError
-    user.set_password(new_password)
-    user.failed_logins, user.locked_until = 0, None
-    user.save(update_fields=["password", "failed_logins", "locked_until", "updated_at"])
-    revoke_all(user, "password_changed", request)
+    with transaction.atomic():
+        if not spent and not _claim_link(link):
+            raise LinkError
+        user.set_password(new_password)
+        _clear_failures(user)
+        user.save(update_fields=["password", "updated_at"])
+        revoke_all(user, "password_changed", request)
     _record("auth.password.changed", request, user=user, changes={"via": link.purpose})
     notify.email_user(user, "Password changed", "Your password was changed and all your sessions were signed out.")
     return user
@@ -718,16 +791,18 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
     if link is None:
         _dummy_password_check(password)
         raise LinkError
+    spent = _spend_if_locked(link)
     user = link.user
     password_ok = user.check_password(password)
     email_ok = constant_time_equals(user.email, StaffUserManager.normalize(email))
     if not (password_ok and email_ok):
-        _link_failure(link, request, "auth.enrolment_link.failed", "password")
+        _link_failure(link, request, "auth.enrolment_link.failed", "password", spent)
         raise LinkError
-    if not _claim_link(link):
-        raise LinkError
-    _clear_failures(user)  # the valid link lifts the lock (SECURITY §5.3)
-    session = create_session(user, request, Stage.ENROLMENT, via_enrolment_link=True)
+    with transaction.atomic():
+        if not spent and not _claim_link(link):
+            raise LinkError
+        _clear_failures(user)  # the valid link lifts the lock (SECURITY §5.3)
+        session = create_session(user, request, Stage.ENROLMENT, via_enrolment_link=True)
     _record("auth.enrolment_link.used", request, user=user, session=session)
     return session
 
@@ -745,9 +820,8 @@ def _clear_totp(user: StaffUser) -> None:
         totp_confirmed_at=None,
         last_totp_step=None,
         enrolment_link_required=True,
-        failed_logins=0,
-        locked_until=None,
     )
+    _clear_failures(user)
     # guard: unscoped-ok: deletes the given user's recovery codes (TOTP reset)
     RecoveryCode.objects.filter(user=user).delete()
     user.refresh_from_db()
@@ -788,7 +862,7 @@ class HostCommandError(Exception):
     pass
 
 
-def create_owner(email: str, name: str, password: str) -> StaffUser:
+def create_owner(email: str, name: str, password: str) -> str:
     """The first Owner, created on the host, holding the Owner role. Refused if an active Owner exists."""
     from rbac import services as rbac  # rbac depends on accounts; imported here to keep the import graph acyclic
 
@@ -796,12 +870,13 @@ def create_owner(email: str, name: str, password: str) -> StaffUser:
         raise HostCommandError("an active Owner already exists")
     if _find_user(email) is not None:
         raise HostCommandError("a user with this email already exists")
-    user = StaffUser(email=email, name=name)
+    user = StaffUser(email=email, name=name, enrolment_link_required=True)
     validate_password(password, user)
     user.set_password(password)
     with transaction.atomic():
         user.save()
         rbac.make_owner_on_host(user)
+        link = create_link(user, AccountLink.Purpose.ENROLMENT)
     audit.record(
         "owner.created_on_host",
         actor_type="host",
@@ -810,7 +885,7 @@ def create_owner(email: str, name: str, password: str) -> StaffUser:
         changes={"email": user.email},
     )
     notify.telegram("critical", f"First Owner created on the host: {user.email}")
-    return user
+    return link
 
 
 def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]:

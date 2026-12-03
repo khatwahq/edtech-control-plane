@@ -1,9 +1,4 @@
-"""Nobody, the Owner included, is left with no way in when a third party keeps the account locked.
-
-A third party who knows only the email can lock an account (5 wrong passwords, then again each time the lock ends).
-The lock keeps applying to password sign-in, but a valid single-use link (it proves control of the mailbox or the
-host) and the host-side commands are never refused because of it, and they lift it.
-"""
+"""Account recovery during a lock on any network."""
 
 from datetime import timedelta
 from io import StringIO
@@ -15,7 +10,7 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from accounts import services
-from accounts.models import AccountLink, StaffUser
+from accounts.models import AccountLink, LoginLock, StaffUser
 
 from .conftest import PASSWORD, code, login, make_user, new_client, post
 from .test_recovery import _enrol, _link_from_mail, _owner_client, _token
@@ -34,13 +29,13 @@ def _lock_from_outside(user: StaffUser) -> None:
         )
         assert response.json()["code"] == "invalid_credentials"
     user.refresh_from_db()
-    assert user.locked_until is not None and user.locked_until > timezone.now()
+    assert LoginLock.objects.get(user=user).locked_until > timezone.now()
     cache.clear()
 
 
 def _assert_unlocked(user: StaffUser) -> None:
     user.refresh_from_db()
-    assert user.failed_logins == 0 and user.locked_until is None
+    assert not LoginLock.objects.filter(user=user).exists()
 
 
 def _sign_in_again(user: StaffUser, secret: bytes, clock) -> None:
@@ -139,15 +134,19 @@ def test_invalid_expired_or_used_links_are_still_refused_during_a_lock_with_the_
         refused = post(new_client(), "/api/auth/enrolment-link/", {**enrol_forged, "token": token})
         assert (refused.status_code, refused.json()) == (400, enrol_baseline.json())
     staff.refresh_from_db()
-    assert staff.locked_until > timezone.now()  # nothing above lifted the lock
+    assert LoginLock.objects.get(user=staff).locked_until > timezone.now()  # nothing above lifted the lock
 
 
 def test_password_login_is_still_refused_while_locked_even_with_the_right_password(user):
     staff, _ = user
     _lock_from_outside(staff)
-    wrong = post(new_client(), "/api/auth/login/", {"email": staff.email, "password": "wrong-guess"})
-    right = post(new_client(), "/api/auth/login/", {"email": staff.email, "password": PASSWORD})
-    unknown = post(new_client(), "/api/auth/login/", {"email": "nobody@example.test", "password": PASSWORD})
+    wrong = post(
+        new_client(REMOTE_ADDR=ATTACKER_IP), "/api/auth/login/", {"email": staff.email, "password": "wrong-guess"}
+    )
+    right = post(new_client(REMOTE_ADDR=ATTACKER_IP), "/api/auth/login/", {"email": staff.email, "password": PASSWORD})
+    unknown = post(
+        new_client(REMOTE_ADDR=ATTACKER_IP), "/api/auth/login/", {"email": "nobody@example.test", "password": PASSWORD}
+    )
     assert right.status_code == wrong.status_code == unknown.status_code == 400
     assert right.json() == wrong.json() == unknown.json()
 
@@ -169,4 +168,45 @@ def test_a_wrong_code_with_a_valid_link_during_a_lock_spends_the_link(user, cloc
     right = post(new_client(), "/api/auth/enrolment-link/", {**wrong, "password": PASSWORD})
     assert right.json()["code"] == "invalid_link"  # spent
     staff.refresh_from_db()
-    assert staff.locked_until > timezone.now()
+    assert LoginLock.objects.get(user=staff).locked_until > timezone.now()
+
+
+@pytest.mark.parametrize("purpose", [AccountLink.Purpose.PASSWORD_RESET, AccountLink.Purpose.ENROLMENT])
+def test_lock_spends_link_before_credential_check(user, purpose, monkeypatch):
+    staff, _ = user
+    token = _token(services.create_link(staff, purpose))
+    _lock_from_outside(staff)
+    checks = []
+
+    def check(*args):
+        checks.append(AccountLink.objects.get(pk=token.split(".")[0]).used_at)
+        return False
+
+    if purpose == AccountLink.Purpose.ENROLMENT:
+        monkeypatch.setattr(StaffUser, "check_password", check)
+        response = post(
+            new_client(), "/api/auth/enrolment-link/", {"token": token, "email": staff.email, "password": PASSWORD}
+        )
+    else:
+        monkeypatch.setattr(services, "verify_user_totp", check)
+        response = post(
+            new_client(),
+            "/api/auth/password-reset/confirm/",
+            {"token": token, "new_password": PASSWORD, "code": "000000"},
+        )
+    assert response.status_code == 400
+    assert len(checks) == 1 and checks[0] is not None
+
+
+def test_wrong_enrolment_email_counts_even_with_right_password(user):
+    staff, _ = user
+    token = _token(services.create_link(staff, AccountLink.Purpose.ENROLMENT))
+    response = post(
+        new_client(),
+        "/api/auth/enrolment-link/",
+        {"token": token, "email": "different@example.test", "password": PASSWORD},
+    )
+    assert response.status_code == 400
+    lock = LoginLock.objects.get(user=staff)
+    assert lock.failures == 1 and lock.network == "127.0.0.0/24"
+    assert AccountLink.objects.get().used_at is None

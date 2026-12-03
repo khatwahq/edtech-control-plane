@@ -28,7 +28,7 @@ def email_user(user: StaffUser, subject: str, body: str) -> None:
     try:
         send_mail(f"[Control Plane] {subject}", body, settings.DEFAULT_FROM_EMAIL, [user.email])
     except Exception:  # an email outage must not break a login or a recovery; it is logged without the body
-        logger.exception("email to user %s failed: %s", user.pk, subject)
+        logger.error("email to user %s failed: %s", user.pk, subject)
 
 
 def owners(subject: str, body: str, *, exclude: StaffUser | None = None) -> None:

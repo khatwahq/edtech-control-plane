@@ -272,7 +272,14 @@ def test_create_owner_prompts_for_the_password_and_refuses_a_second_owner(monkey
     call_command("create_owner", "--email", "First@Example.test", "--name", "First", stdout=out)
     owner = StaffUser.objects.get()
     assert rbac.is_owner(owner) and owner.email == "first@example.test" and not owner.has_totp
-    assert "a-long-owner-passphrase-1" not in out.getvalue()
+    password = "a-long-owner-passphrase-1"
+    assert password not in out.getvalue()
+    credentials = {"email": owner.email, "password": password}
+    client = new_client()
+    assert post(client, "/api/auth/login/", credentials).status_code == 400
+    body = {**credentials, "token": _token(out.getvalue().splitlines()[-1])}
+    assert post(client, "/api/auth/enrolment-link/", body).json() == {"next": "enrolment"}
+    assert post(client, "/api/auth/enrolment-link/", body).status_code == 400
     with pytest.raises(CommandError, match="already exists"):
         call_command("create_owner", "--email", "second@example.test", "--name", "Second", stdout=StringIO())
 
@@ -355,7 +362,7 @@ def test_session_record_never_holds_the_plain_secret(signed_in):
     client, *_ = signed_in
     secret = cookie(client).split(".", 1)[1]
     session = UserSession.objects.get()
-    assert secret not in session.session_key_hash and len(session.session_key_hash) == 64
+    assert secret not in session.session_key_hash and re.fullmatch(r"1\$[0-9a-f]{64}", session.session_key_hash)
 
 
 def test_totp_helpers_refuse_malformed_codes():

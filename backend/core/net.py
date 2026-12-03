@@ -32,3 +32,15 @@ def ip_prefix(ip: str | None) -> str:
         address = address.ipv4_mapped
     length = 24 if address.version == 4 else 48
     return str(ipaddress.ip_network(f"{address}/{length}", strict=False))
+
+
+def lockout_network(ip: str | None) -> str:
+    """Network shared by authentication failure counters and the account login throttle."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return "unknown"
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    length = 24 if address.version == 4 else 64
+    return str(ipaddress.ip_network((address, length), strict=False))

@@ -46,20 +46,15 @@ Carried into **phase 1, PR 3** from PR 2 (recorded 2026-12-02):
 - Owners can cancel a dangerous-permission waiting period; notify the user and the Owners when it ends (SECURITY §5.3).
 - Revoke a user's sessions when a dangerous permission is removed (SECURITY §5.1); `/api/me/` returns real permissions.
 
-Also carried into PR 3 from the independent auth review of PR #6:
+Authentication items carried from the independent review of PR #6 were completed in PR 3b:
 
-- Lockout a third party can trigger: lock per (account, IP), or a soft lock, or key the account limit on (account, IP
-  prefix), so knowing an email is not enough to keep its owner out (OPEN_QUESTIONS Q11). Today a valid link or the host
-  command always gets the user back in.
-- A request with a method the step-up view does not serve (for example a GET) spends the step-up proof before the 405:
-  spend it only on the view's real methods.
-- `create_owner` could set `enrolment_link_required` and print an enrolment link, so a leaked password alone cannot
-  enrol the first Owner's authenticator.
-- A failed sign-in on a real account records the victim as `actor_id`: use a correct audit actor (anonymous, with the
-  account as the target).
-- The peppers (sessions, recovery codes, links) carry no key version, so rotating `DATA_KEK` invalidates every session
-  and recovery code: add key versioning before the first rotation.
-- The threat model (T3) promises a new-session email and nothing sends one yet: build it.
+- Password and MFA locks apply per account and network. The per-email delay is capped at 30 seconds (Q11).
+- Only a served unsafe method spends a step-up proof.
+- The first Owner uses the host-printed enrolment link with their email and password.
+- A failed sign-in records the attempted account as actor and target, including inactive accounts.
+- Stored digests and TOTP ciphertext carry a key version. Retired keys can verify or decrypt old credentials.
+- A full sign-in queues a new-session email after commit (T3).
+- A valid recovery link is spent before credential checks while any network is locked.
 
 ## Later (not scheduled)
 

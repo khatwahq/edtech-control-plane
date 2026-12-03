@@ -22,12 +22,9 @@ class Command(BaseCommand):
         if not constant_time_equals(password, getpass.getpass("Password (again): ")):
             raise CommandError("The passwords differ.")
         try:
-            user = services.create_owner(email, name, password)
+            url = services.create_owner(email, name, password)
         except services.HostCommandError as exc:
             raise CommandError(str(exc)) from exc
         except ValidationError as exc:
             raise CommandError(" ".join(exc.messages)) from exc
-        self.stdout.write(
-            f"Owner {user.email} created. Sign in at the control plane: the first sign-in enrols the authenticator "
-            "and shows the recovery codes once."
-        )
+        self.stdout.write(f"Open this single-use link and enter your email and password to enrol TOTP:\n{url}")

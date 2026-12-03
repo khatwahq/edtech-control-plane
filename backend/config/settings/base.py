@@ -80,6 +80,11 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]  # argon
 
 # Key-encryption key for TOTP seeds and the peppers derived from it (SECURITY_AND_PERMISSIONS.md §3).
 DATA_KEK = env_str("DATA_KEK")
+try:
+    DATA_KEK_ID = env_int("DATA_KEK_ID", 1)
+except ImproperlyConfigured:
+    DATA_KEK_ID = None  # vault.E001 reports malformed IDs without exposing the input.
+DATA_KEK_RETIRED = env_str("DATA_KEK_RETIRED", "")
 
 ACCOUNTS = {
     "SESSION_IDLE_SECONDS": 30 * 60,
@@ -89,6 +94,8 @@ ACCOUNTS = {
     "STEP_UP_SECONDS": 5 * 60,
     "LINK_SECONDS": 30 * 60,
     "MFA_MAX_FAILURES_PER_SESSION": 5,
+    "LOGIN_DELAY_BASE_SECONDS": 1,
+    "LOGIN_DELAY_MAX_SECONDS": 30,
     "LOCKOUT_THRESHOLD": 5,  # consecutive failures before the first lockout
     "LOCKOUT_BASE_SECONDS": 60,  # doubles with each further failure
     "LOCKOUT_MAX_SECONDS": 60 * 60,

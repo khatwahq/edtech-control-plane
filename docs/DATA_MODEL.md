@@ -10,10 +10,11 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `StaffUser` | email (unique, citext), name, password (argon2id), is_active, totp_secret (encrypted), totp_confirmed_at, last_totp_step, failed_logins, locked_until, invited_by → StaffUser, invited_at, dangerous_suspended_until, last_approver_action_at | `invited_by` + `invited_at` feed the approver-independence window; `last_approver_action_at` feeds the approver-removal bar (SECURITY_AND_PERMISSIONS.md §6.1 rule 11) |
+| `StaffUser` | email (unique, citext), name, password (argon2id), is_active, totp_secret (encrypted), totp_confirmed_at, last_totp_step, invited_by → StaffUser, invited_at, dangerous_suspended_until, last_approver_action_at | `invited_by` + `invited_at` feed the approver-independence window; `last_approver_action_at` feeds the approver-removal bar (SECURITY_AND_PERMISSIONS.md §6.1 rule 11) |
 | `ClientUser` | email, name, → Client, password, totp…, is_active | Teacher Panel users; separate table, auth backend and cookie; never has staff roles |
 | `RecoveryCode` | → user (generic), code_hmac, used_at | 10 per user (SECURITY_AND_PERMISSIONS.md §5.2) |
-| `UserSession` | → user (generic), session_key_hash, created_at, last_seen_at, ip, ip_prefix, ua_hash, mfa_at, step_up_at, revoked_at, revoked_reason | server-side, revocable, bound to the device cheaply (§5.4 there) |
+| `LoginLock` | → user, network, failures, locked_until | unique per (user, network), SELF scope |
+| `UserSession` | → user (generic), session_key_hash, created_at, last_seen_at, ip, ip_prefix, ua_hash, user_agent, sign_in_network, mfa_at, step_up_at, revoked_at, revoked_reason | server-side, revocable, bound to the device cheaply (§5.4 there) |
 | `AccountLink` | → StaffUser, purpose (`password_reset`/`host_password`/`enrolment`), token_hmac, expires_at, used_at, created_by → StaffUser | single-use links, 30 min (SECURITY_AND_PERMISSIONS.md §5.3); added in phase 1 PR 2 |
 
 **As built in phase 1 PR 2** (differences from the rows above):
@@ -25,8 +26,10 @@ they are `vault` ciphertext fields (SECURITY_AND_PERMISSIONS.md §3).
 - `RecoveryCode.user` and `UserSession.user` are foreign keys to `StaffUser`, not generic: `ClientUser` will get its
   own tables, as §5.5 there says ("a separate table, cookie and URL prefix").
 - `UserSession` also has: `stage` (`mfa_pending`/`enrolment`/`full`), `mfa_failures`, `via_recovery_code`,
-  `via_enrolment_link`, `pending_totp_nonce` + `pending_totp_ciphertext` (the seed being enrolled, encrypted),
+  `via_enrolment_link`, `pending_totp_key_version`, `pending_totp_nonce` + `pending_totp_ciphertext` (the seed being enrolled, encrypted),
   `step_up_purpose` (the proof is for one purpose, used once) and `ip_change_pending`.
+- In PR 3b, `UserSession.session_key_hash`, `RecoveryCode.code_hmac` and `AccountLink.token_hmac` store
+  `<key id>$<64 hex digits>`. The sign-in email uses the network recorded when the session becomes full.
 - Primary keys are UUIDv4 from `core.BaseModel` (Python 3.13 has no `uuid7`).
 
 **As built in phase 1 PR 3** (rbac):

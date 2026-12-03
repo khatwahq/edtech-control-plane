@@ -33,8 +33,11 @@ Use `python manage.py remove_owner --email <email> --role <name>` or `--no-role`
 The last active Owner must remain. Dev Compose starts Celery beat. Its five-minute sweeps record grant expiry
 and send suspension-return notices. Authorization reads the timestamps on each request.
 
-`create_owner` asks for the password twice and refuses when an Owner exists. Sign in at http://localhost:5173: the
-first sign-in enrols the authenticator and shows the recovery codes once. In development every email (password-reset
+`DATA_KEK_ID` defaults to 1 and fits the TOTP key-version column (1–32767). During rotation, increment it and list previous keys in `DATA_KEK_RETIRED`
+as comma-separated `id:urlsafe-base64-key` entries. See SECURITY_AND_PERMISSIONS.md §3 before retiring a key.
+
+`create_owner` asks for the password twice and refuses when an active Owner exists. Open the single-use link printed
+on the host terminal and enter your email and password. Enrol the authenticator and save the recovery codes shown once. In development every email (password-reset
 and enrolment links included) is printed to the backend console, and only there.
 
 Every port is bound to `127.0.0.1`. The SPA (Vite, port 5173) proxies `/api/` to Django (port 8000), so the browser

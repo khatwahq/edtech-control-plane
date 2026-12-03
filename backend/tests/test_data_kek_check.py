@@ -35,7 +35,7 @@ def test_check_accepts_a_well_formed_kek(settings):
 
 @pytest.mark.parametrize("module", ["config.settings.dev", "config.settings.prod"])
 @pytest.mark.parametrize("bad", BAD_KEKS)
-def test_startup_check_fails_in_every_environment(module, bad):
+def test_check_command_fails_under_dev_and_prod_settings_with_a_malformed_kek(module, bad):
     env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
     result = _run(module, probe=CHECK, DATA_KEK=bad, **env)
     assert result.returncode != 0
@@ -47,3 +47,23 @@ def test_startup_check_passes_with_a_good_kek_in_dev():
     env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DATA_KEK": GOOD_KEK}
     result = _run("config.settings.dev", probe=CHECK, **env)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "current,retired",
+    [(0, ""), (None, ""), (1, "missing-separator"), (1, "1:valid"), (2, "1:invalid"), (3, "1:valid,1:valid")],
+)
+def test_check_rejects_malformed_ring_without_echoing_keys(settings, current, retired):
+    settings.DATA_KEK_ID = current
+    settings.DATA_KEK_RETIRED = retired.replace(":valid", f":{GOOD_KEK}")
+    [error] = check_data_kek()
+    assert error.id == "vault.E001"
+    assert GOOD_KEK not in str(error)
+
+
+@pytest.mark.parametrize("entry", ["1:", "wrong:", "2:not-base64"])
+def test_prod_import_rejects_invalid_retired_keys(entry):
+    env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
+    result = _run("config.settings.prod", DATA_KEK=GOOD_KEK, DATA_KEK_RETIRED=entry + GOOD_KEK, **env)
+    assert result.returncode != 0 and "DATA_KEK_RETIRED" in result.stderr
+    assert GOOD_KEK not in result.stderr + result.stdout

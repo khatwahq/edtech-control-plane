@@ -61,6 +61,7 @@ def test_create_owner_assigns_the_owner_role_and_refuses_a_second(monkeypatch):
     from accounts.models import StaffUser
 
     owner = StaffUser.objects.get(email="first@example.test")
+    assert owner.enrolment_link_required
     assert services.is_owner(owner) and services.roles_of(owner) == [services.owner_role()]
     with pytest.raises(CommandError, match="already exists"):
         call_command("create_owner", "--email", "second@example.test", "--name", "Second", stdout=StringIO())
