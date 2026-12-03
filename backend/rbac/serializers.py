@@ -1,0 +1,111 @@
+"""Explicit serializers for the rbac API. Inputs are plain serializers that refuse unknown fields (no mass assignment:
+``is_system``, ``id``, ``assigned_by``, ``effective_at`` … are never accepted); related objects are taken as ids and
+resolved by the view through ``for_user``, never through a writable related field."""
+
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from accounts.models import StaffUser
+from core.serializers import StrictModelSerializer
+
+from . import catalog, services
+from .models import Role
+
+
+class ClosedSerializer(serializers.Serializer):
+    """An input serializer that answers 400 on any field it does not declare."""
+
+    def validate(self, attrs):
+        unknown = sorted(set(getattr(self, "initial_data", {}) or {}) - set(self.fields))
+        if unknown:
+            raise serializers.ValidationError({key: ["Unknown field."] for key in unknown})
+        return attrs
+
+
+# --- outputs -------------------------------------------------------------------------------------------------------
+
+
+class PermissionSerializer(serializers.Serializer):
+    key = serializers.CharField(read_only=True)
+    label = serializers.CharField(read_only=True)
+    scopes = serializers.ListField(child=serializers.CharField(), read_only=True)
+    dangerous = serializers.BooleanField(read_only=True)
+
+
+class GrantSerializer(serializers.Serializer):
+    key = serializers.CharField(read_only=True)
+    scope = serializers.CharField(read_only=True)
+    added_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    effective_at = serializers.DateTimeField(read_only=True, allow_null=True)
+
+
+class RoleSerializer(StrictModelSerializer):
+    permissions = serializers.SerializerMethodField()
+    holders = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Role
+        fields = ["id", "name", "description", "is_system", "permissions", "holders", "created_at", "updated_at"]
+        read_only_fields = fields
+
+    def get_permissions(self, obj) -> list[dict]:
+        return GrantSerializer(services.role_grants(obj), many=True).data
+
+    def get_holders(self, obj) -> int:
+        return services.holders_count(obj)
+
+
+class StaffUserSerializer(StrictModelSerializer):
+    roles = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StaffUser
+        fields = ["id", "email", "name", "is_active", "roles", "dangerous_suspended_until"]
+        read_only_fields = fields
+
+    def get_roles(self, obj) -> list[dict]:
+        return [
+            {
+                "id": str(row.role_id),
+                "name": row.role.name,
+                "is_system": row.role.is_system,
+                "assigned_at": serializers.DateTimeField().to_representation(row.assigned_at),
+                "effective_at": serializers.DateTimeField().to_representation(row.effective_at),
+            }
+            for row in services.assignments_of(obj)
+        ]
+
+
+# --- inputs --------------------------------------------------------------------------------------------------------
+
+
+def _scope_map():
+    return serializers.DictField(child=serializers.ChoiceField(choices=catalog.SCOPES), allow_empty=True)
+
+
+class RoleCreateSerializer(ClosedSerializer):
+    name = serializers.CharField(max_length=80)
+    description = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    permissions = _scope_map()
+
+
+class RoleUpdateSerializer(ClosedSerializer):
+    name = serializers.CharField(max_length=80, required=False)
+    description = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    permissions = serializers.DictField(
+        child=serializers.ChoiceField(choices=catalog.SCOPES), allow_empty=True, required=False
+    )
+    immediate = serializers.BooleanField(required=False, default=False)
+    reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+
+class RolesSetSerializer(ClosedSerializer):
+    roles = serializers.ListField(child=serializers.UUIDField(), allow_empty=True)
+    immediate = serializers.BooleanField(required=False, default=False)
+    reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+    def validate_roles(self, roles):
+        if len(set(roles)) != len(roles):
+            raise serializers.ValidationError("Duplicate role ids.")
+        return roles

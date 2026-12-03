@@ -6,11 +6,13 @@ from core.querysets import ScopedManager, ScopedQuerySet
 
 
 class NoteQuerySet(ScopedQuerySet):
-    def scope_for(self, user):
-        return self.filter(owner=user)
+    scope_permissions = frozenset({"scopedapp.notes_view"})
+    owner_field = "owner"
 
 
 class Note(BaseModel):
+    """A test model with an 'own' scope: the owner field is ``owner``."""
+
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     title = models.CharField(max_length=100)
 
@@ -18,6 +20,6 @@ class Note(BaseModel):
 
 
 class Unscoped(BaseModel):
-    """Inherits ScopedManager but never defines scope_for: for_user must refuse to list it."""
+    """Inherits ScopedManager but declares neither permissions nor an owner field: for_user must refuse to list it."""
 
     title = models.CharField(max_length=100)

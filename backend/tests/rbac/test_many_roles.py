@@ -1,0 +1,118 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from threading import Barrier, BrokenBarrierError
+
+import pytest
+from django.core import mail
+from django.db import connection
+
+from rbac import services
+from tests.accounts.conftest import make_user
+
+from .conftest import give, make_role, sign_in
+
+pytestmark = pytest.mark.django_db
+KEY = "scopedapp.notes_view"
+
+
+def test_union_uses_widest_scope_regardless_of_grant_order(clock):
+    actor = sign_in(clock, "reader@example.test", {KEY: "all", "users.view": "all"})
+    narrower = make_role({KEY: "own", "audit.view": "all"})
+    give(actor.user, narrower)
+    me = actor.get("/api/me/").json()
+    assert me["permissions"] == {KEY: "all", "users.view": "all", "audit.view": "all"}
+    assert {r["name"] for r in me["roles"]} == {actor.role.name, narrower.name}
+    grants = services._grants(services.assignments_of(actor.user))
+    assert services._union(grants) == services._union(reversed(grants)) == me["permissions"]
+
+
+def test_combined_request_cannot_escalate(clock):
+    manager = sign_in(clock, "manager@example.test", {"users.manage": "all"})
+    give(manager.user, make_role({KEY: "own"}))
+    target, _ = make_user()
+    allowed = make_role({KEY: "own"})
+    wider = make_role({KEY: "all"})
+    response = manager.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(allowed.pk), str(wider.pk)]})
+    assert response.status_code == 403 and response.json()["code"] == "escalation"
+    assert services.roles_of(target) == []
+
+
+def test_duplicate_ids_refused(owner):
+    target, _ = make_user()
+    role = make_role({})
+    response = owner.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(role.pk)] * 2})
+    assert response.status_code == 400 and services.roles_of(target) == []
+
+
+def test_overlapping_grants_only_last_loss_revokes(owner, clock, django_capture_on_commit_callbacks):
+    actor = sign_in(clock, "holder@example.test", {"users.manage": "all"})
+    second = make_role({"users.manage": "all"})
+    mail.outbox.clear()
+    with django_capture_on_commit_callbacks(execute=True):
+        services.set_roles(owner.user, actor.user, [actor.role, second])
+    assert not mail.outbox
+    assert services.assignments_of(actor.user)[0].effective_at <= services.timezone.now()
+    services.set_roles(owner.user, actor.user, [second])
+    assert actor.get("/api/me/").json()["permissions"] == {"users.manage": "all"}
+    services.set_roles(owner.user, actor.user, [])
+    assert actor.get("/api/me/").status_code == 401
+
+
+def test_mixed_role_swap_preserves_effective_keys(owner, clock):
+    actor = sign_in(clock, "holder@example.test", {"users.manage": "all"})
+    mixed = make_role({"users.manage": "all", "roles.manage": "all"})
+    owner.step_up(clock)
+    response = owner.send("put", f"/api/users/{actor.user.pk}/roles/", {"roles": [str(mixed.pk)]})
+    assert response.status_code == 200
+    me = actor.get("/api/me/").json()
+    assert me["permissions"] == {"users.manage": "all"}
+    assert [p["key"] for p in me["pending_permissions"]] == ["roles.manage"]
+
+
+def test_shared_role_edit_revokes_only_real_losers(owner, clock):
+    loser = sign_in(clock, "single@example.test", {"roles.manage": "all"})
+    keeper = sign_in(clock, "overlap@example.test", {"roles.manage": "all"})
+    give(keeper.user, loser.role)
+    services.update_role(owner.user, loser.role, permissions={})
+    assert loser.get("/api/me/").status_code == 401
+    assert keeper.get("/api/me/").json()["permissions"] == {"roles.manage": "all"}
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_concurrent_assignments_replace_full_list(monkeypatch):
+    actor, _ = make_user("owner@example.test", owner=True)
+    target, _ = make_user()
+    roles = [make_role({}), make_role({})]
+    barrier = Barrier(2, timeout=2)
+    original = services.check_can_act_on
+
+    def synchronized(*args, **kwargs):
+        with suppress(BrokenBarrierError):
+            barrier.wait()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(services, "check_can_act_on", synchronized)
+
+    def assign(role):
+        try:
+            services.set_roles(actor, target, [role])
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(assign, roles))
+    assert services.roles_of(target) in ([roles[0]], [roles[1]])
+
+
+def test_shared_grant_keeps_existing_access_after_removing_overlap(owner, clock):
+    keeper = sign_in(clock, "keeper@example.test", {"roles.manage": "all"})
+    newcomer, _ = make_user()
+    shared = make_role({})
+    give(keeper.user, shared)
+    give(newcomer, shared)
+    owner.step_up(clock)
+    response = owner.send("patch", f"/api/roles/{shared.pk}/", {"permissions": {"roles.manage": "all"}})
+    assert response.status_code == 200
+    services.set_roles(owner.user, keeper.user, [shared])
+    assert keeper.get("/api/me/").json()["permissions"] == {"roles.manage": "all"}
+    assert services.effective_permissions(newcomer) == {}

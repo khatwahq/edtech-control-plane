@@ -59,10 +59,16 @@ def enrol(user: StaffUser, secret: bytes | None = None) -> bytes:
     return secret
 
 
-def make_user(email: str = "staff@example.test", *, with_totp: bool = True, **fields):
+def make_user(email: str = "staff@example.test", *, with_totp: bool = True, owner: bool = False, **fields):
+    """A staff user (with an enrolled TOTP unless told otherwise); ``owner=True`` gives them the Owner role, as the
+    host command does."""
+    from rbac import services as rbac
+
     user = StaffUser(email=email, name=email.split("@")[0], **fields)
     user.set_password(PASSWORD)
     user.save()
+    if owner:
+        rbac.make_owner_on_host(user)
     secret = enrol(user) if with_totp else None
     return user, secret
 

@@ -104,19 +104,116 @@ def scan_serializer_fields(source: str, path: Path) -> list[str]:
     return violations
 
 
-# --- 2. views: querysets only from Model.objects.for_user(user) ---------------------------------------------------
+# --- 2. querysets: only from Model.objects.for_user(user, permission) -----------------------------------------------
+#
+# Scans every module of every project app (views, viewsets, serializers, mixins, permissions, services, tasks, host
+# commands, …; not migrations, not tests). Flags, unless the line (or the line above) carries a reviewed exception
+# ``# guard: unscoped-ok: <reason>``:
+#
+# - ``Model.objects.<x>`` other than ``Model.objects.for_user(...)`` (``create``/``bulk_create`` read nothing and pass),
+#   and ``_default_manager``/``_base_manager``;
+# - ``get_object_or_404`` / ``get_list_or_404`` whose first argument is not built from ``for_user``;
+# - related managers: a queryset method called on an attribute (``obj.notes.all()``, ``user.grants.filter(...)``,
+#   ``x.note_set...``), which reads related rows without any scope;
+# - ``prefetch_related(...)`` unless every lookup is ``Prefetch(..., queryset=<built from for_user>)``;
+# - a related serializer field (``PrimaryKeyRelatedField(queryset=...)`` …) whose ``queryset`` is not built from
+#   ``for_user`` (a class-level queryset cannot know the user, so in practice: take an id and resolve it in the view).
 
-_VIEW_FILE_NAMES = {"views.py", "viewsets.py", "api.py"}
-_VIEW_DIR_NAMES = {"views", "api"}
+_APP_SKIP_PARTS = {"migrations", "tests"}
+
+# Queryset methods that are queryset vocabulary whatever their arguments.
+_QS_ALWAYS = {
+    "select_related",
+    "prefetch_related",
+    "annotate",
+    "aggregate",
+    "order_by",
+    "only",
+    "defer",
+    "select_for_update",
+    "update_or_create",
+    "get_or_create",
+    "bulk_create",
+    "in_bulk",
+}
+# Methods that take no positional argument on a queryset (dict.values(), list.count(x), d.get(k) … take one or none,
+# so they are told apart by their arguments below).
+_QS_NO_ARGS = {"all", "none", "exists", "count", "first", "last", "iterator", "distinct", "delete"}
+_QS_KWARGS = {"filter", "exclude", "get", "create", "update"}
+_QS_WITH_ARGS = {"values", "values_list"}
+_RELATED_FIELDS = {
+    "PrimaryKeyRelatedField",
+    "SlugRelatedField",
+    "HyperlinkedRelatedField",
+    "HyperlinkedIdentityField",
+    "RelatedField",
+    "ManyRelatedField",
+}
 
 
-def is_view_module(path: Path) -> bool:
-    return path.name in _VIEW_FILE_NAMES or bool(set(path.parent.parts[-1:]) & _VIEW_DIR_NAMES)
+def app_python_files() -> Iterator[Path]:
+    """Every module of every project app (core included), without migrations and tests."""
+    for path in backend_python_files():
+        parts = path.relative_to(BACKEND_ROOT).parts
+        if parts[0] in APPS | {"core"} and not set(parts) & _APP_SKIP_PARTS:
+            yield path
 
 
-def scan_view_querysets(source: str, path: Path) -> list[str]:
-    if not is_view_module(path):
-        return []
+def _chain_has_for_user(node: ast.AST) -> bool:
+    return any(
+        isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr == "for_user"
+        for sub in ast.walk(node)
+    )
+
+
+def _func_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
+def _is_q(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and _func_name(node) == "Q"
+
+
+def _related_manager_call(call: ast.Call) -> str | None:
+    """``<expr>.<relation>.<queryset method>(...)`` with no for_user in the chain: the name of the method, or None."""
+    func = call.func
+    if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Attribute):
+        return None
+    relation = func.value.attr
+    if relation in {"objects", "_default_manager", "_base_manager"} or _chain_has_for_user(func.value):
+        return None
+    method = func.attr
+    positional = call.args
+    if relation.endswith("_set"):
+        return None  # flagged once, as an attribute
+    if method in _QS_ALWAYS:
+        return method
+    if method in _QS_NO_ARGS and not positional:
+        return method
+    if method in _QS_KWARGS and (call.keywords or positional) and all(_is_q(arg) for arg in positional):
+        return method
+    if method in _QS_WITH_ARGS and positional:
+        return method
+    return None
+
+
+def _prefetch_is_scoped(call: ast.Call) -> bool:
+    for arg in call.args:
+        if not (isinstance(arg, ast.Call) and _func_name(arg) == "Prefetch"):
+            return False
+        queryset = next((kw.value for kw in arg.keywords if kw.arg == "queryset"), None)
+        if queryset is None and len(arg.args) > 1:
+            queryset = arg.args[1]
+        if queryset is None or not _chain_has_for_user(queryset):
+            return False
+    return bool(call.args)
+
+
+def scan_querysets(source: str, path: Path) -> list[str]:
     lines = source.splitlines()
     violations = []
     tree = ast.parse(source, filename=str(path))
@@ -124,19 +221,102 @@ def scan_view_querysets(source: str, path: Path) -> list[str]:
     for parent in ast.walk(tree):
         for child in ast.iter_child_nodes(parent):
             parents[child] = parent
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Attribute):
-            continue
-        problem = None
-        if node.attr in {"_default_manager", "_base_manager"}:
-            problem = f"{node.attr} bypasses for_user()"
-        elif node.attr == "objects":
-            parent = parents.get(node)
-            used = parent.attr if isinstance(parent, ast.Attribute) and parent.value is node else None
-            if used != "for_user":
-                problem = f"Model.objects.{used or ''}... in a view; build it from Model.objects.for_user(request.user)"
-        if problem and not _marker_reason(lines, node.lineno, "unscoped-ok"):
+
+    def flag(node: ast.AST, problem: str) -> None:
+        if not _marker_reason(lines, node.lineno, "unscoped-ok"):
             violations.append(f"{_rel(path)}:{node.lineno}: {problem}")
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if node.attr in {"_default_manager", "_base_manager"}:
+                flag(node, f"{node.attr} bypasses for_user()")
+            elif node.attr == "objects":
+                parent = parents.get(node)
+                used = parent.attr if isinstance(parent, ast.Attribute) and parent.value is node else None
+                if used not in {"for_user", "create", "bulk_create"}:  # creating a row reads nothing
+                    flag(
+                        node, f"Model.objects.{used or ''}... ; build it from Model.objects.for_user(user, permission)"
+                    )
+            elif node.attr.endswith("_set") and node.attr != "_set":
+                flag(node, f"related manager {node.attr} reads related rows without a scope")
+        if not isinstance(node, ast.Call):
+            continue
+        name = _func_name(node)
+        if name in {"get_object_or_404", "get_list_or_404"}:
+            if not node.args or not _chain_has_for_user(node.args[0]):
+                flag(node, f"{name}() without a for_user() queryset")
+        elif name == "prefetch_related" and not _prefetch_is_scoped(node):
+            flag(node, "prefetch_related() loads related rows unscoped; use Prefetch(queryset=X.objects.for_user(...))")
+        elif name in _RELATED_FIELDS:
+            queryset = next((kw.value for kw in node.keywords if kw.arg == "queryset"), None)
+            if queryset is not None and not _chain_has_for_user(queryset):
+                flag(node, f"{name}(queryset=...) is not scoped to the user; take an id and resolve it with for_user")
+        method = _related_manager_call(node)
+        if method is not None and name != "prefetch_related":
+            flag(node, f"related manager .{method}() reads related rows without a scope")
+    return violations
+
+
+# --- 2b. permission keys: every key used in code is in the catalog --------------------------------------------------
+#
+# Key positions: the second argument of for_user(); every string argument of require(), require_any(),
+# has_permission(), scope_of() and _require(); the string values assigned to scope_permissions, read_permissions,
+# write_permissions and *_READERS. A literal there that is not a catalog key fails. Non-literal arguments (a variable)
+# are not checked here; at run time for_user() refuses a key its model does not declare, and every rbac function
+# refuses an unknown key.
+
+_KEY_FUNCTIONS = {"require", "require_any", "has_permission", "scope_of", "_require"}
+_KEY_ASSIGN_NAMES = {"scope_permissions", "read_permissions", "write_permissions"}
+_KEY_SHAPE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+
+
+def _string_constants(node: ast.AST) -> list[ast.Constant]:
+    return [sub for sub in ast.walk(node) if isinstance(sub, ast.Constant) and isinstance(sub.value, str)]
+
+
+def _docstring_ids(tree: ast.AST) -> set[int]:
+    return {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+    }
+
+
+def scan_permission_keys(source: str, path: Path, known: set[str]) -> tuple[set[str], list[str]]:
+    """Returns (catalog keys this module uses, violations for unknown keys in key positions)."""
+    tree = ast.parse(source, filename=str(path))
+    docstrings = _docstring_ids(tree)
+    used = {c.value for c in _string_constants(tree) if id(c) not in docstrings and c.value in known}
+    positions: list[ast.Constant] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = _func_name(node)
+            if name == "for_user" and len(node.args) >= 2:
+                positions += _string_constants(node.args[1])
+            elif name in _KEY_FUNCTIONS:
+                for arg in node.args:
+                    positions += [c for c in _string_constants(arg) if _KEY_SHAPE.match(c.value)]
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names = {_target_name(t) or "" for t in targets}
+            if node.value is not None and (names & _KEY_ASSIGN_NAMES or any(n.endswith("_READERS") for n in names)):
+                positions += [c for c in _string_constants(node.value) if _KEY_SHAPE.match(c.value)]
+    violations = [
+        f"{_rel(path)}:{c.lineno}: permission {c.value!r} is not in the catalog"
+        for c in positions
+        if c.value not in known
+    ]
+    return used, violations
+
+
+def catalog_usage_violations(registered: dict[str, str], used: set[str]) -> list[str]:
+    """``registered`` maps every project key to its reserved reason ("" when not reserved)."""
+    violations = []
+    for key, reserved in sorted(registered.items()):
+        if not reserved and key not in used:
+            violations.append(f"catalog key {key!r} is used by no code and not reserved (give a reason or remove it)")
+        if reserved and key in used:
+            violations.append(f"catalog key {key!r} is used now: drop its reserved reason")
     return violations
 
 

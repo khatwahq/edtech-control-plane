@@ -27,6 +27,12 @@ malformed value stops `runserver`, `migrate` and `manage.py check` with `vault.E
 printed). Generate one with
 `python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`.
 
+RBAC migration 0003 preserves assignment dates and grantors while enabling multiple roles.
+Run `python manage.py make_owner --email <email>` to replace an active, TOTP-enrolled staff user's roles with Owner.
+Use `python manage.py remove_owner --email <email> --role <name>` or `--no-role` to demote an Owner.
+The last active Owner must remain. Dev Compose starts Celery beat. Its five-minute sweeps record grant expiry
+and send suspension-return notices. Authorization reads the timestamps on each request.
+
 `create_owner` asks for the password twice and refuses when an Owner exists. Sign in at http://localhost:5173: the
 first sign-in enrols the authenticator and shows the recovery codes once. In development every email (password-reset
 and enrolment links included) is printed to the backend console, and only there.
@@ -70,7 +76,9 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | Guard | Fails on |
 | --- | --- |
 | serializers | a class that subclasses `ModelSerializer`/`HyperlinkedModelSerializer` instead of `core.serializers.StrictModelSerializer`; `fields = "__all__"` or `ALL_FIELDS`; `exclude`; `depth` other than 0; `X.Meta.fields = ...` after the class; `setattr(Meta, "fields"/"exclude"/"depth", ...)`. `StrictModelSerializer` itself refuses `__all__`, `exclude`, `depth` and nested non-strict model serializers when the class is defined and again when it builds its fields. **Runtime**: every module of every project app (taken from `INSTALLED_APPS`) is imported, then every `ModelSerializer` subclass (walking `__subclasses__()`, plus every serializer class bound in a project module) must be a `StrictModelSerializer` without `depth`, `'__all__'` or `exclude`; this catches aliases (`ModelSerializer as MS`, `Base = serializers.ModelSerializer`) and classes built with `type()` |
-| view querysets | in `views.py`/`viewsets.py`/`api.py` (or `views/`, `api/`): any `Model.objects.<x>` other than `Model.objects.for_user(...)`, and `_default_manager`/`_base_manager`. Reviewed exception: `# guard: unscoped-ok: <reason, 10+ chars>` on the line or the line above |
+| querysets | **every module of every project app** (views, viewsets, serializers, mixins, permissions, services, tasks, host commands; not migrations or tests): any `Model.objects.<x>` other than `Model.objects.for_user(user, permission)` (`create`/`bulk_create` read nothing and pass); `_default_manager`/`_base_manager`; `get_object_or_404`/`get_list_or_404` whose first argument is not built from `for_user`; related managers (a queryset method on an attribute: `obj.notes.all()`, `user.grants.filter(...)`, `obj.grants.get(pk=...)`, any `x_set`); `prefetch_related(...)` unless every lookup is `Prefetch(..., queryset=<for_user>)`; a related serializer field (`PrimaryKeyRelatedField(queryset=...)` …) whose queryset is not built from `for_user`. Reviewed exception: `# guard: unscoped-ok: <reason, 10+ chars>` on the line or the line above |
+| serializer related fields | **runtime**: every serializer of every project app is built (implicit fields included); a writable related field (DRF gives it an unscoped class-level queryset: take an id and resolve it with `for_user`), a nested list of model serializers (it reads a related manager unscoped: use a `SerializerMethodField` with `for_user`), a writable `is_system`, or any `is_owner` fails |
+| permission catalog | every literal permission key in a key position (`for_user`'s second argument; `require`, `require_any`, `has_permission`, `scope_of`, `_require`; `scope_permissions`, `read_permissions`, `write_permissions`, `*_READERS`) is in the catalog; every project catalog key is used by code or carries a `reserved` reason, and a reserved key that is used fails. At startup rbac refuses a model whose queryset names an unknown key, or allows an `own`-scoped permission without an explicit `owner_field` that points at the staff user |
 | secrets | `==`/`!=` where either side names a secret-like value (token, secret, signature, password, hmac, digest, hexdigest, totp, otp, code, recovery_code, csrf, auth, …), calls `.hexdigest()`/`.digest()`, or reads a header/mapping key containing signature/token/secret/auth/password (`headers.get("X-Hub-Signature-256")`, `META["HTTP_AUTHORIZATION"]`); unless the other side is `None`, a number, a boolean or an empty literal. `status_code`/`exit_code`/`returncode` are not secrets. Use `core.security.constant_time_equals`, the only allowed way. Exception: `# guard: not-a-secret: <reason>` |
 | processes | `shell=True`; `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, also through `import os as o`, `from os import system` and `getattr(os, "system")` |
 | Celery | serializers other than JSON in the configured app; `pickle` in code |
@@ -78,7 +86,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | browser storage | `localStorage`, `sessionStorage`, `indexedDB`, an `Authorization` header or a bearer token in `frontend/src` (ESLint enforces the same) |
 | app boundaries | an app importing another app's modules other than `services`/`models` (`core` excepted); the guard's app list must equal the project's own `INSTALLED_APPS` |
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |
-| owner flag | **runtime**: no serializer in a project module declares or lists `is_owner` (temporary until rbac, PR 3) |
+| owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
 **What the guards cannot see.** They are heuristics with known gaps, not proofs:
@@ -86,9 +94,20 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 - renamed variables (`expected = mac.hexdigest()` then `expected == given`);
 - dynamic imports (`importlib.import_module`, `__import__`) and string concatenation (`"local" + "Storage"`, `"__al" + "l__"`);
 - `getattr(Model, "objects")`, `getattr(window, name)` and other dynamic attribute access;
-- related managers (`user.notes.all()`), `get_object_or_404(Model, ...)` and `prefetch_related` in views;
-- querysets built in services, serializers or mixins (only view modules are scanned today);
-- view modules with unusual file names.
+- a related manager reached through a variable (`notes = obj.notes` then `notes.all()`), through a call
+  (`obj.get_notes().all()`, `super().get_queryset()`), or with a call shape the scanner treats as non-queryset (a
+  `.get(...)`/`.filter(...)`/`.values()` with a positional non-`Q` argument, a bare `.values()`): it tells querysets from
+  dicts and lists by method name and arguments only;
+- a queryset built by a helper function that returns an unscoped queryset (`rbac.services.active_owners()` is reviewed
+  that way): the scanner sees the helper's body, not its callers;
+- `select_related` (a to-one join from a row the user can already see) is not flagged; a nested **to-one** model
+  serializer is allowed for the same reason;
+- a permission key passed in a variable (`for_user(user, key)`) is not checked statically; at run time `for_user`
+  refuses a key its model does not declare and every rbac function refuses an unknown key;
+- "used" catalog keys are string literals equal to a key anywhere in app code, so a key that only appears in a string
+  that is not a permission check would count as used;
+- the reviewed exceptions in `accounts/services.py` (the authentication core) are many: each is a system lookup or a
+  write on a row the function was given, and each must be read in review, not trusted because it is marked.
 
 **False positives are expected.** The broad words make the guards flag harmless code too: `code` matches
 `country_code`, `auth` matches header keys such as `Authorization-Mode`, `depth` matches a tree depth assigned in a
@@ -96,7 +115,8 @@ serializer module. Do not rename to dodge the guard: allow the line with the rev
 (`# guard: not-a-secret: <reason>` or `# guard: unscoped-ok: <reason>`, 10+ characters, on the line or the line above),
 which the reviewer checks.
 
-**Code review stays mandatory** for every PR. The PR 3 acceptance items in PHASES.md close several of these gaps.
+**Code review stays mandatory** for every PR. PR 3 closed the gaps it was given (services, serializers, mixins,
+`get_object_or_404`, related managers, `prefetch_related`); the list above is what remains.
 
 **import-linter** (`backend/pyproject.toml`) enforces only the contracts it really has: `core` and `vault` import no
 business app; apps never import `config`; nothing imports `subprocess`, `pty`, `asyncssh` or `paramiko` until the

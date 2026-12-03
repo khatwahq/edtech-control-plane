@@ -39,3 +39,8 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     default). Every change of a client's approval setting takes effect 24 h later and notifies all Owners. Every live deploy
     made under `single` sends a Telegram alert. Whoever removes, deactivates or re-grants a `deploy.approve` holder cannot deploy
     alone (`single_holder` or `single`) for 30 days afterwards (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
+
+### Decision 8 amendment, confirmed by the owner on 2026-12-02
+
+Staff users may hold any number of roles. Their permissions are the union of those roles, with `all` taking
+precedence over `own`. A user with no roles has no permissions. Owner is exclusive and managed on the host.

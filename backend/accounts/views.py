@@ -3,7 +3,7 @@
 Anonymous endpoints (each on the endpoint guard's allowlist with its reason, tests/guards/runtime_checks.py): CSRF
 cookie, login (password step), TOTP verify (code or recovery code), TOTP enrolment (after the password at first
 sign-in, or from an enrolment link), password-reset request and confirm, enrolment link. Everything else uses the
-default ``IsAuthenticated`` (a full session), narrowed further where needed (Owner flag, step-up).
+default ``IsAuthenticated`` (a full session), narrowed further where needed (Owner role, step-up).
 """
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -16,11 +16,14 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from core.querysets import SELF
+from rbac import services as rbac
+
 from . import serializers as s
 from . import services
 from .exceptions import InvalidCredentials, InvalidLink
 from .models import StaffUser, UserSession
-from .permissions import EnrolmentSession, IsOwnerFlag, MfaPendingSession, step_up
+from .permissions import EnrolmentSession, IsOwner, MfaPendingSession, step_up
 from .throttles import (
     LinkIPThrottle,
     LoginAccountThrottle,
@@ -162,7 +165,7 @@ class LogoutView(APIView):
 class SessionListView(APIView):
     def get(self, request):
         sessions = (
-            UserSession.objects.for_user(request.user)
+            UserSession.objects.for_user(request.user, SELF)
             .live()
             .filter(stage=UserSession.Stage.FULL)
             .order_by("-last_seen_at")
@@ -173,7 +176,7 @@ class SessionListView(APIView):
 
 class SessionRevokeView(APIView):
     def post(self, request, pk):
-        session = UserSession.objects.for_user(request.user).live().filter(pk=pk).first()
+        session = UserSession.objects.for_user(request.user, SELF).live().filter(pk=pk).first()
         if session is None:
             raise NotFound
         services.revoke(session, "revoked_by_user", request._request)
@@ -210,17 +213,37 @@ class RecoveryCodesView(APIView):
         return Response({"recovery_codes": services.regenerate_recovery_codes(request.user, request._request)})
 
 
-class UserTotpResetView(APIView):
-    """An Owner resets another user's TOTP (SECURITY §5.3). TEMPORARY Owner flag until rbac (PR 3)."""
+def _owner_target(request, pk, own_message: str) -> StaffUser:
+    """Another active user the Owner may act on (SECURITY §6.1 rule 9)."""
+    target = StaffUser.objects.for_user(request.user, "users.manage").filter(pk=pk, is_active=True).first()
+    if target is None:
+        raise NotFound
+    if target.pk == request.user.pk:
+        raise PermissionDenied(own_message)
+    rbac.check_can_act_on(request.user, target)
+    return target
 
-    permission_classes = [IsAuthenticated, IsOwnerFlag, step_up("users.reset_totp")]
+
+class UserTotpResetView(APIView):
+    """An Owner resets another user's TOTP (SECURITY §5.3)."""
+
+    permission_classes = [IsAuthenticated, IsOwner, step_up("users.reset_totp")]
 
     def post(self, request, pk):
         data = _valid(s.ReasonSerializer, request)
-        target = StaffUser.objects.for_user(request.user).filter(pk=pk, is_active=True).first()
-        if target is None:
-            raise NotFound
-        if target.pk == request.user.pk:
-            raise PermissionDenied("Another Owner must reset your own authenticator.")
+        target = _owner_target(request, pk, "Another Owner must reset your own authenticator.")
         services.reset_totp(request.user, target, data["reason"], request._request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class UserCancelWaitView(APIView):
+    """An Owner ends another user's dangerous-permission wait now, with a written reason (SECURITY §5.3)."""
+
+    permission_classes = [IsAuthenticated, IsOwner, step_up("users.cancel_wait")]
+
+    def post(self, request, pk):
+        data = _valid(s.ReasonSerializer, request)
+        target = _owner_target(request, pk, "Another Owner must end your own waiting period.")
+        if not services.cancel_dangerous_wait(request.user, target, data["reason"], request._request):
+            raise NotFound("This user has no waiting period.")
         return Response(status=status.HTTP_204_NO_CONTENT)

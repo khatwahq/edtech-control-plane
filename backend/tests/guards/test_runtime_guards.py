@@ -73,10 +73,10 @@ def test_proof_allowlist_needs_a_reason():
     assert "allowlist entry /custom/ needs a written reason (10+ chars)" in violations
 
 
-# --- the temporary Owner flag (until rbac, PR 3) ------------------------------------------------------------------
+# --- who is an Owner: never exposed as a flag, never settable --------------------------------------------------------
 
 
-def test_no_serializer_exposes_the_owner_flag():
+def test_no_serializer_exposes_the_removed_owner_flag():
     assert rc.serializer_field_violations("is_owner") == []
 
 
@@ -85,6 +85,32 @@ def test_proof_owner_flag_guard_catches_bad_example():
     assert rc.serializer_field_violations("is_owner", packages=[module]) == [
         f"{module}.Declared exposes is_owner",
         f"{module}.Listed exposes is_owner",
+    ]
+
+
+def test_staffuser_has_no_owner_flag_any_more():
+    from accounts.models import StaffUser
+
+    assert "is_owner" not in {f.name for f in StaffUser._meta.get_fields()}
+
+
+# --- serializers: no unscoped related rows, no writable Owner marker ------------------------------------------------
+
+
+def test_serializers_never_read_or_write_related_rows_unscoped():
+    assert rc.serializer_scope_violations() == []
+
+
+def test_proof_serializer_scope_guard_catches_bad_examples():
+    module = "tests.guards.fixtures.rbac_serializers"
+    assert rc.serializer_scope_violations(packages=[module]) == [
+        f"{module}.DeclaredOwnerFlag.is_owner: exposes is_owner",
+        f"{module}.DeclaredOwnerFlag.is_system: is_system is writable",
+        f"{module}.ImplicitForeignKey.role: writable related field (unscoped queryset)",
+        f"{module}.ImplicitForeignKey.user: writable related field (unscoped queryset)",
+        f"{module}.NestedMany.sessions: nested list of SessionSerializer (unscoped related rows)",
+        f"{module}.WritableRelated.user: writable related field (unscoped queryset)",
+        f"{module}.WritableSystemFlag.is_system: is_system is writable",
     ]
 
 

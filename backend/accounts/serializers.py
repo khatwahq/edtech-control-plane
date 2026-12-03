@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
+from rbac import services as rbac
 
 from .models import StaffUser, UserSession
 
@@ -51,19 +52,34 @@ class ReasonSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=10, max_length=1000)
 
 
-# Outputs. Explicit fields; no secret, no hash, no TOTP field and never ``is_owner``.
+# Outputs. Explicit fields; no secret, no hash, no TOTP field.
 
 
 class MeSerializer(StrictModelSerializer):
+    """The signed-in user. ``permissions`` is ``{key: scope}`` effective now (it only shapes the SPA; the server checks
+    every request); ``pending_permissions`` are those still in a grant delay or suspended, with when they start."""
+
     permissions = serializers.SerializerMethodField()
+    pending_permissions = serializers.SerializerMethodField()
+    roles = serializers.SerializerMethodField()
 
     class Meta:
         model = StaffUser
-        fields = ["id", "email", "name", "permissions", "dangerous_suspended_until"]
+        fields = ["id", "email", "name", "roles", "permissions", "pending_permissions", "dangerous_suspended_until"]
         read_only_fields = fields
 
     def get_permissions(self, obj) -> dict:
-        return {}  # rbac (PR 3) fills this from the user's effective roles
+        return rbac.effective_permissions(obj)
+
+    def get_pending_permissions(self, obj) -> list[dict]:
+        field = serializers.DateTimeField()
+        return [
+            {**item, "effective_at": field.to_representation(item["effective_at"])}
+            for item in rbac.pending_permissions(obj)
+        ]
+
+    def get_roles(self, obj) -> list[dict]:
+        return [{"id": str(role.pk), "name": role.name} for role in rbac.roles_of(obj)]
 
 
 class SessionSerializer(StrictModelSerializer):
