@@ -109,6 +109,14 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
   refuses a key its model does not declare and every rbac function refuses an unknown key;
 - "used" catalog keys are string literals equal to a key anywhere in app code, so a key that only appears in a string
   that is not a permission check would count as used;
+- an imported alias for `RawSQL` or `QuerySet` (`from django.db.models.expressions import RawSQL as R`, then `R(...)`):
+  the raw-SQL rule matches the call by name;
+- a permission check called through a function alias with a literal keyword (`check = rbac.has_permission`, then
+  `check(user, permission="no.such_key")`): keyword keys are checked only on the known function names;
+- a writable `source="*"` field whose value is a mapping holding `is_system`: the `is_system` rule sees the field's
+  `source`, not what its value contains;
+- a plain nested `Serializer(many=True, read_only=True)` (not a `ModelSerializer`) that reads related rows: the
+  to-many rule flags related fields and nested model serializers only;
 - the reviewed exceptions in `accounts/services.py` (the authentication core) are many: each is a system lookup or a
   write on a row the function was given, and each must be read in review, not trusted because it is marked.
 

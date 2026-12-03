@@ -176,6 +176,9 @@ class AccountLink(BaseModel):
     token_hmac = models.CharField(max_length=80)
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True, blank=True)
+    # Credential checks made with this link, from any network, each reserved before the check; once LINK_MAX_ATTEMPTS
+    # are used without success the link is burnt.
+    attempts = models.PositiveSmallIntegerField(default=0)
     created_by = models.ForeignKey(StaffUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     objects = ScopedManager.from_queryset(AccountLinkQuerySet)()

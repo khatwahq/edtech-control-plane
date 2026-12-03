@@ -30,7 +30,7 @@ def _login(client, email, password=PASSWORD, ip="10.0.0.1"):
 def test_unknown_user_wrong_password_locked_and_inactive_answer_the_same(monkeypatch, user):
     staff, _ = user
     locked, _ = make_user("locked@example.test")
-    LoginLock.objects.create(user=locked, network="10.0.1.0/24", locked_until=timezone.now() + timedelta(minutes=5))
+    LoginLock.objects.create(user=locked, network="10.0.1.2/32", locked_until=timezone.now() + timedelta(minutes=5))
     inactive, _ = make_user("gone@example.test", is_active=False)
     reset, _ = make_user("reset@example.test", with_totp=False, enrolment_link_required=True)
     calls = []
@@ -77,10 +77,15 @@ def test_login_is_limited_to_5_per_minute_per_ip(user):
     assert statuses[:5] == [400] * 5 and statuses[5] == 429
 
 
-def test_login_is_limited_to_10_per_hour_per_account_and_network_even_across_ips_and_for_unknown_emails(user):
+def test_login_is_limited_to_10_per_hour_per_account_and_address_for_unknown_emails_too(user):
     for email in (user[0].email, "nobody@example.test"):
-        statuses = [_login(new_client(), email, "wrong", ip=f"10.3.0.{i}").status_code for i in range(11)]
+        statuses = []
+        for _ in range(11):
+            cache.delete("throttle_login_ip_10.3.0.1")  # the per-IP limit aside: this test is about the account limit
+            statuses.append(_login(new_client(), email, "wrong", ip="10.3.0.1").status_code)
         assert statuses[10] == 429, (email, statuses)
+        neighbour = _login(new_client(), email, "wrong", ip="10.3.0.2").status_code
+        assert neighbour == 400, (email, neighbour)  # the limit is per exact address
 
 
 def test_lockout_after_5_failures_with_backoff(user):

@@ -1,5 +1,6 @@
-"""Login limits apply per IP and per (email digest, network). Link limits apply per IP and reset requests
-also have a per-email limit. MFA and step-up limits apply per session (SECURITY_AND_PERMISSIONS.md §2)."""
+"""Login limits apply per IP and per (email digest, address: exact IPv4 or IPv6 /64). Link limits apply per IP
+(each link also has its own failure budget) and reset requests also have a per-email limit. MFA and step-up limits
+apply per session (SECURITY_AND_PERMISSIONS.md §2)."""
 
 import hashlib
 

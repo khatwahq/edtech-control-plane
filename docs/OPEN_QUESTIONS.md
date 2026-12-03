@@ -114,5 +114,7 @@ address exists. The owner decides.
 
 ## Q11. Third-party lockout (decided in phase 1 PR 3b)
 
-Lock and throttle by (account, network), with IPv4 /24 and IPv6 /64 networks. Failures across networks add a
-per-email delay capped at 30 seconds. An unlocked network can still sign in. See SECURITY_AND_PERMISSIONS.md §5.1.
+Lock and throttle by (account, address): the exact IPv4 address or the IPv6 /64, for at most 15 minutes. No request
+sleeps and there is no cross-network delay. Links have their own 5-failure budget. Someone on the user's exact public
+address can still lock that address; other addresses and host recovery still work, and the VPN is the real fix. See
+SECURITY_AND_PERMISSIONS.md §5.1.

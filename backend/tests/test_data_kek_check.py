@@ -61,6 +61,31 @@ def test_check_rejects_malformed_ring_without_echoing_keys(settings, current, re
     assert GOOD_KEK not in str(error)
 
 
+OTHER_KEK = base64.urlsafe_b64encode(bytes(range(32))).decode()  # a second well-formed test key, not a real one
+
+
+@pytest.mark.parametrize(
+    "current_id,retired",
+    [
+        (2, f"1:{GOOD_KEK}"),  # the same key material under a second id
+        (1, f"2:{OTHER_KEK}"),  # a current id lower than a retired id (a downgrade)
+    ],
+)
+def test_prod_import_rejects_a_repeated_key_or_a_lower_current_id(current_id, retired):
+    env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
+    result = _run(
+        "config.settings.prod", DATA_KEK=GOOD_KEK, DATA_KEK_ID=str(current_id), DATA_KEK_RETIRED=retired, **env
+    )
+    assert result.returncode != 0 and "DATA_KEK" in result.stderr
+    assert GOOD_KEK not in result.stderr + result.stdout and OTHER_KEK not in result.stderr + result.stdout
+
+
+def test_prod_import_accepts_a_distinct_older_retired_key():
+    env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
+    result = _run("config.settings.prod", DATA_KEK=GOOD_KEK, DATA_KEK_ID="2", DATA_KEK_RETIRED=f"1:{OTHER_KEK}", **env)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize("entry", ["1:", "wrong:", "2:not-base64"])
 def test_prod_import_rejects_invalid_retired_keys(entry):
     env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}

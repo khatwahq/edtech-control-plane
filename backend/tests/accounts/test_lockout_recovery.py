@@ -208,5 +208,5 @@ def test_wrong_enrolment_email_counts_even_with_right_password(user):
     )
     assert response.status_code == 400
     lock = LoginLock.objects.get(user=staff)
-    assert lock.failures == 1 and lock.network == "127.0.0.0/24"
+    assert lock.failures == 1 and lock.network == "127.0.0.1/32"
     assert AccountLink.objects.get().used_at is None

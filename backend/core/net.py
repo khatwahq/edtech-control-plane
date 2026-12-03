@@ -35,12 +35,13 @@ def ip_prefix(ip: str | None) -> str:
 
 
 def lockout_network(ip: str | None) -> str:
-    """Network shared by authentication failure counters and the account login throttle."""
+    """The address that authentication failure locks and the account login throttle are keyed on: the exact IPv4
+    address, or the IPv6 /64 (one host usually holds a whole /64). "unknown" when there is no valid address."""
     try:
         address = ipaddress.ip_address(ip)
     except ValueError:
         return "unknown"
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
         address = address.ipv4_mapped
-    length = 24 if address.version == 4 else 64
+    length = 32 if address.version == 4 else 64
     return str(ipaddress.ip_network((address, length), strict=False))

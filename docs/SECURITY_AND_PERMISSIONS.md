@@ -11,7 +11,7 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 
 | # | Threat | Impact | Mitigation |
 | --- | --- | --- | --- |
-| T1 | Internet attacker on the panel | deploy, data theft | mandatory TOTP; argon2id; per-IP and per-(account, network) limits; network lockout and capped global delay; server-side sessions; email on full sign-in; `cp.<domain>` can later go behind a VPN/allowlist |
+| T1 | Internet attacker on the panel | deploy, data theft | mandatory TOTP; argon2id; per-IP and per-(account, address) limits; address lockout (max 15 min) and per-link failure budget; server-side sessions; email on full sign-in; `cp.<domain>` can later go behind a VPN/allowlist |
 | T2 | Phished password | as T1 | a password alone is useless (TOTP); step-up for dangerous actions |
 | T3 | Phished TOTP (real-time proxy) | session theft | session key rotated at login and step-up; `SameSite=Strict`; TOTP replay blocked; session bound to IP prefix + user agent (§5.4); new-session email with UTC time, network and user agent; passkeys later |
 | T4 | Malicious or careless insider | wrong deploy, data leak | least privilege; no grant escalation; separation of duties (§6.1); 24 h delay on dangerous grants. Live deploy: a second approver **when at least one eligible approver exists** (decision 15, configurable per client; eligibility in §6.1 rule 11). Otherwise the requester deploys alone as `single_holder`, with a written reason and a Telegram alert. An Owner may skip an available approver only as a bypass, with a written reason and a Telegram alert. `single` mode is set only by an Owner, 24 h after the change, and each deploy under it sends a Telegram alert. Removing, deactivating or re-granting an approver alerts all Owners at once and bars the actor from deploying alone for 30 days. **Accepted by design:** in a 2-person team, a stolen account invited in the last 30 days can deploy to a live client alone, with a written reason and a Telegram alert, because its only possible approver is the person who invited it. Every action is audited and shipped off the host |
@@ -179,18 +179,31 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
   own sessions. A user with a pending sign-in is anonymous to every other endpoint.
 - **Same answer for every failure**: unknown email, wrong password, locked, deactivated, and "TOTP was reset, use the
   link" all give `400 invalid_credentials` after exactly one password-hash computation.
-- **Lockout** applies to one account and network (IPv4 /24 or IPv6 /64). Five consecutive failures lock that pair
-  for one minute. Each failure after expiry doubles the lock up to one hour. Attempts during the lock leave it unchanged.
-  Five wrong codes end a pending sign-in. Across networks, password-step failures for every email add a delay from the
-  fifth failure: 1, 2, 4, 8, 16, then 30 seconds. The delay applies to correct passwords too and expires one hour after
-  the last failure. Full sign-in clears the signing network and the global delay.
-  If any network is locked, a valid reset or enrolment link is spent before credentials are checked. Otherwise a wrong
-  code, password or enrolment email counts against the request's network and the link survives. This includes a wrong
+- **Lockout** applies to one account and one address: the exact IPv4 address, or the IPv6 /64. Five consecutive
+  failures lock that pair for one minute. Each failure after expiry doubles the lock, up to **15 minutes**. Attempts
+  during the lock leave it unchanged. Five wrong codes end a pending sign-in. No request ever waits or sleeps: there is
+  no cross-network delay, so failures can never tie up a server worker. The per-IP limits and the per-(account,
+  address) login limit stay. Full sign-in clears the signing address.
+- **What a third party can still do.** Anyone on the **same public address** as the user (the same office NAT, VPN exit
+  or carrier-grade NAT) can lock that address for that account for up to 15 minutes at a time, and keep renewing it.
+  Every other address still signs in, and host recovery (`recover_owner`) always works. The real mitigation is to
+  expose the panel only over the VPN, so no stranger shares the address; until then this is accepted.
+- **Links have their own budget.** Each reset or enrolment link allows **5 credential checks** (code, password or
+  email), whatever the network, so 5 failures burn it. Each check is reserved by one conditional update **before** it
+  runs, so concurrent requests cannot get more checks than the budget. A password that fails the password policy uses
+  no attempt. The final claim is one conditional update: unused, not expired and within the budget at that moment. Redeeming a link is not subject to the account login limit (only the per-IP link limit), so a locked-out
+  user can still use a valid link. If any address is locked, a valid link is spent before credentials are checked.
+  Otherwise a wrong code, password or enrolment email counts against the link and the address. This includes a wrong
   email with the right password. Successful redemption, enrolment confirmation, Owner TOTP reset and host recovery
-  clear all network locks and the delay.
+  clear every address lock.
+- **Password changes and sign-ins do not interleave.** A sign-in checks the password and creates its pending session
+  while holding the account row; a reset or enrolment redemption takes the same row lock, so a password change either
+  happens before the check (the old password fails) or after the session exists (the change revokes it).
 - **Step-up proof** is bound to **one purpose**, used **once**, and valid at most **5 min** (`UserSession.step_up_at`,
   `step_up_purpose`); the endpoint answers `403 step_up_required` with that `purpose` until then. The session key
-  rotates at each step-up. Only an unsafe method served by the view spends the proof. A harmless test endpoint (`POST /api/auth/step-up/test/`) proves the flow.
+  rotates at each step-up. Only an unsafe method served by the view spends the proof. Every session write is a
+  conditional update of the fields that operation owns, on a session that is not revoked, so a stale copy can never
+  write a spent proof back or undo a revocation. A harmless test endpoint (`POST /api/auth/step-up/test/`) proves the flow.
 - **Enrolment** sessions live 15 min. The seed being enrolled is stored encrypted on the session and moves to the user
   only on confirmation, so an abandoned enrolment never replaces a working authenticator. Confirmation issues new
   recovery codes and revokes every other session.

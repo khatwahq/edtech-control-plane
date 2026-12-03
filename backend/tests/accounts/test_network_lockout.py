@@ -1,10 +1,9 @@
-"""Network locks, the cross-network password delay and the identity recorded for failed attempts."""
+"""Address locks and the identity recorded for failed attempts."""
 
 import json
 import logging
 
 import pytest
-from django.core.cache import cache
 
 from accounts import services
 from accounts.models import LoginLock
@@ -18,25 +17,17 @@ pytestmark = pytest.mark.django_db
 
 def test_locked_network_cannot_keep_another_network_from_signing_in(user, clock):
     staff, secret = user
-    for i in range(5):
-        assert _login(new_client(), staff.email, "wrong", ip=f"10.8.0.{i}").status_code == 400
-    assert _login(new_client(), staff.email, ip="10.8.0.99").status_code == 400
-    login(new_client(REMOTE_ADDR="10.8.1.1"), staff, secret, clock)
-    assert LoginLock.objects.get(user=staff).network == "10.8.0.0/24"
-    assert cache.get(services._delay_key(staff.email)) is None
+    for _ in range(5):
+        assert _login(new_client(), staff.email, "wrong", ip="10.8.0.7").status_code == 400
+    assert LoginLock.objects.get(user=staff).network == "10.8.0.7/32"
+    login(new_client(REMOTE_ADDR="10.8.0.8"), staff, secret, clock)  # the neighbouring address signs in
+    assert not LoginLock.objects.filter(user=staff, network="10.8.0.8/32").exists()
 
 
-def test_global_delay_is_identical_for_unknown_and_known_and_never_denies(user, monkeypatch):
-    delays = []
-    monkeypatch.setattr(services, "_sleep", delays.append)
-    for email in (user[0].email, "unknown@example.test"):
-        delays.clear()
-        for i in range(12):
-            assert _login(new_client(), email, "wrong", ip=f"10.7.{i}.1").status_code == 400
-        assert delays == [1, 2, 4, 8, 16, 30, 30, 30]
-    delays.clear()
+def test_failures_spread_over_many_addresses_never_deny_the_right_password(user):
+    for i in range(12):
+        assert _login(new_client(), user[0].email, "wrong", ip=f"10.7.{i}.1").status_code == 400
     assert _login(new_client(), user[0].email.upper(), PASSWORD, ip="10.8.0.1").status_code == 200
-    assert delays == [30]
 
 
 def test_ipv6_lock_groups_one_64_bit_network(user):
@@ -44,7 +35,7 @@ def test_ipv6_lock_groups_one_64_bit_network(user):
         _login(new_client(), user[0].email, "wrong", ip=f"2001:db8:1:2::{i}")
     assert _login(new_client(), user[0].email, ip="2001:db8:1:2::ff").status_code == 400
     assert _login(new_client(), user[0].email, ip="2001:db8:1:3::ff").status_code == 200
-    assert lockout_network("::ffff:192.0.2.9") == "192.0.2.0/24"
+    assert lockout_network("::ffff:192.0.2.9") == "192.0.2.9/32"
     assert lockout_network(None) == lockout_network("invalid") == "unknown"
 
 

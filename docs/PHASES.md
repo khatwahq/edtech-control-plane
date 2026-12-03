@@ -48,7 +48,8 @@ Carried into **phase 1, PR 3** from PR 2 (recorded 2026-12-02):
 
 Authentication items carried from the independent review of PR #6 were completed in PR 3b:
 
-- Password and MFA locks apply per account and network. The per-email delay is capped at 30 seconds (Q11).
+- Password and MFA locks apply per account and address (exact IPv4 or IPv6 /64), for at most 15 minutes; no request
+  sleeps; each link burns after 5 failed attempts (Q11).
 - Only a served unsafe method spends a step-up proof.
 - The first Owner uses the host-printed enrolment link with their email and password.
 - A failed sign-in records the attempted account as actor and target, including inactive accounts.
@@ -75,6 +76,18 @@ Authentication items carried from the independent review of PR #6 were completed
   route; needs a rule for how long.
 - The `id` → 126 probe (WORKFLOWS.md §4 step 7, BREAK_GLASS.md §5) vs the `remote` surface test: make it a fixed probe inside
   `bootstrap`/`dry_run` or drop it; decide in phase 1.
+
+### Auth follow-ups after PR 3b (recorded 2026-12-03)
+
+- Bind a step-up proof to the exact action (method, route and target), not only to its purpose, and spend it only after
+  the request has passed validation.
+- Encrypt TOTP seeds with a key derived independently from the key ring (HKDF per purpose), not with the ring entry.
+- `recover_owner` when another Owner exists but is suspended: today that Owner blocks host recovery even though they
+  cannot perform the in-app reset.
+- New-session email through an outbox with per-session deduplication, so a queue or mail outage cannot lose it.
+- Migration `accounts 0003`: document that a rollback strips digests to 64 characters (credentials minted under a
+  later key stop verifying) and measure how long its credential-table updates hold their locks on production data.
+- Measure login timing for unknown, inactive, locked and active accounts and record whether it is uniform.
 
 ### RBAC follow-ups after PR 3
 

@@ -13,13 +13,11 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
-from time import sleep as _sleep
 
 import segno
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
-from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
@@ -134,14 +132,19 @@ def create_session(user: StaffUser, request, stage: str, **flags) -> UserSession
     return session
 
 
-def rotate(session: UserSession, request, **changes) -> None:
-    """A new secret for the same record (TOTP step, step-up); the old cookie stops working at once."""
+def rotate(session: UserSession, request, **changes) -> bool:
+    """A new secret for the same record (TOTP step, step-up); the old cookie stops working at once. Writes only the
+    new key and ``changes``, and only while the session is not revoked, so a stale copy of the session never writes
+    back a spent step-up proof or undoes a revocation. False (nothing written) when the session was revoked."""
     secret = _new_secret()
-    session.session_key_hash = vault.keyed_digest("session", secret)
-    for name, value in changes.items():
+    fields = {"session_key_hash": vault.keyed_digest("session", secret), **changes}
+    # guard: unscoped-ok: a conditional write on the session row this function was given
+    if not UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(**fields):
+        return False
+    for name, value in fields.items():
         setattr(session, name, value)
-    session.save()
     _set_cookie(request, f"{session.pk.hex}.{secret}")
+    return True
 
 
 def revoke(session: UserSession, reason: str, request=None) -> None:
@@ -244,9 +247,17 @@ def _dummy_password_check(password: str) -> None:
     make_password(password)
 
 
-def _find_user(email: str) -> StaffUser | None:
+def _find_user(email: str, *, lock: bool = False) -> StaffUser | None:
+    """``lock`` (inside a transaction) holds the account row, so a password change waits for, or is seen by, a
+    sign-in that is checking the password."""
     # guard: unscoped-ok: authentication itself: finds the account by email before anyone is signed in
-    return StaffUser.objects.filter(email=StaffUserManager.normalize(email)).first()
+    users = StaffUser.objects.filter(email=StaffUserManager.normalize(email))
+    return (users.select_for_update() if lock else users).first()
+
+
+def _lock_user(user_id) -> StaffUser:
+    # guard: unscoped-ok: locks the account row of the link or sign-in being processed
+    return StaffUser.objects.select_for_update().get(pk=user_id)
 
 
 def _network(request) -> str:
@@ -288,77 +299,52 @@ def register_failure(user: StaffUser, request=None) -> None:
     lock.save()
 
 
-def _delay_key(email: str) -> str:
-    digest = hashlib.sha256(StaffUserManager.normalize(email).encode()).hexdigest()
-    return f"login-delay:{digest}"
-
-
-def _password_delay(email: str, *, failed: bool) -> None:
-    key = _delay_key(email)
-    if failed:
-        while True:
-            if cache.add(key, 1, timeout=3600):
-                count = 1
-                break
-            try:
-                count = cache.incr(key)
-            except ValueError:
-                continue  # expired or cleared after add
-            cache.touch(key, 3600)
-            break
-    else:
-        count = cache.get(key, 0)
-    seconds = _backoff(count, _conf("LOGIN_DELAY_BASE_SECONDS"), _conf("LOGIN_DELAY_MAX_SECONDS"))
-    if seconds:
-        _sleep(seconds)
-
-
 def _clear_failures(user: StaffUser, request=None) -> None:
     locks = LoginLock.objects.for_user(user, SELF)
     if request is not None:
         locks = locks.filter(network=_network(request))
     locks.delete()
-    cache.delete(_delay_key(user.email))
 
 
 def password_login(email: str, password: str, request) -> UserSession | None:
     """Step 1. Returns a new ``mfa_pending`` (or, before the first enrolment, ``enrolment``) session, or None. An
     unknown email, a wrong password, a locked or inactive account, and an account that needs an enrolment link all
-    give None after exactly one password-hash computation."""
-    user = _find_user(email)
-    reason = ""
-    if user is None or not user.is_active:
-        _dummy_password_check(password)
-        password_ok = False
-    elif _is_locked(user, request):
-        _dummy_password_check(password)
-        password_ok = False
-        reason = "locked"
-    elif user.enrolment_link_required:
-        # Verify once without a hash upgrade on a denied sign-in.
-        password_ok = check_password(password, user.password)
-        if password_ok:
-            reason = "enrolment link required"
+    give None after exactly one password-hash computation. Nothing here waits: repeated failures lock only the
+    failing address for the account (``register_failure``). The account row stays locked from the password check to
+    the new session, so a password reset that commits in between cannot leave a session made from the old password."""
+    with transaction.atomic():
+        user = _find_user(email, lock=True)
+        reason = ""
+        if user is None or not user.is_active:
+            _dummy_password_check(password)
+            password_ok = False
+        elif _is_locked(user, request):
+            _dummy_password_check(password)
+            password_ok = False
+            reason = "locked"
+        elif user.enrolment_link_required:
+            # Verify once without a hash upgrade on a denied sign-in.
+            password_ok = check_password(password, user.password)
+            if password_ok:
+                reason = "enrolment link required"
+            else:
+                register_failure(user, request)
         else:
-            register_failure(user, request)
-    else:
-        password_ok = user.check_password(password)
-        if not password_ok:
-            register_failure(user, request)
-    failed = not password_ok or bool(reason)
-    _password_delay(email, failed=failed)
-    if failed:
-        _record(
-            "auth.login.failed",
-            request,
-            user=user,
-            result="denied" if reason else "failed",
-            reason=reason,
-            changes={"step": "password"},
-        )
-        return None
-    stage = Stage.MFA_PENDING if user.has_totp else Stage.ENROLMENT
-    session = create_session(user, request, stage)
+            password_ok = user.check_password(password)
+            if not password_ok:
+                register_failure(user, request)
+        if not password_ok or reason:
+            _record(
+                "auth.login.failed",
+                request,
+                user=user,
+                result="denied" if reason else "failed",
+                reason=reason,
+                changes={"step": "password"},
+            )
+            return None
+        stage = Stage.MFA_PENDING if user.has_totp else Stage.ENROLMENT
+        session = create_session(user, request, stage)
     _record("auth.login.password_ok", request, user=user, session=session, changes={"next": stage})
     return session
 
@@ -425,7 +411,8 @@ def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: 
             _mfa_failure(session, request, "recovery_code")
             return None
         suspended_until = _suspend_dangerous(user, hours=_conf("RECOVERY_CODE_SUSPENSION_HOURS"))
-        rotate(session, request, stage=Stage.ENROLMENT, via_recovery_code=True, mfa_at=timezone.now())
+        if not rotate(session, request, stage=Stage.ENROLMENT, via_recovery_code=True, mfa_at=timezone.now()):
+            return None
         _record(
             "auth.recovery_code.used",
             request,
@@ -444,7 +431,8 @@ def verify_mfa(session: UserSession, request, *, code: str = "", recovery_code: 
     if not verify_user_totp(user, code):
         _mfa_failure(session, request, "totp")
         return None
-    rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now(), sign_in_network=_network(request))
+    if not rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now(), sign_in_network=_network(request)):
+        return None
     _clear_failures(user, request)
     _queue_session_notice(session)
     # guard: unscoped-ok: a write on the account row that just signed in
@@ -536,7 +524,7 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
         _clear_failures(user)
         codes = generate_recovery_codes(user)
         revoke_all(user, "totp_enrolled", request, keep=session)
-        rotate(
+        if not rotate(
             session,
             request,
             stage=Stage.FULL,
@@ -544,7 +532,9 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
             mfa_at=timezone.now(),
             pending_totp_nonce=None,
             pending_totp_ciphertext=None,
-        )
+        ):
+            transaction.set_rollback(True)  # revoked meanwhile: keep the earlier seed and codes
+            return None
     _queue_session_notice(session)
     _record(
         "auth.totp.enrolled",
@@ -638,7 +628,8 @@ def step_up(session: UserSession, purpose: str, code: str, request) -> bool:
         return False
     _clear_failures(session.user, request)
     proof = {} if purpose == IP_CHANGED_PURPOSE else {"step_up_at": timezone.now(), "step_up_purpose": purpose}
-    rotate(session, request, ip_change_pending=False, **proof)
+    if not rotate(session, request, ip_change_pending=False, **proof):
+        return False
     _record("auth.step_up.succeeded", request, user=session.user, session=session, changes={"purpose": purpose})
     return True
 
@@ -699,14 +690,33 @@ def _valid_link(token: str, purposes: set[str]) -> AccountLink | None:
         return None
     if link.purpose not in purposes or link.used_at is not None or link.expires_at <= timezone.now():
         return None
+    if link.attempts >= _conf("LINK_MAX_ATTEMPTS"):
+        return None
     if not link.user.is_active:
         return None
     return link
 
 
+def _take_attempt(link: AccountLink) -> bool:
+    """Reserves one of the link's LINK_MAX_ATTEMPTS credential checks BEFORE the check, with one conditional update,
+    so neither concurrent requests nor other networks can get more checks than the budget. False when the link is
+    used, expired or out of attempts."""
+    now = timezone.now()
+    # guard: unscoped-ok: reserves an attempt on the link row being redeemed
+    taken = AccountLink.objects.filter(
+        pk=link.pk, used_at__isnull=True, expires_at__gt=now, attempts__lt=_conf("LINK_MAX_ATTEMPTS")
+    ).update(attempts=F("attempts") + 1)
+    return bool(taken)
+
+
 def _claim_link(link: AccountLink) -> bool:
+    """One conditional update: unused, not expired and within its attempt budget at the moment of the claim."""
+    now = timezone.now()
     # guard: unscoped-ok: claims the link row once
-    return bool(AccountLink.objects.filter(pk=link.pk, used_at__isnull=True).update(used_at=timezone.now()))
+    claimed = AccountLink.objects.filter(
+        pk=link.pk, used_at__isnull=True, expires_at__gt=now, attempts__lte=_conf("LINK_MAX_ATTEMPTS")
+    ).update(used_at=now)
+    return bool(claimed)
 
 
 def _spend_if_locked(link: AccountLink) -> bool:
@@ -719,6 +729,8 @@ def _spend_if_locked(link: AccountLink) -> bool:
 
 
 def _link_failure(link: AccountLink, request, action: str, step: str, spent: bool) -> None:
+    """A failed code, password or email has already used one of the link's attempts (``_take_attempt``); it also
+    counts against the address."""
     if not spent:
         register_failure(link.user, request)
     _record(action, request, user=link.user, result="failed", changes={"step": step})
@@ -767,14 +779,17 @@ def reset_password(token: str, new_password: str, code: str, request) -> StaffUs
         raise LinkError
     spent = _spend_if_locked(link)
     user = link.user
+    validate_password(new_password, user)  # ValidationError: the caller shows the policy messages (no attempt used)
+    if not spent and not _take_attempt(link):
+        raise LinkError
     emailed = link.purpose == AccountLink.Purpose.PASSWORD_RESET  # guard: not-a-secret: compares a purpose enum
     if emailed and not verify_user_totp(user, code):
         _link_failure(link, request, "auth.password_reset.failed", "totp", spent)
         raise LinkError
-    validate_password(new_password, user)  # ValidationError: the caller shows the policy messages
     with transaction.atomic():
         if not spent and not _claim_link(link):
             raise LinkError
+        user = _lock_user(user.pk)  # waits for a sign-in that is checking the old password
         user.set_password(new_password)
         _clear_failures(user)
         user.save(update_fields=["password", "updated_at"])
@@ -792,17 +807,21 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
         _dummy_password_check(password)
         raise LinkError
     spent = _spend_if_locked(link)
-    user = link.user
-    password_ok = user.check_password(password)
-    email_ok = constant_time_equals(user.email, StaffUserManager.normalize(email))
+    if not spent and not _take_attempt(link):
+        _dummy_password_check(password)
+        raise LinkError
+    with transaction.atomic():
+        user = _lock_user(link.user_id)  # a password reset cannot commit between this check and the session
+        password_ok = user.check_password(password)
+        email_ok = constant_time_equals(user.email, StaffUserManager.normalize(email))
+        if password_ok and email_ok:
+            if not spent and not _claim_link(link):
+                raise LinkError
+            _clear_failures(user)  # the valid link lifts the lock (SECURITY §5.3)
+            session = create_session(user, request, Stage.ENROLMENT, via_enrolment_link=True)
     if not (password_ok and email_ok):
         _link_failure(link, request, "auth.enrolment_link.failed", "password", spent)
         raise LinkError
-    with transaction.atomic():
-        if not spent and not _claim_link(link):
-            raise LinkError
-        _clear_failures(user)  # the valid link lifts the lock (SECURITY §5.3)
-        session = create_session(user, request, Stage.ENROLMENT, via_enrolment_link=True)
     _record("auth.enrolment_link.used", request, user=user, session=session)
     return session
 

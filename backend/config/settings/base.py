@@ -94,11 +94,10 @@ ACCOUNTS = {
     "STEP_UP_SECONDS": 5 * 60,
     "LINK_SECONDS": 30 * 60,
     "MFA_MAX_FAILURES_PER_SESSION": 5,
-    "LOGIN_DELAY_BASE_SECONDS": 1,
-    "LOGIN_DELAY_MAX_SECONDS": 30,
-    "LOCKOUT_THRESHOLD": 5,  # consecutive failures before the first lockout
+    "LINK_MAX_ATTEMPTS": 5,  # credential checks one link allows, from any network; 5 failures burn it
+    "LOCKOUT_THRESHOLD": 5,  # consecutive failures from one address before it is locked for the account
     "LOCKOUT_BASE_SECONDS": 60,  # doubles with each further failure
-    "LOCKOUT_MAX_SECONDS": 60 * 60,
+    "LOCKOUT_MAX_SECONDS": 15 * 60,
     "RECOVERY_CODE_SUSPENSION_HOURS": 24,
     "TOTP_RESET_WAIT_HOURS": env_int("TOTP_RESET_WAIT_HOURS", 48),  # 24-72 (SECURITY §5.3); checked below
     "LAST_SEEN_WRITE_SECONDS": 60,

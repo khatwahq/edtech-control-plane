@@ -68,6 +68,10 @@ def parse_ring(current_id: int, current: str, retired: str) -> dict[int, bytes]:
         if not re.fullmatch(r"[1-9][0-9]{0,4}", ident) or int(ident) > 32767 or int(ident) in ring:
             raise ImproperlyConfigured("DATA_KEK_RETIRED needs distinct valid key ids")
         ring[int(ident)] = parse_kek(encoded, "DATA_KEK_RETIRED")
+    if len(set(ring.values())) != len(ring):
+        raise ImproperlyConfigured("DATA_KEK_RETIRED must not repeat key material under another key id")
+    if max(ring) != current_id:
+        raise ImproperlyConfigured("DATA_KEK_ID must be higher than every DATA_KEK_RETIRED key id")
     return ring
 
 
