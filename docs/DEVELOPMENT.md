@@ -173,6 +173,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
 | credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
+| audit writers | outside `audit/`, any name of `AuditEvent`/`AuditChainHead` or SQL on their tables (other apps call `audit.services.record`); inside `audit/`, a write (`save`, `create`, `update`, `delete`, `bulk_*`, a model constructor, SQL that writes the tables) anywhere but `audit.services._append`. At run time the model, its queryset and the database triggers refuse every change; the lock-order guard (step 5 below) refuses a lock after the head lock |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
 **What the guards cannot see.** They are heuristics with known gaps, not proofs:
@@ -231,13 +232,20 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
 4. **Credential rows**, by table and by ascending id inside each: `AccountLink`, then `RecoveryCode`, then `LoginLock`.
+5. **The audit chain head**, LAST: `audit.services.record()` locks the one `AuditChainHead` row (`FOR NO KEY UPDATE`)
+   to append an event. After it, the transaction may read and insert, and record more events, but any other row lock
+   or row change (`SELECT ... FOR ...`, `UPDATE`, `DELETE`) raises `LockOrderViolation`: a database execute wrapper
+   (`audit.services.lock_guard`, installed on every connection) refuses it, in production as in tests. A path that
+   records and then keeps working (a role edit that revokes sessions, a deactivation) wraps its transaction body in
+   `audit.batch()`: the events wait and are appended together when the body ends, so the head lock is still last.
 
 **Version checks take no lock of their own.** The optimistic-concurrency check of a role edit compares `Role.version` on
 the role row `update_role` already holds (step 2, after the Owner `Role`), and that of a role assignment compares
 `StaffUser.roles_version` on the target's account row `set_roles` already holds (step 1). Each raises its version with
 an update of that same row, so the order below is unchanged.
 
-A transaction takes a lock of a step only while it holds none of a later step. The statements that touch a link or a
+A transaction takes a lock of a step only while it holds none of a later step. Every path in the table below ends
+with step 5 when it records an event. The statements that touch a link or a
 session without the account lock (an attempt reservation, a session's last-seen time, a step-up proof) are single
 autocommit updates that lock one row and wait for nothing while holding it, so they cannot close a cycle.
 
@@ -275,6 +283,40 @@ an in-memory assignment saved later without `update_fields`, and a new row creat
 (`StaffUser(..., password=...)`) are not seen; a gate is recognised by name; the spend-only functions (`_reserve_attempt`,
 `_claim_link`, `use_recovery_code`) and the primitives are listed by hand, and a primitive's body is not checked. Review
 every new write to these models and fields.
+
+## Audit log
+
+**How to add an event.** Add an `Action` to `audit/catalog.py` (key `<area>.<event>`, label, and the detail fields
+it may carry: names that cannot hold a secret or personal data; the catalog refuses the rest at import). Call
+`audit.services.record(action, actor=..., target_type=..., target_id=..., request=..., details={...})` inside the
+transaction of the change, after its last row lock (or anywhere inside `audit.batch()`). For a privileged service,
+decorate it with `@audit.refusals(action, target_type=..., target_arg=...)` so a 401, 403 or `stale_version` refusal
+is recorded once after the rollback. Never record a failed unauthenticated attempt: log it (`accounts.services._log_only`).
+`tests/audit/test_call_sites.py` fails on an unknown action, an undeclared or forbidden literal detail field, or a
+catalog action no code records.
+
+**Verify and anchor** (on the host):
+
+```sh
+docker compose exec backend python manage.py verify_audit_chain        # exit 1 and the first broken seq on a break
+docker compose exec backend python manage.py verify_audit_chain --from-seq 5001 --prev-hash <head of an anchor at 5000>
+docker compose exec backend python manage.py audit_anchor              # seq=<n> at=<UTC time> head=<hash>
+```
+
+Store each anchor line off the server (SECURITY_AND_PERMISSIONS.md §7). Keep every `DATA_KEK` id that signed audit rows
+in `DATA_KEK_RETIRED` after a rotation, or `verify_audit_chain` reports `unknown key id`.
+
+**Tests.** The triggers refuse `TRUNCATE`, which Django's flush (the end of every transactional test) runs on every
+table: `tests/conftest.py` makes the TEST database's flush disable the audit triggers around its `TRUNCATE` and put the
+genesis head back. No production path flushes. The trigger lets an update that changes nothing through (serialized
+rollback re-saves the head row).
+
+**Size and retention.** A row is about 1 KB (more for a role edit with long permission lists), with six indexes. At a
+few thousand events a day that is a few GB a year: no partitioning is needed in phase 1. Retention (OPEN_QUESTIONS.md
+Q9) is a later, deliberate, **host-level** procedure, never an application feature: anchor the head, archive the old
+range off the server (verified against the anchor), then prune it as the table owner with the triggers disabled for
+that one statement, and record the checkpoint (`seq` and hash of the last pruned row) so verification starts after it
+(`verify_audit_chain --from-seq <seq + 1> --prev-hash <hash>`); monthly partitioning comes with it if the volume calls for it.
 
 ## Proxies and throttling
 

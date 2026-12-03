@@ -78,7 +78,8 @@ every account that existed before. No Invitation table: SECURITY_AND_PERMISSIONS
 | `Activity` | → Client, at, actor, verb, object (generic), summary | the per-client timeline. **Separate from the audit log**: see below |
 
 **Why `Activity` is not merged with `AuditEvent`.** The audit log must be append-only, hash-chained, shipped off the
-host and readable only with `audit.view`. It holds denied requests, logins, IPs and secret fingerprints. The timeline
+host (deferred to before the first real use, decision 16) and readable only with `audit.view`. It holds refused
+requests, sign-ins and client addresses. The timeline
 is shown to everyone who can see the client, shows business events in plain words, and must allow erasing personal
 data on request. One table cannot be both immutable and erasable, and both restricted and widely visible. So they
 stay separate. Both rows are written in the same transaction, so the timeline never shows something the audit log lacks.
@@ -106,8 +107,9 @@ stay separate. Both rows are written in the same transaction, so the timeline ne
 | `Approval` | → Deployment, approver, decided_at, decision, reason, dry_run_digest | rules: SECURITY_AND_PERMISSIONS.md §6.1 rules 9–11 |
 | `Job`, `JobLogLine` | ARCHITECTURE.md §3 | |
 | `Alert`, `Notification` | kind, severity, target, client, opened_at, acked_*, resolved_at, dedupe_key / recipient, channel, sent_at, read_at | |
-| `AuditEvent` | seq, at, actor_type (`staff`/`client`/`system`/`host`), actor_id, session_id, ip, user_agent, action, target_type, target_id, client_id, result, reason, changes, request_id, job_id, prev_hash, hash, shipped_batch | append-only (SECURITY_AND_PERMISSIONS.md §7) |
-| `AuditShipment` | first_seq, last_seq, last_hash, object_key, shipped_at, verified_at | one row per off-host batch |
+| `AuditEvent` (as built in PR 4) | seq (unique, gapless from 1), created_at (server UTC), actor (→ StaffUser, null for `host`, `system` or nobody signed in), actor_label (snapshot: the staff email, or `host` / `system` / `anonymous`), action (a key of the fixed catalog in `audit/catalog.py`), target_type, target_id, outcome (`success`/`refused`), request_id, ip (the address the lockout logic reads; may be empty), details (JSON, the action's whitelisted fields only), prev_hash, hash (HMAC-SHA256), key_id (the `DATA_KEK` ring key) | append-only: refused by the model and by database triggers on UPDATE, DELETE and TRUNCATE (SECURITY_AND_PERMISSIONS.md §7). Indexes: seq (unique), created_at, actor, action, (target_type, target_id), outcome. The first event's `prev_hash` is 64 zeros |
+| `AuditChainHead` (PR 4) | id (always 1), seq, hash, updated_at | the one row `record()` locks to append; a trigger lets it move only forward, to an existing event, and refuses its deletion |
+| `AuditShipment` (deferred, decision 16) | first_seq, last_seq, last_hash, object_key, shipped_at, verified_at | one row per off-host batch, when shipping is built. The full design's `client_id` and `job_id` arrive with the apps that need them; session ids and user agents are not stored in the audit log |
 
 Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Subscription/Payment/Note/Todo/Activity`,
 `Release 1─* ReleaseImage/ReleaseMigration`, `Server 1─* ServerCredential/Deployment`, `Deployment 1─* DeploymentStep`, `Deployment 1─2 Job`,

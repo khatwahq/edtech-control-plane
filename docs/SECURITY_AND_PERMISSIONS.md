@@ -376,8 +376,8 @@ Added after review:
 ### 6.1a As built in phase 1 PR 3
 
 - **Catalog** (`rbac/catalog.py`): only phase-1 keys are registered: `users.view`, `users.manage` (dangerous),
-  `roles.manage` (dangerous), `sessions.revoke_any` (dangerous, reserved: no endpoint yet), `audit.view` (reserved until the
-  audit table, PR 4). A later app adds its own keys in `<app>/permission_catalog.py` (no import of rbac); the catalog is
+  `roles.manage` (dangerous), `sessions.revoke_any` (dangerous, reserved: no endpoint yet), `audit.view` (not dangerous; scopes
+  `all` and `own`, own = the events the user did; used by `GET /api/audit/` since PR 4). A later app adds its own keys in `<app>/permission_catalog.py` (no import of rbac); the catalog is
   frozen after startup. A guard fails on a key used in code that is not registered, and on a key neither used nor reserved.
   "none" is not a stored scope: it is not holding the permission.
 - **Catalog changes**. Stored scopes grant at most what the catalog permits. An unknown key grants nothing and
@@ -490,7 +490,8 @@ Added after review:
 | `deploy.uat` / `deploy.live` | all, own | **yes** |
 | `deploy.approve` | all | **yes** |
 | `alerts.view` / `alerts.ack` | all, own | |
-| `audit.view`, `users.view` | all | |
+| `audit.view` | all, own (own: the events the user did) | |
+| `users.view` | all | |
 | `users.manage` (invite, deactivate, reset TOTP, assign roles) | all | **yes** |
 | `roles.manage`, `sessions.revoke_any`, `settings.manage` | all | **yes** |
 | `portal_users.manage` | all, own | **yes** |
@@ -521,28 +522,62 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
 
 ## 7. Audit log
 
-- **Recorded**: every API write; every denied request on a protected endpoint; logins, logouts, TOTP and recovery
+- **Recorded (the target, filled app by app; phase 1 below)**: every API write; every denied request on a protected endpoint; logins, logouts, TOTP and recovery
   code use; every job start and end; state transitions; webhooks (accepted or rejected); secret create, rotate and destroy
   (fingerprint only); role and permission changes (rule 7); every approval decision with the eligibility it used; every `remote.bootstrap` call; host-side commands (`actor_type=host`).
-- **Fields**: `AuditEvent` in DATA_MODEL.md; `changes` = before/after, secrets as `"<redacted:fingerprint>"`.
-- **Chain**: `hash = sha256(prev_hash || canonical_json(row))`. `audit.record()` takes `pg_advisory_xact_lock(<audit key>)`, reads
-  the last hash and inserts inside the caller's transaction, so concurrent inserts are serialised into one linear chain.
-  The app's DB role has `INSERT, SELECT` only on the table; migrations use another role.
-- **Off host**: every 5 min `audit.ship` writes the new events as one JSONL object (`first_seq`, `last_seq`, `last_hash`) to
-  object storage with **Object Lock in compliance mode** (retention 3 years), using a credential that can only put objects.
-  Once an object is written, nobody with that credential, including the app, can overwrite or delete it. Which providers
-  offer this is **unverified** (OPEN_QUESTIONS.md Q6). The nightly job compares the DB chain with the shipped objects.
-  A missing batch, or a shipping failure for over 30 min, raises a critical alert.
-- **What is tamper-evident if the host is compromised**:
+- **Fields**: `AuditEvent` in DATA_MODEL.md. `details` holds only the fields its action declares in the fixed action
+  catalog (`audit/catalog.py`), as scalars or lists of scalars; permission changes are before/after `key:scope` lists,
+  never whole objects. A field whose name could carry a secret or personal data (password, token, secret, code,
+  cookie, session, link, email, ...) is refused when the catalog loads and again by `record()`: nothing is written.
+  Never in an event: a password, TOTP seed or code, recovery code, link token, session id, cookie or personal data
+  other than the actor's email label and the client address. Free text a person typed is not stored either (a
+  reason becomes `reason_given: true`, a role is named by its id; the reason text goes only to the Owners' notice),
+  and `request_id` is the server-generated id, never an `X-Request-ID` a client sent. An event made by nobody signed
+  in (a lockout, a password reset by link) has actor `anonymous`, not the account it concerns, which is its target.
+- **What is recorded (phase 1)**: sign-in (after the second factor), sign-out and every session revocation with its
+  reason, lockout transitions (not each failed password: the throttle and lockout counters hold those, so an attacker
+  cannot flood the table), the new-sign-in email, recovery-code sign-in, TOTP enrolment, recovery codes regenerated,
+  step-up success and failure, password reset requested (recorded by the worker, so the answer does not depend on the
+  account) and completed, enrolment link and invitation redeemed, invite / resend / cancel / deactivate / re-invite /
+  activation, TOTP reset and wait cancelled by an Owner, dangerous permissions back, role create / edit / delete, role
+  assignment, a dangerous grant and its wait (or an Owner's immediate grant), a delayed grant becoming effective, and
+  the host commands `create_owner`, `recover_owner`, `make_owner`, `remove_owner` (actor `host`).
+- **Refusals**: a privileged action refused with a 403 (escalation, not a subset, own account or role, Owner only,
+  step-up required), a 401 (the session ended) or a 409 `stale_version` is recorded once, `outcome = refused`, with
+  the refusal code, in a short transaction after the refused one rolled back. Other errors (400, 404, a name taken)
+  are not.
+- **Where**: `audit.services.record()` is the only writer. A success event is appended inside the transaction of the
+  change it describes: a rolled-back change leaves no event, a committed one exactly one.
+- **Chain**: `hash = HMAC-SHA256(key, canonical JSON of seq, time, actor, action, target, outcome, request id, address,
+  details, prev_hash and key id)`, sorted keys, no spaces. The key is derived with HKDF (`audit-chain-v1`) from the
+  `DATA_KEK` ring, and each row stores the `key_id` it was made with, so rows made before a key rotation still verify
+  while that key stays in `DATA_KEK_RETIRED` (do not drop a retired key that audit rows use). The first event's
+  `prev_hash` is 64 zeros. `record()` locks the one chain-head row (`SELECT ... FOR NO KEY UPDATE`), takes the next
+  seq and the previous hash, inserts and moves the head: concurrent appends form one gapless chain. That lock is the
+  last lock of any transaction (DEVELOPMENT.md, "Lock order").
+- **No edit, no delete, for anyone**: there is no API, admin page or command that changes or removes an event, an
+  Owner included. The model and its queryset refuse every update and delete; database triggers refuse UPDATE, DELETE
+  and TRUNCATE on the event table, and let the head row only move forward to an existing event. Only DDL by the table
+  owner (disabling or dropping the triggers) gets past them: that is host-level access, below.
+- **Verification**: `manage.py verify_audit_chain [--from-seq N]` recomputes the chain with every key of the ring and
+  exits non-zero at the first broken seq: a gap, a duplicate or out-of-order seq, a wrong `prev_hash`, a wrong hash, an
+  unknown key id, or a head that does not name the last event.
+- **Anchor**: `manage.py audit_anchor` prints one line, `seq=<n> at=<UTC time> head=<hash>`. The owner runs it
+  regularly (at least weekly, and before and after any host maintenance) and stores the line **off the server**. A
+  later verification compares the chain with the stored lines: the event at that seq must still carry that hash.
+- **What the chain proves, and its limits**:
 
-| | Tamper-evident? |
+| Who changes the log | Detected? |
 | --- | --- |
-| events already shipped (older than ≈ 5 min) | **yes**: altering or deleting them in the DB no longer matches the locked copy |
-| events not yet shipped | **no**: they can be changed or dropped before shipping |
-| events after the compromise | **no**: the attacker can write valid-looking new events |
-| the attacker stopping the shipper or the alerts | detectable only from outside: the owner's monthly off-host verification (a script run on the owner's machine against the bucket) sees the gap; alerts sent from the compromised host cannot be trusted |
+| the application (any code path, any role) | **cannot**: refused by the model and the triggers |
+| anyone with database access but without `DATA_KEK` (a stolen dump edited and restored, a database-only intrusion) | **yes**: any edited, deleted, inserted, reordered or forged row breaks the chain at that seq |
+| partial tampering by someone with the key who does not recompute every later row | **yes** |
+| someone with root on the host **and** the environment (`DATA_KEK`), who recomputes the chain from the change onwards | **not by the chain alone**: only against an anchor line stored off the server before the change (the rewritten head no longer matches it), and later against the off-host bucket |
+| events written after the host is compromised | **no**: the attacker can write valid-looking new events |
 
-- **Phase 1 PR 2**: `audit.services.record()` exists with these fields and writes JSON lines to the `audit` logger,
-  redacting any secret-named key in `changes`. The table, the chain and shipping arrive in PR 4 behind the same
-  function; callers do not change.
+- **Off host (deferred, DECISIONS.md decision 16)**: before the first real use, `audit.ship` will write the new events
+  every 5 min as one JSONL object (`first_seq`, `last_seq`, `last_hash`) to object storage with **Object Lock in
+  compliance mode**, using a credential that can only put objects, and the nightly job will compare the database chain
+  with the shipped objects. Which providers offer this is **unverified** (OPEN_QUESTIONS.md Q6). Until then the anchor
+  line is the only off-host evidence. A Telegram sink for the anchor arrives with the phase-3 alerts.
 - **Retention**: 3 years, a placeholder to confirm (OPEN_QUESTIONS.md Q9).

@@ -98,6 +98,27 @@ def verify_digest(purpose: str, value: str | bytes, stored: str) -> bool:
     return key is not None and constant_time_equals(_digest(key, purpose, value), digest)
 
 
+class UnknownKeyId(KeyError):
+    """No key of the ring has this id (retired and removed, or never configured)."""
+
+
+def current_key_id() -> int:
+    return settings.DATA_KEK_ID
+
+
+def key_ids() -> set[int]:
+    return set(_ring())
+
+
+def keyed_mac(purpose: str, key_id: int, data: bytes) -> str:
+    """HMAC-SHA256 of ``data`` (hex) with a key derived by HKDF from the ring's key ``key_id`` for ``purpose``. Every
+    key of the ring stays usable, so a value made with a retired key still verifies after a rotation."""
+    key = _ring().get(key_id)
+    if key is None:
+        raise UnknownKeyId(key_id)
+    return _digest(key, purpose, data)
+
+
 def _aad(table: str, row_id: str, field: str, key_version: int) -> bytes:
     return f"{table}|{row_id}|{field}|{key_version}".encode()
 

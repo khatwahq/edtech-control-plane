@@ -11,6 +11,7 @@ import pytest
 from django.core import mail
 from django.utils import timezone
 
+from audit.models import AuditEvent
 from rbac import services
 from rbac.models import RolePermission, UserRole
 from tests.accounts.conftest import make_user
@@ -215,8 +216,10 @@ def test_an_owner_can_make_a_grant_immediate_with_a_reason(
         )
     assert ok.status_code == 200, ok.content
     assert services.effective_permissions(target) == {"roles.manage": "all"}
-    immediate = _events(caplog, "grant.made_immediate")
-    assert immediate and immediate[0]["reason"] == "an urgent need today"
+    [immediate] = AuditEvent.objects.filter(action="grants.dangerous_wait_started", target_id=str(target.pk))
+    assert immediate.details["immediate"] is True and immediate.details["reason_given"] is True
+    assert "an urgent need today" not in str(AuditEvent.objects.values_list("details", flat=True))  # free text: never
+    assert immediate.details["permissions"] == ["roles.manage"] and immediate.actor_id == owner.user.pk
     assert any("telegram critical" in r.getMessage() and "made immediate" in r.getMessage() for r in caplog.records)
 
 
@@ -296,24 +299,30 @@ def test_every_role_permission_and_assignment_change_is_audited(owner, clock, ca
         )
         owner.send("put", f"/api/users/{target.pk}/roles/", {"version": roles_version(target), "roles": []})
         owner.send("delete", path)
-    actions = [e["action"] for e in (json.loads(r.getMessage()[6:]) for r in caplog.records if r.name == "audit")]
-    for action in (
-        "role.created",
-        "role.permission_added",
-        "role.updated",
-        "role.permission_removed",
-        "user.role_granted",
-        "user.role_revoked",
-        "role.deleted",
-    ):
-        assert action in actions, (action, actions)
-    granted = _events(caplog, "user.role_granted")[0]
-    assert granted["actor_id"] == str(owner.user.pk) and granted["changes"]["assigned_by"] == str(owner.user.pk)
-    assert granted["changes"]["effective_at"]
-    added = next(e for e in _events(caplog, "role.permission_added") if e["changes"]["permission"] == "audit.view")
-    assert added["changes"]["added_by"] == str(owner.user.pk) and added["changes"]["effective_at"]
-    renamed = _events(caplog, "role.updated")[0]
-    assert renamed["changes"]["name"] == ["Readers", "Viewers"]
+    events = list(AuditEvent.objects.order_by("seq"))
+    assert [e.action for e in events if e.outcome == "success" and e.action.startswith(("roles.", "users.roles"))] == [
+        "roles.created",
+        "roles.updated",
+        "roles.updated",
+        "users.roles_set",
+        "users.roles_set",
+        "roles.deleted",
+    ]
+    assert all(e.actor_id == owner.user.pk for e in events if e.action.startswith(("roles.", "users.roles")))
+    created, renamed, narrowed, given, taken, deleted = (
+        e for e in events if e.action.startswith(("roles.", "users.roles"))
+    )
+    assert created.details == {"permissions_after": ["users.view:all"]}
+    assert renamed.details["renamed"] is True and narrowed.details["renamed"] is False
+    assert renamed.details["permissions_before"] == ["users.view:all"]
+    assert renamed.details["permissions_after"] == ["audit.view:all", "users.view:all"]
+    assert narrowed.details["permissions_after"] == ["audit.view:all"]
+    assert given.details["roles_before"] == [] and given.details["roles_after"] == [created.target_id]
+    assert given.details["permissions_after"] == ["audit.view:all"]
+    assert taken.details["roles_before"] == [created.target_id] and taken.details["roles_after"] == []
+    assert deleted.details == {"permissions_before": ["audit.view:all"]}
+    stored = str(list(AuditEvent.objects.values_list("details", flat=True)))
+    assert "Readers" not in stored and "Viewers" not in stored  # role names are free text: never stored
 
 
 def test_beat_records_grant_became_effective_once(caplog):
@@ -326,7 +335,7 @@ def test_beat_records_grant_became_effective_once(caplog):
     with caplog.at_level("INFO"):
         assert services.record_effective_grants() == 2
         assert services.record_effective_grants() == 0
-    assert len(_events(caplog, "grant.became_effective")) == 2
+    assert AuditEvent.objects.filter(action="grants.became_effective").count() == 2
 
 
 # --- /api/me/ ---------------------------------------------------------------------------------------------------------

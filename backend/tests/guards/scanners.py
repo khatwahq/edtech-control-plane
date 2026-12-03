@@ -754,3 +754,81 @@ def scan_primitive_calls(source: str, path: Path) -> list[str]:
         for call in _calls(ast.parse(source))
         if _func_name(call) in CREDENTIAL_PRIMITIVES
     ]
+
+
+# --- 10. the audit log: written only by audit.record, never changed or deleted by the application ------------------
+#
+# Outside audit/: no module names the audit models or their tables (other apps call audit.services.record).
+# Inside audit/: a write (save, create, update, delete, bulk_*, raw SQL on the tables, a model constructor) happens only
+# in audit/services.py's ``_append``, the one writer; ``AuditEvent.save()``/``delete()`` and the queryset refuse the
+# rest at run time and the database triggers refuse UPDATE, DELETE and TRUNCATE.
+
+_AUDIT_MODELS = {"AuditEvent", "AuditChainHead"}
+_AUDIT_TABLES = re.compile(r"audit_audit(event|chainhead)", re.IGNORECASE)
+_AUDIT_WRITES = {
+    "save",
+    "create",
+    "get_or_create",
+    "update_or_create",
+    "update",
+    "delete",
+    "bulk_create",
+    "bulk_update",
+    "_raw_delete",
+    "_do_update",
+    "_do_insert",
+}
+_AUDIT_WRITER = ("audit/services.py", "_append")
+
+
+def _names_in(node: ast.AST) -> set[str]:
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} | {
+        n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)
+    }
+
+
+def scan_audit_writers(source: str, path: Path, owner: str | None = None) -> list[str]:
+    owner = owner if owner is not None else _owning_app(path)
+    if owner is None:
+        return []
+    tree = ast.parse(source, filename=str(path))
+    where = _rel(path)
+    violations = []
+    if owner != "audit":
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name | ast.Attribute | ast.alias):
+                name = getattr(node, "id", None) or getattr(node, "attr", None) or getattr(node, "name", "")
+                if name.split(".")[-1] in _AUDIT_MODELS:
+                    violations.append(f"{where}:{node.lineno}: {owner} names {name}; record with audit.services.record")
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and _AUDIT_TABLES.search(node.value):
+                violations.append(f"{where}:{node.lineno}: SQL on an audit table outside audit/")
+        return violations
+    writer_lines: set[int] = set()
+    if where.replace("\\", "/").endswith(_AUDIT_WRITER[0]):
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef) and function.name == _AUDIT_WRITER[1]:
+                writer_lines = set(range(function.lineno, (function.end_lineno or function.lineno) + 1))
+    is_models = where.replace("\\", "/").endswith("audit/models.py")
+    for node in ast.walk(tree):
+        if getattr(node, "lineno", None) in writer_lines:
+            continue
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name) and func.id in _AUDIT_MODELS:
+                violations.append(f"{where}:{node.lineno}: builds an audit row outside audit.services._append")
+            elif (
+                isinstance(func, ast.Attribute)
+                and func.attr in _AUDIT_WRITES
+                and not is_models
+                and _names_in(func.value) & _AUDIT_MODELS
+            ):
+                violations.append(f"{where}:{node.lineno}: {func.attr}() on an audit model outside the writer")
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and not is_models
+            and _AUDIT_TABLES.search(node.value)
+            and re.search(r"\b(update|delete|insert|truncate)\b", node.value, re.I)
+        ):
+            violations.append(f"{where}:{node.lineno}: SQL that writes an audit table")
+    return violations

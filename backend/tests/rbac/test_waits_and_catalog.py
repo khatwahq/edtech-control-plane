@@ -3,7 +3,6 @@ the catalog's own rules."""
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
 
 import pytest
@@ -13,6 +12,7 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from accounts.models import StaffUser
+from audit.models import AuditEvent
 from rbac import catalog
 from tests.accounts.conftest import make_user
 
@@ -48,7 +48,8 @@ def test_an_owner_ends_another_users_wait_with_step_up_and_reason(owner, clock, 
     assert target.user.dangerous_suspended_until is None and not target.user.dangerous_return_notice_pending
     assert target.get("/api/me/").json()["permissions"] == {"users.view": "all", "users.manage": "all"}
     assert {m.to[0] for m in mail.outbox} == {target.user.email, other_owner.email, owner.user.email}
-    assert any("users.dangerous_wait_cancelled" in r.getMessage() for r in caplog.records)
+    [event] = AuditEvent.objects.filter(action="users.dangerous_wait_cancelled")
+    assert event.actor_id == owner.user.pk and event.details["reason_given"] is True
 
 
 def test_wait_cancel_needs_a_reason_and_a_wait_and_never_on_yourself(owner, clock):
@@ -91,9 +92,8 @@ def test_a_recovery_code_suspension_is_announced_once_when_it_ends(owner, caplog
         assert accounts.announce_returned_permissions() == 1
         assert accounts.announce_returned_permissions() == 0  # once
     assert {m.to[0] for m in mail.outbox} == {user.email, owner.user.email}
-    events = [json.loads(r.getMessage()[6:]) for r in caplog.records if r.name == "audit"]
-    assert [e["action"] for e in events] == ["users.dangerous_permissions_returned"]
-    assert events[0]["actor_type"] == "system"
+    [event] = AuditEvent.objects.filter(action="users.dangerous_permissions_returned")
+    assert (event.actor_id, event.actor_label, event.target_id) == (None, "system", str(user.pk))
 
 
 def test_the_beat_tasks_are_scheduled():
@@ -122,7 +122,10 @@ def test_catalog_entries_have_labels_scopes_and_a_dangerous_flag():
         assert isinstance(permission.dangerous, bool)
     assert catalog.get("roles.manage").dangerous and catalog.get("users.manage").dangerous
     assert not catalog.get("users.view").dangerous
-    assert catalog.get("audit.view").reserved and catalog.get("sessions.revoke_any").reserved
+    assert catalog.get("sessions.revoke_any").reserved
+    # PR 4: audit.view is used (GET /api/audit/), not dangerous, scopes all and own (own: the events you did).
+    audit_view = catalog.get("audit.view")
+    assert not audit_view.reserved and not audit_view.dangerous and audit_view.scopes == ("all", "own")
 
 
 def test_catalog_is_frozen_after_startup_and_refuses_bad_entries(monkeypatch):

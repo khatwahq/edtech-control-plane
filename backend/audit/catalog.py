@@ -1,0 +1,134 @@
+"""The audit action catalog: a FIXED list in code, like the permission catalog (rbac.catalog).
+
+Each action names the fields its ``details`` may carry (a whitelist, enforced by ``audit.services.record``). A refused
+event may also carry ``refusal`` (the stable code of the refusal). Nothing here may hold a secret: a detail field
+whose name looks like one is refused when this module is imported, and ``record`` refuses it again at run time.
+
+To add an event: add an ``Action`` here (key ``<area>.<event>``, its detail fields), call ``audit.services.record``
+inside the transaction of the change it describes, and extend the scrub test (tests/audit). See DEVELOPMENT.md, "Audit
+log".
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from django.core.exceptions import ImproperlyConfigured
+
+SUCCESS, REFUSED = "success", "refused"
+OUTCOMES = (SUCCESS, REFUSED)
+
+# A detail field name containing one of the first group anywhere, or one of the second as a whole ``_``-separated
+# word, is refused: secrets, one-time values, session and link identifiers and personal data never go into ``details``.
+_FORBIDDEN_ANYWHERE = re.compile(r"pass|secret|token|cookie|otp|seed|hmac|nonce|cipher|signature", re.I)
+_FORBIDDEN_WORDS = frozenset(
+    {"code", "codes", "key", "keys", "session", "sessions", "sid", "link", "links", "url", "email", "phone", "mac"}
+)
+_KEY = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+
+
+def forbidden_field(name: str) -> bool:
+    """True if a details field with this name could carry a secret or personal data."""
+    lowered = str(name).lower()
+    return bool(_FORBIDDEN_ANYWHERE.search(lowered)) or bool(set(lowered.split("_")) & _FORBIDDEN_WORDS)
+
+
+@dataclass(frozen=True)
+class Action:
+    key: str
+    label: str
+    details: frozenset[str]
+
+
+_actions: dict[str, Action] = {}
+
+
+def _register(key: str, label: str, *details: str) -> None:
+    if not _KEY.match(key) or key in _actions:
+        raise ImproperlyConfigured(f"audit action {key!r} is malformed or registered twice")
+    bad = sorted(field for field in (*details, "refusal") if forbidden_field(field))
+    if bad:
+        raise ImproperlyConfigured(f"audit action {key!r}: forbidden detail field(s) {bad}")
+    _actions[key] = Action(key, label, frozenset(details))
+
+
+def get(key: str) -> Action:
+    try:
+        return _actions[key]
+    except KeyError:
+        raise KeyError(f"unknown audit action {key!r}") from None
+
+
+def actions() -> list[Action]:
+    return sorted(_actions.values(), key=lambda action: action.key)
+
+
+# Free text a person typed (a reason, a role name) is never stored: only whether a reason was given, ids and keys.
+# ``auth.session_revoked``'s ``reason`` is a fixed code set by the code (logout, idle_timeout, totp_reset, ...).
+
+# --- sign-in and sessions (accounts) ----------------------------------------------------------------------------------
+_register("auth.signed_in", "Signed in (password and second factor)", "via")
+_register("auth.signed_out", "Signed out")
+_register("auth.session_revoked", "Session(s) ended by the system or another action", "reason", "count")
+_register("auth.session_ip_changed", "The session's network changed (a step-up is asked before the next write)")
+_register("auth.lockout", "Sign-in locked for an address after repeated failures", "failures", "locked_seconds")
+_register("auth.new_session_email_sent", "New sign-in notice handed to the mail backend")
+_register("auth.recovery_code_used", "Signed in with a recovery code", "dangerous_suspended_until")
+_register("auth.mfa_enrolled", "Authenticator (TOTP) enrolment confirmed", "after_recovery", "via_invitation")
+_register("auth.recovery_codes_regenerated", "Recovery codes replaced")
+_register("auth.step_up", "Step-up confirmation", "purpose")
+_register("auth.password_reset_requested", "Password reset link made for an eligible account (emailed next)")
+_register("auth.password_reset_completed", "Password changed through a single-use link", "via")
+_register("auth.enrolment_started", "Enrolment link redeemed")
+_register("auth.invitation_accepted", "Invitation accepted (password set)")
+
+# --- staff users (accounts, rbac.staff) -------------------------------------------------------------------------------
+_register("users.invited", "Staff user invited", "roles", "dangerous")
+_register("users.invitation_resent", "Invitation sent again", "invitations_closed")
+_register("users.invitation_cancelled", "Invitation cancelled", "revoked_count", "invitations_closed")
+_register("users.deactivated", "Staff user deactivated", "revoked_count", "invitations_closed", "dangerous_held")
+_register("users.reinvited", "Deactivated staff user invited again", "roles", "dangerous")
+_register("users.activated", "Invited staff user activated", "dangerous", "dangerous_effective_at")
+_register("users.totp_reset", "Authenticator reset by an Owner", "reason_given", "dangerous_suspended_until")
+_register(
+    "users.dangerous_wait_cancelled", "Dangerous-permission wait cancelled", "reason_given", "suspended_until_before"
+)
+_register("users.dangerous_permissions_returned", "Dangerous permissions active again", "suspended_until")
+_register(
+    "users.roles_set",
+    "Roles assigned",
+    "roles_before",
+    "roles_after",
+    "permissions_before",
+    "permissions_after",
+    "dangerous_gained",
+)
+
+# --- roles and grants (rbac) ------------------------------------------------------------------------------------------
+_register("roles.created", "Role created", "permissions_after")
+_register(
+    "roles.updated",
+    "Role edited",
+    "renamed",
+    "description_changed",
+    "permissions_before",
+    "permissions_after",
+)
+_register("roles.deleted", "Role deleted", "permissions_before")
+_register(
+    "grants.dangerous_wait_started",
+    "Dangerous permission granted (waits, or made immediate by an Owner)",
+    "permissions",
+    "effective_at",
+    "immediate",
+    "reason_given",
+    "via_role",
+)
+_register("grants.became_effective", "A delayed grant became effective", "permission", "role", "effective_at")
+
+# --- host commands (actor "host") -------------------------------------------------------------------------------------
+_register("host.create_owner", "First Owner created on the host")
+_register("host.recover_owner", "Owner recovered on the host", "sign_in_reset", "dangerous_suspended_until")
+_register("host.make_owner", "Staff user made an Owner on the host", "roles_before")
+_register("host.remove_owner", "Owner moved to another role on the host", "role_after")

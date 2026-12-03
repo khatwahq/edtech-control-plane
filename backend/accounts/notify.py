@@ -24,11 +24,14 @@ from .models import StaffUser
 logger = logging.getLogger("accounts.notify")
 
 
-def email_user(user: StaffUser, subject: str, body: str) -> None:
+def email_user(user: StaffUser, subject: str, body: str) -> bool:
+    """True once the mail backend accepted the message."""
     try:
         send_mail(f"[Control Plane] {subject}", body, settings.DEFAULT_FROM_EMAIL, [user.email])
     except Exception:  # an email outage must not break a login or a recovery; it is logged without the body
         logger.error("email to user %s failed: %s", user.pk, subject)
+        return False
+    return True
 
 
 def owners(subject: str, body: str, *, exclude: StaffUser | None = None) -> None:

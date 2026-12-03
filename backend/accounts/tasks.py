@@ -25,9 +25,11 @@ def send_new_session_email(session_id: str) -> None:
     # guard: unscoped-ok: committed sign-in task reads only its own session and recipient
     session = UserSession.objects.select_related("user").filter(pk=session_id).first()
     if session and session.mfa_at:
-        notify.email_user(
+        sent = notify.email_user(
             session.user,
             "New sign-in",
             f"Time (UTC): {session.mfa_at.astimezone(UTC).isoformat()}\n"
             f"Network: {session.sign_in_network}\nUser agent: {session.user_agent[:200]}",
         )
+        if sent:
+            services.record_new_session_email(session)

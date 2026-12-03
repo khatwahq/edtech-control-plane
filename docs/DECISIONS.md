@@ -39,6 +39,11 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     default). Every change of a client's approval setting takes effect 24 h later and notifies all Owners. Every live deploy
     made under `single` sends a Telegram alert. Whoever removes, deactivates or re-grants a `deploy.approve` holder cannot deploy
     alone (`single_holder` or `single`) for 30 days afterwards (SECURITY_AND_PERMISSIONS.md §6.1 rule 11).
+16. **Audit log: a hash chain is enough for now** (Moataz, 2026-12-03). The audit log is an append-only table whose
+    rows form an HMAC hash chain; shipping it off the host to an object-lock bucket is **deferred**, to be done before
+    the first real use (PHASES.md). Nobody can edit or delete an audit row through the application, not even an
+    Owner. Until the bucket exists, the owner stores the chain head off the server (`audit_anchor`,
+    SECURITY_AND_PERMISSIONS.md §7), which is what limits a host-level rewrite.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
