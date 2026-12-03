@@ -78,3 +78,19 @@ def past(hours: int = 25):
 @pytest.fixture
 def owner(db, clock):
     return sign_in(clock, "owner@example.test", owner=True)
+
+
+@pytest.fixture
+def commit_per_request(monkeypatch, django_capture_on_commit_callbacks):
+    """In production each request commits at its end, and the callbacks it registered with ``on_commit`` (emails,
+    notices) run then. Inside a test's transaction they never would: this runs them at the end of each test-client
+    request. Callbacks of a block that rolled back are discarded by Django, as in production."""
+    from django.test import Client
+
+    original = Client.request
+
+    def request(self, **kwargs):
+        with django_capture_on_commit_callbacks(execute=True):
+            return original(self, **kwargs)
+
+    monkeypatch.setattr(Client, "request", request)

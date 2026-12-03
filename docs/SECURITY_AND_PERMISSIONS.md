@@ -39,7 +39,7 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 - Unauthenticated endpoints, the complete list (amended in phase 1 PR 2, owner-confirmed 2026-12-02): login (password
   step), TOTP verify (including a recovery code), TOTP enrolment (needs the enrolment session from the password step at
   first sign-in, or from an enrolment link), the CSRF cookie, the password-reset link (request and confirm), the
-  enrolment link, `/hooks/github/` (HMAC), `/hooks/backup/` (per-server HMAC), the control plane's own health
+  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/backup/` (per-server HMAC), the control plane's own health
   (`{"status":"ok"}`). The registry has its own auth (§4.3). Each one is on the endpoint guard's allowlist with its
   reason (`backend/tests/guards/runtime_checks.py`); the guard also fails on any other route whose permissions are not
   the standard deny-by-default set. Links are single-use and short-lived, compared in constant time, rate-limited,
@@ -397,9 +397,52 @@ Added after review:
 - **Rule 9**: applies to role assignment and to the Owner's TOTP reset and wait cancel. Pending and suspended permissions
   of the target count. A suspended Owner cannot exercise Owner authority, including reset, wait cancellation and
   immediate grants. They retain Owner protection and remain eligible for last-Owner recovery.
-- **Not built in PR 3**: invitations (no endpoint exists; `rbac.services.set_roles` is the check an invitation must
-  call), user deactivation, the rule-11 approver-removal bar (`deploy.approve` arrives with phase 3), and the four default
-  roles beyond Owner (Admin, Operator and Viewer are made almost only of phase-2+ permissions; an Owner creates roles).
+- **Not built in PR 3**: invitations and user deactivation (both added in PR 3d, below), the rule-11 approver-removal bar
+  (`deploy.approve` arrives with phase 3), and the four default roles beyond Owner (Admin, Operator and Viewer are made
+  almost only of phase-2+ permissions; an Owner creates roles).
+
+### 6.1b As built in phase 1 PR 3d (invitations and deactivation; `rbac/staff.py`)
+
+- **No Invitation model.** An invited person is a `StaffUser` that is active with `activated_at` null: no usable password,
+  no TOTP, `enrolment_link_required`. Status for the Staff page: `invited`, `active` or `inactive`. An invited account
+  holds **nothing usable** whatever its roles (`permissions_of` gives nothing before activation; beat records no grant
+  for it) and never signs in with a password (no failure is counted for it, so nobody can lock its address and burn
+  its link from outside).
+- **Invite** (`POST /api/users/`: email, optional name, role ids; `users.manage`). The actor holds every permission of
+  every role at its scope (rule 3); never the Owner role; a role with a dangerous permission needs a fresh step-up
+  `users.invite` (spent last, inside the transaction). An existing address, whatever its state, is `409 email_taken`
+  for the inviter (who may list every user anyway); two concurrent invitations of one address make one account.
+- **The link** is the enrolment link (keyed digest, 30 min, single use, 5 attempts). It is created in the invitation's
+  transaction and emailed only **after the commit**, from that request (no task argument, no response, no log or audit
+  carries it). The email has a fixed subject and plain-text body; no name or other request text is put in it.
+  Invitations, resends and re-invitations are limited to **10 per hour per actor** (`invitation_actor`).
+- **Accepting**: `POST /api/auth/enrolment-link/` with the token, the invited address and `new_password` (an enrolment
+  link after a TOTP reset still takes `password`; each kind of link refuses the other form). The policy is answered
+  first without an attempt; one conditional update reserves an attempt before the address is checked; the password is
+  hashed with no lock held; then the account row is locked and must still be the same invitation. The result is an
+  enrolment session.
+- **Activation** is the confirmation of that first TOTP enrolment, under the account row lock. Every dangerous
+  permission of the account's roles starts its 24 h wait **then** (rule 6), whatever was set at invitation time, and all
+  Owners are notified then. An Owner cannot make an invited account's grant immediate (`not_activated`).
+- **Resend** (`POST /api/users/<id>/resend-invitation/`) burns every unspent link, revokes every session (an enrolment
+  started with the old link included) and makes a password chosen with the old link unusable, then emails a new link.
+  **Cancel** (`POST /api/users/<id>/cancel-invitation/`) closes the never-activated account like a deactivation.
+- **Deactivate** (`POST /api/users/<id>/deactivate/`): `users.manage` and a fresh step-up `users.deactivate`; never
+  oneself; never an Owner (host commands only); rule 9 with pending and suspended permissions; an invited account is
+  cancelled instead. In ONE transaction, under the account row lock: inactive (one conditional update), every session
+  revoked, every step-up proof and pending TOTP seed cleared, every unspent link burnt, recovery codes and address locks
+  deleted, the pending "permissions are back" notice dropped. All Owners are told when the account held a dangerous
+  permission (pending and suspended included). Role changes on an inactive account are refused (`user_inactive`).
+- **Reactivation is a re-invitation** (`POST /api/users/<id>/reinvite/`, role ids): rule 9 on the old roles and rule 3
+  on both old and new roles (as `set_roles`), step-up `users.reinvite` for a dangerous role, never an Owner. The account
+  returns to `invited` with every credential wiped (password unusable, TOTP seed cleared, recovery codes, links,
+  sessions, waits and locks gone), `invited_by`/`invited_at` set anew, exactly the chosen roles, and a new link.
+- **Lock order** (documented in `rbac/services.py`): the account row, its UserRole rows, Role rows, then its links and
+  sessions. `reset_password` now locks the account row before claiming its link (the old order could deadlock against a
+  deactivation, which holds the row and burns the links).
+- Every action is audited (`users.invited`, `users.invitation_resent`, `users.invitation_cancelled`, `users.activated`,
+  `users.deactivated`, `users.reinvited`, plus `user.role_granted`/`user.role_revoked`); no payload carries a link,
+  token or code.
 
 ### 6.2 Catalog v0
 

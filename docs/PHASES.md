@@ -93,6 +93,7 @@ Authentication items carried from the independent review of PR #6 were completed
 
 ### RBAC follow-ups after PR 3
 
-- PR 3d adds the invitations endpoint and staff deactivation before the frontend pages.
+- PR 3d adds the invitations endpoint and staff deactivation before the frontend pages (done:
+  SECURITY_AND_PERMISSIONS.md §6.1b).
 - Phase 2 or later adds the default roles beyond Owner.
 - Phase 3 implements the approver-removal rule for `deploy.approve`.

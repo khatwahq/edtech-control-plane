@@ -185,6 +185,8 @@ REST_FRAMEWORK = {
         "link_ip": "5/min",
         "reset_account": "3/hour",
         "step_up_session": "5/min",
+        # phase 1 PR 3d: invitations, resends and re-invitations per actor (each sends an email)
+        "invitation_actor": "10/hour",
     },
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],

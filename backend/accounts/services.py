@@ -41,6 +41,9 @@ STEP_UP_PURPOSES = {
     "users.reset_totp": "reset another user's TOTP (Owner)",
     "users.cancel_wait": "end another user's dangerous-permission wait now (Owner)",
     "rbac.dangerous_grant": "grant a dangerous permission, or a role that holds one",
+    "users.invite": "invite a staff user with a role that holds a dangerous permission",
+    "users.reinvite": "re-invite a deactivated staff user with a role that holds a dangerous permission",
+    "users.deactivate": "deactivate a staff user",
     "session.ip_changed": "the network changed; confirm before the next write",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
@@ -309,6 +312,8 @@ def _same_password(user_id, verified: str) -> StaffUser | None:
     user = _lock_user(user_id)
     if user.password != verified or not user.is_active:  # guard: not-a-secret: compares two stored hashes
         return None
+    if user.activated_at is None:  # an invited account enrols only through accept_invitation
+        return None
     return user
 
 
@@ -321,7 +326,9 @@ def password_login(email: str, password: str, request) -> UserSession | None:
     a password reset that commits in between fails the sign-in instead of leaving a session from the old password."""
     user = _find_user(email)
     reason = ""
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.activated_at is None:
+        # An invited account has no usable password and signs in only through its invitation link; like an unknown
+        # or inactive account it counts no failure, so nobody can lock its address and burn its link from outside.
         _dummy_password_check(password)
         password_ok = False
     elif _is_locked(user, request):
@@ -333,7 +340,7 @@ def password_login(email: str, password: str, request) -> UserSession | None:
         password_ok = check_password(password, user.password)
         if password_ok and user.enrolment_link_required:
             reason = "enrolment link required"
-    if user is not None and user.is_active and not reason and not password_ok:
+    if user is not None and user.is_active and user.activated_at is not None and not reason and not password_ok:
         register_failure(user, request)
     session = None
     if password_ok and not reason:
@@ -518,9 +525,17 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
         return None
     user = session.user
     value = vault.encrypt(secret, table=_USER_TOTP[0], row_id=str(user.pk), field=_USER_TOTP[1])
+    activation = None
     with transaction.atomic():
+        # Lock order step 1 (rbac.services): the account row, before its roles, links and sessions. A deactivation
+        # or cancellation that committed first is seen here, and one that comes later waits for this commit and then
+        # revokes the session made here.
+        locked = _lock_user(user.pk)
+        if not locked.is_active:
+            transaction.set_rollback(True)
+            return None
         # guard: unscoped-ok: a write on the account row that owns this enrolment session
-        StaffUser.objects.filter(pk=user.pk).update(
+        StaffUser.objects.filter(pk=user.pk, is_active=True).update(
             totp_key_version=value.key_version,
             totp_nonce=value.nonce,
             totp_ciphertext=value.ciphertext,
@@ -531,6 +546,8 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
             last_login=timezone.now(),
         )
         user.refresh_from_db()
+        if user.activated_at is None:
+            activation = _activate(user, request, session)
         _clear_failures(user)
         codes = generate_recovery_codes(user)
         revoke_all(user, "totp_enrolled", request, keep=session)
@@ -546,6 +563,8 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
             transaction.set_rollback(True)  # revoked meanwhile: keep the earlier seed and codes
             return None
     _queue_session_notice(session)
+    if activation is not None:
+        _announce_activation(user, activation)
     _record(
         "auth.totp.enrolled",
         request,
@@ -563,6 +582,37 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
         "A new authenticator app was enrolled for your account and your other sessions were signed out.",
     )
     return codes
+
+
+def _activate(user: StaffUser, request, session: UserSession) -> dict:
+    """Inside confirm_enrolment's transaction, under the account row lock: the invited account becomes active now,
+    and every dangerous permission its roles hold starts its 24 h wait from this moment (rbac)."""
+    from rbac import services as rbac  # rbac depends on accounts; imported here to keep the import graph acyclic
+
+    now = timezone.now()
+    # guard: unscoped-ok: a conditional write on the locked account row (activation happens once)
+    StaffUser.objects.filter(pk=user.pk, is_active=True, activated_at__isnull=True).update(activated_at=now)
+    user.activated_at = now
+    waits = rbac.start_waits_on_activation(user, now)
+    _record(
+        "users.activated",
+        request,
+        user=user,
+        session=session,
+        changes={"activated_at": now.isoformat(), **waits},
+    )
+    return waits
+
+
+def _announce_activation(user: StaffUser, waits: dict) -> None:
+    """All Owners are told when an account that holds a dangerous permission is activated (rule 6): the wait runs
+    from now. The subject is fixed text; the address is in the body only."""
+    if waits.get("dangerous"):
+        notify.owners(
+            "Staff account activated with dangerous permissions",
+            f"Account: {user.email}\nDangerous permissions: {', '.join(waits['dangerous'])}\n"
+            f"Effective from (UTC): {waits['dangerous_effective_at']}",
+        )
 
 
 # --- recovery codes -------------------------------------------------------------------------------------------------
@@ -791,9 +841,13 @@ def reset_password(token: str, new_password: str, code: str, request) -> StaffUs
         raise LinkError
     encoded = make_password(new_password)  # hashed before the row lock, never under it
     with transaction.atomic():
+        # Lock order (rbac.services): the account row first, then its link, as a deactivation takes them; claiming
+        # the link first would deadlock against a deactivation that holds the row and burns the links.
+        user = _lock_user(user.pk)  # a sign-in that verified the old hash sees the change and fails
+        if not user.is_active or user.activated_at is None:
+            raise LinkError
         if not spent and not _claim_link(link):
             raise LinkError
-        user = _lock_user(user.pk)  # a sign-in that verified the old hash sees the change and fails
         user.password, user._password = encoded, new_password  # as set_password, without hashing under the lock
         _clear_failures(user)
         user.save(update_fields=["password", "updated_at"])
@@ -807,7 +861,7 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
     """An enrolment link plus the account's email and password gives an ``enrolment`` session. The link alone is
     not enough, and neither is the password alone after a TOTP reset."""
     link = _valid_link(token, {AccountLink.Purpose.ENROLMENT})
-    if link is None:
+    if link is None or link.user.activated_at is None:  # an invitation link is redeemed by accept_invitation
         _dummy_password_check(password)
         raise LinkError
     try:
@@ -835,6 +889,163 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
         raise LinkError
     _record("auth.enrolment_link.used", request, user=user, session=session)
     return session
+
+
+def accept_invitation(token: str, email: str, new_password: str, request) -> UserSession:
+    """An invitation (or re-invitation) link plus the invited address and a new password gives an ``enrolment``
+    session; the account becomes active only when that session confirms a TOTP (``confirm_enrolment``). As with
+    every link: the password policy is answered first without using an attempt (SECURITY §5.1), then ONE conditional
+    update reserves an attempt before the address is checked, the new password is hashed with no lock held, and a
+    short transaction locks the account row, confirms it is still the same invitation (active, not activated, the
+    stored password unchanged: a resend, a cancellation or a deactivation in between fails this) and claims the link."""
+    link = _valid_link(token, {AccountLink.Purpose.ENROLMENT})
+    if link is None or link.user.activated_at is not None:
+        _dummy_password_check(new_password)
+        raise LinkError
+    user = link.user
+    validate_password(new_password, user)  # ValidationError: the caller shows the policy messages (no attempt used)
+    try:
+        spent = _reserve_attempt(link)
+    except LinkError:
+        _dummy_password_check(new_password)
+        raise
+    if not constant_time_equals(user.email, StaffUserManager.normalize(email)):
+        _dummy_password_check(new_password)
+        _link_failure(link, request, "auth.invitation.failed", "email", spent)
+        raise LinkError
+    stored = user.password
+    encoded = make_password(new_password)  # hashed before the row lock, never under it
+    with transaction.atomic():
+        current = _lock_user(user.pk)
+        # guard: not-a-secret: compares two stored (unusable) password values to detect a resend in between
+        same_invitation = current.password == stored
+        if not current.is_active or current.activated_at is not None or not same_invitation:
+            raise LinkError
+        if not spent and not _claim_link(link):
+            raise LinkError
+        # guard: unscoped-ok: a write on the locked account row of this invitation
+        StaffUser.objects.filter(pk=current.pk).update(password=encoded, updated_at=timezone.now())
+        current.password = encoded
+        _clear_failures(current)
+        session = create_session(current, request, Stage.ENROLMENT, via_enrolment_link=True)
+    _record("auth.invitation.accepted", request, user=current, session=session)
+    return session
+
+
+def send_invitation(user: StaffUser, url: str, *, again: bool = False) -> None:
+    """The invitation email: fixed subject, plain text, and the one-time link as its only secret. No name, inviter or
+    other free text from a request is put in it. Called after the commit that made the link."""
+    notify.email_user(
+        user,
+        "You are invited to the control plane",
+        ("A new invitation link was issued; earlier links no longer work.\n\n" if again else "")
+        + "Open this link within 30 minutes, enter this email address, choose a password and enrol an "
+        f"authenticator app:\n\n{url}\n\nIf you did not expect this, ignore this email.",
+    )
+
+
+# --- account lifecycle: the account row is locked by the caller (rbac.staff) ----------------------------------------
+
+
+def _drop_locks(user: StaffUser) -> None:
+    # guard: unscoped-ok: deletes the address locks of the locked account row (it may be inactive in memory)
+    LoginLock.objects.filter(user=user).delete()
+
+
+def _burn_links(user: StaffUser, now) -> int:
+    # guard: unscoped-ok: burns every unspent link of the locked account row
+    return AccountLink.objects.filter(user=user, used_at__isnull=True).update(used_at=now)
+
+
+def _revoke_and_clear(user: StaffUser, reason: str, request, now) -> int:
+    """Every session revoked, and every step-up proof and pending TOTP seed cleared, revoked sessions included."""
+    count = revoke_all(user, reason, request)
+    # guard: unscoped-ok: clears proofs and pending seeds on every session of the locked account row
+    UserSession.objects.filter(user=user).update(
+        step_up_at=None, step_up_purpose="", pending_totp_nonce=None, pending_totp_ciphertext=None
+    )
+    return count
+
+
+def close_account(user: StaffUser, reason: str, request=None) -> dict:
+    """Deactivation (or a cancelled invitation), inside the caller's transaction and after the caller locked the
+    account row (lock order step 1): the account is marked inactive with ONE conditional update, then every unspent
+    link is burnt, every session revoked, every step-up proof and pending TOTP seed cleared, the recovery codes burnt
+    and the address locks dropped. Any later sign-in, link, reset or session check refuses an inactive account. False
+    in ``closed`` when the account was not active (nothing is changed)."""
+    now = timezone.now()
+    # guard: unscoped-ok: a conditional write on the locked account row
+    closed = StaffUser.objects.filter(pk=user.pk, is_active=True).update(
+        is_active=False, dangerous_return_notice_pending=False, updated_at=now
+    )
+    if not closed:
+        return {"closed": False}
+    user.is_active = False
+    links = _burn_links(user, now)
+    sessions = _revoke_and_clear(user, reason, request, now)
+    # guard: unscoped-ok: burns the recovery codes of the locked account row
+    RecoveryCode.objects.filter(user=user).delete()
+    _drop_locks(user)
+    return {"closed": True, "links_burnt": links, "sessions_revoked": sessions}
+
+
+def reset_invitation(user: StaffUser, request=None) -> dict:
+    """A resend, inside the caller's transaction and after the caller locked the row: everything the previous link
+    could have produced stops working (links burnt, sessions revoked, a password chosen with it made unusable)."""
+    now = timezone.now()
+    # guard: unscoped-ok: a conditional write on the locked, invited account row
+    StaffUser.objects.filter(pk=user.pk, is_active=True, activated_at__isnull=True).update(
+        password=make_password(None), updated_at=now
+    )
+    links = _burn_links(user, now)
+    sessions = _revoke_and_clear(user, "invitation_resent", request, now)
+    _drop_locks(user)
+    return {"links_burnt": links, "sessions_revoked": sessions}
+
+
+def reopen_account(user: StaffUser, actor: StaffUser, request=None) -> bool:
+    """Re-invitation of a deactivated account, inside the caller's transaction and after the caller locked the row:
+    the account returns to the invited state with every credential wiped (password unusable, TOTP seed cleared,
+    recovery codes burnt, links burnt, sessions revoked, waits and locks cleared). False if it was not inactive."""
+    now = timezone.now()
+    # guard: unscoped-ok: a conditional write on the locked account row
+    reopened = StaffUser.objects.filter(pk=user.pk, is_active=False).update(
+        is_active=True,
+        activated_at=None,
+        password=make_password(None),
+        totp_key_version=None,
+        totp_nonce=None,
+        totp_ciphertext=None,
+        totp_fingerprint="",
+        totp_confirmed_at=None,
+        last_totp_step=None,
+        enrolment_link_required=True,
+        dangerous_suspended_until=None,
+        dangerous_return_notice_pending=False,
+        invited_by=actor,
+        invited_at=now,
+        updated_at=now,
+    )
+    if not reopened:
+        return False
+    _burn_links(user, now)
+    _revoke_and_clear(user, "reinvited", request, now)
+    # guard: unscoped-ok: burns the recovery codes of the locked account row
+    RecoveryCode.objects.filter(user=user).delete()
+    _drop_locks(user)
+    user.refresh_from_db()
+    return True
+
+
+def lock_account(user_id, *, no_key: bool = False) -> StaffUser:
+    """Lock order step 1 for rbac.staff: the target's account row."""
+    # guard: unscoped-ok: locks the account row of the user the caller found through for_user
+    return StaffUser.objects.select_for_update(no_key=no_key).get(pk=user_id)
+
+
+def email_taken(email: str) -> bool:
+    # guard: unscoped-ok: a uniqueness check for an inviter who may list every staff user; no row is shown
+    return StaffUser.objects.filter(email=StaffUserManager.normalize(email)).exists()
 
 
 # --- Owner and host actions -------------------------------------------------------------------------------------------
@@ -900,7 +1111,7 @@ def create_owner(email: str, name: str, password: str) -> str:
         raise HostCommandError("an active Owner already exists")
     if _find_user(email) is not None:
         raise HostCommandError("a user with this email already exists")
-    user = StaffUser(email=email, name=name, enrolment_link_required=True)
+    user = StaffUser(email=email, name=name, enrolment_link_required=True, activated_at=timezone.now())
     validate_password(password, user)
     user.set_password(password)
     with transaction.atomic():

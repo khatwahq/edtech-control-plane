@@ -57,11 +57,24 @@ class RoleSerializer(StrictModelSerializer):
 
 
 class StaffUserSerializer(StrictModelSerializer):
+    """A staff user for the Staff page: ``status`` is ``invited`` (not activated yet), ``active`` or ``inactive``."""
+
     roles = serializers.SerializerMethodField()
+    status = serializers.CharField(read_only=True)
 
     class Meta:
         model = StaffUser
-        fields = ["id", "email", "name", "is_active", "roles", "dangerous_suspended_until"]
+        fields = [
+            "id",
+            "email",
+            "name",
+            "is_active",
+            "status",
+            "invited_at",
+            "activated_at",
+            "roles",
+            "dangerous_suspended_until",
+        ]
         read_only_fields = fields
 
     def get_fields(self):
@@ -105,6 +118,33 @@ class RoleUpdateSerializer(ClosedSerializer):
     )
     immediate = serializers.BooleanField(required=False, default=False)
     reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+
+class _RoleIds(serializers.ListField):
+    def __init__(self, **kwargs):
+        super().__init__(child=serializers.UUIDField(), allow_empty=True, max_length=50, **kwargs)
+
+    def to_internal_value(self, data):
+        roles = super().to_internal_value(data)
+        if len(set(roles)) != len(roles):
+            raise serializers.ValidationError("Duplicate role ids.")
+        return roles
+
+
+class InviteSerializer(ClosedSerializer):
+    """POST /api/users/: only these fields; nothing else about the account can be set (no mass assignment)."""
+
+    email = serializers.EmailField(max_length=254)
+    name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    roles = _RoleIds()
+
+
+class ReinviteSerializer(ClosedSerializer):
+    roles = _RoleIds()
+
+
+class EmptySerializer(ClosedSerializer):
+    """An action that takes no input: any field is refused."""
 
 
 class RolesSetSerializer(ClosedSerializer):

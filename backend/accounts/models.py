@@ -50,6 +50,10 @@ class StaffUser(AbstractBaseUser, BaseModel):
 
     invited_by = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     invited_at = models.DateTimeField(null=True, blank=True)
+    # Null while the account is invited (an invitation, or a re-invitation after a deactivation): no usable password,
+    # no TOTP, and no permission at all until the person completes the enrolment (rbac.permissions_of). Set when the
+    # first TOTP enrolment of the invitation is confirmed; the 24 h wait for dangerous permissions starts then.
+    activated_at = models.DateTimeField(null=True, blank=True)
     dangerous_suspended_until = models.DateTimeField(null=True, blank=True)
     # Set with a suspension; cleared when the "dangerous permissions are back" notice is sent, or the wait cancelled.
     dangerous_return_notice_pending = models.BooleanField(default=False)
@@ -72,6 +76,13 @@ class StaffUser(AbstractBaseUser, BaseModel):
     def save(self, *args, **kwargs):
         self.email = StaffUserManager.normalize(self.email)
         super().save(*args, **kwargs)
+
+    @property
+    def status(self) -> str:
+        """``inactive`` (deactivated, or an invitation cancelled), ``invited`` (not activated yet) or ``active``."""
+        if not self.is_active:
+            return "inactive"
+        return "invited" if self.activated_at is None else "active"
 
     @property
     def has_totp(self) -> bool:

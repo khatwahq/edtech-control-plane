@@ -121,7 +121,13 @@ def _is_suspended(user, now: datetime) -> bool:
 
 
 def _usable(user) -> bool:
-    return bool(user is not None and getattr(user, "is_authenticated", False) and getattr(user, "is_active", False))
+    """Active and activated: an invited account (``activated_at`` null) holds nothing usable, whatever its roles."""
+    return bool(
+        user is not None
+        and getattr(user, "is_authenticated", False)
+        and getattr(user, "is_active", False)
+        and getattr(user, "activated_at", None) is not None
+    )
 
 
 def _union(grants: Iterable[Grant]) -> dict[str, str]:
@@ -612,12 +618,19 @@ def delete_role(actor, role: Role, *, request=None) -> None:
 
 # --- assignments ------------------------------------------------------------------------------------------------------
 #
-# Lock order, the same in every path that changes who holds what (set_roles, make_owner_on_host,
-# promote_owner_on_host, remove_owner_on_host), so two of them never wait on each other in a cycle:
-#   1. the target user's StaffUser row;
+# Lock order, the same in every path that changes who holds what or what an account can do (set_roles,
+# make_owner_on_host, promote_owner_on_host, remove_owner_on_host, and rbac.staff: invite, resend, cancel, deactivate,
+# reinvite; accounts: confirm_enrolment, accept_invitation, reset_password), so two of them never wait on each other
+# in a cycle:
+#   1. the target user's StaffUser row (one account per transaction; a new invitation inserts its own row);
 #   2. UserRole rows: the Owner role's rows (host paths only, by pk), then the target's own rows (by pk);
-#   3. for set_roles, the current and requested Role rows (by pk). update_role locks the permanent Owner Role
-#      first to serialize shared-role edits, then the edited Role. delete_role locks its Role directly.
+#   3. the current and requested Role rows (by pk). update_role locks the permanent Owner Role first to serialize
+#      shared-role edits, then the edited Role. delete_role locks its Role directly;
+#   4. the target's AccountLink rows (claimed, superseded or burnt);
+#   5. the target's UserSession rows (revoked), then its RecoveryCode and LoginLock rows.
+# A path that touches 4 or 5 of an account it also locks takes 1 first. The statements that touch a link or a
+# session without the account lock are single autocommit updates (an attempt reservation, a session's last-seen
+# time, a step-up proof) and hold their row lock only for that statement.
 
 
 def _gained_dangerous(before: dict[str, str], roles: Iterable[Role]) -> dict[str, list[str]]:
@@ -654,6 +667,10 @@ def set_roles(
     with transaction.atomic():
         # guard: unscoped-ok: lock the target found through for_user while allowing FK references
         target = StaffUser.objects.select_for_update(no_key=True).get(pk=target.pk)
+        if not target.is_active:  # read under the lock: a deactivation that committed first is seen here
+            raise Conflict("This user is deactivated: re-invite them to give them roles.", "user_inactive")
+        if immediate and target.activated_at is None:
+            raise Invalid("An invited user's dangerous permissions wait from activation.", "not_activated")
         # guard: unscoped-ok: assignments of the locked target
         target_rows = UserRole.objects.select_for_update(of=("self",)).select_related("role")
         current = {row.role_id: row for row in target_rows.filter(user=target).order_by("pk")}
@@ -742,6 +759,36 @@ def set_roles(
                 lambda: _announce_dangerous(actor, what, gained_keys, delayed_until, immediate=immediate, reason=reason)
             )
     return [*(row for pk, row in current.items() if pk not in removed_ids), *created]
+
+
+def role_dangerous(role: Role) -> list[str]:
+    """The dangerous permissions a role holds (stored and still valid against the catalog)."""
+    return sorted(key for key in role_permissions(role) if catalog.get(key).dangerous)
+
+
+def start_waits_on_activation(user: StaffUser, now: datetime) -> dict:
+    """Called by accounts.confirm_enrolment when an invited account is activated, under its account row lock (lock
+    order step 1): every assignment's dangerous permissions start their GRANT_DELAY_HOURS wait now, whatever was set
+    at invitation time (rule 6: the wait runs from activation). Nothing is retained: before activation the account
+    held nothing. Locks the account's UserRole rows (step 2)."""
+    # guard: unscoped-ok: assignments of the account row locked by the caller
+    rows = UserRole.objects.select_for_update(of=("self",)).select_related("role").filter(user=user).order_by("pk")
+    dangerous: set[str] = set()
+    delayed_until = now + grant_delay()
+    for row in rows:
+        keys = role_dangerous(row.role) if not row.role.is_system else []
+        dangerous.update(keys)
+        effective_at = delayed_until if keys else now
+        # guard: unscoped-ok: a write on a locked assignment of the account being activated
+        UserRole.objects.filter(pk=row.pk).update(
+            effective_at=effective_at,
+            retained_scopes={},
+            effective_recorded_at=None if keys else now,
+        )
+    return {
+        "dangerous": sorted(dangerous),
+        "dangerous_effective_at": delayed_until.isoformat() if dangerous else None,
+    }
 
 
 # --- the Owner role, host side only -----------------------------------------------------------------------------------
@@ -873,8 +920,11 @@ def record_effective_grants(now: datetime | None = None) -> int:
                 target_id=row.role_id,
                 changes={"permission": row.permission, "scope": row.scope, "effective_at": row.effective_at},
             )
+    # An invited account's waits have not started (start_waits_on_activation sets them at activation).
     # guard: unscoped-ok: system task, nothing is shown to a user
-    for row in UserRole.objects.filter(effective_recorded_at__isnull=True, effective_at__lte=now):
+    for row in UserRole.objects.filter(
+        effective_recorded_at__isnull=True, effective_at__lte=now, user__activated_at__isnull=False
+    ):
         # guard: unscoped-ok: claims the row once, even if two beat runs overlap
         if UserRole.objects.filter(pk=row.pk, effective_recorded_at__isnull=True).update(effective_recorded_at=now):
             count += 1

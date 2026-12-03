@@ -28,6 +28,8 @@ printed). Generate one with
 `python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`.
 
 RBAC migration 0003 preserves assignment dates and grantors while enabling multiple roles.
+Accounts migration 0005 marks every existing account as activated. Other staff join by invitation (`POST /api/users/`);
+in development the invitation email, link included, is printed to the backend console like every other email.
 Run `python manage.py make_owner --email <email>` to replace an active, TOTP-enrolled staff user's roles with Owner.
 Use `python manage.py remove_owner --email <email> --role <name>` or `--no-role` to demote an Owner.
 The last active Owner must remain. Dev Compose starts Celery beat. Its five-minute sweeps record grant expiry
