@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     "audit",
     "vault",
     "fleet",
+    "releases",
 ]
 
 MIDDLEWARE = [
@@ -209,6 +210,7 @@ CELERY_TASK_TIME_LIMIT = env_int("CELERY_TASK_TIME_LIMIT", 30 * 60)
 # beat (ARCHITECTURE.md §1): small idempotent sweeps; each claims its rows with a conditional update.
 CELERY_BEAT_SCHEDULE = {
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},
+    "releases-poll": {"task": "releases.tasks.poll_releases", "schedule": 24 * 60 * 60},
     "accounts-announce-returned-permissions": {
         "task": "accounts.tasks.announce_returned_permissions",
         "schedule": 5 * 60,

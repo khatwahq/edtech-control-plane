@@ -25,6 +25,11 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
+### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
+
+- PR 2c: the releases page in the frontend (list with filters, the poll state, "poll now" with the cooldown answer,
+  withdraw and restore with the 409 rebase, a visible integrity alert).
+
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
 - PR 2c: the fleet pages in the frontend (clients, contacts, servers), including the step-up prompt for
@@ -55,6 +60,11 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
   `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
 
 ## After first deployment
+
+### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
+
+- The GitHub webhook for releases (it needs the panel's public URL): a signed endpoint on the unauthenticated
+  allowlist with a written reason, its signature checked in constant time, the poll kept as the fallback.
 
 ### From: Auth follow-ups after PR 3b (recorded 2026-12-03)
 
@@ -115,6 +125,13 @@ has no endpoint for it:
 
 ## Phase 3 (engine)
 
+### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
+
+- Deployments read releases only through the signed `release.json` (P10); a release row alone is never trusted.
+- Give withdrawal its own dangerous key (the design's `releases.withdraw`) once a withdrawn release blocks deploys.
+- Send an alert (Telegram, with the alerts work) when `integrity_alert` turns on; today it shows in the API and the
+  audit log only.
+
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
 - The `uat -> live` transition: no endpoint writes `Client.stage` yet (it is read-only in the API). It comes with
@@ -138,6 +155,13 @@ has no endpoint for it:
   built in PR 4).
 
 ## Phase 4 and later
+
+### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
+
+- A release's first-seen fields are kept: a later change of `prerelease`, `published_at` or the URL on GitHub is not
+  copied. Decide whether such changes should update the row (not `commit_sha`, which never changes).
+- Clearing an integrity alert after an investigation: no endpoint yet; it should need a dangerous permission or an
+  Owner, with a reason code.
 
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
@@ -227,6 +251,13 @@ has no endpoint for it:
 
 ## Platform and owner items
 
+### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
+
+- P10, the signed `release.json` in the platform repository: the gate before the first live client, and what
+  deployments will trust instead of a tag.
+- On the panel host: set `RELEASES_GITHUB_REPO`, and if the rate limit needs it, a read-only fine-grained token in
+  `RELEASES_GITHUB_TOKEN` (contents: read, on that repository only); rotate it like any secret.
+
 ### From: Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
 
 - Dependabot works with the hashed requirements files (or is replaced by a job that recompiles them).
@@ -241,6 +272,10 @@ has no endpoint for it:
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
 
 ## Open decisions
+
+### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
+
+- What a tag-moved alert should do beyond flagging: withdraw the release automatically, or wait for a person.
 
 ### From: Review notes on PR 2a (recorded 2026-12-03)
 

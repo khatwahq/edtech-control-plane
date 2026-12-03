@@ -1,0 +1,10 @@
+import json
+import socket
+from urllib.parse import quote
+from urllib.request import urlopen
+import http.client as hc
+from requests import get
+import importlib
+
+client = importlib.import_module("httpx")
+mail = __import__("smtplib")

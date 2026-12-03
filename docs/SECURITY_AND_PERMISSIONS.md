@@ -522,6 +522,33 @@ The catalog v0's `clients.edit`/`create`/`archive`, `contacts.*` and `servers.de
 built: no endpoint writes `stage`. A client's contacts are personal data: they are shown with the client's permissions
 and never written to the audit log, which keeps only ids and the names of changed fields.
 
+### 6.2b As built in phase 2 PR 2b (releases: polling, record only)
+
+PR 2b registers two keys in `releases/permission_catalog.py`, scope `all`, not dangerous:
+
+| Permission | Allows |
+| --- | --- |
+| `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`) |
+| `releases.manage` | also start a poll now (`POST /api/releases/poll/`, at most once per 60 s across every caller), withdraw and restore a release (with its `version`) |
+
+The design's `releases.sync` is `releases.manage` here, and `releases.withdraw` (dangerous in the design, because a
+withdrawal will stop deployments) is also `releases.manage` for now: a release gates nothing yet. When deployments
+read releases, withdrawal gets its own dangerous key (PHASES.md).
+
+**Record only until the signed `release.json`.** A tag on GitHub says that a version exists, not that its images are
+the ones the platform built: anyone who can push a tag can make one. So nothing deploys from these rows. The signed
+`release.json` (platform item P10, the gate before the first live client, §4.4) is what deployments will trust.
+
+**Why a moved tag is an alert.** A tag that later points at another commit means history was rewritten or the
+repository was tampered with: the same version name now stands for different code. The panel keeps the first commit
+it saw, sets `integrity_alert`, and records `release.tag_moved` once; it never overwrites the commit.
+
+**The token.** `RELEASES_GITHUB_TOKEN` (optional, read-only) is read from the environment when a poll runs and only
+goes into the Authorization header of requests to `api.github.com`. It is never stored, logged, audited, returned by
+the API or put into an error (a test with a sentinel token searches the logs, every database table, every response
+and every error text). The poll talks to one fixed host over verified TLS, follows no redirect, reads at most 1 MiB
+per response and 5 pages per list, and makes one attempt per poll; failures are fixed codes, never response text.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |

@@ -513,7 +513,7 @@ def scan_pickle(source: str, path: Path) -> list[str]:
 
 # --- 4. app boundaries: another app only through <app>.services / <app>.models ------------------------------------
 
-APPS = {"accounts", "rbac", "audit", "vault", "fleet"}  # core is the base layer and may be imported freely
+APPS = {"accounts", "rbac", "audit", "vault", "fleet", "releases"}  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
 
@@ -882,4 +882,53 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
                         f"{_rel(path)}:{statement.lineno}: field {node.name}.{target.id} looks like a credential; "
                         "the panel stores none (decision 17)"
                     )
+    return violations
+
+
+# --- 12. network code only in releases.github -------------------------------------------------------------------------
+#
+# DECISIONS.md decision 18: the one module that talks to a network service is ``releases.github`` (GitHub's API, one
+# fixed host). Any other project module (``config`` included; tests excluded) importing a network client fails.
+# ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
+# top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
+
+NETWORK_MODULE_ALLOWED = "releases/github.py"  # relative to backend/
+_NETWORK_ROOTS = {"socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc",
+                  "telnetlib", "asyncssh", "paramiko", "websocket", "websockets", "pycurl"}  # fmt: skip
+_NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "urllib.robotparser"}
+
+
+def _network_module(name: str) -> bool:
+    return name.split(".")[0] in _NETWORK_ROOTS or any(
+        name == sub or name.startswith(sub + ".") for sub in _NETWORK_SUBMODULES
+    )
+
+
+def network_scan_files() -> Iterator[Path]:
+    for path in backend_python_files():
+        parts = path.relative_to(BACKEND_ROOT).parts
+        if parts[0] in APPS | {"core", "config"} and "tests" not in parts:
+            yield path
+
+
+def scan_network_imports(source: str, path: Path, rel: str | None = None) -> list[str]:
+    rel = rel if rel is not None else str(path.relative_to(BACKEND_ROOT))
+    if rel == NETWORK_MODULE_ALLOWED:
+        return []
+    violations = []
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in {
+            "__import__",
+            "import_module",
+        }:
+            names = [arg.value for arg in node.args[:1] if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+        for name in names:
+            if _network_module(name):
+                violations.append(f"{rel}:{node.lineno}: imports {name}; network code lives only in releases.github")
+                break
     return violations
