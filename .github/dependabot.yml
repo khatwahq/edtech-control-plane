@@ -80,6 +80,16 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
 
+  # Actions are pinned by commit SHA with the version in a comment; a new major is manual like the rest.
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]

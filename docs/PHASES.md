@@ -157,3 +157,9 @@ Authentication items carried from the independent review of PR #6 were completed
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
 - The SPA's CSP has no `report-to` endpoint: violations are visible only in the browser console. Add a reporting
   endpoint when the API has a place for it.
+- Review notes on PR 3c, all addressed in the PR: the verification script now compares the whole Permissions-Policy
+  list in both modes (it checked two features and skipped the header when live); the image-digest guard also reads
+  `.yaml` files and flow-style `image:` keys; the github-actions updates follow the same minor/patch grouping, cap and
+  manual majors; a missing asset's 404 no longer carries the one-year immutable cache header.
+- Recheck the Permissions-Policy list when browsers add features (`document.permissionsPolicy.allowedFeatures()` in
+  Chrome on the served page must list only `ch-*`).

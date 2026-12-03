@@ -98,10 +98,13 @@ maps no host port for the SPA, only the edge reaches it. Locally: `docker build 
 
 `frontend/nginx/security-headers.conf` is included in every location (an `add_header` in a location replaces the
 inherited ones). It sets the CSP below, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-`Referrer-Policy: same-origin`, a `Permissions-Policy` that denies camera, microphone, geolocation, payment, USB, MIDI,
-screen capture and the motion sensors, and `Cross-Origin-Opener-Policy`/`Cross-Origin-Resource-Policy: same-origin`. The page is
-`Cache-Control: no-store` (its nonce changes per response); `/assets/` are immutable for a year, and a missing asset is a
-404, never the page.
+`Referrer-Policy: same-origin`, a `Permissions-Policy` that denies every policy-controlled feature Chrome knew on 2026-12-03
+except the client hints (`ch-*`, which only choose request headers): 59 features, the SPA uses none. A feature left
+out keeps its browser default, often `self`, so the check compares the list exactly; a feature browsers add later stays
+allowed until it is added (`document.permissionsPolicy.allowedFeatures()` in Chrome lists what is still allowed).
+Allow one only when the app starts using it, and `Cross-Origin-Opener-Policy`/`Cross-Origin-Resource-Policy: same-origin`. The page is
+`Cache-Control: no-store` (its nonce changes per response); `/assets/` are immutable for a year on a 200 only, and a
+missing asset is an uncached 404, never the page.
 
 ```
 default-src 'self'; script-src 'self';
@@ -161,7 +164,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | processes | `shell=True`; `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, also through `import os as o`, `from os import system` and `getattr(os, "system")` |
 | Celery | serializers other than JSON in the configured app; `pickle` in code |
 | CORS | `corsheaders`, `CORS_*` settings or `Access-Control-Allow-Origin` anywhere in the repo; any `Access-Control-*` header on a response |
-| image digests | a Dockerfile `FROM` (other than an earlier stage or `scratch`) or a compose/workflow `image:` that is not `<image>:<tag>@sha256:<64 hex>`, including an image named through a build argument; the scan must find the backend and SPA Dockerfiles, the dev compose file and the CI workflow |
+| image digests | a Dockerfile `FROM` (other than an earlier stage or `scratch`) or a compose/workflow `image:` (`.yml` or `.yaml`, block or flow style) that is not `<image>:<tag>@sha256:<64 hex>`, including an image named through a build argument; the scan must find the backend and SPA Dockerfiles, the dev compose file and the CI workflow |
 | browser storage | `localStorage`, `sessionStorage`, `indexedDB`, an `Authorization` header or a bearer token in `frontend/src` (ESLint enforces the same) |
 | app boundaries | an app importing another app's modules other than `services`/`models` (`core` excepted); the guard's app list must equal the project's own `INSTALLED_APPS` |
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |

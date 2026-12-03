@@ -221,8 +221,9 @@ def test_every_base_image_is_pinned_by_digest():
 
 def test_proof_image_pin_guard_catches_bad_example():
     violations = s.scan_image_pins(_read(FIX / "bad_images.txt"), FIX / "bad_images.txt")
-    # FROM tag only, FROM digest without a tag, FROM via build argument, image: latest, image: tag only, quoted image
-    assert len(violations) == 6, violations
+    # FROM tag only, FROM digest without a tag, FROM via build argument, image: latest, image: tag only, quoted image,
+    # flow-style image (the pinned flow-style one passes)
+    assert len(violations) == 7, violations
 
 
 # --- review of PR #2: snippets the first version missed ----------------------------------------------------------
