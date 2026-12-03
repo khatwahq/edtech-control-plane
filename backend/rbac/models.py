@@ -38,6 +38,9 @@ class Role(BaseModel):
     description = models.CharField(max_length=500, blank=True, default="")
     # The Owner role. Set only by the migration that creates it; never by a serializer (a guard test checks this).
     is_system = models.BooleanField(default=False)
+    # Optimistic concurrency: raised by one in the same transaction as every change of the name, description or
+    # permission map (rbac.services.update_role); an edit must name the version it was made on (409 otherwise).
+    version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(RoleQuerySet)()
 

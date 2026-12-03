@@ -18,7 +18,7 @@ from rbac.models import Role, UserRole
 from tests.accounts.conftest import PASSWORD, code, login, make_user, new_client, post
 from tests.accounts.test_recovery import _enrol, _token
 
-from .conftest import give, make_role, sign_in
+from .conftest import give, make_role, roles_version, sign_in
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("commit_per_request")]
 
@@ -197,7 +197,9 @@ def test_deactivation_answers_409_on_an_inactive_or_invited_account(manager, clo
 def test_roles_cannot_be_given_to_a_deactivated_user(owner, clock):
     target, _ = make_user("target@example.test")
     _deactivate(owner, target, clock)
-    response = owner.send("put", f"/api/users/{target.pk}/roles/", {"roles": [str(make_role({}).pk)]})
+    response = owner.send(
+        "put", f"/api/users/{target.pk}/roles/", {"version": roles_version(target), "roles": [str(make_role({}).pk)]}
+    )
     assert response.status_code == 409 and response.json()["code"] == "user_inactive"
     assert not UserRole.objects.filter(user=target).exists()
 
@@ -307,7 +309,7 @@ def test_the_staff_api_shows_status_and_roles_with_explicit_fields(manager, owne
     assert listing["invited@example.test"]["status"] == "invited"
     assert listing["gone@example.test"]["status"] == "inactive"
     assert listing[manager.user.email]["status"] == "active"
-    expected = {"id", "email", "name", "is_active", "status", "invited_at", "activated_at", "roles"}
+    expected = {"id", "email", "name", "is_active", "status", "invited_at", "activated_at", "roles", "roles_version"}
     assert set(listing[manager.user.email]) == expected  # users.view: no countdown
     detail = manager.get(f"/api/users/{gone.pk}/").json()
     assert set(detail) == expected | {"dangerous_suspended_until"}

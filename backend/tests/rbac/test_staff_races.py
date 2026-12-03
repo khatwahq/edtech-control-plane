@@ -26,7 +26,7 @@ from tests.accounts.conftest import PASSWORD, UA, make_user
 from tests.accounts.test_recovery import _token
 from tests.accounts.test_review_blockers import _in_another_connection, _run_named
 
-from .conftest import give, make_role
+from .conftest import give, make_role, roles_version
 
 RACE = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -132,7 +132,11 @@ def test_set_roles_waiting_behind_a_deactivation_is_refused(monkeypatch):
         results,
     )
     assert entered.wait(timeout=10)  # the account row is locked and marked inactive, not committed yet
-    assigning = _run_named("set_roles", lambda: rbac.set_roles(owner, stale, [role], request=_request(owner)), results)
+    assigning = _run_named(
+        "set_roles",
+        lambda: rbac.set_roles(owner, stale, [role], version=roles_version(stale), request=_request(owner)),
+        results,
+    )
     _wait_until(lambda: _lock_waiters() >= 1, "set_roles to wait on the account row")
     release.set()
     _join(deactivating, assigning)
@@ -156,7 +160,7 @@ def test_a_role_given_just_before_the_deactivation_lock_counts_in_the_subset_che
         if threading.current_thread().name == "deactivate" and not granted:
             # an Owner's role change commits on another connection after the request started, before the lock
             work = lambda: rbac.set_roles(  # noqa: E731
-                owner, target, [bigger], request=_request(owner, rbac.DANGEROUS_GRANT_PURPOSE)
+                owner, target, [bigger], version=1, request=_request(owner, rbac.DANGEROUS_GRANT_PURPOSE)
             )
             _in_another_connection(lambda: granted.update(rows=work()))
         return original(user_id, *args, **kwargs)

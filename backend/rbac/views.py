@@ -14,6 +14,11 @@ narrowed by catalog permissions per method; every queryset comes from ``for_user
 | ``/api/users/<id>/deactivate/`` | | users.manage | | | |
 | ``/api/users/<id>/reinvite/`` | | users.manage | | | |
 
+A role edit (PATCH) and a role assignment (PUT roles) replace a whole list, so each names the version it was made on in
+the body (``version``: the role's ``version``, the user's ``roles_version``). A missing one answers 428
+``version_required``, a stale one 409 ``stale_version`` with the current ``version`` and state (``current``); both only
+after the authorization checks, and nothing is changed.
+
 Dangerous grants also need a fresh step-up (``rbac.dangerous_grant``; for an invitation ``users.invite``, for a
 re-invitation ``users.reinvite``), checked by the service once the request is otherwise valid, so a proof is spent only
 on a change that would happen. Deactivation always needs ``users.deactivate``. Invitations, resends and re-invitations
@@ -33,6 +38,7 @@ from accounts.models import StaffUser
 
 from . import catalog, services, staff
 from . import serializers as s
+from .exceptions import StaleVersion
 from .models import ROLE_READERS, Role
 from .permissions import require, require_any
 from .throttles import InvitationThrottle
@@ -112,16 +118,22 @@ class RoleDetailView(_MethodPermissions):
     def patch(self, request, pk):
         role = self._role(request, pk, "roles.manage")
         data = _valid(s.RoleUpdateSerializer, request, partial=True)
-        role = services.update_role(
-            request.user,
-            role,
-            name=data.get("name"),
-            description=data.get("description"),
-            permissions=data.get("permissions"),
-            immediate=data.get("immediate", False),
-            reason=data.get("reason", ""),
-            request=request._request,
-        )
+        try:
+            role = services.update_role(
+                request.user,
+                role,
+                name=data.get("name"),
+                description=data.get("description"),
+                permissions=data.get("permissions"),
+                immediate=data.get("immediate", False),
+                reason=data.get("reason", ""),
+                version=data.get("version"),
+                request=request._request,
+            )
+        except StaleVersion as exc:  # the actor passed every check: show them the role as it is now
+            current = s.RoleSerializer(self._role(request, pk, "roles.manage")).data
+            exc.extra = {"version": current["version"], "current": current}
+            raise
         return Response(s.RoleSerializer(role).data)
 
     def delete(self, request, pk):
@@ -192,14 +204,20 @@ class StaffUserRolesView(_MethodPermissions):
         roles = list(Role.objects.for_user(request.user, "users.manage").filter(pk__in=data["roles"]))
         if len(roles) != len(data["roles"]):
             raise NotFound("No such role.")
-        services.set_roles(
-            request.user,
-            target,
-            roles,
-            immediate=data.get("immediate", False),
-            reason=data.get("reason", ""),
-            request=request._request,
-        )
+        try:
+            services.set_roles(
+                request.user,
+                target,
+                roles,
+                immediate=data.get("immediate", False),
+                reason=data.get("reason", ""),
+                version=data.get("version"),
+                request=request._request,
+            )
+        except StaleVersion as exc:  # the actor passed every check: show them the user's roles as they are now
+            current = s.StaffUserSerializer(self._target(request, pk), context={"viewer": request.user}).data
+            exc.extra = {"version": current["roles_version"], "current": current}
+            raise
         target.refresh_from_db()
         return Response(s.StaffUserSerializer(target, context={"viewer": request.user}).data)
 

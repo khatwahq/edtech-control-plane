@@ -18,7 +18,7 @@ from rbac.models import Role, UserRole
 from tests.accounts.conftest import PASSWORD, code, make_user, new_client, post
 from tests.accounts.test_recovery import _enrol, _token
 
-from .conftest import make_role, sign_in
+from .conftest import make_role, roles_version, sign_in
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("commit_per_request")]
 
@@ -328,12 +328,17 @@ def test_roles_changed_before_activation_also_wait_from_activation(owner, clock)
     role = make_role({"roles.manage": "all"})
     path = f"/api/users/{invited.pk}/roles/"
     # set_roles on an invited account: the gain is dangerous (step-up), and immediate is refused
-    assert owner.send("put", path, {"roles": [str(role.pk)]}).json()["code"] == "step_up_required"
+    assert (
+        owner.send("put", path, {"version": roles_version(invited), "roles": [str(role.pk)]}).json()["code"]
+        == "step_up_required"
+    )
     owner.step_up(clock)
-    immediate = owner.send("put", path, {"roles": [str(role.pk)], "immediate": True, "reason": "x" * 12})
+    immediate = owner.send(
+        "put", path, {"version": roles_version(invited), "roles": [str(role.pk)], "immediate": True, "reason": "x" * 12}
+    )
     assert immediate.status_code == 400 and immediate.json()["code"] == "not_activated"
     owner.step_up(clock)
-    assert owner.send("put", path, {"roles": [str(role.pk)]}).status_code == 200
+    assert owner.send("put", path, {"version": roles_version(invited), "roles": [str(role.pk)]}).status_code == 200
     UserRole.objects.filter(user=invited).update(effective_at=timezone.now() - timedelta(days=3))
     client, _, _ = _activate(_token(_link_from_mail()), invited.email, clock)
     assert "roles.manage" not in client.get("/api/me/").json()["permissions"]

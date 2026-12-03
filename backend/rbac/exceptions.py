@@ -25,5 +25,19 @@ class Conflict(RbacError):
     status_code = status.HTTP_409_CONFLICT
 
 
+class VersionRequired(RbacError):
+    """A whole-list write that does not name the version it was made on (428 Precondition Required)."""
+
+    status_code = status.HTTP_428_PRECONDITION_REQUIRED
+
+
+class StaleVersion(Conflict):
+    """The role or role set changed after the version the write names: nothing was changed. The view adds the
+    current ``version`` and the current state (``current``) to the answer."""
+
+    def __init__(self):
+        super().__init__("Changed by someone else meanwhile: reload, review and save again.", "stale_version")
+
+
 class HostError(Exception):
     """A host-side command refused (management commands turn it into a CommandError)."""

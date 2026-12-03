@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.db.models.functions import Lower
 from django.utils import timezone
 
@@ -41,7 +42,7 @@ from audit import services as audit
 from core.querysets import ALL, OWN
 
 from . import catalog
-from .exceptions import Conflict, Forbidden, HostError, Invalid
+from .exceptions import Conflict, Forbidden, HostError, Invalid, StaleVersion, VersionRequired
 from .models import Role, RolePermission, UserRole
 
 DANGEROUS_GRANT_PURPOSE = "rbac.dangerous_grant"
@@ -331,6 +332,28 @@ def _session(request):
     return getattr(request, "staff_session", None)
 
 
+# --- optimistic concurrency -------------------------------------------------------------------------------------------
+#
+# A role edit and a role assignment replace a whole list, so each names the version it was made on (``Role.version``,
+# ``StaffUser.roles_version``). The service compares it inside its transaction, on the row it already holds locked,
+# after every authorization check (so an actor who may not act gets the same refusal whatever the version) and before
+# any other check or write. A refused or no-op write changes nothing and leaves the version as it was; a step-up retry
+# replays the original version and meets the same comparison.
+
+
+def _check_version(seen: int | None, current: int) -> None:
+    if seen is None:
+        raise VersionRequired("Name the version this change was made on.", "version_required")
+    if seen != current:
+        raise StaleVersion()
+
+
+def _bump_roles_version(user: StaffUser) -> None:
+    """Raises the user's role-set version by one; the caller holds the user's account row lock."""
+    # guard: unscoped-ok: the account row this transaction holds locked
+    StaffUser.objects.filter(pk=user.pk).update(roles_version=F("roles_version") + 1)
+
+
 # --- the actor, read again under the lock ----------------------------------------------------------------------------
 #
 # Every role and lifecycle operation (create_role, update_role, delete_role, set_roles; rbac.staff: invite, resend,
@@ -492,6 +515,7 @@ def update_role(
     permissions: dict[str, str] | None = None,
     immediate: bool = False,
     reason: str = "",
+    version: int | None,
     request=None,
 ) -> Role:
     if role.is_system:
@@ -521,6 +545,7 @@ def update_role(
             _check_grantable(actor_permissions, current)  # you cannot strip what you could not grant
             wanted = current if wanted is None else wanted
             _check_grantable(actor_permissions, wanted)
+            _check_version(version, role.version)  # after every authorization check, before any other
             if wanted.keys() & (rows.keys() - current.keys()):
                 raise Invalid("Remove an obsolete grant before granting it again.", "remove_then_add")
             added = {k: s for k, s in wanted.items() if k not in rows}
@@ -557,7 +582,8 @@ def update_role(
                 role.name = new_name
             if description is not None:
                 role.description = description
-            if (role.name, role.description) != (name_before, description_before):
+            renamed = (role.name, role.description) != (name_before, description_before)
+            if renamed:
                 role.save(update_fields=["name", "description", "updated_at"])
                 _record(
                     "role.updated",
@@ -633,6 +659,9 @@ def update_role(
                     reason=reason,
                     changes={"permissions": gained_keys},
                 )
+            if renamed or added or changed or removed:  # a no-op edit keeps its version
+                role.version += 1
+                role.save(update_fields=["version", "updated_at"])
             _revoke_if_lost(holders, before, request)
             if gained_keys:  # rule 6: all Owners are told when a holder's effective set will gain a dangerous key
                 keys, what = list(gained_keys), f"added to the role {role.name} ({gainers} holder(s) gain it)"
@@ -707,6 +736,7 @@ def set_roles(
     *,
     immediate: bool = False,
     reason: str = "",
+    version: int | None,
     request=None,
 ) -> list[UserRole]:
     """Gives ``target`` exactly ``roles`` (any number; an empty list removes them all). The difference with what they
@@ -737,10 +767,11 @@ def set_roles(
             raise Invalid("A role was deleted or changed meanwhile; reload and try again.", "role_changed")
         _require(actor_permissions, "users.manage")
         check_can_act_on(actor, target, actor_permissions=actor_permissions)
-        if not added_ids and not removed_ids:
-            return list(current.values())
         for role_id in sorted(added_ids | removed_ids):  # you give or take only roles you could have built yourself
             _check_grantable(actor_permissions, role_permissions(locked[role_id]))
+        _check_version(version, target.roles_version)  # after every authorization check, before any other
+        if not added_ids and not removed_ids:  # a no-op keeps its version
+            return list(current.values())
         now = timezone.now()
         before = permissions_of(target, now=now)
         gained = _gained_dangerous(before, (locked[pk] for pk in sorted(added_ids)))
@@ -804,6 +835,7 @@ def set_roles(
                 reason=reason,
                 changes={"roles": [str(pk) for pk in sorted(gained)], "permissions": gained_keys},
             )
+        _bump_roles_version(target)
         _revoke_if_lost([target], {target.pk: before}, request)  # only if the effective set lost a dangerous key
         if gained_keys:
             names = ", ".join(locked[pk].name for pk in sorted(gained))
@@ -875,6 +907,7 @@ def make_owner_on_host(user: StaffUser) -> None:
         if UserRole.objects.filter(user=user).exists():  # guard: unscoped-ok: host-side command
             raise HostError("a new Owner must not hold another role")
         _give_owner_role(user, owner, timezone.now())
+        _bump_roles_version(user)
         audit.record("owner.role_granted_on_host", actor_type="host", target_type="staff_user", target_id=user.pk)
 
 
@@ -901,6 +934,7 @@ def promote_owner_on_host(user: StaffUser) -> list[str]:
         for row in rows:
             row.delete()
         _give_owner_role(user, owner, now)
+        _bump_roles_version(user)
         audit.record(
             "owner.role_granted_on_host",
             actor_type="host",
@@ -940,6 +974,7 @@ def remove_owner_on_host(user: StaffUser, new_role: Role | None) -> None:
             UserRole.objects.create(  # guard: unscoped-ok: host-side command
                 user=user, role=new_role, assigned_by=None, assigned_at=now, effective_at=now, effective_recorded_at=now
             )
+        _bump_roles_version(user)
         audit.record(
             "owner.removed_on_host",
             actor_type="host",

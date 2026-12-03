@@ -24,6 +24,8 @@ export interface Role {
   is_system: boolean;
   permissions: Grant[];
   holders: number;
+  /** Optimistic concurrency: an edit names the version it was made on (409 `stale_version` otherwise). */
+  version: number;
   created_at: string;
   updated_at: string;
 }
@@ -37,6 +39,8 @@ export interface StaffUser {
   invited_at: string | null;
   activated_at: string | null;
   roles: { id: string; name: string; is_system: boolean; assigned_at: string; effective_at: string | null }[];
+  /** The role set's version: a role assignment names it (409 `stale_version` otherwise). */
+  roles_version: number;
   dangerous_suspended_until?: string | null;
 }
 
@@ -70,7 +74,7 @@ export const rbacApi = api.injectEndpoints({
       query: (body) => ({ url: "roles/", method: "POST", body }),
       ...mutationOptions,
     }),
-    updateRole: build.mutation<Role, { id: string } & Partial<RoleInput>>({
+    updateRole: build.mutation<Role, { id: string; version: number } & Partial<RoleInput>>({
       query: ({ id, ...body }) => ({ url: rolePath(id), method: "PATCH", body }),
       ...mutationOptions,
     }),
@@ -84,8 +88,8 @@ export const rbacApi = api.injectEndpoints({
       query: (body) => ({ url: "users/", method: "POST", body }),
       ...mutationOptions,
     }),
-    setUserRoles: build.mutation<StaffUser, UserRoles>({
-      query: ({ id, roles }) => ({ url: `${userPath(id)}roles/`, method: "PUT", body: { roles } }),
+    setUserRoles: build.mutation<StaffUser, UserRoles & { version: number }>({
+      query: ({ id, roles, version }) => ({ url: `${userPath(id)}roles/`, method: "PUT", body: { roles, version } }),
       ...mutationOptions,
     }),
     resendInvitation: build.mutation<StaffUser, string>({
@@ -105,6 +109,42 @@ export const rbacApi = api.injectEndpoints({
       ...mutationOptions,
     }),
   }),
+});
+
+/**
+ * A role edit and a role assignment replace a whole list, so each names the version it was made on. When someone else
+ * changed it meanwhile the server refuses with 409 `stale_version` and sends the current state: it goes straight into
+ * the cache (every view shows it, with no second request that could fail and replace an open form with an error), and
+ * the form replays the person's own changes on it for them to review and save again.
+ */
+export function staleCurrent<T>(error: unknown): T | undefined {
+  const apiError = error as Partial<ApiError> | undefined;
+  return apiError?.code === "stale_version" && apiError.current ? apiError.current as T : undefined;
+}
+
+async function stale<T>(queryFulfilled: Promise<unknown>): Promise<T | undefined> {
+  return queryFulfilled.then(() => undefined, (failure: { error?: unknown }) => staleCurrent<T>(failure.error));
+}
+
+rbacApi.enhanceEndpoints({
+  endpoints: {
+    updateRole: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        const current = await stale<Role>(queryFulfilled);
+        if (!current) return;
+        dispatch(rbacApi.util.upsertQueryData("getRole", current.id, current));
+        dispatch(rbacApi.util.updateQueryData("getRoles", undefined, (list) => list.map((role) => role.id === current.id ? current : role)));
+      },
+    },
+    setUserRoles: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        const current = await stale<StaffUser>(queryFulfilled);
+        if (!current) return;
+        dispatch(rbacApi.util.upsertQueryData("getUser", current.id, current));
+        dispatch(rbacApi.util.updateQueryData("getUsers", undefined, (list) => list.map((user) => user.id === current.id ? current : user)));
+      },
+    },
+  },
 });
 
 export const {

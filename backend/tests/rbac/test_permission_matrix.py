@@ -7,7 +7,7 @@ import pytest
 from rbac.models import Role
 from tests.guards.runtime_checks import METHODS
 
-from .conftest import make_role, sign_in
+from .conftest import make_role, role_version, roles_version, sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -70,7 +70,9 @@ def test_permission_matrix(actors, route, method, allowed, ok, body):
         if body == "new_role":
             data = {"name": f"New {kind} {route}", "permissions": {}}
         elif body == "assign":
-            data = {"roles": [str(target_role.pk)]}
+            data = {"roles": [str(target_role.pk)], "version": roles_version(target_user)}
+        elif route == "role" and method == "patch":
+            data = {**body, "version": role_version(target_role)}
         else:
             data = body
         response = actor.send(method, _routes(target_user, target_role)[route], data)

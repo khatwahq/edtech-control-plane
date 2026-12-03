@@ -34,6 +34,18 @@ def make_role(perms: dict[str, str] | None = None, *, name: str | None = None, e
     return role
 
 
+def role_version(role) -> int:
+    """The role's version as stored now (a role or its id): what a client that just read it would send."""
+    return Role.objects.get(pk=getattr(role, "pk", role)).version
+
+
+def roles_version(user) -> int:
+    """The user's role-set version as stored now (a user or their id)."""
+    from accounts.models import StaffUser
+
+    return StaffUser.objects.get(pk=getattr(user, "pk", user)).roles_version
+
+
 def give(user, role: Role, *, effective_at=None) -> UserRole:
     assignment, _ = UserRole.objects.get_or_create(
         user=user, role=role, defaults={"effective_at": effective_at or timezone.now()}
