@@ -16,7 +16,7 @@ from datetime import timedelta
 
 import segno
 from django.conf import settings
-from django.contrib.auth.hashers import check_password, identify_hasher, make_password
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from django.db.models import F, Q
@@ -303,23 +303,12 @@ def _clear_failures(user: StaffUser, request=None) -> None:
     locks.delete()
 
 
-def _verify_password(password: str, encoded: str) -> tuple[bool, str | None]:
-    """Checks ``password`` against a stored hash read WITHOUT a lock, never inside a transaction. Returns whether it
-    matches and, when the stored hash uses outdated parameters, the new hash (also computed here, outside any lock)."""
-    if not check_password(password, encoded):
-        return False, None
-    return True, make_password(password) if identify_hasher(encoded).must_update(encoded) else None
-
-
-def _same_password(user_id, verified: str, upgrade: str | None) -> StaffUser | None:
+def _same_password(user_id, verified: str) -> StaffUser | None:
     """Inside a short transaction: locks the account row and confirms the stored hash is still the one the password
-    was verified against (no reset committed in between). Applies a pending hash upgrade. No hash is computed here."""
+    was verified against (no reset committed in between). Nothing here computes or writes a hash."""
     user = _lock_user(user_id)
     if user.password != verified or not user.is_active:  # guard: not-a-secret: compares two stored hashes
         return None
-    if upgrade is not None:
-        user.password = upgrade
-        user.save(update_fields=["password"])
     return user
 
 
@@ -332,7 +321,6 @@ def password_login(email: str, password: str, request) -> UserSession | None:
     a password reset that commits in between fails the sign-in instead of leaving a session from the old password."""
     user = _find_user(email)
     reason = ""
-    upgrade = None
     if user is None or not user.is_active:
         _dummy_password_check(password)
         password_ok = False
@@ -340,19 +328,17 @@ def password_login(email: str, password: str, request) -> UserSession | None:
         _dummy_password_check(password)
         password_ok = False
         reason = "locked"
-    elif user.enrolment_link_required:
-        # Verify once without a hash upgrade on a denied sign-in.
-        password_ok = check_password(password, user.password)
-        if password_ok:
-            reason = "enrolment link required"
     else:
-        password_ok, upgrade = _verify_password(password, user.password)
+        # No setter: verifying never writes a password hash (no upgrade on sign-in).
+        password_ok = check_password(password, user.password)
+        if password_ok and user.enrolment_link_required:
+            reason = "enrolment link required"
     if user is not None and user.is_active and not reason and not password_ok:
         register_failure(user, request)
     session = None
     if password_ok and not reason:
         with transaction.atomic():
-            current = _same_password(user.pk, user.password, upgrade)
+            current = _same_password(user.pk, user.password)
             if current is None:
                 reason = "password changed during sign-in"
             else:
@@ -831,11 +817,11 @@ def redeem_enrolment_link(token: str, email: str, password: str, request) -> Use
         raise
     user = link.user
     verified = user.password
-    password_ok, upgrade = _verify_password(password, verified)  # no lock held while hashing
+    password_ok = check_password(password, verified)  # no lock held while hashing; no setter, so no hash write
     email_ok = constant_time_equals(user.email, StaffUserManager.normalize(email))
     if password_ok and email_ok:
         with transaction.atomic():
-            current = _same_password(user.pk, verified, upgrade)  # a reset in between fails this redemption
+            current = _same_password(user.pk, verified)  # a reset in between fails this redemption
             if current is None:
                 password_ok = False
             else:

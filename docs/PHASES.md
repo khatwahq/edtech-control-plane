@@ -88,6 +88,8 @@ Authentication items carried from the independent review of PR #6 were completed
 - Migration `accounts 0003`: document that a rollback strips digests to 64 characters (credentials minted under a
   later key stop verifying) and measure how long its credential-table updates hold their locks on production data.
 - Measure login timing for unknown, inactive, locked and active accounts and record whether it is uniform.
+- password hash upgrade on login: not implemented; design later with a credential version column so hash upgrades
+  cannot disturb the stored-hash compare; only needed when a second hasher is introduced
 
 ### RBAC follow-ups after PR 3
 

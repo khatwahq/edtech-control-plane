@@ -183,7 +183,7 @@ def test_lock_spends_link_before_credential_check(user, purpose, monkeypatch):
         return False
 
     if purpose == AccountLink.Purpose.ENROLMENT:
-        monkeypatch.setattr(services, "_verify_password", lambda *args: (check(*args), None))
+        monkeypatch.setattr(services, "check_password", check)
         response = post(
             new_client(), "/api/auth/enrolment-link/", {"token": token, "email": staff.email, "password": PASSWORD}
         )

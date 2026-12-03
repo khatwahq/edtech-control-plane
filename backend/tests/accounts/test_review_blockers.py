@@ -11,7 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from django.contrib.auth.hashers import MD5PasswordHasher
+from django.contrib.auth.hashers import MD5PasswordHasher, PBKDF2PasswordHasher
 from django.db import DatabaseError, connection, transaction
 from django.test import RequestFactory
 from django.utils import timezone
@@ -395,3 +395,55 @@ def test_proof_the_migration_import_check_catches_every_form():
     ):
         assert _imports_rbac_catalog(ast.parse(source)), source
     assert not _imports_rbac_catalog(ast.parse("from django.db import migrations"))
+
+
+# --- no password-hash write while verifying -------------------------------------------------------------------------
+
+OUTDATED_HASHERS = [
+    "django.contrib.auth.hashers.MD5PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+]
+
+
+def _store_outdated_hash(user: StaffUser) -> str:
+    """A PBKDF2 hash with far fewer iterations than the hasher's default: one Django would want to upgrade."""
+    encoded = PBKDF2PasswordHasher().encode(PASSWORD, "outdated-test-salt", iterations=1000)
+    StaffUser.objects.filter(pk=user.pk).update(password=encoded)
+    return encoded
+
+
+def test_a_sign_in_with_an_outdated_hash_succeeds_and_leaves_the_hash_unchanged(user, settings):
+    settings.PASSWORD_HASHERS = OUTDATED_HASHERS
+    staff, _ = user
+    encoded = _store_outdated_hash(staff)
+    assert _login(staff.email, PASSWORD, ip="198.51.100.20").status_code == 200
+    staff.refresh_from_db()
+    # guard: not-a-secret: a test compares the stored hash with the one it stored itself
+    assert staff.password == encoded, "the sign-in wrote a password hash"
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_a_locked_redemption_survives_a_concurrent_sign_in_by_the_same_user(settings, monkeypatch):
+    settings.PASSWORD_HASHERS = OUTDATED_HASHERS
+    staff, _ = make_user("concurrent@example.test")
+    _store_outdated_hash(staff)
+    token = _token(services.create_link(staff, AccountLink.Purpose.ENROLMENT))
+    LoginLock.objects.create(user=staff, network="192.0.2.1/32", locked_until=timezone.now() + timedelta(minutes=5))
+    verified, go, verify = threading.Event(), threading.Event(), PBKDF2PasswordHasher.verify
+
+    def verify_then_wait(self, password, encoded):
+        ok = verify(self, password, encoded)
+        if threading.current_thread().name == "redeem":
+            verified.set()  # the redemption has checked the password; the sign-in happens now
+            go.wait(timeout=10)
+        return ok
+
+    monkeypatch.setattr(PBKDF2PasswordHasher, "verify", verify_then_wait)
+    results = {}
+    redeem = lambda: services.redeem_enrolment_link(token, staff.email, PASSWORD, _request("192.0.2.1"))  # noqa: E731
+    thread = _run_named("redeem", redeem, results)
+    assert verified.wait(timeout=10)
+    assert services.password_login(staff.email, PASSWORD, _request("198.51.100.30")) is not None
+    go.set()
+    thread.join(timeout=30)
+    assert isinstance(results["redeem"], UserSession), results["redeem"]
