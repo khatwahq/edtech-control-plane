@@ -138,6 +138,19 @@ save (the 409 carries the current state, so no second read can fail and replace 
   editable by many people at once.
 - A role edit that changes only the name or description also needs the version, and raises it, so an open permission
   edit of the same role is then stale. Split the versions if that proves noisy.
+- Review notes on PR 3g (independent review, verdict MERGE):
+  - The version is compared before the Owner-only `immediate` check (`_check_immediate`) in both write paths, so a
+    non-Owner who passes every other check gets 409 with the current state for a stale `immediate` request and
+    `owner_only` on the current version. The 409 body shows only what the actor may already read; move the version
+    check after `_check_immediate` if the answers should match.
+  - A stale rename can answer `name_taken` (checked before the transaction), and a stale Staff save can answer 404 when
+    a role in the draft was taken from the user and then deleted (role ids are resolved by the view). Neither answer
+    triggers the form's rebase: the person reloads.
+  - A re-invitation raises `roles_version` even when the old and new role sets are both empty, and it takes no
+    version: an old re-invite dialog can still submit after the account went through another invitation and back to
+    inactive.
+  - The role form stays editable while a save is pending and rebases from the draft taken at submit: a 409 can drop
+    edits made during the request. Disable the form while saving, as the Staff assignment form does.
 
 ### Follow-ups after PR 3f (recorded 2026-12-03)
 
