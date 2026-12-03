@@ -1,8 +1,9 @@
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 
-import { roleReaders, staffReaders } from "@/components/layout/navigation";
+import { auditReaders, roleReaders, staffReaders } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
-import { SecurityPage } from "@/features/account/SecurityPage";
+import { AccountPage } from "@/features/account/AccountPage";
+import { AuditPage } from "@/features/audit/AuditPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
 import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
 import { LoginPage } from "@/features/auth/LoginPage";
@@ -13,23 +14,33 @@ import { RolesPage } from "@/features/rbac/RolesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { RouteErrorPage } from "@/pages/RouteErrorPage";
 
 export const routes: RouteObject[] = [
-  { path: "/login", element: <LoginPage /> },
+  { path: "/login", element: <LoginPage />, errorElement: <RouteErrorPage /> },
   { path: "/enrol", element: <EnrolPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
   { path: "/reset-password", element: <ResetPasswordPage /> },
   {
     element: <RequireAuth />,
+    errorElement: <RouteErrorPage />,
     children: [
       {
         element: <AppShell />,
         children: [
-          { index: true, element: <OverviewPage /> },
-          { path: "account/security", element: <SecurityPage /> },
-          { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
-          { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
-          { path: "*", element: <NotFoundPage /> },
+          {
+            // Inside the shell: a page that throws shows the error page there, the sidebar and header stay.
+            errorElement: <RouteErrorPage />,
+            children: [
+              { index: true, element: <OverviewPage /> },
+              { path: "account", element: <AccountPage /> },
+              { path: "account/security", element: <Navigate to="/account" replace /> },
+              { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
+              { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
+              { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },
+              { path: "*", element: <NotFoundPage /> },
+            ],
+          },
         ],
       },
     ],

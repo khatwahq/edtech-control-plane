@@ -9,6 +9,7 @@ export function NotFoundPage() {
     <EmptyState
       icon={SearchX}
       title="Page not found"
+      description="This address does not match any page. Check the link, or go back to the overview."
       action={
         <Button asChild variant="secondary">
           <Link to="/">Back to overview</Link>

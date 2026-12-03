@@ -325,6 +325,22 @@ Local dev and tests run without a proxy: `NUM_PROXIES = 0`, so throttling counts
 `prod.py` sets `NUM_PROXIES = 1`, and DRF counts the last `X-Forwarded-For` entry, the one nginx appended. Never expose
 gunicorn directly, and never put a second proxy in front without changing this value.
 
+## Frontend pages
+
+- **Gating**: a page's nav entry goes in `components/layout/navigation.ts` with the permissions that open it; its route
+  wraps the page in `RequirePermission` with the same list. `visibleNavItems` filters both the sidebar and the home
+  page's links. This shapes the UI only: the server checks every request.
+- **States**: a list or table shows `TableSkeleton` while loading, `EmptyState` when empty, and `EmptyState` with the
+  shared error text (`describeApiError`) and a "Try again" button when the request fails.
+- **Errors**: the routes have an `errorElement` inside the shell and one at the root. They show a fixed message, never
+  the error or its stack.
+- **Server text**: render it as React text only. Values whose shape is not fixed (audit `details`) go through a
+  formatter that shows scalars and lists of scalars and hides anything else; never `dangerouslySetInnerHTML` and never
+  a raw JSON dump.
+- **Secrets shown once** (recovery codes): keep them in component state only. Call `reset()` on the mutation's request
+  once copied, so the API cache does not keep them either; never browser storage.
+- **Tests**: `src/test/renderApp.tsx` renders the real routes for a given `/api/me/` answer with `fetch` stubbed.
+
 ## Merging
 
 Branch protection is not available, so CI is a required check **by convention**: a PR is merged only when every CI

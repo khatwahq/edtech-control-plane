@@ -1,9 +1,10 @@
-import { Info } from "lucide-react";
+import { Info, MonitorSmartphone, ServerCrash } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TableSkeleton } from "@/components/ui/skeleton";
 import {
   useRegenerateRecoveryCodesMutation,
   useRevokeSessionMutation,
@@ -12,13 +13,19 @@ import {
 } from "@/features/auth/authApi";
 import { RecoveryCodes } from "@/features/auth/RecoveryCodes";
 import { useMe } from "@/features/auth/useMe";
+import { describeApiError } from "@/lib/api/errorMessages";
 
 function when(value: string): string {
   return new Date(value).toLocaleString();
 }
 
-/** The user's own sessions (list, revoke), recovery codes (replace, step-up) and a harmless step-up test. */
-export function SecurityPage() {
+/**
+ * My account and security: only what the API offers the signed-in user. Profile (read only: there is no profile edit
+ * endpoint), own sessions (list, sign one out), recovery codes (replace, after the step-up the base query asks for)
+ * and a harmless step-up test. There is no change-password endpoint for a signed-in user (docs/PHASES.md): the
+ * password is changed with the reset link from the sign-in page. Recovery codes live only in this page's memory.
+ */
+export function AccountPage() {
   const me = useMe();
   const sessions = useSessionsQuery();
   const [revoke] = useRevokeSessionMutation();
@@ -27,7 +34,9 @@ export function SecurityPage() {
   const [codes, setCodes] = useState<string[] | null>(null);
 
   async function replaceCodes() {
-    const result = await regenerate();
+    const request = regenerate();
+    const result = await request;
+    request.reset(); // drop the answer from the API cache: the codes live only in this page's state
     if ("data" in result && result.data) setCodes(result.data.recovery_codes);
   }
 
@@ -38,7 +47,18 @@ export function SecurityPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <h1 className="text-h3 font-semibold text-ink">Account security</h1>
+      <h1 className="text-h3 font-semibold text-ink">My account and security</h1>
+      <section className="space-y-2">
+        <h2 className="text-body font-semibold text-ink">Profile</h2>
+        <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1 rounded-control border border-border bg-surface p-3 text-label">
+          <dt className="text-ink-muted">Name</dt><dd className="text-ink">{me.name || "—"}</dd>
+          <dt className="text-ink-muted">Email</dt><dd className="break-all text-ink">{me.email}</dd>
+        </dl>
+        <p className="text-caption text-ink-muted">
+          An Owner changes names and emails. To change your password, sign out and use "Forgot password" on the sign-in
+          page.
+        </p>
+      </section>
       {me.dangerous_suspended_until ? (
         <p role="status" className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3 text-label text-ink">
           <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
@@ -51,9 +71,17 @@ export function SecurityPage() {
 
       <section className="space-y-3">
         <h2 className="text-body font-semibold text-ink">Signed-in sessions</h2>
-        {sessions.isLoading ? <Spinner /> : null}
-        <ul className="divide-y divide-border rounded-control border border-border bg-surface">
-          {(sessions.data ?? []).map((session) => (
+        <p className="text-label text-ink-muted-on-soft">Sign out any session you don't recognise.</p>
+        {sessions.isError ? (
+          <EmptyState icon={ServerCrash} title="Could not load your sessions" description={describeApiError(sessions.error)}
+            action={<Button variant="secondary" onClick={() => void sessions.refetch()}>Try again</Button>} />
+        ) : !sessions.data ? (
+          <TableSkeleton label="Loading your sessions" rows={2} />
+        ) : !sessions.data.length ? (
+          <EmptyState icon={MonitorSmartphone} title="No signed-in sessions" />
+        ) : (
+        <ul aria-label="Signed-in sessions" className="divide-y divide-border rounded-control border border-border bg-surface">
+          {sessions.data.map((session) => (
             <li key={session.id} className="flex items-center justify-between gap-4 p-3 text-label">
               <div>
                 <div className="font-medium text-ink">
@@ -71,10 +99,14 @@ export function SecurityPage() {
             </li>
           ))}
         </ul>
+        )}
       </section>
 
       <section className="space-y-3">
         <h2 className="text-body font-semibold text-ink">Recovery codes</h2>
+        <p className="text-label text-ink-muted-on-soft">
+          Replacing them asks for an authenticator code first; the old codes stop working and the new ones are shown once.
+        </p>
         {codes ? (
           <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />
         ) : (
