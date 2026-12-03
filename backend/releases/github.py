@@ -38,7 +38,8 @@ _TAG = re.compile(
 )
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 # GitHub tokens are ASCII letters, digits and underscores (ghp_..., github_pat_...). Anything else, a newline above all,
-# is refused BEFORE it reaches http.client, whose header check would quote the whole value in its error.
+# is refused BEFORE it reaches http.client, whose header check would quote the whole value in its error. Every
+# pattern here is applied with fullmatch: "$" alone would accept a trailing newline.
 _TOKEN = re.compile(r"^[A-Za-z0-9_]{20,255}$")
 MAX_TAG = 64
 
@@ -76,7 +77,7 @@ class Fetched:
 
 def _repository() -> str:
     repo = os.environ.get(REPO_ENV, "").strip()
-    if not _REPO.match(repo) or ".." in repo:
+    if not _REPO.fullmatch(repo) or ".." in repo:
         raise FetchError(NOT_CONFIGURED)
     return repo
 
@@ -89,7 +90,7 @@ def _headers() -> dict[str, str]:
     }
     token = os.environ.get(TOKEN_ENV, "")
     if token:
-        if not _TOKEN.match(token):
+        if not _TOKEN.fullmatch(token):
             raise FetchError(NOT_CONFIGURED)  # never echoed: the code says only that the setting is unusable
         headers["Authorization"] = f"Bearer {token}"
     return headers
@@ -154,7 +155,7 @@ def fetch() -> Fetched:
     for tag in _pages(f"/repos/{repo}/tags"):
         name, commit = tag.get("name"), tag.get("commit")
         sha = commit.get("sha") if isinstance(commit, dict) else None
-        if isinstance(name, str) and isinstance(sha, str) and _SHA.match(sha):
+        if isinstance(name, str) and isinstance(sha, str) and _SHA.fullmatch(sha):
             shas[name] = sha
     entries: dict[str, Entry] = {}
     ignored = 0
@@ -166,7 +167,7 @@ def fetch() -> Fetched:
                 release.get("draft") is False
                 and isinstance(tag, str)
                 and len(tag) <= MAX_TAG
-                and bool(_TAG.match(tag))
+                and bool(_TAG.fullmatch(tag))
                 and tag in shas
                 and tag not in entries
                 and isinstance(release.get("prerelease"), bool)

@@ -45,7 +45,9 @@ def test_the_token_is_sent_only_when_set(fake_github, monkeypatch):
     assert fake_github.requests[-1]["headers"]["Authorization"] == "Bearer fake_token_for_header_test_0001"
 
 
-@pytest.mark.parametrize("repo", ["", "no-slash", "evil.example/x", "../x/y", "a/b/c", "owner/..", "owner/na me"])
+@pytest.mark.parametrize(
+    "repo", ["", "no-slash", "evil.example/x", "../x/y", "a/b/c", "owner/..", "owner/na me", "owner/na\nme"]
+)
 def test_a_missing_or_malformed_repository_is_not_configured_and_nothing_is_sent(fake_github, monkeypatch, repo):
     monkeypatch.setenv(github.REPO_ENV, repo)
     assert _fetch_error(fake_github) == "not_configured"
@@ -121,6 +123,9 @@ def test_only_strict_semver_tags_of_published_releases_are_kept(fake_github):
         "v1.2.3-rc..1",
         "V1.2.3",
         "v1.2.3 ",
+        "v1.2.3\n",
+        "v1.2.3-01",
+        "v1.2.3-rc.01",
         "v" + "1" * 70 + ".0.0",
     ]
     tags = {tag: sha(n) for n, tag in enumerate(good + bad, start=1)}
@@ -148,7 +153,10 @@ def test_the_tag_pattern_matches_the_models():
     assert github._TAG.pattern == TAG_PATTERN
 
 
-@pytest.mark.parametrize("token", ["line\nbreak_token_value_0001", "has space token value 0001", "short", "é" * 30])
+@pytest.mark.parametrize(
+    "token",
+    ["line\nbreak_token_value_0001", "trailing_newline_token_0001\n", "has space token value 0001", "short", "é" * 30],
+)
 def test_an_unusable_token_is_refused_before_any_connection_and_never_echoed(fake_github, monkeypatch, token):
     monkeypatch.setenv(github.TOKEN_ENV, token)
     fake_github.serve({}, [])

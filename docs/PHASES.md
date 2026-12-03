@@ -323,6 +323,13 @@ has no endpoint for it:
   claim); the tag filter accepted leading zeros in numeric prerelease identifiers (`v1.2.3-01`; now refused in code
   and in the database check); the network-import guard scanned listed packages only (it now scans every backend
   module but the tests, `manage.py` included).
+- Re-verify notes on PR 2b (Codex, read-only, verdict MERGE): every fix confirmed. Two notes, addressed in the last
+  commit (after the re-verify, not reviewed again): a token ending in a newline passed the `$`-anchored check and was
+  then caught as `network`, not `not_configured`; every pattern in `releases.github` now uses `fullmatch`, and the
+  tests cover a trailing newline in the token and the tag, and the leading-zero prerelease tags the filter test
+  missed. The re-verify also noted that `releases 0001_initial` was regenerated inside this PR: a development
+  database that applied the earlier version keeps the looser tag check until it runs `migrate releases zero` and
+  `migrate` again (no shared database has it; the PR is not merged).
 
 ### From: Review notes on PR 2a (recorded 2026-12-03)
 
