@@ -412,6 +412,20 @@ has no endpoint for it:
   before the panel reopens to everyone; (8) a backup could replace an earlier one with the same name: it is published
   with `ln` and never replaces; (9) the update procedure continued after a failed backup: it is one `&&` chain. The
   NOTE (an invalid CIDR passed `check-env.sh`) is fixed too.
+- Re-verify (Codex, read-only, verdict DO NOT MERGE): items 1, 2, 5, 6, 7 and 9 confirmed fixed. Not fixed: (3) a
+  nested `.env` (for example `backend/config/.env`) still reached the image; (4) the scratch restore database had a
+  fixed name, so a live database configured with that name would have been dropped; (8) a run killed between `ln` and
+  `rm` left a temporary name that a same-second retry reopened, truncating the published dump. New: the app-role script
+  could log its `CREATE ROLE` statement, password included, when the role name already existed (for example
+  `pg_monitor`); the RUNBOOK's `scp` could overwrite an older `control-plane.env` on the owner's computer. Addressed in
+  the third commit, **after the re-verify and not reviewed again** (no third round): `**/.env` and `**/.env.*` in
+  `backend/.dockerignore`; the scratch database is `restored_<time>`, created with `createdb` (which refuses an
+  existing name) and never dropped; `backup.sh` writes to a fresh `mktemp` name every run; the role script refuses an
+  existing role before any statement carries the password and turns statement logging off for that session; the env
+  copy gets a unique name and lands in a new empty folder. Each was checked on the throwaway stack.
+- Re-verify NOTE, open: `deploy/postgres/10-app-role.sh` runs only on an empty data volume. A stack started from the
+  first commit of this PR would need the role created and granted by hand; no such stack exists outside the local smoke
+  tests, so no migration step is written.
 
 ### From: Review notes on PR 2c (recorded 2026-12-04)
 

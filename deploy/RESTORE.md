@@ -57,27 +57,29 @@ that point has run.
 4. **Load the chosen dump fully into a new database** (the live one is untouched):
    ```sh
    cd /opt/control-plane
-   docker compose -f deploy/compose.prod.yml exec -T postgres sh -c \
-     'dropdb -U "$POSTGRES_USER" --if-exists restore_check && createdb -U "$POSTGRES_USER" restore_check' \
-   && docker compose -f deploy/compose.prod.yml exec -T postgres sh -c \
-     'pg_restore -U "$POSTGRES_USER" -d restore_check --no-owner --exit-on-error' < "$R/chosen.dump" \
-   && docker compose -f deploy/compose.prod.yml exec -T postgres sh -c \
-     'psql -U "$POSTGRES_USER" -d restore_check -tAc "select count(*) from audit_auditevent"' \
+   NEW="restored_$(date -u +%Y%m%d%H%M%S)" && echo "NEW=$NEW" \
+   && docker compose -f deploy/compose.prod.yml exec -T -e NEW="$NEW" postgres sh -c \
+     'createdb -U "$POSTGRES_USER" "$NEW"' \
+   && docker compose -f deploy/compose.prod.yml exec -T -e NEW="$NEW" postgres sh -c \
+     'pg_restore -U "$POSTGRES_USER" -d "$NEW" --no-owner --exit-on-error' < "$R/chosen.dump" \
+   && docker compose -f deploy/compose.prod.yml exec -T -e NEW="$NEW" postgres sh -c \
+     'psql -U "$POSTGRES_USER" -d "$NEW" -tAc "select count(*) from audit_auditevent"' \
    && echo STEP-OK
    ```
-   **You should see:** the number of audit events in the dump, then `STEP-OK`. Any error: stop. `restore_check` is only
-   a scratch copy; the live database has not changed.
+   **You should see:** `NEW=restored_<time>` (write it down), the number of audit events in the dump, then `STEP-OK`.
+   Any error: stop. `createdb` refuses a name that exists, so nothing existing is touched; the new database is only a
+   copy, and the live one has not changed.
 
 5. **Swap**: the live database is renamed (kept), the checked copy takes its name:
    ```sh
    cd /opt/control-plane
    OLD="before_restore_$(date -u +%Y%m%d%H%M%S)" && echo "OLD=$OLD" \
-   && docker compose -f deploy/compose.prod.yml exec -T -e OLD="$OLD" postgres sh -c \
-     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"$OLD\"" -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""' \
+   && docker compose -f deploy/compose.prod.yml exec -T -e OLD="$OLD" -e NEW="$NEW" postgres sh -c \
+     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"$OLD\"" -c "ALTER DATABASE \"$NEW\" RENAME TO \"$POSTGRES_DB\""' \
    && echo STEP-OK
    ```
    **You should see:** `OLD=before_restore_<time>` (write it down), two `ALTER DATABASE` lines and `STEP-OK`.
-   To undo this step: rename back the same way (the restored one to `restore_check`, `$OLD` to the original name).
+   To undo this step: rename back the same way (the restored one to `$NEW`, `$OLD` to the original name).
 
 6. **Migrations, then the keys**:
    ```sh

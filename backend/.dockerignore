@@ -3,5 +3,5 @@
 **/.ruff_cache
 .venv
 staticfiles
-.env
-.env.*
+**/.env
+**/.env.*

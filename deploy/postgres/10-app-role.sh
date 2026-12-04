@@ -16,7 +16,15 @@ app_password="${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}"
 [[ "$app_password" =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "POSTGRES_APP_PASSWORD must be 32+ characters [A-Za-z0-9_-]" >&2; exit 1; }
 [ "$app_user" != "$POSTGRES_USER" ] || { echo "POSTGRES_APP_USER must differ from POSTGRES_USER" >&2; exit 1; }
 
+# Refuse an existing role name (a built-in such as pg_monitor, or the owner) before any statement carries the password.
+exists="$(psql -tA -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v name="$app_user" \
+    <<<"select 1 from pg_roles where rolname = :'name';")"
+[ -z "$exists" ] || { echo "the role $app_user already exists; choose another POSTGRES_APP_USER" >&2; exit 1; }
+
+# The session that carries the password never logs a failing statement or any statement.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<SQL
+SET log_min_error_statement = panic;
+SET log_statement = 'none';
 CREATE ROLE "$app_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
     PASSWORD '$app_password';
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

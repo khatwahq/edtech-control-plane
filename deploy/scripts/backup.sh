@@ -48,7 +48,9 @@ flock -n 9 || finish 2 "FAILED: another backup is running"
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 final="$backup_dir/control-plane-$stamp.dump"
-partial="$final.partial"
+# A fresh, unique temporary name for every run: a run killed after publishing can never leave a name that a later run
+# reopens (and truncates).
+partial="$(mktemp "$backup_dir/.partial.XXXXXXXX")" || finish 2 "FAILED: cannot create a file in $backup_dir"
 trap 'rm -f "$partial"' EXIT
 
 # pg_dump runs inside the postgres container over its local socket, as the database owner: no password is passed or

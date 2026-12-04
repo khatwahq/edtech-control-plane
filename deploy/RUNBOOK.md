@@ -220,20 +220,22 @@ manager, now, and again every time you change it. The file is copied, never show
 it showed). On the server, as root:
 
 ```sh
-install -m 600 -o <your-user> /opt/control-plane/deploy/.env /home/<your-user>/control-plane.env && echo COPIED
+N="control-plane-$(hostname)-$(date -u +%Y%m%dT%H%M%SZ).env" \
+&& install -m 600 -o <your-user> /opt/control-plane/deploy/.env "/home/<your-user>/$N" && echo "COPIED $N"
 ```
 
-**You should see:** `COPIED`. Then on **your computer**:
+**You should see:** `COPIED control-plane-<server>-<time>.env`. Then on **your computer**, in a new empty folder (so
+nothing else can be overwritten), with the name that was printed:
 
 ```sh
-scp <your-user>@<server-ip>:control-plane.env ./control-plane.env
+mkdir -m 700 cp-env-copy && cd cp-env-copy && scp <your-user>@<server-ip>:<the printed name> .
 ```
 
-Attach `control-plane.env` to a new secure note in your password manager (most have "attach file"). Then delete both
-copies: on your computer delete `control-plane.env` and empty the trash; on the server:
+Attach that file to a new secure note in your password manager (most have "attach file"). Then delete both copies: on
+your computer delete the folder and empty the trash; on the server:
 
 ```sh
-shred -u /home/<your-user>/control-plane.env && echo REMOVED
+shred -u /home/<your-user>/control-plane-*.env && echo REMOVED
 ```
 
 **You should see:** `REMOVED`. Never paste this file into chat, email, a ticket or a file on another server.
