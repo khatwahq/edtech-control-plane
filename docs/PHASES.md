@@ -25,6 +25,22 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
+### From: Review notes on PR 2d (recorded 2026-12-04)
+
+The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fixed in PR 2d:
+
+- A refused clear is audited under the set action: `set_pin` and `set_installed` record a refusal as
+  `clients.pin_set` / `servers.installed_set` even when the request cleared the link. Pick the refusal's action from
+  whether the release id is empty.
+- The release a link names is looked up by id after a reader-permission check, not through the releases' scoped
+  queryset (`for_user`). The same today (release permissions are scope `all` only); use the scoped queryset if release
+  visibility ever narrows.
+- The release pickers show a failed release request as an empty list: show the error and a retry instead.
+- The `withdrawn` attention text says the release was withdrawn "after it was linked here", which is wrong for an
+  installed release recorded while already withdrawn: say "This release is withdrawn".
+- The 500-client notice on the Servers page sends readers to the Clients page, which a server-only reader cannot open:
+  offer a name search on the Servers page instead (the choices endpoint already takes `search`).
+
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
 - Done in PR 2c: the releases page (list with filters, the poll state, "Check now" with the cooldown answer, withdraw
