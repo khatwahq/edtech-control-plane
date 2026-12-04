@@ -1,0 +1,519 @@
+# Runbook: installing the control plane on a SHARED server (behind the host's nginx)
+
+For Moataz, on a server that **already runs other systems** behind its own nginx: Ubuntu 24.04, nginx (systemd) owns
+ports 80 and 443 and serves other sites from `/etc/nginx/sites-enabled/`, certbot (`--nginx`) manages their
+certificates, ufw allows 22/80/443 only, and Docker with Compose v2 is installed.
+
+The panel runs in **proxy mode** (`deploy/compose.proxy.yml`): its own containers, networks and volumes, published on
+the server's loopback only (`127.0.0.1:8090` by default, `PANEL_LOCAL_PORT`). The host's nginx gets **one new site
+file** for the panel's domain and proxies to it; certbot gets **one new certificate** for that domain. Nothing else
+on the server changes:
+
+- no Docker install, no ufw or fail2ban change, no SSH change, no package upgrade;
+- no existing nginx file is edited, moved or removed; every nginx change is tested with `nginx -t` before the reload;
+- no other container, network, volume or certificate is touched: every command below names the panel's own.
+
+Every step is copy-paste, in order, in a tmux root shell. Each ends with **You should see:**. If you see something else,
+stop, undo what that step says, and read "When something fails" (step 19). For a server that runs **only** the panel,
+use `deploy/RUNBOOK.md` instead.
+
+Words used below:
+
+- **`<domain>`**: the panel's hostname, here `panel.213-199-62-206.sslip.io`. It is set once in `deploy/.env` (step 5);
+  the commands read it from there as `$D`.
+- **`<commit>`**: the full 40-character commit hash you were told to install (merged on `main`, CI green).
+- **`<your-user>`**, **`<server-ip>`**: your login on the server and its IPv4 address (here `213.199.62.206`).
+
+How a request reaches the panel (docs/SECURITY_AND_PERMISSIONS.md §2, "Shared server"):
+
+```
+browser --HTTPS 443--> host nginx (certbot's certificate) --HTTP--> 127.0.0.1:8090 --> panel edge (Caddy) --> API / SPA
+```
+
+---
+
+## 0. Before you start (on your computer)
+
+```sh
+dig +short A panel.213-199-62-206.sslip.io
+dig +short AAAA panel.213-199-62-206.sslip.io
+```
+
+**You should see:** `213.199.62.206` on the first line, nothing for the second. (sslip.io answers with the address
+written in the name; there is no DNS record to create.)
+
+Have ready: your SMTP details (host, port, login, password, sender address), the platform repository as `owner/name`
+(for the release poll), optionally a read-only GitHub token for it, and your password manager.
+
+## 1. Log in, open tmux, become root
+
+```sh
+ssh <your-user>@<server-ip>
+tmux new -s panel || tmux attach -t panel
+sudo -i
+```
+
+**You should see:** a root prompt (`root@...#`). Do **not** run `apt upgrade` as part of this install: it would restart
+services the other systems use.
+
+## 2. Pre-flight checks (they change nothing)
+
+```sh
+docker version --format 'docker {{.Server.Version}}'
+v=$(docker compose version --short); printf '%s\n' 2.24.4 "${v#v}" | sort -V -C && echo "compose $v OK" || echo "STOP: compose $v is older than 2.24.4"
+nginx -t 2>&1 | tail -1
+nginx -T 2>/dev/null | grep -E 'real_ip|set_real_ip_from' && echo "STOP: real_ip directives found" || echo "no real_ip directives"
+systemctl is-active nginx
+certbot --version
+ss -ltn | grep -E '[:.]8090\b' || echo "port 8090 free"
+docker network ls --format '{{.Name}}' | xargs -r docker network inspect --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}' | grep -F '172.30.247.' || echo "subnet 172.30.247.0/24 free"
+ip route | grep -F '172.30.247.' || echo "no route to 172.30.247.0/24"
+docker compose ls -a | grep -F control-plane || echo "no control-plane project yet"
+ls /etc/nginx/sites-available/control-plane-panel.conf /etc/nginx/sites-enabled/control-plane-panel.conf /etc/cron.d/control-plane-backup /opt/control-plane 2>&1 | grep -c 'No such file'
+command -v envsubst || echo "envsubst missing"
+free -h | head -2; df -h / | tail -1
+```
+
+**You should see**, line by line:
+
+- `docker 29...`, then `compose <version> OK`. **If it says `STOP: compose ... is older than 2.24.4`, stop**: the
+  proxy file needs Compose 2.24.4 or later (`ports: !override`, `sysctls: !reset`); an older one would merge in the
+  standalone ports 80/443. Do not upgrade Docker on this shared server yourself; tell its owner.
+- `nginx: configuration file /etc/nginx/nginx.conf test is successful`. **If the test already fails, stop**: the
+  server's nginx is broken before you started; do not change it, tell its owner.
+- `no real_ip directives`. **If it prints any line and `STOP: real_ip directives found`, stop**: with `real_ip_header`
+  / `set_real_ip_from` in the server's nginx, `$remote_addr` can be the address a client claims, and the panel's login
+  lockout could be bypassed. Do not change the other sites' configuration; tell the developer.
+- `active`, then `certbot 2.9...` or later.
+- `port 8090 free`, `subnet 172.30.247.0/24 free`, `no route to 172.30.247.0/24`, `no control-plane project yet`.
+- `4` (none of the panel's files exists yet).
+- a path like `/usr/bin/envsubst`. If it says `envsubst missing`: `apt-get install -y gettext-base` (one small package,
+  nothing restarts), then check again.
+- at least 1.5 GB `available` memory and 10 GB free disk.
+
+If port 8090 is taken, choose a free one (for example 8091, check it the same way) and write it in step 5 as
+`PANEL_LOCAL_PORT=`. If the subnet is used, choose another free `/24` (check it the same way) and write
+`PANEL_WEB_SUBNET=172.30.<n>.0/24` and `PANEL_WEB_GATEWAY=172.30.<n>.1` in step 5.
+
+Then record how the **other** sites answer now, so you can prove later that the panel changed nothing for them:
+
+```sh
+cat > /root/panel-sites-check.sh <<'EOF'
+#!/usr/bin/env bash
+# Prints "<name> <HTTP status>" for every server_name of the enabled nginx sites, except the panel's own file.
+# Read-only: it only sends a GET / to this server's own nginx.
+for f in /etc/nginx/sites-enabled/*; do
+  [ "$(basename "$f")" = control-plane-panel.conf ] && continue
+  grep -hE '^\s*server_name\s' "$f" | sed -E 's/^\s*server_name\s+//; s/;.*//' | tr ' ' '\n'
+done | grep -vE '^$|^_$|[*~]' | sort -u | while read -r n; do
+  printf '%s %s\n' "$n" "$(curl -sk -o /dev/null -m 10 -w '%{http_code}' --resolve "$n:443:127.0.0.1" "https://$n/")"
+done
+EOF
+chmod 700 /root/panel-sites-check.sh
+/root/panel-sites-check.sh | tee /root/panel-sites-before.txt
+```
+
+**You should see:** one line per other site, `<name> <code>` (200, 301, 302 or 401 are all normal). Keep the file: you
+compare against it in steps 9, 10 and 18.
+
+## 3. Get the code
+
+The repository is private; the server gets its own **read-only deploy key** for this repository only.
+
+```sh
+test -f /root/.ssh/control_plane_deploy || ssh-keygen -t ed25519 -N "" -C "control-plane server (read-only)" -f /root/.ssh/control_plane_deploy
+cat /root/.ssh/control_plane_deploy.pub
+```
+
+On GitHub: the repository → **Settings → Deploy keys → Add deploy key**. Title: the server's name. Key: the line printed
+above. Leave **Allow write access unchecked**. Save. Then:
+
+```sh
+grep -q 'Host github-control-plane' /root/.ssh/config 2>/dev/null || cat >> /root/.ssh/config <<'EOF'
+
+Host github-control-plane
+  HostName github.com
+  User git
+  IdentityFile /root/.ssh/control_plane_deploy
+  IdentitiesOnly yes
+EOF
+chmod 600 /root/.ssh/config
+ssh-keygen -F github.com >/dev/null && echo "github.com already known" || { ssh-keyscan -t ed25519 github.com 2>/dev/null > /tmp/gh && ssh-keygen -lf /tmp/gh; }
+```
+
+**You should see:** either `github.com already known`, or
+`256 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU github.com (ED25519)`. **If that fingerprint differs, stop.**
+If it matches, add it: `cat /tmp/gh >> /root/.ssh/known_hosts && rm /tmp/gh`. (The `Host github-control-plane` block is
+a new alias: it changes nothing for other SSH connections.) Then:
+
+```sh
+test -d /opt/control-plane || git clone github-control-plane:<github-owner>/edtech-control-plane.git /opt/control-plane
+cd /opt/control-plane
+git fetch origin && git checkout --detach <commit>
+git log -1 --format='%H %s'
+```
+
+**You should see:** the full `<commit>` hash, then its title.
+
+## 4. Generate the secrets
+
+```sh
+cd /opt/control-plane
+deploy/scripts/generate-secrets.sh
+```
+
+**You should see:** `Created /opt/control-plane/deploy/.env (mode 600).`, the generated names (never a value) and the
+list you fill next. `already exists` means it was done before: keep the file, go on.
+
+## 5. Fill in the mode, the domain, email and releases
+
+```sh
+nano deploy/.env
+```
+
+Fill these lines (after the `=`, no spaces, no quotes unless the comment above the line says otherwise):
+
+- `PANEL_MODE=proxy` (this is what makes the backup script and the checks use proxy mode).
+- `PANEL_DOMAIN=panel.213-199-62-206.sslip.io`
+- `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`, and `EMAIL_PORT=` if not 587. A
+  password with `$`, `#`, a space or `"` goes in single quotes: `EMAIL_HOST_PASSWORD='...'`.
+- `RELEASES_GITHUB_REPO=` as `owner/name`; optionally `RELEASES_GITHUB_TOKEN=` (read-only).
+- Only if step 2 told you to: `PANEL_LOCAL_PORT=`, `PANEL_WEB_SUBNET=`, `PANEL_WEB_GATEWAY=`.
+
+Leave the generated lines as they are. Save (`Ctrl+O`, `Enter`, `Ctrl+X`), then:
+
+```sh
+deploy/scripts/check-env.sh
+grep -c '^PANEL_MODE=proxy$' deploy/.env
+```
+
+**You should see:** `OK: /opt/control-plane/deploy/.env is complete.`, then `1`. Otherwise fix each named line and run
+the check again.
+
+## 6. Keep an offline copy of deploy/.env (do not skip)
+
+Do `deploy/RUNBOOK.md` step 10 exactly as written there (copy the file to your password manager without showing it on
+screen, then delete both temporary copies). **You should see** what that step says: `COPIED ...`, then `REMOVED`.
+
+## 7. Build and start (proxy mode)
+
+Every compose command on this server names **both** files; the second one makes it the panel's own project
+(`control-plane-panel`). The first build takes 5 to 15 minutes.
+
+```sh
+cd /opt/control-plane
+PORT=$(grep '^PANEL_LOCAL_PORT=' deploy/.env | cut -d= -f2); PORT=${PORT:-8090}; echo "panel port $PORT"
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml build
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml run --rm migrate
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
+sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+ss -ltn | grep -E "[:.]$PORT\b"
+D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
+curl -sS -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
+```
+
+**You should see:** `panel port 8090` (or the port you set); `Built` lines; migrate's `OK` lines (or
+`No migrations to apply.`); seven services `Up`, healthy except `beat`, and ports **only** on `edge`:
+`127.0.0.1:<PORT>->8090/tcp` (never `0.0.0.0`, never 80 or 443); one `ss` line listening on `127.0.0.1:<PORT>`; then
+`{"status":"ok"}`. (`<PORT>` is the number printed on the first line; inside the container the edge always uses 8090.)
+
+If `up` fails with `port is already allocated` or `Pool overlaps`: nothing else was changed. Run
+`docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml down` (no `-v`), pick another port or subnet as
+in step 2, set it in step 5, and repeat this step.
+
+## 8. Production checks
+
+```sh
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py check --deploy --fail-level WARNING
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py showmigrations --plan | grep -c '\[ \]'
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python -c "from django.conf import settings; print('proxies', settings.REST_FRAMEWORK['NUM_PROXIES'])"
+```
+
+**You should see:** `System check identified no issues (2 silenced).`, then `0`, then `proxies 2`.
+
+## 9. Install the panel's nginx site (one new file, one symlink)
+
+Render the template into a **new** file (the `test ! -e` refuses to overwrite anything), enable it, and **test before
+reloading**:
+
+```sh
+cd /opt/control-plane
+D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
+PORT=$(grep '^PANEL_LOCAL_PORT=' deploy/.env | cut -d= -f2); PORT=${PORT:-8090}
+test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
+&& PANEL_DOMAIN="$D" PANEL_LOCAL_PORT="$PORT" envsubst '${PANEL_DOMAIN} ${PANEL_LOCAL_PORT}' \
+     < deploy/nginx/panel.conf.template > /etc/nginx/sites-available/control-plane-panel.conf \
+&& chmod 644 /etc/nginx/sites-available/control-plane-panel.conf \
+&& grep -E '^\s*(server_name|proxy_pass)' /etc/nginx/sites-available/control-plane-panel.conf \
+&& ln -s /etc/nginx/sites-available/control-plane-panel.conf /etc/nginx/sites-enabled/control-plane-panel.conf \
+&& nginx -t
+```
+
+**You should see:** `server_name panel.213-199-62-206.sslip.io;`, `proxy_pass http://127.0.0.1:<PORT>;` (8090 unless
+you set `PANEL_LOCAL_PORT`), then
+`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` and `... test is successful`.
+
+- **Only if the test is successful**, reload (a reload keeps every open connection of the other sites):
+  ```sh
+  systemctl reload nginx && systemctl is-active nginx
+  curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/api/health/"
+  /root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"
+  ```
+  **You should see:** `active`; `301 https://panel.213-199-62-206.sslip.io/api/health/` (the panel itself sends plain
+  HTTP to HTTPS; there is no certificate yet, that is step 10); `OTHER SITES UNCHANGED`.
+- **If the test failed**, **undo** without reloading anything (nothing was reloaded, so the running nginx never loaded
+  the panel's file):
+  ```sh
+  rm -f /etc/nginx/sites-enabled/control-plane-panel.conf
+  nginx -t 2>&1 | tail -1
+  ```
+  **You should see:** `test is successful`; the server is back to how it was. Send the earlier `nginx -t` error lines
+  to the developer. Do **not** reload nginx here: nothing of the panel was loaded, and a reload would also apply any
+  pending edit someone else made to the other sites.
+- **Only if the test passed and you already reloaded**, but a line after the reload is not what you should see: the
+  running nginx now serves the panel's block, so taking it out needs the same tested reload:
+  `rm -f /etc/nginx/sites-enabled/control-plane-panel.conf && nginx -t && systemctl reload nginx`, then
+  `/root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"`. **You should
+  see:** `test is successful`, then `OTHER SITES UNCHANGED`.
+- In both cases `/etc/nginx/sites-available/control-plane-panel.conf` stays, unused; remove it with `rm` before trying
+  this step again.
+
+## 10. The certificate: certbot, for this domain only
+
+```sh
+D=$(grep '^PANEL_DOMAIN=' /opt/control-plane/deploy/.env | cut -d= -f2)
+certbot certificates 2>/dev/null | grep 'Certificate Name' | tee /root/panel-certs-before.txt
+if test -L /etc/nginx/sites-enabled/control-plane-panel.conf; then
+  certbot --nginx -d "$D" --redirect
+else
+  echo "STOP: the panel's nginx site is not enabled; finish step 9 first. certbot was NOT run."
+fi
+```
+
+certbot runs only while the panel's own site is enabled: without it, certbot could choose another site's server block
+for this name and edit that file. If you see `STOP: ...`, do step 9 again (with its checks) before this step.
+
+certbot may ask for an email or the terms only if this server never used it before (answer them); it must not ask
+which names to include (`-d` names exactly one). Do **not** add `--hsts`: the panel sends HSTS itself, once.
+
+**You should see:** `Successfully deployed certificate for panel.213-199-62-206.sslip.io to
+/etc/nginx/sites-enabled/control-plane-panel.conf` and `Congratulations!`. certbot edits **only** that file (it adds the
+443 listener, the certificate lines and the HTTP-to-HTTPS redirect), tests nginx and reloads it itself. Then:
+
+```sh
+nginx -t 2>&1 | tail -1
+certbot certificates 2>/dev/null | grep 'Certificate Name' | diff /root/panel-certs-before.txt -
+/root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"
+systemctl list-timers certbot.timer --no-pager | grep -c certbot
+```
+
+**You should see:** `test is successful`; exactly one added line, `> Certificate Name: panel.213-199-62-206.sslip.io`;
+`OTHER SITES UNCHANGED`; `1` (the existing renewal timer renews this certificate too; nothing to add).
+
+If certbot fails (for example a rate limit), it changes nothing: the site stays on HTTP only until you run it again.
+The panel refuses to work over plain HTTP, so nobody can sign in meanwhile.
+
+## 11. Create the first Owner
+
+```sh
+cd /opt/control-plane
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py create_owner --email <your-email> --name "<Your Name>"
+```
+
+It asks for a password twice (12+ characters; not shown while you type).
+
+**You should see:** `Open this single-use link and enter your email and password to enrol TOTP:` and a link starting
+with `https://panel.213-199-62-206.sslip.io/enrol#`. Open it on your computer within 30 minutes, sign in, scan the QR
+code, save the recovery codes in your password manager. Then `clear && tmux clear-history`.
+
+## 12. Verify
+
+On the server:
+
+```sh
+cd /opt/control-plane
+D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/"
+curl -sS "https://$D/api/health/"; echo
+for u in / /api/health/; do curl -sSI "https://$D$u" | grep -ciE '^strict-transport-security:'; done
+curl -sSI "https://$D/" | grep -iE '^(strict-transport-security|content-security-policy):' | cut -c1-80
+docker build -q --target build -t control-plane-spa-build frontend >/dev/null && \
+  docker run --rm control-plane-spa-build node scripts/verify-spa.mjs --url "https://$D/" --edge | cut -c1-70
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py verify_audit_chain
+```
+
+**You should see**, line by line:
+
+- `301 https://panel.213-199-62-206.sslip.io/` (certbot's redirect from HTTP)
+- `{"status":"ok"}`
+- `1` and `1` (HSTS exactly once on the page and on the API)
+- `strict-transport-security: max-age=300` and `content-security-policy: default-src 'self'; script-src 'self'; ...`
+- `SPA check passed (static and live through the edge).`
+- `audit chain OK: <n> events checked, last seq <n>`
+
+**The real client address.** On your computer, `curl -4 https://ifconfig.me; echo` prints your public address. Sign in
+to the panel once from that computer, then on the server:
+
+```sh
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py shell -c "from audit.models import AuditEvent; [print(e.action, e.ip) for e in AuditEvent.objects.order_by('-seq')[:3]]"
+```
+
+**You should see:** your sign-in with **your public address** (the one ifconfig.me printed). If it shows `127.0.0.1`,
+`172.30.247.1` or any other `172.` / `10.` address, **stop and tell the developer**: the login lockout would then treat
+every visitor as one address.
+
+Then **from your computer** (not the server), check that nothing of the panel answers from outside:
+
+```sh
+PORT=8090   # or the PANEL_LOCAL_PORT you set in step 5
+for p in $PORT 5432 6379 8000 8080; do nc -vz -w 5 <server-ip> $p; done
+```
+
+**You should see:** five failures (`timed out` or `refused`). If any says `succeeded`, stop the panel
+(`docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml down`, no `-v`) and ask for help.
+
+## 13. Store the audit anchor off the server
+
+Now, then **weekly** and after every important change:
+
+```sh
+cd /opt/control-plane
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py audit_anchor
+```
+
+**You should see:** one line, `seq=<n> at=<UTC time> head=<64 hex characters>`. Add it to the note "control plane audit
+anchors" in your password manager (add each new line, never replace old ones). It must not live only on this server.
+
+## 14. Daily backup
+
+`deploy/scripts/backup.sh` reads `PANEL_MODE=proxy` from `deploy/.env` and backs up the panel's own database only. Its
+files go to `/var/backups/control-plane`, which no other system uses. Once by hand:
+
+```sh
+/opt/control-plane/deploy/scripts/backup.sh; echo "exit $?"
+ls -l /var/backups/control-plane/
+```
+
+**You should see:** `backup: OK /var/backups/control-plane/control-plane-<time>.dump (..., verified; ...)`, `exit 0`,
+and the file with `-rw-------`. Then every night at 02:30, as a new cron file of its own:
+
+```sh
+test ! -e /etc/cron.d/control-plane-backup && cat > /etc/cron.d/control-plane-backup <<'EOF'
+# Daily database backup of the control plane (deploy/scripts/backup.sh). Exit codes are in the script's header.
+30 2 * * * root /opt/control-plane/deploy/scripts/backup.sh >> /var/log/control-plane-backup.log 2>&1
+EOF
+chmod 644 /etc/cron.d/control-plane-backup && tail -1 /etc/cron.d/control-plane-backup
+```
+
+**You should see:** the `30 2 * * * root ...` line. The next morning `tail -1 /var/log/control-plane-backup.log` must
+show `backup: OK`. Copying backups off the server, and the restore drill: as in `deploy/RUNBOOK.md` step 16 and
+`deploy/RESTORE.md` (which says how to add the proxy file to its commands).
+
+## 15. After one week of working HTTPS: raise HSTS
+
+```sh
+cd /opt/control-plane
+sed -i 's/^DJANGO_HSTS_SECONDS=.*/DJANGO_HSTS_SECONDS=31536000/' deploy/.env
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
+D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
+for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transport-security'; done
+```
+
+**You should see:** `strict-transport-security: max-age=31536000` twice. Update your offline copy (step 6). HSTS covers
+only the panel's own hostname (never `includeSubDomains`, never `preload`), so the other sites are not affected.
+
+## 16. Updating to a new commit
+
+You are given a new `<commit>` (merged, CI green). Each part runs only if the one before succeeded:
+
+```sh
+cd /opt/control-plane && deploy/scripts/backup.sh \
+&& git fetch origin && git checkout --detach <commit> && git log -1 --format='%H %s' \
+&& deploy/scripts/check-env.sh \
+&& docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml build \
+&& docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml run --rm migrate \
+&& docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d \
+&& echo "UPDATE DONE" || echo "UPDATE STOPPED: read the last lines above"
+sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+```
+
+**You should see:** `backup: OK ...`, the new hash, `OK` from check-env, the build, migrations, `UPDATE DONE`, then
+the services as in step 7 (ports only `127.0.0.1:<PORT>->8090/tcp`). Run step 12 again. The nginx site and the
+certificate need nothing: they do not change with the panel's code. If the developer says a commit changed
+`deploy/nginx/panel.conf.template`, they will give you the exact steps.
+
+`UPDATE STOPPED` and going back: as in `deploy/RUNBOOK.md` step 18, with both `-f` files in every compose command.
+
+## 17. Reading logs
+
+```sh
+cd /opt/control-plane
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --tail 100 backend
+docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --since 1h
+grep -F 'panel.213-199-62-206.sslip.io' /var/log/nginx/access.log | tail -20
+```
+
+## 18. Removing the panel completely (the other systems stay as they are)
+
+Only with the owner's written approval. **This deletes the panel's database**: take a backup and copy it off the server
+first (step 14), and keep your offline `deploy/.env`. Each block names only the panel's own things.
+
+1. The nginx site, tested before the reload:
+   ```sh
+   rm -f /etc/nginx/sites-enabled/control-plane-panel.conf
+   nginx -t && systemctl reload nginx && rm -f /etc/nginx/sites-available/control-plane-panel.conf
+   ```
+   **You should see:** `test is successful`. (If it is not, put the symlink back with
+   `ln -s /etc/nginx/sites-available/control-plane-panel.conf /etc/nginx/sites-enabled/` and ask for help.)
+2. The certificate, this domain only (after the site is gone, so nginx never points at a missing file):
+   ```sh
+   certbot delete --cert-name panel.213-199-62-206.sslip.io
+   ```
+   **You should see:** `Deleted all files relating to certificate panel.213-199-62-206.sslip.io.`
+3. The containers, the panel's networks and volumes, and the images it built:
+   ```sh
+   cd /opt/control-plane
+   docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml down -v --rmi local
+   docker rmi control-plane-spa-build 2>/dev/null; true
+   docker compose ls -a | grep -F control-plane-panel || echo "panel project gone"
+   ```
+   **You should see:** the panel's containers, networks (`control-plane-panel-*`) and volumes (`control-plane-panel_*`)
+   `Removed`, then `panel project gone`. Never run `docker system prune` or `docker volume prune` here: they would
+   touch the other systems.
+4. The schedule, the backups (after you copied them off), the code and the helper files:
+   ```sh
+   rm -f /etc/cron.d/control-plane-backup /var/log/control-plane-backup.log
+   rm -rf /var/backups/control-plane /opt/control-plane
+   rm -f /root/panel-sites-check.sh /root/panel-sites-before.txt /root/panel-certs-before.txt
+   ```
+5. The deploy key: delete `/root/.ssh/control_plane_deploy` and `.pub`, remove the `Host github-control-plane` block from
+   `/root/.ssh/config` with `nano` (only those five lines), and delete the key on GitHub (Settings → Deploy keys).
+6. Check the other systems:
+   ```sh
+   nginx -t 2>&1 | tail -1; systemctl is-active nginx
+   ```
+   **You should see:** `test is successful` and `active`, and every other site answering as before.
+
+## 19. When something fails
+
+| Where | What you see | What to do |
+| --- | --- | --- |
+| step 2 | `nginx -t` fails before you changed anything | stop; the server's nginx was already broken; tell its owner |
+| step 2 | `STOP: compose ... older than 2.24.4` | stop; do not upgrade Docker on a shared server yourself; tell its owner |
+| step 2 | `STOP: real_ip directives found` | stop; the client address could be forged through nginx; tell the developer |
+| step 10 | `STOP: the panel's nginx site is not enabled` | certbot did not run; redo step 9, then step 10 |
+| step 2 | the port (8090 by default) or the subnet in use | pick a free port / `/24` as step 2 says, set it in step 5 |
+| step 3 | `Permission denied (publickey)` on clone | the deploy key is not on GitHub or was pasted wrong |
+| step 5 | `FIX: ...` lines | fix each named variable in `nano deploy/.env`, run the check again |
+| step 7 | build `Killed` or exit 137 | not enough free memory: ask before adding swap on a shared server |
+| step 7 | `port is already allocated` / `Pool overlaps` | `down` (no `-v`), another port or subnet (step 2), repeat step 7 |
+| step 7 | a service `Restarting` or `unhealthy` | `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --tail 50 <service>` |
+| step 8 | `proxies 1` | `PANEL_MODE`/the second `-f` file is missing: you started compose.prod.yml alone; `down` it (no `-v`) and redo step 7 |
+| step 9 | `nginx -t` fails | the undo block in step 9; nothing was reloaded |
+| step 9 | `502 Bad Gateway` | the panel is not running on `127.0.0.1:$PORT` (`PANEL_LOCAL_PORT`, default 8090): step 7's `ps` and `ss` |
+| step 10 | certbot error | it changed nothing; read its message (DNS, rate limit); try again later |
+| step 12 | your sign-in shows `127.0.0.1` or a `172.` address | stop; tell the developer (the lockout would key on the proxy) |
+| step 12 | `SPA check failed` or HSTS count not `1` | send the printed lines to the developer; never add headers in nginx |
+| step 14 | `backup:` exit 2/3/4/5 | as in `deploy/RUNBOOK.md` step 21, with both `-f` files |
+| any | disk full | `df -h`, `docker system df`; ask before deleting anything: the cache and images are shared with the other systems |

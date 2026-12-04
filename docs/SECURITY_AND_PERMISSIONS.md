@@ -76,6 +76,55 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
     overwrite one, and prints names only; each service gets only the variables compose lists for it. The RUNBOOK copies
     the file to the owner's password manager without printing it. `.env` files are excluded from every image's build
     context. The key ring is not in the database backups and is kept offline (RESTORE.md).
+- **Shared server** (proxy mode: `deploy/compose.proxy.yml` on top of `deploy/compose.prod.yml`,
+  `deploy/RUNBOOK-shared-server.md`). On a server whose own nginx already owns ports 80 and 443, the panel's edge binds
+  neither and manages no certificate: it serves plain HTTP on `127.0.0.1:${PANEL_LOCAL_PORT:-8090}` only
+  (`deploy/edge/Caddyfile.proxy`), and host nginx terminates TLS with certbot's certificate for `PANEL_DOMAIN` alone
+  (`deploy/nginx/panel.conf.template`: one new site file plus its symlink; no other site is edited). Everything listed
+  above under "Edge" holds, except where this list says otherwise. The panel runs as its own compose project
+  (`control-plane-panel`) with its own named networks and volumes; postgres and redis still publish nothing.
+  - **The proxy chain**: `client --HTTPS--> host nginx --HTTP, loopback--> Caddy --> gunicorn / SPA`. Two proxies.
+  - **Client address**: each hop writes the address it saw itself, and each hop believes only the hop before it.
+    1. host nginx **replaces** `X-Forwarded-For` (and `X-Real-IP`) with `$remote_addr`, the client's TCP address, and
+       sets `X-Forwarded-Proto` to its own scheme. Whatever the client sent in those headers is dropped here.
+    2. Caddy trusts exactly one peer (`trusted_proxies static <PANEL_WEB_GATEWAY>/32`, `trusted_proxies_strict`): the
+       host side of its published port. A connection from the host's 127.0.0.1 reaches the container from the gateway
+       of the panel's `web` network (Docker's port forwarder), never from 127.0.0.1 itself, so that gateway, pinned
+       by the fixed subnet `PANEL_WEB_SUBNET` (default `172.30.247.0/24`, gateway `.1`), is the container-side name of
+       "127.0.0.1 on the host". From that peer Caddy keeps nginx's `X-Forwarded-For` and `X-Forwarded-Proto` and
+       appends the peer: `X-Forwarded-For: <client>, <gateway>`. From any other peer (another container that could
+       reach it) it replaces both headers with what it saw itself, so such a peer can claim neither an address nor
+       HTTPS (Django then redirects it to HTTPS before any view runs).
+    3. Django counts two proxies (`DJANGO_NUM_PROXIES=2`, set by the proxy file; prod.py accepts only 1 or 2) and
+       reads the second entry from the right: the one nginx wrote. Throttles, the login lockout, the audit `ip` and
+       Caddy's allowlist all see the client's real address.
+  - **IP spoofing**: a client-sent `X-Forwarded-For` never reaches the position Django reads, because nginx replaces the
+    header rather than appending to it. With one proxy count (the standalone setting) behind nginx, Django would read
+    the gateway and lock every visitor together; with two counts but an nginx that *appended*, a client could pick its
+    address. Both are covered: `backend/tests/accounts/test_network_lockout.py` (the two-proxy chain, a forged entry,
+    two clients) and `deploy/smoke/smoke-proxy.sh`, which runs the real site file in an nginx container in front of the
+    real proxy-mode stack and checks the published ports (127.0.0.1:PORT only), the headers, two simulated clients with
+    forged headers counted on their own addresses, and an untrusted peer refused.
+  - **Known weakness: any local process can forge the client address.** Anything that can open a connection to
+    `127.0.0.1:PANEL_LOCAL_PORT` on the host arrives from the gateway and is believed. That is **any process on the
+    server, any user, not only root**: the other systems' code, a `network_mode: host` container, or an SSRF in one of
+    the other sites that lets an attacker set headers. Such a caller sends its own `X-Forwarded-For` and
+    `X-Forwarded-Proto` and Django believes them. That **bypasses the login lockout and the per-IP throttles** (a new address on every
+    attempt) **and the `PANEL_ALLOWED_IPS` allowlist** (any allowed address can be claimed). It does not bypass the
+    password, TOTP or any permission check, and the port is not reachable from outside (loopback bind). **This is
+    accepted for the shared test server only. The permanent panel runs standalone** (deploy/RUNBOOK.md: its own server,
+    where the edge trusts no proxy). The mitigation, recorded under "Before first real use" in PHASES.md: host nginx
+    sends a secret header that Caddy requires before it trusts the forwarded headers, or nginx reaches Caddy over a unix
+    socket that only nginx's user can open. Containers of the other systems sit on other Docker networks, which Docker
+    isolates from the panel's; a container on the panel's own `web` network is an untrusted peer (the smoke test's
+    step 6).
+  - **HSTS and headers**: set once, as on a standalone server. nginx adds no security header (and certbot is run without
+    `--hsts`); Caddy adds HSTS only when nginx said the client used HTTPS (`X-Forwarded-Proto: https` from the trusted
+    peer) and the response carries none; Django and the SPA image set the rest. `X-Forwarded-Proto: https` from nginx is
+    what makes Django treat the request as secure (`SECURE_PROXY_SSL_HEADER`), so the HTTP-to-HTTPS redirect, secure
+    cookies and CSRF checks work as on a standalone server. nginx sends `Server: nginx` without a version.
+  - **What is exposed**: nothing new. The server's ports 80 and 443 already belong to nginx; the panel adds one server
+    block for its own hostname and a loopback port.
 - Rate limits: login 5/min per IP, 10/hour per (account, network); TOTP and recovery code 5/min per session; webhooks 60/min.
   Added in phase 1 PR 2: step-up 5/min per session; password-reset and enrolment links 5/min per IP, reset requests
   3/hour per account. Account keys are a digest of the normalized email, for unknown emails too.
@@ -313,7 +362,8 @@ Phase 1 PR 2 details:
 
 1. From a machine that has the `deploy` key of the control-plane VPS: `ssh deploy@cp`, `tmux new -s recover`,
    `sudo -i` (deploy's password, typed by the owner).
-2. `cd /opt/control-plane && docker compose -f deploy/compose.prod.yml exec backend python manage.py recover_owner --email <owner email> [--reset-password]`.
+2. `cd /opt/control-plane && docker compose -f deploy/compose.prod.yml exec backend python manage.py recover_owner --email <owner email> [--reset-password]`
+   (on a shared server, `PANEL_MODE=proxy`: `-f deploy/compose.prod.yml -f deploy/compose.proxy.yml`).
 3. The command: checks the user holds the Owner role; revokes all their sessions; clears TOTP and recovery codes; prints a
    single-use enrolment link (and with `--reset-password` a password link), valid 30 min, to the terminal only; suspends dangerous
    permissions for 48 h; writes `AuditEvent(actor_type=host, action=owner.recovered_on_host)`; sends Telegram + email

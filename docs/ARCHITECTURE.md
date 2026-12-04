@@ -211,6 +211,9 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 - **Until Phase 3** (first deployment, `deploy/RUNBOOK.md`): the owner checks out a merged commit on the server and
   builds the images there from digest-pinned bases (`deploy/compose.prod.yml`); backups are `deploy/scripts/backup.sh`
   from cron. The CI-built images and `cp-deploy.sh` below replace this in Phase 3.
+- **Two modes** (DEVELOPMENT.md, "Two deploy modes"): **standalone**, the edge owns ports 80/443 and the certificate;
+  **proxy**, on a shared server whose own nginx owns 80/443 (`deploy/compose.proxy.yml`,
+  `deploy/RUNBOOK-shared-server.md`): the edge listens on the host's loopback only and Django counts two proxies.
 - Images built by this repo's CI, pinned by digest; Python deps with hashes, `npm ci` with a lockfile; security
   updates through Renovate/Dependabot PRs merged by a human.
 - Deployed by a human: `ssh deploy@cp` → tmux root shell → `cp-deploy.sh vX.Y.Z` (backup, pull by digest, migrate,

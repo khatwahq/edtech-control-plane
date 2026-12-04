@@ -6,6 +6,11 @@ down when and why in the deploy log.
 
 Nothing below deletes the current database: it is renamed and kept until you remove it yourself, weeks later.
 
+**Shared server** (the panel behind the host's nginx, `PANEL_MODE=proxy`, deploy/RUNBOOK-shared-server.md): wherever
+a command below says `docker compose -f deploy/compose.prod.yml`, write
+`docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml` instead. Without the second file the command
+looks for a different compose project and finds no running container.
+
 ## What a backup holds, and what it does not
 
 - `deploy/scripts/backup.sh` writes `control-plane-<UTC time>.dump`: a compressed `pg_dump` (custom format) of the

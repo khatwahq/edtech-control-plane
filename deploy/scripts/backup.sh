@@ -37,7 +37,19 @@ command -v flock >/dev/null 2>&1 || finish 2 "FAILED: flock is not installed"
 [ -f "$deploy_dir/.env" ] || finish 2 "FAILED: $deploy_dir/.env not found"
 [[ "$retention_days" =~ ^[1-9][0-9]{0,3}$ ]] || finish 2 "FAILED: BACKUP_RETENTION_DAYS must be a whole number of days, 1 or more"
 
-compose() { docker compose -f "$compose_file" "$@"; }
+# A shared server (PANEL_MODE=proxy in deploy/.env, deploy/RUNBOOK-shared-server.md) runs the panel as its own compose
+# project: the proxy file names it, so it is added here. The env file is read as text, never sourced.
+compose_files=(-f "$compose_file")
+panel_mode="$(awk 'index($0, "PANEL_MODE=") == 1 { v = substr($0, 12) } END { gsub(/["\047]/, "", v); print v }' "$deploy_dir/.env")"
+case "$panel_mode" in
+    "" | standalone) ;;
+    proxy)
+        [ -f "$deploy_dir/compose.proxy.yml" ] || finish 2 "FAILED: $deploy_dir/compose.proxy.yml not found"
+        compose_files+=(-f "$deploy_dir/compose.proxy.yml")
+        ;;
+    *) finish 2 "FAILED: PANEL_MODE in $deploy_dir/.env must be empty, standalone or proxy" ;;
+esac
+compose() { docker compose "${compose_files[@]}" "$@"; }
 
 mkdir -p "$backup_dir"
 chmod 0700 "$backup_dir"

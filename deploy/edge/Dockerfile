@@ -17,8 +17,10 @@ RUN cp /usr/bin/caddy /usr/bin/caddy.nocap \
     && chmod 0700 /data/caddy /config/caddy
 
 COPY Caddyfile /etc/caddy/Caddyfile
+# Proxy mode (deploy/compose.proxy.yml) runs this one instead: plain HTTP on 8090 behind the host's nginx.
+COPY Caddyfile.proxy /etc/caddy/Caddyfile.proxy
 
 USER 10001
 ENV XDG_DATA_HOME=/data XDG_CONFIG_HOME=/config
-EXPOSE 80 443
+EXPOSE 80 443 8090
 CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

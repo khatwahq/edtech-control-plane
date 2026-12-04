@@ -63,8 +63,36 @@ start with DEBUG on, a missing or placeholder secret key, no hosts or a wildcard
 | backups | none | `deploy/scripts/backup.sh` daily from cron; restore by hand (deploy/RESTORE.md) |
 
 Never point the dev compose at production data or the prod env file, and never copy `deploy/.env` off the server except
-to the owner's offline password manager. Shell scripts under `deploy/scripts/` must pass `shellcheck` (run it with
-`docker run --rm -v "$PWD/deploy/scripts:/s:ro" koalaman/shellcheck:stable -x /s/*.sh`).
+to the owner's offline password manager. Shell scripts under `deploy/` must pass `shellcheck` (CI does not run it; run
+`docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable deploy/scripts/*.sh deploy/postgres/*.sh deploy/smoke/*.sh`).
+
+### Two deploy modes
+
+The same images and `deploy/compose.prod.yml` serve both; the mode is which compose files are named and `PANEL_MODE` in
+`deploy/.env` (read by `backup.sh` and `check-env.sh`).
+
+| | **standalone** (`deploy/RUNBOOK.md`) | **proxy** (`deploy/RUNBOOK-shared-server.md`) |
+| --- | --- | --- |
+| when | a server for the panel alone | a shared server whose own nginx already owns 80/443 |
+| compose | `-f deploy/compose.prod.yml` | `-f deploy/compose.prod.yml -f deploy/compose.proxy.yml`, every time |
+| project, networks, volumes | `control-plane`, `control-plane_*` | `control-plane-panel`, `control-plane-panel-{web,data,egress}`, `control-plane-panel_*` |
+| TLS, certificate | the edge (Caddy, Let's Encrypt), `deploy/edge/Caddyfile` | host nginx + certbot `--nginx`, `deploy/nginx/panel.conf.template`; the edge runs `deploy/edge/Caddyfile.proxy`, plain HTTP |
+| published | `0.0.0.0:80`, `0.0.0.0:443` | `127.0.0.1:${PANEL_LOCAL_PORT:-8090}` only |
+| proxies before gunicorn | 1 (the edge): `DJANGO_NUM_PROXIES` unset = 1 | 2 (nginx, the edge): the proxy file sets `DJANGO_NUM_PROXIES=2` |
+| edge trusts `X-Forwarded-*` from | nobody | only the `web` network's gateway (`PANEL_WEB_GATEWAY`, default 172.30.247.1): the host side of the loopback port |
+| `PANEL_MODE` | empty or `standalone` | `proxy` |
+
+Everything else (the hardening, the limits, postgres and redis unpublished, the headers, backups, restore) is the same.
+Proxy mode's chain and why a client cannot choose its address: SECURITY_AND_PERMISSIONS.md §2, "Shared server".
+
+**Smoke test of proxy mode** (a machine with Docker Desktop; never a server): `deploy/smoke/smoke-proxy.sh` builds and
+starts the proxy-mode stack with throwaway secrets, puts an nginx container running the real site template (plus the
+HTTPS listener certbot would add, with a self-signed certificate) in front of it, and checks: only
+`127.0.0.1:<port>` is published; HSTS, CSP, `nosniff` and `Referrer-Policy` appear once over HTTPS; two simulated
+clients that forge `X-Forwarded-For` are counted by the login lockout on their own addresses; a peer the edge does not
+trust can claim neither an address nor HTTPS. It removes everything it started (`--keep` leaves it running, `--down`
+removes it). `compose config` for both modes needs only an env file:
+`docker compose --env-file <test env> -f deploy/compose.prod.yml [-f deploy/compose.proxy.yml] config -q`.
 
 ## Backend without Docker (Python 3.13)
 
@@ -105,11 +133,11 @@ updates are separate PRs and stay on.
 | backend (dev, the default target) | `backend/Dockerfile` | `app` (system user) | `pip install --require-hashes` of base + dev requirements; the dev compose mounts the source over it |
 | backend (prod: `target: prod`) | `backend/Dockerfile` | `app` (system user) | base requirements only (gunicorn among them), no tests, code owned by root; web, worker and beat in `deploy/compose.prod.yml` |
 | SPA | `frontend/Dockerfile` | build: `node`; serve: uid 101 | `npm ci --ignore-scripts` from the lockfile; served by `nginx-unprivileged` on port **8080** |
-| edge | `deploy/edge/Dockerfile` | uid 10001 | Caddy with `deploy/edge/Caddyfile`; the binary's file capability is dropped so it runs with no capabilities and `no-new-privileges` |
+| edge | `deploy/edge/Dockerfile` | uid 10001 | Caddy with `deploy/edge/Caddyfile` (proxy mode: `Caddyfile.proxy`, the only other file in its build context); the binary's file capability is dropped so it runs with no capabilities and `no-new-privileges` |
 
 The SPA image serves files only (`frontend/nginx/spa.conf`). In production the edge (Caddy, `deploy/edge/Caddyfile`)
 terminates TLS, proxies `<domain>/` to the SPA container on 8080 and `<domain>/api/` straight to gunicorn, so the API
-still has exactly one proxy (`NUM_PROXIES = 1`, "Proxies and throttling" below). `deploy/compose.prod.yml` maps no host
+has exactly one proxy in standalone mode and two in proxy mode ("Proxies and throttling" below). `deploy/compose.prod.yml` maps no host
 port for the SPA; only the edge reaches it. Locally: `docker build -t control-plane-spa frontend` and
 `docker run --rm -p 127.0.0.1:8080:8080 control-plane-spa`.
 
@@ -375,10 +403,18 @@ that one statement, and record the checkpoint (`seq` and hash of the last pruned
 ## Proxies and throttling
 
 Local dev and tests run without a proxy: `NUM_PROXIES = 0`, so throttling counts `REMOTE_ADDR` and ignores
-`X-Forwarded-For`. Production always runs behind **exactly one** proxy (the Caddy edge on the same host, ARCHITECTURE.md
-§9): `prod.py` sets `NUM_PROXIES = 1`, and DRF counts the last `X-Forwarded-For` entry. The edge trusts no proxy, so it
-replaces any incoming `X-Forwarded-For` with the TCP peer address. Never expose gunicorn directly, and never put a second
-proxy (a CDN, a load balancer) in front without changing both this value and the edge's `trusted_proxies`.
+`X-Forwarded-For`. Production always runs behind proxies on the same host (ARCHITECTURE.md §9), and `prod.py` takes their
+number from `DJANGO_NUM_PROXIES`, accepting only 1 or 2 (anything else stops the start with `ImproperlyConfigured`):
+
+- **1, standalone** (the default): the Caddy edge. It trusts no proxy, so it replaces any incoming `X-Forwarded-For`
+  with the TCP peer address, and DRF counts the last entry.
+- **2, proxy mode** (`deploy/compose.proxy.yml` sets it): host nginx, then the edge. nginx replaces the header with its
+  peer, the edge trusts only the host side of its loopback port and appends its own peer, and DRF reads the second
+  entry from the right, the one nginx wrote (SECURITY_AND_PERMISSIONS.md §2, "Shared server").
+
+Never expose gunicorn directly, and never put another proxy (a CDN, a load balancer) in front without changing this
+value, the trusted proxies of every hop, and the tests that pin them (`tests/test_settings_environments.py`,
+`tests/accounts/test_network_lockout.py`, `deploy/smoke/smoke-proxy.sh`).
 
 ## Frontend pages
 

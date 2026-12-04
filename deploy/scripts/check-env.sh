@@ -80,6 +80,25 @@ elif ! [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
     problem "RELEASES_GITHUB_REPO must be owner/name"
 fi
 
+panel_mode="$(value_of PANEL_MODE || true)"
+case "$panel_mode" in
+    "" | standalone | proxy) ;;
+    *) problem "PANEL_MODE must be empty, standalone or proxy" ;;
+esac
+local_port="$(value_of PANEL_LOCAL_PORT || true)"
+if [ -n "$local_port" ] && ! { [[ "$local_port" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$local_port" -le 65535 ]; }; then
+    problem "PANEL_LOCAL_PORT must be a port number from 1000 to 65535 (default 8090)"
+fi
+subnet="$(value_of PANEL_WEB_SUBNET || true)"
+gateway="$(value_of PANEL_WEB_GATEWAY || true)"
+if [ -n "$subnet$gateway" ]; then
+    if ! [[ "$subnet" =~ ^([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})\.0/24$ ]]; then
+        problem "PANEL_WEB_SUBNET must be a /24 ending in .0/24, like 172.30.247.0/24 (set it together with PANEL_WEB_GATEWAY)"
+    elif [ "$gateway" != "${BASH_REMATCH[1]}.1" ]; then
+        problem "PANEL_WEB_GATEWAY must be the .1 address of PANEL_WEB_SUBNET (${BASH_REMATCH[1]}.1)"
+    fi
+fi
+
 workers="$(value_of GUNICORN_WORKERS || true)"
 if [ -n "$workers" ] && ! [[ "$workers" =~ ^[1-8]$ ]]; then problem "GUNICORN_WORKERS must be a number from 1 to 8"; fi
 

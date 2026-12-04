@@ -8,8 +8,11 @@ from django.conf import settings
 
 
 def client_ip(request) -> str | None:
-    """``REMOTE_ADDR`` without a proxy; behind exactly ``NUM_PROXIES`` proxies, the entry the nearest proxy appended
-    to ``X-Forwarded-For`` (a client cannot forge it). Returns None if the value is not an IP address."""
+    """``REMOTE_ADDR`` without a proxy; behind exactly ``NUM_PROXIES`` proxies, the ``NUM_PROXIES``-th entry of
+    ``X-Forwarded-For`` from the right: the one the farthest proxy wrote from its own TCP peer (1: the Caddy edge; 2,
+    proxy mode: host nginx, after which the edge appends its own peer). A client cannot forge it as long as that proxy
+    replaces the header instead of appending to it (SECURITY_AND_PERMISSIONS.md §2). Returns None if the value is not
+    an IP address."""
     num_proxies = settings.REST_FRAMEWORK.get("NUM_PROXIES") or 0
     value = request.META.get("REMOTE_ADDR", "")
     forwarded = request.META.get("HTTP_X_FORWARDED_FOR")

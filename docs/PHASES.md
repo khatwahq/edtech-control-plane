@@ -152,6 +152,20 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 ## Before first real use
 
+### From: Proxy mode on a shared server, PR #22 (recorded 2026-12-04)
+
+- Proxy mode trusts every local process: anything on the server that can reach `127.0.0.1:PANEL_LOCAL_PORT` can set
+  `X-Forwarded-For` and bypass the login lockout, the per-IP throttles and the IP allowlist
+  (SECURITY_AND_PERMISSIONS.md §2, "Shared server"). This is accepted for the shared **test** server only; the
+  permanent panel runs standalone (deploy/RUNBOOK.md). Before proxy mode serves real use, do one of:
+  - host nginx sends a secret header (a random value from `deploy/.env`, rendered into the site file mode 0600 or read
+    from an nginx include only root can read) and `Caddyfile.proxy` trusts `X-Forwarded-*` only on requests that carry
+    it, otherwise it uses the TCP peer; or
+  - nginx reaches Caddy over a unix socket in a directory only nginx's user and the edge's uid can open, with no TCP
+    port published at all.
+  Then add a smoke check where a local process without the secret (or the socket) forges `X-Forwarded-For` and is
+  counted on its own address.
+
 ### From: Deployment readiness (recorded 2026-12-04)
 
 - Run the restore drill of `deploy/RESTORE.md` on the server and record the result (the Phase 1 acceptance item "one
@@ -425,6 +439,56 @@ matches** (BRAND.md, "Style match with the Deal CRM").
   `test_no_installed_model_outside_accounts_has_a_credential_like_field` need Docker and Postgres, which fail locally
   with disk I/O errors; CI runs both. The CSP was checked in Chrome against the production build served with the nginx
   policy (nonce substituted) on every page and dialog: zero violations.
+
+### From: Review notes on the PR #21 rework (recorded 2026-12-04)
+
+An independent read-only review (fresh-context subagent) of `a8a9fd6..ce7fd9b` found no BLOCKER. Its notes:
+
+- `lib/useUrlFilters.ts`: the writer's state is module-level, so nothing resets it between routers or tests. A test
+  that ends with unrendered writes could, if the next test's first query matches one of them, leave later entries in
+  place. Unlikely; a test-only reset or keying the state by router would rule it out.
+- `lib/useUrlFilters.ts:20`: `indexOf` should be `lastIndexOf`. Replace-only writes can repeat a query in the queue
+  (A, B, A); a render of A then drops only up to the first A. Contrived, and only matters if a later outside
+  navigation lands on B.
+- Sidebar "Settings" points to the first visible Admin page, which is Audit for an audit-only reader: cosmetic, not
+  an escalation.
+- `vite.config.ts`: the global 15 s test timeout could hide slow or hanging tests.
+- react-day-picker 9 brings @date-fns/tz, date-fns-jalali and a hijri converter as transitive dependencies (bundle
+  weight).
+- Confirmed unchanged: permission gating, 409 and `stale_version` handling, step-up and host-key flows, the CSP file
+  and nonce code. Also confirmed: no browser storage, no export, contact data kept out of URLs, exact dependency
+  pins, and no test assertion weakened (the audit hostile-values test allows only the banner's own image).
+
+### From: Review notes on PR #22, proxy mode behind a host nginx (recorded 2026-12-04)
+
+An independent read-only review (fresh-context subagent) of `9ff9a07..e0be002` found no BLOCKER. Its notes, to address
+before or right after the first shared-server install:
+
+- **Host processes are trusted proxies.** Caddy trusts the `web` gateway /32, and every connection to the loopback port
+  arrives from it. So does any host process or `network_mode: host` container, or an SSRF in another site on the
+  server that can set headers. Such a caller can forge X-Forwarded-For, which defeats the lockout, the throttles and
+  `PANEL_ALLOWED_IPS`. It is not reachable from outside. Hardening options: nginx sends a secret header that Caddy
+  requires before it trusts the forwarded headers, or nginx connects over a unix socket.
+- **The gateway assumption.** It holds for iptables Docker 28/29 with the userland proxy on and off (hairpin
+  MASQUERADE), and is less certain with the nftables backend. The smoke test ran on Docker Desktop, so runbook step
+  12's audit-IP check is the proof on Linux and stays mandatory.
+- **Runbook step 2:** add `nginx -T 2>/dev/null | grep -E 'real_ip|set_real_ip_from'` and stop on any match (a global
+  `real_ip_header X-Forwarded-For` would make `$remote_addr` client-controlled). Also require Compose 2.24.4 or later,
+  which `ports: !override` and `sysctls: !reset` need; an older one merges in 80/443 and fails on the taken ports,
+  without exposing anything.
+- **Runbook step 10:** run certbot only if the panel's site is enabled
+  (`test -L /etc/nginx/sites-enabled/control-plane-panel.conf && certbot ...`). If step 9 was undone, certbot could
+  otherwise pick another block.
+- **Runbook step 9's undo** runs `systemctl reload nginx`, but nothing was reloaded before. Drop that reload, so nobody
+  else's pending nginx edits get applied.
+- **Steps 7, 12 and 19** hard-code 8090; use `$PORT` from `PANEL_LOCAL_PORT`.
+- **`backup.sh`'s `PANEL_MODE` parsing** fails closed (exit 2) on a comment, CRLF or a bad value. Leading whitespace or
+  `export PANEL_MODE=proxy` reads as standalone and gives a misleading exit 3. Share check-env's `value_of` instead.
+- **Forgetting the second `-f`** starts project `control-plane` with an empty `pgdata`. Ports 80/443 make it fail and
+  step 8 catches it, but the stray empty volumes stay behind.
+- **Stale docstring and a hard-coded address.** `core/net.py:11` still says "the entry the nearest proxy appended";
+  with two proxies it is the entry nginx wrote. `deploy/smoke/smoke-proxy.sh` hard-codes the rogue address
+  `172.30.247.200`, so it ignores `PANEL_WEB_SUBNET`.
 
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 

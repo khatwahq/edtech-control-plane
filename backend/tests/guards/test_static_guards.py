@@ -227,7 +227,9 @@ def test_every_base_image_is_pinned_by_digest():
         "docker-compose.dev.yml",
         ".github/workflows/ci.yml",
         "deploy/compose.prod.yml",
+        "deploy/compose.proxy.yml",
         "deploy/edge/Dockerfile",
+        "deploy/smoke/compose.smoke-nginx.yml",
     } <= names
     violations: list[str] = []
     for path in files:
