@@ -10,10 +10,13 @@ server: they are archived and restored.
 | ``/api/clients/<id>/contacts/`` | | clients.manage (add) | |
 | ``/api/clients/<id>/contacts/<cid>/`` | | | clients.manage |
 | ``/api/clients/<id>/contacts/<cid>/remove/`` | | clients.manage | |
+| ``/api/clients/<id>/pin/`` | | clients.manage (+ a release reader to set one) | |
+| ``/api/clients/choices/`` | any client or server reader | | |
 | ``/api/servers/`` | servers.view, servers.manage or servers.set_host_key | servers.manage (create) | |
 | ``/api/servers/<id>/`` | servers.view, servers.manage or servers.set_host_key | | servers.manage |
 | ``/api/servers/<id>/archive/``, ``restore/`` | | servers.manage | |
 | ``/api/servers/<id>/host-key/`` | | servers.set_host_key (+ step-up) | |
+| ``/api/servers/<id>/installed/`` | | servers.manage (+ a release reader to set one) | |
 
 Every write but a create names the ``version`` it was made on (the client's for a contact): missing, 428
 ``version_required``; stale, 409 ``stale_version`` with the current ``version`` and state (``current``).
@@ -107,7 +110,7 @@ class _ClientView(_MethodPermissions):
 
     def _client(self, request, pk, key: str | None = None) -> Client:
         key = key or _reader_key(request.user, self.read_permissions)
-        client = Client.objects.for_user(request.user, key).filter(pk=pk).first()
+        client = Client.objects.for_user(request.user, key).select_related("pinned_release").filter(pk=pk).first()
         if client is None:
             raise NotFound
         return client
@@ -130,7 +133,9 @@ class _ClientView(_MethodPermissions):
 class ClientListView(_ClientView):
     def get(self, request):
         params = request.query_params
-        clients = Client.objects.for_user(request.user, _reader_key(request.user, self.read_permissions))
+        clients = Client.objects.for_user(
+            request.user, _reader_key(request.user, self.read_permissions)
+        ).select_related("pinned_release")
         wanted = _choice(params, "status", Client.Status.values)
         if wanted:
             clients = clients.filter(status=wanted)
@@ -230,6 +235,47 @@ class ClientContactRemoveView(_ClientView):
         return Response(self._detail(request, pk, "clients.manage"))
 
 
+class ClientPinView(_ClientView):
+    def post(self, request, pk):
+        data = _valid(s.ReleaseLinkSerializer, request)
+        self._write(
+            request,
+            pk,
+            lambda client: services.set_pin(
+                request.user, client, release_id=data["release"], version=data.get("version"), request=request._request
+            ),
+        )
+        return Response(self._detail(request, pk, "clients.manage"))
+
+
+CHOICES_CAP = 500
+
+
+class ClientChoicesView(APIView):
+    """Names for pickers and lists: id, name, kind, stage and status of up to ``CHOICES_CAP`` clients, archived ones
+    only with ``include_archived=true``, filtered by ``search`` (the name). ``truncated`` says there were more: narrow
+    the search. Open to client and server readers (the server pages show and pick clients by name)."""
+
+    readers = (*CLIENT_READERS, *SERVER_READERS)
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*self.readers)]
+
+    def get(self, request):
+        clients = Client.choices.for_user(request.user, _reader_key(request.user, self.readers))
+        if not _flag(request.query_params, "include_archived"):
+            clients = clients.exclude(status=Client.Status.ARCHIVED)
+        if search := request.query_params.get("search", "").strip()[:100]:
+            clients = clients.filter(name__icontains=search)
+        rows = list(clients.only("id", "name", "kind", "stage", "status")[: CHOICES_CAP + 1])
+        return Response(
+            {
+                "results": s.ClientChoiceSerializer(rows[:CHOICES_CAP], many=True).data,
+                "truncated": len(rows) > CHOICES_CAP,
+            }
+        )
+
+
 # --- servers ---------------------------------------------------------------------------------------------------------
 
 
@@ -239,7 +285,12 @@ class _ServerView(_MethodPermissions):
 
     def _server(self, request, pk, key: str | None = None) -> Server:
         key = key or _reader_key(request.user, self.read_permissions)
-        server = Server.objects.for_user(request.user, key).filter(pk=pk).first()
+        server = (
+            Server.objects.for_user(request.user, key)
+            .select_related("client", "installed_release")
+            .filter(pk=pk)
+            .first()
+        )
         if server is None:
             raise NotFound
         return server
@@ -256,7 +307,9 @@ class _ServerView(_MethodPermissions):
 class ServerListView(_ServerView):
     def get(self, request):
         params = request.query_params
-        servers = Server.objects.for_user(request.user, _reader_key(request.user, self.read_permissions))
+        servers = Server.objects.for_user(
+            request.user, _reader_key(request.user, self.read_permissions)
+        ).select_related("client", "installed_release")
         archived = _flag(params, "archived")
         if archived is True:
             servers = servers.filter(archived_at__isnull=False)
@@ -284,7 +337,9 @@ class ServerListView(_ServerView):
         server = services.create_server(
             request.user, data=_valid(s.ServerCreateSerializer, request), request=request._request
         )
-        return Response(s.ServerSerializer(server).data, status=status.HTTP_201_CREATED)
+        return Response(
+            s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data, status=status.HTTP_201_CREATED
+        )
 
 
 class ServerDetailView(_ServerView):
@@ -303,7 +358,7 @@ class ServerDetailView(_ServerView):
                 request.user, server, changes=data, version=version, request=request._request
             ),
         )
-        return Response(s.ServerSerializer(server).data)
+        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data)
 
 
 class ServerArchiveView(_ServerView):
@@ -315,7 +370,7 @@ class ServerArchiveView(_ServerView):
         server = self._write(
             request, pk, lambda server: action(request.user, server, version=version, request=request._request)
         )
-        return Response(s.ServerSerializer(server).data)
+        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data)
 
 
 class ServerRestoreView(ServerArchiveView):
@@ -336,4 +391,17 @@ class ServerHostKeyView(_ServerView):
             ),
             key="servers.set_host_key",
         )
-        return Response(s.ServerSerializer(server).data)
+        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.set_host_key")).data)
+
+
+class ServerInstalledView(_ServerView):
+    def post(self, request, pk):
+        data = _valid(s.ReleaseLinkSerializer, request)
+        server = self._write(
+            request,
+            pk,
+            lambda server: services.set_installed(
+                request.user, server, release_id=data["release"], version=data.get("version"), request=request._request
+            ),
+        )
+        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data)

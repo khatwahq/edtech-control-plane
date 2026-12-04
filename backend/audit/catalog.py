@@ -149,6 +149,11 @@ _register("servers.unassigned", "Server taken off its client", "previous_client_
 _register("servers.archived", "Server archived")
 _register("servers.restored", "Server restored from the archive")
 _register("servers.host_key_changed", "Server address or SSH host-key fingerprint changed", "fields")
+# release links (phase 2 PR 2d): ids only, never a tag or a URL
+_register("clients.pin_set", "Client pinned to a release", "release_id", "previous_release_id")
+_register("clients.pin_cleared", "Client's release pin cleared", "previous_release_id")
+_register("servers.installed_set", "Installed release recorded on a server", "release_id", "previous_release_id")
+_register("servers.installed_cleared", "Server's installed release cleared", "previous_release_id")
 
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.

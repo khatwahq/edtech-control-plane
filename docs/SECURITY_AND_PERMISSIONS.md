@@ -565,10 +565,39 @@ The pages only shape what a person sees; every rule is the server's, checked on 
 | disables "Check now" for the 429's `retry_after` | enforces the 60 s cooldown for every caller |
 | keeps contacts out of the URL, storage and console; empties its cache when the login page opens, which every sign-out, 401 and other-tab sign-out leads to; asks `/api/me/` again when a tab regains focus (and every 60 s in a browser without `BroadcastChannel`); keeps Redux DevTools off in every build | sends contacts only to holders of a client permission, never writes them to the audit log, and answers 401 to every request of an ended session |
 | sends, with a confirmation or an assignment, the version on screen when the person decided | refuses it with 409 if the record changed meanwhile |
+| (PR 2d) shows the release picker for a pin only with `clients.manage` and a release reader, lists only releases that are neither withdrawn nor alerted, and shows an existing pin read-only otherwise | refuses a pin without `clients.manage` (403), answers 404 to a pin set without a release reader, and refuses a bad release (400) whatever the picker listed |
+| (PR 2d) reads client names from `/api/clients/choices/` and `client_name`, never the full client list, on the server pages | gives server readers five client fields and the name on a server, nothing more |
 | offers no export of any kind (a guard test fails on export code) | has no export endpoint |
 
 The step-up proof lives on the server only. The authenticator code typed in the step-up dialog goes to
 `/api/auth/step-up/` in the request body and nowhere else: not into the URL, browser storage or the API cache's state.
+
+### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| pin a client to a release, or clear the pin (`POST /api/clients/<id>/pin/`) | `clients.manage`; setting a pin also needs `releases.view` or `releases.manage` | the client's version (428/409); not archived (409); the release exists and is visible (else 404 `release_not_found`, the same answer for a missing id and for a caller without a release reader, so ids cannot be probed); neither withdrawn nor alerted (400 `release_withdrawn` / `release_integrity_alert`) |
+| record or clear a server's installed release (`POST /api/servers/<id>/installed/`) | `servers.manage`; recording one also needs a release reader | the server's version; not archived; the release exists and is visible. Any release, a bad one included: it records reality |
+| read the client choices (`GET /api/clients/choices/`) | any client or server reader | five fields only (id, name, kind, stage, status), at most 500 rows; contacts stay with client readers |
+| read a server's `client_name` | any server reader | the client's name only |
+
+Locks: the actor's row (step 1), the client or server row (step 2b), then the named release row (step 2c,
+`FOR NO KEY UPDATE`, so a concurrent withdraw or integrity alert either waits or is seen), then the session and the
+audit event, last. Audit actions `clients.pin_set`, `clients.pin_cleared`, `servers.installed_set` and
+`servers.installed_cleared` carry ids only (`release_id`, `previous_release_id`): never a tag, a name or a URL.
+
+**Why pinning is not a dangerous permission yet.** A pin, the installed release and the update eligibility are
+displayed and nothing reads them to deploy: releases are records only until the signed `release.json` (platform item
+P10), and there is no deployment engine before Phase 3. A wrong pin today misleads a reader; it moves no code. The UI
+shows the picker only to `clients.manage` holders with a release reader, and hides archived or bad releases from it; the
+server checks all of it again.
+
+**Phase 3 must re-evaluate this.** Once a pin decides what gets deployed (decision 7: "the control plane refuses to
+deploy anything newer than the pinned version"), changing a pin decides which code runs at a client. Phase 3 must decide
+then whether pin changes become a dangerous permission (24 h wait, step-up, session revocation on loss), whether a live
+client's pin change needs a second approval like a live deploy (decision 15), and how eligibility and the pin combine
+at deploy time. The installed release must then come from the server itself (signed manifest and health checks), not
+from a manual record.
 
 ### 6.3 Default roles at first install (4)
 

@@ -32,7 +32,7 @@ export const releaseReaders = ["releases.view", "releases.manage"];
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
 
 /**
- * The panel's sections (decision 28): Operations, Business, Admin. Feature PRs add their pages to a group with the
+ * The panel's sections (DECISIONS.md decision 21): Operations, Business, Admin. Feature PRs add their pages to a group with the
  * permissions that open them; Business has no page yet, so it is never shown.
  */
 export const NAV_GROUPS: NavGroup[] = [

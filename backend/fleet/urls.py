@@ -5,7 +5,9 @@ from . import views
 # No DELETE route on clients or servers: they are archived and restored (a contact, personal data, is removed).
 urlpatterns = [
     path("clients/", views.ClientListView.as_view(), name="fleet-clients"),
+    path("clients/choices/", views.ClientChoicesView.as_view(), name="fleet-client-choices"),
     path("clients/<uuid:pk>/", views.ClientDetailView.as_view(), name="fleet-client"),
+    path("clients/<uuid:pk>/pin/", views.ClientPinView.as_view(), name="fleet-client-pin"),
     path("clients/<uuid:pk>/archive/", views.ClientArchiveView.as_view(), name="fleet-client-archive"),
     path("clients/<uuid:pk>/restore/", views.ClientRestoreView.as_view(), name="fleet-client-restore"),
     path("clients/<uuid:pk>/contacts/", views.ClientContactListView.as_view(), name="fleet-client-contacts"),
@@ -24,4 +26,5 @@ urlpatterns = [
     path("servers/<uuid:pk>/archive/", views.ServerArchiveView.as_view(), name="fleet-server-archive"),
     path("servers/<uuid:pk>/restore/", views.ServerRestoreView.as_view(), name="fleet-server-restore"),
     path("servers/<uuid:pk>/host-key/", views.ServerHostKeyView.as_view(), name="fleet-server-host-key"),
+    path("servers/<uuid:pk>/installed/", views.ServerInstalledView.as_view(), name="fleet-server-installed"),
 ]

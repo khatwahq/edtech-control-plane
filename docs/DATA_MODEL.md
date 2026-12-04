@@ -117,7 +117,7 @@ The rows above are the design. PR 2a builds clients and servers as data only (no
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Client` | name, slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`), kind (`customer`/`internal`), stage (`uat`/`live`, default `uat`; read-only in the API), status (`active`/`suspended`/`archived`), support_policy (`stop`/`continue`, default `stop`), support_until, contract_start, contract_end (dates, optional), notes (1000 characters), version | `support_until` and `contract_end` may not precede `contract_start` (validation and database checks). Archived, never deleted; archived clients are hidden from lists unless asked for. The pinned release arrives with releases (PR 2b/2d) |
+| `Client` | name, slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`), kind (`customer`/`internal`), stage (`uat`/`live`, default `uat`; read-only in the API), status (`active`/`suspended`/`archived`), support_policy (`stop`/`continue`, default `stop`), support_until, contract_start, contract_end (dates, optional), notes (1000 characters), version | `support_until` and `contract_end` may not precede `contract_start` (validation and database checks). Archived, never deleted; archived clients are hidden from lists unless asked for. The pinned release: see "Clients and servers linked to releases" below |
 | `ClientContact` | → Client, name, email, phone, role_label | personal data: shown with the client's permissions, never in the audit log. Written only under the client's row lock; a contact change raises the client's version. Removing a contact deletes it |
 | `Server` | label (unique, slug form), provider, region, address (an IP address or a fully qualified host name), os, vcpu, ram_mb, disk_gb, status (`planned` → `provisioned` → `ready` → `decommissioned`, forward only, `decommissioned` reachable from any status and terminal), renewal_date, ssh_host_key_fingerprint (public, OpenSSH `SHA256:` form), notes, → Client (nullable: inventory), archived_at, version | a server belongs to at most one client; a client may have several. Assignable only to a client that is not archived. The server of a `live` client that is `active` cannot be taken off it, decommissioned or archived (409 `client_live`) until the client is suspended or archived. After `planned`, only `servers.set_host_key` changes the address or the fingerprint |
 
@@ -133,6 +133,36 @@ The `Release` row above is the design for deployments. PR 2b records what GitHub
 | --- | --- | --- |
 | `Release` | tag (unique; strict `vMAJOR.MINOR.PATCH` with an optional semver `-prerelease`, numeric identifiers without leading zeros; also a database check), commit_sha (40 lowercase hex, database check), published_at, prerelease, html_url (`https://github.com/<configured repository>/releases/tag/<tag>`, checked when read), withdrawn (default false), integrity_alert (default false), first_seen_at, version | `commit_sha` is the commit the tag pointed at when first seen and is never overwritten: a later poll that sees another commit sets `integrity_alert`. No release notes or other text from GitHub. Never deleted; a withdrawn release stays in history. Record only: not trusted for a deployment |
 | `ReleasePollState` | one row (id 1, database check): last_attempt_at, last_success_at, last_error_code (fixed: `network`, `rate_limited`, `unauthorized`, `bad_response`, `not_configured`, or empty; database check), consecutive_failures, releases_seen | `last_attempt_at` is also the cooldown claim: a poll starts only if it is unset or older than 60 s |
+
+### Clients and servers linked to releases (phase 2 PR 2d)
+
+Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3
+(PHASES.md).
+
+| Field | On | What it is |
+| --- | --- | --- |
+| `pinned_release` | `Client` | → Release, nullable, `PROTECT` (a pinned release cannot be deleted). The release the client is held at (decision 7). Set or cleared with `clients.manage` on the client's version (`POST /api/clients/<id>/pin/`); setting one also needs a release reader. A pin may name only a release that is neither withdrawn nor under an integrity alert (400 `release_withdrawn` or `release_integrity_alert`). If the pinned release later becomes withdrawn or alerted, the pin is **not** changed |
+| `pin_attention` | `Client` (read-only, computed) | `null`, `integrity_alert` or `withdrawn` (an alert outranks a withdrawal): why the pinned release needs a look |
+| `installed_release`, `installed_recorded_at` | `Server` | → Release, nullable, `PROTECT`; and when the panel recorded it (server time). Both set or both empty (a database check). A manual record of what runs there, set or cleared with `servers.manage` on the server's version (`POST /api/servers/<id>/installed/`); setting one also needs a release reader. Any recorded release is accepted, a withdrawn or alerted one included: it records reality. The panel does not check the server |
+| `installed_attention` | `Server` (read-only, computed) | as `pin_attention`, for the installed release |
+| `update_eligibility` | `Client` (read-only, computed) | `{allowed, reason}`, computed on every read (decision 23): no job writes it |
+| `client_name` | `Server` (read-only) | the client's name only; nothing else of the client |
+
+**Update eligibility rules**, in order, with "today" the panel's local date (`TIME_ZONE`):
+
+1. the client is archived: not allowed, `client_archived`;
+2. the client is suspended: not allowed, `client_suspended`;
+3. `support_until` is empty, or today is on or before it: allowed, `support_active` (the last day of support is still
+   support);
+4. support has ended (today is after `support_until`) and the policy is `continue`: allowed, `policy_continue`;
+5. support has ended and the policy is `stop`: not allowed, `support_ended_policy_stop`.
+
+The pin does not change eligibility: it says which release, eligibility says whether any update at all. Phase 3
+decides how the two combine when a deployment is requested.
+
+**Client choices** (`GET /api/clients/choices/`): id, name, kind, stage and status of at most 500 clients, not archived
+unless `include_archived=true`, searched by name; `truncated` is true when more matched. Open to client and server
+readers (the server pages need names); it never carries contacts, notes, dates or the slug.
 
 Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Subscription/Payment/Note/Todo/Activity`,
 `Release 1─* ReleaseImage/ReleaseMigration`, `Server 1─* ServerCredential/Deployment`, `Deployment 1─* DeploymentStep`, `Deployment 1─2 Job`,

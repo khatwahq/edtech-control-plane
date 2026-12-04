@@ -4,22 +4,18 @@ import userEvent from "@testing-library/user-event";
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import { type Client, fleetApi, type Server } from "./fleetApi";
+import { type ClientChoice, fleetApi, type Server } from "./fleetApi";
 import { hostAccess } from "./hostRules";
 
-const LIVE: Client = {
-  id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "live", status: "active", support_policy: "stop",
-  support_until: null, contract_start: null, contract_end: null, notes: "", version: 3,
-  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
-};
-const OTHER: Client = { ...LIVE, id: "c2", name: "Client B", slug: "client-b", stage: "uat" };
-const ARCHIVED: Client = { ...LIVE, id: "c3", name: "Client C", slug: "client-c", stage: "uat", status: "archived" };
+const LIVE: ClientChoice = { id: "c1", name: "Client A", kind: "customer", stage: "live", status: "active" };
+const OTHER: ClientChoice = { ...LIVE, id: "c2", name: "Client B", stage: "uat" };
 
 const SERVER: Server = {
   id: "s1", label: "web-1", provider: "Provider X", region: "eu", address: "198.51.100.7", os: "Debian 13",
   vcpu: 2, ram_mb: 4096, disk_gb: 80, status: "provisioned", renewal_date: null,
   ssh_host_key_fingerprint: "SHA256:AAAAbbbbCCCCddddEEEEffffGGGGhhhhIIIIjjjjKKK", notes: "", client: "c1",
-  archived_at: null, version: 5, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+  client_name: "Client A", installed_release: null, installed_release_tag: null, installed_recorded_at: null,
+  installed_attention: null, archived_at: null, version: 5, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
 };
 
 function serve(server: Server, overrides: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
@@ -28,7 +24,7 @@ function serve(server: Server, overrides: (request: Request, url: URL) => Respon
     if (answer) return answer;
     if (url.pathname === "/api/servers/" && request.method === "GET") return Response.json(page([server]));
     if (url.pathname === "/api/servers/s1/" && request.method === "GET") return Response.json(server);
-    if (url.pathname === "/api/clients/" && request.method === "GET") return Response.json(page([LIVE, OTHER, ARCHIVED]));
+    if (url.pathname === "/api/clients/choices/") return Response.json({ results: [LIVE, OTHER], truncated: false });
     return undefined;
   };
 }
@@ -47,11 +43,13 @@ describe("Servers page: gating", () => {
   });
 
   it.each(["servers.view", "servers.manage", "servers.set_host_key"])("opens with %s", async (key) => {
-    renderApp("/servers", meWith(key), serve(SERVER));
+    const { fetch } = renderApp("/servers", meWith(key), serve(SERVER));
     expect(await screen.findByRole("button", { name: "web-1" })).toBeVisible();
     expect(within(screen.getByRole("region", { name: "Operations" })).getByRole("link", { name: "Servers" })).toBeVisible();
-    // without clients.view the server does not ask for clients and shows no client names
-    expect(screen.getByRole("row", { name: /web-1/ })).toHaveTextContent("Assigned");
+    // the client's name comes with the server (client_name), for every server reader; the full client list is never read
+    expect(screen.getByRole("row", { name: /web-1/ })).toHaveTextContent("Client A");
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/choices/"));
+    expect(requestsOf(fetch).filter((line) => line.startsWith("GET /api/clients/?") || line === "GET /api/clients/")).toEqual([]);
   });
 });
 

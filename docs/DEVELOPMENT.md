@@ -236,6 +236,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
 2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent
    poll waits on the unique index and then compares instead of duplicating), then the one `ReleasePollState` row.
    The network call of a poll runs with no transaction open; the cooldown claim is its own short transaction.
+   A fleet write that links a release (a client's pin, a server's installed release, phase 2 PR 2d) takes the one
+   `Release` row it names here, after its `Client` or `Server` row (step 2b), `FOR NO KEY UPDATE`: a withdraw or an
+   integrity alert on that release waits for it, or is seen by it.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
@@ -385,6 +388,12 @@ gunicorn directly, and never put a second proxy in front without changing this v
   `BroadcastChannel` (`signOutBroadcast.ts`, a fixed word, nothing stored), and each goes to its login page. The
   signed-in user (`/api/me/`) is asked again when a tab regains focus and, in a browser without `BroadcastChannel`,
   every 60 s as well, so a session ended elsewhere is found by its 401 within a minute at most.
+- **Release links** (PR 2d): the client panel shows the pinned release, a warning when it went bad (`pin_attention`)
+  and the update eligibility in words (display only); the server panel shows and records the installed release
+  (`installed_attention`). Pickers keep the chosen release with the version on screen when it was chosen, as Assign
+  does: a change that arrives meanwhile is refused (409), the choice stays and saving again is a new decision. The
+  pin picker needs `clients.manage` and a release reader and lists only releases that are neither withdrawn nor
+  alerted. The server pages read client names from `/api/clients/choices/` and the server's `client_name`.
 - **Redux DevTools are off in every build**, development included: actions carry passwords, link tokens,
   authenticator codes and client contacts.
 - **Server address and host key**: editable in the server form by `servers.manage` only while the server is

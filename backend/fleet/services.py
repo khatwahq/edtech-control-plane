@@ -5,6 +5,8 @@ Every write runs in one transaction, in the global lock order (DEVELOPMENT.md, "
 1. the actor's account row (``rbac.services.lock_actor``), and the actor's permissions recomputed under it;
 2b. fleet rows: ``Client`` rows by ascending id, then the ``Server`` row (``FOR NO KEY UPDATE``); a contact is written
    only under its client's row;
+2c. the one ``Release`` row a pin or an installed-release record names (``FOR NO KEY UPDATE``, so a withdraw or an
+   integrity alert on it waits, or is seen);
 3. the actor's session confirmed live (``rbac.services.require_session``), then the step-up proof if one is needed;
 5. the audit event (``audit.record``), last.
 
@@ -27,8 +29,9 @@ from rest_framework.exceptions import ValidationError
 from accounts import services as accounts
 from audit import services as audit
 from rbac import services as rbac
+from releases.models import RELEASE_READERS, Release
 
-from .exceptions import Conflict, Forbidden, NotFound, StaleVersion, VersionRequired
+from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import CLIENT_READERS, Client, ClientContact, Server
 
 HOST_KEY_PURPOSE = "servers.set_host_key"
@@ -300,6 +303,73 @@ def remove_contact(actor, client: Client, contact_id, *, version: int | None, re
         )
 
 
+# --- release links: a client's pin, a server's installed release (display only until Phase 3) -----------------------
+
+
+def _lock_release(permissions: dict[str, str], release_id) -> Release:
+    """Step 2c: the release a link names. Setting a link needs a release reader too (as assigning a server needs a
+    client reader): without one, every id answers 404, so ids cannot be probed."""
+    if not any(key in permissions for key in RELEASE_READERS):
+        raise NotFound("No such release.", "release_not_found")
+    # guard: unscoped-ok: a release id the caller may read (checked above), locked after the fleet row (step 2c)
+    release = Release.objects.select_for_update(no_key=True).filter(pk=release_id).first()
+    if release is None:
+        raise NotFound("No such release.", "release_not_found")
+    return release
+
+
+def _check_pinnable(release: Release) -> None:
+    """A pin may name only a release in good standing; an existing pin is never changed when its release goes bad
+    (the client shows ``pin_attention`` instead)."""
+    if release.integrity_alert:
+        raise Invalid("This release's tag moved to another commit: it cannot be pinned.", "release_integrity_alert")
+    if release.withdrawn:
+        raise Invalid("This release is withdrawn: it cannot be pinned.", "release_withdrawn")
+
+
+@audit.refusals("clients.pin_set", target_type="client", target_arg="client")
+def set_pin(actor, client: Client, *, release_id, version: int | None, request=None) -> Client:
+    """Pins the client to a release (``release_id``) or clears the pin (None): clients.manage and the client's
+    version; a new pin also needs a release reader and a release that is neither withdrawn nor alerted."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "clients.manage")
+        client = _lock_clients([client.pk])[client.pk]
+        release = _lock_release(permissions, release_id) if release_id is not None else None
+        _check_version(version, client.version)
+        if client.status == Client.Status.ARCHIVED:
+            raise Conflict("Restore the client before changing its pin.", "archived")
+        if release is not None:
+            _check_pinnable(release)
+        rbac.require_session(actor, request)
+        previous = client.pinned_release_id
+        if previous == release_id:
+            return client
+        client.pinned_release = release
+        client.version += 1
+        client.save(update_fields=["pinned_release", "version", "updated_at"])
+        before = str(previous) if previous else None
+        if release is not None:
+            _record(
+                "clients.pin_set",
+                request,
+                actor,
+                target_type="client",
+                target_id=client.pk,
+                details={"release_id": str(release.pk), "previous_release_id": before},
+            )
+        else:
+            _record(
+                "clients.pin_cleared",
+                request,
+                actor,
+                target_type="client",
+                target_id=client.pk,
+                details={"previous_release_id": before},
+            )
+    return client
+
+
 # --- servers ---------------------------------------------------------------------------------------------------------
 
 
@@ -487,4 +557,47 @@ def set_host_key(actor, server: Server, *, changes: dict, version: int | None, r
             target_id=server.pk,
             details={"fields": fields},
         )
+    return server
+
+
+@audit.refusals("servers.installed_set", target_type="server", target_arg="server")
+def set_installed(actor, server: Server, *, release_id, version: int | None, request=None) -> Server:
+    """Records which release runs on the server (``release_id``), or that none is known (None): servers.manage and the
+    server's version; recording one also needs a release reader. Any recorded release is accepted, a withdrawn or
+    alerted one included: this records reality (the server then shows ``installed_attention``)."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.manage")
+        server = _lock_server(server.pk)
+        release = _lock_release(permissions, release_id) if release_id is not None else None
+        _check_version(version, server.version)
+        if server.archived_at is not None:
+            raise Conflict("Restore the server before recording what runs on it.", "archived")
+        rbac.require_session(actor, request)
+        previous = server.installed_release_id
+        if previous == release_id:
+            return server
+        server.installed_release = release
+        server.installed_recorded_at = timezone.now() if release is not None else None
+        server.version += 1
+        server.save(update_fields=["installed_release", "installed_recorded_at", "version", "updated_at"])
+        before = str(previous) if previous else None
+        if release is not None:
+            _record(
+                "servers.installed_set",
+                request,
+                actor,
+                target_type="server",
+                target_id=server.pk,
+                details={"release_id": str(release.pk), "previous_release_id": before},
+            )
+        else:
+            _record(
+                "servers.installed_cleared",
+                request,
+                actor,
+                target_type="server",
+                target_id=server.pk,
+                details={"previous_release_id": before},
+            )
     return server

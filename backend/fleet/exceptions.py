@@ -16,6 +16,12 @@ class Forbidden(FleetError):
     pass
 
 
+class Invalid(FleetError):
+    """A request the server will not carry out as asked (400), with a fixed ``code``."""
+
+    status_code = status.HTTP_400_BAD_REQUEST
+
+
 class Conflict(FleetError):
     status_code = status.HTTP_409_CONFLICT
 
