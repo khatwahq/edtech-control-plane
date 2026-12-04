@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Release } from "@/features/releases/releasesApi";
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { type ClientDetail, fleetApi, type Server } from "./fleetApi";
@@ -70,8 +70,8 @@ describe("Client panel: pinned release", () => {
     const { fetch } = renderApp("/clients", meWith("clients.manage", "releases.view"), serve(CLIENT, SERVER));
     const pin = await pinSection(await openClient(user), user);
     expect(pin.getByText("No pin.")).toBeVisible();
-    const picker = await pin.findByLabelText(/^Pin to a release/);
-    await waitFor(() => expect(within(picker).getAllByRole("option").map((option) => option.textContent)).toEqual(["Choose a release", "v1.5.0", "v1.4.0"]));
+    const picker = await pin.findByRole("combobox", { name: "Pin to a release" });
+    await waitFor(async () => expect((await optionsOf(user, picker)).map((option) => option.name)).toEqual(["Choose a release", "v1.5.0", "v1.4.0"]));
     expect(requestsOf(fetch)).toContain("GET /api/releases/?withdrawn=false&integrity_alert=false&page_size=200");
   });
 
@@ -119,18 +119,18 @@ describe("Client panel: pinned release", () => {
     }));
     const panel = await openClient(user);
     const pin = await pinSection(panel, user);
-    const picker = await pin.findByLabelText(/^Pin to a release/);
-    await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(3));
-    await user.selectOptions(picker, "r2");
+    const picker = await pin.findByRole("combobox", { name: "Pin to a release" });
+    await waitFor(async () => expect(await optionsOf(user, picker)).toHaveLength(3));
+    await chooseOption(user, picker, "v1.5.0");
     // someone else edits the client; a refresh brings version 2 while the choice is open
     act(() => { store.dispatch(fleetApi.util.upsertQueryData("getClient", "c1", { ...CLIENT, version: 2 })); });
     await user.click(pin.getByRole("button", { name: "Pin" }));
     expect(await pin.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
-    expect(pin.getByLabelText(/^Pin to a release/)).toHaveValue("r2"); // the person's choice is kept
+    expect(pin.getByRole("combobox", { name: "Pin to a release" })).toHaveTextContent("v1.5.0"); // the person's choice is kept
     await user.click(panel.getByRole("tab", { name: "Details" }));
     expect(await panel.findByText("changed by someone else")).toBeVisible(); // the current state, from the 409
     await user.click(panel.getByRole("tab", { name: "Releases" }));
-    expect(pin.getByLabelText(/^Pin to a release/)).toHaveValue("r2"); // still the person's choice after the tab switch
+    expect(pin.getByRole("combobox", { name: "Pin to a release" })).toHaveTextContent("v1.5.0"); // still the person's choice after the tab switch
     await user.click(pin.getByRole("button", { name: "Pin" }));
     await waitFor(() => expect(sent).toEqual([{ release: "r2", version: 1 }, { release: "r2", version: 2 }]));
   });
@@ -140,9 +140,9 @@ describe("Client panel: pinned release", () => {
     renderApp("/clients", meWith("clients.manage", "releases.view"), serve(CLIENT, SERVER, (_request, url) =>
       url.pathname === "/api/clients/c1/pin/" ? apiError(400, "release_integrity_alert") : undefined));
     const pin = await pinSection(await openClient(user), user);
-    const picker = await pin.findByLabelText(/^Pin to a release/);
-    await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(3));
-    await user.selectOptions(picker, "r1");
+    const picker = await pin.findByRole("combobox", { name: "Pin to a release" });
+    await waitFor(async () => expect(await optionsOf(user, picker)).toHaveLength(3));
+    await chooseOption(user, picker, "v1.4.0");
     await user.click(pin.getByRole("button", { name: "Pin" }));
     expect(await pin.findByRole("alert")).toHaveTextContent("tag moved to a different commit");
   });
@@ -178,9 +178,9 @@ describe("Server panel: installed release and client names", () => {
     }));
     const panel = await openServer(user);
     const installed = within(panel.getByRole("region", { name: "Installed release" }));
-    const picker = await installed.findByLabelText("Record the installed release");
-    await waitFor(() => expect(within(picker).getAllByRole("option").map((option) => option.textContent)).toEqual(["Choose a release", "v1.5.0", "v1.4.0", "v1.3.0 (withdrawn)"]));
-    await user.selectOptions(picker, "r3");
+    const picker = await installed.findByRole("combobox", { name: "Record the installed release" });
+    await waitFor(async () => expect((await optionsOf(user, picker)).map((option) => option.name)).toEqual(["Choose a release", "v1.5.0", "v1.4.0", "v1.3.0 (withdrawn)"]));
+    await chooseOption(user, picker, "v1.3.0 (withdrawn)");
     await user.click(installed.getByRole("button", { name: "Record" }));
     await waitFor(() => expect(sent).toEqual([{ release: "r3", version: 5 }]));
   });

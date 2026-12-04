@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
+import { chooseDay } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { dayBoundary, detailEntries } from "./details";
@@ -42,15 +43,15 @@ describe("Audit page", () => {
 
   it("lists events newest first from the server, with time, actor, action, target, outcome and request id", async () => {
     renderApp("/audit", reader, auditServer());
-    const table = await screen.findByRole("table", { name: "Audit events" });
-    const row = within(table).getAllByRole("row")[1]!;
+    const table = await screen.findByRole("list", { name: "Audit events" });
+    const row = within(table).getAllByRole("listitem")[0]!;
     expect(within(row).getByText("lee@example.test")).toBeInTheDocument();
     expect(within(row).getByText("roles.updated")).toBeInTheDocument();
     expect(within(row).getByText("Refused")).toBeInTheDocument();
     expect(within(row).getByText("abc123def456")).toBeInTheDocument();
     expect(within(row).getByText("users.view:all, roles.manage:all")).toBeInTheDocument();
     expect(row.querySelector("time")).toHaveAttribute("title", "2026-12-03 10:15:30 UTC");
-    expect(screen.getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/audit");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/audit");
     expect(screen.getByText(/verified on the host/)).toBeInTheDocument();
   });
 
@@ -61,14 +62,19 @@ describe("Audit page", () => {
 
   it("keeps the filters in the URL and sends them to the server", async () => {
     const { router, fetch } = renderApp("/audit?outcome=refused&action=roles.updated", reader, auditServer());
-    await screen.findByRole("table", { name: "Audit events" });
+    await screen.findByRole("list", { name: "Audit events" });
     expect(auditRequests(fetch).at(-1)!.searchParams.get("outcome")).toBe("refused");
     expect(auditRequests(fetch).at(-1)!.searchParams.get("action")).toBe("roles.updated");
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Target type"), "role");
-    await user.type(screen.getByLabelText("From (day)"), "2026-12-01");
-    await user.click(screen.getByRole("button", { name: "Apply filters" }));
+    await user.click(screen.getByRole("button", { name: "Filter, 2 active" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
+    await user.click(drawer.getByRole("button", { name: "Target" }));
+    await user.click(drawer.getByRole("button", { name: "Dates" }));
+    await user.type(drawer.getByLabelText("Target type"), "role");
+    await user.click(drawer.getByLabelText("Date range"));
+    await chooseDay(user, "2026-12-01");
+    await user.click(drawer.getByRole("button", { name: "Apply Filters" }));
     await waitFor(() => expect(router.state.location.search).toContain("target_type=role"));
     expect(router.state.location.search).toContain("from=2026-12-01");
     await waitFor(() => expect(auditRequests(fetch).at(-1)!.searchParams.get("since")).toBe(dayBoundary("2026-12-01", false)));
@@ -116,13 +122,13 @@ describe("Audit page", () => {
 
   it("shows rows defensively when fields are missing or of the wrong type", async () => {
     renderApp("/audit", reader, auditServer({ next: null, previous: null, results: [{ seq: 1 }, null, { seq: 3, details: "text", outcome: 5 }] }));
-    const table = await screen.findByRole("table", { name: "Audit events" });
-    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    const table = await screen.findByRole("list", { name: "Audit events" });
+    expect(within(table).getAllByRole("listitem")).toHaveLength(3); // every event shown, the malformed ones included
   });
 
   it("has no write, export or delete control", async () => {
     const { fetch } = renderApp("/audit", reader, auditServer());
-    await screen.findByRole("table", { name: "Audit events" });
+    await screen.findByRole("list", { name: "Audit events" });
     const labels = screen.getAllByRole("button").map((button) => button.textContent ?? "");
     expect(labels.filter((label) => /delete|remove|edit|export|download|csv|save/i.test(label))).toEqual([]);
     expect(fetch.mock.calls.every(([request]) => (request as Request).method === "GET")).toBe(true);

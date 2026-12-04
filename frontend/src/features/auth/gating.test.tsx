@@ -1,5 +1,6 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
 
@@ -42,8 +43,11 @@ describe("protected layout", () => {
   });
 
   it("renders the shell for a signed-in user, from the server's answer", async () => {
+    const user = userEvent.setup();
     renderAt("/", 200, ME);
+    await user.click(await screen.findByRole("button", { name: "User menu: Op Erator" }));
     expect(await screen.findByText("Op Erator")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Welcome, Op Erator" })).toBeInTheDocument();
   });
@@ -89,7 +93,7 @@ describe("protected layout", () => {
   ])("opens %s and shows its %s link with %s", async (path, label, permission) => {
     renderAt(path, 200, { ...ME, permissions: { [permission]: "all" } });
     expect(await screen.findByRole("heading", { name: label })).toBeVisible();
-    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", path);
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: label })).toHaveAttribute("href", path);
   });
 
   it("shows not found inside the shell", async () => {

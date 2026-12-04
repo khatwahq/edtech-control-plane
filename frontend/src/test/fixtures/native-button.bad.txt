@@ -1,0 +1,5 @@
+// lines 3 and 5 are native buttons; line 4 is the shadcn Button and must not count
+export const A = () => (
+  <button type="button">x</button>
+);
+export const B = () => <Button>ok</Button>; const c = document.createElement("button");

@@ -7,6 +7,12 @@ import { afterEach, vi } from "vitest";
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.releasePointerCapture ??= () => undefined;
 Element.prototype.scrollIntoView ??= () => undefined;
+// Radix Switch and Checkbox measure themselves; jsdom has no layout, so an observer that never fires is enough.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
 afterEach(() => {
   cleanup();

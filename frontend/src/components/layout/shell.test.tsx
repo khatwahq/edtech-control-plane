@@ -14,6 +14,11 @@ describe("app shell", () => {
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
     expect(within(nav).getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/clients");
     expect(within(nav).getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/audit");
+    // Each collapsed link keeps its own row styling (a tooltip trigger once turned the class function into text).
+    for (const link of within(nav).getAllByRole("link")) {
+      expect(link.className).toMatch(/\bpy-3\b/);
+      expect(link.className).not.toContain("=>");
+    }
     expect(setItem).not.toHaveBeenCalled();
   });
 
@@ -27,6 +32,24 @@ describe("app shell", () => {
     await user.click(operations.getByRole("button", { name: "Operations" }));
     await user.click(operations.getByRole("link", { name: "Clients" }));
     expect(operations.getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it.each([
+    ["roles.manage", "/roles"],
+    ["users.view", "/roles"],
+    ["audit.view", "/audit"],
+  ])("links Settings to the first available Admin page for %s", async (permission, target) => {
+    renderApp("/account", meWith(permission));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
+    expect(nav.getByRole("region", { name: "Admin" })).toBeVisible();
+  });
+
+  it("hides Settings when the user cannot open any Admin page", async () => {
+    renderApp("/account", meWith("clients.view"));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(nav.queryByRole("region", { name: "Admin" })).toBeNull();
   });
 
   it("the user menu names who is signed in and links to their account", async () => {

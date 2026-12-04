@@ -59,15 +59,15 @@ describe("RolesPage", () => {
     expect(role.getByText("Waiting")).toBeVisible();
     expect(role.getByText(/Waiting until/)).toHaveTextContent(new Date("2099-01-01T00:00:00Z").toLocaleString());
     await user.click(role.getByRole("button", { name: "Edit" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Edit role Reader" }));
-    const viewStaff = await dialog.findByRole("checkbox", { name: /View staff/ });
+    const dialog = within(screen.getByRole("dialog", { name: "Edit Role: Reader" }));
+    const viewStaff = await dialog.findByRole("switch", { name: /View staff/ });
     await user.click(viewStaff);
-    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    await user.click(dialog.getByRole("button", { name: "Update Role" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile. It has been reloaded with your changes kept");
     expect(updates[0]).toEqual({ version: 1, permissions: { "roles.manage": "all", "users.view": "own" } });
     expect(viewStaff).toBeChecked(); // the person's edit is still on screen
     expect(detailReads).toEqual([]); // the 409 carried the current role: no second request
-    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    await user.click(dialog.getByRole("button", { name: "Update Role" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("You can't grant a permission you don't hold at that scope.");
     // saved again on the new version, with the edit replayed on the role as it is now: the grant added meanwhile is kept
     expect(updates[1]).toEqual({ version: 2, permissions: { "roles.manage": "all", "sessions.revoke": "all", "users.view": "own" } });

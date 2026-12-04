@@ -62,7 +62,7 @@ describe("Overview dashboard", () => {
     expect(figures.getByText("8 withdrawn")).toBeInTheDocument();
     expect(await figures.findByText("Active clients without updates")).toBeInTheDocument();
 
-    const clients = within(await screen.findByRole("figure", { name: "Clients by stage and status" }));
+    const clients = within(await screen.findByRole("figure", { name: "Clients by status" }));
     expect(clients.getByText("Archived").nextSibling?.nextSibling).toHaveTextContent("4");
     const servers = within(await screen.findByRole("figure", { name: "Servers by status" }));
     expect(servers.getByText("Decommissioned").nextSibling?.nextSibling).toHaveTextContent("6");
@@ -85,7 +85,7 @@ describe("Overview dashboard", () => {
     expect(await figures.findByRole("link", { name: "Servers ready: 5" })).toBeInTheDocument();
     expect(figures.queryByText("Clients")).toBeNull();
     expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
-    expect(screen.queryByRole("figure", { name: "Clients by stage and status" })).toBeNull();
+    expect(screen.queryByRole("figure", { name: "Clients by status" })).toBeNull();
     await waitFor(() => expect(requestsOf(fetch).some((line) => line.includes("/api/servers/?page_size=200"))).toBe(true));
     const asked = requestsOf(fetch);
     for (const path of ["/api/clients/", "/api/releases/", "/api/audit/"]) expect(asked.filter((line) => line.includes(path))).toEqual([]);

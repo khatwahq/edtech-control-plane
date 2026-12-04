@@ -1,3 +1,4 @@
+import { chooseOption } from "@/test/api";
 import { configureStore } from "@reduxjs/toolkit";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -151,10 +152,11 @@ describe("Staff", () => {
     expect(await screen.findByRole("button", { name: "Ann" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Lee" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Search")).toHaveValue("ann");
-    expect(screen.getByLabelText("Status")).toHaveValue("invited");
-    await user.selectOptions(screen.getByLabelText("Role"), "tutor");
+    const status = within(screen.getByRole("group", { name: "Status" }));
+    expect(status.getByRole("button", { name: /^Invited/ })).toHaveAttribute("aria-pressed", "true");
+    await chooseOption(user, screen.getByRole("combobox", { name: "Role" }), "Tutor");
     await user.clear(screen.getByLabelText("Search"));
-    await user.selectOptions(screen.getByLabelText("Status"), "all");
+    await user.click(status.getByRole("button", { name: /^All/ }));
     await waitFor(() => expect(router.state.location.search).toBe("?role=tutor"));
     expect(await screen.findByRole("button", { name: "Lee" })).toBeInTheDocument(); // the list re-renders after the URL
   });

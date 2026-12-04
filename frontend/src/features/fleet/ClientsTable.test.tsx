@@ -84,7 +84,7 @@ describe("Clients table", () => {
     await user.click(screen.getByRole("checkbox", { name: "Select Alpha" }));
     await user.click(screen.getByRole("checkbox", { name: "Select Gamma" }));
     const bar = within(screen.getByRole("region", { name: "Selected rows" }));
-    expect(bar.getByText("2 selected")).toBeInTheDocument();
+    expect(bar.getByText("2 clients selected")).toBeInTheDocument();
     await user.click(bar.getByRole("button", { name: "Archive 2" }));
     const confirm = within(await screen.findByRole("alertdialog", { name: "Archive 2 clients?" }));
     expect(requestsOf(fetch).some((line) => line.includes("/archive/"))).toBe(false);
@@ -100,10 +100,10 @@ describe("Clients table", () => {
     await screen.findByRole("button", { name: "Alpha" });
     await user.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
     const bar = within(screen.getByRole("region", { name: "Selected rows" }));
-    expect(bar.getByText("3 selected")).toBeInTheDocument();
+    expect(bar.getByText("3 clients selected")).toBeInTheDocument();
     expect(bar.getByRole("button", { name: "Restore 3" })).toBeInTheDocument();
     expect(bar.queryByRole("button", { name: /Archive/ })).toBeNull();
-    await user.click(bar.getByRole("button", { name: "Clear" }));
+    await user.click(bar.getByRole("button", { name: /^Clear the selection/ }));
     expect(screen.queryByRole("region", { name: "Selected rows" })).toBeNull();
   });
 

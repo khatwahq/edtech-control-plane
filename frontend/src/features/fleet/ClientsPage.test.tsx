@@ -74,11 +74,39 @@ describe("Clients page: filters", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search clients" }), "Client A");
     await waitFor(() => expect(router.state.location.search).toBe("?search=Client+A"), { timeout: 3000 }); // applied as typed (debounced), page 1
     await user.click(within(screen.getByRole("group", { name: "Client status" })).getByRole("button", { name: /^Live/ }));
-    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(screen.getByRole("button", { name: "Filter, 1 active" }));
+    await user.click(await screen.findByRole("button", { name: "Kind" }));
     await user.click(await screen.findByRole("combobox", { name: "Kind" }));
     await user.click(await screen.findByRole("option", { name: "Internal" }, { timeout: 3000 }));
+    await user.click(screen.getByRole("button", { name: "Apply Filters" }));
     await waitFor(() => expect(router.state.location.search).toBe("?search=Client+A&stage=live&kind=internal"), { timeout: 3000 });
     await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/?search=Client+A&stage=live&kind=internal"));
+  });
+
+  it("keeps drawer edits and Reset in the draft until Apply Filters writes the URL and resets the page", async () => {
+    const user = userEvent.setup();
+    const initial = "?search=school&kind=internal&page=3";
+    const { router, fetch } = renderApp(`/clients${initial}`, VIEW, serve());
+    await screen.findByRole("button", { name: "Client A" });
+    await user.click(screen.getByRole("button", { name: "Filter, 1 active" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
+    await user.click(drawer.getByRole("button", { name: "Kind" }));
+    expect(drawer.getByRole("combobox", { name: "Kind" })).toHaveTextContent("Internal");
+    await user.click(drawer.getByRole("button", { name: "Reset" }));
+    expect(drawer.getByRole("combobox", { name: "Kind" })).toHaveTextContent("Any kind");
+    await user.click(drawer.getByRole("button", { name: "Status & stage" }));
+    await user.click(drawer.getByRole("combobox", { name: "Status" }));
+    await user.click(await screen.findByRole("option", { name: "All, archived included" }));
+    await user.keyboard("{Escape}");
+    expect(drawer.getByRole("combobox", { name: "Status" })).toHaveTextContent("Any status");
+    await user.click(drawer.getByRole("combobox", { name: "Status" }));
+    await user.click(await screen.findByRole("option", { name: "All, archived included" }));
+    expect(router.state.location.search).toBe(initial);
+    expect(requestsOf(fetch)).not.toContain("GET /api/clients/?search=school&include_archived=true");
+    await user.click(drawer.getByRole("button", { name: "Apply Filters" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?search=school&status=all"));
+    expect(screen.queryByRole("dialog", { name: "Filter" })).toBeNull();
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/?search=school&include_archived=true"));
   });
 
   it("status \"all\" in the URL still asks for archived clients too", async () => {
@@ -112,6 +140,7 @@ describe("Clients page: filters", () => {
     await screen.findByRole("button", { name: "Client A" });
     expect(requestsOf(fetch)).toContain("GET /api/clients/?support_policy=continue&kind=internal&page=2");
     await user.click(screen.getByRole("button", { name: "Filter, 2 active" }));
+    await user.click(await screen.findByRole("button", { name: "Kind" }));
     expect(await screen.findByRole("combobox", { name: "Kind" })).toHaveTextContent("Internal");
   });
 });
