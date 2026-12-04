@@ -25,15 +25,6 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
-### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
-
-- Missing endpoint: a small "client choices" list (id, name, stage, status). The Servers page reads client names, the
-  live rule and the assignment choices from `GET /api/clients/` with `page_size=200`, so with more than 200 clients
-  some names show as "Assigned" and are missing from the pickers; and a person with server rights but no client
-  permission cannot assign at all (the page says so).
-- Missing endpoint field: a server's client name. `GET /api/servers/` returns the client's id only; the page maps it
-  through the client list above.
-
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
 - Done in PR 2c: the releases page (list with filters, the poll state, "Check now" with the cooldown answer, withdraw
@@ -69,6 +60,13 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
   `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
 
 ## After first deployment
+
+### From: Phase 2 PR 2d, clients and servers linked to releases (recorded 2026-12-04)
+
+- The client choices list stops at 500 rows (`truncated` says so, and the Servers page shows a note). If the fleet
+  grows past that, add a search-as-you-type picker on the server pages instead of one list.
+- The release pickers (pin, installed release) read one page of 200 releases, newest first. Older releases cannot be
+  chosen from the picker once there are more; add a search to the picker then.
 
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
@@ -146,7 +144,21 @@ has no endpoint for it:
 - The `uat -> live` transition: no endpoint writes `Client.stage` yet (it is read-only in the API). It comes with
   `clients.go_live` (dangerous, step-up) and the image-integrity gate, and decides whether `live_approval`
   (decision 15) moves into `fleet.Client`.
-- PR 2b/2d: the pinned release of a client's support policy, with releases.
+- Done in PR 2d: the pinned release of a client's support policy (display only; enforcement below).
+
+### From: Phase 2 PR 2d, clients and servers linked to releases (recorded 2026-12-04)
+
+- **Enforce what PR 2d only shows.** A deployment must refuse a client whose `update_eligibility.allowed` is false and,
+  for a pinned client, any release newer than the pin (decision 7). Today both are display only: nothing reads them.
+  Decide how the two combine (a pinned client whose support ended under `stop`, a `continue` client with a pin).
+- **Re-evaluate pin changes as dangerous** once a pin decides what gets deployed: a dangerous permission of their own
+  (24 h wait, step-up), and possibly a second approval for a live client's pin like a live deploy (decision 15).
+  SECURITY_AND_PERMISSIONS.md §6.2d.
+- **The installed release from the server, not by hand.** `Server.installed_release` is a manual record today; the
+  engine should set it from the deployment result and the server's signed manifest and health checks, and flag a
+  mismatch with the manual record.
+- **A pin whose release goes bad** (`pin_attention`): today it is only flagged. Decide with the alerts work whether it
+  sends an alert and whether a deployment may run while it is set.
 
 ### From: Later (not scheduled)
 
@@ -289,9 +301,10 @@ has no endpoint for it:
   needs a written exception in guard 13.
 - The server-file bundle download that the design gives `servers.manage` (WORKFLOWS.md, BREAK_GLASS.md) conflicts with
   the no-export rule: decide before that feature is built.
-- The decisions this PR follows by the owner's numbering (21: the review rule, 25: fleet rules, 28: the panel as the
-  company's whole operating system with grouped, permission-hidden navigation, 29: no data export) are not in
-  DECISIONS.md yet: record them there with the owner's wording.
+- Done in PR 2d: the decisions this PR followed by the owner's numbering are now in DECISIONS.md, numbered after the
+  existing entries (19: the merge triage rule, owner's 21; 20: fleet rules and no credentials ever in the panel,
+  owner's 25; 21: the panel as the company's operating system, owner's 28; 22: no data export, owner's 29; 23: update
+  eligibility computed at request time, owner's 19). The owner may want to replace the wording with their own.
 
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 

@@ -21,20 +21,18 @@ import type { ApiError } from "@/lib/api/errors";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 
-import { type Client, type Server, useGetClientsQuery, useGetServerQuery, useGetServersQuery, useUpdateServerMutation, useArchiveServerMutation } from "./fleetApi";
+import { type ClientChoice, type Server, useGetClientChoicesQuery, useGetServerQuery, useGetServersQuery, useUpdateServerMutation, useArchiveServerMutation } from "./fleetApi";
 import { HostKeyDialog } from "./HostKeyDialog";
 import { hostAccess } from "./hostRules";
 import { HostWarning } from "./HostWarning";
 import { SERVER_STATUS_LABELS, labelOf, options } from "./labels";
+import { InstalledSection } from "./ReleaseLinks";
 import { ServerEditor } from "./ServerForm";
 
 const FILTERS = ["search", "status", "provider", "assigned", "client", "archived"] as const;
 type FilterName = (typeof FILTERS)[number];
 
-// Every client, archived included, for names and the live rule (up to the server's 200 a page; PHASES.md follow-up).
-const ALL_CLIENTS = { search: "", stage: "", status: "all", support_policy: "", kind: "", page: 1, page_size: 200 };
-
-const isLive = (client?: Client) => client?.stage === "live" && client.status === "active";
+const isLive = (client?: ClientChoice) => client?.stage === "live" && client.status === "active";
 
 function statusTone(status: string) {
   return status === "ready" ? "success" : status === "provisioned" ? "info" : status === "planned" ? "warning" : "muted";
@@ -49,7 +47,7 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function Assignment({ server, clients }: { server: Server; clients?: Map<string, Client> }) {
+function Assignment({ server, clients }: { server: Server; clients?: Map<string, ClientChoice> }) {
   const [update] = useUpdateServerMutation();
   // The client chosen and the server's version when it was chosen: a change that arrives afterwards makes the server
   // refuse the assignment (409) instead of applying it to a state the person did not see.
@@ -81,7 +79,7 @@ function Assignment({ server, clients }: { server: Server; clients?: Map<string,
         client&apos;s server cannot be taken away until the client is suspended or archived.
       </p>
       {live && <p role="note" className="rounded-control border border-info bg-info-soft p-3 text-label text-ink">
-        {current?.name} is live: suspend or archive the client before unassigning this server.
+        {server.client_name} is live: suspend or archive the client before unassigning this server.
       </p>}
       {server.client && (
         <ConfirmAction
@@ -106,9 +104,10 @@ function Assignment({ server, clients }: { server: Server; clients?: Map<string,
   );
 }
 
-function ServerSheet({ id, clients, close, returnFocus }: {
+function ServerSheet({ id, clients, readsClients, close, returnFocus }: {
   id: string;
-  clients?: Map<string, Client>;
+  clients?: Map<string, ClientChoice>;
+  readsClients: boolean;
   close: () => void;
   returnFocus: () => void;
 }) {
@@ -117,6 +116,8 @@ function ServerSheet({ id, clients, close, returnFocus }: {
   const { currentData: server, error, refetch } = useGetServerQuery(id);
   const [archive] = useArchiveServerMutation();
   const client = server?.client ? clients?.get(server.client) : undefined;
+  // Choosing a client to assign needs a client reader (the server checks it again); the names come to every reader.
+  const assignable = readsClients ? clients : undefined;
   const access = server ? hostAccess(me, server) : "read_only";
   const open = server && !server.archived_at;
   return (
@@ -129,7 +130,7 @@ function ServerSheet({ id, clients, close, returnFocus }: {
             <dl className="divide-y divide-border text-label">
               <Detail label="Status"><Badge tone={statusTone(server.status)}>{labelOf(SERVER_STATUS_LABELS, server.status)}</Badge>
                 {server.archived_at && <> <Badge tone="muted">Archived</Badge></>}</Detail>
-              <Detail label="Client">{server.client ? client?.name ?? "Assigned" : "None (inventory)"}</Detail>
+              <Detail label="Client">{server.client ? server.client_name : "None (inventory)"}</Detail>
               <Detail label="Operating system">{server.os || "—"}</Detail>
               <Detail label="Size">{[server.vcpu && `${server.vcpu} vCPU`, server.ram_mb && `${server.ram_mb} MB RAM`, server.disk_gb && `${server.disk_gb} GB disk`].filter(Boolean).join(" · ") || "—"}</Detail>
               <Detail label="Renewal"><Day value={server.renewal_date} /></Detail>
@@ -150,7 +151,8 @@ function ServerSheet({ id, clients, close, returnFocus }: {
                   : "Read only: once a server is provisioned, only someone with servers.set_host_key can change these, with a fresh authenticator code."}
               </p>}
             </section>
-            {canManage && open && server.status !== "decommissioned" && <Assignment server={server} clients={clients} />}
+            <InstalledSection server={server} canManage={canManage} />
+            {canManage && open && server.status !== "decommissioned" && <Assignment server={server} clients={assignable} />}
             {canManage && (
               <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                 {open && <ServerEditor server={server} liveClient={isLive(client)} />}
@@ -187,9 +189,11 @@ export function ServersPage() {
   const { values, page, apply, setPage } = useFilterSet(FILTERS);
   const [selected, setSelected] = useUrlFilter("server", "");
   const servers = useGetServersQuery({ ...values, page });
-  const clientList = useGetClientsQuery(ALL_CLIENTS, { skip: !readsClients });
-  const clientResults = clientList.currentData?.results;
-  const clients = Array.isArray(clientResults) ? new Map(clientResults.map((client) => [client.id, client])) : undefined;
+  // Names, kinds, stages and statuses of the clients that are not archived (/api/clients/choices/, up to 500): for the
+  // client filter, the live rule and the assignment picker. A server's own client name comes with the server.
+  const choices = useGetClientChoicesQuery();
+  const choiceRows = choices.currentData?.results;
+  const clients = Array.isArray(choiceRows) ? new Map(choiceRows.map((client) => [client.id, client])) : undefined;
   const opener = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const rows: Server[] = Array.isArray(servers.currentData?.results) ? servers.currentData.results : [];
@@ -207,8 +211,11 @@ export function ServersPage() {
     <section className="space-y-5">
       <header className="flex items-center justify-between gap-3">
         <h1 ref={heading} tabIndex={-1} className="text-h3 font-semibold text-ink">Servers</h1>
-        {canManage && <ServerEditor clients={clients && [...clients.values()].filter((client) => client.status !== "archived")} />}
+        {canManage && <ServerEditor clients={readsClients && clients ? [...clients.values()] : undefined} />}
       </header>
+      {choices.currentData?.truncated && <p role="note" className="text-caption text-ink-muted">
+        Only the first 500 clients are listed in the client choices. Search the Clients page to find the others.
+      </p>}
       <FilterForm key={JSON.stringify(values)} label="Filter servers" fields={fields} values={values} apply={apply} />
       {servers.isError ? <QueryError title="Could not load servers" error={servers.error} retry={servers.refetch} />
         : !servers.currentData ? <TableSkeleton label="Loading servers" />
@@ -231,7 +238,7 @@ export function ServersPage() {
                       {server.archived_at && <span className="ms-2"><Badge tone="muted">Archived</Badge></span>}
                     </th>
                     <td className="px-4 py-3"><Badge tone={statusTone(server.status)}>{labelOf(SERVER_STATUS_LABELS, server.status)}</Badge></td>
-                    <td className="px-4 py-3">{server.client ? clients?.get(server.client)?.name ?? "Assigned" : "—"}</td>
+                    <td className="px-4 py-3">{server.client_name ?? "—"}</td>
                     <td className="px-4 py-3">{server.provider || "—"}</td>
                     <td className="px-4 py-3" dir="ltr">{server.address || "—"}</td>
                     <td className="px-4 py-3"><Day value={server.renewal_date} /></td>
@@ -243,7 +250,7 @@ export function ServersPage() {
               hasPrevious={Boolean(servers.currentData.previous)} hasNext={Boolean(servers.currentData.next)} />
           </>
         )}
-      {selected && <ServerSheet key={selected} id={selected} clients={clients} close={() => setSelected("")}
+      {selected && <ServerSheet key={selected} id={selected} clients={clients} readsClients={readsClients} close={() => setSelected("")}
         returnFocus={() => (opener.current?.isConnected ? opener.current : heading.current)?.focus()} />}
     </section>
   );

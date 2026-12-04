@@ -12,7 +12,7 @@ from tests.accounts.test_review_blockers import _run_named
 from tests.rbac.conftest import make_role
 from tests.rbac.test_staff_races import RACE, _join, _lock_waiters, _pause_after, _request, _wait_until
 
-from .conftest import make_client, make_server
+from .conftest import make_client, make_release, make_server
 
 
 def _manager(email: str):
@@ -102,3 +102,34 @@ def test_archiving_a_server_whose_client_changed_after_the_first_read_is_refused
     else:
         raise AssertionError("archived a live client's server")
     assert Server.objects.get(pk=server.pk).archived_at is None
+
+
+@RACE
+def test_two_pins_on_one_client_version_the_second_is_refused_and_the_first_survives(monkeypatch):
+    first, second = _manager("first-f4@example.test"), _manager("second-f4@example.test")
+    from tests.rbac.conftest import give
+
+    for user in (first, second):
+        give(user, make_role({"releases.view": "all"}, name=f"{user.email} releases"))
+    client = make_client(name="Client A", slug="client-a4")
+    one_release, other_release = make_release("v2.0.0"), make_release("v2.1.0")
+    entered, release = _pause_after(monkeypatch, rbac, "require_session", "first")
+    results: dict = {}
+    one = _run_named(
+        "first",
+        lambda: fleet.set_pin(first, client, release_id=one_release.pk, version=1, request=_request(first)),
+        results,
+    )
+    assert entered.wait(timeout=10)  # the first pin passed its version check and holds the client's row
+    two = _run_named(
+        "second",
+        lambda: fleet.set_pin(second, client, release_id=other_release.pk, version=1, request=_request(second)),
+        results,
+    )
+    _wait_until(lambda: _lock_waiters() >= 1, "the second pin to wait on the client row")
+    release.set()
+    _join(one, two)
+    assert isinstance(results["first"], Client), results["first"]
+    assert isinstance(results["second"], StaleVersion), results["second"]
+    stored = Client.objects.get(pk=client.pk)
+    assert (stored.pinned_release_id, stored.version) == (one_release.pk, 2)

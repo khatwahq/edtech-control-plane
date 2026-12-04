@@ -7,6 +7,7 @@ import itertools
 import pytest
 
 from fleet.models import Client, ClientContact, Server
+from releases.models import Release
 from tests.rbac.conftest import owner, sign_in  # noqa: F401  (owner: a fixture, re-exported)
 
 clock = __import__("tests.accounts.conftest", fromlist=["clock"]).clock  # the shared fixture
@@ -29,6 +30,16 @@ def make_contact(client: Client, **fields) -> ClientContact:
 def make_server(**fields) -> Server:
     n = next(_n)
     return Server.objects.create(**{"label": f"server-{n}", **fields})
+
+
+def make_release(tag: str = "", **fields) -> Release:
+    n = next(_n)
+    tag = tag or f"v1.{n}.0"
+    defaults = {
+        "commit_sha": f"{n:040x}",
+        "html_url": f"https://github.com/example-owner/example-repo/releases/tag/{tag}",
+    }
+    return Release.objects.create(tag=tag, **{**defaults, **fields})
 
 
 def version_of(row) -> int:

@@ -13,6 +13,7 @@ from django.db.models import Q
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
+from releases.models import Release
 
 from .validators import validate_address, validate_fingerprint, validate_slug
 
@@ -26,6 +27,26 @@ class ClientQuerySet(ScopedQuerySet):
 
 class ServerQuerySet(ScopedQuerySet):
     scope_permissions = frozenset(SERVER_READERS)
+
+
+class ClientChoiceQuerySet(ScopedQuerySet):
+    """``Client.choices``: the minimal client list (``/api/clients/choices/``), open to server readers too, because the
+    server pages need client names. Only ``Client`` rows: contacts keep ``ClientQuerySet`` (client readers only), and
+    the view serializes five fields (id, name, kind, stage, status)."""
+
+    scope_permissions = frozenset(CLIENT_READERS + SERVER_READERS)
+
+
+def attention(release: Release | None) -> str | None:
+    """Why a linked release needs a look, as a fixed code: ``integrity_alert`` (its tag moved) before ``withdrawn``;
+    None when there is no release or nothing is wrong. Read-only, computed on every read."""
+    if release is None:
+        return None
+    if release.integrity_alert:
+        return "integrity_alert"
+    if release.withdrawn:
+        return "withdrawn"
+    return None
 
 
 class Client(BaseModel):
@@ -57,9 +78,14 @@ class Client(BaseModel):
     contract_start = models.DateField(null=True, blank=True)
     contract_end = models.DateField(null=True, blank=True)
     notes = models.CharField(max_length=1000, blank=True, default="")
+    # The release this client is held at (decision 7). Display only until Phase 3: nothing deploys or enforces it yet.
+    pinned_release = models.ForeignKey(
+        Release, on_delete=models.PROTECT, null=True, blank=True, related_name="pinned_clients"
+    )
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(ClientQuerySet)()
+    choices = ScopedManager.from_queryset(ClientChoiceQuerySet)()
 
     class Meta:
         ordering = ["name", "id"]
@@ -121,6 +147,12 @@ class Server(BaseModel):
     )  # "" = not recorded yet
     notes = models.CharField(max_length=1000, blank=True, default="")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, blank=True, related_name="servers")
+    # What staff recorded as running there (a manual record of reality, any recorded release, even a withdrawn one),
+    # and when the panel recorded it (server time). The panel does not check it on the server.
+    installed_release = models.ForeignKey(
+        Release, on_delete=models.PROTECT, null=True, blank=True, related_name="installed_servers"
+    )
+    installed_recorded_at = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
 
@@ -128,6 +160,13 @@ class Server(BaseModel):
 
     class Meta:
         ordering = ["label", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(installed_release__isnull=True, installed_recorded_at__isnull=True)
+                | Q(installed_release__isnull=False, installed_recorded_at__isnull=False),
+                name="fleet_server_installed_recorded_together",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.label

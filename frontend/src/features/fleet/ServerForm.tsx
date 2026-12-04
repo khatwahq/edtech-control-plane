@@ -8,7 +8,7 @@ import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
-import { type Client, NEXT_STATUS, type Server, type ServerInput, useCreateServerMutation, useUpdateServerMutation } from "./fleetApi";
+import { type ClientChoice, NEXT_STATUS, type Server, type ServerInput, useCreateServerMutation, useUpdateServerMutation } from "./fleetApi";
 import { hostAccess } from "./hostRules";
 import { HostWarning } from "./HostWarning";
 import { SERVER_STATUS_LABELS } from "./labels";
@@ -30,7 +30,7 @@ function toDraft(server?: Server): Draft {
 
 function ServerFormBody({ server, clients, liveClient, onDone }: {
   server?: Server;
-  clients?: Client[];
+  clients?: ClientChoice[];
   liveClient: boolean;
   onDone: () => void;
 }) {
@@ -146,7 +146,7 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
 }
 
 /** Create a server (no `server`; it starts planned) or edit one, in a dialog. servers.manage only; the server checks again. */
-export function ServerEditor({ server, clients, liveClient = false }: { server?: Server; clients?: Client[]; liveClient?: boolean }) {
+export function ServerEditor({ server, clients, liveClient = false }: { server?: Server; clients?: ClientChoice[]; liveClient?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>

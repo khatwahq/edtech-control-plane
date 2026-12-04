@@ -8,7 +8,8 @@ from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
 
-from .models import Client, ClientContact, Server
+from .eligibility import update_eligibility
+from .models import Client, ClientContact, Server, attention
 from .validators import validate_address, validate_fingerprint, validate_slug
 
 
@@ -49,6 +50,23 @@ class ContactSerializer(StrictModelSerializer):
 
 
 class ClientSerializer(StrictModelSerializer):
+    """A client. The pinned release appears as its id and tag only; ``pin_attention`` and ``update_eligibility`` are
+    computed on every read (the queryset must ``select_related("pinned_release")``)."""
+
+    pinned_release = serializers.UUIDField(source="pinned_release_id", read_only=True, allow_null=True)
+    pinned_release_tag = serializers.SerializerMethodField()
+    pin_attention = serializers.SerializerMethodField()
+    update_eligibility = serializers.SerializerMethodField()
+
+    def get_pinned_release_tag(self, obj) -> str | None:
+        return obj.pinned_release.tag if obj.pinned_release_id else None
+
+    def get_pin_attention(self, obj) -> str | None:
+        return attention(obj.pinned_release) if obj.pinned_release_id else None
+
+    def get_update_eligibility(self, obj) -> dict:
+        return update_eligibility(obj).as_dict()
+
     class Meta:
         model = Client
         fields = [
@@ -63,10 +81,23 @@ class ClientSerializer(StrictModelSerializer):
             "contract_start",
             "contract_end",
             "notes",
+            "pinned_release",
+            "pinned_release_tag",
+            "pin_attention",
+            "update_eligibility",
             "version",
             "created_at",
             "updated_at",
         ]
+        read_only_fields = fields
+
+
+class ClientChoiceSerializer(StrictModelSerializer):
+    """The minimal client list (``/api/clients/choices/``): five fields, nothing else from the client."""
+
+    class Meta:
+        model = Client
+        fields = ["id", "name", "kind", "stage", "status"]
         read_only_fields = fields
 
 
@@ -85,7 +116,24 @@ class ClientDetailSerializer(ClientSerializer):
 
 
 class ServerSerializer(StrictModelSerializer):
+    """A server. Of its client, only the id and the name (``client_name``); of the installed release, its id and tag,
+    with ``installed_attention`` computed on every read (the queryset must ``select_related("client",
+    "installed_release")``)."""
+
     client = serializers.UUIDField(source="client_id", read_only=True, allow_null=True)
+    client_name = serializers.SerializerMethodField()
+    installed_release = serializers.UUIDField(source="installed_release_id", read_only=True, allow_null=True)
+    installed_release_tag = serializers.SerializerMethodField()
+    installed_attention = serializers.SerializerMethodField()
+
+    def get_client_name(self, obj) -> str | None:
+        return obj.client.name if obj.client_id else None
+
+    def get_installed_release_tag(self, obj) -> str | None:
+        return obj.installed_release.tag if obj.installed_release_id else None
+
+    def get_installed_attention(self, obj) -> str | None:
+        return attention(obj.installed_release) if obj.installed_release_id else None
 
     class Meta:
         model = Server
@@ -104,6 +152,11 @@ class ServerSerializer(StrictModelSerializer):
             "ssh_host_key_fingerprint",
             "notes",
             "client",
+            "client_name",
+            "installed_release",
+            "installed_release_tag",
+            "installed_recorded_at",
+            "installed_attention",
             "archived_at",
             "version",
             "created_at",
@@ -116,6 +169,13 @@ class ServerSerializer(StrictModelSerializer):
 
 
 class VersionSerializer(ClosedSerializer):
+    version = _version()
+
+
+class ReleaseLinkSerializer(ClosedSerializer):
+    """A pin or an installed-release record: a release id, or null to clear it, and the row's version."""
+
+    release = serializers.UUIDField(allow_null=True)
     version = _version()
 
 

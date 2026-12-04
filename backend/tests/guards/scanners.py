@@ -937,7 +937,7 @@ def scan_network_imports(source: str, path: Path, rel: str | None = None) -> lis
 
 # --- 13. no data export from the frontend ----------------------------------------------------------------------------
 #
-# The owner's rule (decision 29 in the owner's numbering; DEVELOPMENT.md "Frontend pages"): the panel offers no export
+# The owner's rule (DECISIONS.md decision 22; DEVELOPMENT.md "Frontend pages"): the panel offers no export
 # of any kind. No CSV, Excel or PDF, no download or "copy all" button, no file built in the browser. Client contacts
 # are personal data, and the panel is where the company's records stay. Every pattern below is a way to hand data to a
 # file or the clipboard.

@@ -10,6 +10,7 @@ const CONTACT_EMAIL = "pat.contact@example.test";
 const CLIENT = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
   support_until: null, contract_start: null, contract_end: null, notes: "", version: 1,
+  pinned_release: null, pinned_release_tag: null, pin_attention: null, update_eligibility: { allowed: true, reason: "support_active" },
   created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
 };
 

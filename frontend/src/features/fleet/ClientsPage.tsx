@@ -17,6 +17,7 @@ import { useUrlFilter } from "@/lib/useUrlFilters";
 
 import { ClientEditor } from "./ClientForm";
 import { Contacts } from "./Contacts";
+import { EligibilityBadge, PinSection } from "./ReleaseLinks";
 import { type Client, useArchiveClientMutation, useGetClientQuery, useGetClientsQuery } from "./fleetApi";
 import { CLIENT_STATUS_LABELS, KIND_LABELS, POLICY_LABELS, STAGE_LABELS, labelOf, options } from "./labels";
 
@@ -59,8 +60,10 @@ function ClientSheet({ id, canManage, close, returnFocus }: { id: string; canMan
               <Detail label="Support until"><Day value={client.support_until} /></Detail>
               <Detail label="Contract"><Day value={client.contract_start} /> – <Day value={client.contract_end} /></Detail>
               <Detail label="Notes"><span className="whitespace-pre-wrap">{client.notes || "—"}</span></Detail>
+              <Detail label="Updates"><EligibilityBadge eligibility={client.update_eligibility} /></Detail>
               <Detail label="Version">{client.version}</Detail>
             </dl>
+            <p className="text-caption text-ink-muted">Shown only: nothing enforces update eligibility yet.</p>
             {client.stage === "live" && client.status === "active" && (
               <p role="note" className="rounded-control border border-info bg-info-soft p-3 text-label text-ink">
                 This client is live: its servers cannot be unassigned, decommissioned or archived until the client is
@@ -88,6 +91,7 @@ function ClientSheet({ id, canManage, close, returnFocus }: { id: string; canMan
                 )}
               </div>
             )}
+            <PinSection client={client} canManage={canManage} />
             <Contacts client={client} canManage={canManage} />
           </div>
         )}

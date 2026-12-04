@@ -63,6 +63,38 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     read-only token come from the environment at run time; the token is never stored, logged, audited or returned.
     `releases.github` is the only network code in the project (an import-linter contract and a guard test).
 
+Entries 19 to 23 were recorded on 2026-12-04 (phase 2 PR 2d). The owner made them earlier and numbers them in their
+own list; that number is given in brackets. References in the code and docs use the numbers of this file.
+
+19. **Merge triage** (owner's decision 21). A review blocks a merge only for: privilege escalation; an authentication
+    bypass; a credential, token, step-up proof, sign-in or invitation link, or other secret stored or leaked (in the
+    repository, an image, logs, the audit log, an API answer, a URL or browser storage); or data loss, including a stale
+    write that silently overwrites someone else's change. Anything else (documentation broader than the code, UX, test
+    quality) is a note, written into PHASES.md, and does not block. Each PR gets one independent, read-only review (the
+    writer is not the reviewer) and at most one narrow re-verify of the fixes; there is no third round. A commit made
+    after the last review is named in the PR's report. Staff identity in the audit log (email, address) is by design.
+20. **Fleet rules; no credentials ever in the panel** (owner's decision 25; it extends decision 17). A client may have
+    several servers and a server belongs to at most one client. A live, active client's server cannot be taken off it,
+    decommissioned or archived until the client is suspended or archived. A server's status moves forward only. After
+    `planned`, a server's address and SSH host-key fingerprint change only with the dangerous `servers.set_host_key` and
+    a fresh step-up each time. Client contacts are personal data: never in the audit log, a URL, browser storage or
+    logs, and gone from the browser on sign-out. The panel stores no credential of any kind (decision 17's guard). The
+    design's encrypted per-server SSH key (`ServerCredential`) still conflicts with this rule; that conflict stays an
+    open decision (PHASES.md) and this entry does not settle it.
+21. **The panel is the whole company's operating system** (owner's decision 28). Every team works in it: navigation is
+    grouped (Operations, Business, Admin), and every item and route is shown only to holders of its permission. Hiding
+    is for the person's convenience; the server decides every request. Business teams never reach technical functions:
+    servers, host keys, releases and, later, deployments have their own permissions, which business roles do not hold.
+    Roles are customised by the Owner (decision 8).
+22. **No data export of any kind** (owner's decision 29). The panel offers no CSV, Excel or PDF export, no download, no
+    "copy all", no file built in the browser and no print used as an export. A guard test fails on such code in the
+    frontend. The recovery codes' "download once" was removed under this rule (PR 2c); they are written down by hand.
+    An exception needs the owner's written decision and a named exception in the guard.
+23. **Update eligibility is computed at request time** (owner's decision 19). Whether a client may receive updates is
+    computed on every read from its status, support policy, `support_until` and today's date: no background job writes
+    it, so it is never stale. Display only until Phase 3 enforces it (DATA_MODEL.md, "Clients and servers linked to
+    releases").
+
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
 Staff users may hold any number of roles. Their permissions are the union of those roles, with `all` taking

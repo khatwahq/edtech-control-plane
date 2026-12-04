@@ -27,10 +27,29 @@ export interface Client {
   contract_start: string | null;
   contract_end: string | null;
   notes: string;
+  /** The release this client is held at (decision 7): its id and tag. Display only until Phase 3. */
+  pinned_release: string | null;
+  pinned_release_tag: string | null;
+  /** Set when the pinned release later went bad; the pin itself is never changed by the server. */
+  pin_attention: Attention;
+  /** Computed by the server on every read from status, policy and support date; display only until Phase 3. */
+  update_eligibility: { allowed: boolean; reason: EligibilityReason };
   /** Optimistic concurrency: every write names the version it was made on (409 `stale_version` otherwise). */
   version: number;
   created_at: string;
   updated_at: string;
+}
+
+/** Why a linked release needs a look; null when nothing is wrong. */
+export type Attention = "integrity_alert" | "withdrawn" | null;
+export type EligibilityReason = "support_active" | "policy_continue" | "support_ended_policy_stop" | "client_suspended" | "client_archived";
+
+/** The minimal client list (`/api/clients/choices/`): what pickers and server pages need, nothing more. */
+export type ClientChoice = Pick<Client, "id" | "name" | "kind" | "stage" | "status">;
+export interface ClientChoices {
+  results: ClientChoice[];
+  /** More clients matched than the server lists (500): narrow with a search. */
+  truncated: boolean;
 }
 
 /**
@@ -68,6 +87,13 @@ export interface Server {
   notes: string;
   /** The client's id, or null for a server in inventory. */
   client: string | null;
+  /** Only the client's name, for display. */
+  client_name: string | null;
+  /** What staff recorded as running there (a record of reality, any release), and when the panel recorded it. */
+  installed_release: string | null;
+  installed_release_tag: string | null;
+  installed_recorded_at: string | null;
+  installed_attention: Attention;
   archived_at: string | null;
   version: number;
   created_at: string;
@@ -88,7 +114,7 @@ export type ServerFilters = Record<"status" | "provider" | "assigned" | "client"
 export type ClientInput = Partial<Pick<Client, "name" | "kind" | "support_policy" | "support_until" | "contract_start" | "contract_end" | "notes">> &
   { status?: "active" | "suspended" };
 export type ContactInput = Partial<Omit<Contact, "id">>;
-export type ServerInput = Partial<Omit<Server, "id" | "archived_at" | "version" | "created_at" | "updated_at">>;
+export type ServerInput = Partial<Pick<Server, "label" | "provider" | "region" | "address" | "os" | "vcpu" | "ram_mb" | "disk_gb" | "status" | "renewal_date" | "ssh_host_key_fingerprint" | "notes" | "client">>;
 
 /** `status` "all" asks for archived clients too; "" leaves the server's default (archived hidden). */
 function listQuery(path: string, filters: Record<string, string | number | undefined>, special: Record<string, (value: string) => [string, string]> = {}) {
@@ -157,6 +183,18 @@ export const fleetApi = api.injectEndpoints({
       }),
       ...write("Clients"),
     }),
+    getClientChoices: build.query<ClientChoices, { search?: string; include_archived?: boolean } | void>({
+      query: (filters) => listQuery("clients/choices/", {
+        search: filters?.search, include_archived: filters?.include_archived ? "true" : "",
+      }),
+      providesTags: ["Clients"],
+      extraOptions: { silent: true },
+    }),
+    /** Pins the client to a release, or clears the pin (`release: null`), on the client's version. */
+    setPin: build.mutation<ClientDetail, { clientId: string; release: string | null; version: number }>({
+      query: ({ clientId, ...body }) => ({ url: `${clientPath(clientId)}pin/`, method: "POST", body }),
+      ...write("Clients"),
+    }),
     getServers: build.query<Page<Server>, ServerFilters>({
       query: (filters) => listQuery("servers/", filters, {
         archived: (value) => (value === "all" ? ["include_archived", "true"] : ["archived", value]),
@@ -186,6 +224,11 @@ export const fleetApi = api.injectEndpoints({
     /** Needs servers.set_host_key and a fresh step-up (purpose servers.set_host_key): the base query asks for it. */
     setHostKey: build.mutation<Server, { id: string; version: number; address?: string; ssh_host_key_fingerprint?: string }>({
       query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}host-key/`, method: "POST", body }),
+      ...write("Servers"),
+    }),
+    /** Records which release runs on the server, or that none is known (`release: null`), on the server's version. */
+    setInstalled: build.mutation<Server, { serverId: string; release: string | null; version: number }>({
+      query: ({ serverId, ...body }) => ({ url: `${serverPath(serverId)}installed/`, method: "POST", body }),
       ...write("Servers"),
     }),
   }),
@@ -237,6 +280,16 @@ fleetApi.enhanceEndpoints({
         await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
       },
     },
+    setPin: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<ClientDetail>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getClient", current.id, current)));
+      },
+    },
+    setInstalled: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
     setHostKey: {
       async onQueryStarted(_args, { dispatch, queryFulfilled }) {
         await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
@@ -249,5 +302,5 @@ export const {
   useGetClientsQuery, useGetClientQuery, useCreateClientMutation, useUpdateClientMutation, useArchiveClientMutation,
   useAddContactMutation, useUpdateContactMutation, useRemoveContactMutation,
   useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
-  useSetHostKeyMutation,
+  useSetHostKeyMutation, useGetClientChoicesQuery, useSetPinMutation, useSetInstalledMutation,
 } = fleetApi;

@@ -12,6 +12,8 @@ const PERSON = { name: "Pat Contact", email: "pat.contact@example.test", phone: 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
   support_until: null, contract_start: "2026-01-01", contract_end: null, notes: "", version: 1,
+  pinned_release: null, pinned_release_tag: null, pin_attention: null,
+  update_eligibility: { allowed: true, reason: "support_active" },
   created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
   contacts: [{ id: "p1", ...PERSON, role_label: "Head teacher" }],
 };
@@ -175,7 +177,8 @@ describe("Clients page: contacts are personal data", () => {
     expect(JSON.stringify(store.getState().api.mutations)).not.toContain("sam.second@example.test");
 
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    // the panel closes asynchronously; until then the page behind it is hidden from assistive technology
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     // The login page empties the cache once the protected pages are gone; nothing of the clients pages comes back.
     const clientQueries = () => Object.keys(store.getState().api.queries).filter((key) => key.startsWith("getClient"));
