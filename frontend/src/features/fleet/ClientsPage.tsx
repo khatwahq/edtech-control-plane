@@ -74,7 +74,7 @@ function ClientSheet({ id, canManage, close, returnFocus }: { id: string; canMan
                   <ConfirmAction
                     trigger="Restore" title={`Restore ${client.name}?`} confirmLabel="Restore client" success="Client restored."
                     description={<p>The client comes back as active, with its servers and contacts as they were.</p>}
-                    run={() => archive({ id: client.id, version: client.version, restore: true })}
+                    version={client.version} run={(version) => archive({ id: client.id, version, restore: true })}
                   />
                 ) : (
                   <ConfirmAction
@@ -83,7 +83,7 @@ function ClientSheet({ id, canManage, close, returnFocus }: { id: string; canMan
                       <p>An archived client is kept for history and hidden from the default list. Nothing is deleted, and it can be restored.</p>
                       <p>Its servers stay assigned; no server can be newly assigned to it while it is archived.</p>
                     </>}
-                    run={() => archive({ id: client.id, version: client.version })}
+                    version={client.version} run={(version) => archive({ id: client.id, version })}
                   />
                 )}
               </div>

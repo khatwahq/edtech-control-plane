@@ -191,12 +191,8 @@ describe("enrolment", () => {
     expect(await screen.findByRole("list", { name: "Recovery codes" })).toHaveTextContent("AAAAA-BBBBB");
     expect(screen.queryByRole("img", { name: /QR code/ })).not.toBeInTheDocument();
 
-    const createObjectURL = vi.fn(() => "blob:codes");
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    await user.click(screen.getByRole("button", { name: "Download once" }));
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Downloaded" })).toBeDisabled();
+    // no download or copy button: the no-export rule (the codes are written down by hand)
+    expect(screen.queryByRole("button", { name: /download|copy/i })).toBeNull();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await user.click(screen.getByLabelText("I have stored my recovery codes"));
     await user.click(screen.getByRole("button", { name: "Continue" }));

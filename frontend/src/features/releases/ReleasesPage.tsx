@@ -161,13 +161,13 @@ function ReleaseSheet({ id, canManage, close, returnFocus }: { id: string; canMa
               <ConfirmAction
                 trigger="Restore" title={`Restore ${release.tag}?`} confirmLabel="Restore release" success="Release restored."
                 description={<p>The release is listed as not withdrawn again. It is still a record only{release.integrity_alert ? ", and its integrity alert stays" : ""}.</p>}
-                run={() => setWithdrawn({ id: release.id, version: release.version, withdrawn: false })}
+                version={release.version} run={(version) => setWithdrawn({ id: release.id, version, withdrawn: false })}
               />
             ) : (
               <ConfirmAction
                 trigger="Withdraw" danger title={`Withdraw ${release.tag}?`} confirmLabel="Withdraw release" success="Release withdrawn."
                 description={<p>A withdrawn release is marked as one that must not be used. The record is kept, and it can be restored.</p>}
-                run={() => setWithdrawn({ id: release.id, version: release.version, withdrawn: true })}
+                version={release.version} run={(version) => setWithdrawn({ id: release.id, version, withdrawn: true })}
               />
             ))}
           </div>

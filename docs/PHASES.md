@@ -284,9 +284,9 @@ has no endpoint for it:
 
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 
-- The no-export rule and the recovery codes: the guard allows one export, the recovery codes' "download once" at
-  authenticator enrolment (§5.2 of SECURITY_AND_PERMISSIONS.md: the person's own credential, not company data).
-  Confirm the exception, or drop the download (the codes stay on screen to copy by hand) and the exception with it.
+- The recovery codes' "download once" was removed in PR 2c (the review read it as an export, which the no-export rule
+  forbids without exception); the codes are written down or copied by hand. If the owner wants the download back, it
+  needs a written exception in guard 13.
 - The server-file bundle download that the design gives `servers.manage` (WORKFLOWS.md, BREAK_GLASS.md) conflicts with
   the no-export rule: decide before that feature is built.
 - The decisions this PR follows by the owner's numbering (21: the review rule, 25: fleet rules, 28: the panel as the
@@ -333,6 +333,20 @@ has no endpoint for it:
   `control-plane-dev_frontend_node_modules`).
 
 ## History (done or closed, kept for the record)
+
+### From: Review notes on PR 2c (recorded 2026-12-04)
+
+- Fixed in PR 2c after the review (Codex, read-only), each with a test: contacts stayed on screen in another tab after
+  a sign-out (sign-out is now announced to every tab, which goes to its login page and empties its cache; `/api/me/`
+  is asked again on focus); Redux DevTools in development recorded authenticator codes and contacts (now off in every
+  build); an open Assign selection or confirmation (unassign, remove a contact, archive, restore, withdraw) sent a
+  version that arrived after the person decided, so a concurrent change could be overwritten (each now sends the
+  version seen when the person chose or opened it, and the server refuses a newer state with 409); the export guard
+  allowed the recovery codes' download (removed, no exception left).
+- Review NOTEs: the docs said someone else's change "is shown, not overwritten" after a 409, but when both people
+  changed the same field the form shows this person's value (the docs now say so; a side-by-side view of both values
+  is a possible later improvement); a contact write that failed kept its answer (the client with its contacts) in the
+  mutation state while the dialog stayed open (each request is now reset through its own handle).
 
 ### From: Review notes on PR 2b (recorded 2026-12-03)
 

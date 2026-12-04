@@ -17,6 +17,7 @@ import { clientReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 
@@ -50,7 +51,9 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 
 function Assignment({ server, clients }: { server: Server; clients?: Map<string, Client> }) {
   const [update] = useUpdateServerMutation();
-  const [chosen, setChosen] = useState("");
+  // The client chosen and the server's version when it was chosen: a change that arrives afterwards makes the server
+  // refuse the assignment (409) instead of applying it to a state the person did not see.
+  const [chosen, setChosen] = useState({ client: "", version: server.version });
   const [error, setError] = useState<unknown>(null);
   const current = server.client ? clients?.get(server.client) : undefined;
   const live = isLive(current);
@@ -58,9 +61,16 @@ function Assignment({ server, clients }: { server: Server; clients?: Map<string,
 
   async function assign() {
     setError(null);
-    const result = await update({ id: server.id, version: server.version, client: chosen });
-    if (result.error) setError(result.error);
-    else { setChosen(""); toast.success("Server assigned."); }
+    const result = await update({ id: server.id, version: chosen.version, client: chosen.client });
+    if (!result.error) {
+      setChosen({ client: "", version: result.data.version });
+      toast.success("Server assigned.");
+      return;
+    }
+    setError(result.error);
+    // changed meanwhile: the panel now shows the server as it is; assigning again is a new decision on that version
+    const stale = result.error as Partial<ApiError>;
+    if (stale.code === "stale_version" && stale.version !== undefined) setChosen({ client: "", version: stale.version });
   }
 
   return (
@@ -77,18 +87,18 @@ function Assignment({ server, clients }: { server: Server; clients?: Map<string,
         <ConfirmAction
           trigger="Unassign" title={`Take ${server.label} away from its client?`} confirmLabel="Unassign" success="Server unassigned."
           description={<p>The server goes back to inventory. The server refuses this while the client is live.</p>}
-          run={() => update({ id: server.id, version: server.version, client: null })}
+          version={server.version} run={(version) => update({ id: server.id, version, client: null })}
         />
       )}
       {clients ? (
         <div className="flex items-end gap-2">
           <Field label={server.client ? "Move to another client" : "Assign to a client"}>
-            <Select value={chosen} onChange={(event) => setChosen(event.target.value)}>
+            <Select value={chosen.client} onChange={(event) => setChosen({ client: event.target.value, version: server.version })}>
               <option value="">Choose a client</option>
               {choices.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
             </Select>
           </Field>
-          <Button disabled={!chosen} onClick={() => void assign()}>Assign</Button>
+          <Button disabled={!chosen.client} onClick={() => void assign()}>Assign</Button>
         </div>
       ) : <p className="text-caption text-ink-muted">You need clients.view to choose a client.</p>}
       <FormError message={error ? describeApiError(error) : null} />
@@ -148,7 +158,7 @@ function ServerSheet({ id, clients, close, returnFocus }: {
                   <ConfirmAction
                     trigger="Restore" title={`Restore ${server.label}?`} confirmLabel="Restore server" success="Server restored."
                     description={<p>The server comes back with its status, client and host details as they were.</p>}
-                    run={() => archive({ id: server.id, version: server.version, restore: true })}
+                    version={server.version} run={(version) => archive({ id: server.id, version, restore: true })}
                   />
                 ) : (
                   <ConfirmAction
@@ -157,7 +167,7 @@ function ServerSheet({ id, clients, close, returnFocus }: {
                       <p>An archived server is kept for history and hidden from the default list. Nothing is deleted, and it can be restored.</p>
                       {isLive(client) && <p>Its client is live: the server refuses this until the client is suspended or archived.</p>}
                     </>}
-                    run={() => archive({ id: server.id, version: server.version })}
+                    version={server.version} run={(version) => archive({ id: server.id, version })}
                   />
                 )}
               </div>

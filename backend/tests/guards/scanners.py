@@ -942,14 +942,10 @@ def scan_network_imports(source: str, path: Path, rel: str | None = None) -> lis
 # are personal data, and the panel is where the company's records stay. Every pattern below is a way to hand data to a
 # file or the clipboard.
 #
-# One exception, by exact path and pattern: the recovery codes shown once at authenticator enrolment
-# (SECURITY_AND_PERMISSIONS.md §5.2, "downloadable once"). They are the person's own sign-in credential, not company
-# data, and nothing else may use that file's allowance. PHASES.md "Open decisions" asks the owner to confirm it.
+# No exception: the recovery codes shown once at authenticator enrolment are written down by hand (PR 2c removed their
+# download). An entry here would need the owner's decision and a written reason.
 
-EXPORT_EXCEPTIONS = {
-    "frontend/src/features/auth/RecoveryCodes.tsx": {"a Blob", "URL.createObjectURL", "a download attribute"},
-    "frontend/src/features/auth/auth.test.tsx": {"URL.createObjectURL"},  # the test of that one download
-}
+EXPORT_EXCEPTIONS: dict[str, set[str]] = {}
 _EXPORT_LIBRARIES = (
     "papaparse", "xlsx", "exceljs", "sheetjs", "jspdf", "pdfmake", "pdf-lib", "react-csv", "json2csv",
     "file-saver", "csv-stringify", "csv-writer", "export-to-csv", "html2canvas", "html2pdf.js",

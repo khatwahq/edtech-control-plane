@@ -1,10 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { ClientDetail } from "./fleetApi";
+import { type ClientDetail, fleetApi } from "./fleetApi";
 
 // Personal data that must never reach the URL, the console or the store after use.
 const PERSON = { name: "Pat Contact", email: "pat.contact@example.test", phone: "+15550100200" };
@@ -208,5 +208,27 @@ describe("Clients page: contacts are personal data", () => {
     expect(form.getByLabelText(/^Role/)).toHaveValue("Principal");
     await user.click(form.getByRole("button", { name: "Save contact" }));
     await waitFor(() => expect(sent).toEqual([{ version: 1, phone: "+15550100999" }, { version: 4, phone: "+15550100999" }]));
+  });
+
+  it("removing a contact sends the version seen when the dialog opened, not one that arrived meanwhile", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const { store } = renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/contacts/p1/remove/") {
+        sent.push(await request.json());
+        return apiError(409, "stale_version", { version: 2, current: { ...CLIENT, version: 2 } });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Remove" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Remove this contact?" }));
+    // someone else edited the contact; a refresh brings version 2 while the dialog is open
+    act(() => {
+      store.dispatch(fleetApi.util.upsertQueryData("getClient", "c1", { ...CLIENT, version: 2, contacts: [{ ...CLIENT.contacts[0]!, phone: "+15550100777" }] }));
+    });
+    await user.click(confirm.getByRole("button", { name: "Remove contact" }));
+    expect(await confirm.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
+    expect(sent).toEqual([{ version: 1 }]); // the version the person decided on: the server refuses, nothing is lost
   });
 });

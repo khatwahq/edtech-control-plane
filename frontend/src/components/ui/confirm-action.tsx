@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import { describeApiError } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
 
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
@@ -10,31 +11,37 @@ import { Button } from "./button";
 import { FormError } from "./input";
 
 /**
- * A confirmed write on a versioned record (archive, restore, withdraw): the trigger opens a dialog that says what will
- * happen; confirming runs `run`, which sends the version the person is looking at. A refusal stays in the dialog. On
- * 409 `stale_version` the API layer has already put the current record in the cache, so the page behind shows it and
- * the person decides again on what is there now.
+ * A confirmed write on a versioned record (archive, restore, withdraw, remove a contact, take a server off its client):
+ * the trigger opens a dialog that says what will happen, and the `version` on screen at that moment is kept. Confirming
+ * runs `run` with that version, never a newer one that arrived while the dialog was open: if the record changed
+ * meanwhile, the server refuses with 409 `stale_version` instead of applying the write to a state the person did not
+ * see. The refusal stays in the dialog with the current record in the cache (the page behind shows it); confirming
+ * again is a new decision, made on the version the refusal reported.
  */
-export function ConfirmAction({ trigger, title, description, confirmLabel, success, danger, run }: {
+export function ConfirmAction({ trigger, title, description, confirmLabel, success, danger, version, run }: {
   trigger: string;
   title: string;
   description: ReactNode;
   confirmLabel: string;
   success: string;
   danger?: boolean;
-  run: () => Promise<{ error?: unknown }>;
+  version: number;
+  run: (version: number) => Promise<{ error?: unknown }>;
 }) {
   const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(version);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   async function confirm() {
     setBusy(true);
     setError(null);
-    const result = await run();
+    const result = await run(seen);
     setBusy(false);
     if (result.error) {
       setError(result.error);
+      const current = (result.error as Partial<ApiError>).code === "stale_version" ? (result.error as ApiError).version : undefined;
+      if (current !== undefined) setSeen(current);
       return;
     }
     setOpen(false);
@@ -42,7 +49,7 @@ export function ConfirmAction({ trigger, title, description, confirmLabel, succe
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
+    <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
       <AlertDialogTrigger asChild>
         <Button variant={danger ? "danger" : "secondary"} size="sm">{trigger}</Button>
       </AlertDialogTrigger>

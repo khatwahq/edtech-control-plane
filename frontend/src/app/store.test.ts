@@ -1,7 +1,7 @@
 import { readFrontendFile } from "@/test/files";
 
-// PHASES.md, follow-up of PR 3f: mutation arguments (passwords, link tokens) travel in actions, so a production build
-// must never connect the store to the Redux DevTools extension.
+// PHASES.md, follow-up of PR 3f, widened in PR 2c: actions carry mutation arguments (passwords, link tokens,
+// authenticator codes) and query answers (client contacts), so no build connects the store to the Redux DevTools.
 const options = vi.hoisted(() => [] as { devTools?: unknown }[]);
 
 vi.mock("@reduxjs/toolkit", async (importOriginal) => {
@@ -34,13 +34,13 @@ describe("Redux DevTools", () => {
     expect(await devToolsSetting(false)).toBe(false);
   });
 
-  it("are on only in development", async () => {
-    expect(await devToolsSetting(true)).toBe(true);
+  it("are off in development too", async () => {
+    expect(await devToolsSetting(true)).toBe(false);
   });
 
-  it("are tied to the build mode in the one store definition", () => {
+  it("are off in the one store definition", () => {
     const source = readFrontendFile("src/app/store.ts");
-    expect(source).toMatch(/devTools:\s*import\.meta\.env\.DEV\b/);
+    expect(source).toMatch(/devTools:\s*false,/);
     expect(source.match(/configureStore\(/g)).toHaveLength(1);
   });
 });

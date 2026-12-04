@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { Client, Server } from "./fleetApi";
+import { type Client, fleetApi, type Server } from "./fleetApi";
 import { hostAccess } from "./hostRules";
 
 const LIVE: Client = {
@@ -103,6 +103,28 @@ describe("Servers page: rules", () => {
     await user.selectOptions(choice, "c2");
     await user.click(panel.getByRole("button", { name: "Assign" }));
     await waitFor(() => expect(sent).toEqual([{ version: 5, client: "c2" }]));
+  });
+
+  it("assigns on the version seen when the client was chosen, not one that arrived meanwhile", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const inventory = { ...SERVER, client: null };
+    const { store } = renderApp("/servers", meWith("servers.manage", "clients.view"), serve(inventory, async (request, url) => {
+      if (url.pathname === "/api/servers/s1/" && request.method === "PATCH") {
+        sent.push(await request.json());
+        return apiError(409, "stale_version", { version: 6, current: { ...inventory, client: "c1", version: 6 } });
+      }
+      return undefined;
+    }));
+    const panel = await openServer(user);
+    await user.selectOptions(panel.getByLabelText("Assign to a client"), "c2");
+    // another operator assigned the server meanwhile; a refresh brings version 6
+    act(() => {
+      store.dispatch(fleetApi.util.upsertQueryData("getServer", "s1", { ...inventory, client: "c1", version: 6 }));
+    });
+    await user.click(panel.getByRole("button", { name: "Assign" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
+    expect(sent).toEqual([{ version: 5, client: "c2" }]);
   });
 
   it("shows the server's refusal when a live client's server is unassigned", async () => {

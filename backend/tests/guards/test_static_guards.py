@@ -428,16 +428,9 @@ def test_frontend_offers_no_export_or_download():
     assert violations == []
 
 
-def test_export_exception_is_the_recovery_codes_only_and_still_exists():
-    """The recovery-codes allowance names that component and its test only, and both still exist."""
-    expected = {
-        "frontend/src/features/auth/RecoveryCodes.tsx": {"a Blob", "URL.createObjectURL", "a download attribute"},
-        "frontend/src/features/auth/auth.test.tsx": {"URL.createObjectURL"},
-    }
-    assert dict(s.EXPORT_EXCEPTIONS) == expected
-    for rel in s.EXPORT_EXCEPTIONS:
-        if s.FRONTEND_SRC.is_dir():
-            assert (s.REPO_ROOT / rel).is_file()
+def test_export_guard_has_no_exception():
+    """Nothing in the frontend may export, not even the recovery codes (written down by hand since PR 2c)."""
+    assert dict(s.EXPORT_EXCEPTIONS) == {}
 
 
 def test_proof_export_guard_catches_bad_example():
@@ -449,11 +442,10 @@ def test_proof_export_guard_catches_bad_example():
         "an export file type", "a CSV, spreadsheet or PDF library",
     }  # fmt: skip
     assert [line.split(":")[1] for line in found if "library" in line] == ["1", "2"]
-    # the exception covers its own file only, and only its three patterns: a CSV library there still fails
-    elsewhere = s.scan_frontend_exports(
+    # the recovery codes' file, which once had a download, gets no allowance
+    there = s.scan_frontend_exports(
         _read(FIX / "bad_export.tsx.txt"), FIX / "x.tsx", rel="frontend/src/features/auth/RecoveryCodes.tsx"
     )
-    assert "a Blob" not in {line.split(": ")[1] for line in elsewhere}
-    assert any("library" in line for line in elsewhere) and any("clipboard" in line for line in elsewhere)
+    assert len(there) == len(found)
     deps = s.scan_frontend_export_dependencies('{"dependencies": {"react": "19.0.0", "xlsx": "0.18.5"}}')
     assert deps == ["frontend/package.json: depends on xlsx: the panel offers no export of any kind"]

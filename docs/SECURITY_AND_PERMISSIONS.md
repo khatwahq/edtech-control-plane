@@ -230,7 +230,7 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
 
 ### 5.2 Recovery codes
 
-- 10 codes at TOTP enrolment, each 10 characters from a 32-symbol alphabet (50 bits), shown once, downloadable once.
+- 10 codes at TOTP enrolment, each 10 characters from a 32-symbol alphabet (50 bits), shown once, written down or copied by hand (no download: the panel offers no export of any kind, since PR 2c).
   Stored as HMAC-SHA256 with a server pepper (`DATA_KEK`-derived). Single use.
 - A recovery code replaces TOTP for one login only. That session must enrol a new TOTP before anything else. Then all other
   sessions are revoked, the unused codes are replaced, **dangerous permissions are suspended for 24 h**, and the user
@@ -563,7 +563,8 @@ The pages only shape what a person sees; every rule is the server's, checked on 
 | puts the address and fingerprint in the server form only while `planned` (with `servers.manage`), and otherwise shows them read only or behind "Change address or host key" (with `servers.set_host_key`) | refuses a host change after `planned` without `servers.set_host_key` (403 `host_key_permission_required`) and asks a fresh step-up for every host-key change (403 `step_up_required`, purpose `servers.set_host_key`, single use) |
 | sends the version the person saw and replays their edits on a 409 | refuses a missing version (428) and a stale one (409 `stale_version` with the current state): no write silently replaces another |
 | disables "Check now" for the 429's `retry_after` | enforces the 60 s cooldown for every caller |
-| keeps contacts out of the URL, storage and console, and empties its cache when the login page opens | sends contacts only to holders of a client permission and never writes them to the audit log |
+| keeps contacts out of the URL, storage and console; empties its cache when the login page opens, which every sign-out, 401 and other-tab sign-out leads to; asks `/api/me/` again when a tab regains focus; keeps Redux DevTools off in every build | sends contacts only to holders of a client permission, never writes them to the audit log, and answers 401 to every request of an ended session |
+| sends, with a confirmation or an assignment, the version on screen when the person decided | refuses it with 409 if the record changed meanwhile |
 | offers no export of any kind (a guard test fails on export code) | has no export endpoint |
 
 The step-up proof lives on the server only. The authenticator code typed in the step-up dialog goes to

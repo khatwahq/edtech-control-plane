@@ -42,11 +42,11 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
     event.preventDefault();
     if (saving) return;
     setError(null);
-    const result = base
-      ? await update({ clientId: client.id, contactId: base.id, version: base.version, ...changes })
-      : await add({ clientId: client.id, version: addVersion, ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) });
-    adding.reset();
-    updating.reset();
+    const request = base
+      ? update({ clientId: client.id, contactId: base.id, version: base.version, ...changes })
+      : add({ clientId: client.id, version: addVersion, ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) });
+    const result = await request;
+    request.reset(); // drop this request's answer (a 409 carries the client with its contacts) from the mutation state
     if (!result.error) {
       toast.success(base ? "Contact updated." : "Contact added.");
       onDone();
@@ -106,14 +106,16 @@ function ContactEditor({ client, contact }: { client: ClientDetail; contact?: Co
 }
 
 function RemoveContact({ client, contact }: { client: ClientDetail; contact: Contact }) {
-  const [remove, removing] = useRemoveContactMutation();
+  const [remove] = useRemoveContactMutation();
   return (
     <ConfirmAction
       trigger="Remove" danger title="Remove this contact?" confirmLabel="Remove contact" success="Contact removed."
       description={<p>{contact.name} is removed from {client.name}. The audit log keeps that a contact was removed, not their details.</p>}
-      run={async () => {
-        const result = await remove({ clientId: client.id, contactId: contact.id, version: client.version });
-        removing.reset();
+      version={client.version}
+      run={async (version) => {
+        const request = remove({ clientId: client.id, contactId: contact.id, version });
+        const result = await request;
+        request.reset(); // drop the answer (the client with its contacts) from the mutation state
         return result;
       }}
     />

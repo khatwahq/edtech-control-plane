@@ -38,6 +38,7 @@ const messages: Record<string, string> = {
   already_withdrawn: "This release is already withdrawn.",
   not_withdrawn: "This release is not withdrawn.",
   session_ended: sessionEnded,
+  signed_out_elsewhere: "You signed out in another tab. Sign in again.",
   session_expired: sessionEnded,
   not_authenticated: sessionEnded,
 };

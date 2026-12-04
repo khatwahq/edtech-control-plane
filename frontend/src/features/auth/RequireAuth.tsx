@@ -19,7 +19,9 @@ function isUnauthenticated(error: unknown): boolean {
  */
 export function RequireAuth() {
   const location = useLocation();
-  const { data: me, error, isLoading, isFetching, refetch } = useGetMeQuery();
+  // Asked again when the tab comes back into focus: a session ended elsewhere (another browser, revoked) is found
+  // before the page shows anything more, and the 401 takes the tab to the login page, which empties the cache.
+  const { data: me, error, isLoading, isFetching, refetch } = useGetMeQuery(undefined, { refetchOnFocus: true });
 
   if (isLoading) {
     return (
