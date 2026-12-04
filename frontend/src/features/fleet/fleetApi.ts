@@ -1,0 +1,253 @@
+import { api } from "@/lib/api/api";
+import type { ApiError } from "@/lib/api/errors";
+import { staleCurrent } from "@/features/rbac/rbacApi";
+
+/** A page of a list (the server's page-number pagination: 50 by default, 200 at most). */
+export interface Page<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+export type ClientKind = "customer" | "internal";
+export type ClientStage = "uat" | "live";
+export type ClientStatus = "active" | "suspended" | "archived";
+export type SupportPolicy = "stop" | "continue";
+
+export interface Client {
+  id: string;
+  name: string;
+  slug: string;
+  kind: ClientKind;
+  stage: ClientStage;
+  status: ClientStatus;
+  support_policy: SupportPolicy;
+  support_until: string | null;
+  contract_start: string | null;
+  contract_end: string | null;
+  notes: string;
+  /** Optimistic concurrency: every write names the version it was made on (409 `stale_version` otherwise). */
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * A client contact. Personal data: it lives in component state and the in-memory API cache only (cleared on sign-out),
+ * never in the URL, browser storage or the console.
+ */
+export interface Contact {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role_label: string;
+}
+
+export interface ClientDetail extends Client {
+  contacts: Contact[];
+}
+
+export type ServerStatus = "planned" | "provisioned" | "ready" | "decommissioned";
+
+export interface Server {
+  id: string;
+  label: string;
+  provider: string;
+  region: string;
+  address: string;
+  os: string;
+  vcpu: number | null;
+  ram_mb: number | null;
+  disk_gb: number | null;
+  status: ServerStatus;
+  renewal_date: string | null;
+  /** Public: the SSH host key's fingerprint, never a secret (decision 17). */
+  ssh_host_key_fingerprint: string;
+  notes: string;
+  /** The client's id, or null for a server in inventory. */
+  client: string | null;
+  archived_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The forward-only path of a server (fleet.services NEXT_STATUS); decommissioned is final. */
+export const NEXT_STATUS: Record<ServerStatus, ServerStatus[]> = {
+  planned: ["provisioned", "decommissioned"],
+  provisioned: ["ready", "decommissioned"],
+  ready: ["decommissioned"],
+  decommissioned: [],
+};
+
+export type ClientFilters = Record<"stage" | "status" | "support_policy" | "kind" | "search", string> & { page: number; page_size?: number };
+export type ServerFilters = Record<"status" | "provider" | "assigned" | "client" | "search" | "archived", string> & { page: number; page_size?: number };
+
+export type ClientInput = Partial<Pick<Client, "name" | "kind" | "support_policy" | "support_until" | "contract_start" | "contract_end" | "notes">> &
+  { status?: "active" | "suspended" };
+export type ContactInput = Partial<Omit<Contact, "id">>;
+export type ServerInput = Partial<Omit<Server, "id" | "archived_at" | "version" | "created_at" | "updated_at">>;
+
+/** `status` "all" asks for archived clients too; "" leaves the server's default (archived hidden). */
+function listQuery(path: string, filters: Record<string, string | number | undefined>, special: Record<string, (value: string) => [string, string]> = {}) {
+  const params = new URLSearchParams();
+  for (const [key, raw] of Object.entries(filters)) {
+    const value = raw === undefined ? "" : String(raw);
+    if (!value || (key === "page" && value === "1")) continue;
+    const [name, mapped] = special[key]?.(value) ?? [key, value];
+    params.set(name, mapped);
+  }
+  const search = params.toString();
+  return search ? `${path}?${search}` : path;
+}
+
+const id = (value: string) => encodeURIComponent(value);
+const clientPath = (clientId: string) => `clients/${id(clientId)}/`;
+const serverPath = (serverId: string) => `servers/${id(serverId)}/`;
+
+// Forms and panels show their own errors; a write refreshes the lists only once the server accepted it.
+const write = <T extends string>(tag: T) => ({
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined) => (error ? [] : [tag]),
+});
+
+export const fleetApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getClients: build.query<Page<Client>, ClientFilters>({
+      query: (filters) => listQuery("clients/", filters, {
+        status: (value) => (value === "all" ? ["include_archived", "true"] : ["status", value]),
+      }),
+      providesTags: ["Clients"],
+      extraOptions: { silent: true },
+    }),
+    getClient: build.query<ClientDetail, string>({
+      query: clientPath,
+      providesTags: ["Clients"],
+      extraOptions: { silent: true },
+    }),
+    createClient: build.mutation<Client, ClientInput & { slug: string; name: string }>({
+      query: (body) => ({ url: "clients/", method: "POST", body }),
+      ...write("Clients"),
+    }),
+    updateClient: build.mutation<ClientDetail, ClientInput & { id: string; version: number }>({
+      query: ({ id: clientId, ...body }) => ({ url: clientPath(clientId), method: "PATCH", body }),
+      ...write("Clients"),
+    }),
+    archiveClient: build.mutation<ClientDetail, { id: string; version: number; restore?: boolean }>({
+      query: ({ id: clientId, version, restore }) => ({
+        url: `${clientPath(clientId)}${restore ? "restore" : "archive"}/`, method: "POST", body: { version },
+      }),
+      ...write("Clients"),
+    }),
+    addContact: build.mutation<ClientDetail, ContactInput & { clientId: string; version: number }>({
+      query: ({ clientId, ...body }) => ({ url: `${clientPath(clientId)}contacts/`, method: "POST", body }),
+      ...write("Clients"),
+    }),
+    updateContact: build.mutation<ClientDetail, ContactInput & { clientId: string; contactId: string; version: number }>({
+      query: ({ clientId, contactId, ...body }) => ({
+        url: `${clientPath(clientId)}contacts/${id(contactId)}/`, method: "PATCH", body,
+      }),
+      ...write("Clients"),
+    }),
+    removeContact: build.mutation<ClientDetail, { clientId: string; contactId: string; version: number }>({
+      query: ({ clientId, contactId, version }) => ({
+        url: `${clientPath(clientId)}contacts/${id(contactId)}/remove/`, method: "POST", body: { version },
+      }),
+      ...write("Clients"),
+    }),
+    getServers: build.query<Page<Server>, ServerFilters>({
+      query: (filters) => listQuery("servers/", filters, {
+        archived: (value) => (value === "all" ? ["include_archived", "true"] : ["archived", value]),
+      }),
+      providesTags: ["Servers"],
+      extraOptions: { silent: true },
+    }),
+    getServer: build.query<Server, string>({
+      query: serverPath,
+      providesTags: ["Servers"],
+      extraOptions: { silent: true },
+    }),
+    createServer: build.mutation<Server, ServerInput & { label: string }>({
+      query: (body) => ({ url: "servers/", method: "POST", body }),
+      ...write("Servers"),
+    }),
+    updateServer: build.mutation<Server, ServerInput & { id: string; version: number }>({
+      query: ({ id: serverId, ...body }) => ({ url: serverPath(serverId), method: "PATCH", body }),
+      ...write("Servers"),
+    }),
+    archiveServer: build.mutation<Server, { id: string; version: number; restore?: boolean }>({
+      query: ({ id: serverId, version, restore }) => ({
+        url: `${serverPath(serverId)}${restore ? "restore" : "archive"}/`, method: "POST", body: { version },
+      }),
+      ...write("Servers"),
+    }),
+    /** Needs servers.set_host_key and a fresh step-up (purpose servers.set_host_key): the base query asks for it. */
+    setHostKey: build.mutation<Server, { id: string; version: number; address?: string; ssh_host_key_fingerprint?: string }>({
+      query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}host-key/`, method: "POST", body }),
+      ...write("Servers"),
+    }),
+  }),
+});
+
+/**
+ * A write made on an old version is refused with 409 `stale_version` and the current state: it goes straight into the
+ * cache, so the panel shows it with no second request, and the form replays the person's own edits on it.
+ */
+async function storeCurrent<T extends { id: string }>(queryFulfilled: Promise<unknown>, put: (current: T) => void) {
+  const current = await queryFulfilled.then(() => undefined, (failure: { error?: unknown }) => staleCurrent<T>(failure.error));
+  if (current) put(current);
+}
+
+fleetApi.enhanceEndpoints({
+  endpoints: {
+    updateClient: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<ClientDetail>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getClient", current.id, current)));
+      },
+    },
+    archiveClient: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<ClientDetail>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getClient", current.id, current)));
+      },
+    },
+    addContact: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<ClientDetail>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getClient", current.id, current)));
+      },
+    },
+    updateContact: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<ClientDetail>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getClient", current.id, current)));
+      },
+    },
+    removeContact: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<ClientDetail>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getClient", current.id, current)));
+      },
+    },
+    updateServer: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
+    archiveServer: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
+    setHostKey: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
+  },
+});
+
+export const {
+  useGetClientsQuery, useGetClientQuery, useCreateClientMutation, useUpdateClientMutation, useArchiveClientMutation,
+  useAddContactMutation, useUpdateContactMutation, useRemoveContactMutation,
+  useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
+  useSetHostKeyMutation,
+} = fleetApi;

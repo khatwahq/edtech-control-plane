@@ -156,6 +156,6 @@ describe("Staff", () => {
     await user.clear(screen.getByLabelText("Search"));
     await user.selectOptions(screen.getByLabelText("Status"), "all");
     await waitFor(() => expect(router.state.location.search).toBe("?role=tutor"));
-    expect(screen.getByRole("button", { name: "Lee" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Lee" })).toBeInTheDocument(); // the list re-renders after the URL
   });
 });

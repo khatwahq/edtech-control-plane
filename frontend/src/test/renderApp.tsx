@@ -7,7 +7,7 @@ import { routes } from "@/app/router";
 import { StepUpDialog } from "@/features/auth/StepUpDialog";
 import { api, type Me } from "@/lib/api/api";
 
-type Handler = (request: Request, url: URL) => Response | Promise<Response> | undefined;
+type Handler = (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>;
 
 /**
  * Renders the real routes at `path` for `me`, with `fetch` stubbed: `/api/me/` answers `me`, `handler` answers the

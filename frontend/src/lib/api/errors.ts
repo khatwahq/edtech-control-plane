@@ -11,6 +11,8 @@ export interface ApiError {
   /** Only on `409 stale_version`: the current version and the current state of what the write would have replaced. */
   version?: number;
   current?: unknown;
+  /** Only on `429 throttled` from a cooldown (release polling): seconds until the next attempt is accepted. */
+  retry_after?: number;
 }
 
 function isApiErrorBody(value: unknown): value is ApiError {
@@ -22,7 +24,7 @@ function isApiErrorBody(value: unknown): value is ApiError {
 export function toApiError(error: FetchBaseQueryError): ApiError {
   if (typeof error.status === "number") {
     if (isApiErrorBody(error.data)) {
-      const { code, message, fields, purpose, version, current } = error.data;
+      const { code, message, fields, purpose, version, current, retry_after: retryAfter } = error.data;
       return {
         status: error.status,
         code,
@@ -30,6 +32,7 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
         fields: fields ?? {},
         ...(typeof purpose === "string" ? { purpose } : {}),
         ...(typeof version === "number" && typeof current === "object" && current !== null ? { version, current } : {}),
+        ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0 ? { retry_after: retryAfter } : {}),
       };
     }
     return { status: error.status, code: "http_error", message: "The server returned an unexpected response.", fields: {} };

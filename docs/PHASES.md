@@ -25,10 +25,19 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
+### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
+
+- Missing endpoint: a small "client choices" list (id, name, stage, status). The Servers page reads client names, the
+  live rule and the assignment choices from `GET /api/clients/` with `page_size=200`, so with more than 200 clients
+  some names show as "Assigned" and are missing from the pickers; and a person with server rights but no client
+  permission cannot assign at all (the page says so).
+- Missing endpoint field: a server's client name. `GET /api/servers/` returns the client's id only; the page maps it
+  through the client list above.
+
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
-- PR 2c: the releases page in the frontend (list with filters, the poll state, "poll now" with the cooldown answer,
-  withdraw and restore with the 409 rebase, a visible integrity alert).
+- Done in PR 2c: the releases page (list with filters, the poll state, "Check now" with the cooldown answer, withdraw
+  and restore with the 409 handling, a visible integrity alert).
 
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
@@ -272,6 +281,17 @@ has no endpoint for it:
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
 
 ## Open decisions
+
+### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
+
+- The no-export rule and the recovery codes: the guard allows one export, the recovery codes' "download once" at
+  authenticator enrolment (§5.2 of SECURITY_AND_PERMISSIONS.md: the person's own credential, not company data).
+  Confirm the exception, or drop the download (the codes stay on screen to copy by hand) and the exception with it.
+- The server-file bundle download that the design gives `servers.manage` (WORKFLOWS.md, BREAK_GLASS.md) conflicts with
+  the no-export rule: decide before that feature is built.
+- The decisions this PR follows by the owner's numbering (21: the review rule, 25: fleet rules, 28: the panel as the
+  company's whole operating system with grouped, permission-hidden navigation, 29: no data export) are not in
+  DECISIONS.md yet: record them there with the owner's wording.
 
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 

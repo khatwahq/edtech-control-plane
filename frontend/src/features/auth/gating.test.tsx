@@ -132,17 +132,20 @@ describe("permissions", () => {
     expect(screen.getByText("servers page")).toBeInTheDocument();
   });
 
-  it("the sidebar lists only permitted entries", async () => {
+  it("the sidebar lists only permitted entries, by group, and hides a group with nothing to open", async () => {
     const { LayoutDashboard } = await import("lucide-react");
-    const items = [
-      { label: "Overview", to: "/", icon: LayoutDashboard },
-      { label: "Servers", to: "/servers", icon: LayoutDashboard, permission: "servers.view" },
-      { label: "Audit", to: "/audit", icon: LayoutDashboard, permission: "audit.view" },
+    const groups = [
+      { label: "Operations", items: [{ label: "Servers", to: "/servers", icon: LayoutDashboard, permission: "servers.view" }] },
+      { label: "Business", items: [] },
+      { label: "Admin", items: [{ label: "Audit", to: "/audit", icon: LayoutDashboard, permission: "audit.view" }] },
     ];
-    const router = createMemoryRouter([{ path: "*", element: <Sidebar me={ME} items={items} /> }]);
+    const router = createMemoryRouter([{ path: "*", element: <Sidebar me={ME} groups={groups} /> }]);
     render(<RouterProvider router={router} />);
     expect(screen.getByText("Overview")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Operations" })).toBeInTheDocument();
     expect(screen.getByText("Servers")).toBeInTheDocument();
     expect(screen.queryByText("Audit")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Business" })).toBeNull();
   });
 });

@@ -1,0 +1,212 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+
+import type { ClientDetail } from "./fleetApi";
+
+// Personal data that must never reach the URL, the console or the store after use.
+const PERSON = { name: "Pat Contact", email: "pat.contact@example.test", phone: "+15550100200" };
+
+const CLIENT: ClientDetail = {
+  id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
+  support_until: null, contract_start: "2026-01-01", contract_end: null, notes: "", version: 1,
+  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+  contacts: [{ id: "p1", ...PERSON, role_label: "Head teacher" }],
+};
+
+function serve(overrides: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
+  return async (request: Request, url: URL) => {
+    const answer = await overrides(request, url);
+    if (answer) return answer;
+    if (url.pathname === "/api/clients/" && request.method === "GET") {
+      // the list has no contacts, as on the server
+      return Response.json(page([Object.fromEntries(Object.entries(CLIENT).filter(([key]) => key !== "contacts"))]));
+    }
+    if (url.pathname === "/api/clients/c1/" && request.method === "GET") return Response.json(CLIENT);
+    if (url.pathname === "/api/auth/logout/") return new Response(null, { status: 204 });
+    return undefined;
+  };
+}
+
+const VIEW = meWith("clients.view");
+const MANAGE = meWith("clients.manage");
+
+async function openClient(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Client A" }));
+  return within(await screen.findByRole("dialog", { name: "Client A" }));
+}
+
+describe("Clients page: gating", () => {
+  it("without a clients permission: no link and no data, even on a direct URL", async () => {
+    const { fetch } = renderApp("/clients", meWith("servers.view"), serve());
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Clients" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
+  });
+
+  it("clients.view: the link sits under Operations, the list shows, nothing to change", async () => {
+    renderApp("/clients", VIEW, serve());
+    expect(await screen.findByRole("button", { name: "Client A" })).toBeVisible();
+    const operations = within(screen.getByRole("region", { name: "Operations" }));
+    expect(operations.getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/clients");
+    expect(screen.queryByRole("heading", { name: "Business" })).toBeNull(); // empty group: not shown
+    expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull(); // nothing in it for this user
+    expect(screen.queryByRole("button", { name: "Create client" })).toBeNull();
+  });
+});
+
+describe("Clients page: filters", () => {
+  it("applies the filters to the URL and to the request, and back to page 1", async () => {
+    const user = userEvent.setup();
+    const { router, fetch } = renderApp("/clients?page=3", VIEW, serve());
+    await screen.findByRole("button", { name: "Client A" });
+    const filters = within(screen.getByRole("form", { name: "Filter clients" }));
+    await user.type(filters.getByLabelText("Search"), "Client A");
+    await user.selectOptions(filters.getByLabelText("Stage"), "live");
+    await user.selectOptions(filters.getByLabelText("Status"), "all");
+    await user.click(filters.getByRole("button", { name: "Apply filters" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?search=Client+A&stage=live&status=all"));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/?search=Client+A&stage=live&include_archived=true"));
+  });
+
+  it("reads the filters from the URL it was opened with", async () => {
+    const { fetch } = renderApp("/clients?kind=internal&support_policy=continue&page=2", VIEW, serve());
+    await screen.findByRole("button", { name: "Client A" });
+    expect(requestsOf(fetch)).toContain("GET /api/clients/?support_policy=continue&kind=internal&page=2");
+    expect(screen.getByLabelText("Kind")).toHaveValue("internal");
+  });
+});
+
+describe("Clients page: versioned writes", () => {
+  it("a stale save shows the client as it is now, keeps this person's edits, and saves on the new version", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    // someone else renamed the client after this page loaded
+    const current = { ...CLIENT, name: "Client A (renamed)", version: 2 };
+    renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/" && request.method === "PATCH") {
+        sent.push(await request.json());
+        return sent.length === 1
+          ? apiError(409, "stale_version", { version: 2, current })
+          : Response.json({ ...current, notes: "Paid in March", version: 3 });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Edit" }));
+    const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
+    await user.type(form.getByLabelText(/^Notes/), "Paid in March");
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
+    expect(sent[0]).toEqual({ version: 1, notes: "Paid in March" });
+    expect(form.getByLabelText("Name")).toHaveValue("Client A (renamed)"); // their change, shown
+    expect(form.getByLabelText(/^Notes/)).toHaveValue("Paid in March"); // this person's edit, kept
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent[1]).toEqual({ version: 2, notes: "Paid in March" })); // never the old name
+  });
+
+  it("428 version_required: explains, and keeps the edit on screen", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", MANAGE, serve((request, url) =>
+      url.pathname === "/api/clients/c1/" && request.method === "PATCH" ? apiError(428, "version_required") : undefined));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Edit" }));
+    const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
+    await user.type(form.getByLabelText(/^Notes/), "Kept");
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("This page is out of date. Reload it and try again.");
+    expect(form.getByLabelText(/^Notes/)).toHaveValue("Kept");
+  });
+
+  it("archives only after confirmation, naming the version", async () => {
+    const user = userEvent.setup();
+    const archived: unknown[] = [];
+    const { fetch } = renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/archive/") {
+        archived.push(await request.json());
+        return Response.json({ ...CLIENT, status: "archived", version: 2 });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Archive" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Archive Client A?" }));
+    expect(requestsOf(fetch).some((line) => line.includes("archive"))).toBe(false);
+    await user.click(confirm.getByRole("button", { name: "Cancel" }));
+    expect(archived).toEqual([]);
+    await user.click(panel.getByRole("button", { name: "Archive" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive client" }));
+    await waitFor(() => expect(archived).toEqual([{ version: 1 }]));
+  });
+});
+
+describe("Clients page: contacts are personal data", () => {
+  it("adds a contact; contact data never reaches the URL, a request URL or the console, and leaves the store on sign-out", async () => {
+    const user = userEvent.setup();
+    const logged = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level));
+    const added: unknown[] = [];
+    const added2 = { ...CLIENT, version: 2, contacts: [...CLIENT.contacts, { id: "p2", name: "Sam Second", email: "sam.second@example.test", phone: "+15550100300", role_label: "" }] };
+    const { router, fetch, store } = renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/contacts/") {
+        added.push(await request.json());
+        return Response.json(added2, { status: 201 });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    expect(panel.getByText(PERSON.email)).toBeVisible();
+    await user.click(panel.getByRole("button", { name: "Add contact" }));
+    const form = within(screen.getByRole("dialog", { name: "Add a contact to Client A" }));
+    await user.type(form.getByLabelText("Contact name"), "Sam Second");
+    await user.type(form.getByLabelText("Email"), "sam.second@example.test");
+    await user.type(form.getByLabelText("Phone"), "+15550100300");
+    await user.click(form.getByRole("button", { name: "Add contact" }));
+    await waitFor(() => expect(added).toEqual([{ version: 1, name: "Sam Second", email: "sam.second@example.test", phone: "+15550100300" }]));
+
+    const secrets = [PERSON.name, PERSON.email, PERSON.phone, "Sam Second", "sam.second@example.test", "+15550100300"];
+    const leaks = (text: string) => secrets.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
+    expect(leaks(router.state.location.pathname + router.state.location.search + router.state.location.hash)).toEqual([]);
+    expect(router.state.location.search).toBe("?client=c1"); // only the client's id
+    expect(leaks(requestsOf(fetch).join("\n"))).toEqual([]);
+    expect(leaks(JSON.stringify(logged.flatMap((spy) => spy.mock.calls)))).toEqual([]);
+    // the write's answer (the client with its contacts) does not stay in the mutation state once it settled
+    expect(JSON.stringify(store.getState().api.mutations)).not.toContain("sam.second@example.test");
+
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    // The login page empties the cache once the protected pages are gone; nothing of the clients pages comes back.
+    const clientQueries = () => Object.keys(store.getState().api.queries).filter((key) => key.startsWith("getClient"));
+    await waitFor(() => expect(clientQueries()).toEqual([]));
+    await new Promise((resolve) => setTimeout(resolve, 50)); // a late answer would land now
+    expect(clientQueries()).toEqual([]);
+    expect(leaks(JSON.stringify(store.getState()))).toEqual([]);
+    expect(screen.queryByText(PERSON.email)).toBeNull();
+  });
+
+  it("a stale contact edit keeps what was typed and saves on the client's new version", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const current = { ...CLIENT, version: 4, contacts: [{ ...CLIENT.contacts[0]!, role_label: "Principal" }] };
+    renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/contacts/p1/") {
+        sent.push(await request.json());
+        return sent.length === 1 ? apiError(409, "stale_version", { version: 4, current }) : Response.json({ ...current, version: 5 });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: `Edit contact ${PERSON.name}` }));
+    const form = within(screen.getByRole("dialog", { name: "Edit contact" }));
+    await user.clear(form.getByLabelText("Phone"));
+    await user.type(form.getByLabelText("Phone"), "+15550100999");
+    await user.click(form.getByRole("button", { name: "Save contact" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
+    expect(form.getByLabelText("Phone")).toHaveValue("+15550100999");
+    expect(form.getByLabelText(/^Role/)).toHaveValue("Principal");
+    await user.click(form.getByRole("button", { name: "Save contact" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 1, phone: "+15550100999" }, { version: 4, phone: "+15550100999" }]));
+  });
+});
