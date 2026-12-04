@@ -74,3 +74,10 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
     .map((group) => ({ ...group, items: visibleNavItems(me, group.items) }))
     .filter((group) => group.items.length > 0);
 }
+
+/** The Admin pages shown inside the Settings area (the audit log has its own page, like the CRM's Activity page). */
+export const SETTINGS_PATHS = ["/roles", "/staff"];
+
+export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
+  return (visibleNavGroups(me, groups).find((group) => group.label === "Admin")?.items ?? []).filter((item) => SETTINGS_PATHS.includes(item.to));
+}

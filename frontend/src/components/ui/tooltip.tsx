@@ -2,8 +2,6 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import type { ComponentProps, ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
-
 export const TooltipProvider = TooltipPrimitive.Provider;
 
 export function Tooltip({ content, children, side = "top", ...props }: {
@@ -18,7 +16,7 @@ export function Tooltip({ content, children, side = "top", ...props }: {
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
-          className={cn("z-50 rounded-control bg-ink px-2 py-1 text-caption text-white shadow-overlay")}
+          className="z-50 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white shadow-sm"
         >
           {content}
         </TooltipPrimitive.Content>

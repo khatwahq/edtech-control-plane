@@ -31,5 +31,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     css: false,
+    // Radix selects and drawers take several user-event steps; about 1 s each on a quiet machine, but up to 5 s under
+    // load. The margin keeps a busy CI runner from failing a correct test on time alone.
+    testTimeout: 15_000,
   },
 });

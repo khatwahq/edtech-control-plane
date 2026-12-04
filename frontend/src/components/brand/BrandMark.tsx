@@ -18,19 +18,33 @@ const markStyles = cva("inline-flex items-center gap-[calc(var(--brand-symbol)*0
 
 export interface BrandMarkProps extends VariantProps<typeof markStyles> {
   className?: string;
+  sidebar?: boolean;
+  showLabel?: boolean;
+  /** On the primary-colour sign-in panel: the symbol on a white disc, the label in white (the CRM's Logo variant="light"). */
+  light?: boolean;
 }
 
 /**
  * The K symbol and the product label. The text is the accessible name, so the symbol is decorative (empty alt).
  * The label comes from the single PRODUCT_LABEL constant.
  */
-export function BrandMark({ size, className }: BrandMarkProps) {
-  return (
-    <span className={cn(markStyles({ size }), className)}>
-      <img src={symbolUrl} alt="" aria-hidden="true" className="h-(--brand-symbol) w-(--brand-symbol) shrink-0" />
-      <span className="font-brand text-[length:calc(var(--brand-symbol)*0.6)] leading-none font-extrabold text-ink">
-        {PRODUCT_LABEL}
+export function BrandMark({ size, className, sidebar, showLabel = true, light }: BrandMarkProps) {
+  if (light) {
+    return (
+      <span className={cn("inline-flex items-center space-x-2", className)}>
+        <span className="rounded-full bg-white flex items-center justify-center w-12 h-12">
+          <img src={symbolUrl} alt="" aria-hidden="true" className="w-8 h-8" />
+        </span>
+        {showLabel && <span className="font-bold text-2xl text-white">{PRODUCT_LABEL}</span>}
       </span>
+    );
+  }
+  return (
+    <span className={cn(sidebar ? "inline-flex items-center" : markStyles({ size }), className)}>
+      <img src={symbolUrl} alt="" aria-hidden="true" className={sidebar ? "w-8" : "h-(--brand-symbol) w-(--brand-symbol) shrink-0"} />
+      {showLabel && <span className={sidebar ? "ml-2 text-xl font-bold text-primary" : " text-[length:calc(var(--brand-symbol)*0.6)] leading-none font-extrabold text-primary"}>
+        {PRODUCT_LABEL}
+      </span>}
     </span>
   );
 }

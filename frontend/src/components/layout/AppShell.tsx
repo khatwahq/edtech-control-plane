@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet } from "react-router";
 
 import { useMe } from "@/features/auth/useMe";
@@ -6,20 +6,38 @@ import { useMe } from "@/features/auth/useMe";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
 
-/** The protected layout: sidebar, header and the page. Rendered only inside RequireAuth. */
 export function AppShell() {
   const me = useMe();
-  // A view preference: in memory only (never browser storage); a reload opens the sidebar again.
-  const [collapsed, setCollapsed] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(
+    () => !window.matchMedia?.("(max-width: 1024px)").matches,
+  );
+
+  useEffect(() => {
+    const tablet = window.matchMedia?.("(max-width: 1024px)");
+    if (!tablet) return;
+    const onChange = (event: MediaQueryListEvent) => setIsSidebarOpen(!event.matches);
+    tablet.addEventListener("change", onChange);
+    return () => tablet.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key === "o") {
+        event.preventDefault();
+        setIsSidebarOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   return (
-    <div className="flex h-screen flex-col bg-surface-soft text-ink">
-      <Header me={me} collapsed={collapsed} onToggleSidebar={() => setCollapsed((value) => !value)} />
-      <div className="flex min-h-0 flex-1">
-        <Sidebar me={me} collapsed={collapsed} />
-        <main className="min-w-0 flex-1 overflow-y-auto p-6">
-          <Outlet context={me} />
-        </main>
-      </div>
-    </div>
+    <section className="min-h-screen">
+      <Sidebar me={me} collapsed={!isSidebarOpen} />
+      <Header me={me} isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
+      <main className={`transition-all duration-300 ${isSidebarOpen ? "pl-64" : "pl-20"} py-16`}>
+        <Outlet context={me} />
+      </main>
+    </section>
   );
 }
