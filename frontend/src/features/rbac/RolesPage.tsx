@@ -1,16 +1,20 @@
-import { KeyRound } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { Activity, Edit, KeyRound, Plus, Search, Settings, Trash2, Users } from "lucide-react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field, FormError, Input } from "@/components/ui/input";
-import { TableSkeleton } from "@/components/ui/skeleton";
+import { FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
@@ -42,6 +46,7 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
   const [name, setName] = useState(role?.name ?? "");
   const [description, setDescription] = useState(role?.description ?? "");
   const initialPermissions = useMemo(() => grantMap(role), [role]);
+  const formId = useId();
 
   const [permissions, setPermissions] = useState(initialPermissions);
   const newName = name.trim();
@@ -77,31 +82,51 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
   }
 
   return (
-    <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto" aria-describedby={undefined}>
-      <DialogTitle>{role ? `Edit role ${role.name}` : "Create role"}</DialogTitle>
-      <form onSubmit={submit} className="mt-4 space-y-4">
-        <Field label="Name">
-          <Input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-        </Field>
-        <FormError message={fields.name?.join(" ")} />
-        <Field label="Description">
-          <Input maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />
-        </Field>
-        <FormError message={fields.description?.join(" ")} />
-        <h2 className="text-body font-semibold text-ink">Permissions</h2>
-        {catalog.isError ? (
-          <EmptyState icon={KeyRound} title="Could not load permissions" description={describeApiError(catalog.error)}
-            action={<Button variant="secondary" onClick={() => void catalog.refetch()}>Try again</Button>} />
-        ) : catalog.data ? (
-          <PermissionPicker catalog={catalog.data} value={permissions} onChange={setPermissions}
-            actorPermissions={actorPermissions} grants={role?.permissions} />
-        ) : <Spinner />}
-        <FormError message={fields.permissions?.join(" ")} />
-        <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
-        <div className="flex justify-end gap-2">
-          <DialogClose asChild><Button variant="secondary">Cancel</Button></DialogClose>
-          <Button type="submit" disabled={saving || !newName || !catalog.data || catalog.isError || (role && !Object.keys(changes).length)}>{role ? "Save changes" : "Create role"}</Button>
+    <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2">
+          <Settings className="w-5 h-5" aria-hidden="true" />
+          {role ? `Edit Role: ${role.name}` : "Add Role"}
+        </DialogTitle>
+      </DialogHeader>
+      <form onSubmit={submit} className="space-y-6 overflow-x-auto">
+        <div className="space-y-4">
+          <div>
+            <label htmlFor={`${formId}-name`} className="text-sm font-medium mb-2 block">Role Name *</label>
+            <Input id={`${formId}-name`} required maxLength={80} value={name} placeholder="Enter role name" className="w-full"
+              onChange={(event) => setName(event.target.value)} />
+            <FormError message={fields.name?.join(" ")} />
+          </div>
+          <div>
+            <label htmlFor={`${formId}-description`} className="text-sm font-medium mb-2 block">Description</label>
+            <Textarea id={`${formId}-description`} maxLength={500} value={description} placeholder="Enter role description"
+              className="w-full" rows={3} onChange={(event) => setDescription(event.target.value)} />
+            <FormError message={fields.description?.join(" ")} />
+          </div>
         </div>
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold">{role ? "Update Permissions" : "Permissions"}</h2>
+          {catalog.isError ? (
+            <EmptyState icon={KeyRound} title="Could not load permissions" description={describeApiError(catalog.error)}
+              action={<Button type="button" variant="outline" onClick={() => void catalog.refetch()}>Try again</Button>} />
+          ) : catalog.data ? (
+            <PermissionPicker catalog={catalog.data} value={permissions} onChange={setPermissions}
+              actorPermissions={actorPermissions} grants={role?.permissions} />
+          ) : <Spinner />}
+          <FormError message={fields.permissions?.join(" ")} />
+        </div>
+        <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
+        <DialogFooter className="gap-2">
+          <DialogClose asChild><Button type="button" variant="outline" disabled={saving}>Cancel</Button></DialogClose>
+          <Button type="submit" disabled={saving || !newName || !catalog.data || catalog.isError || (role && !Object.keys(changes).length)}>
+            {saving ? (
+              <>
+                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2" aria-hidden="true"></div>
+                {role ? "Updating..." : "Creating..."}
+              </>
+            ) : role ? "Update Role" : "Create Role"}
+          </Button>
+        </DialogFooter>
       </form>
     </DialogContent>
   );
@@ -112,7 +137,12 @@ function RoleEditor({ role, actorPermissions }: { role?: Role; actorPermissions:
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant={role ? "secondary" : "primary"} size={role ? "sm" : "md"}>{role ? "Edit" : "Create role"}</Button>
+        {role ? (
+          <Button type="button" variant="ghost" size="sm" aria-label="Edit"
+            className="h-8 w-8 p-0 text-blue-600 hover:text-blue-800 hover:bg-blue-50"><Edit className="h-4 w-4" /></Button>
+        ) : (
+          <Button type="button" className="flex items-center gap-2" size="lg"><Plus className="w-4 h-4" />Add Role</Button>
+        )}
       </DialogTrigger>
       {open && <RoleForm role={role} actorPermissions={actorPermissions} onSaved={() => setOpen(false)} />}
     </Dialog>
@@ -131,78 +161,103 @@ function DeleteRole({ role }: { role: Role }) {
   }
   return (
     <AlertDialog open={open} onOpenChange={(next) => { state.reset(); setOpen(next); }}>
-      <AlertDialogTrigger asChild><Button variant="ghost" size="sm">Delete</Button></AlertDialogTrigger>
+      <AlertDialogTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" aria-label="Delete"
+          className="h-8 w-8 p-0 text-red-600 hover:text-red-800 hover:bg-red-50"><Trash2 className="h-4 w-4" /></Button>
+      </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogTitle>Delete role {role.name}?</AlertDialogTitle>
         <AlertDialogDescription>
           {role.holders === 0 ? "No users hold this role." : `Take this role from its ${role.holders} ${role.holders === 1 ? "holder" : "holders"} first.`}
         </AlertDialogDescription>
         <FormError message={state.error ? describeApiError(state.error) : null} />
-        <div className="mt-4 flex justify-end gap-2">
-          <AlertDialogCancel asChild><Button variant="secondary">Cancel</Button></AlertDialogCancel>
-          <Button variant="danger" disabled={role.holders > 0 || state.isLoading} onClick={() => void confirm()}>Delete role</Button>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
+          <AlertDialogCancel asChild><Button type="button" variant="outline">Cancel</Button></AlertDialogCancel>
+          <Button type="button" variant="destructive" disabled={role.holders > 0 || state.isLoading} onClick={() => void confirm()}>Delete role</Button>
         </div>
       </AlertDialogContent>
     </AlertDialog>
   );
 }
 
+/** Roles, in the Settings area: the CRM's role management (search, Add Role, the roles table, the role editor). */
 export function RolesPage() {
   const me = useMe();
   const canManage = hasPermission(me, "roles.manage");
   const roles = useGetRolesQuery();
+  const [search, setSearch] = useState("");
+  const shown = (roles.data ?? []).filter((role) =>
+    `${role.name} ${role.description}`.toLowerCase().includes(search.trim().toLowerCase()));
   return (
-    <section className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-h3 font-semibold text-ink">Roles</h1>
+    <section className="space-y-6">
+      <h1 className="text-2xl font-medium">Roles</h1>
+      <div className="flex items-center justify-between gap-4">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" aria-hidden="true" />
+          <Input type="search" aria-label="Search roles" placeholder="Search roles" value={search} maxLength={100}
+            onChange={(event) => setSearch(event.target.value)} className="pl-10 bg-white" />
+        </div>
         {canManage && <RoleEditor actorPermissions={me.permissions} />}
       </div>
       {roles.isError ? (
         <EmptyState icon={KeyRound} title="Could not load roles" description={describeApiError(roles.error)}
-          action={<Button variant="secondary" onClick={() => void roles.refetch()}>Try again</Button>} />
-      ) : !roles.data ? <TableSkeleton label="Loading roles" /> : !roles.data.length ? (
-        <EmptyState icon={KeyRound} title="No roles yet" />
-      ) : (
-        <div className="overflow-x-auto rounded-card border border-border bg-surface">
-          <table className="w-full text-start text-label text-ink">
-            <thead className="bg-surface-soft text-ink-muted-on-soft">
-              <tr>
-                {["Name", "Description", "Permissions", "Holders", ...(canManage ? ["Actions"] : [])].map((label) =>
-                  <th key={label} scope="col" className="px-4 py-3 text-start font-medium">{label}</th>,
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {roles.data.map((role) => {
+          action={<Button type="button" variant="outline" onClick={() => void roles.refetch()}>Try again</Button>} />
+      ) : !roles.data ? <TableSkeleton label="Loading roles" /> : (
+        <div className="rounded-md border bg-white">
+          <Table aria-label="Roles">
+            <TableHeader className="bg-gray-50">
+              <TableRow>
+                {["Role Name", "Users", "Permissions Count", ...(canManage ? ["Actions"] : [])].map((label) =>
+                  <TableHead key={label} scope="col">{label}</TableHead>)}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {!shown.length ? (
+                <TableRow><TableCell colSpan={canManage ? 4 : 3} className="h-24 text-center">
+                  {roles.data.length ? "No matching roles." : "No roles yet."}
+                </TableCell></TableRow>
+              ) : shown.map((role) => {
                 const waiting = role.permissions.filter((grant) => grant.effective_at && Date.parse(grant.effective_at) > Date.now());
                 return (
-                  <tr key={role.id}>
-                    <th scope="row" className="px-4 py-3 text-start font-medium">
-                      <span>{role.name}{role.is_system && " · read only"}</span>
-                      {role.is_system && <span className="ms-2 rounded-control bg-info-soft px-2 py-0.5 text-caption text-info">System</span>}
-                      {waiting.length > 0 && <span className="ms-2 rounded-control bg-warning-soft px-2 py-0.5 text-caption text-warning">Waiting</span>}
-                    </th>
-                    <td className="px-4 py-3 text-ink-muted">{role.description || "—"}</td>
-                    <td className="px-4 py-3">
-                      {role.permissions.length}
+                  <TableRow key={role.id}>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <div className="font-semibold text-gray-900">
+                          <span>{role.name}{role.is_system && " · read only"}</span>
+                          {role.is_system && <Badge variant="silver" className="ms-2">System</Badge>}
+                          {waiting.length > 0 && <Badge variant="orange" className="ms-2">Waiting</Badge>}
+                        </div>
+                        <div className="text-sm text-gray-500">{role.description || "—"}</div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-blue-500" aria-hidden="true" />
+                        <span className="font-medium">{role.holders}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Activity className="w-4 h-4 text-green-500" aria-hidden="true" />
+                        <span className="font-medium">{role.permissions.length}</span>
+                      </div>
                       {waiting.map(({ key, effective_at }) => effective_at && (
-                        <p key={key} className="text-caption text-ink-muted">
+                        <p key={key} className="text-xs text-gray-500">
                           {key} · Waiting until <time dateTime={effective_at}>{new Date(effective_at).toLocaleString()}</time>
                         </p>
                       ))}
-                    </td>
-                    <td className="px-4 py-3">{role.holders}</td>
-                    {canManage && <td className="px-4 py-3">
-                      {!role.is_system && <div className="flex gap-2">
+                    </TableCell>
+                    {canManage && <TableCell>
+                      {!role.is_system && <div className="flex items-center gap-2">
                         <RoleEditor role={role} actorPermissions={me.permissions} />
                         <DeleteRole role={role} />
                       </div>}
-                    </td>}
-                  </tr>
+                    </TableCell>}
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
     </section>

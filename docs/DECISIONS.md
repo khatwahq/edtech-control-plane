@@ -94,6 +94,9 @@ own list; that number is given in brackets. References in the code and docs use 
     computed on every read from its status, support policy, `support_until` and today's date: no background job writes
     it, so it is never stale. Display only until Phase 3 enforces it (DATA_MODEL.md, "Clients and servers linked to
     releases").
+24. **The control plane uses the Deal CRM design system with the Khatwa logo palette (#4F46E5 / #111827 / #A5B4FC /
+    #F5F5FF); remaining contrast pins are accepted.** (Moataz, 2026-12-04.) The colours are theme tokens declared once
+    in `frontend/src/index.css`; everything else is the CRM's. The remaining pins are C1 to C4 in BRAND.md.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

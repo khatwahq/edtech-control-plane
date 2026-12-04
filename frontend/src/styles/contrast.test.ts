@@ -13,52 +13,111 @@ const MIN = { text: 4.5, largeText: 3, ui: 3 } as const;
 type Kind = keyof typeof MIN;
 
 const PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
-  ["ink", "surface", "text", "body and headings on white"],
-  ["ink", "surface-soft", "text", "body and headings on the soft surface"],
-  ["ink", "white", "text", "QR code (white tile)"],
-  ["ink", "info-soft", "text", "notice text"],
-  ["ink-muted", "surface", "text", "muted text and placeholders, on white only"],
-  ["ink-muted-on-soft", "surface-soft", "text", "muted text on the soft surface"],
-  ["ink-muted-on-soft", "surface", "text", "muted text where the surface is unknown"],
-  ["primary", "surface", "text", "links and selected text on white"],
-  ["primary", "surface-soft", "text", "selected navigation entry"],
-  ["on-primary", "primary", "text", "primary button"],
-  ["on-primary", "primary-hover", "text", "primary button, hover"],
-  ["on-primary", "primary-active", "text", "primary button, pressed"],
-  ["on-primary", "error", "text", "danger button"],
-  ["on-primary", "error-hover", "text", "danger button, hover and pressed"],
-  ["success", "surface", "text", "success text"],
-  ["success", "success-soft", "text", "success notice"],
-  ["warning", "surface", "text", "warning text"],
-  ["warning", "warning-soft", "text", "warning notice"],
-  ["error", "surface", "text", "error text"],
-  ["error", "error-soft", "text", "form error"],
-  ["info", "surface", "text", "info text (pending approval)"],
-  ["info", "info-soft", "text", "info notice (pending approval)"],
-  ["primary", "surface", "ui", "focus ring on white"],
-  ["primary", "surface-soft", "ui", "focus ring on the soft surface"],
-  ["border-input", "surface", "ui", "input and secondary-button outline on white"],
-  ["border-input", "surface-soft", "ui", "control outline on the soft surface"],
-  ["ink-muted", "surface-soft", "ui", "empty-state icon on the soft surface"],
-  ["info", "info-soft", "ui", "info icon and border"],
-  ["success", "success-soft", "ui", "success icon and border"],
-  ["warning", "warning-soft", "ui", "warning icon and border"],
-  ["error", "error-soft", "ui", "error icon and border"],
+  ["foreground", "background", "text", "CRM body"],
+  ["card-foreground", "card", "text", "card content"],
+  ["popover-foreground", "popover", "text", "menu and popover text"],
+  ["primary-foreground", "primary", "text", "default button"],
+  ["primary-foreground", "primary-strong", "text", "default button and badge, hover; active status pill count"],
+  ["secondary-foreground", "secondary", "text", "secondary button"],
+  ["muted-foreground", "muted", "text", "muted surface"],
+  ["muted-foreground", "background", "text", "table headings and descriptions"],
+  ["accent-foreground", "accent", "text", "highlighted menu items"],
+  ["destructive-foreground", "destructive", "text", "destructive actions"],
+  ["destructive-foreground", "destructive-badge-hover", "text", "destructive badge, hover"],
+  ["primary", "background", "text", "links and selected navigation text"],
+  ["primary", "brand-soft", "text", "active sidebar item"],
+  ["ink", "background", "text", "dark text and headings"],
+  ["ink", "brand-soft", "text", "text on the soft surface, menu hover"],
+  ["foreground", "tabs-surface", "text", "inactive tab"],
+  ["black", "badge-gold", "text", "gold badge"],
+  ["white", "badge-silver", "text", "silver badge"],
+  ["white", "selection-bar", "text", "selected-rows bar"],
+  ["gray-800", "yellow_card_soft", "text", "Overview card text"],
+  ["gray-800", "red_card_soft", "text", "Overview card text"],
+  ["gray-800", "green_card_soft", "text", "Overview card text"],
+  ["gray-700", "yellow_card_soft", "text", "Overview card detail"],
+  ["gray-700", "red_card_soft", "text", "Overview card detail"],
+  ["gray-700", "green_card_soft", "text", "Overview card detail"],
+  ["ring", "background", "ui", "keyboard focus"],
+  ["primaryColor", "background", "ui", "select focus"],
+  ["input", "background", "ui", "control boundaries"],
+  // The CRM palette colours the pages use for text (styles/contrast.test.ts lists every one in use).
+  ["gray-900", "white", "text", "headings and body on cards"],
+  ["gray-800", "white", "text", "strong text"],
+  ["gray-700", "white", "text", "secondary text"],
+  ["gray-600", "white", "text", "descriptions"],
+  ["gray-500", "white", "text", "helper text, timestamps, table sub-lines"],
+  ["gray-500", "gray-50", "text", "helper text on the soft surface"],
+  ["gray-600", "gray-50", "text", "descriptions on the soft surface"],
+  ["red-600", "white", "text", "errors and destructive links"],
+  ["red-700", "red-50", "text", "form error"],
+  ["green-700", "green-50", "text", "success notice"],
+  ["amber-800", "amber-50", "text", "warning and Dangerous badge"],
+  ["blue-700", "blue-50", "text", "info notice"],
+  ["blue-600", "white", "text", "edit icon and links"],
+  ["emerald-600", "emerald-50", "text", "CRM activity card label (following)"],
+  ["orange-600", "orange-50", "text", "CRM activity card label (no answer)"],
 ];
+
+/**
+ * CRM values under the WCAG 2.2 AA minimum, kept because the panel copies the CRM design system and accepted by Moataz
+ * (DECISIONS.md 24; BRAND.md lists them as C1 to C4). Each pin is the CRM's own ratio, so a further drop still fails.
+ */
+const CRM_PINNED: Record<string, { ratio: number; decision: string }> = {
+  "muted-foreground on muted": { ratio: 4.34, decision: "BRAND.md pin C1 (CRM muted text)" },
+  "destructive-foreground on destructive": { ratio: 3.6, decision: "BRAND.md pin C2 (CRM red)" },
+  "destructive-foreground on destructive-badge-hover": { ratio: 2.87, decision: "BRAND.md pin C2 (CRM red)" },
+  "input on background": { ratio: 1.25, decision: "BRAND.md pin C3 (CRM input border)" },
+  "emerald-600 on emerald-50": { ratio: 3.57, decision: "BRAND.md pin C4 (CRM activity card colours)" },
+};
 
 /** Colours that are deliberately not a text or control colour. */
 const EXEMPT: Record<string, string> = {
-  border: "dividers and card edges only (1.23:1 on white); never a control boundary",
-  lavender: "decorative only; never text",
+  border: "dividers and card edges",
+  yellow_card: "decorative CRM card colour",
+  red_card: "decorative CRM card colour",
+  green_card: "decorative CRM card colour",
+  "brand-light": "the Khatwa light accent: chart series and the banner gradient, never text or a control edge",
+  ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`chart-${n}`, "chart graphics with separate text labels"])),
 };
 
+function hex(channels: number[]) {
+  return "#" + channels.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+}
+
+function hslToHex(triplet: string) {
+  const match = /^(\d+(?:\.\d+)?) (\d+(?:\.\d+)?)% (\d+(?:\.\d+)?)%$/.exec(triplet);
+  if (!match) throw new Error(`Unrecognized HSL triplet: ${triplet}`);
+  const [hue, saturation, lightness] = match.slice(1).map(Number) as [number, number, number];
+  const l = lightness / 100;
+  const a = saturation / 100 * Math.min(l, 1 - l);
+  return hex([0, 8, 4].map((n) => {
+    const k = (n + hue / 30) % 12;
+    return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+  }));
+}
+
+function onWhite(colour: string, opacity: number) {
+  return hex([1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) * opacity + 255 * (1 - opacity)));
+}
+
 function declaredColours(): Record<string, string> {
-  const theme = /@theme\s*{([\s\S]*?)\n}/.exec(css)?.[1] ?? "";
-  const colours: Record<string, string> = {};
-  for (const [, name, value] of theme.matchAll(/--color-([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
-    if (name && value) colours[name] = value;
+  const root = Object.fromEntries([...css.matchAll(/^ {4}--([\w-]+): ([^;]+);/gm)].map(([, name, value]) => [name!, value!]));
+  const declarations = Object.fromEntries([...css.matchAll(/^ {2}--color-([\w-]+): ([^;]+);/gm)].map(([, name, value]) => [name!, value!]));
+  function resolve(name: string): string {
+    const value = declarations[name] ?? "";
+    if (/^#[\da-f]{6}$/i.test(value)) return value.toLowerCase();
+    if (/^#[\da-f]{3}$/i.test(value)) return `#${[...value.slice(1)].map((c) => c + c).join("")}`.toLowerCase();
+    const hsl = /^hsl\(var\(--([\w-]+)\)\)$/.exec(value);
+    if (hsl) return hslToHex(root[hsl[1]!]!);
+    const alias = /^var\(--color-([\w-]+)\)$/.exec(value);
+    if (alias) return resolve(alias[1]!);
+    throw new Error(`Unclassified colour expression for ${name}: ${value}`);
   }
-  return colours;
+  return {
+    ...Object.fromEntries(Object.keys(declarations).map((name) => [name, resolve(name)])),
+    "destructive-badge-hover": onWhite(resolve("destructive"), 0.8),
+  };
 }
 
 describe("brand colour tokens", () => {
@@ -74,12 +133,28 @@ describe("brand colour tokens", () => {
     expect(fgValue, `unknown token ${fg}`).toBeDefined();
     expect(bgValue, `unknown token ${bg}`).toBeDefined();
     const ratio = contrast(fgValue!, bgValue!);
-    expect(ratio, `${fg} on ${bg} (${use}) is ${ratio.toFixed(2)}:1, needs ${MIN[kind]}:1`).toBeGreaterThanOrEqual(MIN[kind]);
+    const pinned = CRM_PINNED[`${fg} on ${bg}`];
+    const minimum = pinned ? pinned.ratio : MIN[kind];
+    expect(ratio, `${fg} on ${bg} (${use}) is ${ratio.toFixed(2)}:1, needs ${minimum}:1`).toBeGreaterThanOrEqual(minimum);
+  });
+
+  it("pins only CRM values that are actually under the minimum", () => {
+    for (const [pair, { ratio }] of Object.entries(CRM_PINNED)) {
+      const [fg, bg] = pair.split(" on ") as [string, string];
+      const kind = PAIRS.find(([f, b]) => f === fg && b === bg)?.[2];
+      expect(kind, `${pair} is pinned but not a pair`).toBeDefined();
+      expect(ratio).toBeLessThan(MIN[kind!]);
+      const actual = contrast(colours[fg]!, colours[bg]!);
+      expect(actual).toBeGreaterThanOrEqual(ratio);
+      expect(actual - ratio, `${pair}: pin it at its current ratio`).toBeLessThan(0.01);
+    }
   });
 
   it("classifies every colour token", () => {
     const used = new Set(PAIRS.flatMap(([fg, bg]) => [fg, bg]));
-    const unclassified = Object.keys(colours).filter((name) => !used.has(name) && !(name in EXEMPT));
+    // The CRM's Tailwind palette (gray-500, red-600, …) is checked through the pairs above for every shade used as text.
+    const palette = (name: string) => /^[a-z]+-\d{2,3}$/.test(name) || name === "white" || name === "black";
+    const unclassified = Object.keys(colours).filter((name) => !used.has(name) && !(name in EXEMPT) && !palette(name));
     expect(unclassified, "add a contrast pair for it, or list it in EXEMPT with a reason").toEqual([]);
   });
 
@@ -89,22 +164,28 @@ describe("brand colour tokens", () => {
   });
 
   it("keeps the documented anchors", () => {
+    // The Khatwa logo palette (DECISIONS.md), in place of the CRM's purple; everything else is the CRM's.
     expect(colours["primary"]).toBe("#4f46e5");
     expect(colours["ink"]).toBe("#111827");
-    expect(colours["surface-soft"]).toBe("#f5f5ff");
-    expect(colours["lavender"]).toBe("#a5b4fc");
+    expect(colours["foreground"]).toBe("#111827");
+    expect(colours["brand-light"]).toBe("#a5b4fc");
+    expect(colours["brand-soft"]).toBe("#f5f5ff");
+    expect(colours["ring"]).toBe("#4f46e5");
+    expect(colours["muted"]).toBe("#f5f5f5");
+    expect(colours["gray-500"]).toBe("#6b7280"); // the CRM's Tailwind 3 value, not Tailwind 4's OKLCH one
+    expect(colours["primaryColor"]).toBe("#111827");
   });
 });
 
 describe("exempt colours are never used as text or as a control boundary", () => {
   const sources = Object.fromEntries(readSources([".ts", ".tsx"]));
-  const offenders = /\b(?:text|placeholder|caret|fill|stroke|accent|border-input|ring|outline)-(?:lavender|border)\b/;
+  const offenders = new RegExp(`\\b(?:text|placeholder|caret|fill|stroke|accent|border-input|ring|outline)-(?:${Object.keys(EXEMPT).join("|")})\\b`);
 
   it("scans the sources", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(20);
   });
 
-  it("finds no text-lavender, outline-border and the like", () => {
+  it("finds no decorative colours used for text or control boundaries", () => {
     const hits = Object.entries(sources)
       .filter(([file]) => !file.endsWith(".test.ts") && !file.endsWith(".test.tsx"))
       .filter(([, text]) => offenders.test(text))

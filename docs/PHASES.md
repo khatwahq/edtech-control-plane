@@ -25,6 +25,36 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
+### From: UI overhaul part 1 (recorded 2026-12-04)
+
+Done in the UI-foundation PR: shadcn-style primitives, `DataTable`, toolbar, status tabs, `StatCard`, the collapsible
+sidebar and user menu, the Overview dashboard and the Clients page (tabs with counts, instant search, Filter popover,
+column choice, sorting, selection with bulk archive/restore, the side sheet with Details / Contacts / Releases). Part 2
+(Servers, Releases, Roles with the permission editor as tabs and switches, Staff, Audit) follows. Notes:
+
+- **Sorting orders the page on screen only.** The list endpoints have no `ordering` parameter; with more than one page
+  (50 rows), a sort does not reorder across pages. Needed endpoint change: an allow-listed `ordering` on
+  `/api/clients/` (and later the other lists).
+- **Counts cost one request each.** The status tabs and the dashboard ask the list endpoints with `page_size=1` (five
+  requests for the Clients tabs, about fifteen for a full reader's Overview). Fine at today's size; a single
+  `/api/summary/` returning the counts per permission would replace them. Sidebar counts are not shown until such an
+  endpoint exists.
+- **"Needs attention" reads one page of 200** active clients and servers. Beyond 200 it says so ("Checked the first
+  200"); a server-side `attention` filter would make it complete.
+- **The Clients "All" tab is the server's default list (archived excluded)**; archived clients are under their own tab,
+  and `?status=all` in the URL still lists everything.
+- **The bundle passed 500 kB** (Vite's warning) with the Radix and TanStack additions. Split per route when part 2 lands.
+- **The pin picker inside the sheet is still a native `<select>`**, as are the forms (Client, Contact, Server). They move to
+  the Select primitive in part 2.
+- Review notes (independent review of PR #21, verdict MERGE, no blocker):
+  - After a partial bulk failure the selection stays; confirming again sends the refused clients on the refreshed
+    list's version, a second explicit decision but without the change being visible. Drop failed rows from the
+    selection, or show what changed, in part 2.
+  - The selection bar counts every selected row, while the bulk action keeps only rows matching the tab (archived or
+    not); the two can differ if a list ever mixes statuses.
+  - The "Checked the first 200" note on Overview says "active clients and servers"; the server scan is not limited to
+    active servers. Reword.
+
 ### From: Deployment readiness (recorded 2026-12-04)
 
 Done in the deployment-readiness PR: `deploy/compose.prod.yml` (gunicorn, worker, beat, postgres, redis, the SPA image
@@ -348,6 +378,53 @@ has no endpoint for it:
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
 
 ## Open decisions
+
+### From: PR #21 rework, Deal CRM design with the Khatwa palette (recorded 2026-12-04)
+
+Settled by Moataz on 2026-12-04 (DECISIONS.md 24): the panel uses the Deal CRM design system with the Khatwa logo
+palette, and the remaining contrast pins are accepted. **The colours differ from the CRM on purpose; everything else
+matches** (BRAND.md, "Style match with the Deal CRM").
+
+- Palette: primary #4F46E5 (hover and pressed: the derived #433BC3), ink #111827, light accent #A5B4FC, soft surface
+  #F5F5FF, declared once as tokens in `index.css`. Status colours are the CRM's. A guard
+  (`styles/noColourValues.test.ts`) fails on a hex, `rgb()` or `hsl()` value in shipped TypeScript; the charts read the
+  tokens at runtime (`lib/themeColor.ts`).
+- Contrast pins, accepted: C1 CRM muted text (4.35:1), C2 CRM red (3.61:1, 2.87:1 on the badge hover), C3 CRM input
+  border (1.26:1; the focus border is primary, 6.29:1), C4 CRM activity card emerald (3.58:1). The palette change
+  removed no pin (none involves a palette colour); the orange card pin was removed earlier when it passed.
+- Done: the CRM's table column drag handles (dnd-kit) and the colons after form labels. The column order is not
+  persisted (no browser storage); it resets on reload. Unlike the CRM, the handle also moves with the keyboard (focus
+  the grip, Space, arrows, Space), and a live region announces the move. Colons are CSS only (`after:content`), so
+  accessible names are unchanged; filter drawers, the audit filter card and the sign-in pages have none, as in the
+  CRM.
+- Fixed in the walk: the 404 and route-error pages and the unused `purple` button variant moved onto the palette
+  tokens; the enrol radios and the staff-role and recovery-code checkboxes take the primary accent instead of the
+  browser's blue.
+- Fixed, stale writes losing a filter. React Router renders a navigation in a transition, so a handler from an older
+  render could rebuild the query from its own snapshot and undo a change it had not seen (choose a role, clear the
+  search, pick a status: the search came back). Three places did this, and all are fixed:
+  - Every list-filter write (`useUrlFilter` and `useFilterSet`) goes through one writer (`lib/useUrlFilters.ts`). It
+    starts from the last rendered query plus the writes sent since.
+  - Pages and the filter drawer send only the names that changed, never the whole set as a render saw it.
+  - The search box no longer resets itself to the echo of its own search, which dropped keys typed meanwhile ("web"
+    became "wb").
+  Regression tests reproduce each case and fail without the fix. The full suite passed 8 of 8 runs.
+- Page banner picture: like the CRM's PageHeader, the banner has a picture set into its bottom right corner. The CRM
+  shows a city skyline; the panel shows the campus picture Moataz supplied, resized to 900×300 (343 kB,
+  `src/assets/page-header/campus.png`). It is decorative and has no text alternative.
+- Audit cards are not links: an audit event has no page to open, so the card keeps the default cursor. Audit keeps
+  its read-only and integrity notice; the CRM Activity page has neither.
+- The CRM's Excel button is not copied (decision 22, no export).
+- Form modals show no description line (the CRM's Add Lead has none); it stays as the dialog's accessible
+  description. The host-key, step-up and contacts dialogs keep theirs visible (security and privacy text).
+- New dependencies, pinned (`.npmrc` `save-exact`): react-day-picker 9.14.0 and date-fns 4.1.0 (the CRM's date and
+  range pickers; the CRM's react-day-picker 8.10.1 does not accept React 19), and @dnd-kit/core 6.3.1,
+  @dnd-kit/sortable 10.0.0 and @dnd-kit/utilities 3.2.2 (the CRM's own versions, for the column drag handles).
+  @fontsource/ibm-plex-sans-arabic is removed (the CRM's font is used).
+- Not checkable on this machine: the SPA image step of verify-spa and the guard
+  `test_no_installed_model_outside_accounts_has_a_credential_like_field` need Docker and Postgres, which fail locally
+  with disk I/O errors; CI runs both. The CSP was checked in Chrome against the production build served with the nginx
+  policy (nonce substituted) on every page and dialog: zero violations.
 
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 

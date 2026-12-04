@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { type ClientChoice, fleetApi, type Server } from "./fleetApi";
@@ -58,12 +58,15 @@ describe("Servers page: filters", () => {
     const user = userEvent.setup();
     const { router, fetch } = renderApp("/servers", meWith("servers.view", "clients.view"), serve(SERVER));
     await screen.findByRole("button", { name: "web-1" });
-    const filters = within(screen.getByRole("form", { name: "Filter servers" }));
-    await user.type(filters.getByLabelText("Search"), "web");
-    await user.selectOptions(filters.getByLabelText("Status"), "ready");
-    await user.selectOptions(filters.getByLabelText("Assigned"), "true");
-    await user.selectOptions(filters.getByLabelText("Client"), "c2");
-    await user.click(filters.getByRole("button", { name: "Apply filters" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search servers" }), "web");
+    await waitFor(() => expect(router.state.location.search).toBe("?search=web"), { timeout: 3000 });
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
+    for (const section of ["Status", "Assignment", "Client"]) await user.click(drawer.getByRole("button", { name: section }));
+    await chooseOption(user, drawer.getByRole("combobox", { name: "Status" }), "Ready");
+    await chooseOption(user, drawer.getByRole("combobox", { name: "Assigned" }), "Assigned to a client");
+    await chooseOption(user, drawer.getByRole("combobox", { name: "Client" }), "Client B");
+    await user.click(drawer.getByRole("button", { name: "Apply Filters" }));
     await waitFor(() => expect(router.state.location.search).toBe("?search=web&status=ready&assigned=true&client=c2"));
     await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/servers/?search=web&status=ready&assigned=true&client=c2"));
     expect(screen.getByRole("row", { name: /web-1/ })).toHaveTextContent("Client A");
@@ -78,10 +81,10 @@ describe("Servers page: rules", () => {
     expect(panel.getByText("Client A is live: suspend or archive the client before unassigning this server.")).toBeVisible();
     await user.click(panel.getByRole("button", { name: "Edit" }));
     const form = within(screen.getByRole("dialog", { name: "Edit server web-1" }));
-    const status = form.getByLabelText(/^Status/);
-    expect(within(status).getAllByRole("option").map((option) => option.textContent))
+    const status = await optionsOf(user, form.getByRole("combobox", { name: "Status" }));
+    expect(status.map((option) => option.name))
       .toEqual(["Provisioned", "Ready", "Decommissioned (not while its client is live)"]);
-    expect(within(status).getByRole("option", { name: /Decommissioned/ })).toBeDisabled();
+    expect(status.find((option) => option.name.startsWith("Decommissioned"))?.disabled).toBe(true);
   });
 
   it("assigns only to a client that is not archived, naming the version", async () => {
@@ -96,9 +99,9 @@ describe("Servers page: rules", () => {
       return undefined;
     }));
     const panel = await openServer(user);
-    const choice = panel.getByLabelText("Assign to a client");
-    expect(within(choice).getAllByRole("option").map((option) => option.textContent)).toEqual(["Choose a client", "Client A", "Client B"]);
-    await user.selectOptions(choice, "c2");
+    const choice = panel.getByRole("combobox", { name: "Assign to a client" });
+    expect((await optionsOf(user, choice)).map((option) => option.name)).toEqual(["Choose a client", "Client A", "Client B"]);
+    await chooseOption(user, choice, "Client B");
     await user.click(panel.getByRole("button", { name: "Assign" }));
     await waitFor(() => expect(sent).toEqual([{ version: 5, client: "c2" }]));
   });
@@ -115,7 +118,7 @@ describe("Servers page: rules", () => {
       return undefined;
     }));
     const panel = await openServer(user);
-    await user.selectOptions(panel.getByLabelText("Assign to a client"), "c2");
+    await chooseOption(user, panel.getByRole("combobox", { name: "Assign to a client" }), "Client B");
     // another operator assigned the server meanwhile; a refresh brings version 6
     act(() => {
       store.dispatch(fleetApi.util.upsertQueryData("getServer", "s1", { ...inventory, client: "c1", version: 6 }));

@@ -1,0 +1,5 @@
+// A component that brings back a native select: the guard in styles/noNativeSelect.test.ts must report both lines.
+export function Bad() {
+  return <select aria-label="Status"><option value="a">A</option></select>;
+}
+export const AlsoBad = () => React.createElement("select", { name: "status" });

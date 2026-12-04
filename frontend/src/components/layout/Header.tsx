@@ -1,14 +1,20 @@
-import { LogOut, ShieldCheck } from "lucide-react";
-import { Link, useNavigate } from "react-router";
-
-import { BrandMark } from "@/components/brand/BrandMark";
 import { Button } from "@/components/ui/button";
+import { Menu } from "lucide-react";
+import { useNavigate } from "react-router";
+
 import { useLogoutMutation } from "@/features/auth/authApi";
 import type { Me } from "@/lib/api/api";
 import { announceSignedOut } from "@/lib/api/signOutBroadcast";
 
-/** Top bar: who is signed in, their account security page, and sign-out. */
-export function Header({ me }: { me: Me }) {
+import { UserMenu } from "./UserMenu";
+
+interface HeaderProps {
+  me: Me;
+  onToggleSidebar: () => void;
+  isSidebarOpen: boolean;
+}
+
+export function Header({ me, onToggleSidebar, isSidebarOpen }: HeaderProps) {
   const [logout, state] = useLogoutMutation();
   const navigate = useNavigate();
 
@@ -21,21 +27,25 @@ export function Header({ me }: { me: Me }) {
   }
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-4">
-      <BrandMark size="sm" />
-      <div className="ms-auto text-end">
-        <div className="text-label font-medium text-ink">{me.name}</div>
-        <div className="text-caption text-ink-muted">{me.email}</div>
+    <header
+      className={`fixed z-30 top-0 right-0 ${
+        isSidebarOpen ? "left-64" : "left-20"
+      } transition-all duration-300 h-16 bg-white border-b border-gray-200 px-6 flex items-center justify-between`}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={onToggleSidebar}
+        className="h-auto p-2 rounded-lg font-normal hover:bg-gray-100 transition-colors"
+        aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+        aria-controls="main-nav"
+        aria-expanded={isSidebarOpen}
+      >
+        <Menu aria-hidden="true" className="h-5 w-5 text-gray-500" />
+      </Button>
+      <div className="flex items-center space-x-2">
+        <UserMenu me={me} onLogout={signOut} signingOut={state.isLoading} />
       </div>
-      <Button asChild variant="ghost" size="icon" aria-label="My account and security">
-        <Link to="/account">
-          <ShieldCheck className="h-4 w-4" />
-        </Link>
-      </Button>
-      <Button variant="ghost" size="sm" onClick={() => void signOut()} disabled={state.isLoading}>
-        <LogOut className="h-4 w-4" aria-hidden="true" />
-        Sign out
-      </Button>
     </header>
   );
 }

@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { PollState, Release } from "./releasesApi";
@@ -68,11 +68,15 @@ describe("Releases page", () => {
     const user = userEvent.setup();
     const { router, fetch } = renderApp("/releases", meWith("releases.view"), serve());
     await screen.findByRole("row", { name: /v1\.5\.0/ });
-    const filters = within(screen.getByRole("form", { name: "Filter releases" }));
-    await user.type(filters.getByLabelText("Search"), "v1.5");
-    await user.selectOptions(filters.getByLabelText("Integrity alert"), "true");
-    await user.selectOptions(filters.getByLabelText("Withdrawn"), "false");
-    await user.click(filters.getByRole("button", { name: "Apply filters" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search releases" }), "v1.5");
+    await waitFor(() => expect(router.state.location.search).toBe("?search=v1.5"), { timeout: 3000 });
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
+    await user.click(drawer.getByRole("button", { name: "Integrity alert" }));
+    await user.click(drawer.getByRole("button", { name: "Withdrawn" }));
+    await chooseOption(user, drawer.getByRole("combobox", { name: "Integrity alert" }), "With an integrity alert");
+    await chooseOption(user, drawer.getByRole("combobox", { name: "Withdrawn" }), "Not withdrawn");
+    await user.click(drawer.getByRole("button", { name: "Apply Filters" }));
     await waitFor(() => expect(router.state.location.search).toBe("?search=v1.5&withdrawn=false&integrity_alert=true"));
     await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/releases/?search=v1.5&withdrawn=false&integrity_alert=true"));
   });

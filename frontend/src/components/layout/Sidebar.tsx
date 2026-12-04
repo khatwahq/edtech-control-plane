@@ -1,55 +1,47 @@
-import { NavLink } from "react-router";
+import { BriefcaseBusiness, Layers, Settings, ShieldCheck } from "lucide-react";
+import { Link } from "react-router";
 
+import { BrandMark } from "@/components/brand/BrandMark";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import type { Me } from "@/lib/api/api";
-import { cn } from "@/lib/utils";
+import { PRODUCT_LABEL } from "@/lib/brand";
 
-import { HOME_ITEM, NAV_GROUPS, type NavGroup, type NavItem, visibleNavGroups } from "./navigation";
+import { CollapsibleItem } from "./CollapsibleItem";
+import { HOME_ITEM, NAV_GROUPS, type NavGroup, settingsPages, visibleNavGroups } from "./navigation";
+import { SidebarItem } from "./SideBarItem";
 
-interface SidebarProps {
+export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false }: {
   me: Me;
   groups?: NavGroup[];
-}
-
-function Entry({ item: { label, to, icon: Icon } }: { item: NavItem }) {
+  collapsed?: boolean;
+}) {
+  const isOpen = !collapsed;
+  const visibleGroups = visibleNavGroups(me, groups);
+  const adminPages = visibleGroups.find((group) => group.label === "Admin")?.items ?? [];
+  const firstAdminPage = adminPages[0];
+  const brand = <Link to="/" aria-label={PRODUCT_LABEL}><BrandMark sidebar showLabel={isOpen} /></Link>;
   return (
-    <li>
-      <NavLink
-        to={to}
-        end={to === "/"}
-        className={({ isActive }) =>
-          cn(
-            "flex items-center gap-3 rounded-control border-s-2 px-3 py-2 text-label",
-            isActive
-              ? "border-primary bg-surface-soft font-medium text-primary"
-              : "border-transparent text-ink-muted hover:bg-surface-soft hover:text-ink",
-          )
-        }
-      >
-        <Icon aria-hidden="true" className="h-4 w-4" />
-        {label}
-      </NavLink>
-    </li>
-  );
-}
-
-/** Lists only the entries the server says this user may open, by group; an empty group is not shown. */
-export function Sidebar({ me, groups = NAV_GROUPS }: SidebarProps) {
-  return (
-    <nav aria-label="Main" className="flex h-full w-60 shrink-0 flex-col overflow-y-auto border-e border-border bg-surface">
-      <ul className="space-y-1 px-3 py-2">
-        <Entry item={HOME_ITEM} />
-      </ul>
-      {visibleNavGroups(me, groups).map((group) => {
-        const id = `nav-${group.label.toLowerCase()}`;
-        return (
-          <section key={group.label} aria-labelledby={id} className="px-3 py-2">
-            <h2 id={id} className="px-3 pb-1 text-caption font-semibold uppercase tracking-wide text-ink-muted">{group.label}</h2>
-            <ul className="space-y-1">
-              {group.items.map((item) => <Entry key={item.to} item={item} />)}
-            </ul>
-          </section>
-        );
-      })}
-    </nav>
+    <TooltipProvider delayDuration={200}>
+      <aside className={`fixed z-20 inset-y-0 left-0 bg-white border-r border-gray-200 transition-all duration-300 flex flex-col ${
+        isOpen ? "w-64" : "w-20"
+      }`}>
+        <div className={`flex-shrink-0 ${isOpen ? "px-6" : "px-4"} py-4 flex items-center ${isOpen ? "" : "justify-center"}`}>
+          {isOpen ? brand : <Tooltip content={PRODUCT_LABEL} side="right">{brand}</Tooltip>}
+        </div>
+        <nav id="main-nav" aria-label="Main" className="h-full flex flex-col justify-between flex-1 overflow-y-auto overflow-x-hidden px-4 py-2">
+          <div className="space-y-1">
+            <SidebarItem item={HOME_ITEM} showLabel={isOpen} />
+            {visibleGroups.map((group) => <CollapsibleItem
+              key={group.label} group={group} isOpen={isOpen}
+              icon={group.label === "Admin" ? ShieldCheck : group.label === "Business" ? BriefcaseBusiness : Layers}
+            />)}
+          </div>
+          {firstAdminPage && <div className="pb-5">
+            <SidebarItem item={{ label: "Settings", to: firstAdminPage.to, icon: Settings }} showLabel={isOpen}
+              matches={settingsPages(me, groups).map((page) => page.to)} />
+          </div>}
+        </nav>
+      </aside>
+    </TooltipProvider>
   );
 }

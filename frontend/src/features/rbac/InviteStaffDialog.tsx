@@ -1,9 +1,11 @@
+import { UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError, Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 
 import { useInviteUserMutation } from "./rbacApi";
@@ -27,8 +29,8 @@ function InviteForm({ onSent, ...options }: RoleOptions & { onSent: () => void }
   }
 
   return (
-    <form onSubmit={submit} className="mt-5 space-y-4">
-      <fieldset disabled={isLoading} className="space-y-4">
+    <form onSubmit={submit} className="grid gap-4">
+      <fieldset disabled={isLoading} className="grid gap-4">
         <Field label="Email"><Input type="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
         <FormError message={fields.email?.join(" ")} />
         <Field label="Name (optional)"><Input maxLength={150} value={name} onChange={(event) => setName(event.target.value)} /></Field>
@@ -36,7 +38,9 @@ function InviteForm({ onSent, ...options }: RoleOptions & { onSent: () => void }
         <StaffRolePicker {...options} value={roles} onChange={setRoles} errors={fields.roles} />
       </fieldset>
       <FormError message={error && !hasFieldError ? describeApiError(error) : undefined} />
-      <Button type="submit" disabled={isLoading}>Send invitation</Button>
+      <DialogFooter>
+        <Button type="submit" disabled={isLoading}>Send invitation</Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -45,10 +49,12 @@ export function InviteStaffDialog(options: RoleOptions) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button>Invite</Button></DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <DialogTitle>Invite staff</DialogTitle>
-        <DialogDescription>Send an invitation by email.</DialogDescription>
+      <DialogTrigger asChild><Button type="button" size="lg"><UserPlus className="w-4 h-4 mr-2" /><span>Invite</span></Button></DialogTrigger>
+      <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Invite staff</DialogTitle>
+        </DialogHeader>
+        <DialogDescription className="sr-only">Send an invitation by email.</DialogDescription>
         <InviteForm {...options} onSent={() => setOpen(false)} />
       </DialogContent>
     </Dialog>

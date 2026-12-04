@@ -27,6 +27,21 @@ function accountServer() {
 }
 
 describe("Account page", () => {
+  it("lists the effective permissions (moved here from Overview), sorted, ignoring unknown scopes", async () => {
+    renderApp("/account", {
+      ...me,
+      permissions: { "users.view": "own", "audit.view": "all", "roles.manage": "everything" } as unknown as Me["permissions"],
+    }, accountServer());
+    const permissions = within(await screen.findByRole("list", { name: "Effective permissions" }));
+    expect(permissions.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["audit.viewall", "users.viewown"]);
+  });
+
+  it("says so when the user has no permission yet", async () => {
+    renderApp("/account", me, accountServer());
+    expect(await screen.findByText("You have no permissions yet. Ask an Owner for a role.")).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Effective permissions" })).toBeNull();
+  });
+
   it("shows only what the API supports: profile, sessions, recovery codes, step-up test", async () => {
     renderApp("/account", me, accountServer());
     expect(await screen.findByRole("heading", { name: "My account and security" })).toBeVisible();

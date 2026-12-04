@@ -8,7 +8,7 @@ import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
 } from "./alert-dialog";
 import { Button } from "./button";
-import { FormError } from "./input";
+import { FormError } from "./field";
 
 /**
  * A confirmed write on a versioned record (archive, restore, withdraw, remove a contact, take a server off its client):
@@ -51,15 +51,15 @@ export function ConfirmAction({ trigger, title, description, confirmLabel, succe
   return (
     <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
       <AlertDialogTrigger asChild>
-        <Button variant={danger ? "danger" : "secondary"} size="sm">{trigger}</Button>
+        <Button variant={danger ? "destructive" : "outline"} size="sm">{trigger}</Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription asChild><div className="space-y-2">{description}</div></AlertDialogDescription>
         <div className="mt-3"><FormError message={error ? describeApiError(error) : null} /></div>
-        <div className="mt-4 flex justify-end gap-2">
-          <AlertDialogCancel asChild><Button variant="secondary">Cancel</Button></AlertDialogCancel>
-          <Button variant={danger ? "danger" : "primary"} disabled={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
+          <AlertDialogCancel asChild><Button variant="outline">Cancel</Button></AlertDialogCancel>
+          <Button variant={danger ? "destructive" : "default"} disabled={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
         </div>
       </AlertDialogContent>
     </AlertDialog>

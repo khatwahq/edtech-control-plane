@@ -1,19 +1,24 @@
-import { Info, ScrollText, ServerCrash } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { useId } from "react";
+import { FilterDrawer, type FilterGroup } from "@/components/crm/FilterDrawer";
+import { ListToolbar } from "@/components/crm/ListToolbar";
+import { PageHeader } from "@/components/crm/PageHeader";
+import { CheckCircle2, Clock, Info, ScrollText, ServerCrash, ShieldX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field, FormError, Input } from "@/components/ui/input";
-import { TableSkeleton } from "@/components/ui/skeleton";
+import { FormError } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
+import { LabeledSelect } from "@/components/ui/select-field";
+import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { useUrlFilter } from "@/lib/useUrlFilters";
+import { cn } from "@/lib/utils";
 
 import { cursorOf, useAuditEventsQuery } from "./auditApi";
 import { dayBoundary, toRow, type AuditRow } from "./details";
 
-const selectStyle = "h-10 w-full rounded-control border border-border-input bg-surface px-3 text-label text-ink";
 const FILTERS = ["actor", "action", "target_type", "target_id", "outcome", "from", "to"] as const;
 type FilterName = (typeof FILTERS)[number];
 
@@ -29,8 +34,9 @@ function useFilters() {
   };
   const [cursor, setCursor] = useUrlFilter("cursor", "");
   const values = Object.fromEntries(FILTERS.map((name) => [name, filters[name][0]])) as Record<FilterName, string>;
-  function apply(next: Record<FilterName, string>) {
-    for (const name of FILTERS) filters[name][1](next[name].trim());
+  function apply(next: Partial<Record<FilterName, string>>) {
+    // Only the names given: a render's other values may already be out of date.
+    for (const name of FILTERS) if (next[name] !== undefined) filters[name][1](next[name].trim());
     setCursor("");
   }
   return { values, apply, cursor, setCursor };
@@ -46,21 +52,13 @@ function Time({ value }: { value: string }) {
   );
 }
 
-function OutcomeBadge({ outcome }: { outcome: string }) {
-  const style =
-    outcome === "success" ? "bg-success-soft text-success" :
-    outcome === "refused" ? "bg-error-soft text-error" : "bg-surface-soft text-ink-muted-on-soft";
-  const label = outcome === "success" ? "Success" : outcome === "refused" ? "Refused" : outcome || "—";
-  return <span className={`inline-block rounded-control px-2 py-1 text-caption ${style}`}>{label}</span>;
-}
-
 function Details({ entries }: { entries: AuditRow["details"] }) {
   if (!entries.length) return <>—</>;
   return (
     <dl className="space-y-0.5">
       {entries.map(([key, value], index) => (
         <div key={`${key}-${index}`} className="flex gap-1">
-          <dt className="text-ink-muted">{key}:</dt>
+          <dt className="text-gray-500">{key}:</dt>
           <dd className="break-all">{value}</dd>
         </div>
       ))}
@@ -68,49 +66,117 @@ function Details({ entries }: { entries: AuditRow["details"] }) {
   );
 }
 
-function FilterForm({ values, apply }: Pick<ReturnType<typeof useFilters>, "values" | "apply">) {
-  const [draft, setDraft] = useState(values);
-  const set = (name: FilterName) => (event: { target: { value: string } }) => setDraft({ ...draft, [name]: event.target.value });
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    apply(draft);
-  }
-  function clear() {
-    const empty = Object.fromEntries(FILTERS.map((name) => [name, ""])) as Record<FilterName, string>;
-    setDraft(empty);
-    apply(empty);
-  }
+const FILTER_GROUPS: FilterGroup<FilterName>[] = [
+  { title: "Actor", fields: [{ name: "actor", label: "Actor id", kind: "text", placeholder: "Staff user id" }] },
+  { title: "Action", fields: [{ name: "action", label: "Action", kind: "text", placeholder: "e.g. roles.updated" }] },
+  { title: "Target", fields: [
+    { name: "target_type", label: "Target type", kind: "text", placeholder: "e.g. staff_user" },
+    { name: "target_id", label: "Target id", kind: "text" },
+  ] },
+  { title: "Outcome", fields: [
+    { name: "outcome", label: "Outcome", placeholder: "Any outcome", options: [["success", "Success"], ["refused", "Refused"]] },
+  ] },
+  { title: "Dates", fields: [
+    { name: "from", to: "to", label: "Date range", kind: "daterange" },
+  ] },
+];
+
+const PERIODS: [string, string, number][] = [["today", "Today", 0], ["3d", "Last 3 days", 2], ["week", "Last week", 6], ["month", "Last month", 29]];
+
+/** A local calendar day, N days back, as the date filters write it (YYYY-MM-DD). */
+function daysAgo(days: number): string {
+  const day = new Date();
+  day.setDate(day.getDate() - days);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+}
+
+/** Which time period the from/to filters match, if any ("custom" when someone chose their own dates). */
+function periodOf(from: string, to: string): string {
+  if (!from && !to) return "any";
+  const match = !to && PERIODS.find(([, , days]) => daysAgo(days) === from);
+  return match ? match[0] : "custom";
+}
+
+/** The CRM's activity card (components/activities/ActivityItem.tsx), for one audit event: green when it succeeded, orange when refused. */
+function EventCard({ row, onActor }: { row: AuditRow; onActor: () => void }) {
+  const refused = row.outcome === "refused";
+  const styles = refused
+    ? { bg: "bg-orange-50 hover:bg-orange-100", icon: "text-orange-600", border: "border-orange-100" } // the CRM's "no answer"
+    : { bg: "bg-emerald-50 hover:bg-emerald-100", icon: "text-emerald-600", border: "border-emerald-100" }; // the CRM's "following"
+  const Icon = refused ? ShieldX : CheckCircle2;
   return (
-    <form aria-label="Filter the audit log" onSubmit={submit} className="space-y-3 rounded-card border border-border bg-surface p-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Actor id"><Input value={draft.actor} onChange={set("actor")} placeholder="Staff user id" /></Field>
-        <Field label="Action"><Input value={draft.action} onChange={set("action")} placeholder="e.g. roles.updated" /></Field>
-        <Field label="Target type"><Input value={draft.target_type} onChange={set("target_type")} placeholder="e.g. staff_user" /></Field>
-        <Field label="Target id"><Input value={draft.target_id} onChange={set("target_id")} /></Field>
-        <Field label="Outcome">
-          <select className={selectStyle} value={draft.outcome} onChange={set("outcome")}>
-            <option value="">Any outcome</option>
-            <option value="success">Success</option>
-            <option value="refused">Refused</option>
-          </select>
-        </Field>
-        <Field label="From (day)"><Input type="date" value={draft.from} onChange={set("from")} /></Field>
-        <Field label="To (day)"><Input type="date" value={draft.to} onChange={set("to")} /></Field>
-      </div>
-      <div className="flex gap-3">
-        <Button type="submit">Apply filters</Button>
-        <Button type="button" variant="secondary" onClick={clear}>Clear</Button>
-      </div>
-    </form>
+    <li className="break-inside-avoid">
+      <article className={cn("rounded-lg border transition-all duration-200", styles.bg, styles.border)}>
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={cn("rounded-full p-2", styles.bg, styles.icon)}><Icon className="w-5 h-5" aria-hidden="true" /></div>
+              <div className="min-w-0">
+                <h3 className="font-medium text-gray-900 break-all">
+                  {row.actorId ? (
+                    <Button type="button" variant="link" className="h-auto p-0 text-start text-base font-medium text-gray-900 whitespace-normal hover:text-primary" title="Show only this actor"
+                      onClick={onActor}>{row.actorLabel || row.actorId}</Button>
+                  ) : row.actorLabel || "—"}
+                </h3>
+                <div className="flex items-center text-sm text-gray-500 gap-1">
+                  <Clock className="w-4 h-4" aria-hidden="true" />
+                  <Time value={row.createdAt} />
+                </div>
+              </div>
+            </div>
+            <span className={cn("text-sm font-medium px-3 py-1 rounded-full capitalize", styles.bg, styles.icon)}>
+              {row.outcome === "success" ? "Success" : refused ? "Refused" : row.outcome || "—"}
+            </span>
+          </div>
+          <p className="text-xl font-normal text-gray-900 border-b pb-4 break-all">{row.action || "—"}</p>
+          <dl className="grid grid-cols-4 gap-1 text-sm mt-4">
+            <div>
+              <dt className="text-gray-500 mb-1">Target</dt>
+              <dd className="font-medium text-gray-600">
+                {row.targetType || "—"}
+                {row.targetId ? <span className="block break-all font-mono text-xs text-gray-600">{row.targetId}</span> : null}
+              </dd>
+            </div>
+            <div className="col-span-3">
+              <dt className="text-gray-500 mb-1">Request id</dt>
+              <dd className="font-medium font-mono text-gray-600 break-all">{row.requestId || "—"}</dd>
+            </div>
+            <div className="col-span-4">
+              <dt className="text-gray-500 mb-1">Details</dt>
+              <dd className="font-medium text-gray-600"><Details entries={row.details} /></dd>
+            </div>
+          </dl>
+        </div>
+      </article>
+    </li>
+  );
+}
+
+function EventSkeletons() {
+  return (
+    <div role="status" aria-label="Loading the audit log" className="columns-1 md:columns-2 gap-6 space-y-6">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="break-inside-avoid bg-white rounded-lg border p-4">
+          <div className="flex items-center gap-3 mb-4">
+            <Skeleton className="h-10 w-10 rounded-full" />
+            <div><Skeleton className="h-4 w-24 mb-2" /><Skeleton className="h-3 w-32" /></div>
+          </div>
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ))}
+    </div>
   );
 }
 
 /**
- * The audit log, read only (SECURITY_AND_PERMISSIONS.md §7): newest first, filters in the URL, cursor pages. There is
- * no write, export or delete control: the API has none. Every value is rendered as text.
+ * The audit log, read only (SECURITY_AND_PERMISSIONS.md §7), in the look of the CRM's Activity page: the hero, a filter
+ * card (time period and outcome apply at once; the action search and the Filter drawer hold the rest), then the events
+ * as activity cards, newest first, with cursor pages. Every filter is in the URL. There is no write, export or delete
+ * control: the API has none. Every value is rendered as text.
  */
 export function AuditPage() {
   const me = useMe();
+  const searchId = useId();
   const seesAll = hasPermission(me, "audit.view", "all");
   const { values, apply, cursor, setCursor } = useFilters();
   const events = useAuditEventsQuery({
@@ -127,77 +193,75 @@ export function AuditPage() {
   const newer = cursorOf(events.currentData?.previous ?? null);
   const older = cursorOf(events.currentData?.next ?? null);
   const filterErrors = Object.entries(fieldErrors(events.error)).map(([field, messages]) => `${field}: ${messages.join(" ")}`);
+  const period = periodOf(values.from, values.to);
+
+  function choosePeriod(next: string) {
+    const days = PERIODS.find(([value]) => value === next)?.[2];
+    apply({ from: days === undefined ? "" : daysAgo(days), to: "" });
+  }
 
   return (
-    <section className="space-y-5">
-      <h1 className="text-h3 font-semibold text-ink">Audit log</h1>
-      <div role="note" className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3 text-label text-ink">
-        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
-        <div className="space-y-1">
-          <p>
-            {seesAll
-              ? "You see every event."
-              : "You see only the events you did yourself (your audit access has the \"own\" scope)."}{" "}
-            Read only: nobody can change or delete an event, an Owner included.
-          </p>
-          <p>
-            This page does not check the log's integrity. The hash chain is verified on the host with{" "}
-            <code>verify_audit_chain</code> and anchored with <code>audit_anchor</code>.
-          </p>
+    <div className="container min-w-0 bg-gray-50">
+      <PageHeader title="Audit log" />
+      <div className="px-6 mt-8">
+        <div className="bg-white rounded-xl shadow-sm p-6 mb-8 transition-all duration-300 hover:shadow-md space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+            <LabeledSelect colon={false} label="Time period" value={period} onValueChange={choosePeriod} className="w-full" wrapperClassName="space-y-2" labelClassName="text-sm font-medium"
+              options={[
+                { value: "any", label: "Any time" },
+                ...PERIODS.map(([value, label]) => ({ value, label })),
+                ...(period === "custom" ? [{ value: "custom", label: "Chosen dates", disabled: true }] : []),
+              ]} />
+            <LabeledSelect colon={false} label="Outcome" value={values.outcome} className="w-full" wrapperClassName="space-y-2" labelClassName="text-sm font-medium"
+              onValueChange={(outcome) => apply({ outcome })}
+              options={[{ value: "", label: "Any outcome" }, { value: "success", label: "Success" }, { value: "refused", label: "Refused" }]} />
+            <div className="md:col-span-2 space-y-2">
+              <Label htmlFor={searchId} className="text-sm font-medium">Search actions</Label>
+              <ListToolbar id={searchId} aria-label="Search actions" placeholder="Search actions" value={values.action} className="" controlHeight="h-12"
+                onSearch={(action) => apply({ action })}
+                filter={<FilterDrawer groups={FILTER_GROUPS} values={values} triggerHeight="h-12"
+                  onApply={(next) => apply(next)} />} />
+            </div>
+          </div>
+          <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
+            <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+            <div className="space-y-1">
+              <p>
+                {seesAll
+                  ? "You see every event."
+                  : "You see only the events you did yourself (your audit access has the \"own\" scope)."}{" "}
+                Read only: nobody can change or delete an event, an Owner included.
+              </p>
+              <p>
+                This page does not check the log's integrity. The hash chain is verified on the host with{" "}
+                <code>verify_audit_chain</code> and anchored with <code>audit_anchor</code>.
+              </p>
+            </div>
+          </div>
         </div>
-      </div>
-      <FilterForm key={JSON.stringify(values)} values={values} apply={apply} />
-      {events.isError ? (
-        filterErrors.length ? (
-          <FormError message={`Check the filters. ${filterErrors.join(" ")}`} />
+        {events.isError ? (
+          filterErrors.length ? (
+            <FormError message={`Check the filters. ${filterErrors.join(" ")}`} />
+          ) : (
+            <EmptyState icon={ServerCrash} title="Could not load the audit log" description={describeApiError(events.error)}
+              action={<Button type="button" variant="outline" onClick={() => void events.refetch()}>Try again</Button>} />
+          )
+        ) : !events.currentData ? (
+          <EventSkeletons />
+        ) : !rows.length ? (
+          <EmptyState icon={ScrollText} title={cursor || Object.values(values).some(Boolean) ? "No events match" : "No events yet"} />
         ) : (
-          <EmptyState icon={ServerCrash} title="Could not load the audit log" description={describeApiError(events.error)}
-            action={<Button variant="secondary" onClick={() => void events.refetch()}>Try again</Button>} />
-        )
-      ) : !events.currentData ? (
-        <TableSkeleton label="Loading the audit log" />
-      ) : !rows.length ? (
-        <EmptyState icon={ScrollText} title={cursor || Object.values(values).some(Boolean) ? "No events match" : "No events yet"} />
-      ) : (
-        <div className="overflow-x-auto rounded-card border border-border bg-surface">
-          <table aria-label="Audit events" className="w-full text-start text-label text-ink">
-            <thead className="bg-surface-soft text-ink-muted-on-soft">
-              <tr>
-                {["Time", "Actor", "Action", "Target", "Outcome", "Request id", "Details"].map((label) => (
-                  <th key={label} scope="col" className="px-4 py-3 text-start font-medium">{label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border align-top">
-              {rows.map((row) => (
-                <tr key={row.key}>
-                  <td className="whitespace-nowrap px-4 py-3"><Time value={row.createdAt} /></td>
-                  <td className="px-4 py-3">
-                    {row.actorId ? (
-                      <button type="button" className="text-start text-primary hover:underline" title="Show only this actor"
-                        onClick={() => apply({ ...values, actor: row.actorId })}>{row.actorLabel || row.actorId}</button>
-                    ) : row.actorLabel || "—"}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-caption">{row.action || "—"}</td>
-                  <td className="px-4 py-3">
-                    {row.targetType ? <span>{row.targetType}</span> : "—"}
-                    {row.targetId ? <span className="block break-all font-mono text-caption text-ink-muted">{row.targetId}</span> : null}
-                  </td>
-                  <td className="px-4 py-3"><OutcomeBadge outcome={row.outcome} /></td>
-                  <td className="px-4 py-3 font-mono text-caption">{row.requestId || "—"}</td>
-                  <td className="px-4 py-3 text-caption"><Details entries={row.details} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {events.currentData && (newer || older) ? (
-        <nav aria-label="Audit pages" className="flex justify-between gap-3">
-          <Button variant="secondary" disabled={!newer} onClick={() => setCursor(newer)}>Newer events</Button>
-          <Button variant="secondary" disabled={!older} onClick={() => setCursor(older)}>Older events</Button>
-        </nav>
-      ) : null}
-    </section>
+          <ol aria-label="Audit events" className="columns-1 md:columns-2 gap-6 mb-5 space-y-6">
+            {rows.map((row) => <EventCard key={row.key} row={row} onActor={() => apply({ actor: row.actorId })} />)}
+          </ol>
+        )}
+        {events.currentData && (newer || older) ? (
+          <nav aria-label="Audit pages" className="flex justify-between gap-3 pb-6">
+            <Button type="button" variant="outline" disabled={!newer} onClick={() => setCursor(newer)}>Newer events</Button>
+            <Button type="button" variant="outline" disabled={!older} onClick={() => setCursor(older)}>Older events</Button>
+          </nav>
+        ) : null}
+      </div>
+    </div>
   );
 }

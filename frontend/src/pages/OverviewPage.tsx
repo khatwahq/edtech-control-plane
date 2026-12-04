@@ -1,83 +1,268 @@
-import { ArrowRight, Info } from "lucide-react";
+import {
+  ArrowRight, Building2, CalendarClock, Info, PackageX, ScrollText, Server, ShieldAlert,
+} from "lucide-react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Link } from "react-router";
 
-import { visibleNavItems } from "@/components/layout/navigation";
+import InfoCard from "@/components/crm/InfoCard";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { QueryError } from "@/components/ui/query-error";
+import { auditReaders, clientReaders, releaseReaders, serverReaders } from "@/components/layout/navigation";
+import { useAuditEventsQuery } from "@/features/audit/auditApi";
+import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { type ClientFilters, type ServerFilters, useGetClientsQuery, useGetServersQuery } from "@/features/fleet/fleetApi";
+import { ATTENTION_TEXT, ELIGIBILITY_TEXT } from "@/features/fleet/labels";
+import { type ReleaseFilters, useGetReleasesQuery } from "@/features/releases/releasesApi";
+import type { Me } from "@/lib/api/api";
+
+const BarChartCard = lazy(() => import("@/components/crm/BarChartCard"));
+const DoughnutChartCard = lazy(() => import("@/components/crm/DoughnutChartCard"));
+
+const RENEWAL_DAYS = 30;
+/** The most rows one list request returns (the server's max_page_size); the "needs attention" scan reads one such page. */
+const SCAN = 200;
+
+const NO_CLIENT_FILTER: ClientFilters = { search: "", stage: "", status: "", support_policy: "", kind: "", page: 1 };
+const NO_SERVER_FILTER: ServerFilters = { status: "", provider: "", assigned: "", client: "", search: "", archived: "", page: 1 };
+const NO_RELEASE_FILTER: ReleaseFilters = { search: "", prerelease: "", withdrawn: "", integrity_alert: "", page: 1 };
+
+const any = (me: Me, keys: string[]) => keys.some((key) => hasPermission(me, key));
 
 function when(value: string): string {
   return new Date(value).toLocaleString();
 }
 
+/** How many rows the server counts for these filters: one request of one row; undefined until it answers. */
+function useClientCount(filters: Partial<ClientFilters>, skip: boolean) {
+  return useGetClientsQuery({ ...NO_CLIENT_FILTER, ...filters, page_size: 1 }, { skip }).currentData?.count;
+}
+function useServerCount(filters: Partial<ServerFilters>, skip: boolean) {
+  return useGetServersQuery({ ...NO_SERVER_FILTER, ...filters, page_size: 1 }, { skip }).currentData?.count;
+}
+function useReleaseCount(filters: Partial<ReleaseFilters>, skip: boolean) {
+  return useGetReleasesQuery({ ...NO_RELEASE_FILTER, ...filters, page_size: 1 }, { skip }).currentData?.count;
+}
+
+function Panel({ title, id, children, action }: { title: string; id: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="border border-border p-5 rounded-lg w-full shadow-md">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <h2 id={id} className="text-2xl font-medium capitalize">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function daysUntil(day: string): number {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((new Date(`${day}T00:00:00`).getTime() - today.getTime()) / 86_400_000);
+}
+
+interface Attention {
+  key: string;
+  to: string;
+  name: string;
+  reason: string;
+  tone: "error" | "warning" | "info";
+}
+
 /**
- * Home: who is signed in and what they may do, from `GET /api/me/` only, and links to the pages they can open. No
- * numbers or statistics: they arrive with the pages that own the data. Permissions shape the UI only.
+ * Home: a dashboard of what this user may read. Every number comes from the existing list endpoints (a count request
+ * of one row per figure); a section the user has no read permission for is not requested and not shown, and nothing
+ * shows a number the server has not sent. The permission list lives on My account.
  */
 export function OverviewPage() {
   const me = useMe();
-  const pages = visibleNavItems(me).filter((item) => item.to !== "/");
-  const permissions = Object.entries(me.permissions ?? {})
-    .filter(([, scope]) => scope === "all" || scope === "own")
-    .sort(([a], [b]) => a.localeCompare(b));
+  const readsClients = any(me, clientReaders);
+  const readsServers = any(me, serverReaders);
+  const readsReleases = any(me, releaseReaders);
+  const readsAudit = any(me, auditReaders);
   const roles = Array.isArray(me.roles) ? me.roles : [];
   const pending = Array.isArray(me.pending_permissions) ? me.pending_permissions : [];
 
+  const clientsOpen = useClientCount({}, !readsClients);
+  const uat = useClientCount({ stage: "uat" }, !readsClients);
+  const live = useClientCount({ stage: "live" }, !readsClients);
+  const active = useClientCount({ status: "active" }, !readsClients);
+  const suspended = useClientCount({ status: "suspended" }, !readsClients);
+  const archived = useClientCount({ status: "archived" }, !readsClients);
+  const clientScan = useGetClientsQuery({ ...NO_CLIENT_FILTER, status: "active", page_size: SCAN }, { skip: !readsClients }).currentData;
+
+  const planned = useServerCount({ status: "planned" }, !readsServers);
+  const provisioned = useServerCount({ status: "provisioned" }, !readsServers);
+  const ready = useServerCount({ status: "ready" }, !readsServers);
+  const decommissioned = useServerCount({ status: "decommissioned" }, !readsServers);
+  const serverScan = useGetServersQuery({ ...NO_SERVER_FILTER, page_size: SCAN }, { skip: !readsServers }).currentData;
+
+  const alerts = useReleaseCount({ integrity_alert: "true" }, !readsReleases);
+  const withdrawn = useReleaseCount({ withdrawn: "true" }, !readsReleases);
+
+  const audit = useAuditEventsQuery(
+    { actor: "", action: "", target_type: "", target_id: "", outcome: "", since: "", until: "", cursor: "", page_size: "8" },
+    { skip: !readsAudit },
+  );
+
+  const scannedClients = clientScan && Array.isArray(clientScan.results) ? clientScan.results : undefined;
+  const scannedServers = serverScan && Array.isArray(serverScan.results) ? serverScan.results : undefined;
+  const noUpdates = scannedClients?.filter((client) => !client.update_eligibility?.allowed);
+
+  const attention: Attention[] = [];
+  for (const client of scannedClients ?? []) {
+    if (client.pin_attention) {
+      attention.push({ key: `pin-${client.id}`, to: `/clients?client=${encodeURIComponent(client.id)}`, name: client.name,
+        reason: `Pinned release ${client.pinned_release_tag ?? ""}: ${ATTENTION_TEXT[client.pin_attention]}`, tone: "error" });
+    }
+  }
+  for (const client of noUpdates ?? []) {
+    attention.push({ key: `elig-${client.id}`, to: `/clients?client=${encodeURIComponent(client.id)}`, name: client.name,
+      reason: ELIGIBILITY_TEXT[client.update_eligibility.reason] ?? client.update_eligibility.reason, tone: "warning" });
+  }
+  for (const server of scannedServers ?? []) {
+    const to = `/servers?server=${encodeURIComponent(server.id)}`;
+    if (server.installed_attention) {
+      attention.push({ key: `inst-${server.id}`, to, name: server.label,
+        reason: `Installed release ${server.installed_release_tag ?? ""}: ${ATTENTION_TEXT[server.installed_attention]}`, tone: "error" });
+    }
+    if (server.renewal_date && server.status !== "decommissioned") {
+      const days = daysUntil(server.renewal_date);
+      if (days <= RENEWAL_DAYS) {
+        attention.push({ key: `renew-${server.id}`, to, name: server.label, tone: days < 0 ? "error" : "info",
+          reason: days < 0 ? `Renewal date passed ${-days} ${-days === 1 ? "day" : "days"} ago.`
+            : days === 0 ? "Renews today." : `Renews in ${days} ${days === 1 ? "day" : "days"}.` });
+      }
+    }
+  }
+  const scanned = (readsClients ? Boolean(scannedClients) : true) && (readsServers ? Boolean(scannedServers) : true);
+  const partial = (clientScan && clientScan.count > SCAN) || (serverScan && serverScan.count > SCAN);
+  const anyData = readsClients || readsServers || readsReleases || readsAudit;
+
   return (
-    <div className="max-w-3xl space-y-8">
-      <header className="space-y-1">
-        <h1 className="text-h3 font-semibold text-ink">Welcome, {me.name || me.email}</h1>
-        <p className="text-label text-ink-muted-on-soft">{me.email}</p>
+    <div className="container my-5">
+      <header className="mb-5">
+        <h1 className="text-2xl font-semibold">Welcome, {me.name || me.email}</h1>
+        <p className="text-sm text-gray-700">
+          Signed in{roles.length ? ` with ${roles.length === 1 ? "the role" : "the roles"} ${roles.map((role) => role.name).join(", ")}` : ", with no role"}.
+        </p>
       </header>
 
-      <section aria-labelledby="status-heading" className="space-y-2">
-        <h2 id="status-heading" className="text-body font-semibold text-ink">Status</h2>
-        <ul className="space-y-2 text-label text-ink">
-          <li>Signed in{roles.length ? ` with ${roles.length === 1 ? "the role" : "the roles"} ${roles.map((role) => role.name).join(", ")}` : ", with no role"}.</li>
+      {(me.dangerous_suspended_until || pending.length > 0) && (
+        <ul aria-label="Account notices" className="mb-5 space-y-2 text-sm">
           {me.dangerous_suspended_until ? (
-            <li className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3">
-              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+            <li className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
+              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
               Dangerous permissions are suspended until {when(me.dangerous_suspended_until)}.
             </li>
           ) : null}
           {pending.map((grant) => (
-            <li key={`${grant.key}:${grant.scope}`}>
-              <span className="font-mono">{grant.key}</span> ({grant.scope}) takes effect {when(grant.effective_at)}.
+            <li key={`${grant.key}:${grant.scope}`} className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
+              <CalendarClock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+              <span><span className="font-mono">{grant.key}</span> ({grant.scope}) takes effect {when(grant.effective_at)}.</span>
             </li>
           ))}
         </ul>
-      </section>
+      )}
 
-      <section aria-labelledby="pages-heading" className="space-y-2">
-        <h2 id="pages-heading" className="text-body font-semibold text-ink">Your pages</h2>
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {[...pages, { label: "My account and security", to: "/account" }].map(({ label, to }) => (
-            <li key={to}>
-              <Link to={to} className="flex items-center justify-between rounded-card border border-border bg-surface px-4 py-3 text-label font-medium text-primary hover:bg-surface-soft">
-                {label}
-                <ArrowRight aria-hidden="true" className="h-4 w-4" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {anyData && (
+        <section aria-label="Key figures" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2">
+          {readsClients && (
+            <InfoCard icon={<Building2 aria-hidden="true" />} tone="primary" name="Clients" value={clientsOpen} to="/clients"
+              detail={live === undefined || uat === undefined ? undefined : `${live} live · ${uat} in UAT`} />
+          )}
+          {readsServers && (
+            <InfoCard icon={<Server aria-hidden="true" />} tone="yellow" name="Servers ready" value={ready} to="/servers"
+              detail={planned === undefined || provisioned === undefined ? undefined : `${planned} planned · ${provisioned} provisioned`} />
+          )}
+          {readsReleases && (
+            <InfoCard icon={<ShieldAlert aria-hidden="true" />} tone="red" name="Releases with an integrity alert" value={alerts}
+              to="/releases?integrity_alert=true" detail={withdrawn === undefined ? undefined : `${withdrawn} withdrawn`} />
+          )}
+          {readsClients && (
+            <InfoCard icon={<PackageX aria-hidden="true" />} tone="green" name="Active clients without updates" value={noUpdates?.length}
+              detail={clientScan && clientScan.count > SCAN ? `Of the first ${SCAN} active clients` : "Update eligibility, display only"} />
+          )}
+        </section>
+      )}
 
-      <section aria-labelledby="permissions-heading" className="space-y-2">
-        <h2 id="permissions-heading" className="text-body font-semibold text-ink">Your permissions</h2>
-        <p className="text-caption text-ink-muted">
-          As the server reports them now. &quot;own&quot; means only your own records. The server checks every request.
-        </p>
-        {permissions.length ? (
-          <ul aria-label="Effective permissions" className="divide-y divide-border rounded-control border border-border bg-surface text-label">
-            {permissions.map(([key, scope]) => (
-              <li key={key} className="flex justify-between gap-4 px-3 py-2">
-                <span className="font-mono">{key}</span>
-                <span className="text-ink-muted">{scope}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-label text-ink">You have no permissions yet. Ask an Owner for a role.</p>
+      <div className="grid grid-cols-1 lg:grid-cols-3 my-5 gap-2">
+        {(readsClients || readsServers) && (
+          <div className="lg:col-span-2 min-w-0 space-y-2">
+            {readsServers && (
+              <Suspense fallback={<div className="h-80 bg-gray-100 rounded animate-pulse" />}>
+                <BarChartCard title="Servers by status"
+                  series={[["Planned", planned], ["Provisioned", provisioned], ["Ready", ready], ["Decommissioned", decommissioned]]} />
+              </Suspense>
+            )}
+            <Panel title="Needs attention" id="attention-heading">
+              <Table>
+                <TableHeader><TableRow><TableHead>Record</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
+                <TableBody>
+                  {!scanned ? (
+                    <TableRow><TableCell colSpan={2} className="text-center py-4">
+                      <span role="status" aria-label="Loading what needs attention">Loading...</span>
+                    </TableCell></TableRow>
+                  ) : attention.length ? attention.map((item) => (
+                    <TableRow key={item.key}>
+                      <TableCell><Link className="font-medium text-primary hover:underline" to={item.to}>{item.name}</Link></TableCell>
+                      <TableCell className="whitespace-normal">
+                        <Badge className={item.tone === "error" ? "bg-red-400 hover:bg-red-500 text-black" :
+                          item.tone === "warning" ? "bg-orange-400 hover:bg-orange-500 text-black" : "bg-blue-400 hover:bg-blue-500 text-black"}>
+                          {item.reason}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  )) : (
+                    <TableRow><TableCell colSpan={2} className="text-center py-4">Nothing needs attention.</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+              {partial && <p className="mt-3 text-sm text-gray-700">Checked the first {SCAN} active clients and servers.</p>}
+            </Panel>
+          </div>
         )}
-      </section>
+        {(readsClients || readsAudit) && (
+          <div className="col-span-1 mt-2 lg:mt-0 min-w-0 space-y-2">
+            {readsClients && (
+              <Suspense fallback={<div className="h-60 bg-gray-100 rounded animate-pulse" />}>
+                <DoughnutChartCard title="Clients by status" legendTitle="Clients" noun="clients" datasetLabel="Clients by status"
+                  values={[["Active", active], ["Suspended", suspended], ["Archived", archived]]} />
+              </Suspense>
+            )}
+            {readsAudit && (
+              <Panel title="Recent activity" id="audit-heading"
+                action={<Link to="/audit" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Audit log<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
+                {audit.isError ? <QueryError title="Could not load the audit log." error={audit.error} retry={audit.refetch} />
+                  : !audit.currentData ? <div role="status" aria-label="Loading recent activity" className="flex items-center justify-center h-[200px]">Loading activity...</div>
+                  : !audit.currentData.results?.length ? <p className="text-gray-500 text-center py-4">No events yet.</p>
+                  : (
+                    <ul aria-label="Recent audit events" className="space-y-5">
+                      {audit.currentData.results.slice(0, 8).map((event) => (
+                        <li key={event.seq} className="flex justify-between items-center gap-2">
+                          <div className="flex space-x-2 items-center min-w-0">
+                            <div className="rounded-full h-10 w-10 shrink-0 flex items-center justify-center bg-muted">
+                              <ScrollText aria-hidden="true" className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="break-words">{event.action} · {event.actor_label || "system"}</h3>
+                              <p className="text-sm text-gray-700">{when(event.created_at)}</p>
+                            </div>
+                          </div>
+                          <Badge className={event.outcome === "success" ? "bg-emerald-400 hover:bg-emerald-500 text-black"
+                            : event.outcome === "denied" ? "bg-red-400 hover:bg-red-500 text-black" : "bg-gray-200 text-black"}>{event.outcome}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+              </Panel>
+            )}
+          </div>
+        )}
+      </div>
+
     </div>
   );
 }

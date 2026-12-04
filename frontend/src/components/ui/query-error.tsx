@@ -7,5 +7,5 @@ import { EmptyState } from "./empty-state";
 
 /** A failed read: the shared error text and a "Try again" button (never the raw error). */
 export function QueryError({ title, error, retry }: { title: string; error: unknown; retry: () => void }) {
-  return <EmptyState icon={ServerCrash} title={title} description={describeApiError(error)} action={<Button variant="secondary" onClick={() => void retry()}>Try again</Button>} />;
+  return <EmptyState error icon={ServerCrash} title={title} description={describeApiError(error)} action={<Button variant="outline" onClick={() => void retry()}>Try again</Button>} />;
 }

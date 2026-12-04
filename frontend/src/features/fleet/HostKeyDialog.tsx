@@ -2,8 +2,9 @@ import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError, Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
@@ -42,7 +43,7 @@ function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void })
   }
 
   return (
-    <form onSubmit={submit} className="mt-4 space-y-4">
+    <form onSubmit={submit} className="grid gap-4">
       <HostWarning />
       <Field label="Address"><Input required maxLength={253} dir="ltr" value={draft.address} onChange={set("address")} /></Field>
       <FormError message={fields.address?.join(" ")} />
@@ -51,10 +52,9 @@ function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void })
       </Field>
       <FormError message={fields.ssh_host_key_fingerprint?.join(" ")} />
       <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
-      <div className="flex justify-end gap-2">
-        <DialogClose asChild><Button variant="secondary">Cancel</Button></DialogClose>
+      <DialogFooter>
         <Button type="submit" disabled={saving.isLoading || !Object.keys(changes).length}>Confirm and save</Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -64,10 +64,12 @@ export function HostKeyDialog({ server }: { server: Server }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button variant="secondary" size="sm">Change address or host key</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" variant="outline" size="sm">Change address or host key</Button></DialogTrigger>
       {open && (
-        <DialogContent className="max-w-xl">
-          <DialogTitle>Change the address or host key of {server.label}</DialogTitle>
+        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Change the address or host key of {server.label}</DialogTitle>
+          </DialogHeader>
           <DialogDescription>
             Each change asks for a fresh code from your authenticator app, and is recorded in the audit log.
           </DialogDescription>

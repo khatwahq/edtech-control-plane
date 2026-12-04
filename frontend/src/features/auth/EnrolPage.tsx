@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from "react-router";
 
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
-import { Field, FormError, Input } from "@/components/ui/input";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import { takeLinkToken } from "@/lib/linkToken";
@@ -67,24 +68,24 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
   return (
     <AuthCard title="Set up your authenticator" description="Confirm your account to use this single-use link.">
       <form className="space-y-4" onSubmit={submit}>
-        <fieldset className="space-y-2 text-label" disabled={busy}>
+        <fieldset className="space-y-2 text-sm" disabled={busy}>
           <legend className="font-medium">Which applies to you?</legend>
           <label className="flex items-baseline gap-2">
-            <input type="radio" name="mode" checked={invited} onChange={() => changeMode(true)} />
+            <input type="radio" name="mode" className="accent-primary" checked={invited} onChange={() => changeMode(true)} />
             I was invited and need to choose a password
           </label>
           <label className="flex items-baseline gap-2">
-            <input type="radio" name="mode" checked={!invited} onChange={() => changeMode(false)} />
+            <input type="radio" name="mode" className="accent-primary" checked={!invited} onChange={() => changeMode(false)} />
             I already have a password (my authenticator was reset)
           </label>
         </fieldset>
-        <Field label="Email">
+        <Field colon={false} label="Email">
           <Input name="email" type="email" required autoComplete="username" />
         </Field>
         {invited ? (
           <>
             <div className="space-y-1.5">
-              <Field label="New password">
+              <Field colon={false} label="New password">
                 <Input
                   name="new_password"
                   type="password"
@@ -94,22 +95,22 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
                   aria-describedby={passwordError ? "password-hint password-error" : "password-hint"}
                 />
               </Field>
-              <p id="password-hint" className="text-caption text-ink-muted">
+              <p id="password-hint" className="text-xs text-gray-500">
                 At least 12 characters, not a common password, and not too similar to your email.
               </p>
               {passwordError && <div id="password-error"><FormError message={passwordError} /></div>}
             </div>
-            <Field label="Confirm new password">
+            <Field colon={false} label="Confirm new password">
               <Input name="confirmation" type="password" required autoComplete="new-password" />
             </Field>
           </>
         ) : (
-          <Field label="Password">
+          <Field colon={false} label="Password">
             <Input name="password" type="password" required autoComplete="current-password" />
           </Field>
         )}
         <FormError message={error} />
-        <Button type="submit" className="w-full" disabled={busy}>Continue</Button>
+        <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={busy}>Continue</Button>
       </form>
     </AuthCard>
   );
@@ -186,16 +187,16 @@ export function EnrolPage() {
     return (
       <AuthCard title="Scan the code" description="Add the account to your authenticator app, then enter the code it shows.">
         <QrCode rows={enrolment.qr} label="QR code for your authenticator app" />
-        <details className="text-label text-ink-muted">
+        <details className="text-sm text-gray-500">
           <summary className="cursor-pointer">Can't scan? Enter the key by hand</summary>
-          <code className="mt-2 block break-all rounded-control bg-surface-soft p-2 font-mono text-caption text-ink">{key}</code>
+          <code className="mt-2 block break-all rounded-md bg-gray-50 p-2 font-mono text-xs text-gray-900">{key}</code>
         </details>
         <form key="code" className="space-y-4" onSubmit={submitCode}>
-          <Field label="Authenticator code">
+          <Field colon={false} label="Authenticator code">
             <Input name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
           </Field>
           <FormError message={error} />
-          <Button type="submit" className="w-full" disabled={confirmState.isLoading}>
+          <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={confirmState.isLoading}>
             Confirm
           </Button>
         </form>
@@ -209,7 +210,7 @@ export function EnrolPage() {
       description="Every account needs an authenticator app (TOTP) before it can do anything else."
     >
       <FormError message={error} />
-      <Button className="w-full" onClick={() => void begin()} disabled={startState.isLoading}>
+      <Button type="button" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" onClick={() => void begin()} disabled={startState.isLoading}>
         Show my QR code
       </Button>
     </AuthCard>

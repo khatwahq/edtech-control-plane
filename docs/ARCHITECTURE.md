@@ -193,6 +193,15 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 - **Toasts: `sonner`. Dialogs: Radix Dialog / AlertDialog** (shadcn). `ConfirmDestructive` asks the user to type the target name.
 - `DataTable` with filters/sort/page in the URL and a side panel (`?panel=<id>`); stat cards; `RequirePermission`
   route guard from `/api/me` (UI only; the server always checks). No `localStorage` for anything sensitive.
+- **As built (UI overhaul part 1):** the primitives in `src/components/ui/` are shadcn-style wrappers over Radix
+  (Select, Tabs, Switch, Checkbox, Popover, DropdownMenu, Tooltip, Dialog/AlertDialog; Sheet is the dialog's side
+  variant) and `DataTable` over TanStack Table (headless): sorting of the page on screen, column visibility, row
+  selection, the server's pagination (`Pager`), an empty state, and `SelectionBar` for bulk actions. List pages use
+  `StatusTabs` (counts from the list endpoint with `page_size=1`), `SearchBox` (applies after 300 ms) and
+  `FilterPopover`; filters and tabs live in the URL, view preferences (columns shown, sidebar collapsed) in memory
+  only, never browser storage. Bulk actions call the existing per-record endpoint once per record with the version
+  shown, and never export (decision 29). `StatCard` and `BarChart` (SVG) build the Overview dashboard from existing
+  list endpoints, each section only for a holder of its read permission.
 
 ## 9. Deployment of the control plane itself
 

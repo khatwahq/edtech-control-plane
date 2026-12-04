@@ -42,7 +42,7 @@ export function RequireAuth() {
           title="The control plane is not answering"
           description="Your session was not checked. Try again in a moment."
           action={
-            <Button variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
+            <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
               Try again
             </Button>
           }

@@ -1,9 +1,14 @@
+import { SquarePlus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError, Input, Select, Textarea } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FormError } from "@/components/ui/field";
+import { LabeledSelect } from "@/components/ui/select-field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
@@ -78,69 +83,63 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
     </>
   );
   return (
-    <form onSubmit={submit} className="mt-4 space-y-4">
+    <form onSubmit={submit} className="grid gap-4">
       {text("label", "Label", { required: true, maxLength: 100, pattern: "[-a-zA-Z0-9_]+" })}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div>{text("provider", "Provider", { maxLength: 100 })}</div>
-        <div>{text("region", "Region", { maxLength: 100 })}</div>
-        <div>{text("os", "Operating system", { maxLength: 100 })}</div>
-        <div>{text("vcpu", "vCPU", { type: "number", min: 1, max: 1024 })}</div>
-        <div>{text("ram_mb", "RAM (MB)", { type: "number", min: 1 })}</div>
-        <div>{text("disk_gb", "Disk (GB)", { type: "number", min: 1 })}</div>
-      </div>
-      {text("renewal_date", "Renewal date", { type: "date" })}
+      {text("provider", "Provider", { maxLength: 100 })}
+      {text("region", "Region", { maxLength: 100 })}
+      {text("os", "Operating system", { maxLength: 100 })}
+      {text("vcpu", "vCPU", { type: "number", min: 1, max: 1024 })}
+      {text("ram_mb", "RAM (MB)", { type: "number", min: 1 })}
+      {text("disk_gb", "Disk (GB)", { type: "number", min: 1 })}
+      <Field label="Renewal date">
+        <DatePicker value={draft.renewal_date ?? ""} onChange={(value) => set("renewal_date")({ target: { value } })} />
+      </Field>
+      {fieldError("renewal_date")}
       {base && (
         <>
-          <Field label="Status" hint="Forward only: planned → provisioned → ready, and decommissioned (final) from any of them.">
-            <Select value={draft.status} onChange={set("status")}>
-              {nextStatuses.map((status) => (
-                <option key={status} value={status} disabled={status === "decommissioned" && liveClient}>
-                  {SERVER_STATUS_LABELS[status]}{status === "decommissioned" && liveClient ? " (not while its client is live)" : ""}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <LabeledSelect label="Status" hint="Forward only: planned → provisioned → ready, and decommissioned (final) from any of them."
+            value={draft.status ?? ""} onValueChange={(value) => set("status")({ target: { value } })}
+            options={nextStatuses.map((status) => ({
+              value: status, disabled: status === "decommissioned" && liveClient,
+              label: `${SERVER_STATUS_LABELS[status]}${status === "decommissioned" && liveClient ? " (not while its client is live)" : ""}`,
+            }))} />
           {fieldError("status")}
           {draft.status === "decommissioned" && base.status !== "decommissioned" && (
-            <p role="note" className="rounded-control border border-warning bg-warning-soft p-3 text-label text-ink">
+            <p role="note" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-gray-900">
               Decommissioning is final: the server cannot come back to service or be assigned again.
             </p>
           )}
         </>
       )}
       {!base && clients && (
-        <Field label="Client" hint="Optional: leave empty for a server in inventory.">
-          <Select value={draft.client} onChange={set("client")}>
-            <option value="">No client (inventory)</option>
-            {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
-          </Select>
-        </Field>
+        <LabeledSelect label="Client" hint="Optional: leave empty for a server in inventory."
+          value={draft.client ?? ""} onValueChange={(value) => set("client")({ target: { value } })}
+          options={[{ value: "", label: "No client (inventory)" }, ...clients.map((client) => ({ value: client.id, label: client.name }))]} />
       )}
       {hostInForm ? (
-        <fieldset className="space-y-3 rounded-card border border-border p-3">
-          <legend className="px-1 text-label font-medium text-ink">Address and SSH host key</legend>
+        <fieldset className="space-y-3 rounded-lg border border-border p-3">
+          <legend className="px-1 text-sm font-medium text-gray-900">Address and SSH host key</legend>
           <HostWarning />
           {text("address", "Address", { maxLength: 253, dir: "ltr", placeholder: "Host name or IP address" })}
           {text("ssh_host_key_fingerprint", "SSH host-key fingerprint (public)", { maxLength: 50, dir: "ltr", placeholder: "SHA256:…" })}
-          <p className="text-caption text-ink-muted">Editable here only while the server is planned.</p>
+          <p className="text-xs text-gray-500">Editable here only while the server is planned.</p>
         </fieldset>
       ) : base && (
-        <p className="text-caption text-ink-muted">
+        <p className="text-xs text-gray-500">
           The address and the SSH host key are not in this form: once a server is provisioned they change only through
           &quot;Change address or host key&quot;, which needs servers.set_host_key and a fresh authenticator code.
         </p>
       )}
       <Field label="Notes" hint="No passwords, keys or other secrets: they never belong in the panel.">
-        <Textarea maxLength={1000} value={draft.notes} onChange={set("notes")} />
+        <Textarea rows={3} maxLength={1000} value={draft.notes} onChange={set("notes")} />
       </Field>
       {fieldError("notes")}
       <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
-      <div className="flex justify-end gap-2">
-        <DialogClose asChild><Button variant="secondary">Cancel</Button></DialogClose>
+      <DialogFooter>
         <Button type="submit" disabled={saving || !draft.label?.trim() || (base && !Object.keys(editable).length)}>
           {base ? "Save changes" : "Create server"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -151,12 +150,16 @@ export function ServerEditor({ server, clients, liveClient = false }: { server?:
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant={server ? "secondary" : "primary"} size={server ? "sm" : "md"}>{server ? "Edit" : "Create server"}</Button>
+        <Button type="button" variant={server ? "outline" : "default"} size={server ? "sm" : "lg"}>
+          {server ? "Edit" : <><SquarePlus className="w-4 h-4 mr-2" /><span>Create server</span></>}
+        </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
-          <DialogTitle>{server ? `Edit server ${server.label}` : "Create server"}</DialogTitle>
-          <DialogDescription>{server ? "Saved on the version you opened." : "A new server starts planned."}</DialogDescription>
+        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{server ? `Edit server ${server.label}` : "Create server"}</DialogTitle>
+          </DialogHeader>
+          <DialogDescription className="sr-only">{server ? "Saved on the version you opened." : "A new server starts planned."}</DialogDescription>
           <ServerFormBody server={server} clients={clients} liveClient={liveClient} onDone={() => setOpen(false)} />
         </DialogContent>
       )}

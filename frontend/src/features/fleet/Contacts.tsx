@@ -4,8 +4,9 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError, Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
@@ -65,7 +66,7 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
   }
 
   return (
-    <form onSubmit={submit} className="mt-4 space-y-4" autoComplete="off">
+    <form onSubmit={submit} className="grid gap-4" autoComplete="off">
       <Field label="Contact name"><Input required maxLength={200} value={draft.name} onChange={set("name")} /></Field>
       <FormError message={fields.name?.join(" ")} />
       <Field label="Email"><Input type="email" maxLength={254} value={draft.email} onChange={set("email")} /></Field>
@@ -75,12 +76,11 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
       <Field label="Role" hint="For example: head teacher, accounts."><Input maxLength={100} value={draft.role_label} onChange={set("role_label")} /></Field>
       <FormError message={fields.role_label?.join(" ")} />
       <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
-      <div className="flex justify-end gap-2">
-        <DialogClose asChild><Button variant="secondary">Cancel</Button></DialogClose>
+      <DialogFooter>
         <Button type="submit" disabled={saving || !draft.name?.trim() || (base && !Object.keys(changes).length)}>
           {base ? "Save contact" : "Add contact"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -90,13 +90,15 @@ function ContactEditor({ client, contact }: { client: ClientDetail; contact?: Co
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="secondary" size="sm" aria-label={contact ? `Edit contact ${contact.name}` : undefined}>
+        <Button type="button" variant="outline" size="sm" aria-label={contact ? `Edit contact ${contact.name}` : undefined}>
           {contact ? "Edit" : "Add contact"}
         </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent>
-          <DialogTitle>{contact ? "Edit contact" : `Add a contact to ${client.name}`}</DialogTitle>
+        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{contact ? "Edit contact" : `Add a contact to ${client.name}`}</DialogTitle>
+          </DialogHeader>
           <DialogDescription>Contact details are personal data: they stay in the panel and are never put in a link.</DialogDescription>
           <ContactFormBody client={client} contact={contact} onDone={() => setOpen(false)} />
         </DialogContent>
@@ -127,18 +129,18 @@ export function Contacts({ client, canManage }: { client: ClientDetail; canManag
   return (
     <section aria-labelledby="contacts-heading" className="space-y-3 border-t border-border pt-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 id="contacts-heading" className="text-body font-semibold text-ink">Contacts</h3>
+        <h3 id="contacts-heading" className="text-base font-semibold text-gray-900">Contacts</h3>
         {editable && <ContactEditor client={client} />}
       </div>
-      {client.status === "archived" && canManage && <p className="text-caption text-ink-muted">Restore the client to change its contacts.</p>}
+      {client.status === "archived" && canManage && <p className="text-xs text-gray-500">Restore the client to change its contacts.</p>}
       {client.contacts.length ? (
-        <ul aria-label="Contacts" className="divide-y divide-border rounded-card border border-border">
+        <ul aria-label="Contacts" className="divide-y divide-border rounded-lg border border-border">
           {client.contacts.map((contact) => (
             <li key={contact.id} className="flex items-start justify-between gap-3 p-3">
-              <div className="min-w-0 text-label">
-                <p className="font-medium text-ink">{contact.name}{contact.role_label && <span className="text-ink-muted"> · {contact.role_label}</span>}</p>
-                {contact.email && <p className="break-all text-ink-muted">{contact.email}</p>}
-                {contact.phone && <p className="text-ink-muted" dir="ltr">{contact.phone}</p>}
+              <div className="min-w-0 text-sm">
+                <p className="font-medium text-gray-900">{contact.name}{contact.role_label && <span className="text-gray-500"> · {contact.role_label}</span>}</p>
+                {contact.email && <p className="break-all text-gray-500">{contact.email}</p>}
+                {contact.phone && <p className="text-gray-500" dir="ltr">{contact.phone}</p>}
               </div>
               {editable && (
                 <div className="flex shrink-0 gap-2">
@@ -150,7 +152,7 @@ export function Contacts({ client, canManage }: { client: ClientDetail; canManag
           ))}
         </ul>
       ) : (
-        <p className="flex items-center gap-2 text-label text-ink-muted"><UserRound aria-hidden="true" className="h-4 w-4" /> No contacts yet.</p>
+        <p className="flex items-center gap-2 text-sm text-gray-500"><UserRound aria-hidden="true" className="h-4 w-4" /> No contacts yet.</p>
       )}
     </section>
   );
