@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Checks the production env file (default: deploy/.env) WITHOUT printing any value. Says OK, or names each problem.
+#
+#   deploy/scripts/check-env.sh [path-to-env-file]
+#
+# The file is read as text, never sourced or executed.
+# Exit codes: 0 OK; 1 something must be fixed (listed); 2 the file is missing or unreadable.
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+env_file="${1:-$(dirname "$script_dir")/.env}"
+
+if [ ! -f "$env_file" ] || [ ! -r "$env_file" ]; then
+    echo "ERROR: $env_file not found or not readable. Run deploy/scripts/generate-secrets.sh first (as root)." >&2
+    exit 2
+fi
+
+problems=0
+problem() { echo "FIX: $1"; problems=$((problems + 1)); }
+
+# The value of NAME as written in the file (last occurrence), with one pair of surrounding quotes removed.
+value_of() {
+    awk -v name="$1" '
+        index($0, name "=") == 1 { v = substr($0, length(name) + 2); found = 1 }
+        END {
+            if (!found) exit 1
+            if (v ~ /^".*"$/ || v ~ /^\x27.*\x27$/) v = substr(v, 2, length(v) - 2)
+            printf "%s", v
+        }' "$env_file"
+}
+
+mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
+[ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
+
+for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
+    EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL; do
+    if ! v="$(value_of "$name")"; then
+        problem "$name is missing from the file (add the line $name=...)"
+    elif [ -z "$v" ]; then
+        problem "$name is empty"
+    fi
+done
+
+secret_key="$(value_of DJANGO_SECRET_KEY || true)"
+if [ -n "$secret_key" ] && [ "${#secret_key}" -lt 50 ]; then problem "DJANGO_SECRET_KEY is too short (50+ characters)"; fi
+data_kek="$(value_of DATA_KEK || true)"
+if [ -n "$data_kek" ] && ! [[ "$data_kek" =~ ^[A-Za-z0-9_-]{43}=$ ]]; then
+    problem "DATA_KEK is not 32 bytes of urlsafe base64 (44 characters ending in '=')"
+fi
+unset secret_key data_kek
+if [ "$(value_of POSTGRES_PASSWORD || true)" = "$(value_of POSTGRES_APP_PASSWORD || true)" ]; then
+    problem "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD"
+fi
+app_user="$(value_of POSTGRES_APP_USER || true)"
+if [ -n "$app_user" ] && ! [[ "$app_user" =~ ^[a-z_][a-z0-9_]{0,62}$ ]]; then
+    problem "POSTGRES_APP_USER must be a lowercase name (letters, digits, underscore)"
+fi
+
+domain="$(value_of PANEL_DOMAIN || true)"
+if [ -n "$domain" ] && ! [[ "$domain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$|^localhost$ ]]; then
+    problem "PANEL_DOMAIN must be a lowercase hostname only, like cp.example.com (no https://, no slash, no port)"
+fi
+
+allowed="$(value_of PANEL_ALLOWED_IPS || true)"
+if [ -n "$allowed" ]; then
+    octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+    ipv4="^$octet\.$octet\.$octet\.$octet(/(3[0-2]|[12]?[0-9]))?\$"
+    ipv6='^[0-9a-fA-F:]*:[0-9a-fA-F:]*(/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))?$'
+    for entry in $allowed; do
+        if ! [[ "$entry" =~ $ipv4 || "$entry" =~ $ipv6 ]]; then
+            problem "PANEL_ALLOWED_IPS: '$entry' is not an address or CIDR range (separate entries with spaces, not commas)"
+        fi
+    done
+fi
+
+repo="$(value_of RELEASES_GITHUB_REPO || true)"
+if [ -z "$repo" ]; then
+    echo "NOTE: RELEASES_GITHUB_REPO is empty: the daily release poll will record 'not_configured'."
+elif ! [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    problem "RELEASES_GITHUB_REPO must be owner/name"
+fi
+
+workers="$(value_of GUNICORN_WORKERS || true)"
+if [ -n "$workers" ] && ! [[ "$workers" =~ ^[1-8]$ ]]; then problem "GUNICORN_WORKERS must be a number from 1 to 8"; fi
+
+# A "$" is allowed only inside a single-quoted value (compose would read it as a variable otherwise).
+if grep -vE "^[A-Z_]+='[^']*'$" < <(grep -v '^[[:space:]]*#' "$env_file" | grep -F '$' || true) >/dev/null; then
+    problem "a value contains \"\$\" outside single quotes; put that value in single quotes ('like this')"
+fi
+
+if [ "$problems" -eq 0 ]; then
+    echo "OK: $env_file is complete."
+    exit 0
+fi
+echo "$problems problem(s). Edit the file (nano $env_file) and run this check again."
+exit 1

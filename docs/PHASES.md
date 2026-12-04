@@ -25,21 +25,14 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
-### From: Review notes on PR 2d (recorded 2026-12-04)
+### From: Deployment readiness (recorded 2026-12-04)
 
-The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fixed in PR 2d:
+Done in the deployment-readiness PR: `deploy/compose.prod.yml` (gunicorn, worker, beat, postgres, redis, the SPA image
+and the edge; only the edge publishes 80/443), the Caddy edge (automatic TLS, HSTS first step, HTTP→HTTPS, 1 MB body
+limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `check-env.sh`, `backup.sh`,
+`deploy/RESTORE.md` and `deploy/RUNBOOK.md`. Still to do before the panel is first deployed:
 
-- A refused clear is audited under the set action: `set_pin` and `set_installed` record a refusal as
-  `clients.pin_set` / `servers.installed_set` even when the request cleared the link. Pick the refusal's action from
-  whether the release id is empty.
-- The release a link names is looked up by id after a reader-permission check, not through the releases' scoped
-  queryset (`for_user`). The same today (release permissions are scope `all` only); use the scoped queryset if release
-  visibility ever narrows.
-- The release pickers show a failed release request as an empty list: show the error and a retry instead.
-- The `withdrawn` attention text says the release was withdrawn "after it was linked here", which is wrong for an
-  installed release recorded while already withdrawn: say "This release is withdrawn".
-- The 500-client notice on the Servers page sends readers to the Clients page, which a server-only reader cannot open:
-  offer a name search on the Servers page instead (the choices endpoint already takes `search`).
+- The owner follows `deploy/RUNBOOK.md` on the server (steps 0 to 16) and keeps the offline copy of `deploy/.env`.
 
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
@@ -69,13 +62,22 @@ The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fi
 - Open: `details` lists are cut at 200 items; a role assignment of more than 200 roles would record a truncated
   before/after list. Limit role lists to 200 in the serializer, or store a count and a digest beyond that.
 
-### From: Follow-ups after PR 3c (recorded 2026-12-03)
-
-- Skipped: a production compose file and the edge nginx (TLS, the four server blocks, HSTS). They belong to the deploy
-  phase; DEVELOPMENT.md ("Build hardening") states what they must do with the SPA image: proxy `/` to it on 8080, send
-  `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
-
 ## After first deployment
+
+### From: Deployment readiness (recorded 2026-12-04)
+
+- The images are built on the server from a checked-out commit (pinned bases, hashed requirements, `npm ci`). Phase 3
+  replaces this with images built by CI and pulled by digest (ARCHITECTURE.md §9).
+- The edge serves `cp.<domain>` only; `hooks.<domain>` (the GitHub webhook) and `registry.<domain>` (Zot) are added as
+  their own site blocks with those features.
+- IPv4 only: no AAAA record, and the edge publishes on `0.0.0.0`. Serving IPv6 needs Docker's IPv6 with real client
+  addresses at the edge first (otherwise every IPv6 client would share one address for throttles and the allowlist).
+- Redis has no password: it is reachable only on the internal `data` network. Add one (in a config file, not on the
+  command line) if anything else ever joins that network.
+- beat has no healthcheck (it exposes nothing to probe); the restart policy covers a crash, not a hang. Phase 3's health
+  polling can watch the time of the last sweep instead.
+- The edge writes no access log (Caddy's default); add one, without query strings and headers, if troubleshooting
+  needs it.
 
 ### From: Phase 2 PR 2d, clients and servers linked to releases (recorded 2026-12-04)
 
@@ -119,6 +121,43 @@ The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fi
 - `verify-spa.mjs` checks a fixed list and cannot see Chrome's effective policy; the Chrome re-check above stays manual.
 
 ## Before first real use
+
+### From: Deployment readiness (recorded 2026-12-04)
+
+- Run the restore drill of `deploy/RESTORE.md` on the server and record the result (the Phase 1 acceptance item "one
+  control-plane restore drill").
+- Off-site copies of the database backups: by hand until then (RUNBOOK step 16); an automatic, encrypted copy off the
+  server, with its own freshness alert.
+- Raise HSTS to one year after a week of working HTTPS (RUNBOOK step 17).
+- Review NOTEs on the last fix commit of the deployment-readiness PR (fresh-context subagent, read-only):
+  - `backup.sh`: a run killed between `ln` and `rm` (or before `ln`) leaves a `.partial.XXXXXXXX` file in the backup
+    folder, a hard link to the dump or a half-written one. Retention matches only `control-plane-*.dump`, so these are
+    never removed and keep the dump's data on disk (mode 0600) after the dump expires. Clean up stale `.partial.*`
+    files older than a day at the start of each run.
+  - `RESTORE.md` step 5: after a disconnect `$NEW` is empty (the doc says to retype `R=` but not `NEW=` or `OLD=`). The
+    first rename then commits and the second fails, leaving no database under `POSTGRES_DB` (nothing is lost; the live
+    data is under `$OLD`). Tell the operator to retype `NEW=` and `OLD=`, refuse to run with either empty, and document
+    how to undo a half-done rename.
+  - `RUNBOOK.md` step 10: `install` replaces an existing destination, so a rerun in the same second overwrites the
+    earlier server-side copy (the same file). Use a no-overwrite copy.
+  - `RUNBOOK.md` step 10: `shred -u /home/<your-user>/control-plane-*.env` destroys every file in the home folder that
+    matches the pattern, not only the copy just made. Shred the exact printed name instead.
+
+### From: Review notes on PR 2d (recorded 2026-12-04; moved here by the deployment-readiness PR)
+
+The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fixed in PR 2d:
+
+- A refused clear is audited under the set action: `set_pin` and `set_installed` record a refusal as
+  `clients.pin_set` / `servers.installed_set` even when the request cleared the link. Pick the refusal's action from
+  whether the release id is empty.
+- The release a link names is looked up by id after a reader-permission check, not through the releases' scoped
+  queryset (`for_user`). The same today (release permissions are scope `all` only); use the scoped queryset if release
+  visibility ever narrows.
+- The release pickers show a failed release request as an empty list: show the error and a retry instead.
+- The `withdrawn` attention text says the release was withdrawn "after it was linked here", which is wrong for an
+  installed release recorded while already withdrawn: say "This release is withdrawn".
+- The 500-client notice on the Servers page sends readers to the Clients page, which a server-only reader cannot open:
+  offer a name search on the Servers page instead (the choices endpoint already takes `search`).
 
 ### From: Auth follow-ups after PR 3b (recorded 2026-12-03)
 
@@ -362,6 +401,44 @@ has no endpoint for it:
   `control-plane-dev_frontend_node_modules`).
 
 ## History (done or closed, kept for the record)
+
+### From: Deployment readiness (recorded 2026-12-04)
+
+- Closed: the PR 3c item "a production compose file and the edge nginx (TLS, the four server blocks, HSTS)". The edge
+  is Caddy instead of nginx (automatic certificate renewal with no certbot timer for the owner to watch); it proxies
+  `/` to the SPA image on 8080 and `/api/` straight to gunicorn, maps no host port for either, and sets
+  `Strict-Transport-Security` (SECURITY_AND_PERMISSIONS.md §2, "Edge"). One site block today, not four (see "After
+  first deployment").
+- Found by the first runtime-only image: `kombu`'s Redis transport imports `packaging`, which nothing in
+  `requirements/base.txt` declared (it came from the dev requirements). Added to `base.in`.
+- Review (Codex, read-only, verdict DO NOT MERGE), nine BLOCKERs, all fixed in the second commit and checked on the
+  throwaway stack: (1) the running services used the database owner, which can disable the audit triggers: they now
+  connect as a DML-only role (`deploy/postgres/10-app-role.sh`), the owner is used only by the one-shot `migrate`
+  service, and its password is not in their environment (compose lists each service's variables instead of passing the
+  whole env file); (2) the RUNBOOK printed `deploy/.env` to the terminal: it is now copied to the password manager as a
+  file and shredded; (3) a `.env` placed in a build context could enter an image: `.dockerignore` excludes it for the
+  backend and the edge; (4) RESTORE.md dropped the live database after checking only the archive's table of contents:
+  the dump is now loaded fully into a new database, checked, and swapped in by renaming, the old one kept; (5) the
+  undo backup was taken while writers ran: writers stop first; (6) that backup's retention could delete the chosen
+  dump: the dump is staged outside the backup folder first; (7) restored sessions revoked after the dump became valid
+  again: every session is ended after a restore, and post-dump events are listed from the kept database to be redone
+  before the panel reopens to everyone; (8) a backup could replace an earlier one with the same name: it is published
+  with `ln` and never replaces; (9) the update procedure continued after a failed backup: it is one `&&` chain. The
+  NOTE (an invalid CIDR passed `check-env.sh`) is fixed too.
+- Re-verify (Codex, read-only, verdict DO NOT MERGE): items 1, 2, 5, 6, 7 and 9 confirmed fixed. Not fixed: (3) a
+  nested `.env` (for example `backend/config/.env`) still reached the image; (4) the scratch restore database had a
+  fixed name, so a live database configured with that name would have been dropped; (8) a run killed between `ln` and
+  `rm` left a temporary name that a same-second retry reopened, truncating the published dump. New: the app-role script
+  could log its `CREATE ROLE` statement, password included, when the role name already existed (for example
+  `pg_monitor`); the RUNBOOK's `scp` could overwrite an older `control-plane.env` on the owner's computer. Addressed in
+  the third commit, **after the re-verify and not reviewed again** (no third round): `**/.env` and `**/.env.*` in
+  `backend/.dockerignore`; the scratch database is `restored_<time>`, created with `createdb` (which refuses an
+  existing name) and never dropped; `backup.sh` writes to a fresh `mktemp` name every run; the role script refuses an
+  existing role before any statement carries the password and turns statement logging off for that session; the env
+  copy gets a unique name and lands in a new empty folder. Each was checked on the throwaway stack.
+- Re-verify NOTE, open: `deploy/postgres/10-app-role.sh` runs only on an empty data volume. A stack started from the
+  first commit of this PR would need the role created and granted by hand; no such stack exists outside the local smoke
+  tests, so no migration step is written.
 
 ### From: Review notes on PR 2c (recorded 2026-12-04)
 
