@@ -2,6 +2,9 @@
 //
 //   node scripts/verify-spa.mjs                         static: nginx/security-headers.conf and dist/ (after the build)
 //   node scripts/verify-spa.mjs --url http://host:8080/ live: also fetches the served page and an asset from the image
+//   node scripts/verify-spa.mjs --url https://cp.example.com/ --edge
+//                                                       live through the TLS edge (deploy/edge/Caddyfile): the same
+//                                                       checks, except that HSTS must be present (once, no preload)
 //
 // Exits non-zero on the first list of failures. CI runs both modes in the frontend job.
 import { readdirSync, readFileSync } from "node:fs";
@@ -156,6 +159,9 @@ for (const file of readdirSync(join(dist, "assets")).filter((name) => name.endsW
 const urlFlag = process.argv.indexOf("--url");
 if (urlFlag !== -1) {
   const base = new URL(process.argv[urlFlag + 1] ?? "");
+  // The image never sets HSTS; the TLS edge in front of it always does (docs/SECURITY_AND_PERMISSIONS.md §2).
+  const edge = process.argv.includes("--edge");
+  check(!edge || base.protocol === "https:", "--edge needs an https:// URL");
   const nonces = [];
   for (const path of ["/", "/staff?status=invited"]) {
     const response = await fetch(new URL(path, base), { redirect: "manual" });
@@ -168,7 +174,13 @@ if (urlFlag !== -1) {
       `${path}: served CSP differs from the configured one with this response's nonce:\n  ${response.headers.get("content-security-policy")}`);
     for (const [name, value] of Object.entries(fixed)) check(response.headers.get(name) === value, `${path}: ${name} not served`);
     check(response.headers.get("cache-control") === "no-store", `${path}: the page must not be cached (its nonce is per response)`);
-    check(!response.headers.has("strict-transport-security"), `${path}: HSTS served by the image`);
+    const hsts = response.headers.get("strict-transport-security");
+    if (edge) {
+      check(/^max-age=([3-9][0-9]{2}|[1-9][0-9]{3,})$/.test(hsts ?? ""),
+        `${path}: the edge must send exactly one HSTS header, max-age 300 or more, without preload: ${hsts}`);
+    } else {
+      check(hsts === null, `${path}: HSTS served by the image`);
+    }
     const asset = body.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
     if (path === "/" && asset) {
       const served = await fetch(new URL(asset, base));
@@ -185,4 +197,5 @@ if (failures.length) {
   console.error(`SPA check failed:\n- ${failures.join("\n- ")}`);
   process.exit(1);
 }
-console.log(`SPA check passed${urlFlag !== -1 ? " (static and live)" : " (static)"}. CSP: ${csp}`);
+const mode = urlFlag === -1 ? "static" : process.argv.includes("--edge") ? "static and live through the edge" : "static and live";
+console.log(`SPA check passed (${mode}). CSP: ${csp}`);

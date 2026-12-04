@@ -36,7 +36,39 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
   `base-uri`/`form-action 'self'`, `frame-ancestors 'none'`, with `nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: same-origin`, a `Permissions-Policy` that denies the features listed in
   `frontend/nginx/security-headers.conf` (any feature not listed keeps its browser default, so the list is reviewed when
-  a browser adds a feature) and COOP/CORP `same-origin` (DEVELOPMENT.md, "SPA security headers and CSP"). HSTS is set by the edge nginx, which terminates TLS, not by the SPA image.
+  a browser adds a feature) and COOP/CORP `same-origin` (DEVELOPMENT.md, "SPA security headers and CSP"). HSTS is set by the edge, which terminates TLS, not by the SPA image.
+- **Edge** (`deploy/edge/Caddyfile`, `deploy/compose.prod.yml`, added before the first deployment). Caddy, pinned by
+  digest and running as an unprivileged user with every capability dropped, is the only container that publishes ports:
+  80 and 443, TCP, IPv4 (the panel's DNS has an A record and no AAAA). It gets the certificate for `PANEL_DOMAIN`
+  automatically, redirects HTTP to HTTPS (308), refuses request bodies above 1 MB (413), and routes `/api/*` to
+  gunicorn and everything else to the SPA image. Its admin API is off; it speaks HTTP/1.1 and HTTP/2 only (no QUIC, so
+  no UDP port).
+  - **What is exposed**: ports 80 and 443 of the edge, and SSH (ufw allows 22, 80, 443 and denies the rest; fail2ban
+    bans an address after 5 failed SSH logins, with no `ignoreip` exemption). PostgreSQL and Redis live only on the
+    internal `data` network: no published port and no route to the internet. gunicorn and the SPA publish nothing and
+    are reached only through the edge. Docker opens published ports past ufw, which is why nothing else is published.
+    Root on the host can still reach the containers' private addresses, as with any Docker host. Docker 28 or later
+    (RUNBOOK step 4) also drops packets from other hosts aimed at unpublished container ports.
+  - **HSTS**: the edge adds `Strict-Transport-Security: max-age=<DJANGO_HSTS_SECONDS>` only to responses that carry none,
+    so on `/api/` Django's own header (prod.py, the same variable) stays authoritative and the two never disagree. The
+    value starts at 300 s (first step: a TLS mistake in the first days locks browsers out for 5 minutes at most) and is
+    raised to 31536000 s (one year) after a week of working HTTPS (RUNBOOK step 17). `includeSubDomains` is off (other
+    hosts under the parent domain are not ours to force) and **preload is not enabled**: a preload entry is hard to
+    undo and would bind every subdomain.
+  - **Headers**: the edge adds no other security header and changes none. The SPA image's CSP, Permissions-Policy, COOP,
+    CORP and the rest pass through unchanged (`verify-spa.mjs --url https://<domain>/ --edge` checks them through the
+    edge, plus HSTS); Django's headers on `/api/` stay Django's. The edge removes its `Server` header.
+  - **Client address**: the edge trusts no proxy, so an incoming `X-Forwarded-For` is replaced by the TCP peer address;
+    Django counts exactly one proxy (`NUM_PROXIES = 1`), so throttles and lockouts see the real address.
+  - **IP allowlist** (decision 10, first step): `PANEL_ALLOWED_IPS`, space-separated addresses or CIDR ranges. Empty =
+    off (everyone reaches the login page). When set, any other peer address gets a plain 403 before anything is proxied;
+    a forged `X-Forwarded-For` does not help, since the check uses the TCP peer. SSH is not affected. A VPN can replace
+    it later.
+  - **Containers**: every service runs as a non-root user (edge 10001, SPA 101, backend/worker/beat `app`, postgres 70,
+    redis 999) with `no-new-privileges`, all capabilities dropped, a read-only root filesystem where the image allows
+    (all but postgres), memory and CPU limits and rotated logs (5 × 10 MB per container).
+  - **Secrets**: `deploy/scripts/generate-secrets.sh` creates `deploy/.env` (mode 0600) on the server, refuses to
+    overwrite one, and prints names only. The key ring is not in the database backups and is kept offline (RESTORE.md).
 - Rate limits: login 5/min per IP, 10/hour per (account, network); TOTP and recovery code 5/min per session; webhooks 60/min.
   Added in phase 1 PR 2: step-up 5/min per session; password-reset and enrolment links 5/min per IP, reset requests
   3/hour per account. Account keys are a digest of the normalized email, for unknown emails too.
@@ -274,7 +306,7 @@ Phase 1 PR 2 details:
 
 1. From a machine that has the `deploy` key of the control-plane VPS: `ssh deploy@cp`, `tmux new -s recover`,
    `sudo -i` (deploy's password, typed by the owner).
-2. `cd /opt/cp && docker compose exec web python manage.py recover_owner --email <owner email> [--reset-password]`.
+2. `cd /opt/control-plane && docker compose -f deploy/compose.prod.yml exec backend python manage.py recover_owner --email <owner email> [--reset-password]`.
 3. The command: checks the user holds the Owner role; revokes all their sessions; clears TOTP and recovery codes; prints a
    single-use enrolment link (and with `--reset-password` a password link), valid 30 min, to the terminal only; suspends dangerous
    permissions for 48 h; writes `AuditEvent(actor_type=host, action=owner.recovered_on_host)`; sends Telegram + email

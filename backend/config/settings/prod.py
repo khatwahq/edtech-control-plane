@@ -20,8 +20,9 @@ ALLOWED_HOSTS = checked_hosts(env_list("DJANGO_ALLOWED_HOSTS"))
 if not ALLOWED_HOSTS:
     raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS is required in production")
 
-# Production always runs behind exactly one proxy: nginx on the same host terminates TLS, sets X-Forwarded-Proto and
-# appends the client address to X-Forwarded-For (ARCHITECTURE.md §9). Never expose gunicorn directly.
+# Production always runs behind exactly one proxy: the Caddy edge on the same host (deploy/edge/Caddyfile) terminates
+# TLS, sets X-Forwarded-Proto and sets X-Forwarded-For to the client address it saw (ARCHITECTURE.md §9). Never expose
+# gunicorn directly.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": 1}
 SECURE_SSL_REDIRECT = True

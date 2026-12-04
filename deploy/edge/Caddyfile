@@ -1,0 +1,58 @@
+# The edge (docs/SECURITY_AND_PERMISSIONS.md §2, "Edge"). TLS ends here; the SPA image and gunicorn speak plain HTTP on
+# private Docker networks and publish no port.
+#
+# Values come from the environment (deploy/compose.prod.yml passes exactly these):
+#   PANEL_DOMAIN         the panel's hostname. A public name gets a Let's Encrypt certificate automatically (HTTP-01 on
+#                        port 80 or TLS-ALPN on 443); "localhost" gets one from Caddy's internal CA (local smoke test).
+#   PANEL_ALLOWED_IPS    space-separated addresses or CIDR ranges allowed to reach the panel. compose turns an empty
+#                        value into "0.0.0.0/0 ::/0" (everyone): the allowlist is off until it is filled (decision 10).
+#   PANEL_HSTS_SECONDS   HSTS max-age. compose passes DJANGO_HSTS_SECONDS (default 300), the same value Django uses.
+#
+# Headers: the edge adds none of the SPA's or the API's own headers. The SPA image sets its CSP, Permissions-Policy and
+# the rest; Django sets its own on /api/. The edge sets only Strict-Transport-Security, and only when the response has
+# none, so Django's value stays authoritative on /api/ (the two use the same max-age anyway).
+
+{
+	# No admin API: the configuration changes only by restarting the container.
+	admin off
+	# Caddy's internal CA (only used for "localhost") must not try to install itself into a trust store.
+	skip_install_trust
+	servers {
+		# HTTP/1.1 and HTTP/2 over TCP only: no QUIC, so only TCP 80/443 are published and opened in the firewall.
+		protocols h1 h2
+		# No trusted proxies: the client address is the TCP peer, and an incoming X-Forwarded-For is replaced, never
+		# extended. Django then counts exactly one proxy (prod.py NUM_PROXIES = 1).
+	}
+}
+
+# Container healthcheck only: loopback inside the container, never published.
+http://127.0.0.1:2080 {
+	bind 127.0.0.1
+	respond "ok" 200
+}
+
+{$PANEL_DOMAIN} {
+	# Strict-Transport-Security on every HTTPS response that does not carry one already. The "?" also defers the
+	# header until the upstream answered, so it sees Django's header. No includeSubDomains and no preload (see the doc).
+	header ?Strict-Transport-Security "max-age={$PANEL_HSTS_SECONDS}"
+	header -Server
+
+	# Request bodies above 1 MB are refused with 413 before they reach gunicorn (the API takes small JSON only).
+	request_body {
+		max_size 1MB
+	}
+
+	route {
+		# Optional IP allowlist (decision 10, first step). Everyone else gets a plain 403.
+		@not_allowed not remote_ip {$PANEL_ALLOWED_IPS}
+		respond @not_allowed "Forbidden" 403 {
+			close
+		}
+
+		# The API: straight to gunicorn. Caddy sets X-Forwarded-For (the peer), X-Forwarded-Proto and Host.
+		reverse_proxy /api/* backend:8000
+
+		# Everything else: the SPA image, which sets its own security headers.
+		reverse_proxy spa:8080
+	}
+}

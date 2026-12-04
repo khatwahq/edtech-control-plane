@@ -25,21 +25,14 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
-### From: Review notes on PR 2d (recorded 2026-12-04)
+### From: Deployment readiness (recorded 2026-12-04)
 
-The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fixed in PR 2d:
+Done in the deployment-readiness PR: `deploy/compose.prod.yml` (gunicorn, worker, beat, postgres, redis, the SPA image
+and the edge; only the edge publishes 80/443), the Caddy edge (automatic TLS, HSTS first step, HTTP→HTTPS, 1 MB body
+limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `check-env.sh`, `backup.sh`,
+`deploy/RESTORE.md` and `deploy/RUNBOOK.md`. Still to do before the panel is first deployed:
 
-- A refused clear is audited under the set action: `set_pin` and `set_installed` record a refusal as
-  `clients.pin_set` / `servers.installed_set` even when the request cleared the link. Pick the refusal's action from
-  whether the release id is empty.
-- The release a link names is looked up by id after a reader-permission check, not through the releases' scoped
-  queryset (`for_user`). The same today (release permissions are scope `all` only); use the scoped queryset if release
-  visibility ever narrows.
-- The release pickers show a failed release request as an empty list: show the error and a retry instead.
-- The `withdrawn` attention text says the release was withdrawn "after it was linked here", which is wrong for an
-  installed release recorded while already withdrawn: say "This release is withdrawn".
-- The 500-client notice on the Servers page sends readers to the Clients page, which a server-only reader cannot open:
-  offer a name search on the Servers page instead (the choices endpoint already takes `search`).
+- The owner follows `deploy/RUNBOOK.md` on the server (steps 0 to 16) and keeps the offline copy of `deploy/.env`.
 
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
@@ -69,13 +62,22 @@ The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fi
 - Open: `details` lists are cut at 200 items; a role assignment of more than 200 roles would record a truncated
   before/after list. Limit role lists to 200 in the serializer, or store a count and a digest beyond that.
 
-### From: Follow-ups after PR 3c (recorded 2026-12-03)
-
-- Skipped: a production compose file and the edge nginx (TLS, the four server blocks, HSTS). They belong to the deploy
-  phase; DEVELOPMENT.md ("Build hardening") states what they must do with the SPA image: proxy `/` to it on 8080, send
-  `/api/` straight to gunicorn, map no host port for it, and set `Strict-Transport-Security` at the edge.
-
 ## After first deployment
+
+### From: Deployment readiness (recorded 2026-12-04)
+
+- The images are built on the server from a checked-out commit (pinned bases, hashed requirements, `npm ci`). Phase 3
+  replaces this with images built by CI and pulled by digest (ARCHITECTURE.md §9).
+- The edge serves `cp.<domain>` only; `hooks.<domain>` (the GitHub webhook) and `registry.<domain>` (Zot) are added as
+  their own site blocks with those features.
+- IPv4 only: no AAAA record, and the edge publishes on `0.0.0.0`. Serving IPv6 needs Docker's IPv6 with real client
+  addresses at the edge first (otherwise every IPv6 client would share one address for throttles and the allowlist).
+- Redis has no password: it is reachable only on the internal `data` network. Add one (in a config file, not on the
+  command line) if anything else ever joins that network.
+- beat has no healthcheck (it exposes nothing to probe); the restart policy covers a crash, not a hang. Phase 3's health
+  polling can watch the time of the last sweep instead.
+- The edge writes no access log (Caddy's default); add one, without query strings and headers, if troubleshooting
+  needs it.
 
 ### From: Phase 2 PR 2d, clients and servers linked to releases (recorded 2026-12-04)
 
@@ -119,6 +121,30 @@ The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fi
 - `verify-spa.mjs` checks a fixed list and cannot see Chrome's effective policy; the Chrome re-check above stays manual.
 
 ## Before first real use
+
+### From: Deployment readiness (recorded 2026-12-04)
+
+- Run the restore drill of `deploy/RESTORE.md` on the server and record the result (the Phase 1 acceptance item "one
+  control-plane restore drill").
+- Off-site copies of the database backups: by hand until then (RUNBOOK step 16); an automatic, encrypted copy off the
+  server, with its own freshness alert.
+- Raise HSTS to one year after a week of working HTTPS (RUNBOOK step 17).
+
+### From: Review notes on PR 2d (recorded 2026-12-04; moved here by the deployment-readiness PR)
+
+The review (Codex, read-only, verdict MERGE) found no blocker. Its notes, not fixed in PR 2d:
+
+- A refused clear is audited under the set action: `set_pin` and `set_installed` record a refusal as
+  `clients.pin_set` / `servers.installed_set` even when the request cleared the link. Pick the refusal's action from
+  whether the release id is empty.
+- The release a link names is looked up by id after a reader-permission check, not through the releases' scoped
+  queryset (`for_user`). The same today (release permissions are scope `all` only); use the scoped queryset if release
+  visibility ever narrows.
+- The release pickers show a failed release request as an empty list: show the error and a retry instead.
+- The `withdrawn` attention text says the release was withdrawn "after it was linked here", which is wrong for an
+  installed release recorded while already withdrawn: say "This release is withdrawn".
+- The 500-client notice on the Servers page sends readers to the Clients page, which a server-only reader cannot open:
+  offer a name search on the Servers page instead (the choices endpoint already takes `search`).
 
 ### From: Auth follow-ups after PR 3b (recorded 2026-12-03)
 
@@ -362,6 +388,16 @@ has no endpoint for it:
   `control-plane-dev_frontend_node_modules`).
 
 ## History (done or closed, kept for the record)
+
+### From: Deployment readiness (recorded 2026-12-04)
+
+- Closed: the PR 3c item "a production compose file and the edge nginx (TLS, the four server blocks, HSTS)". The edge
+  is Caddy instead of nginx (automatic certificate renewal with no certbot timer for the owner to watch); it proxies
+  `/` to the SPA image on 8080 and `/api/` straight to gunicorn, maps no host port for either, and sets
+  `Strict-Transport-Security` (SECURITY_AND_PERMISSIONS.md §2, "Edge"). One site block today, not four (see "After
+  first deployment").
+- Found by the first runtime-only image: `kombu`'s Redis transport imports `packaging`, which nothing in
+  `requirements/base.txt` declared (it came from the dev requirements). Added to `base.in`.
 
 ### From: Review notes on PR 2c (recorded 2026-12-04)
 

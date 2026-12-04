@@ -1,0 +1,217 @@
+# Production stack of the control plane on one VPS (2 vCPU, 2-4 GB RAM). deploy/RUNBOOK.md is the procedure.
+#
+#   docker compose -f deploy/compose.prod.yml up -d --build
+#
+# Configuration comes from deploy/.env (created by deploy/scripts/generate-secrets.sh, mode 0600, never committed).
+# Compose reads it for the ${...} values below, and the backend services get it whole through env_file.
+#
+# Exposure: only `edge` publishes ports (80 and 443, TCP, IPv4). postgres and redis sit on the internal `data` network
+# only: no published port, no route to the internet. gunicorn and the SPA are reachable only through the edge.
+# Base images are pinned by digest (the guard in backend/tests/guards checks this file); backend, spa and edge are
+# built here from pinned bases.
+name: control-plane
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  restart: unless-stopped
+  logging: *logging
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-backend: &backend
+  <<: *hardening
+  build:
+    context: ../backend
+    target: prod
+  env_file:
+    - path: .env
+      required: true
+  environment:
+    DJANGO_SETTINGS_MODULE: config.settings.prod
+    DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+    PUBLIC_BASE_URL: https://${PANEL_DOMAIN}
+    POSTGRES_HOST: postgres
+    REDIS_URL: redis://redis:6379/0
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  edge:
+    <<: *hardening
+    build:
+      context: ./edge
+    ports:
+      # IPv4 only, TCP only (Caddy serves no HTTP/3). The panel's DNS has an A record and no AAAA (RUNBOOK step 0).
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    environment:
+      PANEL_DOMAIN: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+      # Empty = allowlist off (everyone). Space-separated addresses or CIDR ranges otherwise.
+      PANEL_ALLOWED_IPS: ${PANEL_ALLOWED_IPS:-0.0.0.0/0 ::/0}
+      PANEL_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-300}
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    volumes:
+      - edge_data:/data      # certificates and the ACME account
+      - edge_config:/config  # Caddy's autosaved configuration
+    networks: [web]
+    depends_on:
+      backend:
+        condition: service_healthy
+      spa:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits: {cpus: "0.50", memory: 128m}
+
+  spa:
+    <<: *hardening
+    build:
+      context: ../frontend
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    networks: [web]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64m}
+
+  backend:
+    <<: *backend
+    # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
+    command:
+      - sh
+      - -c
+      - >-
+        exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers "$${GUNICORN_WORKERS:-3}"
+        --worker-tmp-dir /dev/shm --timeout 30 --graceful-timeout 20 --max-requests 2000 --max-requests-jitter 200
+    networks: [web, data]
+    healthcheck:
+      # Through Django: the Host and X-Forwarded-Proto the edge would send, so ALLOWED_HOSTS and the HTTPS redirect pass.
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, urllib.request as u;
+          r = u.urlopen(u.Request("http://127.0.0.1:8000/api/health/",
+          headers={"Host": os.environ["DJANGO_ALLOWED_HOSTS"], "X-Forwarded-Proto": "https"}), timeout=5);
+          raise SystemExit(0 if r.status == 200 else 1)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: {cpus: "1.50", memory: 640m}
+
+  worker:
+    <<: *backend
+    # Sends emails and polls GitHub releases: the only service with the `egress` network besides backend and edge.
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2", "--without-heartbeat",
+              "--without-gossip", "--without-mingle"]
+    networks: [data, egress]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits: {cpus: "1.00", memory: 448m}
+
+  beat:
+    <<: *backend
+    # The schedule (config/settings/base.py CELERY_BEAT_SCHEDULE, the daily release poll included). Exactly one beat.
+    # Its schedule file lives in tmpfs: after a restart beat starts the intervals anew, which the idempotent sweeps allow.
+    # No healthcheck: beat has no probe endpoint; if it exits, the restart policy starts it again.
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 192m}
+
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    <<: *hardening
+    # The image's postgres user (uid/gid 70 in the alpine image); the data volume is created owned by it.
+    user: "70:70"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-control_plane}
+      POSTGRES_USER: ${POSTGRES_USER:-control_plane}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
+    shm_size: 128m
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits: {cpus: "1.00", memory: 512m}
+
+  redis:
+    image: redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    <<: *hardening
+    # The image's redis user. Broker and cache only, nothing persisted (as in development); never evicts queued tasks.
+    user: "999:1000"
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "96mb", "--maxmemory-policy",
+              "noeviction"]
+    read_only: true
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 128m}
+
+networks:
+  # The edge, the SPA and gunicorn. A normal bridge: the edge needs the internet for certificates, gunicorn for SMTP.
+  web: {}
+  # Database and broker. internal: no route to the internet, no published ports.
+  data:
+    internal: true
+  # Outbound only, for the worker (GitHub release poll, emails sent by tasks).
+  egress: {}
+
+volumes:
+  pgdata:
+  edge_data:
+  edge_config:

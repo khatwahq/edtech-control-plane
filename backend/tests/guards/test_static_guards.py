@@ -221,7 +221,14 @@ def test_every_base_image_is_pinned_by_digest():
             pytest.fail("the repository root is not mounted in CI")
         pytest.skip("only backend/ is mounted here (backend-only container)")
     # the images this repository builds or runs; a new one is added here when it is added to the repo
-    assert {"backend/Dockerfile", "frontend/Dockerfile", "docker-compose.dev.yml", ".github/workflows/ci.yml"} <= names
+    assert {
+        "backend/Dockerfile",
+        "frontend/Dockerfile",
+        "docker-compose.dev.yml",
+        ".github/workflows/ci.yml",
+        "deploy/compose.prod.yml",
+        "deploy/edge/Dockerfile",
+    } <= names
     violations: list[str] = []
     for path in files:
         violations += s.scan_image_pins(_read(path), path)

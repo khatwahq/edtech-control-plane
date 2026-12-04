@@ -15,7 +15,7 @@ counters, and nothing in it must survive a restart.
                   internet
                      │
         ┌────────────┴─────────────────────────────────────────┐
-        │ nginx (TLS) on the control-plane VPS                 │
+        │ edge: Caddy (TLS) on the control-plane VPS           │
         │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
         │  hooks.<domain>     /hooks/github/ , /hooks/backup/  (public, signed)
         │  registry.<domain>  Zot image registry               (public, client servers pull)
@@ -27,8 +27,9 @@ counters, and nothing in it must survive a restart.
                   Postgres      Redis           client servers (SSH as edtech-ops)
 ```
 
-The four hostnames are separate nginx server blocks from day one. A VPN or IP allowlist can later close
-`cp.<domain>` alone (decision 10).
+The four hostnames are separate site blocks of the edge (`deploy/edge/Caddyfile`); today it has only `cp.<domain>`
+(`PANEL_DOMAIN`), the others are added with the features that need them. The optional IP allowlist
+(`PANEL_ALLOWED_IPS`) closes `cp.<domain>` alone (decision 10); a VPN can replace it later.
 
 ## 2. Modules (Django apps) and boundaries
 
@@ -195,8 +196,12 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 ## 9. Deployment of the control plane itself
 
-- One VPS, Docker Compose: `nginx`, `web`, `worker`, `ssh-worker`, `beat`, `postgres`, `redis`, `zot`. Ubuntu 24.04 with
-  the same baseline as a client server (platform:SERVER_CONTRACT.md §1, §3).
+- One VPS, Docker Compose: `edge` (Caddy), `spa`, `backend` (gunicorn; `web` above), `worker`, `beat`, `postgres`,
+  `redis`; later `ssh-worker` and `zot`. Ubuntu 22.04 or 24.04 with the same baseline as a client server
+  (platform:SERVER_CONTRACT.md §1, §3).
+- **Until Phase 3** (first deployment, `deploy/RUNBOOK.md`): the owner checks out a merged commit on the server and
+  builds the images there from digest-pinned bases (`deploy/compose.prod.yml`); backups are `deploy/scripts/backup.sh`
+  from cron. The CI-built images and `cp-deploy.sh` below replace this in Phase 3.
 - Images built by this repo's CI, pinned by digest; Python deps with hashes, `npm ci` with a lockfile; security
   updates through Renovate/Dependabot PRs merged by a human.
 - Deployed by a human: `ssh deploy@cp` → tmux root shell → `cp-deploy.sh vX.Y.Z` (backup, pull by digest, migrate,

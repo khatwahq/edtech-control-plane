@@ -1,6 +1,8 @@
-# Development image for the backend (web and worker). The production image is built in a later phase.
+# Backend image (web, Celery worker and beat). Two targets:
+#   prod: runtime requirements only, gunicorn, non-root. Built by deploy/compose.prod.yml (`target: prod`).
+#   dev (the last stage, so the default): adds the development tools; used by docker-compose.dev.yml and CI.
 # python:3.13-slim (pinned by digest; docs/DEVELOPMENT.md, "Image digests")
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -11,8 +13,22 @@ RUN groupadd --system app && useradd --system --gid app --home-dir /app app
 WORKDIR /app
 
 COPY requirements/ requirements/
-RUN pip install --require-hashes -r requirements/base.txt -r requirements/dev.txt
+RUN pip install --require-hashes -r requirements/base.txt
 
+
+# Production: no dev tools, no tests, code owned by root and read-only to the app user.
+FROM base AS prod
+COPY . .
+RUN rm -rf tests requirements/dev.* && python -m compileall -q . >/dev/null
+USER app
+EXPOSE 8000
+# Workers and the rest come from deploy/compose.prod.yml; this default is only a fallback.
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--worker-tmp-dir", "/dev/shm"]
+
+
+# Development (default target): adds the dev requirements; the source is mounted over /app by the dev compose file.
+FROM base AS dev
+RUN pip install --require-hashes -r requirements/base.txt -r requirements/dev.txt
 COPY --chown=app:app . .
 USER app
 

@@ -49,6 +49,23 @@ sees one origin and there is no CORS (SECURITY_AND_PERMISSIONS.md §2). Session 
 `DJANGO_DEBUG` is off unless `.env` sets it to `true`. Settings: `config/settings/{base,dev,test,prod}.py`; `prod.py` refuses to
 start with DEBUG on, a missing or placeholder secret key, no hosts or a wildcard host.
 
+## Production compose versus development compose
+
+| | `docker-compose.dev.yml` (your machine) | `deploy/compose.prod.yml` (the server, deploy/RUNBOOK.md) |
+| --- | --- | --- |
+| configuration | `.env` from `.env.example` (fake placeholders) | `deploy/.env` from `deploy/scripts/generate-secrets.sh` (real random secrets, 0600, server only) |
+| settings | `config.settings.dev` (console email) | `config.settings.prod` (SMTP, HTTPS redirect, HSTS, `check --deploy` clean) |
+| backend | `runserver`, source mounted, migrates on start | gunicorn (`GUNICORN_WORKERS`, default 3), image `target: prod`, read-only filesystem, migrated by hand (RUNBOOK) |
+| frontend | Vite dev server on 5173, proxies `/api/` | the SPA image (nginx, CSP with nonce) behind the edge |
+| TLS and HSTS | none (`http://localhost`) | Caddy edge: automatic certificate, HTTP→HTTPS, HSTS, optional IP allowlist |
+| ports | every service on `127.0.0.1` (postgres, redis, 8000, 5173) | only the edge: 80 and 443; postgres and redis on an internal network |
+| hardening | none | non-root everywhere, `no-new-privileges`, no capabilities, memory limits, log rotation, healthchecks |
+| backups | none | `deploy/scripts/backup.sh` daily from cron; restore by hand (deploy/RESTORE.md) |
+
+Never point the dev compose at production data or the prod env file, and never copy `deploy/.env` off the server except
+to the owner's offline password manager. Shell scripts under `deploy/scripts/` must pass `shellcheck` (run it with
+`docker run --rm -v "$PWD/deploy/scripts:/s:ro" koalaman/shellcheck:stable -x /s/*.sh`).
+
 ## Backend without Docker (Python 3.13)
 
 ```sh
@@ -85,13 +102,15 @@ updates are separate PRs and stay on.
 
 | Image | Built from | Runs as | Notes |
 | --- | --- | --- | --- |
-| backend (dev) | `backend/Dockerfile` | `app` (system user) | `pip install --require-hashes`; the production image comes in a later phase |
+| backend (dev, the default target) | `backend/Dockerfile` | `app` (system user) | `pip install --require-hashes` of base + dev requirements; the dev compose mounts the source over it |
+| backend (prod: `target: prod`) | `backend/Dockerfile` | `app` (system user) | base requirements only (gunicorn among them), no tests, code owned by root; web, worker and beat in `deploy/compose.prod.yml` |
 | SPA | `frontend/Dockerfile` | build: `node`; serve: uid 101 | `npm ci --ignore-scripts` from the lockfile; served by `nginx-unprivileged` on port **8080** |
+| edge | `deploy/edge/Dockerfile` | uid 10001 | Caddy with `deploy/edge/Caddyfile`; the binary's file capability is dropped so it runs with no capabilities and `no-new-privileges` |
 
-The SPA image serves files only (`frontend/nginx/spa.conf`). In production the edge nginx on the VPS terminates TLS,
-proxies `cp.<domain>/` to the SPA container on 8080 and `cp.<domain>/api/` straight to gunicorn, so the API still has
-exactly one proxy (`NUM_PROXIES = 1`, "Proxies and throttling" below). There is no production compose file yet; it
-maps no host port for the SPA, only the edge reaches it. Locally: `docker build -t control-plane-spa frontend` and
+The SPA image serves files only (`frontend/nginx/spa.conf`). In production the edge (Caddy, `deploy/edge/Caddyfile`)
+terminates TLS, proxies `<domain>/` to the SPA container on 8080 and `<domain>/api/` straight to gunicorn, so the API
+still has exactly one proxy (`NUM_PROXIES = 1`, "Proxies and throttling" below). `deploy/compose.prod.yml` maps no host
+port for the SPA; only the edge reaches it. Locally: `docker build -t control-plane-spa frontend` and
 `docker run --rm -p 127.0.0.1:8080:8080 control-plane-spa`.
 
 ### SPA security headers and CSP
@@ -127,8 +146,9 @@ No inline script, no `eval`, no `'unsafe-inline'` anywhere. Two libraries insert
   `csp-nonce` meta tag and into the header on every response, and `src/cspNonce.ts` hands it to the library and removes
   the tag. The nonce allows styles only.
 
-**HSTS is not set by this image**: it does not terminate TLS. The edge nginx sets `Strict-Transport-Security` on every
-HTTPS response of `cp.<domain>` (the two steps in SECURITY_AND_PERMISSIONS.md §2).
+**HSTS is not set by this image**: it does not terminate TLS. The edge sets `Strict-Transport-Security` on every
+HTTPS response that has none (the two steps in SECURITY_AND_PERMISSIONS.md §2, "Edge"). `verify-spa.mjs --url` refuses
+HSTS from the image; `--url https://<domain>/ --edge` checks the same headers through the edge and requires HSTS.
 
 `frontend/scripts/verify-spa.mjs` checks this, and CI runs it in the frontend job: statically after `npm run build`
 (the exact directives, no `unsafe-*`/wildcard/scheme sources, the sonner hash recomputed from `node_modules`, no inline
@@ -341,9 +361,10 @@ that one statement, and record the checkpoint (`seq` and hash of the last pruned
 ## Proxies and throttling
 
 Local dev and tests run without a proxy: `NUM_PROXIES = 0`, so throttling counts `REMOTE_ADDR` and ignores
-`X-Forwarded-For`. Production always runs behind **exactly one** proxy (nginx on the same host, ARCHITECTURE.md §9):
-`prod.py` sets `NUM_PROXIES = 1`, and DRF counts the last `X-Forwarded-For` entry, the one nginx appended. Never expose
-gunicorn directly, and never put a second proxy in front without changing this value.
+`X-Forwarded-For`. Production always runs behind **exactly one** proxy (the Caddy edge on the same host, ARCHITECTURE.md
+§9): `prod.py` sets `NUM_PROXIES = 1`, and DRF counts the last `X-Forwarded-For` entry. The edge trusts no proxy, so it
+replaces any incoming `X-Forwarded-For` with the TCP peer address. Never expose gunicorn directly, and never put a second
+proxy (a CDN, a load balancer) in front without changing both this value and the edge's `trusted_proxies`.
 
 ## Frontend pages
 
