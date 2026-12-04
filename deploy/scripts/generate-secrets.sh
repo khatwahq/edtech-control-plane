@@ -41,26 +41,29 @@ secret_key="$(urlsafe_b64 64 | tr -d '=')"
 # DATA_KEK: exactly 32 random bytes, canonical urlsafe base64 WITH padding (44 characters), the format vault.parse_kek
 # accepts.
 data_kek="$(urlsafe_b64 32)"
-# POSTGRES_PASSWORD: 32 random bytes as hex (64 characters).
+# POSTGRES_PASSWORD (owner) and POSTGRES_APP_PASSWORD (runtime role): 32 random bytes each, as hex (64 characters).
 pg_password="$(hex 32)"
+pg_app_password="$(hex 32)"
 
 [ "${#secret_key}" -eq 86 ] || fail 2 "could not generate DJANGO_SECRET_KEY"
 [ "${#data_kek}" -eq 44 ] || fail 2 "could not generate DATA_KEK"
 [ "${#pg_password}" -eq 64 ] || fail 2 "could not generate POSTGRES_PASSWORD"
+[ "${#pg_app_password}" -eq 64 ] && [ "$pg_app_password" != "$pg_password" ] || fail 2 "could not generate POSTGRES_APP_PASSWORD"
 
 tmp="$(mktemp "$target_dir/.env.tmp.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 
-# Copy the template and fill exactly these four lines. Every other line stays as in the template.
-GS_SECRET_KEY="$secret_key" GS_DATA_KEK="$data_kek" GS_PG_PASSWORD="$pg_password" awk '
+# Copy the template and fill exactly these five lines. Every other line stays as in the template.
+GS_SECRET_KEY="$secret_key" GS_DATA_KEK="$data_kek" GS_PG_PASSWORD="$pg_password" GS_PG_APP_PASSWORD="$pg_app_password" awk '
     /^DJANGO_SECRET_KEY=$/ { print "DJANGO_SECRET_KEY=" ENVIRON["GS_SECRET_KEY"]; n++; next }
     /^DATA_KEK=$/          { print "DATA_KEK=" ENVIRON["GS_DATA_KEK"]; n++; next }
     /^DATA_KEK_ID=$/       { print "DATA_KEK_ID=1"; n++; next }
     /^POSTGRES_PASSWORD=$/ { print "POSTGRES_PASSWORD=" ENVIRON["GS_PG_PASSWORD"]; n++; next }
+    /^POSTGRES_APP_PASSWORD=$/ { print "POSTGRES_APP_PASSWORD=" ENVIRON["GS_PG_APP_PASSWORD"]; n++; next }
     { print }
-    END { if (n != 4) exit 3 }
-' "$template" > "$tmp" || fail 2 "the template does not have the four expected empty lines"
-unset secret_key data_kek pg_password
+    END { if (n != 5) exit 3 }
+' "$template" > "$tmp" || fail 2 "the template does not have the five expected empty lines"
+unset secret_key data_kek pg_password pg_app_password
 chmod 0600 "$tmp"
 
 # ln (not mv) fails if the target appeared meanwhile: the file is published only if nothing is there.
@@ -69,7 +72,7 @@ rm -f "$tmp"
 trap - EXIT
 
 echo "Created $target (mode $(stat -c '%a' "$target" 2>/dev/null || stat -f '%Lp' "$target"))."
-echo "Generated (values not shown): DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD"
+echo "Generated (values not shown): DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD"
 echo "Fill in by hand (nano $target):"
 echo "  required: PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL"
 echo "  recommended: RELEASES_GITHUB_REPO (empty: the release poll records not_configured)"

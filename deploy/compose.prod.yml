@@ -3,7 +3,8 @@
 #   docker compose -f deploy/compose.prod.yml up -d --build
 #
 # Configuration comes from deploy/.env (created by deploy/scripts/generate-secrets.sh, mode 0600, never committed).
-# Compose reads it for the ${...} values below, and the backend services get it whole through env_file.
+# Compose reads it for the ${...} values below. Each service gets only the variables listed for it: the running backend
+# services get the database's runtime role (DML only), never the owner's password, which only `migrate` and postgres get.
 #
 # Exposure: only `edge` publishes ports (80 and 443, TCP, IPv4). postgres and redis sit on the internal `data` network
 # only: no published port, no route to the internet. gunicorn and the SPA are reachable only through the edge.
@@ -25,20 +26,43 @@ x-hardening: &hardening
   cap_drop:
     - ALL
 
+# The Django settings of backend, worker, beat and migrate (deploy/env.example explains each one).
+x-backend-env: &backend_env
+  DJANGO_SETTINGS_MODULE: config.settings.prod
+  DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+  PUBLIC_BASE_URL: https://${PANEL_DOMAIN}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?run deploy/scripts/generate-secrets.sh first}
+  DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-}
+  DJANGO_LOG_LEVEL: ${DJANGO_LOG_LEVEL:-}
+  TOTP_RESET_WAIT_HOURS: ${TOTP_RESET_WAIT_HOURS:-}
+  DATA_KEK: ${DATA_KEK:?run deploy/scripts/generate-secrets.sh first}
+  DATA_KEK_ID: ${DATA_KEK_ID:-}
+  DATA_KEK_RETIRED: ${DATA_KEK_RETIRED:-}
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: ${POSTGRES_DB:-control_plane}
+  # The runtime role (deploy/postgres/10-app-role.sh): SELECT/INSERT/UPDATE/DELETE only.
+  POSTGRES_USER: ${POSTGRES_APP_USER:-control_plane_app}
+  POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
+  REDIS_URL: redis://redis:6379/0
+  EMAIL_HOST: ${EMAIL_HOST:-}
+  EMAIL_PORT: ${EMAIL_PORT:-}
+  EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+  EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+  EMAIL_USE_TLS: ${EMAIL_USE_TLS:-}
+  DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
+  RELEASES_GITHUB_REPO: ${RELEASES_GITHUB_REPO:-}
+  RELEASES_GITHUB_TOKEN: ${RELEASES_GITHUB_TOKEN:-}
+  API_THROTTLE_ANON: ${API_THROTTLE_ANON:-}
+  API_THROTTLE_USER: ${API_THROTTLE_USER:-}
+  CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
+  GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
+
 x-backend: &backend
   <<: *hardening
   build:
     context: ../backend
     target: prod
-  env_file:
-    - path: .env
-      required: true
-  environment:
-    DJANGO_SETTINGS_MODULE: config.settings.prod
-    DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
-    PUBLIC_BASE_URL: https://${PANEL_DOMAIN}
-    POSTGRES_HOST: postgres
-    REDIS_URL: redis://redis:6379/0
+  environment: *backend_env
   read_only: true
   tmpfs:
     - /tmp:size=64m,mode=1777
@@ -160,6 +184,19 @@ services:
       resources:
         limits: {cpus: "0.25", memory: 192m}
 
+  # One-shot: applies migrations as the database owner, then exits. Not started by `up`:
+  #   docker compose -f deploy/compose.prod.yml run --rm migrate
+  migrate:
+    <<: *backend
+    profiles: [tools]
+    restart: "no"
+    environment:
+      <<: *backend_env
+      POSTGRES_USER: ${POSTGRES_USER:-control_plane}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    networks: [data]
+
   postgres:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     <<: *hardening
@@ -169,10 +206,14 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-control_plane}
       POSTGRES_USER: ${POSTGRES_USER:-control_plane}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
+      # Read once, by the init script, to create the runtime role on an empty volume.
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-control_plane_app}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
     shm_size: 128m
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./postgres/10-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
     networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]

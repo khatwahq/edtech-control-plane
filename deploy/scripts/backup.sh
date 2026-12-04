@@ -14,7 +14,8 @@
 #
 # Exit codes (for cron, and later the panel):
 #   0  backup written and verified (retention done)
-#   2  configuration problem (missing tool, compose file, env file, bad setting, another backup running)
+#   2  configuration problem (missing tool, compose file, env file, bad setting, another backup running, or a dump
+#      with the same name already exists: it is never replaced)
 #   3  pg_dump failed (is the postgres container running?)
 #   4  the dump could not be verified with pg_restore --list (the bad file is deleted, older backups are kept)
 #   5  the backup is fine, but deleting old backups failed
@@ -64,7 +65,12 @@ if ! listing="$(compose exec -T postgres pg_restore --list <"$partial")" \
 fi
 
 chmod 0600 "$partial"
-mv "$partial" "$final"
+# ln (not mv) never replaces an existing file: an earlier dump with the same name (same second, or a clock moved
+# back) is kept, and this run fails instead.
+if ! ln "$partial" "$final" 2>/dev/null; then
+    finish 2 "FAILED: $final already exists; it was kept and this dump discarded. Run again in a second"
+fi
+rm -f "$partial"
 trap - EXIT
 size="$(du -h "$final" | cut -f1)"
 

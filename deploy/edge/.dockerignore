@@ -1,0 +1,3 @@
+# Only the Caddyfile goes into the edge image (never an env file placed here by mistake).
+*
+!Caddyfile

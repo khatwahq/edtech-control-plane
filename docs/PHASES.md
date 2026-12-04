@@ -398,6 +398,20 @@ has no endpoint for it:
   first deployment").
 - Found by the first runtime-only image: `kombu`'s Redis transport imports `packaging`, which nothing in
   `requirements/base.txt` declared (it came from the dev requirements). Added to `base.in`.
+- Review (Codex, read-only, verdict DO NOT MERGE), nine BLOCKERs, all fixed in the second commit and checked on the
+  throwaway stack: (1) the running services used the database owner, which can disable the audit triggers: they now
+  connect as a DML-only role (`deploy/postgres/10-app-role.sh`), the owner is used only by the one-shot `migrate`
+  service, and its password is not in their environment (compose lists each service's variables instead of passing the
+  whole env file); (2) the RUNBOOK printed `deploy/.env` to the terminal: it is now copied to the password manager as a
+  file and shredded; (3) a `.env` placed in a build context could enter an image: `.dockerignore` excludes it for the
+  backend and the edge; (4) RESTORE.md dropped the live database after checking only the archive's table of contents:
+  the dump is now loaded fully into a new database, checked, and swapped in by renaming, the old one kept; (5) the
+  undo backup was taken while writers ran: writers stop first; (6) that backup's retention could delete the chosen
+  dump: the dump is staged outside the backup folder first; (7) restored sessions revoked after the dump became valid
+  again: every session is ended after a restore, and post-dump events are listed from the kept database to be redone
+  before the panel reopens to everyone; (8) a backup could replace an earlier one with the same name: it is published
+  with `ln` and never replaces; (9) the update procedure continued after a failed backup: it is one `&&` chain. The
+  NOTE (an invalid CIDR passed `check-env.sh`) is fixed too.
 
 ### From: Review notes on PR 2c (recorded 2026-12-04)
 

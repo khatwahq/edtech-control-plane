@@ -32,7 +32,7 @@ value_of() {
 mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
-for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
+for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
     EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL; do
     if ! v="$(value_of "$name")"; then
         problem "$name is missing from the file (add the line $name=...)"
@@ -48,6 +48,13 @@ if [ -n "$data_kek" ] && ! [[ "$data_kek" =~ ^[A-Za-z0-9_-]{43}=$ ]]; then
     problem "DATA_KEK is not 32 bytes of urlsafe base64 (44 characters ending in '=')"
 fi
 unset secret_key data_kek
+if [ "$(value_of POSTGRES_PASSWORD || true)" = "$(value_of POSTGRES_APP_PASSWORD || true)" ]; then
+    problem "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD"
+fi
+app_user="$(value_of POSTGRES_APP_USER || true)"
+if [ -n "$app_user" ] && ! [[ "$app_user" =~ ^[a-z_][a-z0-9_]{0,62}$ ]]; then
+    problem "POSTGRES_APP_USER must be a lowercase name (letters, digits, underscore)"
+fi
 
 domain="$(value_of PANEL_DOMAIN || true)"
 if [ -n "$domain" ] && ! [[ "$domain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$|^localhost$ ]]; then
@@ -56,8 +63,11 @@ fi
 
 allowed="$(value_of PANEL_ALLOWED_IPS || true)"
 if [ -n "$allowed" ]; then
+    octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+    ipv4="^$octet\.$octet\.$octet\.$octet(/(3[0-2]|[12]?[0-9]))?\$"
+    ipv6='^[0-9a-fA-F:]*:[0-9a-fA-F:]*(/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))?$'
     for entry in $allowed; do
-        if ! [[ "$entry" =~ ^[0-9.]+(/[0-9]{1,2})?$|^[0-9a-fA-F:]+(/[0-9]{1,3})?$ ]]; then
+        if ! [[ "$entry" =~ $ipv4 || "$entry" =~ $ipv6 ]]; then
             problem "PANEL_ALLOWED_IPS: '$entry' is not an address or CIDR range (separate entries with spaces, not commas)"
         fi
     done

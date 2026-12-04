@@ -1,89 +1,143 @@
 # Restoring the control plane's database
 
-A procedure, never automated. **A restore replaces every row of the panel's database** (staff, roles, audit chain,
-clients, servers, releases). Do it only with the owner's explicit, written approval (a message you keep), and write
+A procedure, never automated. A restore puts the panel back to the moment of the dump: staff, roles, audit chain,
+clients, servers and releases. Do it only with the owner's explicit, written approval (a message you keep), and write
 down when and why in the deploy log.
+
+Nothing below deletes the current database: it is renamed and kept until you remove it yourself, weeks later.
 
 ## What a backup holds, and what it does not
 
 - `deploy/scripts/backup.sh` writes `control-plane-<UTC time>.dump`: a compressed `pg_dump` (custom format) of the
   database, mode 0600, in `/var/backups/control-plane`. Each one was read back with `pg_restore --list` before it was
-  kept.
+  kept. That proves the file is complete enough to list, not that every row loads: step 4 below loads it fully into a
+  separate database before anything is switched.
 - **The key ring is NOT in the backup.** `DATA_KEK`, `DATA_KEK_ID` and `DATA_KEK_RETIRED` live only in `deploy/.env`
   and in your offline copy (RUNBOOK step 10). The database stores TOTP secrets encrypted with that key, and every
   password-reset, enrolment and recovery digest and the audit chain's hashes are keyed with it.
   **A database backup without the matching keys cannot decrypt any TOTP secret**: nobody can sign in with their
-  authenticator, and `verify_audit_chain` reports every event as broken. Keep the keys offline, never next to the dumps,
-  and restore with the `deploy/.env` that was in use when the dump was taken (or a later one whose `DATA_KEK_RETIRED`
-  still holds the old key).
-- A copy of the dumps on the same server is not an off-site backup. Copy them off the server regularly (Phase 3 adds
-  this; until then, by hand: `scp root@<server>:/var/backups/control-plane/<file> .` from your own computer).
-
-## Before you start
-
-1. Owner approval in writing. Note the dump you will restore and why.
-2. Make sure `deploy/.env` holds the keys that were in use when that dump was taken (compare `DATA_KEK_ID`).
-3. Take a fresh backup of the current state first, even if it is broken, so the restore can be undone:
-   ```sh
-   cd /opt/control-plane && deploy/scripts/backup.sh; echo "exit $?"
-   ```
-   You should see: `backup: OK ...` and `exit 0`. If postgres is down, note that and continue.
+  authenticator, and `verify_audit_chain` fails. Keep the keys offline, never next to the dumps, and restore with the
+  `deploy/.env` that was in use when the dump was taken (or a later one whose `DATA_KEK_RETIRED` still holds the old
+  key).
+- A copy of the dumps on the same server is not an off-site backup (RUNBOOK step 16).
 
 ## Restore
 
-Run as root in your tmux session, from `/opt/control-plane`. Replace `<file>` with the dump's full path.
+Run as root in your tmux session. Every block starts with `cd /opt/control-plane`. Replace `<file>` with the dump's
+full path. Each block ends with `&& echo STEP-OK`: if you do not see `STEP-OK`, stop and ask for help; nothing after
+that point has run.
 
-1. Check the file reads:
+1. **Stage the chosen dump outside the backup folder**, so no backup's retention can delete it, and check it lists:
    ```sh
-   F=/var/backups/control-plane/<file>
-   docker compose -f deploy/compose.prod.yml exec -T postgres pg_restore --list < "$F" | grep -c 'TABLE DATA'
+   cd /opt/control-plane
+   R=/root/restore-$(date -u +%Y%m%dT%H%M%SZ) && mkdir -m 700 "$R" && echo "R=$R" \
+   && install -m 600 "<file>" "$R/chosen.dump" \
+   && docker compose -f deploy/compose.prod.yml exec -T postgres pg_restore --list < "$R/chosen.dump" | grep -c 'TABLE DATA' \
+   && echo STEP-OK
    ```
-   You should see: a number above 15. Stop if you see an error.
-2. Stop everything that writes, keep postgres running:
+   **You should see:** `R=/root/restore-<time>` (write it down: the next steps need it; after a disconnect, type
+   `R=/root/restore-<time>` again), a number above 15, and `STEP-OK`.
+
+2. **Stop everything that writes**, keep postgres running:
    ```sh
-   docker compose -f deploy/compose.prod.yml stop edge backend worker beat
+   cd /opt/control-plane
+   docker compose -f deploy/compose.prod.yml stop edge backend worker beat && echo STEP-OK
    ```
-   You should see: four lines ending in `Stopped`.
-3. Drop and recreate the database (this is the point of no return):
+   **You should see:** four `Stopped` lines and `STEP-OK`. From now on the panel is offline.
+
+3. **Undo backup of the current state**, taken after the writers stopped (nothing can be written after it), into the
+   restore folder (outside retention):
    ```sh
+   cd /opt/control-plane
+   BACKUP_DIR="$R/undo" deploy/scripts/backup.sh && echo STEP-OK
+   ```
+   **You should see:** `backup: OK $R/undo/control-plane-<time>.dump ...` and `STEP-OK`. If postgres itself is broken,
+   this fails: note it in the deploy log and continue only with the owner's approval.
+
+4. **Load the chosen dump fully into a new database** (the live one is untouched):
+   ```sh
+   cd /opt/control-plane
    docker compose -f deploy/compose.prod.yml exec -T postgres sh -c \
-     'dropdb -U "$POSTGRES_USER" --if-exists "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+     'dropdb -U "$POSTGRES_USER" --if-exists restore_check && createdb -U "$POSTGRES_USER" restore_check' \
+   && docker compose -f deploy/compose.prod.yml exec -T postgres sh -c \
+     'pg_restore -U "$POSTGRES_USER" -d restore_check --no-owner --exit-on-error' < "$R/chosen.dump" \
+   && docker compose -f deploy/compose.prod.yml exec -T postgres sh -c \
+     'psql -U "$POSTGRES_USER" -d restore_check -tAc "select count(*) from audit_auditevent"' \
+   && echo STEP-OK
    ```
-   You should see: no output.
-4. Restore:
+   **You should see:** the number of audit events in the dump, then `STEP-OK`. Any error: stop. `restore_check` is only
+   a scratch copy; the live database has not changed.
+
+5. **Swap**: the live database is renamed (kept), the checked copy takes its name:
    ```sh
-   docker compose -f deploy/compose.prod.yml exec -T postgres sh -c \
-     'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error' < "$F"; echo "exit $?"
+   cd /opt/control-plane
+   OLD="before_restore_$(date -u +%Y%m%d%H%M%S)" && echo "OLD=$OLD" \
+   && docker compose -f deploy/compose.prod.yml exec -T -e OLD="$OLD" postgres sh -c \
+     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"$OLD\"" -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""' \
+   && echo STEP-OK
    ```
-   You should see: `exit 0`.
-5. Apply any migration newer than the dump, then check the keys match the data:
+   **You should see:** `OLD=before_restore_<time>` (write it down), two `ALTER DATABASE` lines and `STEP-OK`.
+   To undo this step: rename back the same way (the restored one to `restore_check`, `$OLD` to the original name).
+
+6. **Migrations, then the keys**:
    ```sh
-   docker compose -f deploy/compose.prod.yml run --rm backend python manage.py migrate --noinput
-   docker compose -f deploy/compose.prod.yml run --rm backend python manage.py verify_audit_chain
+   cd /opt/control-plane
+   docker compose -f deploy/compose.prod.yml run --rm migrate \
+   && docker compose -f deploy/compose.prod.yml run --rm --no-deps backend python manage.py verify_audit_chain \
+   && echo STEP-OK
    ```
-   You should see: `audit chain OK: <n> events checked`. If it reports breaks on every event, the keys in `deploy/.env`
-   are not the ones of this dump: stop here and find the right keys before starting the panel.
-6. Start everything:
+   **You should see:** migrate's `OK` lines (or `No migrations to apply.`), `audit chain OK: <n> events checked`, and
+   `STEP-OK`. If the chain check fails on every event, the keys in `deploy/.env` are not the ones of this dump: stop,
+   find the right keys, and do not start the panel.
+
+7. **Find what happened after the dump** (deactivated staff, removed roles, revoked access), before step 8 adds its own
+   events. Those changes are not in the restored data; they are in the renamed old database:
    ```sh
-   docker compose -f deploy/compose.prod.yml up -d
-   docker compose -f deploy/compose.prod.yml ps
+   cd /opt/control-plane
+   docker compose -f deploy/compose.prod.yml exec -T -e OLD="$OLD" postgres sh -c '
+     N=$(psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select coalesce(max(seq), 0) from audit_auditevent")
+     psql -U "$POSTGRES_USER" -d "$OLD" -c "select seq, created_at, actor_label, action, outcome, target_type, target_id
+       from audit_auditevent where seq > $N order by seq"'
    ```
-   You should see: every service `Up`, and `(healthy)` on all but beat within two minutes.
-7. Sign in and check the audit page. Compare `audit_anchor` with the last line you stored off the server:
-   events after the dump's time are gone (that is expected after a restore), and nothing before it changed.
+   **You should see:** the list of events recorded after the dump (it can be empty). Write down every `users.*`,
+   `roles.*`, `auth.*` and `servers.*` action: each one must be done again in the panel.
+
+8. **End every session** restored from the dump. A browser cookie that was signed out or revoked after the dump was
+   taken would otherwise be valid again:
+   ```sh
+   cd /opt/control-plane
+   docker compose -f deploy/compose.prod.yml run --rm --no-deps backend python manage.py shell -c \
+     "from accounts import services; from accounts.models import StaffUser; print('sessions ended:', sum(services.revoke_all(u, 'restore') for u in StaffUser.objects.order_by('pk')))" \
+   && echo STEP-OK
+   ```
+   **You should see:** `sessions ended: <n>` and `STEP-OK`. Each one is recorded in the audit log.
+
+9. **Reopen for you only, redo those changes, then for everyone.** Put your own address in `PANEL_ALLOWED_IPS`
+   (RUNBOOK step 20), then:
+   ```sh
+   cd /opt/control-plane
+   deploy/scripts/check-env.sh && docker compose -f deploy/compose.prod.yml up -d && echo STEP-OK
+   ```
+   **You should see:** `OK`, the services starting, `STEP-OK`. Sign in, redo each change from step 7 (deactivations and
+   role removals first), check the audit page. Then restore `PANEL_ALLOWED_IPS` to what it was and run
+   `docker compose -f deploy/compose.prod.yml up -d edge`. Run RUNBOOK step 14 (verify) and step 15 (new anchor).
+
+10. **Later** (after at least two weeks without problems, with the owner's approval), remove the kept copies:
+    `docker compose -f deploy/compose.prod.yml exec -T -e OLD="$OLD" postgres sh -c 'dropdb -U "$POSTGRES_USER" "$OLD"'`
+    and `rm -r "$R"`.
 
 ## Drill (Phase 1 acceptance: "one control-plane restore drill")
 
-Restore the latest dump into a throwaway container, never into the live database:
+Restore the latest dump into a throwaway container with no network, never into the live database:
 
 ```sh
 F=$(ls /var/backups/control-plane/control-plane-*.dump | tail -1)
 docker run -d --name restore-drill --network none -e POSTGRES_PASSWORD=drill-only -e POSTGRES_DB=drill \
   postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
 sleep 10
-docker exec -i restore-drill pg_restore -U postgres -d drill --no-owner --exit-on-error < "$F"; echo "exit $?"
+docker exec -i restore-drill pg_restore -U postgres -d drill --no-owner --no-acl --exit-on-error < "$F"; echo "exit $?"
 docker exec restore-drill psql -U postgres -d drill -tAc 'select count(*) from audit_auditevent'
 docker rm -f restore-drill
 ```
 
-You should see: `exit 0`, then the number of audit events at the time of the dump.
+**You should see:** `exit 0`, then the number of audit events at the time of the dump.

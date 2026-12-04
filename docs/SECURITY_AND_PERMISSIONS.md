@@ -67,8 +67,15 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
   - **Containers**: every service runs as a non-root user (edge 10001, SPA 101, backend/worker/beat `app`, postgres 70,
     redis 999) with `no-new-privileges`, all capabilities dropped, a read-only root filesystem where the image allows
     (all but postgres), memory and CPU limits and rotated logs (5 × 10 MB per container).
+  - **Database roles**: the owner (the image's bootstrap superuser, `POSTGRES_USER`) owns every table and is used only
+    by the one-shot `migrate` service and by backups and restores inside the postgres container. backend, worker and
+    beat connect as `POSTGRES_APP_USER` (`deploy/postgres/10-app-role.sh`): SELECT, INSERT, UPDATE and DELETE on
+    tables, sequences, nothing else. It owns nothing, so it cannot disable or drop the audit triggers or TRUNCATE (§7,
+    "No edit, no delete"); the owner's password is not in those containers' environment.
   - **Secrets**: `deploy/scripts/generate-secrets.sh` creates `deploy/.env` (mode 0600) on the server, refuses to
-    overwrite one, and prints names only. The key ring is not in the database backups and is kept offline (RESTORE.md).
+    overwrite one, and prints names only; each service gets only the variables compose lists for it. The RUNBOOK copies
+    the file to the owner's password manager without printing it. `.env` files are excluded from every image's build
+    context. The key ring is not in the database backups and is kept offline (RESTORE.md).
 - Rate limits: login 5/min per IP, 10/hour per (account, network); TOTP and recovery code 5/min per session; webhooks 60/min.
   Added in phase 1 PR 2: step-up 5/min per session; password-reset and enrolment links 5/min per IP, reset requests
   3/hour per account. Account keys are a digest of the normalized email, for unknown emails too.

@@ -201,7 +201,8 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
   If the SMTP password contains `$`, `#`, a space or `"`, write it in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` the platform repository as `owner/name`. Optionally `RELEASES_GITHUB_TOKEN=` (read-only).
 
-Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `POSTGRES_PASSWORD`) as they are.
+Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `POSTGRES_PASSWORD`,
+`POSTGRES_APP_PASSWORD`) as they are.
 Save with `Ctrl+O`, `Enter`, `Ctrl+X`. Then:
 
 ```sh
@@ -215,19 +216,27 @@ fix it in `nano deploy/.env` and run the check again.
 
 The key ring in this file (`DATA_KEK`, `DATA_KEK_ID`, `DATA_KEK_RETIRED`) is **not in the database backups**. Without it,
 a backup cannot decrypt any TOTP secret: nobody could sign in after a restore. Store the whole file in your password
-manager as a secure note, now, and again every time you change it.
+manager, now, and again every time you change it. The file is copied, never shown on the screen (a terminal keeps what
+it showed). On the server, as root:
 
 ```sh
-cat deploy/.env
+install -m 600 -o <your-user> /opt/control-plane/deploy/.env /home/<your-user>/control-plane.env && echo COPIED
 ```
 
-Copy everything shown into a new secure note in your password manager. Then clear the screen and tmux's memory of it:
+**You should see:** `COPIED`. Then on **your computer**:
 
 ```sh
-clear && tmux clear-history
+scp <your-user>@<server-ip>:control-plane.env ./control-plane.env
 ```
 
-**You should see:** an empty screen. Never paste this file into chat, email, a ticket or a file on another server.
+Attach `control-plane.env` to a new secure note in your password manager (most have "attach file"). Then delete both
+copies: on your computer delete `control-plane.env` and empty the trash; on the server:
+
+```sh
+shred -u /home/<your-user>/control-plane.env && echo REMOVED
+```
+
+**You should see:** `REMOVED`. Never paste this file into chat, email, a ticket or a file on another server.
 
 ## 11. Build and start
 
@@ -236,10 +245,13 @@ The first build takes 5 to 15 minutes.
 ```sh
 cd /opt/control-plane
 docker compose -f deploy/compose.prod.yml build
-docker compose -f deploy/compose.prod.yml run --rm backend python manage.py migrate --noinput
+docker compose -f deploy/compose.prod.yml run --rm migrate
 docker compose -f deploy/compose.prod.yml up -d
 sleep 60; docker compose -f deploy/compose.prod.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 ```
+
+`migrate` is a one-shot service: it is the only one that connects as the database owner. The services that keep running
+connect as a role that can read and write rows but cannot change tables or the audit log's protections.
 
 **You should see:** the build ends with `Built` lines; migrate ends with `OK` lines (or `No migrations to apply.`); then
 seven services `Up`, `(healthy)` on all except `beat`, and ports **only** on `edge`:
@@ -386,22 +398,26 @@ for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transpor
 
 ## 18. Updating to a new commit
 
-You are given a new `<commit>` (merged, CI green). Take a backup first, then:
+You are given a new `<commit>` (merged, CI green). One command: each part runs only if the one before succeeded, so a
+failed backup stops everything before the code or the database changes.
 
 ```sh
-cd /opt/control-plane
-deploy/scripts/backup.sh; echo "exit $?"
-git fetch origin && git checkout --detach <commit>
-git log -1 --format='%H %s'
-deploy/scripts/check-env.sh
-docker compose -f deploy/compose.prod.yml build
-docker compose -f deploy/compose.prod.yml run --rm backend python manage.py migrate --noinput
-docker compose -f deploy/compose.prod.yml up -d
+cd /opt/control-plane && deploy/scripts/backup.sh \
+&& git fetch origin && git checkout --detach <commit> && git log -1 --format='%H %s' \
+&& deploy/scripts/check-env.sh \
+&& docker compose -f deploy/compose.prod.yml build \
+&& docker compose -f deploy/compose.prod.yml run --rm migrate \
+&& docker compose -f deploy/compose.prod.yml up -d \
+&& echo "UPDATE DONE" || echo "UPDATE STOPPED: read the last lines above"
 sleep 60; docker compose -f deploy/compose.prod.yml ps --format 'table {{.Service}}\t{{.Status}}'
 ```
 
-**You should see:** `exit 0` from the backup; the new hash; `OK` from check-env (if it names a new variable, the
-release notes say what to put there); then all services `Up` and healthy as in step 11. Run step 14 again.
+**You should see:** `backup: OK ...`, the new hash, `OK` from check-env, the build, migrations, then `UPDATE DONE`, and
+all services `Up` and healthy as in step 11. Run step 14 again.
+
+If you see `UPDATE STOPPED`: the line above it says where. Nothing after that point ran. If it stopped at the backup,
+the code and the database are unchanged (fix the backup, step 21). If it stopped later, the backup exists: ask for
+help before trying again.
 
 If check-env reports a new empty variable, the commit added one to `deploy/env.example`: copy that line from
 `deploy/env.example` into `deploy/.env` and fill it.
