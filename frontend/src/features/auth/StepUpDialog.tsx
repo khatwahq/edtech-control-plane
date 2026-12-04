@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Field, FormError, Input } from "@/components/ui/input";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { setStepUpHandler } from "@/lib/api/stepUp";
 
 import { authErrorMessage } from "./authErrors";
@@ -68,7 +69,7 @@ export function StepUpDialog() {
           </Field>
           <FormError message={error} />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => close(false)}>
+            <Button type="button" variant="outline" onClick={() => close(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={state.isLoading}>

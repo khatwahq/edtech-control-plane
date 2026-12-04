@@ -4,6 +4,7 @@ import {
   auditReaders, clientReaders, releaseReaders, roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
+import { SettingsLayout } from "@/components/crm/SettingsLayout";
 import { AccountPage } from "@/features/account/AccountPage";
 import { AuditPage } from "@/features/audit/AuditPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
@@ -44,9 +45,15 @@ export const routes: RouteObject[] = [
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
               { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
               { path: "releases", element: <RequirePermission anyOf={releaseReaders}><ReleasesPage /></RequirePermission> },
-              // Admin
-              { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
-              { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
+              // Admin, in the Settings area
+              {
+                element: <SettingsLayout />,
+                children: [
+                  { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
+                  { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
+                ],
+              },
+              // The audit log is its own page, in the look of the CRM's Activity page
               { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },
               { path: "*", element: <NotFoundPage /> },
             ],

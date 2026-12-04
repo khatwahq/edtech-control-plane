@@ -1,13 +1,14 @@
 import {
-  AlertTriangle, ArrowRight, Building2, CalendarClock, CircleCheck, Info, PackageX, ScrollText, Server, ShieldAlert,
+  ArrowRight, Building2, CalendarClock, Info, PackageX, ScrollText, Server, ShieldAlert,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Link } from "react-router";
 
-import { BarChart } from "@/components/ui/bar-chart";
+import InfoCard from "@/components/crm/InfoCard";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { StatCard } from "@/components/ui/stat-card";
-import { auditReaders, clientReaders, releaseReaders, serverReaders, visibleNavItems } from "@/components/layout/navigation";
+import { QueryError } from "@/components/ui/query-error";
+import { auditReaders, clientReaders, releaseReaders, serverReaders } from "@/components/layout/navigation";
 import { useAuditEventsQuery } from "@/features/audit/auditApi";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
@@ -15,6 +16,9 @@ import { type ClientFilters, type ServerFilters, useGetClientsQuery, useGetServe
 import { ATTENTION_TEXT, ELIGIBILITY_TEXT } from "@/features/fleet/labels";
 import { type ReleaseFilters, useGetReleasesQuery } from "@/features/releases/releasesApi";
 import type { Me } from "@/lib/api/api";
+
+const BarChartCard = lazy(() => import("@/components/crm/BarChartCard"));
+const DoughnutChartCard = lazy(() => import("@/components/crm/DoughnutChartCard"));
 
 const RENEWAL_DAYS = 30;
 /** The most rows one list request returns (the server's max_page_size); the "needs attention" scan reads one such page. */
@@ -43,9 +47,9 @@ function useReleaseCount(filters: Partial<ReleaseFilters>, skip: boolean) {
 
 function Panel({ title, id, children, action }: { title: string; id: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="rounded-card border border-border bg-surface p-5 shadow-card">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 id={id} className="text-body font-semibold text-ink">{title}</h2>
+    <section aria-labelledby={id} className="border border-border p-5 rounded-lg w-full shadow-md">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <h2 id={id} className="text-2xl font-medium capitalize">{title}</h2>
         {action}
       </div>
       {children}
@@ -78,7 +82,6 @@ export function OverviewPage() {
   const readsServers = any(me, serverReaders);
   const readsReleases = any(me, releaseReaders);
   const readsAudit = any(me, auditReaders);
-  const pages = visibleNavItems(me).filter((item) => item.to !== "/");
   const roles = Array.isArray(me.roles) ? me.roles : [];
   const pending = Array.isArray(me.pending_permissions) ? me.pending_permissions : [];
 
@@ -139,25 +142,25 @@ export function OverviewPage() {
   const anyData = readsClients || readsServers || readsReleases || readsAudit;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-h3 font-semibold text-ink">Welcome, {me.name || me.email}</h1>
-        <p className="text-label text-ink-muted-on-soft">
+    <div className="container my-5">
+      <header className="mb-5">
+        <h1 className="text-2xl font-semibold">Welcome, {me.name || me.email}</h1>
+        <p className="text-sm text-gray-700">
           Signed in{roles.length ? ` with ${roles.length === 1 ? "the role" : "the roles"} ${roles.map((role) => role.name).join(", ")}` : ", with no role"}.
         </p>
       </header>
 
       {(me.dangerous_suspended_until || pending.length > 0) && (
-        <ul aria-label="Account notices" className="space-y-2 text-label text-ink">
+        <ul aria-label="Account notices" className="mb-5 space-y-2 text-sm">
           {me.dangerous_suspended_until ? (
-            <li className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3">
-              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+            <li className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
+              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
               Dangerous permissions are suspended until {when(me.dangerous_suspended_until)}.
             </li>
           ) : null}
           {pending.map((grant) => (
-            <li key={`${grant.key}:${grant.scope}`} className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3">
-              <CalendarClock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+            <li key={`${grant.key}:${grant.scope}`} className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
+              <CalendarClock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
               <span><span className="font-mono">{grant.key}</span> ({grant.scope}) takes effect {when(grant.effective_at)}.</span>
             </li>
           ))}
@@ -165,117 +168,101 @@ export function OverviewPage() {
       )}
 
       {anyData && (
-        <section aria-label="Key figures" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <section aria-label="Key figures" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2">
           {readsClients && (
-            <StatCard icon={Building2} label="Clients" value={clientsOpen} to="/clients"
+            <InfoCard icon={<Building2 aria-hidden="true" />} tone="primary" name="Clients" value={clientsOpen} to="/clients"
               detail={live === undefined || uat === undefined ? undefined : `${live} live · ${uat} in UAT`} />
           )}
           {readsServers && (
-            <StatCard icon={Server} label="Servers ready" value={ready} tone="success" to="/servers"
+            <InfoCard icon={<Server aria-hidden="true" />} tone="yellow" name="Servers ready" value={ready} to="/servers"
               detail={planned === undefined || provisioned === undefined ? undefined : `${planned} planned · ${provisioned} provisioned`} />
           )}
           {readsReleases && (
-            <StatCard icon={ShieldAlert} label="Releases with an integrity alert" value={alerts} tone={alerts ? "error" : "success"}
+            <InfoCard icon={<ShieldAlert aria-hidden="true" />} tone="red" name="Releases with an integrity alert" value={alerts}
               to="/releases?integrity_alert=true" detail={withdrawn === undefined ? undefined : `${withdrawn} withdrawn`} />
           )}
           {readsClients && (
-            <StatCard icon={PackageX} label="Active clients without updates" value={noUpdates?.length} tone={noUpdates?.length ? "warning" : "success"}
+            <InfoCard icon={<PackageX aria-hidden="true" />} tone="green" name="Active clients without updates" value={noUpdates?.length}
               detail={clientScan && clientScan.count > SCAN ? `Of the first ${SCAN} active clients` : "Update eligibility, display only"} />
           )}
         </section>
       )}
 
-      {(readsClients || readsServers) && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {readsClients && (
-            <Panel title="Clients by stage and status" id="clients-chart">
-              {[uat, live, active, suspended, archived].some((value) => value === undefined)
-                ? <div role="status" aria-label="Loading client figures" className="h-32 animate-pulse rounded-control bg-surface-soft" />
-                : <BarChart label="Clients by stage and status" bars={[
-                  { label: "UAT", value: uat!, tone: "info" },
-                  { label: "Live", value: live!, tone: "primary" },
-                  { label: "Active", value: active!, tone: "success" },
-                  { label: "Suspended", value: suspended!, tone: "warning" },
-                  { label: "Archived", value: archived!, tone: "muted" },
-                ]} />}
-            </Panel>
-          )}
-          {readsServers && (
-            <Panel title="Servers by status" id="servers-chart">
-              {[planned, provisioned, ready, decommissioned].some((value) => value === undefined)
-                ? <div role="status" aria-label="Loading server figures" className="h-32 animate-pulse rounded-control bg-surface-soft" />
-                : <BarChart label="Servers by status" bars={[
-                  { label: "Planned", value: planned!, tone: "info" },
-                  { label: "Provisioned", value: provisioned!, tone: "primary" },
-                  { label: "Ready", value: ready!, tone: "success" },
-                  { label: "Decommissioned", value: decommissioned!, tone: "muted" },
-                ]} />}
-            </Panel>
-          )}
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 lg:grid-cols-3 my-5 gap-2">
         {(readsClients || readsServers) && (
-          <Panel title="Needs attention" id="attention-heading">
-            {!scanned ? <div role="status" aria-label="Loading what needs attention" className="h-24 animate-pulse rounded-control bg-surface-soft" />
-              : attention.length ? (
-                <ul className="divide-y divide-border">
-                  {attention.map((item) => (
-                    <li key={item.key}>
-                      <Link to={item.to} className="flex items-start gap-3 py-2.5 hover:bg-surface-soft/60">
-                        <AlertTriangle aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${item.tone === "error" ? "text-error" : item.tone === "warning" ? "text-warning" : "text-info"}`} />
-                        <span className="min-w-0">
-                          <span className="block text-label font-medium text-primary">{item.name}</span>
-                          <span className="block text-caption text-ink-muted">{item.reason}</span>
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="flex items-center gap-2 text-label text-ink"><CircleCheck aria-hidden="true" className="h-4 w-4 text-success" />Nothing needs attention.</p>
-              )}
-            {partial && <p className="mt-3 text-caption text-ink-muted">Checked the first {SCAN} active clients and servers.</p>}
-          </Panel>
+          <div className="lg:col-span-2 min-w-0 space-y-2">
+            {readsServers && (
+              <Suspense fallback={<div className="h-80 bg-gray-100 rounded animate-pulse" />}>
+                <BarChartCard title="Servers by status"
+                  series={[["Planned", planned], ["Provisioned", provisioned], ["Ready", ready], ["Decommissioned", decommissioned]]} />
+              </Suspense>
+            )}
+            <Panel title="Needs attention" id="attention-heading">
+              <Table>
+                <TableHeader><TableRow><TableHead>Record</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
+                <TableBody>
+                  {!scanned ? (
+                    <TableRow><TableCell colSpan={2} className="text-center py-4">
+                      <span role="status" aria-label="Loading what needs attention">Loading...</span>
+                    </TableCell></TableRow>
+                  ) : attention.length ? attention.map((item) => (
+                    <TableRow key={item.key}>
+                      <TableCell><Link className="font-medium text-primary hover:underline" to={item.to}>{item.name}</Link></TableCell>
+                      <TableCell className="whitespace-normal">
+                        <Badge className={item.tone === "error" ? "bg-red-400 hover:bg-red-500 text-black" :
+                          item.tone === "warning" ? "bg-orange-400 hover:bg-orange-500 text-black" : "bg-blue-400 hover:bg-blue-500 text-black"}>
+                          {item.reason}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  )) : (
+                    <TableRow><TableCell colSpan={2} className="text-center py-4">Nothing needs attention.</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+              {partial && <p className="mt-3 text-sm text-gray-700">Checked the first {SCAN} active clients and servers.</p>}
+            </Panel>
+          </div>
         )}
-        {readsAudit && (
-          <Panel title="Recent activity" id="audit-heading"
-            action={<Link to="/audit" className="inline-flex items-center gap-1 text-label font-medium text-primary hover:underline">Audit log<ArrowRight aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" /></Link>}>
-            {audit.isError ? <p className="text-label text-ink">Could not load the audit log.</p>
-              : !audit.currentData ? <div role="status" aria-label="Loading recent activity" className="h-24 animate-pulse rounded-control bg-surface-soft" />
-              : !audit.currentData.results?.length ? <p className="text-label text-ink">No events yet.</p>
-              : (
-                <ul aria-label="Recent audit events" className="divide-y divide-border">
-                  {audit.currentData.results.slice(0, 8).map((event) => (
-                    <li key={event.seq} className="flex items-start gap-3 py-2.5">
-                      <ScrollText aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-label text-ink"><span className="font-mono">{event.action}</span> · {event.actor_label || "system"}</span>
-                        <span className="block text-caption text-ink-muted">{when(event.created_at)}</span>
-                      </span>
-                      <Badge tone={event.outcome === "success" ? "success" : event.outcome === "denied" ? "error" : "muted"}>{event.outcome}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-          </Panel>
+        {(readsClients || readsAudit) && (
+          <div className="col-span-1 mt-2 lg:mt-0 min-w-0 space-y-2">
+            {readsClients && (
+              <Suspense fallback={<div className="h-60 bg-gray-100 rounded animate-pulse" />}>
+                <DoughnutChartCard title="Clients by status" legendTitle="Clients" noun="clients" datasetLabel="Clients by status"
+                  values={[["Active", active], ["Suspended", suspended], ["Archived", archived]]} />
+              </Suspense>
+            )}
+            {readsAudit && (
+              <Panel title="Recent activity" id="audit-heading"
+                action={<Link to="/audit" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Audit log<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
+                {audit.isError ? <QueryError title="Could not load the audit log." error={audit.error} retry={audit.refetch} />
+                  : !audit.currentData ? <div role="status" aria-label="Loading recent activity" className="flex items-center justify-center h-[200px]">Loading activity...</div>
+                  : !audit.currentData.results?.length ? <p className="text-gray-500 text-center py-4">No events yet.</p>
+                  : (
+                    <ul aria-label="Recent audit events" className="space-y-5">
+                      {audit.currentData.results.slice(0, 8).map((event) => (
+                        <li key={event.seq} className="flex justify-between items-center gap-2">
+                          <div className="flex space-x-2 items-center min-w-0">
+                            <div className="rounded-full h-10 w-10 shrink-0 flex items-center justify-center bg-muted">
+                              <ScrollText aria-hidden="true" className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="break-words">{event.action} · {event.actor_label || "system"}</h3>
+                              <p className="text-sm text-gray-700">{when(event.created_at)}</p>
+                            </div>
+                          </div>
+                          <Badge className={event.outcome === "success" ? "bg-emerald-400 hover:bg-emerald-500 text-black"
+                            : event.outcome === "denied" ? "bg-red-400 hover:bg-red-500 text-black" : "bg-gray-200 text-black"}>{event.outcome}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+              </Panel>
+            )}
+          </div>
         )}
       </div>
 
-      <section aria-labelledby="pages-heading" className="space-y-2">
-        <h2 id="pages-heading" className="text-body font-semibold text-ink">Your pages</h2>
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {[...pages, { label: "My account and security", to: "/account" }].map(({ label, to }) => (
-            <li key={to}>
-              <Link to={to} className="flex items-center justify-between rounded-card border border-border bg-surface px-4 py-3 text-label font-medium text-primary hover:bg-surface-soft">
-                {label}
-                <ArrowRight aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }

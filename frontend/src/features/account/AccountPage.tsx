@@ -2,9 +2,10 @@ import { Info, MonitorSmartphone, ServerCrash } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { TableSkeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
   useRegenerateRecoveryCodesMutation,
   useRevokeSessionMutation,
@@ -49,40 +50,43 @@ export function AccountPage() {
   }
 
   return (
-    <div className="max-w-3xl space-y-8">
-      <h1 className="text-h3 font-semibold text-ink">My account and security</h1>
-      <section className="space-y-2">
-        <h2 className="text-body font-semibold text-ink">Profile</h2>
-        <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1 rounded-control border border-border bg-surface p-3 text-label">
-          <dt className="text-ink-muted">Name</dt><dd className="text-ink">{me.name || "—"}</dd>
-          <dt className="text-ink-muted">Email</dt><dd className="break-all text-ink">{me.email}</dd>
+    <div className="mx-auto w-full max-w-5xl space-y-6 py-6">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold text-gray-900">My account and security</h1>
+        <p className="text-sm text-gray-600">Your profile, your permissions, where you are signed in, and your recovery codes.</p>
+      </header>
+      <section className="space-y-3 rounded-lg border bg-white p-4">
+        <h2 className="font-medium text-gray-900">Profile</h2>
+        <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-gray-600">Name</dt><dd className="text-gray-900">{me.name || "—"}</dd>
+          <dt className="text-gray-600">Email</dt><dd className="break-all text-gray-900">{me.email}</dd>
         </dl>
-        <p className="text-caption text-ink-muted">
+        <p className="text-xs text-gray-500">
           An Owner changes names and emails. To change your password, sign out and use "Forgot password" on the sign-in
           page.
         </p>
       </section>
-      <section aria-labelledby="permissions-heading" className="space-y-2">
-        <h2 id="permissions-heading" className="text-body font-semibold text-ink">Your permissions</h2>
-        <p className="text-caption text-ink-muted">
+      <section aria-labelledby="permissions-heading" className="space-y-3 rounded-lg border bg-white p-4">
+        <h2 id="permissions-heading" className="font-medium text-gray-900">Your permissions</h2>
+        <p className="text-xs text-gray-500">
           As the server reports them now. &quot;own&quot; means only your own records. The server checks every request.
         </p>
         {permissions.length ? (
-          <ul aria-label="Effective permissions" className="divide-y divide-border rounded-control border border-border bg-surface text-label">
+          <ul aria-label="Effective permissions" className="divide-y rounded-md border text-sm">
             {permissions.map(([key, scope]) => (
               <li key={key} className="flex justify-between gap-4 px-3 py-2">
                 <span className="font-mono">{key}</span>
-                <span className="text-ink-muted">{scope}</span>
+                <Badge variant="secondary">{scope}</Badge>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-label text-ink">You have no permissions yet. Ask an Owner for a role.</p>
+          <p className="text-sm text-gray-900">You have no permissions yet. Ask an Owner for a role.</p>
         )}
       </section>
       {me.dangerous_suspended_until ? (
-        <p role="status" className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3 text-label text-ink">
-          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+        <p role="status" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-gray-900">
+          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
           <span>
             Dangerous permissions are suspended until {when(me.dangerous_suspended_until)} (after a recovery code or an
             authenticator reset).
@@ -90,30 +94,30 @@ export function AccountPage() {
         </p>
       ) : null}
 
-      <section className="space-y-3">
-        <h2 className="text-body font-semibold text-ink">Signed-in sessions</h2>
-        <p className="text-label text-ink-muted-on-soft">Sign out any session you don't recognise.</p>
+      <section className="space-y-3 rounded-lg border bg-white p-4">
+        <h2 className="font-medium text-gray-900">Signed-in sessions</h2>
+        <p className="text-sm text-gray-600">Sign out any session you don't recognise.</p>
         {sessions.isError ? (
           <EmptyState icon={ServerCrash} title="Could not load your sessions" description={describeApiError(sessions.error)}
-            action={<Button variant="secondary" onClick={() => void sessions.refetch()}>Try again</Button>} />
+            action={<Button variant="outline" onClick={() => void sessions.refetch()}>Try again</Button>} />
         ) : !sessions.data ? (
           <TableSkeleton label="Loading your sessions" rows={2} />
         ) : !sessions.data.length ? (
           <EmptyState icon={MonitorSmartphone} title="No signed-in sessions" />
         ) : (
-        <ul aria-label="Signed-in sessions" className="divide-y divide-border rounded-control border border-border bg-surface">
+        <ul aria-label="Signed-in sessions" className="space-y-3">
           {sessions.data.map((session) => (
-            <li key={session.id} className="flex items-center justify-between gap-4 p-3 text-label">
-              <div>
-                <div className="font-medium text-ink">
+            <li key={session.id} className="flex flex-col gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="font-medium text-gray-900">
                   {session.ip ?? "unknown address"} {session.current ? <span className="text-primary">(this browser)</span> : null}
                 </div>
-                <div className="text-ink-muted">
+                <div className="text-sm text-gray-600">
                   Signed in {when(session.created_at)} · last seen {when(session.last_seen_at)}
                 </div>
               </div>
               {session.current ? null : (
-                <Button variant="secondary" size="sm" onClick={() => void revoke(session.id)}>
+                <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" onClick={() => void revoke(session.id)}>
                   Sign out
                 </Button>
               )}
@@ -123,24 +127,24 @@ export function AccountPage() {
         )}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-body font-semibold text-ink">Recovery codes</h2>
-        <p className="text-label text-ink-muted-on-soft">
+      <section className="space-y-3 rounded-lg border bg-white p-4">
+        <h2 className="font-medium text-gray-900">Recovery codes</h2>
+        <p className="text-sm text-gray-600">
           Replacing them asks for an authenticator code first; the old codes stop working and the new ones are shown once.
         </p>
         {codes ? (
           <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />
         ) : (
-          <Button variant="secondary" onClick={() => void replaceCodes()} disabled={regenerateState.isLoading}>
+          <Button variant="outline" onClick={() => void replaceCodes()} disabled={regenerateState.isLoading}>
             Replace my recovery codes
           </Button>
         )}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-body font-semibold text-ink">Confirmation step</h2>
-        <p className="text-label text-ink-muted-on-soft">Changes nothing: checks that the authenticator confirmation works.</p>
-        <Button variant="secondary" onClick={() => void runTest()} disabled={testState.isLoading}>
+      <section className="space-y-3 rounded-lg border bg-white p-4">
+        <h2 className="font-medium text-gray-900">Confirmation step</h2>
+        <p className="text-sm text-gray-600">Changes nothing: checks that the authenticator confirmation works.</p>
+        <Button variant="outline" onClick={() => void runTest()} disabled={testState.isLoading}>
           Test the confirmation step
         </Button>
       </section>

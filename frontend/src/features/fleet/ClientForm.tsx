@@ -1,9 +1,14 @@
+import { SquarePlus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError, Input, Select, Textarea } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FormError } from "@/components/ui/field";
+import { LabeledSelect } from "@/components/ui/select-field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
@@ -65,7 +70,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
 
   const fieldError = (name: string) => <FormError message={fields[name]?.join(" ")} />;
   return (
-    <form onSubmit={submit} className="mt-4 space-y-4">
+    <form onSubmit={submit} className="grid gap-4">
       <Field label="Name"><Input required maxLength={200} value={draft.name} onChange={set("name")} /></Field>
       {fieldError("name")}
       {!editing && (
@@ -76,38 +81,31 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
           {fieldError("slug")}
         </>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Kind"><Select value={draft.kind} onChange={set("kind")}>
-          {options(KIND_LABELS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-        </Select></Field>
+      <LabeledSelect label="Kind" value={draft.kind ?? ""} onValueChange={(value) => set("kind")({ target: { value } })}
+          options={options(KIND_LABELS).map(([value, label]) => ({ value, label }))} />
         {editing && base.status !== "archived" && (
-          <Field label="Status"><Select value={draft.status} onChange={set("status")}>
-            {(["active", "suspended"] as const).map((value) => <option key={value} value={value}>{CLIENT_STATUS_LABELS[value]}</option>)}
-          </Select></Field>
+          <LabeledSelect label="Status" value={draft.status ?? ""} onValueChange={(value) => set("status")({ target: { value } })}
+            options={(["active", "suspended"] as const).map((value) => ({ value, label: CLIENT_STATUS_LABELS[value] }))} />
         )}
-      </div>
-      <Field label="Support policy" hint="What happens after support ends (decision 17: stop by default).">
-        <Select value={draft.support_policy} onChange={set("support_policy")}>
-          {options(POLICY_LABELS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-        </Select>
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Support until"><Input type="date" value={draft.support_until} onChange={set("support_until")} /></Field>
-        <Field label="Contract start"><Input type="date" value={draft.contract_start} onChange={set("contract_start")} /></Field>
-        <Field label="Contract end"><Input type="date" value={draft.contract_end} onChange={set("contract_end")} /></Field>
-      </div>
+      <LabeledSelect label="Support policy" hint="What happens after support ends (decision 17: stop by default)."
+        value={draft.support_policy ?? ""} onValueChange={(value) => set("support_policy")({ target: { value } })}
+        options={options(POLICY_LABELS).map(([value, label]) => ({ value, label }))} />
+      {([["support_until", "Support until"], ["contract_start", "Contract start"], ["contract_end", "Contract end"]] as const).map(([name, label]) => (
+        <Field key={name} label={label}>
+          <DatePicker value={draft[name] ?? ""} onChange={(value) => set(name)({ target: { value } })} />
+        </Field>
+      ))}
       {fieldError("support_until")}{fieldError("contract_start")}{fieldError("contract_end")}
       <Field label="Notes" hint="No passwords, keys or other secrets: they never belong in the panel.">
-        <Textarea maxLength={1000} value={draft.notes} onChange={set("notes")} />
+        <Textarea rows={3} maxLength={1000} value={draft.notes} onChange={set("notes")} />
       </Field>
       {fieldError("notes")}
       <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
-      <div className="flex justify-end gap-2">
-        <DialogClose asChild><Button variant="secondary">Cancel</Button></DialogClose>
+      <DialogFooter>
         <Button type="submit" disabled={saving || !draft.name?.trim() || (editing && !Object.keys(editable).length)}>
           {editing ? "Save changes" : "Create client"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -118,12 +116,16 @@ export function ClientEditor({ client }: { client?: ClientDetail }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant={client ? "secondary" : "primary"} size={client ? "sm" : "md"}>{client ? "Edit" : "Create client"}</Button>
+        <Button type="button" variant={client ? "outline" : "default"} size={client ? "sm" : "lg"}>
+          {client ? "Edit" : <><SquarePlus className="w-4 h-4 mr-2 " /><span>Create client</span></>}
+        </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
-          <DialogTitle>{client ? `Edit client ${client.name}` : "Create client"}</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{client ? `Edit client ${client.name}` : "Create client"}</DialogTitle>
+          </DialogHeader>
+          <DialogDescription className="sr-only">
             {client ? "Saved on the version you opened; if someone else changed it meanwhile you will see their change first." : "A new client starts active, in UAT."}
           </DialogDescription>
           <ClientFormBody client={client} onDone={() => setOpen(false)} />

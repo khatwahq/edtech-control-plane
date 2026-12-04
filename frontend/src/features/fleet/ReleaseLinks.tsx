@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
-import { Field, FormError, Select } from "@/components/ui/input";
+import { FormError } from "@/components/ui/field";
+import { LabeledSelect } from "@/components/ui/select-field";
 import { releaseReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
@@ -23,7 +24,7 @@ const GOOD_ONLY = { ...PICKER_PAGE, withdrawn: "false", integrity_alert: "false"
 export function EligibilityBadge({ eligibility }: { eligibility: Client["update_eligibility"] }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <Badge tone={eligibility.allowed ? "success" : "warning"}>{eligibility.allowed ? "Updates allowed" : "No updates"}</Badge>
+      <Badge variant={eligibility.allowed ? "success" : "orange"}>{eligibility.allowed ? "Updates allowed" : "No updates"}</Badge>
       <span>{ELIGIBILITY_TEXT[eligibility.reason] ?? "Unknown reason."}</span>
     </span>
   );
@@ -32,7 +33,7 @@ export function EligibilityBadge({ eligibility }: { eligibility: Client["update_
 export function AttentionNote({ attention }: { attention: Attention }) {
   if (!attention) return null;
   return (
-    <p role="alert" className="rounded-control border border-error bg-error-soft p-3 text-label text-ink">
+    <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-gray-900">
       {ATTENTION_TEXT[attention]}
     </p>
   );
@@ -84,11 +85,11 @@ export function PinSection({ client, canManage }: { client: Client; canManage: b
 
   return (
     <section aria-labelledby="pin-heading" className="space-y-3 border-t border-border pt-4">
-      <h3 id="pin-heading" className="text-body font-semibold text-ink">Pinned release</h3>
-      <p className="text-caption text-ink-muted">
+      <h3 id="pin-heading" className="text-base font-semibold text-gray-900">Pinned release</h3>
+      <p className="text-xs text-gray-500">
         The release this client is held at. Recorded only: nothing deploys or enforces it yet.
       </p>
-      <p className="text-label text-ink">
+      <p className="text-sm text-gray-900">
         {client.pinned_release_tag ? <code dir="ltr">{client.pinned_release_tag}</code> : "No pin."}
       </p>
       <AttentionNote attention={client.pin_attention} />
@@ -96,15 +97,13 @@ export function PinSection({ client, canManage }: { client: Client; canManage: b
         <>
           {picking ? (
             <div className="flex items-end gap-2">
-              <Field label="Pin to a release" hint="Only releases that are neither withdrawn nor under an integrity alert.">
-                <Select value={choice.release} onChange={(event) => choose(event.target.value)}>
-                  <option value="">Choose a release</option>
-                  {options.map((release) => <option key={release.id} value={release.id}>{release.tag}{release.prerelease ? " (pre-release)" : ""}</option>)}
-                </Select>
-              </Field>
+              <div className="flex-1"><LabeledSelect label="Pin to a release" hint="Only releases that are neither withdrawn nor under an integrity alert."
+                value={choice.release} onValueChange={choose}
+                options={[{ value: "", label: "Choose a release" },
+                  ...options.map((release) => ({ value: release.id, label: `${release.tag}${release.prerelease ? " (pre-release)" : ""}` }))]} /></div>
               <Button disabled={!choice.release} onClick={() => void pin()}>Pin</Button>
             </div>
-          ) : <p className="text-caption text-ink-muted">You need releases.view to choose a release.</p>}
+          ) : <p className="text-xs text-gray-500">You need releases.view to choose a release.</p>}
           {client.pinned_release && (
             <ConfirmAction
               trigger="Clear pin" title={`Clear ${client.name}'s pin?`} confirmLabel="Clear pin" success="Pin cleared."
@@ -134,14 +133,14 @@ export function InstalledSection({ server, canManage }: { server: Server; canMan
 
   return (
     <section aria-labelledby="installed-heading" className="space-y-3 border-t border-border pt-4">
-      <h3 id="installed-heading" className="text-body font-semibold text-ink">Installed release</h3>
-      <p className="text-caption text-ink-muted">
+      <h3 id="installed-heading" className="text-base font-semibold text-gray-900">Installed release</h3>
+      <p className="text-xs text-gray-500">
         A manual record of what runs on this server. The panel does not check the server; it records what you enter,
         even a bad release, so the record matches reality.
       </p>
-      <p className="text-label text-ink">
+      <p className="text-sm text-gray-900">
         {server.installed_release_tag
-          ? <><code dir="ltr">{server.installed_release_tag}</code>{server.installed_recorded_at && <span className="text-ink-muted"> · recorded {new Date(server.installed_recorded_at).toLocaleString()}</span>}</>
+          ? <><code dir="ltr">{server.installed_release_tag}</code>{server.installed_recorded_at && <span className="text-gray-500"> · recorded {new Date(server.installed_recorded_at).toLocaleString()}</span>}</>
           : "Not recorded."}
       </p>
       <AttentionNote attention={server.installed_attention} />
@@ -149,17 +148,12 @@ export function InstalledSection({ server, canManage }: { server: Server; canMan
         <>
           {picking ? (
             <div className="flex items-end gap-2">
-              <Field label="Record the installed release">
-                <Select value={choice.release} onChange={(event) => choose(event.target.value)}>
-                  <option value="">Choose a release</option>
-                  {options.map((release) => <option key={release.id} value={release.id}>
-                    {release.tag}{release.integrity_alert ? " (integrity alert)" : release.withdrawn ? " (withdrawn)" : ""}
-                  </option>)}
-                </Select>
-              </Field>
+              <div className="flex-1"><LabeledSelect label="Record the installed release" value={choice.release} onValueChange={choose}
+                options={[{ value: "", label: "Choose a release" }, ...options.map((release) => ({ value: release.id,
+                  label: `${release.tag}${release.integrity_alert ? " (integrity alert)" : release.withdrawn ? " (withdrawn)" : ""}` }))]} /></div>
               <Button disabled={!choice.release} onClick={() => void record()}>Record</Button>
             </div>
-          ) : <p className="text-caption text-ink-muted">You need releases.view to choose a release.</p>}
+          ) : <p className="text-xs text-gray-500">You need releases.view to choose a release.</p>}
           {server.installed_release && (
             <ConfirmAction
               trigger="Clear record" title={`Clear ${server.label}'s installed release?`} confirmLabel="Clear record" success="Record cleared."

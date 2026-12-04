@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { Field, FormError, Input } from "@/components/ui/input";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api/api";
 import { safeNext } from "@/lib/safeNext";
 import { useAppDispatch } from "@/app/hooks";
@@ -30,6 +32,8 @@ export function LoginPage() {
   useCsrfQuery(); // sets the CSRF cookie before the first POST
   const [step, setStep] = useState<"password" | "totp">("password");
   const [useRecovery, setUseRecovery] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordId = useId();
   const [login, loginState] = useLoginMutation();
   const [verify, verifyState] = useVerifyTotpMutation();
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +80,7 @@ export function LoginPage() {
       >
         {/* keys: React must never reuse the email input's DOM node (and its value) for the code field */}
         <form key={useRecovery ? "recovery" : "totp"} className="space-y-4" onSubmit={submitCode}>
-          <Field label={useRecovery ? "Recovery code" : "Authenticator code"}>
+          <Field colon={false} label={useRecovery ? "Recovery code" : "Authenticator code"}>
             <Input
               name="code"
               required
@@ -87,37 +91,47 @@ export function LoginPage() {
             />
           </Field>
           <FormError message={error} />
-          <Button type="submit" className="w-full" disabled={verifyState.isLoading}>
+          <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={verifyState.isLoading}>
             Verify
           </Button>
         </form>
-        <button type="button" className="text-label text-primary underline" onClick={() => setUseRecovery(!useRecovery)}>
+        <Button type="button" variant="link" className="h-auto p-0 text-sm font-medium" onClick={() => setUseRecovery(!useRecovery)}>
           {useRecovery ? "Use the authenticator app instead" : "Lost your authenticator? Use a recovery code"}
-        </button>
+        </Button>
       </AuthCard>
     );
   }
 
   return (
-    <AuthCard title="Sign in">
+    <AuthCard title="Sign in" description="Sign in to your account to continue">
       <form key="password" className="space-y-4" onSubmit={submitPassword}>
-        <Field label="Email">
-          <Input name="email" type="email" required autoFocus autoComplete="username" />
+        <Field colon={false} label="Email">
+          <Input name="email" type="email" required autoFocus autoComplete="username" placeholder="Enter your email" />
         </Field>
-        <Field label="Password">
-          <Input name="password" type="password" required autoComplete="current-password" />
-        </Field>
+        <div className="space-y-1.5">
+          <Field colon={false} label="Password" htmlFor={passwordId}>
+            <span className="relative block w-full">
+              <Input id={passwordId} name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password"
+                placeholder="Enter your password" className="h-12 pr-10" />
+              <Button type="button" variant="ghost" size="icon" aria-label={showPassword ? "Hide the password" : "Show the password"} aria-pressed={showPassword}
+                className="absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
+                onClick={() => setShowPassword(!showPassword)}>
+                {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
+              </Button>
+            </span>
+          </Field>
+        </div>
         <FormError message={error} />
-        <Button type="submit" className="w-full" disabled={loginState.isLoading}>
+        <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={loginState.isLoading}>
           Continue
         </Button>
       </form>
-      <div className="flex justify-between text-label">
-        <Link to="/forgot-password" className="text-primary underline">
+      <div className="flex justify-between text-sm">
+        <Link to="/forgot-password" className="text-sm font-medium text-primary hover:underline">
           Forgot your password?
         </Link>
       </div>
-      <p className="text-caption text-ink-muted" data-testid="next-path">
+      <p className="text-xs text-gray-500" data-testid="next-path">
         After sign-in you will return to <code>{next}</code>.
       </p>
     </AuthCard>

@@ -1,19 +1,47 @@
 import type { ReactNode } from "react";
 
 import { BrandMark } from "@/components/brand/BrandMark";
+import { PRODUCT_LABEL } from "@/lib/brand";
 
-/** The frame of every sign-in page. */
+/**
+ * The frame of every sign-in page: the CRM's login layout (pages/auth/Login.tsx). A primary-colour brand half with the logo,
+ * a welcome line and the decorative rings, and the form half (title in primary, subtitle, then the form). The CRM's
+ * language switch is left out: the panel is English only.
+ */
 export function AuthCard({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-surface-soft p-6">
-      <section className="w-full max-w-sm space-y-5 rounded-card border border-border bg-surface p-8 shadow-card">
-        <BrandMark size="lg" className="-ms-2.5 -mt-2.5" />
-        <div>
-          <h1 className="text-h3 font-semibold text-ink">{title}</h1>
-          {description ? <p className="mt-1 text-label text-ink-muted">{description}</p> : null}
+    <main className="flex min-h-screen">
+      <div className="hidden md:flex md:w-1/2 bg-gradient-to-br from-primary/90 to-primary text-white p-8 flex-col justify-between relative overflow-hidden">
+        <div className="relative z-10 flex items-center justify-between">
+          <BrandMark size="lg" light />
         </div>
-        {children}
-      </section>
+        <div className="relative z-10 space-y-6 max-w-md">
+          <p className="text-4xl font-bold">Welcome to {PRODUCT_LABEL}</p>
+          <p className="text-white/80 text-lg leading-relaxed">
+            Run every client school from one place: their servers, their releases and the staff who look after them.
+          </p>
+        </div>
+        <div className="relative z-10 flex items-center gap-3">
+          <p className="text-white/60 text-sm">Staff only. Every action is recorded in the audit log.</p>
+        </div>
+        <div aria-hidden="true" className="absolute inset-0 opacity-10">
+          <div className="absolute top-20 right-20 w-64 h-64 rounded-full border-8 border-white/20" />
+          <div className="absolute bottom-20 left-20 w-40 h-40 rounded-full border-8 border-white/20" />
+          <div className="absolute top-1/2 left-1/4 w-20 h-20 rounded-full border-4 border-white/20" />
+        </div>
+      </div>
+      <div className="w-full md:w-1/2 flex items-center justify-center p-6 md:p-12">
+        <section className="w-full max-w-md space-y-4 [&_input:not([type=checkbox]):not([type=radio])]:h-12">
+          <div className="flex justify-between items-center md:hidden mb-8">
+            <BrandMark size="lg" />
+          </div>
+          <div>
+            <h1 className="text-3xl font-semibold text-primary mb-2">{title}</h1>
+            {description ? <p className="text-muted-foreground mb-6">{description}</p> : null}
+          </div>
+          {children}
+        </section>
+      </div>
     </main>
   );
 }

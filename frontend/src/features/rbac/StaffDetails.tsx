@@ -3,7 +3,7 @@ import { toast } from "sonner";
 
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { FormError } from "@/components/ui/input";
+import { FormError } from "@/components/ui/field";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 
@@ -13,10 +13,10 @@ import { availableActions, type StaffAction } from "./staffActions";
 import { StaffRolePicker, type RoleOptions } from "./StaffRolePicker";
 
 const statusLabels = { invited: "Invited", active: "Active", inactive: "Deactivated" };
-const statusStyles = { invited: "bg-info-soft text-info", active: "bg-success-soft text-success", inactive: "bg-surface-soft text-ink-muted-on-soft" };
+const statusStyles = { invited: "bg-blue-50 text-blue-700", active: "bg-green-50 text-green-700", inactive: "bg-gray-50 text-gray-600" };
 
 export function StatusBadge({ status }: { status: StaffUser["status"] }) {
-  return <span className={`inline-block rounded-control px-2 py-1 text-caption ${statusStyles[status]}`}>{statusLabels[status]}</span>;
+  return <span className={`inline-block rounded-md px-2 py-1 text-xs ${statusStyles[status]}`}>{statusLabels[status]}</span>;
 }
 
 export function StaffDate({ value }: { value: string | null }) {
@@ -26,7 +26,7 @@ export function StaffDate({ value }: { value: string | null }) {
 export function RoleNames({ roles }: Pick<StaffUser, "roles">) {
   if (!roles.length) return <>No roles</>;
   return <ul className="flex flex-wrap gap-2">{roles.map((role) => (
-    <li key={role.id} className="rounded-control bg-surface-soft px-2 text-label">
+    <li key={role.id} className="rounded-md bg-gray-50 px-2 text-sm">
       {role.name}{role.is_system && " · System"}
     </li>
   ))}</ul>;
@@ -112,8 +112,8 @@ function LifecycleForm({ user, action, close, ...options }: StaffProps & { actio
       {action === "reinvite" && <StaffRolePicker {...options} value={roles} onChange={setRoles} errors={roleErrors} />}
       <FormError message={error && !roleErrors?.length ? describeApiError(error) : undefined} />
       <div className="flex flex-wrap justify-end gap-2">
-        <AlertDialogCancel asChild><Button variant="secondary">Go back</Button></AlertDialogCancel>
-        <Button variant={action === "deactivate" || action === "cancel" ? "danger" : "primary"} onClick={confirm}>{label}</Button>
+        <AlertDialogCancel asChild><Button variant="outline">Go back</Button></AlertDialogCancel>
+        <Button variant={action === "deactivate" || action === "cancel" ? "destructive" : "default"} onClick={confirm}>{label}</Button>
       </div>
     </fieldset>
   </>;
@@ -123,7 +123,7 @@ function LifecycleDialog({ action, ...props }: StaffProps & { action: LifecycleA
   const [open, setOpen] = useState(false);
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger asChild><Button variant="secondary">{lifecycle[action].label}</Button></AlertDialogTrigger>
+      <AlertDialogTrigger asChild><Button variant="outline">{lifecycle[action].label}</Button></AlertDialogTrigger>
       <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
         <LifecycleForm {...props} action={action} close={() => setOpen(false)} />
       </AlertDialogContent>
@@ -136,13 +136,13 @@ export function StaffDetails({ user, ...options }: StaffProps) {
   const actions = availableActions(me, user);
   return (
     <div className="mt-5 space-y-5">
-      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 text-label">
+      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 text-sm">
         <dt>Status</dt><dd><StatusBadge status={user.status} /></dd>
         <dt>Invited</dt><dd><StaffDate value={user.invited_at} /></dd>
         <dt>Activated</dt><dd><StaffDate value={user.activated_at} /></dd>
         <dt>Current roles</dt><dd><RoleNames roles={user.roles} /></dd>
       </dl>
-      {user.roles.some((role) => role.is_system) && <p className="text-label text-ink-muted">Owners are managed with the host commands.</p>}
+      {user.roles.some((role) => role.is_system) && <p className="text-sm text-gray-500">Owners are managed with the host commands.</p>}
       {actions.includes("assign") && <Assignment key={user.id} user={user} {...options} />}
       <div className="flex flex-wrap gap-2">
         {actions.map((action) => action !== "assign" &&

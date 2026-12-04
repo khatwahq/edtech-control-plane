@@ -1,3 +1,4 @@
+import { Archive, ArchiveRestore } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -44,7 +45,10 @@ export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; r
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!busy) { setFailures([]); setOpen(next); } }}>
       <AlertDialogTrigger asChild>
-        <Button variant={restore ? "secondary" : "danger"} size="sm">{verb} {count}</Button>
+        <Button variant="ghost" size="lg" className="hover:bg-gray-50/15 hover:text-white space-x-2">
+          {restore ? <ArchiveRestore className="w-4 h-4" aria-hidden="true" /> : <Archive className="w-4 h-4" aria-hidden="true" />}
+          <span>{verb} {count}</span>
+        </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogTitle>{verb} {count} {count === 1 ? "client" : "clients"}?</AlertDialogTitle>
@@ -59,17 +63,17 @@ export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; r
           </div>
         </AlertDialogDescription>
         {failures.length > 0 && (
-          <div role="alert" className="mt-3 space-y-1 rounded-control border border-error bg-error-soft p-3 text-label text-ink">
+          <div role="alert" className="mt-3 space-y-1 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-gray-900">
             <p className="font-medium">Not {restore ? "restored" : "archived"}:</p>
             <ul className="list-disc ps-5">
               {failures.map((failure) => <li key={failure.name}>{failure.name}: {failure.reason}</li>)}
             </ul>
           </div>
         )}
-        <div className="mt-4 flex justify-end gap-2">
-          <AlertDialogCancel asChild><Button variant="secondary" disabled={busy}>{failures.length ? "Close" : "Cancel"}</Button></AlertDialogCancel>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
+          <AlertDialogCancel asChild><Button variant="outline" disabled={busy}>{failures.length ? "Close" : "Cancel"}</Button></AlertDialogCancel>
           {!failures.length && (
-            <Button variant={restore ? "primary" : "danger"} disabled={busy} onClick={() => void run()}>
+            <Button variant={restore ? "default" : "destructive"} disabled={busy} onClick={() => void run()}>
               {verb} {count === 1 ? "client" : "clients"}
             </Button>
           )}
