@@ -46,6 +46,14 @@ column choice, sorting, selection with bulk archive/restore, the side sheet with
 - **The bundle passed 500 kB** (Vite's warning) with the Radix and TanStack additions. Split per route when part 2 lands.
 - **The pin picker inside the sheet is still a native `<select>`**, as are the forms (Client, Contact, Server). They move to
   the Select primitive in part 2.
+- Review notes (independent review of PR #21, verdict MERGE, no blocker):
+  - After a partial bulk failure the selection stays; confirming again sends the refused clients on the refreshed
+    list's version, a second explicit decision but without the change being visible. Drop failed rows from the
+    selection, or show what changed, in part 2.
+  - The selection bar counts every selected row, while the bulk action keeps only rows matching the tab (archived or
+    not); the two can differ if a list ever mixes statuses.
+  - The "Checked the first 200" note on Overview says "active clients and servers"; the server scan is not limited to
+    active servers. Reword.
 
 ### From: Deployment readiness (recorded 2026-12-04)
 
