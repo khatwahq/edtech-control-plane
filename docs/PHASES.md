@@ -445,6 +445,37 @@ An independent read-only review (fresh-context subagent) of `a8a9fd6..ce7fd9b` f
   and nonce code. Also confirmed: no browser storage, no export, contact data kept out of URLs, exact dependency
   pins, and no test assertion weakened (the audit hostile-values test allows only the banner's own image).
 
+### From: Review notes on PR #22, proxy mode behind a host nginx (recorded 2026-12-04)
+
+An independent read-only review (fresh-context subagent) of `9ff9a07..e0be002` found no BLOCKER. Its notes, to address
+before or right after the first shared-server install:
+
+- **Host processes are trusted proxies.** Caddy trusts the `web` gateway /32, and every connection to the loopback port
+  arrives from it. So does any host process or `network_mode: host` container, or an SSRF in another site on the
+  server that can set headers. Such a caller can forge X-Forwarded-For, which defeats the lockout, the throttles and
+  `PANEL_ALLOWED_IPS`. It is not reachable from outside. Hardening options: nginx sends a secret header that Caddy
+  requires before it trusts the forwarded headers, or nginx connects over a unix socket.
+- **The gateway assumption.** It holds for iptables Docker 28/29 with the userland proxy on and off (hairpin
+  MASQUERADE), and is less certain with the nftables backend. The smoke test ran on Docker Desktop, so runbook step
+  12's audit-IP check is the proof on Linux and stays mandatory.
+- **Runbook step 2:** add `nginx -T 2>/dev/null | grep -E 'real_ip|set_real_ip_from'` and stop on any match (a global
+  `real_ip_header X-Forwarded-For` would make `$remote_addr` client-controlled). Also require Compose 2.24.4 or later,
+  which `ports: !override` and `sysctls: !reset` need; an older one merges in 80/443 and fails on the taken ports,
+  without exposing anything.
+- **Runbook step 10:** run certbot only if the panel's site is enabled
+  (`test -L /etc/nginx/sites-enabled/control-plane-panel.conf && certbot ...`). If step 9 was undone, certbot could
+  otherwise pick another block.
+- **Runbook step 9's undo** runs `systemctl reload nginx`, but nothing was reloaded before. Drop that reload, so nobody
+  else's pending nginx edits get applied.
+- **Steps 7, 12 and 19** hard-code 8090; use `$PORT` from `PANEL_LOCAL_PORT`.
+- **`backup.sh`'s `PANEL_MODE` parsing** fails closed (exit 2) on a comment, CRLF or a bad value. Leading whitespace or
+  `export PANEL_MODE=proxy` reads as standalone and gives a misleading exit 3. Share check-env's `value_of` instead.
+- **Forgetting the second `-f`** starts project `control-plane` with an empty `pgdata`. Ports 80/443 make it fail and
+  step 8 catches it, but the stray empty volumes stay behind.
+- **Stale docstring and a hard-coded address.** `core/net.py:11` still says "the entry the nearest proxy appended";
+  with two proxies it is the entry nginx wrote. `deploy/smoke/smoke-proxy.sh` hard-codes the rogue address
+  `172.30.247.200`, so it ignores `PANEL_WEB_SUBNET`.
+
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 
 - The recovery codes' "download once" was removed in PR 2c (the review read it as an export, which the no-export rule
