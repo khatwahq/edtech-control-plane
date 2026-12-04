@@ -105,11 +105,19 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
     two clients) and `deploy/smoke/smoke-proxy.sh`, which runs the real site file in an nginx container in front of the
     real proxy-mode stack and checks the published ports (127.0.0.1:PORT only), the headers, two simulated clients with
     forged headers counted on their own addresses, and an untrusted peer refused.
-  - **Who is trusted**: anything that can open a connection to `127.0.0.1:PANEL_LOCAL_PORT` on the host arrives from the
-    gateway and is believed, which means any process on the server itself. Those are already inside the trust boundary
-    (root on the host can read `deploy/.env`); the port is not reachable from outside (loopback bind; ufw is not
-    involved). Containers of the other systems sit on other Docker networks, which Docker isolates from the panel's; a
-    container on the panel's own `web` network is an untrusted peer (the smoke test's step 6).
+  - **Known weakness: any local process can forge the client address.** Anything that can open a connection to
+    `127.0.0.1:PANEL_LOCAL_PORT` on the host arrives from the gateway and is believed. That is **any process on the
+    server, any user, not only root**: the other systems' code, a `network_mode: host` container, or an SSRF in one of
+    the other sites that lets an attacker set headers. Such a caller sends its own `X-Forwarded-For` and
+    `X-Forwarded-Proto` and Django believes them. That **bypasses the login lockout and the per-IP throttles** (a new address on every
+    attempt) **and the `PANEL_ALLOWED_IPS` allowlist** (any allowed address can be claimed). It does not bypass the
+    password, TOTP or any permission check, and the port is not reachable from outside (loopback bind). **This is
+    accepted for the shared test server only. The permanent panel runs standalone** (deploy/RUNBOOK.md: its own server,
+    where the edge trusts no proxy). The mitigation, recorded under "Before first real use" in PHASES.md: host nginx
+    sends a secret header that Caddy requires before it trusts the forwarded headers, or nginx reaches Caddy over a unix
+    socket that only nginx's user can open. Containers of the other systems sit on other Docker networks, which Docker
+    isolates from the panel's; a container on the panel's own `web` network is an untrusted peer (the smoke test's
+    step 6).
   - **HSTS and headers**: set once, as on a standalone server. nginx adds no security header (and certbot is run without
     `--hsts`); Caddy adds HSTS only when nginx said the client used HTTPS (`X-Forwarded-Proto: https` from the trusted
     peer) and the response carries none; Django and the SPA image set the rest. `X-Forwarded-Proto: https` from nginx is

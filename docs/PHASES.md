@@ -152,6 +152,20 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 ## Before first real use
 
+### From: Proxy mode on a shared server, PR #22 (recorded 2026-12-04)
+
+- Proxy mode trusts every local process: anything on the server that can reach `127.0.0.1:PANEL_LOCAL_PORT` can set
+  `X-Forwarded-For` and bypass the login lockout, the per-IP throttles and the IP allowlist
+  (SECURITY_AND_PERMISSIONS.md §2, "Shared server"). This is accepted for the shared **test** server only; the
+  permanent panel runs standalone (deploy/RUNBOOK.md). Before proxy mode serves real use, do one of:
+  - host nginx sends a secret header (a random value from `deploy/.env`, rendered into the site file mode 0600 or read
+    from an nginx include only root can read) and `Caddyfile.proxy` trusts `X-Forwarded-*` only on requests that carry
+    it, otherwise it uses the TCP peer; or
+  - nginx reaches Caddy over a unix socket in a directory only nginx's user and the edge's uid can open, with no TCP
+    port published at all.
+  Then add a smoke check where a local process without the secret (or the socket) forges `X-Forwarded-For` and is
+  counted on its own address.
+
 ### From: Deployment readiness (recorded 2026-12-04)
 
 - Run the restore drill of `deploy/RESTORE.md` on the server and record the result (the Phase 1 acceptance item "one

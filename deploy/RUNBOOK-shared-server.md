@@ -5,8 +5,9 @@ ports 80 and 443 and serves other sites from `/etc/nginx/sites-enabled/`, certbo
 certificates, ufw allows 22/80/443 only, and Docker with Compose v2 is installed.
 
 The panel runs in **proxy mode** (`deploy/compose.proxy.yml`): its own containers, networks and volumes, published on
-the server's loopback only (`127.0.0.1:8090`). The host's nginx gets **one new site file** for the panel's domain and
-proxies to it; certbot gets **one new certificate** for that domain. Nothing else on the server changes:
+the server's loopback only (`127.0.0.1:8090` by default, `PANEL_LOCAL_PORT`). The host's nginx gets **one new site
+file** for the panel's domain and proxies to it; certbot gets **one new certificate** for that domain. Nothing else
+on the server changes:
 
 - no Docker install, no ufw or fail2ban change, no SSH change, no package upgrade;
 - no existing nginx file is edited, moved or removed; every nginx change is tested with `nginx -t` before the reload;
@@ -58,8 +59,10 @@ services the other systems use.
 ## 2. Pre-flight checks (they change nothing)
 
 ```sh
-docker version --format 'docker {{.Server.Version}}'; docker compose version --short
+docker version --format 'docker {{.Server.Version}}'
+v=$(docker compose version --short); printf '%s\n' 2.24.4 "${v#v}" | sort -V -C && echo "compose $v OK" || echo "STOP: compose $v is older than 2.24.4"
 nginx -t 2>&1 | tail -1
+nginx -T 2>/dev/null | grep -E 'real_ip|set_real_ip_from' && echo "STOP: real_ip directives found" || echo "no real_ip directives"
 systemctl is-active nginx
 certbot --version
 ss -ltn | grep -E '[:.]8090\b' || echo "port 8090 free"
@@ -73,9 +76,14 @@ free -h | head -2; df -h / | tail -1
 
 **You should see**, line by line:
 
-- `docker 29...` and `5...` (or any 2.x and later Compose).
+- `docker 29...`, then `compose <version> OK`. **If it says `STOP: compose ... is older than 2.24.4`, stop**: the
+  proxy file needs Compose 2.24.4 or later (`ports: !override`, `sysctls: !reset`); an older one would merge in the
+  standalone ports 80/443. Do not upgrade Docker on this shared server yourself; tell its owner.
 - `nginx: configuration file /etc/nginx/nginx.conf test is successful`. **If the test already fails, stop**: the
   server's nginx is broken before you started; do not change it, tell its owner.
+- `no real_ip directives`. **If it prints any line and `STOP: real_ip directives found`, stop**: with `real_ip_header`
+  / `set_real_ip_from` in the server's nginx, `$remote_addr` can be the address a client claims, and the panel's login
+  lockout could be bypassed. Do not change the other sites' configuration; tell the developer.
 - `active`, then `certbot 2.9...` or later.
 - `port 8090 free`, `subnet 172.30.247.0/24 free`, `no route to 172.30.247.0/24`, `no control-plane project yet`.
 - `4` (none of the panel's files exists yet).
@@ -194,18 +202,20 @@ Every compose command on this server names **both** files; the second one makes 
 
 ```sh
 cd /opt/control-plane
+PORT=$(grep '^PANEL_LOCAL_PORT=' deploy/.env | cut -d= -f2); PORT=${PORT:-8090}; echo "panel port $PORT"
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml build
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml run --rm migrate
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
 sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
-ss -ltn | grep -E '[:.]8090\b'
+ss -ltn | grep -E "[:.]$PORT\b"
 D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
-curl -sS -H "Host: $D" -H "X-Forwarded-Proto: https" http://127.0.0.1:8090/api/health/; echo
+curl -sS -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
 ```
 
-**You should see:** `Built` lines; migrate's `OK` lines (or `No migrations to apply.`); seven services `Up`, healthy
-except `beat`, and ports **only** on `edge`: `127.0.0.1:8090->8090/tcp` (never `0.0.0.0`, never 80 or 443); one `ss`
-line listening on `127.0.0.1:8090`; then `{"status":"ok"}`.
+**You should see:** `panel port 8090` (or the port you set); `Built` lines; migrate's `OK` lines (or
+`No migrations to apply.`); seven services `Up`, healthy except `beat`, and ports **only** on `edge`:
+`127.0.0.1:<PORT>->8090/tcp` (never `0.0.0.0`, never 80 or 443); one `ss` line listening on `127.0.0.1:<PORT>`; then
+`{"status":"ok"}`. (`<PORT>` is the number printed on the first line; inside the container the edge always uses 8090.)
 
 If `up` fails with `port is already allocated` or `Pool overlaps`: nothing else was changed. Run
 `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml down` (no `-v`), pick another port or subnet as
@@ -239,7 +249,8 @@ test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
 && nginx -t
 ```
 
-**You should see:** `server_name panel.213-199-62-206.sslip.io;`, `proxy_pass http://127.0.0.1:8090;`, then
+**You should see:** `server_name panel.213-199-62-206.sslip.io;`, `proxy_pass http://127.0.0.1:<PORT>;` (8090 unless
+you set `PANEL_LOCAL_PORT`), then
 `nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` and `... test is successful`.
 
 - **Only if the test is successful**, reload (a reload keeps every open connection of the other sites):
@@ -250,22 +261,37 @@ test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
   ```
   **You should see:** `active`; `301 https://panel.213-199-62-206.sslip.io/api/health/` (the panel itself sends plain
   HTTP to HTTPS; there is no certificate yet, that is step 10); `OTHER SITES UNCHANGED`.
-- **If the test failed** (or anything above is not what you should see), **undo** without reloading anything:
+- **If the test failed**, **undo** without reloading anything (nothing was reloaded, so the running nginx never loaded
+  the panel's file):
   ```sh
   rm -f /etc/nginx/sites-enabled/control-plane-panel.conf
-  nginx -t && systemctl reload nginx
+  nginx -t 2>&1 | tail -1
   ```
-  **You should see:** `test is successful`; the server is back to how it was. Send the `nginx -t` error lines to the
-  developer. (`/etc/nginx/sites-available/control-plane-panel.conf` stays, unused; remove it with `rm` before trying
-  this step again.)
+  **You should see:** `test is successful`; the server is back to how it was. Send the earlier `nginx -t` error lines
+  to the developer. Do **not** reload nginx here: nothing of the panel was loaded, and a reload would also apply any
+  pending edit someone else made to the other sites.
+- **Only if the test passed and you already reloaded**, but a line after the reload is not what you should see: the
+  running nginx now serves the panel's block, so taking it out needs the same tested reload:
+  `rm -f /etc/nginx/sites-enabled/control-plane-panel.conf && nginx -t && systemctl reload nginx`, then
+  `/root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"`. **You should
+  see:** `test is successful`, then `OTHER SITES UNCHANGED`.
+- In both cases `/etc/nginx/sites-available/control-plane-panel.conf` stays, unused; remove it with `rm` before trying
+  this step again.
 
 ## 10. The certificate: certbot, for this domain only
 
 ```sh
 D=$(grep '^PANEL_DOMAIN=' /opt/control-plane/deploy/.env | cut -d= -f2)
 certbot certificates 2>/dev/null | grep 'Certificate Name' | tee /root/panel-certs-before.txt
-certbot --nginx -d "$D" --redirect
+if test -L /etc/nginx/sites-enabled/control-plane-panel.conf; then
+  certbot --nginx -d "$D" --redirect
+else
+  echo "STOP: the panel's nginx site is not enabled; finish step 9 first. certbot was NOT run."
+fi
 ```
+
+certbot runs only while the panel's own site is enabled: without it, certbot could choose another site's server block
+for this name and edit that file. If you see `STOP: ...`, do step 9 again (with its checks) before this step.
 
 certbot may ask for an email or the terms only if this server never used it before (answer them); it must not ask
 which names to include (`-d` names exactly one). Do **not** add `--hsts`: the panel sends HSTS itself, once.
@@ -339,7 +365,8 @@ every visitor as one address.
 Then **from your computer** (not the server), check that nothing of the panel answers from outside:
 
 ```sh
-for p in 8090 5432 6379 8000 8080; do nc -vz -w 5 <server-ip> $p; done
+PORT=8090   # or the PANEL_LOCAL_PORT you set in step 5
+for p in $PORT 5432 6379 8000 8080; do nc -vz -w 5 <server-ip> $p; done
 ```
 
 **You should see:** five failures (`timed out` or `refused`). If any says `succeeded`, stop the panel
@@ -411,7 +438,7 @@ sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml 
 ```
 
 **You should see:** `backup: OK ...`, the new hash, `OK` from check-env, the build, migrations, `UPDATE DONE`, then
-the services as in step 7 (ports only `127.0.0.1:8090->8090/tcp`). Run step 12 again. The nginx site and the
+the services as in step 7 (ports only `127.0.0.1:<PORT>->8090/tcp`). Run step 12 again. The nginx site and the
 certificate need nothing: they do not change with the panel's code. If the developer says a commit changed
 `deploy/nginx/panel.conf.template`, they will give you the exact steps.
 
@@ -473,7 +500,10 @@ first (step 14), and keep your offline `deploy/.env`. Each block names only the 
 | Where | What you see | What to do |
 | --- | --- | --- |
 | step 2 | `nginx -t` fails before you changed anything | stop; the server's nginx was already broken; tell its owner |
-| step 2 | port 8090 or the subnet in use | pick a free port / `/24` as step 2 says, set it in step 5 |
+| step 2 | `STOP: compose ... older than 2.24.4` | stop; do not upgrade Docker on a shared server yourself; tell its owner |
+| step 2 | `STOP: real_ip directives found` | stop; the client address could be forged through nginx; tell the developer |
+| step 10 | `STOP: the panel's nginx site is not enabled` | certbot did not run; redo step 9, then step 10 |
+| step 2 | the port (8090 by default) or the subnet in use | pick a free port / `/24` as step 2 says, set it in step 5 |
 | step 3 | `Permission denied (publickey)` on clone | the deploy key is not on GitHub or was pasted wrong |
 | step 5 | `FIX: ...` lines | fix each named variable in `nano deploy/.env`, run the check again |
 | step 7 | build `Killed` or exit 137 | not enough free memory: ask before adding swap on a shared server |
@@ -481,7 +511,7 @@ first (step 14), and keep your offline `deploy/.env`. Each block names only the 
 | step 7 | a service `Restarting` or `unhealthy` | `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --tail 50 <service>` |
 | step 8 | `proxies 1` | `PANEL_MODE`/the second `-f` file is missing: you started compose.prod.yml alone; `down` it (no `-v`) and redo step 7 |
 | step 9 | `nginx -t` fails | the undo block in step 9; nothing was reloaded |
-| step 9 | `502 Bad Gateway` | the panel is not running on 127.0.0.1:8090: step 7's `ps` |
+| step 9 | `502 Bad Gateway` | the panel is not running on `127.0.0.1:$PORT` (`PANEL_LOCAL_PORT`, default 8090): step 7's `ps` and `ss` |
 | step 10 | certbot error | it changed nothing; read its message (DNS, rate limit); try again later |
 | step 12 | your sign-in shows `127.0.0.1` or a `172.` address | stop; tell the developer (the lockout would key on the proxy) |
 | step 12 | `SPA check failed` or HSTS count not `1` | send the printed lines to the developer; never add headers in nginx |
