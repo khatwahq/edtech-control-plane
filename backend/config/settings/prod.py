@@ -20,11 +20,17 @@ ALLOWED_HOSTS = checked_hosts(env_list("DJANGO_ALLOWED_HOSTS"))
 if not ALLOWED_HOSTS:
     raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS is required in production")
 
-# Production always runs behind exactly one proxy: the Caddy edge on the same host (deploy/edge/Caddyfile) terminates
-# TLS, sets X-Forwarded-Proto and sets X-Forwarded-For to the client address it saw (ARCHITECTURE.md §9). Never expose
-# gunicorn directly.
+# Production always runs behind proxies on the same host; never expose gunicorn directly (ARCHITECTURE.md §9).
+#   1 (default): standalone server. The Caddy edge (deploy/edge/Caddyfile) terminates TLS and sets X-Forwarded-For to
+#     the client address it saw.
+#   2: shared server (deploy/compose.proxy.yml). Host nginx terminates TLS and sets X-Forwarded-For to its peer; the
+#     edge trusts only nginx and appends its own peer. The client is then the second entry from the right.
+# Either way the entry Django reads was written by a proxy, never by the client (SECURITY_AND_PERMISSIONS.md §2).
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": 1}
+NUM_PROXIES = env_int("DJANGO_NUM_PROXIES", 1)
+if NUM_PROXIES not in (1, 2):
+    raise ImproperlyConfigured("DJANGO_NUM_PROXIES must be 1 (standalone server) or 2 (behind host nginx)")
+REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": NUM_PROXIES}
 SECURE_SSL_REDIRECT = True
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"  # never the console in production
 # HSTS in two steps: start at 300 s, raise to a long value once TLS is verified (configuration, not code).

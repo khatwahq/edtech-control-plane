@@ -10,8 +10,8 @@ from accounts.models import LoginLock
 from audit.models import AuditEvent
 from core.net import lockout_network
 
-from .conftest import PASSWORD, login, make_user, new_client
-from .test_login import _login
+from .conftest import PASSWORD, login, make_user, new_client, post
+from .test_login import LOGIN, _login
 
 pytestmark = pytest.mark.django_db
 
@@ -79,3 +79,34 @@ def test_concurrent_failures_lock_once_at_threshold():
             future.result(timeout=20)
     lock = LoginLock.objects.get(user=staff)
     assert lock.failures == 5 and lock.locked_until is not None
+
+
+# --- shared server: host nginx, then the Caddy edge (deploy/compose.proxy.yml, DJANGO_NUM_PROXIES=2) ----------------
+
+EDGE_PEER = "172.30.247.1"  # what gunicorn sees: the edge on the panel's own network
+
+
+def _through_nginx(user, client_ip: str, forged: str | None):
+    """A login as it arrives behind host nginx and the edge: nginx wrote the client's TCP address, the edge appended
+    its peer (the host side of the published port), and a client-sent header, if nginx had kept it, comes first."""
+    forwarded = ", ".join([*([forged] if forged else []), client_ip, EDGE_PEER])
+    return post(
+        new_client(),
+        LOGIN,
+        {"email": user.email, "password": "wrong"},
+        REMOTE_ADDR="172.30.247.2",
+        HTTP_X_FORWARDED_FOR=forwarded,
+    )
+
+
+def test_behind_host_nginx_the_lock_keys_on_the_client_and_ignores_a_forged_header(user, settings):
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 2}
+    staff, _ = user
+    for i in range(5):  # one client, a different forged address on every attempt
+        assert _through_nginx(staff, "198.51.100.7", forged=f"10.9.{i}.1").status_code == 400
+    # Another client through the same chain, forging the first client's address: counted on its own network.
+    assert _through_nginx(staff, "198.51.100.8", forged="198.51.100.7").status_code == 400
+    counted = {lock.network: lock.failures for lock in LoginLock.objects.filter(user=staff)}
+    assert counted == {"198.51.100.7/32": 5, "198.51.100.8/32": 1}  # never a forged address, never the edge
+    assert LoginLock.objects.get(user=staff, network="198.51.100.7/32").locked_until is not None
+    assert LoginLock.objects.get(user=staff, network="198.51.100.8/32").locked_until is None

@@ -127,6 +127,18 @@ def test_env_example_placeholders_are_refused_in_production():
     assert result.returncode != 0 and "placeholder" in result.stderr
 
 
+def test_prod_counts_two_proxies_behind_host_nginx():
+    result = _prod(DJANGO_NUM_PROXIES="2")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["proxies"] == 2
+
+
+def test_prod_refuses_any_other_proxy_count():
+    for value in ("0", "3", "two"):
+        result = _prod(DJANGO_NUM_PROXIES=value)
+        assert result.returncode != 0 and "DJANGO_NUM_PROXIES" in result.stderr, value
+
+
 def test_prod_throttle_ignores_a_spoofed_forwarded_for(client, settings):
     """Loads the project's real prod REST_FRAMEWORK (not a value set here) and runs the anonymous throttle through it:
     behind nginx, a client that forges X-Forwarded-For is still counted by the address nginx appended."""

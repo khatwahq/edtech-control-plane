@@ -1,0 +1,24 @@
+# LOCAL SMOKE TEST ONLY (deploy/smoke/smoke-proxy.sh): a stand-in for the shared server's host nginx, running the
+# panel's real site file (deploy/nginx/panel.conf.template, rendered, with an HTTPS listener added as certbot would),
+# and a private network for simulated clients with fixed addresses. Never used on a server.
+name: control-plane-smoke-nginx
+
+services:
+  nginx:
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    volumes:
+      - ${SMOKE_DIR:?set by smoke-proxy.sh}/panel.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${SMOKE_DIR}/tls:/etc/nginx/tls:ro
+    # The host, as the container reaches it: where the panel's edge listens on loopback (Docker Desktop).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      clients:
+        ipv4_address: 10.250.0.10
+
+networks:
+  clients:
+    name: control-plane-smoke-clients
+    ipam:
+      config:
+        - subnet: 10.250.0.0/24

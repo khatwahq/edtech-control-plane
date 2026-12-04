@@ -1,0 +1,62 @@
+# The edge in proxy mode (deploy/compose.proxy.yml): the panel on a shared server, behind the host's own nginx, which
+# owns ports 80 and 443 and the certificate (certbot). Caddy here manages no certificate and speaks plain HTTP on
+# port 8090 inside the container; compose publishes that port on the host's loopback only (127.0.0.1:PANEL_LOCAL_PORT).
+#
+# The chain: client --HTTPS--> host nginx --HTTP, 127.0.0.1--> Caddy --> gunicorn (/api/) or the SPA image.
+#
+# Values come from the environment (deploy/compose.proxy.yml passes exactly these):
+#   PANEL_PROXY_PEER     the one address Caddy accepts forwarding headers from: the host side of the published port,
+#                        as the container sees it (the gateway of the panel's own `web` network, a fixed /32). A
+#                        connection from the host's 127.0.0.1 arrives from that address; nothing else does.
+#   PANEL_ALLOWED_IPS    as in deploy/edge/Caddyfile, matched against the real client address.
+#   PANEL_HSTS_SECONDS   HSTS max-age, as in deploy/edge/Caddyfile.
+#
+# Client address (docs/SECURITY_AND_PERMISSIONS.md §2, "Shared server"): host nginx replaces X-Forwarded-For with the
+# TCP peer it saw. Caddy trusts only PANEL_PROXY_PEER, so it keeps that value and appends its own peer; from anyone
+# else it replaces the header with the peer. Django counts two proxies (DJANGO_NUM_PROXIES=2) and takes the entry
+# nginx wrote: a client's own X-Forwarded-For never reaches that position.
+#
+# Headers: as in deploy/edge/Caddyfile. host nginx adds none (deploy/nginx/panel.conf.template), so each header is set
+# once: HSTS here unless Django already set it, everything else by the SPA image or Django.
+
+{
+	admin off
+	skip_install_trust
+	# No certificates of any kind: nginx terminates TLS.
+	auto_https off
+	servers {
+		protocols h1
+		trusted_proxies static {$PANEL_PROXY_PEER}
+		# Read X-Forwarded-For from the right: the first address that is not a trusted proxy is the client.
+		trusted_proxies_strict
+	}
+}
+
+# Container healthcheck only: loopback inside the container, never published.
+http://127.0.0.1:2080 {
+	bind 127.0.0.1
+	respond "ok" 200
+}
+
+http://:8090 {
+	# The client reached host nginx over HTTPS (nginx sets X-Forwarded-Proto from its own scheme, and only the trusted
+	# peer's value survives here): HSTS then, once, unless the upstream set it.
+	@https header X-Forwarded-Proto https
+	header @https ?Strict-Transport-Security "max-age={$PANEL_HSTS_SECONDS}"
+	header -Server
+
+	request_body {
+		max_size 1MB
+	}
+
+	route {
+		# Optional IP allowlist, on the real client address (client_ip honours only the trusted peer's header).
+		@not_allowed not client_ip {$PANEL_ALLOWED_IPS}
+		respond @not_allowed "Forbidden" 403 {
+			close
+		}
+
+		reverse_proxy /api/* backend:8000
+		reverse_proxy spa:8080
+	}
+}

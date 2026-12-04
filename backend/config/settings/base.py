@@ -194,8 +194,8 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     # Client address for throttling. 0 = no proxy: always REMOTE_ADDR, X-Forwarded-For is ignored (local dev, tests).
-    # prod.py sets 1: production always runs behind exactly one proxy, the Caddy edge on the same host, which sets
-    # X-Forwarded-For to the address it saw; DRF then takes the last entry, which a client cannot forge.
+    # prod.py sets 1 or 2 (DJANGO_NUM_PROXIES): the Caddy edge alone, or host nginx then the edge (proxy mode). Each
+    # proxy writes the address it saw itself, so the entry DRF reads was written by a proxy, never by the client.
     "NUM_PROXIES": 0,
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
 }

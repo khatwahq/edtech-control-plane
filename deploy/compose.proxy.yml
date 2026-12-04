@@ -1,0 +1,42 @@
+# Proxy mode: the panel on a SHARED server, behind the host's existing nginx (deploy/RUNBOOK-shared-server.md).
+# Always used together with compose.prod.yml, as the second file:
+#
+#   docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d --build
+#
+# What changes against the standalone server (compose.prod.yml alone, deploy/RUNBOOK.md):
+#   - The edge binds neither 80 nor 443 and manages no certificate. It serves plain HTTP on the host's loopback only,
+#     127.0.0.1:${PANEL_LOCAL_PORT:-8090}; host nginx terminates TLS (certbot) and proxies to it.
+#   - Its own compose project, networks and volumes (control-plane-panel*), so nothing collides with the other stacks.
+#   - The `web` network has a fixed subnet: its gateway is the host side of the published port, the ONE peer the edge
+#     trusts for X-Forwarded-For (deploy/edge/Caddyfile.proxy). Pick a subnet no other network on the server uses.
+#   - Django counts two proxies (host nginx, then Caddy) when it reads the client address.
+# Unchanged: postgres and redis publish nothing, every resource limit and hardening option, the image digests.
+name: control-plane-panel
+
+services:
+  edge:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.proxy", "--adapter", "caddyfile"]
+    # Replaces the base file's 80/443: the loopback port only. host nginx is the only client.
+    ports: !override
+      - "127.0.0.1:${PANEL_LOCAL_PORT:-8090}:8090"
+    environment:
+      PANEL_PROXY_PEER: ${PANEL_WEB_GATEWAY:-172.30.247.1}/32
+    # No privileged port inside the container any more.
+    sysctls: !reset {}
+
+  backend:
+    environment:
+      # host nginx, then the edge: the client address is the entry nginx wrote (config/settings/prod.py).
+      DJANGO_NUM_PROXIES: "2"
+
+networks:
+  web:
+    name: control-plane-panel-web
+    ipam:
+      config:
+        - subnet: ${PANEL_WEB_SUBNET:-172.30.247.0/24}
+          gateway: ${PANEL_WEB_GATEWAY:-172.30.247.1}
+  data:
+    name: control-plane-panel-data
+  egress:
+    name: control-plane-panel-egress
