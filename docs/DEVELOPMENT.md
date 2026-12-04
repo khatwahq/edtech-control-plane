@@ -145,6 +145,20 @@ No inline script, no `eval`, no `'unsafe-inline'` anywhere. Two libraries insert
   a hash cannot work. It tags its element with the nonce: nginx writes `$request_id` (128 random bits) into the page's
   `csp-nonce` meta tag and into the header on every response, and `src/cspNonce.ts` hands it to the library and removes
   the tag. The nonce allows styles only.
+- **Radix Select** renders one fixed `<style>` element in its list (it hides the scrollbar). `components/ui/select.tsx`
+  passes it the same per-response nonce (`cspNonce()`); no new hash and no `'unsafe-inline'`.
+
+Everything else sets styles through CSSOM, which CSP does not restrict: Radix positions popovers, menus and tooltips
+through React's `style` prop (React assigns `element.style`, never an HTML `style` attribute), TanStack Table renders
+no styles, and the dashboard's bar chart sizes its bars with SVG geometry attributes (`width`), not with a style.
+**A new UI library is checked before it is added**: grep its build for `dangerouslySetInnerHTML`, `createElement("style")`,
+`insertRule`, `innerHTML` and `cssText`, and load every page that uses it under the production CSP (below) with the
+console open.
+
+**Browser check under the production CSP**: build the SPA image (`docker build -t cp-spa frontend`), run it with a
+proxy in front that sends `/api/` to a backend and the rest to the image (the production edge, or a local Caddy), then
+open each page in Chrome, open its menus, selects, dialogs and sheets, and look for `securitypolicyviolation` events or
+"Refused to apply" console errors. There must be none.
 
 **HSTS is not set by this image**: it does not terminate TLS. The edge sets `Strict-Transport-Security` on every
 HTTPS response that has none (the two steps in SECURITY_AND_PERMISSIONS.md §2, "Edge"). `verify-spa.mjs --url` refuses

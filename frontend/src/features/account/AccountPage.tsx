@@ -22,8 +22,8 @@ function when(value: string): string {
 /**
  * My account and security: only what the API offers the signed-in user. Profile (read only: there is no profile edit
  * endpoint), own sessions (list, sign one out), recovery codes (replace, after the step-up the base query asks for)
- * and a harmless step-up test. There is no change-password endpoint for a signed-in user (docs/PHASES.md): the
- * password is changed with the reset link from the sign-in page. Recovery codes live only in this page's memory.
+ * and a harmless step-up test; and the effective permissions (moved here from Overview). There is no change-password
+ * endpoint for a signed-in user (docs/PHASES.md): the password is changed with the reset link from the sign-in page. Recovery codes live only in this page's memory.
  */
 export function AccountPage() {
   const me = useMe();
@@ -32,6 +32,9 @@ export function AccountPage() {
   const [regenerate, regenerateState] = useRegenerateRecoveryCodesMutation();
   const [testStepUp, testState] = useStepUpTestMutation();
   const [codes, setCodes] = useState<string[] | null>(null);
+  const permissions = Object.entries(me.permissions ?? {})
+    .filter(([, scope]) => scope === "all" || scope === "own")
+    .sort(([a], [b]) => a.localeCompare(b));
 
   async function replaceCodes() {
     const request = regenerate();
@@ -58,6 +61,24 @@ export function AccountPage() {
           An Owner changes names and emails. To change your password, sign out and use "Forgot password" on the sign-in
           page.
         </p>
+      </section>
+      <section aria-labelledby="permissions-heading" className="space-y-2">
+        <h2 id="permissions-heading" className="text-body font-semibold text-ink">Your permissions</h2>
+        <p className="text-caption text-ink-muted">
+          As the server reports them now. &quot;own&quot; means only your own records. The server checks every request.
+        </p>
+        {permissions.length ? (
+          <ul aria-label="Effective permissions" className="divide-y divide-border rounded-control border border-border bg-surface text-label">
+            {permissions.map(([key, scope]) => (
+              <li key={key} className="flex justify-between gap-4 px-3 py-2">
+                <span className="font-mono">{key}</span>
+                <span className="text-ink-muted">{scope}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-label text-ink">You have no permissions yet. Ask an Owner for a role.</p>
+        )}
       </section>
       {me.dangerous_suspended_until ? (
         <p role="status" className="flex items-start gap-2 rounded-control border border-info bg-info-soft p-3 text-label text-ink">

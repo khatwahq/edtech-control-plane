@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { apiError, meWith, page, requestsOf, signOutFromMenu } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { type ClientDetail, fleetApi } from "./fleetApi";
@@ -40,6 +40,13 @@ async function openClient(user: ReturnType<typeof userEvent.setup>) {
   return within(await screen.findByRole("dialog", { name: "Client A" }));
 }
 
+/** Opens the client's sheet on its Contacts tab. */
+async function openContacts(user: ReturnType<typeof userEvent.setup>) {
+  const panel = await openClient(user);
+  await user.click(panel.getByRole("tab", { name: /^Contacts/ }));
+  return panel;
+}
+
 describe("Clients page: gating", () => {
   it("without a clients permission: no link and no data, even on a direct URL", async () => {
     const { fetch } = renderApp("/clients", meWith("servers.view"), serve());
@@ -60,24 +67,52 @@ describe("Clients page: gating", () => {
 });
 
 describe("Clients page: filters", () => {
-  it("applies the filters to the URL and to the request, and back to page 1", async () => {
+  it("applies the search, a status tab and a filter to the URL and to the request, and back to page 1", async () => {
     const user = userEvent.setup();
     const { router, fetch } = renderApp("/clients?page=3", VIEW, serve());
     await screen.findByRole("button", { name: "Client A" });
-    const filters = within(screen.getByRole("form", { name: "Filter clients" }));
-    await user.type(filters.getByLabelText("Search"), "Client A");
-    await user.selectOptions(filters.getByLabelText("Stage"), "live");
-    await user.selectOptions(filters.getByLabelText("Status"), "all");
-    await user.click(filters.getByRole("button", { name: "Apply filters" }));
-    await waitFor(() => expect(router.state.location.search).toBe("?search=Client+A&stage=live&status=all"));
-    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/?search=Client+A&stage=live&include_archived=true"));
+    await user.type(screen.getByRole("searchbox", { name: "Search clients" }), "Client A");
+    await waitFor(() => expect(router.state.location.search).toBe("?search=Client+A"), { timeout: 3000 }); // applied as typed (debounced), page 1
+    await user.click(within(screen.getByRole("group", { name: "Client status" })).getByRole("button", { name: /^Live/ }));
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("combobox", { name: "Kind" }));
+    await user.click(await screen.findByRole("option", { name: "Internal" }, { timeout: 3000 }));
+    await waitFor(() => expect(router.state.location.search).toBe("?search=Client+A&stage=live&kind=internal"), { timeout: 3000 });
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/?search=Client+A&stage=live&kind=internal"));
+  });
+
+  it("status \"all\" in the URL still asks for archived clients too", async () => {
+    const { fetch } = renderApp("/clients?status=all", VIEW, serve());
+    await screen.findByRole("button", { name: "Client A" });
+    expect(requestsOf(fetch)).toContain("GET /api/clients/?include_archived=true");
+  });
+
+  it("each status tab shows the server's count for the same search, one row per count request", async () => {
+    const user = userEvent.setup();
+    const { router, fetch } = renderApp("/clients?search=north", VIEW, serve());
+    await screen.findByRole("button", { name: "Client A" });
+    const tabs = within(screen.getByRole("group", { name: "Client status" }));
+    await waitFor(() => expect(tabs.getByRole("button", { name: /^Archived/ })).toHaveTextContent("Archived1"));
+    expect(requestsOf(fetch)).toEqual(expect.arrayContaining([
+      "GET /api/clients/?search=north&page_size=1",
+      "GET /api/clients/?search=north&stage=uat&page_size=1",
+      "GET /api/clients/?search=north&stage=live&page_size=1",
+      "GET /api/clients/?search=north&status=suspended&page_size=1",
+      "GET /api/clients/?search=north&status=archived&page_size=1",
+    ]));
+    expect(tabs.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
+    await user.click(tabs.getByRole("button", { name: /^Archived/ }));
+    await waitFor(() => expect(router.state.location.search).toBe("?search=north&status=archived"));
+    expect(tabs.getByRole("button", { name: /^Archived/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("reads the filters from the URL it was opened with", async () => {
+    const user = userEvent.setup();
     const { fetch } = renderApp("/clients?kind=internal&support_policy=continue&page=2", VIEW, serve());
     await screen.findByRole("button", { name: "Client A" });
     expect(requestsOf(fetch)).toContain("GET /api/clients/?support_policy=continue&kind=internal&page=2");
-    expect(screen.getByLabelText("Kind")).toHaveValue("internal");
+    await user.click(screen.getByRole("button", { name: "Filter, 2 active" }));
+    expect(await screen.findByRole("combobox", { name: "Kind" })).toHaveTextContent("Internal");
   });
 });
 
@@ -135,7 +170,7 @@ describe("Clients page: versioned writes", () => {
     const panel = await openClient(user);
     await user.click(panel.getByRole("button", { name: "Archive" }));
     const confirm = within(await screen.findByRole("alertdialog", { name: "Archive Client A?" }));
-    expect(requestsOf(fetch).some((line) => line.includes("archive"))).toBe(false);
+    expect(requestsOf(fetch).some((line) => line.includes("/archive/"))).toBe(false);
     await user.click(confirm.getByRole("button", { name: "Cancel" }));
     expect(archived).toEqual([]);
     await user.click(panel.getByRole("button", { name: "Archive" }));
@@ -157,7 +192,7 @@ describe("Clients page: contacts are personal data", () => {
       }
       return undefined;
     }));
-    const panel = await openClient(user);
+    const panel = await openContacts(user);
     expect(panel.getByText(PERSON.email)).toBeVisible();
     await user.click(panel.getByRole("button", { name: "Add contact" }));
     const form = within(screen.getByRole("dialog", { name: "Add a contact to Client A" }));
@@ -178,7 +213,7 @@ describe("Clients page: contacts are personal data", () => {
 
     await user.keyboard("{Escape}");
     // the panel closes asynchronously; until then the page behind it is hidden from assistive technology
-    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await signOutFromMenu(user);
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     // The login page empties the cache once the protected pages are gone; nothing of the clients pages comes back.
     const clientQueries = () => Object.keys(store.getState().api.queries).filter((key) => key.startsWith("getClient"));
@@ -200,7 +235,7 @@ describe("Clients page: contacts are personal data", () => {
       }
       return undefined;
     }));
-    const panel = await openClient(user);
+    const panel = await openContacts(user);
     await user.click(panel.getByRole("button", { name: `Edit contact ${PERSON.name}` }));
     const form = within(screen.getByRole("dialog", { name: "Edit contact" }));
     await user.clear(form.getByLabelText("Phone"));
@@ -223,7 +258,7 @@ describe("Clients page: contacts are personal data", () => {
       }
       return undefined;
     }));
-    const panel = await openClient(user);
+    const panel = await openContacts(user);
     await user.click(panel.getByRole("button", { name: "Remove" }));
     const confirm = within(await screen.findByRole("alertdialog", { name: "Remove this contact?" }));
     // someone else edited the contact; a refresh brings version 2 while the dialog is open

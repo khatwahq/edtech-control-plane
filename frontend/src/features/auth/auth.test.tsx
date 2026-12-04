@@ -5,6 +5,7 @@ import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
 
 import { routes } from "@/app/router";
+import { signOutFromMenu } from "@/test/api";
 import { api } from "@/lib/api/api";
 import { requestStepUp } from "@/lib/api/stepUp";
 
@@ -237,7 +238,7 @@ describe("signed in", () => {
   it("signs out: the server destroys the session and the app goes to login", async () => {
     const sent = stubApi({ "GET /api/me/": [200, ME], "POST /api/auth/logout/": [204, null] });
     const router = renderApp("/");
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Sign out" }));
+    await signOutFromMenu(userEvent.setup());
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(sent.some((s) => s.key === "POST /api/auth/logout/")).toBe(true);
   });

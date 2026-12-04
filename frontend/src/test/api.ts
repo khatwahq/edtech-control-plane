@@ -1,4 +1,11 @@
 import type { Me } from "@/lib/api/api";
+import { screen } from "@testing-library/react";
+
+/** Signs out through the header's user menu (where the Sign out item lives). */
+export async function signOutFromMenu(user: { click: (element: Element) => Promise<void> }) {
+  await user.click(await screen.findByRole("button", { name: /^User menu/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+}
 
 /** A staff user with exactly these permissions (all scope). */
 export function meWith(...keys: string[]): Me {

@@ -32,6 +32,8 @@ export interface AuditFilters {
   since: string;
   until: string;
   cursor: string;
+  /** The server's page size (50 by default, 200 at most); "" leaves the default. */
+  page_size?: string;
 }
 
 /** The `cursor` of a page link the server returned, or "" (the link itself is never followed as a URL). */

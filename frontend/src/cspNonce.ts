@@ -16,4 +16,9 @@ const nonce = meta?.content ?? "";
 if (nonce !== PLACEHOLDER && /^[0-9a-f]{32}$/.test(nonce)) globalThis.__webpack_nonce__ = nonce;
 meta?.remove(); // read once; not left in the document
 
-export {};
+
+
+/** The per-response style nonce, for libraries that take it as a prop (Radix Select's viewport `<style>`). */
+export function cspNonce(): string | undefined {
+  return globalThis.__webpack_nonce__;
+}

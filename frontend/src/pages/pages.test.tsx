@@ -6,7 +6,7 @@ import { renderApp } from "@/test/renderApp";
 const base: Me = { id: "u1", email: "op@example.test", name: "Op Erator", permissions: {} };
 
 describe("home page", () => {
-  it("shows who is signed in, their permissions and links only to pages they can open, without numbers", async () => {
+  it("shows who is signed in and links only to pages they can open, without numbers they may not read", async () => {
     renderApp("/", {
       ...base,
       roles: [{ id: "r1", name: "Support" }],
@@ -17,8 +17,7 @@ describe("home page", () => {
     expect(screen.getByText(/with the role Support/)).toBeInTheDocument();
     const pages = within(screen.getByRole("region", { name: "Your pages" }));
     expect(pages.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/roles", "/staff", "/audit", "/account"]);
-    const permissions = within(screen.getByRole("list", { name: "Effective permissions" }));
-    expect(permissions.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["audit.viewall", "users.viewown"]);
+    expect(screen.queryByRole("list", { name: "Effective permissions" })).toBeNull(); // on My account now
     expect(screen.getByText(/users.manage/).closest("li")).toHaveTextContent("takes effect");
     expect(screen.getByRole("main").textContent).not.toMatch(/\b\d+ (clients|servers|deploys|releases|events)\b/i);
   });
@@ -27,7 +26,7 @@ describe("home page", () => {
     renderApp("/", base);
     const pages = within(await screen.findByRole("region", { name: "Your pages" }));
     expect(pages.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/account"]);
-    expect(screen.getByText("You have no permissions yet. Ask an Owner for a role.")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Key figures" })).toBeNull();
   });
 
   it("ignores inherited or unknown permission values", async () => {

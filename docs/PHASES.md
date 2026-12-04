@@ -25,6 +25,28 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
+### From: UI overhaul part 1 (recorded 2026-12-04)
+
+Done in the UI-foundation PR: shadcn-style primitives, `DataTable`, toolbar, status tabs, `StatCard`, the collapsible
+sidebar and user menu, the Overview dashboard and the Clients page (tabs with counts, instant search, Filter popover,
+column choice, sorting, selection with bulk archive/restore, the side sheet with Details / Contacts / Releases). Part 2
+(Servers, Releases, Roles with the permission editor as tabs and switches, Staff, Audit) follows. Notes:
+
+- **Sorting orders the page on screen only.** The list endpoints have no `ordering` parameter; with more than one page
+  (50 rows), a sort does not reorder across pages. Needed endpoint change: an allow-listed `ordering` on
+  `/api/clients/` (and later the other lists).
+- **Counts cost one request each.** The status tabs and the dashboard ask the list endpoints with `page_size=1` (five
+  requests for the Clients tabs, about fifteen for a full reader's Overview). Fine at today's size; a single
+  `/api/summary/` returning the counts per permission would replace them. Sidebar counts are not shown until such an
+  endpoint exists.
+- **"Needs attention" reads one page of 200** active clients and servers. Beyond 200 it says so ("Checked the first
+  200"); a server-side `attention` filter would make it complete.
+- **The Clients "All" tab is the server's default list (archived excluded)**; archived clients are under their own tab,
+  and `?status=all` in the URL still lists everything.
+- **The bundle passed 500 kB** (Vite's warning) with the Radix and TanStack additions. Split per route when part 2 lands.
+- **The pin picker inside the sheet is still a native `<select>`**, as are the forms (Client, Contact, Server). They move to
+  the Select primitive in part 2.
+
 ### From: Deployment readiness (recorded 2026-12-04)
 
 Done in the deployment-readiness PR: `deploy/compose.prod.yml` (gunicorn, worker, beat, postgres, redis, the SPA image

@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { signedInRefresh } from "@/lib/api/signOutBroadcast";
 import { meWith, page } from "@/test/api";
@@ -27,6 +28,7 @@ describe("sign-out in another tab", () => {
     }));
     window.history.pushState({}, "", "/clients?client=c1");
     render(<App />);
+    await userEvent.setup().click(await screen.findByRole("tab", { name: /^Contacts/ }));
     expect(await screen.findByText(CONTACT_EMAIL)).toBeVisible();
 
     // what another tab's sign-out sends (Header and the 401 handler announce it)
