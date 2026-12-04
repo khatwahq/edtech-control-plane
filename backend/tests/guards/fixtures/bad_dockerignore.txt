@@ -1,0 +1,5 @@
+# A .dockerignore that excludes env files only at the root of the build context: src/.env still gets in.
+node_modules
+dist
+.env
+.env.*

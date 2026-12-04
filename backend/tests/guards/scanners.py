@@ -634,6 +634,29 @@ def scan_image_pins(text: str, path: Path) -> list[str]:
     return violations
 
 
+# --- build contexts: no env file can enter a production image ------------------------------------------------------
+#
+# The .dockerignore of every production image's build context must exclude env files at ANY depth (``**/.env`` and
+# ``**/.env.*``; a root-only ``.env`` lets ``src/.env`` through), or be allowlist-only: a ``*`` line, with no ``!``
+# re-include that names an env file (deploy/edge/.dockerignore).
+
+PRODUCTION_DOCKERIGNORES = ("backend/.dockerignore", "frontend/.dockerignore", "deploy/edge/.dockerignore")
+
+
+def scan_dockerignore_env(text: str, path: Path) -> list[str]:
+    lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+    reincluded_env = [line for line in lines if line.startswith("!") and ".env" in line]
+    if reincluded_env:
+        return [f"{_rel(path)}: re-includes an env file ({reincluded_env[0]!r})"]
+    if "*" in lines:
+        return []  # allowlist-only context
+    return [
+        f"{_rel(path)}: does not exclude {pattern!r} (env files at any depth must stay out of the image)"
+        for pattern in ("**/.env", "**/.env.*")
+        if pattern not in lines
+    ]
+
+
 # --- credential writers: the account row is locked and its status checked before any credential write -----------------
 #
 # A heuristic over the modules that write credentials (docs/DEVELOPMENT.md, "Credential writers"): in every function,

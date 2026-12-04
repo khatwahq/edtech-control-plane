@@ -242,6 +242,33 @@ def test_proof_image_pin_guard_catches_bad_example():
     assert len(violations) == 9, violations
 
 
+# 6c. no env file in a production image's build context -----------------------------------------------------------
+
+
+def test_production_dockerignores_exclude_env_files_at_any_depth():
+    if not (s.REPO_ROOT / "docker-compose.dev.yml").is_file():
+        if os.environ.get("CI"):
+            pytest.fail("the repository root is not mounted in CI")
+        pytest.skip("only backend/ is mounted here (backend-only container)")
+    violations: list[str] = []
+    for name in s.PRODUCTION_DOCKERIGNORES:
+        path = s.REPO_ROOT / name
+        if not path.is_file():
+            violations.append(f"{name}: missing (a production image's build context needs one)")
+            continue
+        violations += s.scan_dockerignore_env(_read(path), path)
+    assert violations == []
+
+
+def test_proof_dockerignore_guard_catches_bad_examples():
+    root_only = s.scan_dockerignore_env(_read(FIX / "bad_dockerignore.txt"), FIX / "bad_dockerignore.txt")
+    assert len(root_only) == 2, root_only  # root-only .env and .env.* miss nested files
+    reinclude = s.scan_dockerignore_env("*\n!Caddyfile\n!config/.env\n", FIX / "allowlist")
+    assert len(reinclude) == 1, reinclude  # allowlist that lets an env file back in
+    assert s.scan_dockerignore_env("*\n!Caddyfile\n", FIX / "allowlist") == []
+    assert s.scan_dockerignore_env("node_modules\n**/.env\n**/.env.*\n", FIX / "good") == []
+
+
 # --- review of PR #2: snippets the first version missed ----------------------------------------------------------
 
 

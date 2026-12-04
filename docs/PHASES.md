@@ -129,6 +129,19 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 - Off-site copies of the database backups: by hand until then (RUNBOOK step 16); an automatic, encrypted copy off the
   server, with its own freshness alert.
 - Raise HSTS to one year after a week of working HTTPS (RUNBOOK step 17).
+- Review NOTEs on the last fix commit of the deployment-readiness PR (fresh-context subagent, read-only):
+  - `backup.sh`: a run killed between `ln` and `rm` (or before `ln`) leaves a `.partial.XXXXXXXX` file in the backup
+    folder, a hard link to the dump or a half-written one. Retention matches only `control-plane-*.dump`, so these are
+    never removed and keep the dump's data on disk (mode 0600) after the dump expires. Clean up stale `.partial.*`
+    files older than a day at the start of each run.
+  - `RESTORE.md` step 5: after a disconnect `$NEW` is empty (the doc says to retype `R=` but not `NEW=` or `OLD=`). The
+    first rename then commits and the second fails, leaving no database under `POSTGRES_DB` (nothing is lost; the live
+    data is under `$OLD`). Tell the operator to retype `NEW=` and `OLD=`, refuse to run with either empty, and document
+    how to undo a half-done rename.
+  - `RUNBOOK.md` step 10: `install` replaces an existing destination, so a rerun in the same second overwrites the
+    earlier server-side copy (the same file). Use a no-overwrite copy.
+  - `RUNBOOK.md` step 10: `shred -u /home/<your-user>/control-plane-*.env` destroys every file in the home folder that
+    matches the pattern, not only the copy just made. Shred the exact printed name instead.
 
 ### From: Review notes on PR 2d (recorded 2026-12-04; moved here by the deployment-readiness PR)
 
