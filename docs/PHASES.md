@@ -426,6 +426,25 @@ matches** (BRAND.md, "Style match with the Deal CRM").
   with disk I/O errors; CI runs both. The CSP was checked in Chrome against the production build served with the nginx
   policy (nonce substituted) on every page and dialog: zero violations.
 
+### From: Review notes on the PR #21 rework (recorded 2026-12-04)
+
+An independent read-only review (fresh-context subagent) of `a8a9fd6..ce7fd9b` found no BLOCKER. Its notes:
+
+- `lib/useUrlFilters.ts`: the writer's state is module-level, so nothing resets it between routers or tests. A test
+  that ends with unrendered writes could, if the next test's first query matches one of them, leave later entries in
+  place. Unlikely; a test-only reset or keying the state by router would rule it out.
+- `lib/useUrlFilters.ts:20`: `indexOf` should be `lastIndexOf`. Replace-only writes can repeat a query in the queue
+  (A, B, A); a render of A then drops only up to the first A. Contrived, and only matters if a later outside
+  navigation lands on B.
+- Sidebar "Settings" points to the first visible Admin page, which is Audit for an audit-only reader: cosmetic, not
+  an escalation.
+- `vite.config.ts`: the global 15 s test timeout could hide slow or hanging tests.
+- react-day-picker 9 brings @date-fns/tz, date-fns-jalali and a hijri converter as transitive dependencies (bundle
+  weight).
+- Confirmed unchanged: permission gating, 409 and `stale_version` handling, step-up and host-key flows, the CSP file
+  and nonce code. Also confirmed: no browser storage, no export, contact data kept out of URLs, exact dependency
+  pins, and no test assertion weakened (the audit hostile-values test allows only the banner's own image).
+
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 
 - The recovery codes' "download once" was removed in PR 2c (the review read it as an export, which the no-export rule
