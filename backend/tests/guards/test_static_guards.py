@@ -407,3 +407,45 @@ def test_proof_network_import_guard_catches_bad_example():
         _read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=s.NETWORK_MODULE_ALLOWED
     )
     assert allowed == []
+
+
+# 13. no data export from the frontend ---------------------------------------------------------------------------------
+
+
+def _frontend_sources() -> list[Path]:
+    if not s.FRONTEND_SRC.is_dir():
+        if os.environ.get("CI"):
+            pytest.fail("frontend/src not found in CI")
+        pytest.skip("frontend/src is not mounted here (backend-only container)")
+    return [p for p in sorted(s.FRONTEND_SRC.rglob("*")) if p.is_file() and p.suffix in {".ts", ".tsx", ".js", ".jsx"}]
+
+
+def test_frontend_offers_no_export_or_download():
+    violations: list[str] = []
+    for path in _frontend_sources():
+        violations += s.scan_frontend_exports(_read(path), path)
+    violations += s.scan_frontend_export_dependencies(_read(s.FRONTEND_SRC.parent / "package.json"))
+    assert violations == []
+
+
+def test_export_guard_has_no_exception():
+    """Nothing in the frontend may export, not even the recovery codes (written down by hand since PR 2c)."""
+    assert dict(s.EXPORT_EXCEPTIONS) == {}
+
+
+def test_proof_export_guard_catches_bad_example():
+    found = s.scan_frontend_exports(_read(FIX / "bad_export.tsx.txt"), FIX / "x.tsx", rel="frontend/src/features/x.tsx")
+    kinds = {line.split(": ")[1] for line in found}
+    assert kinds == {
+        "a Blob", "URL.createObjectURL", "a download attribute", "a save-file call",
+        "window.print (printing a page is an export)", "a copy-to-clipboard call", "a data-URL file",
+        "an export file type", "a CSV, spreadsheet or PDF library",
+    }  # fmt: skip
+    assert [line.split(":")[1] for line in found if "library" in line] == ["1", "2"]
+    # the recovery codes' file, which once had a download, gets no allowance
+    there = s.scan_frontend_exports(
+        _read(FIX / "bad_export.tsx.txt"), FIX / "x.tsx", rel="frontend/src/features/auth/RecoveryCodes.tsx"
+    )
+    assert len(there) == len(found)
+    deps = s.scan_frontend_export_dependencies('{"dependencies": {"react": "19.0.0", "xlsx": "0.18.5"}}')
+    assert deps == ["frontend/package.json: depends on xlsx: the panel offers no export of any kind"]

@@ -1,0 +1,10 @@
+import Papa from "papaparse";
+import * as XLSX from "xlsx";
+const file = new Blob([Papa.unparse(rows)], { type: "text/csv" });
+const href = URL.createObjectURL(file);
+anchor.download = "clients.csv";
+const link = <a href={href} download="clients.csv">Export</a>;
+saveAs(file, "clients.xlsx");
+window.print();
+void navigator.clipboard.writeText(contacts.join("\n"));
+const inline = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,13 @@ export function LoginPage() {
   const next = safeNext(params.get("next"));
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
+  // The one place the cache is emptied on sign-out: sign-out, an ended session (401) and a sign-out in another tab all
+  // end here. By the time this page mounts, the protected pages have unmounted, so
+  // nothing can fetch their data (client contacts included) again: empty the cache now. Anything still in flight is
+  // dropped when it answers, as its cache entry no longer exists. Declared before useCsrfQuery, so it runs first.
+  useEffect(() => {
+    dispatch(api.util.resetApiState());
+  }, [dispatch]);
   useCsrfQuery(); // sets the CSRF cookie before the first POST
   const [step, setStep] = useState<"password" | "totp">("password");
   const [useRecovery, setUseRecovery] = useState(false);

@@ -169,6 +169,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | CORS | `corsheaders`, `CORS_*` settings or `Access-Control-Allow-Origin` anywhere in the repo; any `Access-Control-*` header on a response |
 | image digests | a Dockerfile `FROM` (other than an earlier stage or `scratch`) or a compose/workflow `image:` (`.yml` or `.yaml`, block or flow style) that is not `<image>:<tag>@sha256:<64 hex>`, including an image named through a build argument; the scan must find the backend and SPA Dockerfiles, the dev compose file and the CI workflow |
 | browser storage | `localStorage`, `sessionStorage`, `indexedDB`, an `Authorization` header or a bearer token in `frontend/src` (ESLint enforces the same) |
+| no data export | in `frontend/src`: a `Blob`, `URL.createObjectURL`, a `download` attribute, a save-file call (`saveAs`, `showSaveFilePicker`), `window.print`, the clipboard API, a `data:` URL file, a CSV/Excel/PDF MIME type, or an import of a CSV, spreadsheet or PDF library; in `frontend/package.json`: a dependency on such a library. There is no exception (the recovery codes are written down by hand since PR 2c); a test pins the empty exception list |
 | app boundaries | an app importing another app's modules other than `services`/`models` (`core` excepted); the guard's app list must equal the project's own `INSTALLED_APPS` |
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
@@ -355,7 +356,53 @@ gunicorn directly, and never put a second proxy in front without changing this v
   a raw JSON dump.
 - **Secrets shown once** (recovery codes): keep them in component state only. Call `reset()` on the mutation's request
   as soon as it settles, so the API cache does not keep them either; never browser storage.
-- **Tests**: `src/test/renderApp.tsx` renders the real routes for a given `/api/me/` answer with `fetch` stubbed.
+- **Navigation groups**: the sidebar has Overview, then the groups of `NAV_GROUPS`: **Operations** (Clients, Servers,
+  Releases), **Business** (no page yet) and **Admin** (Roles, Staff, Audit log). A group is shown only if the user may
+  open at least one of its pages, so Business stays hidden until it has one. A new page goes into its group with the
+  permissions that open it, and its route wraps it in `RequirePermission` with the same list (`clientReaders`,
+  `serverReaders`, `releaseReaders` match the server's `*_READERS`). A direct URL without the permission shows the "no
+  access" page and sends no request for the page's data.
+- **List pages** (Clients, Servers, Releases): the filters live in the URL (`useFilterSet`: a form edits a draft,
+  "Apply" writes it and goes back to page 1), the page number is the server's (`page`), and the side panel's record id
+  is the only other URL value (`?client=`, `?server=`, `?release=`). Nothing else goes in the URL: never a contact's
+  name, email or phone, never a code or a token.
+- **Versioned writes**: a form opens on the record and its `version` (`useVersionedDraft`) and sends only the fields
+  the person changed, with that version. On 409 `stale_version` the API layer puts the server's `current` record into
+  the cache (the panel shows it with no second request) and the form replays the person's own changes on it
+  (`rebase`): fields only someone else changed show their new value, fields this person changed keep what they typed
+  (if both changed the same field, the form shows this person's value and the panel behind shows the other), and
+  nothing is saved until the person saves again, on the new version. 428 `version_required` says the page is out of
+  date and keeps the edit. Archive, restore, withdraw, removing a contact and taking a server off its client go through
+  `ConfirmAction`, which keeps the version on screen when the dialog opened; assigning a server keeps the version from
+  when the client was chosen. A change that arrives in between makes the server refuse (409), so a confirmation never
+  applies to a state the person did not see.
+- **Personal data** (client contacts): only in component state and the in-memory API cache. Never in the URL, browser
+  storage or the console; a contact write's answer is dropped from the mutation state once it settles.
+- **Sign-out empties the cache in one place**: the login page, when it mounts. Sign-out, a 401 (an ended session) and
+  a sign-out in another tab all end there; by then the protected pages have unmounted, so none can fetch its data
+  again, and an answer still in flight is dropped (its cache entry is gone). Emptying the cache earlier, while pages
+  are mounted, makes them refetch. A sign-out (or a 401) is announced to the panel's other tabs on a
+  `BroadcastChannel` (`signOutBroadcast.ts`, a fixed word, nothing stored), and each goes to its login page. The
+  signed-in user (`/api/me/`) is asked again when a tab regains focus and, in a browser without `BroadcastChannel`,
+  every 60 s as well, so a session ended elsewhere is found by its 401 within a minute at most.
+- **Redux DevTools are off in every build**, development included: actions carry passwords, link tokens,
+  authenticator codes and client contacts.
+- **Server address and host key**: editable in the server form by `servers.manage` only while the server is
+  `planned`; afterwards only through "Change address or host key" (`servers.set_host_key`), where the server's 403
+  `step_up_required` opens the step-up dialog for a fresh authenticator code each time and the request is sent once
+  more. Both places show why these fields decide where deployments go. The fingerprint is public and shown as is.
+- **No data export** (the owner's rule): the panel offers no CSV, Excel or PDF, no download, print or "copy all", and
+  builds no file in the browser. The company's records (client contacts above all) stay in the panel, where every
+  read is permission-checked and every change audited; a file leaves that control for good. The guard "no data
+  export" enforces it, with no exception: since PR 2c even the recovery codes are written down by hand (§5.2 of
+  SECURITY_AND_PERMISSIONS.md).
+- **Releases**: the page says that releases are records only and not trusted for deployment. A release with an
+  integrity alert is marked in the list and explained in its panel ("this tag moved to a different commit after it
+  was first recorded"), and nothing calls a release safe or deployable. "Check now" honours the server's cooldown: on
+  429 it is disabled for `retry_after` seconds with a countdown and is not sent again meanwhile.
+- **Tests**: `src/test/renderApp.tsx` renders the real routes for a given `/api/me/` answer with `fetch` stubbed;
+  `src/test/api.ts` has the shared helpers (a user with given permissions, the API error shape, a page of results,
+  the list of requests sent).
 
 ## Merging
 

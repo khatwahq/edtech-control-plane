@@ -1,0 +1,67 @@
+import { type ReactNode, useState } from "react";
+import { toast } from "sonner";
+
+import { describeApiError } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
+
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
+} from "./alert-dialog";
+import { Button } from "./button";
+import { FormError } from "./input";
+
+/**
+ * A confirmed write on a versioned record (archive, restore, withdraw, remove a contact, take a server off its client):
+ * the trigger opens a dialog that says what will happen, and the `version` on screen at that moment is kept. Confirming
+ * runs `run` with that version, never a newer one that arrived while the dialog was open: if the record changed
+ * meanwhile, the server refuses with 409 `stale_version` instead of applying the write to a state the person did not
+ * see. The refusal stays in the dialog with the current record in the cache (the page behind shows it); confirming
+ * again is a new decision, made on the version the refusal reported.
+ */
+export function ConfirmAction({ trigger, title, description, confirmLabel, success, danger, version, run }: {
+  trigger: string;
+  title: string;
+  description: ReactNode;
+  confirmLabel: string;
+  success: string;
+  danger?: boolean;
+  version: number;
+  run: (version: number) => Promise<{ error?: unknown }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(version);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    const result = await run(seen);
+    setBusy(false);
+    if (result.error) {
+      setError(result.error);
+      const current = (result.error as Partial<ApiError>).code === "stale_version" ? (result.error as ApiError).version : undefined;
+      if (current !== undefined) setSeen(current);
+      return;
+    }
+    setOpen(false);
+    toast.success(success);
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
+      <AlertDialogTrigger asChild>
+        <Button variant={danger ? "danger" : "secondary"} size="sm">{trigger}</Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription asChild><div className="space-y-2">{description}</div></AlertDialogDescription>
+        <div className="mt-3"><FormError message={error ? describeApiError(error) : null} /></div>
+        <div className="mt-4 flex justify-end gap-2">
+          <AlertDialogCancel asChild><Button variant="secondary">Cancel</Button></AlertDialogCancel>
+          <Button variant={danger ? "danger" : "primary"} disabled={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

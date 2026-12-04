@@ -1,6 +1,8 @@
 import { Navigate, type RouteObject } from "react-router";
 
-import { auditReaders, roleReaders, staffReaders } from "@/components/layout/navigation";
+import {
+  auditReaders, clientReaders, releaseReaders, roleReaders, serverReaders, staffReaders,
+} from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { AccountPage } from "@/features/account/AccountPage";
 import { AuditPage } from "@/features/audit/AuditPage";
@@ -10,7 +12,10 @@ import { LoginPage } from "@/features/auth/LoginPage";
 import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
+import { ClientsPage } from "@/features/fleet/ClientsPage";
+import { ServersPage } from "@/features/fleet/ServersPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
+import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { OverviewPage } from "@/pages/OverviewPage";
@@ -35,6 +40,11 @@ export const routes: RouteObject[] = [
               { index: true, element: <OverviewPage /> },
               { path: "account", element: <AccountPage /> },
               { path: "account/security", element: <Navigate to="/account" replace /> },
+              // Operations
+              { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
+              { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
+              { path: "releases", element: <RequirePermission anyOf={releaseReaders}><ReleasesPage /></RequirePermission> },
+              // Admin
               { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
               { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
               { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },

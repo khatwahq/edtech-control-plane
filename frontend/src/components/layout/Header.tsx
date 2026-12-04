@@ -1,21 +1,22 @@
 import { LogOut, ShieldCheck } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 
-import { useAppDispatch } from "@/app/hooks";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { Button } from "@/components/ui/button";
 import { useLogoutMutation } from "@/features/auth/authApi";
-import { api, type Me } from "@/lib/api/api";
+import type { Me } from "@/lib/api/api";
+import { announceSignedOut } from "@/lib/api/signOutBroadcast";
 
 /** Top bar: who is signed in, their account security page, and sign-out. */
 export function Header({ me }: { me: Me }) {
   const [logout, state] = useLogoutMutation();
-  const dispatch = useAppDispatch();
   const navigate = useNavigate();
 
   async function signOut() {
     await logout(); // the server destroys the session record; whatever it answers, nothing is kept here
-    dispatch(api.util.resetApiState());
+    announceSignedOut(); // the other tabs of the panel leave their pages and empty their caches too
+    // The login page empties the API cache when it mounts, once these pages are gone: emptying it here, while they are
+    // still mounted, would make them fetch their data (client contacts included) again.
     navigate("/login", { replace: true });
   }
 

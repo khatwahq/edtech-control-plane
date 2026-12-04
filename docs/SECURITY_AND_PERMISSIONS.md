@@ -230,7 +230,7 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
 
 ### 5.2 Recovery codes
 
-- 10 codes at TOTP enrolment, each 10 characters from a 32-symbol alphabet (50 bits), shown once, downloadable once.
+- 10 codes at TOTP enrolment, each 10 characters from a 32-symbol alphabet (50 bits), shown once, written down or copied by hand (no download: the panel offers no export of any kind, since PR 2c).
   Stored as HMAC-SHA256 with a server pepper (`DATA_KEK`-derived). Single use.
 - A recovery code replaces TOTP for one login only. That session must enrol a new TOTP before anything else. Then all other
   sessions are revoked, the unused codes are replaced, **dangerous permissions are suspended for 24 h**, and the user
@@ -550,6 +550,25 @@ and every error text). A token that is not ASCII letters, digits and underscores
 `not_configured` before any connection, because the HTTP library's own header check would quote it in its error. A
 poll's result changes the poll state only if no newer poll has started since. The poll talks to one fixed host over verified TLS, follows no redirect, reads at most 1 MiB
 per response and 5 pages per list, and makes one attempt per poll; failures are fixed codes, never response text.
+
+### 6.2c The fleet and releases pages (phase 2 PR 2c): what the UI hides, what the server enforces
+
+The pages only shape what a person sees; every rule is the server's, checked on every request.
+
+| The UI | The server |
+| --- | --- |
+| shows Clients, Servers and Releases in the sidebar (Operations) and opens their routes only with a reader permission (`clients.view`/`manage`; `servers.view`/`manage`/`set_host_key`; `releases.view`/`manage`); a direct URL without one shows "no access" and requests nothing | refuses every read without a reader permission (403) and scopes every queryset with `for_user` |
+| shows create, edit, archive, restore, contact and assignment controls only with `clients.manage` or `servers.manage`, "Check now" and withdraw/restore only with `releases.manage` | refuses each write without its permission, whatever the UI showed |
+| offers only the next server statuses, disables decommissioning and warns about unassigning while the client is live and active | refuses a backward status move (400) and taking a live client's server away (409 `client_live`) |
+| puts the address and fingerprint in the server form only while `planned` (with `servers.manage`), and otherwise shows them read only or behind "Change address or host key" (with `servers.set_host_key`) | refuses a host change after `planned` without `servers.set_host_key` (403 `host_key_permission_required`) and asks a fresh step-up for every host-key change (403 `step_up_required`, purpose `servers.set_host_key`, single use) |
+| sends the version the person saw and replays their edits on a 409 | refuses a missing version (428) and a stale one (409 `stale_version` with the current state): no write silently replaces another |
+| disables "Check now" for the 429's `retry_after` | enforces the 60 s cooldown for every caller |
+| keeps contacts out of the URL, storage and console; empties its cache when the login page opens, which every sign-out, 401 and other-tab sign-out leads to; asks `/api/me/` again when a tab regains focus (and every 60 s in a browser without `BroadcastChannel`); keeps Redux DevTools off in every build | sends contacts only to holders of a client permission, never writes them to the audit log, and answers 401 to every request of an ended session |
+| sends, with a confirmation or an assignment, the version on screen when the person decided | refuses it with 409 if the record changed meanwhile |
+| offers no export of any kind (a guard test fails on export code) | has no export endpoint |
+
+The step-up proof lives on the server only. The authenticator code typed in the step-up dialog goes to
+`/api/auth/step-up/` in the request body and nowhere else: not into the URL, browser storage or the API cache's state.
 
 ### 6.3 Default roles at first install (4)
 

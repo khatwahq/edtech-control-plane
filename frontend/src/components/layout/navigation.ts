@@ -1,4 +1,6 @@
-import { KeyRound, LayoutDashboard, ScrollText, Users, type LucideIcon } from "lucide-react";
+import {
+  Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users, type LucideIcon,
+} from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
 import type { Me } from "@/lib/api/api";
@@ -13,22 +15,62 @@ export interface NavItem {
   anyPermission?: string[];
 }
 
+/** A heading in the sidebar and its entries. A group with no entry this user may open is not shown at all. */
+export interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
 export const staffReaders = ["users.view", "users.manage"];
 export const roleReaders = ["roles.manage", ...staffReaders];
 export const auditReaders = ["audit.view"];
+// The same lists the server reads with (fleet CLIENT_READERS / SERVER_READERS, releases RELEASE_READERS).
+export const clientReaders = ["clients.view", "clients.manage"];
+export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
+export const releaseReaders = ["releases.view", "releases.manage"];
 
-/** Sidebar entries. Feature PRs add their pages here with the permission that gates them. */
-export const NAV_ITEMS: NavItem[] = [
-  { label: "Overview", to: "/", icon: LayoutDashboard },
-  { label: "Roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
-  { label: "Staff", to: "/staff", icon: Users, anyPermission: staffReaders },
-  { label: "Audit log", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
+export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
+
+/**
+ * The panel's sections (decision 28): Operations, Business, Admin. Feature PRs add their pages to a group with the
+ * permissions that open them; Business has no page yet, so it is never shown.
+ */
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Operations",
+    items: [
+      { label: "Clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
+      { label: "Servers", to: "/servers", icon: Server, anyPermission: serverReaders },
+      { label: "Releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
+    ],
+  },
+  { label: "Business", items: [] },
+  {
+    label: "Admin",
+    items: [
+      { label: "Roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
+      { label: "Staff", to: "/staff", icon: Users, anyPermission: staffReaders },
+      { label: "Audit log", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
+    ],
+  },
 ];
+
+/** Every entry, home first, in sidebar order. */
+export const NAV_ITEMS: NavItem[] = [HOME_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
+
+function canOpen(me: Me, { permission, anyPermission }: NavItem): boolean {
+  return (!permission || hasPermission(me, permission)) &&
+    (!anyPermission || anyPermission.some((key) => hasPermission(me, key)));
+}
 
 /** The entries this user may open, as the server reported their permissions. UI only: the server checks again. */
 export function visibleNavItems(me: Me, items: NavItem[] = NAV_ITEMS): NavItem[] {
-  return items.filter(({ permission, anyPermission }) =>
-    (!permission || hasPermission(me, permission)) &&
-    (!anyPermission || anyPermission.some((key) => hasPermission(me, key))),
-  );
+  return items.filter((item) => canOpen(me, item));
+}
+
+/** The groups with at least one entry this user may open, each with only those entries. */
+export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGroup[] {
+  return groups
+    .map((group) => ({ ...group, items: visibleNavItems(me, group.items) }))
+    .filter((group) => group.items.length > 0);
 }

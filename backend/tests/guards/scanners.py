@@ -933,3 +933,62 @@ def scan_network_imports(source: str, path: Path, rel: str | None = None) -> lis
                 violations.append(f"{rel}:{node.lineno}: imports {name}; network code lives only in releases.github")
                 break
     return violations
+
+
+# --- 13. no data export from the frontend ----------------------------------------------------------------------------
+#
+# The owner's rule (decision 29 in the owner's numbering; DEVELOPMENT.md "Frontend pages"): the panel offers no export
+# of any kind. No CSV, Excel or PDF, no download or "copy all" button, no file built in the browser. Client contacts
+# are personal data, and the panel is where the company's records stay. Every pattern below is a way to hand data to a
+# file or the clipboard.
+#
+# No exception: the recovery codes shown once at authenticator enrolment are written down by hand (PR 2c removed their
+# download). An entry here would need the owner's decision and a written reason.
+
+EXPORT_EXCEPTIONS: dict[str, set[str]] = {}
+_EXPORT_LIBRARIES = (
+    "papaparse", "xlsx", "exceljs", "sheetjs", "jspdf", "pdfmake", "pdf-lib", "react-csv", "json2csv",
+    "file-saver", "csv-stringify", "csv-writer", "export-to-csv", "html2canvas", "html2pdf.js",
+    "@react-pdf/renderer", "react-to-print",
+)  # fmt: skip
+_EXPORT_LIBRARY = "|".join(re.escape(name) for name in _EXPORT_LIBRARIES)
+_EXPORT_PATTERNS = [
+    (re.compile(r"\bnew\s+Blob\b|\bBlob\s*\("), "a Blob"),
+    (re.compile(r"\bcreateObjectURL\b"), "URL.createObjectURL"),
+    (
+        re.compile(
+            r"\.download\s*=|\bdownload\s*=\s*[{\"']|<a\b[^>]*\sdownload(?=[\s/>])|setAttribute\(\s*[\"']download"
+        ),
+        "a download attribute",
+    ),
+    (re.compile(r"\bsaveAs\s*\(|\bmsSave(?:OrOpen)?Blob\b|\bshowSaveFilePicker\b"), "a save-file call"),
+    (re.compile(r"\.print\s*\("), "window.print (printing a page is an export)"),
+    (re.compile(r"\bnavigator\s*\.\s*clipboard\b|execCommand\(\s*[\"']copy"), "a copy-to-clipboard call"),
+    (re.compile(r"[\"'`]data:(?:text|application)/"), "a data-URL file"),
+    (
+        re.compile(r"text/csv|application/vnd\.ms-excel|application/vnd\.openxmlformats|application/pdf"),
+        "an export file type",
+    ),
+    (re.compile(rf"[\"'](?:{_EXPORT_LIBRARY})(?:/[^\"']*)?[\"']"), "a CSV, spreadsheet or PDF library"),
+]
+
+
+def scan_frontend_exports(text: str, path: Path, rel: str | None = None) -> list[str]:
+    rel = rel if rel is not None else _rel(path)
+    allowed = EXPORT_EXCEPTIONS.get(rel, set())
+    violations = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        for pattern, what in _EXPORT_PATTERNS:
+            if what not in allowed and pattern.search(line):
+                violations.append(f"{rel}:{lineno}: {what}: the panel offers no export of any kind")
+    return violations
+
+
+def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/package.json") -> list[str]:
+    import json
+
+    manifest = json.loads(package_json)
+    sections = ("dependencies", "devDependencies", "optionalDependencies")
+    names = sorted({name for key in sections for name in manifest.get(key, {})})
+    found = [name for name in names if name in _EXPORT_LIBRARIES]
+    return [f"{rel}: depends on {name}: the panel offers no export of any kind" for name in found]

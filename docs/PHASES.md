@@ -25,10 +25,19 @@ in the project's "Deferred Items Register". Each item keeps the heading it was r
 
 ## Before first deployment of the panel
 
+### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
+
+- Missing endpoint: a small "client choices" list (id, name, stage, status). The Servers page reads client names, the
+  live rule and the assignment choices from `GET /api/clients/` with `page_size=200`, so with more than 200 clients
+  some names show as "Assigned" and are missing from the pickers; and a person with server rights but no client
+  permission cannot assign at all (the page says so).
+- Missing endpoint field: a server's client name. `GET /api/servers/` returns the client's id only; the page maps it
+  through the client list above.
+
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
-- PR 2c: the releases page in the frontend (list with filters, the poll state, "poll now" with the cooldown answer,
-  withdraw and restore with the 409 rebase, a visible integrity alert).
+- Done in PR 2c: the releases page (list with filters, the poll state, "Check now" with the cooldown answer, withdraw
+  and restore with the 409 handling, a visible integrity alert).
 
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
@@ -273,6 +282,17 @@ has no endpoint for it:
 
 ## Open decisions
 
+### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
+
+- The recovery codes' "download once" was removed in PR 2c (the review read it as an export, which the no-export rule
+  forbids without exception); the codes are written down or copied by hand. If the owner wants the download back, it
+  needs a written exception in guard 13.
+- The server-file bundle download that the design gives `servers.manage` (WORKFLOWS.md, BREAK_GLASS.md) conflicts with
+  the no-export rule: decide before that feature is built.
+- The decisions this PR follows by the owner's numbering (21: the review rule, 25: fleet rules, 28: the panel as the
+  company's whole operating system with grouped, permission-hidden navigation, 29: no data export) are not in
+  DECISIONS.md yet: record them there with the owner's wording.
+
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
 - What a tag-moved alert should do beyond flagging: withdraw the release automatically, or wait for a person.
@@ -313,6 +333,27 @@ has no endpoint for it:
   `control-plane-dev_frontend_node_modules`).
 
 ## History (done or closed, kept for the record)
+
+### From: Review notes on PR 2c (recorded 2026-12-04)
+
+- Fixed in PR 2c after the review (Codex, read-only), each with a test: contacts stayed on screen in another tab after
+  a sign-out (sign-out is now announced to every tab, which goes to its login page and empties its cache; `/api/me/`
+  is asked again on focus); Redux DevTools in development recorded authenticator codes and contacts (now off in every
+  build); an open Assign selection or confirmation (unassign, remove a contact, archive, restore, withdraw) sent a
+  version that arrived after the person decided, so a concurrent change could be overwritten (each now sends the
+  version seen when the person chose or opened it, and the server refuses a newer state with 409); the export guard
+  allowed the recovery codes' download (removed, no exception left).
+- Review NOTEs: the docs said someone else's change "is shown, not overwritten" after a 409, but when both people
+  changed the same field the form shows this person's value (the docs now say so; a side-by-side view of both values
+  is a possible later improvement); a contact write that failed kept its answer (the client with its contacts) in the
+  mutation state while the dialog stayed open (each request is now reset through its own handle).
+- Re-verify (Codex, read-only, verdict DO NOT MERGE): items 2 to 5 and both NOTEs confirmed fixed. Item 1 was only
+  partly fixed: in a browser without `BroadcastChannel` another tab's sign-out did not reach this one. Addressed in
+  the last commit of PR 2c, after the re-verify and not reviewed again: in such a browser the signed-in user is asked
+  for every 60 s, so the tab finds the 401 within a minute and goes to the login page, which empties the cache.
+- Re-verify NOTE, open: the header announces a sign-out to the other tabs even when the logout request failed, so
+  they go to the login page while the server session may still be valid (this tab does the same today). Announce only
+  after the server confirmed, or keep it as is: a failed sign-out is safer treated as done.
 
 ### From: Review notes on PR 2b (recorded 2026-12-03)
 
