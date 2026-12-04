@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import campusUrl from "@/assets/page-header/campus.png";
+
 import type { Me } from "@/lib/api/api";
 import { chooseDay } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -115,7 +117,11 @@ describe("Audit page", () => {
     expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
     expect(screen.getByText("<script>alert(2)</script>")).toBeInTheDocument();
     expect(screen.getByText("<b>key</b>:")).toBeInTheDocument();
-    expect(container.querySelector("main img, main script, main b, main a[href^='javascript']")).toBeNull();
+    // The one image on the page is the banner's own picture: nothing from the event becomes an element.
+    const images = [...container.querySelectorAll("main img")];
+    expect(images.map((image) => image.getAttribute("src"))).toEqual([campusUrl]);
+    expect(images[0]!.getAttributeNames().filter((name) => name.startsWith("on"))).toEqual([]);
+    expect(container.querySelector("main script, main b, main a[href^='javascript']")).toBeNull();
     expect(container.textContent).not.toContain("do-not-dump");
     expect(screen.getAllByText("(not shown)")).toHaveLength(2);
   });
