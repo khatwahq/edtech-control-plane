@@ -62,7 +62,7 @@ services the other systems use.
 docker version --format 'docker {{.Server.Version}}'
 v=$(docker compose version --short); printf '%s\n' 2.24.4 "${v#v}" | sort -V -C && echo "compose $v OK" || echo "STOP: compose $v is older than 2.24.4"
 nginx -t 2>&1 | tail -1
-nginx -T 2>/dev/null | grep -E 'real_ip|set_real_ip_from' && echo "STOP: real_ip directives found" || echo "no real_ip directives"
+if t=$(nginx -T 2>/dev/null); then printf '%s\n' "$t" | grep -vE '^[[:space:]]*#' | grep -E 'real_ip|set_real_ip_from' && echo "STOP: real_ip directives found" || echo "no real_ip directives"; else echo "STOP: nginx -T failed"; fi
 systemctl is-active nginx
 certbot --version
 ss -ltn | grep -E '[:.]8090\b' || echo "port 8090 free"
@@ -83,7 +83,9 @@ free -h | head -2; df -h / | tail -1
   server's nginx is broken before you started; do not change it, tell its owner.
 - `no real_ip directives`. **If it prints any line and `STOP: real_ip directives found`, stop**: with `real_ip_header`
   / `set_real_ip_from` in the server's nginx, `$remote_addr` can be the address a client claims, and the panel's login
-  lockout could be bypassed. Do not change the other sites' configuration; tell the developer.
+  lockout could be bypassed. Do not change the other sites' configuration; tell the developer. Commented-out lines
+  (`# ...`) are ignored. **If it prints `STOP: nginx -T failed`, stop** as well: the configuration could not be read,
+  so this check proves nothing; tell the server's owner.
 - `active`, then `certbot 2.9...` or later.
 - `port 8090 free`, `subnet 172.30.247.0/24 free`, `no route to 172.30.247.0/24`, `no control-plane project yet`.
 - `4` (none of the panel's files exists yet).
@@ -202,13 +204,13 @@ Every compose command on this server names **both** files; the second one makes 
 
 ```sh
 cd /opt/control-plane
-PORT=$(grep '^PANEL_LOCAL_PORT=' deploy/.env | cut -d= -f2); PORT=${PORT:-8090}; echo "panel port $PORT"
+PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) && echo "panel port $PORT"
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml build
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml run --rm migrate
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
 sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 ss -ltn | grep -E "[:.]$PORT\b"
-D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
+D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) && \
 curl -sS -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
 ```
 
@@ -238,9 +240,9 @@ reloading**:
 
 ```sh
 cd /opt/control-plane
-D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
-PORT=$(grep '^PANEL_LOCAL_PORT=' deploy/.env | cut -d= -f2); PORT=${PORT:-8090}
-test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
+D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) \
+&& PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
+&& test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
 && PANEL_DOMAIN="$D" PANEL_LOCAL_PORT="$PORT" envsubst '${PANEL_DOMAIN} ${PANEL_LOCAL_PORT}' \
      < deploy/nginx/panel.conf.template > /etc/nginx/sites-available/control-plane-panel.conf \
 && chmod 644 /etc/nginx/sites-available/control-plane-panel.conf \
@@ -253,7 +255,8 @@ test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
 you set `PANEL_LOCAL_PORT`), then
 `nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` and `... test is successful`.
 
-- **Only if the test is successful**, reload (a reload keeps every open connection of the other sites):
+- **Only if the test is successful**, reload (a reload keeps every open connection of the other sites). First check
+  with the server's owner that nobody has pending nginx edits in another site's file: a reload applies them too.
   ```sh
   systemctl reload nginx && systemctl is-active nginx
   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/api/health/"
@@ -271,7 +274,8 @@ you set `PANEL_LOCAL_PORT`), then
   to the developer. Do **not** reload nginx here: nothing of the panel was loaded, and a reload would also apply any
   pending edit someone else made to the other sites.
 - **Only if the test passed and you already reloaded**, but a line after the reload is not what you should see: the
-  running nginx now serves the panel's block, so taking it out needs the same tested reload:
+  running nginx now serves the panel's block, so taking it out needs the same tested reload (again, check with the
+  server's owner first that nobody has pending nginx edits in another site's file: a reload applies them too):
   `rm -f /etc/nginx/sites-enabled/control-plane-panel.conf && nginx -t && systemctl reload nginx`, then
   `/root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"`. **You should
   see:** `test is successful`, then `OTHER SITES UNCHANGED`.
@@ -281,17 +285,23 @@ you set `PANEL_LOCAL_PORT`), then
 ## 10. The certificate: certbot, for this domain only
 
 ```sh
-D=$(grep '^PANEL_DOMAIN=' /opt/control-plane/deploy/.env | cut -d= -f2)
+D=$(/opt/control-plane/deploy/scripts/env-value.sh PANEL_DOMAIN) || D=
 certbot certificates 2>/dev/null | grep 'Certificate Name' | tee /root/panel-certs-before.txt
-if test -L /etc/nginx/sites-enabled/control-plane-panel.conf; then
-  certbot --nginx -d "$D" --redirect
+if [ -z "$D" ]; then
+  echo "STOP: PANEL_DOMAIN could not be read (the line above says why). certbot was NOT run."
+elif [ "$(readlink /etc/nginx/sites-enabled/control-plane-panel.conf)" != /etc/nginx/sites-available/control-plane-panel.conf ]; then
+  echo "STOP: the panel's nginx site is not enabled (or its link points elsewhere); finish step 9 first. certbot was NOT run."
 else
-  echo "STOP: the panel's nginx site is not enabled; finish step 9 first. certbot was NOT run."
+  certbot --nginx -d "$D" --redirect
 fi
 ```
 
-certbot runs only while the panel's own site is enabled: without it, certbot could choose another site's server block
-for this name and edit that file. If you see `STOP: ...`, do step 9 again (with its checks) before this step.
+certbot runs only while the panel's own site is enabled, by a link that points exactly to the panel's own file in
+`sites-available`: without it, certbot could choose another site's server block for this name and edit that file. If
+you see `STOP: ...`, do step 9 again (with its checks) before this step.
+
+certbot reloads nginx itself, which also applies any pending edit in another site's file: confirm with the server's
+owner, as before step 9's reload, that nobody has one.
 
 certbot may ask for an email or the terms only if this server never used it before (answer them); it must not ask
 which names to include (`-d` names exactly one). Do **not** add `--hsts`: the panel sends HSTS itself, once.
@@ -332,7 +342,7 @@ On the server:
 
 ```sh
 cd /opt/control-plane
-D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
+D=$(deploy/scripts/env-value.sh PANEL_DOMAIN)
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/"
 curl -sS "https://$D/api/health/"; echo
 for u in / /api/health/; do curl -sSI "https://$D$u" | grep -ciE '^strict-transport-security:'; done
@@ -415,7 +425,7 @@ show `backup: OK`. Copying backups off the server, and the restore drill: as in 
 cd /opt/control-plane
 sed -i 's/^DJANGO_HSTS_SECONDS=.*/DJANGO_HSTS_SECONDS=31536000/' deploy/.env
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
-D=$(grep '^PANEL_DOMAIN=' deploy/.env | cut -d= -f2)
+D=$(deploy/scripts/env-value.sh PANEL_DOMAIN)
 for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transport-security'; done
 ```
 
@@ -459,7 +469,8 @@ grep -F 'panel.213-199-62-206.sslip.io' /var/log/nginx/access.log | tail -20
 Only with the owner's written approval. **This deletes the panel's database**: take a backup and copy it off the server
 first (step 14), and keep your offline `deploy/.env`. Each block names only the panel's own things.
 
-1. The nginx site, tested before the reload:
+1. The nginx site, tested before the reload. First check with the server's owner that nobody has pending nginx edits
+   in another site's file: a reload applies them too.
    ```sh
    rm -f /etc/nginx/sites-enabled/control-plane-panel.conf
    nginx -t && systemctl reload nginx && rm -f /etc/nginx/sites-available/control-plane-panel.conf
@@ -502,16 +513,18 @@ first (step 14), and keep your offline `deploy/.env`. Each block names only the 
 | step 2 | `nginx -t` fails before you changed anything | stop; the server's nginx was already broken; tell its owner |
 | step 2 | `STOP: compose ... older than 2.24.4` | stop; do not upgrade Docker on a shared server yourself; tell its owner |
 | step 2 | `STOP: real_ip directives found` | stop; the client address could be forged through nginx; tell the developer |
-| step 10 | `STOP: the panel's nginx site is not enabled` | certbot did not run; redo step 9, then step 10 |
+| step 2 | `STOP: nginx -T failed` | stop; the real_ip check could not run; tell the server's owner |
 | step 2 | the port (8090 by default) or the subnet in use | pick a free port / `/24` as step 2 says, set it in step 5 |
 | step 3 | `Permission denied (publickey)` on clone | the deploy key is not on GitHub or was pasted wrong |
 | step 5 | `FIX: ...` lines | fix each named variable in `nano deploy/.env`, run the check again |
+| steps 7, 9, 10, 12, 15 | `STOP: PANEL_DOMAIN in ...` or `STOP: PANEL_LOCAL_PORT in ...` | the line in `deploy/.env` is written twice, has quotes or Windows line endings: one line, no quotes (`sed -i 's/\r$//' deploy/.env` removes Windows line endings), run `deploy/scripts/check-env.sh`, then the block again |
 | step 7 | build `Killed` or exit 137 | not enough free memory: ask before adding swap on a shared server |
 | step 7 | `port is already allocated` / `Pool overlaps` | `down` (no `-v`), another port or subnet (step 2), repeat step 7 |
 | step 7 | a service `Restarting` or `unhealthy` | `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --tail 50 <service>` |
 | step 8 | `proxies 1` | `PANEL_MODE`/the second `-f` file is missing: you started compose.prod.yml alone; `down` it (no `-v`) and redo step 7 |
 | step 9 | `nginx -t` fails | the undo block in step 9; nothing was reloaded |
 | step 9 | `502 Bad Gateway` | the panel is not running on `127.0.0.1:$PORT` (`PANEL_LOCAL_PORT`, default 8090): step 7's `ps` and `ss` |
+| step 10 | `STOP: the panel's nginx site is not enabled` | certbot did not run; redo step 9, then step 10 |
 | step 10 | certbot error | it changed nothing; read its message (DNS, rate limit); try again later |
 | step 12 | your sign-in shows `127.0.0.1` or a `172.` address | stop; tell the developer (the lockout would key on the proxy) |
 | step 12 | `SPA check failed` or HSTS count not `1` | send the printed lines to the developer; never add headers in nginx |
