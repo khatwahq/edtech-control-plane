@@ -347,6 +347,13 @@ has no endpoint for it:
   changed the same field the form shows this person's value (the docs now say so; a side-by-side view of both values
   is a possible later improvement); a contact write that failed kept its answer (the client with its contacts) in the
   mutation state while the dialog stayed open (each request is now reset through its own handle).
+- Re-verify (Codex, read-only, verdict DO NOT MERGE): items 2 to 5 and both NOTEs confirmed fixed. Item 1 was only
+  partly fixed: in a browser without `BroadcastChannel` another tab's sign-out did not reach this one. Addressed in
+  the last commit of PR 2c, after the re-verify and not reviewed again: in such a browser the signed-in user is asked
+  for every 60 s, so the tab finds the 401 within a minute and goes to the login page, which empties the cache.
+- Re-verify NOTE, open: the header announces a sign-out to the other tabs even when the logout request failed, so
+  they go to the login page while the server session may still be valid (this tab does the same today). Announce only
+  after the server confirmed, or keep it as is: a failed sign-out is safer treated as done.
 
 ### From: Review notes on PR 2b (recorded 2026-12-03)
 

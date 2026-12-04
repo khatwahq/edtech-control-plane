@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
 import { useGetMeQuery } from "@/lib/api/api";
 import type { ApiError } from "@/lib/api/errors";
+import { signedInRefresh } from "@/lib/api/signOutBroadcast";
 import { loginPathFor } from "@/lib/safeNext";
 
 function isUnauthenticated(error: unknown): boolean {
@@ -19,9 +20,9 @@ function isUnauthenticated(error: unknown): boolean {
  */
 export function RequireAuth() {
   const location = useLocation();
-  // Asked again when the tab comes back into focus: a session ended elsewhere (another browser, revoked) is found
-  // before the page shows anything more, and the 401 takes the tab to the login page, which empties the cache.
-  const { data: me, error, isLoading, isFetching, refetch } = useGetMeQuery(undefined, { refetchOnFocus: true });
+  // Asked again when the tab comes back into focus (and every minute where another tab's sign-out cannot reach this
+  // one): a session ended elsewhere is found, and the 401 takes the tab to the login page, which empties the cache.
+  const { data: me, error, isLoading, isFetching, refetch } = useGetMeQuery(undefined, signedInRefresh());
 
   if (isLoading) {
     return (

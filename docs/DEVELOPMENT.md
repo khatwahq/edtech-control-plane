@@ -383,7 +383,8 @@ gunicorn directly, and never put a second proxy in front without changing this v
   again, and an answer still in flight is dropped (its cache entry is gone). Emptying the cache earlier, while pages
   are mounted, makes them refetch. A sign-out (or a 401) is announced to the panel's other tabs on a
   `BroadcastChannel` (`signOutBroadcast.ts`, a fixed word, nothing stored), and each goes to its login page. The
-  signed-in user (`/api/me/`) is asked again when a tab regains focus, so a session ended elsewhere is found then.
+  signed-in user (`/api/me/`) is asked again when a tab regains focus and, in a browser without `BroadcastChannel`,
+  every 60 s as well, so a session ended elsewhere is found by its 401 within a minute at most.
 - **Redux DevTools are off in every build**, development included: actions carry passwords, link tokens,
   authenticator codes and client contacts.
 - **Server address and host key**: editable in the server form by `servers.manage` only while the server is

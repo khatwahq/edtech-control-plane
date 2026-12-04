@@ -23,3 +23,12 @@ export function onSignedOutElsewhere(handler: () => void): () => void {
   };
   return () => channel.close();
 }
+
+/**
+ * How the signed-in user (`/api/me/`) is kept fresh: asked again whenever the tab regains focus and, in a browser
+ * without BroadcastChannel (where another tab's sign-out cannot reach this one), every 60 s as well, so an ended session
+ * is found within a minute by its 401 and the tab goes to the login page, which empties the cache.
+ */
+export function signedInRefresh(): { refetchOnFocus: true; pollingInterval: number } {
+  return { refetchOnFocus: true, pollingInterval: typeof BroadcastChannel === "undefined" ? 60_000 : 0 };
+}

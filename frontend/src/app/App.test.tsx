@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 
+import { signedInRefresh } from "@/lib/api/signOutBroadcast";
 import { meWith, page } from "@/test/api";
 
 import { App } from "./App";
@@ -39,5 +40,13 @@ describe("sign-out in another tab", () => {
     expect(JSON.stringify(store.getState())).not.toContain(CONTACT_EMAIL);
     expect(screen.queryByText(CONTACT_EMAIL)).toBeNull();
     expect(await screen.findByText("You signed out in another tab. Sign in again.")).toBeInTheDocument();
+  });
+});
+
+describe("a browser without BroadcastChannel", () => {
+  it("asks for the signed-in user every minute, so another tab's sign-out is found by its 401", () => {
+    expect(signedInRefresh()).toEqual({ refetchOnFocus: true, pollingInterval: 0 });
+    vi.stubGlobal("BroadcastChannel", undefined);
+    expect(signedInRefresh()).toEqual({ refetchOnFocus: true, pollingInterval: 60_000 });
   });
 });
