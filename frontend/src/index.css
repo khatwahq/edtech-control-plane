@@ -1,94 +1,463 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* The CRM ships its light palette independently of the OS colour scheme. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Brand design tokens (docs/BRAND.md). Light mode only. Components use these names and never a raw colour.
- * Every colour below is classified in styles/contrast.test.ts: a pair it declares must meet WCAG AA, and a colour
- * it does not know fails the build.
+ * Tailwind 3 semantics for the utilities whose output changed in Tailwind 4, so the panel computes the CRM's values:
+ * space-y/space-x put the margin on every child after the first (Tailwind 4 puts it on every child before the last),
+ * and rounded-full is 9999px. The first-child rules cancel the margin Tailwind 4 gives the first child.
  */
-@theme {
-  --color-*: initial;
+@utility space-y-* {
+  & > :not([hidden]) ~ :not([hidden]) {
+    margin-top: calc(var(--spacing) * --value(number));
+    margin-bottom: 0;
+  }
+  & > :not([hidden]):first-child {
+    margin-bottom: 0;
+  }
+}
+@utility space-x-* {
+  & > :not([hidden]) ~ :not([hidden]) {
+    margin-left: calc(var(--spacing) * --value(number));
+    margin-right: 0;
+  }
+  & > :not([hidden]):first-child {
+    margin-right: 0;
+  }
+}
+/*
+ * The flowbite plugin's focus rule for form fields, from the CRM's base styles: a border and a transparent outline on
+ * focus. The border is the Khatwa primary in place of the CRM's blue (the focus colour is the brand's). Tailwind 3 had no cascade layers, so this more specific selector beat the border-input utility;
+ * under Tailwind 4's layers it must sit outside them to do the same. (The ring stays the utilities' focus ring, as in
+ * the CRM, where the focus-visible:ring utility came later at equal specificity.)
+ */
+:is([type="text"], [type="email"], [type="url"], [type="password"], [type="number"], [type="date"], [type="datetime-local"],
+  [type="month"], [type="search"], [type="tel"], [type="time"], [type="week"], [multiple], textarea, select):focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-color: var(--color-primary);
+}
 
-  /* Surfaces and text */
-  --color-surface: #ffffff;
-  --color-surface-soft: #f5f5ff;
-  --color-ink: #111827;
-  /* Muted text: on WHITE only. On the soft surface it is 4.39:1, below AA, so use ink-muted-on-soft there. */
-  --color-ink-muted: #64748b;
-  --color-ink-muted-on-soft: #475569;
-  --color-white: #ffffff;
+/* Selected text, in the brand's primary. */
+::selection {
+  background-color: var(--color-primary);
+  color: var(--color-white);
+}
 
-  /* Action colour: buttons, links, selected states, focus ring */
-  --color-primary: #4f46e5;
-  --color-primary-hover: #4338ca;
-  --color-primary-active: #3730a3;
-  --color-on-primary: #ffffff;
-
-  /* Decorative only. Never text, never the only carrier of meaning. */
-  --color-lavender: #a5b4fc;
-
-  /* Lines. border: dividers only (1.23:1). border-input: the boundary of controls (>= 3:1 against their surface). */
-  --color-border: #e2e8f0;
-  --color-border-input: #64748b;
-
-  /* Semantic. Always paired with text or an icon, never colour alone. */
-  --color-success: #15803d;
-  --color-success-soft: #f0fdf4;
-  --color-warning: #b45309;
-  --color-warning-soft: #fffbeb;
-  --color-error: #b91c1c;
-  --color-error-hover: #991b1b;
-  --color-error-soft: #fef2f2;
-  /* Info: pending approval (the proposed #1D4ED8 is too close to the indigo primary). */
-  --color-info: #0369a1;
-  --color-info-soft: #f0f9ff;
-
-  /* Type: Inter for UI, IBM Plex Sans Arabic for Arabic, then system fallbacks. */
-  --font-sans: "Inter", "IBM Plex Sans Arabic", system-ui, "Noto Sans Arabic", sans-serif;
-  --font-brand: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
-  --text-*: initial;
-  --text-caption: 0.75rem;
-  --text-caption--line-height: 1.125rem;
-  --text-label: 0.875rem;
-  --text-label--line-height: 1.25rem;
-  --text-body: 1rem;
-  --text-body--line-height: 1.625rem;
-  --text-h3: 1.5rem;
-  --text-h3--line-height: 2rem;
-  --text-h2: 2.25rem;
-  --text-h2--line-height: 2.75rem;
-  --text-h1: 3rem;
-  --text-h1--line-height: 3.5rem;
-
-  /* Shape and depth: 8 px controls, 12 px cards, subtle shadows. */
-  --radius-*: initial;
-  --radius-control: 0.5rem;
-  --radius-card: 0.75rem;
-  --shadow-*: initial;
-  --shadow-card: 0 1px 2px 0 rgb(17 24 39 / 0.06);
-  --shadow-overlay: 0 8px 24px -4px rgb(17 24 39 / 0.14), 0 2px 6px 0 rgb(17 24 39 / 0.06);
+/* Outside the layers, so it replaces Tailwind 4's calc(infinity * 1px). */
+.rounded-full {
+  border-radius: 9999px;
 }
 
 @layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
+  :root {
+    --background: 0 0% 100%;
+    --card: 0 0% 100%;
+    --popover: 0 0% 100%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 0 0% 96.1%;
+    --muted: 0 0% 96.1%;
+    --muted-foreground: 0 0% 45.1%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 89.8%;
+    --input: 0 0% 89.8%;
+    --radius: 0.5rem;
   }
+}
 
+/*
+ * The Khatwa logo palette (DECISIONS.md): the only place the brand colours are written. Everything else in the design
+ * is the Deal CRM's. "static" keeps these as CSS variables at runtime, for the charts, which draw on a canvas.
+ */
+@theme static {
+  --color-primary: #4F46E5;
+  /* the primary mixed with 15% black: the pressed state and the active pill's count */
+  --color-primary-strong: #433BC3;
+  --color-ink: #111827;
+  --color-brand-light: #A5B4FC;
+  --color-brand-soft: #F5F5FF;
+  --color-chart-1: var(--color-primary);
+  --color-chart-2: var(--color-brand-light);
+  --color-chart-3: #274754;
+  --color-chart-4: #E8C468;
+  --color-chart-5: #F4A462;
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: var(--color-ink);
+  --color-card: hsl(var(--card));
+  --color-card-foreground: var(--color-ink);
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: var(--color-ink);
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: var(--color-brand-soft);
+  --color-accent-foreground: var(--color-ink);
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: var(--color-primary);
+  --color-primaryColor: var(--color-ink);
+  --color-yellow_card: #E6AA69;
+  --color-red_card: #DC7B7B;
+  --color-green_card: #92D268;
+  /* The CRM's other fixed colours, named here so no component writes a colour value. */
+  --color-yellow_card_soft: #F8F0E7;
+  --color-red_card_soft: #F9E8E8;
+  --color-green_card_soft: #E6F2E2;
+  --color-badge-gold: #FFD700;
+  --color-badge-silver: #3B71CA;
+  --color-tabs-surface: #F3F3F3;
+  --color-selection-bar: #1F1F1F;
+  --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --default-ring-width: 3px;
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  /* the CRM's sticky table column edge */
+  --shadow-sticky: 2px 0 5px -2px rgba(0, 0, 0, 0.1);
+  --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+}
+
+/*
+ * The CRM's colour palette, as the CRM's own tailwind.config resolves it (Tailwind 3 with the flowbite plugin, which
+ * replaces several families: green-600 is #057a55, red-600 #e02424). Tailwind 4's palette is OKLCH and differs, so
+ * text-gray-500, bg-red-600 and the rest would not compute to the CRM's colours without this. Generated with the
+ * CRM's tailwindcss/resolveConfig; do not edit by hand.
+ */
+@theme {
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+  --color-gray-50: #f9fafb;
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e5e7eb;
+  --color-gray-300: #d1d5db;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;
+  --color-gray-800: #1f2937;
+  --color-gray-900: #111827;
+  --color-gray-950: #030712;
+  --color-zinc-50: #fafafa;
+  --color-zinc-100: #f4f4f5;
+  --color-zinc-200: #e4e4e7;
+  --color-zinc-300: #d4d4d8;
+  --color-zinc-400: #a1a1aa;
+  --color-zinc-500: #71717a;
+  --color-zinc-600: #52525b;
+  --color-zinc-700: #3f3f46;
+  --color-zinc-800: #27272a;
+  --color-zinc-900: #18181b;
+  --color-zinc-950: #09090b;
+  --color-neutral-50: #fafafa;
+  --color-neutral-100: #f5f5f5;
+  --color-neutral-200: #e5e5e5;
+  --color-neutral-300: #d4d4d4;
+  --color-neutral-400: #a3a3a3;
+  --color-neutral-500: #737373;
+  --color-neutral-600: #525252;
+  --color-neutral-700: #404040;
+  --color-neutral-800: #262626;
+  --color-neutral-900: #171717;
+  --color-neutral-950: #0a0a0a;
+  --color-stone-50: #fafaf9;
+  --color-stone-100: #f5f5f4;
+  --color-stone-200: #e7e5e4;
+  --color-stone-300: #d6d3d1;
+  --color-stone-400: #a8a29e;
+  --color-stone-500: #78716c;
+  --color-stone-600: #57534e;
+  --color-stone-700: #44403c;
+  --color-stone-800: #292524;
+  --color-stone-900: #1c1917;
+  --color-stone-950: #0c0a09;
+  --color-red-50: #fdf2f2;
+  --color-red-100: #fde8e8;
+  --color-red-200: #fbd5d5;
+  --color-red-300: #f8b4b4;
+  --color-red-400: #f98080;
+  --color-red-500: #f05252;
+  --color-red-600: #e02424;
+  --color-red-700: #c81e1e;
+  --color-red-800: #9b1c1c;
+  --color-red-900: #771d1d;
+  --color-red-950: #450a0a;
+  --color-orange-50: #fff8f1;
+  --color-orange-100: #feecdc;
+  --color-orange-200: #fcd9bd;
+  --color-orange-300: #fdba8c;
+  --color-orange-400: #ff8a4c;
+  --color-orange-500: #ff5a1f;
+  --color-orange-600: #d03801;
+  --color-orange-700: #b43403;
+  --color-orange-800: #8a2c0d;
+  --color-orange-900: #771d1d;
+  --color-orange-950: #431407;
+  --color-amber-50: #fffbeb;
+  --color-amber-100: #fef3c7;
+  --color-amber-200: #fde68a;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #fbbf24;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-amber-800: #92400e;
+  --color-amber-900: #78350f;
+  --color-amber-950: #451a03;
+  --color-yellow-50: #fdfdea;
+  --color-yellow-100: #fdf6b2;
+  --color-yellow-200: #fce96a;
+  --color-yellow-300: #faca15;
+  --color-yellow-400: #e3a008;
+  --color-yellow-500: #c27803;
+  --color-yellow-600: #9f580a;
+  --color-yellow-700: #8e4b10;
+  --color-yellow-800: #723b13;
+  --color-yellow-900: #633112;
+  --color-yellow-950: #422006;
+  --color-lime-50: #f7fee7;
+  --color-lime-100: #ecfccb;
+  --color-lime-200: #d9f99d;
+  --color-lime-300: #bef264;
+  --color-lime-400: #a3e635;
+  --color-lime-500: #84cc16;
+  --color-lime-600: #65a30d;
+  --color-lime-700: #4d7c0f;
+  --color-lime-800: #3f6212;
+  --color-lime-900: #365314;
+  --color-lime-950: #1a2e05;
+  --color-green-50: #f3faf7;
+  --color-green-100: #def7ec;
+  --color-green-200: #bcf0da;
+  --color-green-300: #84e1bc;
+  --color-green-400: #31c48d;
+  --color-green-500: #0e9f6e;
+  --color-green-600: #057a55;
+  --color-green-700: #046c4e;
+  --color-green-800: #03543f;
+  --color-green-900: #014737;
+  --color-green-950: #052e16;
+  --color-emerald-50: #ecfdf5;
+  --color-emerald-100: #d1fae5;
+  --color-emerald-200: #a7f3d0;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-emerald-700: #047857;
+  --color-emerald-800: #065f46;
+  --color-emerald-900: #064e3b;
+  --color-emerald-950: #022c22;
+  --color-teal-50: #edfafa;
+  --color-teal-100: #d5f5f6;
+  --color-teal-200: #afecef;
+  --color-teal-300: #7edce2;
+  --color-teal-400: #16bdca;
+  --color-teal-500: #0694a2;
+  --color-teal-600: #047481;
+  --color-teal-700: #036672;
+  --color-teal-800: #05505c;
+  --color-teal-900: #014451;
+  --color-teal-950: #042f2e;
+  --color-cyan-50: #ecfeff;
+  --color-cyan-100: #cffafe;
+  --color-cyan-200: #a5f3fc;
+  --color-cyan-300: #67e8f9;
+  --color-cyan-400: #22d3ee;
+  --color-cyan-500: #06b6d4;
+  --color-cyan-600: #0891b2;
+  --color-cyan-700: #0e7490;
+  --color-cyan-800: #155e75;
+  --color-cyan-900: #164e63;
+  --color-cyan-950: #083344;
+  --color-sky-50: #f0f9ff;
+  --color-sky-100: #e0f2fe;
+  --color-sky-200: #bae6fd;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+  --color-sky-700: #0369a1;
+  --color-sky-800: #075985;
+  --color-sky-900: #0c4a6e;
+  --color-sky-950: #082f49;
+  --color-blue-50: #ebf5ff;
+  --color-blue-100: #e1effe;
+  --color-blue-200: #c3ddfd;
+  --color-blue-300: #a4cafe;
+  --color-blue-400: #76a9fa;
+  --color-blue-500: #3f83f8;
+  --color-blue-600: #1c64f2;
+  --color-blue-700: #1a56db;
+  --color-blue-800: #1e429f;
+  --color-blue-900: #233876;
+  --color-blue-950: #172554;
+  --color-indigo-50: #f0f5ff;
+  --color-indigo-100: #e5edff;
+  --color-indigo-200: #cddbfe;
+  --color-indigo-300: #b4c6fc;
+  --color-indigo-400: #8da2fb;
+  --color-indigo-500: #6875f5;
+  --color-indigo-600: #5850ec;
+  --color-indigo-700: #5145cd;
+  --color-indigo-800: #42389d;
+  --color-indigo-900: #362f78;
+  --color-indigo-950: #1e1b4b;
+  --color-violet-50: #f5f3ff;
+  --color-violet-100: #ede9fe;
+  --color-violet-200: #ddd6fe;
+  --color-violet-300: #c4b5fd;
+  --color-violet-400: #a78bfa;
+  --color-violet-500: #8b5cf6;
+  --color-violet-600: #7c3aed;
+  --color-violet-700: #6d28d9;
+  --color-violet-800: #5b21b6;
+  --color-violet-900: #4c1d95;
+  --color-violet-950: #2e1065;
+  --color-purple-50: #f6f5ff;
+  --color-purple-100: #edebfe;
+  --color-purple-200: #dcd7fe;
+  --color-purple-300: #cabffd;
+  --color-purple-400: #ac94fa;
+  --color-purple-500: #9061f9;
+  --color-purple-600: #7e3af2;
+  --color-purple-700: #6c2bd9;
+  --color-purple-800: #5521b5;
+  --color-purple-900: #4a1d96;
+  --color-purple-950: #3b0764;
+  --color-fuchsia-50: #fdf4ff;
+  --color-fuchsia-100: #fae8ff;
+  --color-fuchsia-200: #f5d0fe;
+  --color-fuchsia-300: #f0abfc;
+  --color-fuchsia-400: #e879f9;
+  --color-fuchsia-500: #d946ef;
+  --color-fuchsia-600: #c026d3;
+  --color-fuchsia-700: #a21caf;
+  --color-fuchsia-800: #86198f;
+  --color-fuchsia-900: #701a75;
+  --color-fuchsia-950: #4a044e;
+  --color-pink-50: #fdf2f8;
+  --color-pink-100: #fce8f3;
+  --color-pink-200: #fad1e8;
+  --color-pink-300: #f8b4d9;
+  --color-pink-400: #f17eb8;
+  --color-pink-500: #e74694;
+  --color-pink-600: #d61f69;
+  --color-pink-700: #bf125d;
+  --color-pink-800: #99154b;
+  --color-pink-900: #751a3d;
+  --color-pink-950: #500724;
+  --color-rose-50: #fff1f2;
+  --color-rose-100: #ffe4e6;
+  --color-rose-200: #fecdd3;
+  --color-rose-300: #fda4af;
+  --color-rose-400: #fb7185;
+  --color-rose-500: #f43f5e;
+  --color-rose-600: #e11d48;
+  --color-rose-700: #be123c;
+  --color-rose-800: #9f1239;
+  --color-rose-900: #881337;
+  --color-rose-950: #4c0519;
+  --color-white: #fff;
+  --color-black: #000;
+}
+
+/*
+ * The CRM's container: its padding breakpoints are keyed to screens of "100%", which never match, so 1rem always, and
+ * it never caps the width. Tailwind v4's own container adds a max-width per breakpoint (1280px at xl), which would
+ * leave margins beside every page once the sidebar collapses: the breakpoints themselves are cleared.
+ */
+@utility container {
+  width: 100%;
+  max-width: none;
+  margin-inline: auto;
+  padding-inline: 1rem;
+  @media (width >= 40rem) { max-width: none; }
+  @media (width >= 48rem) { max-width: none; }
+  @media (width >= 64rem) { max-width: none; }
+  @media (width >= 80rem) { max-width: none; }
+  @media (width >= 96rem) { max-width: none; }
+}
+
+@layer base {
+  /* The CRM's base: every border in the border colour, and the browser's focus outline in the ring colour at 50%. */
+  * { border-color: var(--color-border); outline-color: color-mix(in srgb, var(--color-primary) 50%, transparent); }
+
+  html, body, #root { height: 100%; }
   body {
-    background: var(--color-surface);
-    color: var(--color-ink);
+    @apply bg-background text-foreground;
+    background-color: #fff;
+    overflow-x: hidden;
   }
 
-  /* One visible focus ring for every interactive element: 2 px indigo, 6.29:1 on white. */
-  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-  }
+  :where(input, textarea)::placeholder { color: var(--color-gray-400); }
+}
 
-  :where(input, select, textarea)::placeholder {
-    color: var(--color-ink-muted);
-  }
+/* Tailwind 3's preflight cursors, which the CRM has and Tailwind 4 dropped: a pointer on buttons, the default when disabled. */
+@layer base {
+  button, [role="button"] { cursor: pointer; }
+  /* Tailwind 4's preflight zeroes every padding; Tailwind 3's left table cells the browser's 1px. */
+  th, td { padding: 1px; }
+  :disabled { cursor: default; }
+}
+
+/* width */
+#filterLeads::-webkit-scrollbar {
+  width: 6px;
+}
+
+/* Track */
+#filterLeads::-webkit-scrollbar-track {
+  background: #88888836;
+  border-radius: 5px;
+}
+
+/* Handle */
+#filterLeads::-webkit-scrollbar-thumb {
+  background: #000000a1;
+  border-radius: 5px;
+}
+
+/* Handle on hover */
+#filterLeads::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+table {
+  min-width: 100%;
+  width: max-content;
+}
+
+/* Hide scrollbar while maintaining scroll functionality */
+.scrollbar-hide {
+  -ms-overflow-style: none; /* IE and Edge */
+  scrollbar-width: none; /* Firefox */
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none; /* Chrome, Safari and Opera */
 }
 
 @media (prefers-reduced-motion: reduce) {

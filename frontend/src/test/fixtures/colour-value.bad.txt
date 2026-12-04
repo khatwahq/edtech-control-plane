@@ -1,0 +1,6 @@
+// lines 2 to 5 write colour values; line 6 names tokens and must not count
+export const A = <div className="bg-[#4F46E5]" />;
+export const B = { backgroundColor: "rgba(75, 192, 192, 0.8)" };
+export const C = "hsl(240 100% 98%)"; const d = "#fff";
+export const E = <div className="shadow-[0_0_0_1px_rgb(0,0,0)]" />;
+export const F = <div className="bg-primary text-ink" />; themeColor("chart-1");
