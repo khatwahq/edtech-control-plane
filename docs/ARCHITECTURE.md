@@ -59,9 +59,10 @@ so code review stays mandatory.
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
 | `portal` (later) | Teacher Panel API under `/portal/api/`, client users only | staff endpoints |
 
-Until `notifications` exists, `accounts.notify` (phase 1 PR 2) sends email through Django's email backend (SMTP from
-the environment; the console in development) and only logs in-app and Telegram notices. Its three functions keep their
-signatures when the notifications app takes them over.
+`accounts.notify` (phase 1 PR 2) sends email through Django's email backend (SMTP from the environment; the console in
+development). Since phase 3 PR 3a its `telegram()` queues the message in the `notifications` outbox (sent by the
+worker, retried, a failure reported); `owners()` still only logs its in-app notice. Its three functions keep their
+signatures.
 
 ## 3. Job model and Celery
 
@@ -162,7 +163,7 @@ audit event**, whatever the result.
 
 | Severity | Examples | Channels |
 | --- | --- | --- |
-| `info` | release available, deploy succeeded, todo due | in-app |
+| `info` | release available, deploy succeeded, todo due | in-app + email (design/phase-3.md §6.1: email for every alert) |
 | `warning` | succeeded with warning, version mismatch, TLS < 14 days, support ends soon | in-app + email |
 | `security` | `remote.bootstrap` used, TOTP reset, recovery code used, dangerous grant requested or effective after its delay, a `live_approval` change requested, cancelled or effective | in-app + email to all Owners |
 | `critical` | deploy exit 21 or `unknown`, server down, backup stale or failed, audit chain or shipping broken, mirror refusal (foreign ref, changed digest), bootstrap key past its deadline or `bootstrap.sh close` failed; and the **always-Telegram** events: an Owner bypass, a live deploy as `single_holder` or `single_mode`, an approver action (removing, deactivating or re-granting a `deploy.approve` holder), a dangerous grant made immediate (decision 15 with amendments (a) and (b); SECURITY_AND_PERMISSIONS.md §6.1 rules 6 and 11) | in-app + email + **Telegram** (decision 12) |
@@ -170,12 +171,24 @@ audit event**, whatever the result.
 Alerts are deduplicated by `(kind, target)` while open; one message on open, one on resolve. Repeat escalation is in
 the Later list (PHASES.md). Telegram messages carry no secrets and no personal data.
 
+**As built in phase 3 PR 3a** (`notifications`; DATA_MODEL.md, "Alerts as built"): `open_alert(kind, severity,
+subject, text)` and `resolve_alert(dedupe)` are the entry points (the `notify` name above was the design's). Severity
+is one of `info`, `warning`, `critical`; a condition seen at a higher severity escalates the open alert and sends the
+new severity's messages. Every message is an outbox row written in the transaction of the change and delivered by the
+worker: the task queued after the commit, and a sweep every minute for a lost task and for retries (1, 2, 4 … minutes,
+at most 30, up to 24 attempts). A message that runs out of attempts is `failed`, logged at ERROR and audited; a
+channel that fails three times in a row for one message opens a critical `notifications.channel_failing` alert, which
+shows in-app and goes out on the other channel, and closes when that channel delivers again. Muting during a deploy
+and in `maintenance` arrives with the alerts that are muted (health in 3b, deploys in 3f).
+
 ## 7. Background jobs (beat)
 
 | Schedule | Job |
 | --- | --- |
 | 60 s | public health probes (async HTTP, 10 s timeout) |
 | 5 min | detailed health (`X-Health-Token`); `audit.ship` |
+| 1 min (as built, 3a) | the notifications outbox sweep (`notifications.tasks.deliver_due`) |
+| daily 05:00 (as built, 3a) | the audit anchor to Telegram (`notifications.tasks.send_audit_anchor`, once per day) |
 | 1 min | reminders due; job heartbeat reaper; bootstrap deadlines |
 | daily 06:00 | release poll, TLS expiry, support expiry, backup freshness |
 | daily 02:00 | audit chain verify, control-plane backup |

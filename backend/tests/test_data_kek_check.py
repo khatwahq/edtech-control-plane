@@ -6,7 +6,7 @@ import pytest
 
 from vault.checks import check_data_kek
 
-from .test_settings_environments import GOOD_KEK, GOOD_KEY, _run
+from .test_settings_environments import GOOD_BOT, GOOD_CHAT, GOOD_KEK, GOOD_KEY, _run
 
 # Placeholders a .env might hold: none of them is a valid key. Test values only, not keys.
 BAD_KEKS = [
@@ -15,6 +15,13 @@ BAD_KEKS = [
     base64.urlsafe_b64encode(b"x" * 31).decode(),  # well-formed base64, wrong length
     "!!!not base64!!!",
 ]
+PROD_ENV = {
+    "DJANGO_SECRET_KEY": GOOD_KEY,
+    "POSTGRES_PASSWORD": "unused",
+    "DJANGO_ALLOWED_HOSTS": "cp.example.test",
+    "TELEGRAM_BOT_TOKEN": GOOD_BOT,
+    "TELEGRAM_CHAT_ID": GOOD_CHAT,
+}
 CHECK = "import django; django.setup(); from django.core.management import call_command; call_command('check')"
 
 
@@ -36,7 +43,7 @@ def test_check_accepts_a_well_formed_kek(settings):
 @pytest.mark.parametrize("module", ["config.settings.dev", "config.settings.prod"])
 @pytest.mark.parametrize("bad", BAD_KEKS)
 def test_check_command_fails_under_dev_and_prod_settings_with_a_malformed_kek(module, bad):
-    env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
+    env = {**PROD_ENV}
     result = _run(module, probe=CHECK, DATA_KEK=bad, **env)
     assert result.returncode != 0
     assert "DATA_KEK" in result.stderr
@@ -72,7 +79,7 @@ OTHER_KEK = base64.urlsafe_b64encode(bytes(range(32))).decode()  # a second well
     ],
 )
 def test_prod_import_rejects_a_repeated_key_or_a_lower_current_id(current_id, retired):
-    env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
+    env = {**PROD_ENV}
     result = _run(
         "config.settings.prod", DATA_KEK=GOOD_KEK, DATA_KEK_ID=str(current_id), DATA_KEK_RETIRED=retired, **env
     )
@@ -81,14 +88,14 @@ def test_prod_import_rejects_a_repeated_key_or_a_lower_current_id(current_id, re
 
 
 def test_prod_import_accepts_a_distinct_older_retired_key():
-    env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
+    env = {**PROD_ENV}
     result = _run("config.settings.prod", DATA_KEK=GOOD_KEK, DATA_KEK_ID="2", DATA_KEK_RETIRED=f"1:{OTHER_KEK}", **env)
     assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize("entry", ["1:", "wrong:", "2:not-base64"])
 def test_prod_import_rejects_invalid_retired_keys(entry):
-    env = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DJANGO_ALLOWED_HOSTS": "cp.example.test"}
+    env = {**PROD_ENV}
     result = _run("config.settings.prod", DATA_KEK=GOOD_KEK, DATA_KEK_RETIRED=entry + GOOD_KEK, **env)
     assert result.returncode != 0 and "DATA_KEK_RETIRED" in result.stderr
     assert GOOD_KEK not in result.stderr + result.stdout

@@ -237,7 +237,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
 | credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
 | audit writers | outside `audit/`, any name of `AuditEvent`/`AuditChainHead` or SQL on their tables (other apps call `audit.services.record`); inside `audit/`, a write (`save`, `create`, `update`, `delete`, `bulk_*`, a model constructor, SQL that writes the tables) anywhere but `audit.services._append`. At run time the model, its queryset and the database triggers refuse every change; the lock-order guard (step 5 below) refuses a lock after the head lock |
-| network code | an import of a network client (`socket`, `ssl`, `http`, `urllib.request`, `urllib3`, `requests`, `httpx`, `aiohttp`, `smtplib`, `ftplib`, `xmlrpc`, SSH clients, …, also through `__import__` or `importlib.import_module` with a literal) in any backend module but `releases/github.py` (`manage.py`, `config`, every app and any package added later; tests excluded); `urllib.parse` is allowed. An import-linter contract enforces the same for the top-level packages. Decision 18 |
+| network code | an import of a network client (`socket`, `ssl`, `http`, `urllib.request`, `urllib3`, `requests`, `httpx`, `aiohttp`, `smtplib`, `ftplib`, `xmlrpc`, SSH clients, …, also through `__import__` or `importlib.import_module` with a literal) in any backend module but `releases/github.py` and, since phase 3 PR 3a, `notifications/telegram.py` (the Telegram channel, decision 12) (`manage.py`, `config`, every app and any package added later; tests excluded); `urllib.parse` is allowed. An import-linter contract enforces the same for the top-level packages. Email goes through Django's mail backend. Decision 18 |
 | no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash) and `fleet.ssh_host_key_fingerprint` (public). Decision 17 |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
@@ -301,6 +301,11 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    A fleet write that links a release (a client's pin, a server's installed release, phase 2 PR 2d) takes the one
    `Release` row it names here, after its `Client` or `Server` row (step 2b), `FOR NO KEY UPDATE`: a withdraw or an
    integrity alert on that release waits for it, or is seen by it.
+2d. **notifications rows**: the one `Notification` row a worker delivers (`FOR UPDATE SKIP LOCKED`, so a second worker
+   skips it instead of sending it twice), then `Alert` rows (`FOR NO KEY UPDATE`): the open alert of a dedupe value
+   being opened, escalated or resolved, or the alert being acknowledged. No path locks an `Alert` and then a
+   `Notification`. The send itself runs with the notification row held (a 10 s timeout), so the claim and the result
+   are one transaction.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
@@ -344,6 +349,9 @@ autocommit updates that lock one row and wait for nothing while holding it, so t
 | releases: poll claim (API) | actor account → ReleasePollState (conditional update: the cooldown) → actor session |
 | releases: poll record (API, command, beat) | Release rows by tag (insert or lock) → ReleasePollState → audit head |
 | releases: withdraw, restore | actor account → Release → actor session |
+| alerts: open, escalate, resolve (system) | Alert (the open one of its dedupe, or the inserted row) → audit head |
+| alerts: deliver (worker, beat) | Notification (skip locked) → (a failing or recovered channel: its Alert) → audit head |
+| alerts: acknowledge | actor account → Alert → actor session → audit head |
 
 **The actor is read again under its row.** Every role and lifecycle operation decides on the actor as it is after step
 1 (`lock_actor`: active and activated, permissions recomputed then), never on the request's copy, and confirms the
@@ -385,7 +393,8 @@ docker compose exec backend python manage.py verify_audit_chain --from-seq 5001 
 docker compose exec backend python manage.py audit_anchor              # seq=<n> at=<UTC time> head=<hash>
 ```
 
-Store each anchor line off the server (SECURITY_AND_PERMISSIONS.md §7). Keep every `DATA_KEK` id that signed audit rows
+Store each anchor line off the server (SECURITY_AND_PERMISSIONS.md §7). Since phase 3 PR 3a the beat also sends it to
+the alert Telegram chat once a day; that copy does not replace the ones the owner keeps. Keep every `DATA_KEK` id that signed audit rows
 in `DATA_KEK_RETIRED` after a rotation, or `verify_audit_chain` reports `unknown key id`.
 
 **Tests.** The triggers refuse `TRUNCATE`, which Django's flush (the end of every transactional test) runs on every

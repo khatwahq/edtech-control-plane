@@ -62,10 +62,12 @@ jobs:
         run: |
           DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(64))')" \
           DATA_KEK="$(python -c 'import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())')" \
+          TELEGRAM_BOT_TOKEN="111111111:$(python -c 'import secrets; print(secrets.token_urlsafe(30)[:40])')" \
             python manage.py check --deploy --fail-level WARNING
         env:
           DJANGO_SETTINGS_MODULE: config.settings.prod
           DJANGO_ALLOWED_HOSTS: cp.example.test
+          TELEGRAM_CHAT_ID: "-1001"
       - name: Tests (guards run in their own job)
         run: pytest --ignore=tests/guards
 

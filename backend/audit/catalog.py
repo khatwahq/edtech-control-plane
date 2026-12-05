@@ -163,3 +163,15 @@ _register(
 )
 _register("release.withdraw", "Release withdrawn", "release_id")
 _register("release.restore", "Release restored", "release_id")
+
+# --- alerts and their messages (notifications, phase 3 PR 3a) --------------------------------------------------------
+# The kind, severity and subject of an alert, and the channel, event and fixed error code of a message: never a text,
+# a body, a recipient's address, the Telegram token or chat.
+_register("alert.opened", "Alert opened", "kind", "severity", "subject_type", "subject_id")
+_register("alert.escalated", "Open alert raised to a higher severity", "kind", "severity", "subject_type", "subject_id")
+_register("alert.acknowledged", "Alert acknowledged", "kind", "severity")
+_register("alert.resolved", "Alert resolved (its condition cleared)", "kind", "severity", "subject_type", "subject_id")
+_register(
+    "notification.failed", "Alert message not delivered after every attempt", "channel", "event", "attempts", "error"
+)
+_register("audit.anchor_queued", "Audit chain head queued for Telegram (the daily anchor)", "seq")

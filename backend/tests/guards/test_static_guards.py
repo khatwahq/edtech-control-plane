@@ -106,7 +106,8 @@ def test_every_permission_key_in_code_is_in_the_catalog_and_every_key_is_used_or
 
 
 def test_catalog_is_exactly_what_is_built():
-    """Phase 1 keys, phase 2 PR 2a's fleet keys and PR 2b's release keys; a new key is added here by its PR."""
+    """Phase 1 keys, phase 2 PR 2a's fleet keys, PR 2b's release keys and phase 3 PR 3a's alert keys; a new key is
+    added here by its PR."""
     catalog = _project_catalog()
     assert catalog.keys() == {
         "users.view",
@@ -121,6 +122,8 @@ def test_catalog_is_exactly_what_is_built():
         "servers.set_host_key",
         "releases.view",
         "releases.manage",
+        "alerts.view",
+        "alerts.ack",
     }
 
 
@@ -423,26 +426,28 @@ def test_proof_credential_field_guard_catches_bad_example():
     assert s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="accounts") == []
 
 
-# 12. network code only in releases.github -----------------------------------------------------------------------------
+# 12. network code only in releases.github and notifications.telegram -------------------------------------------------
 
 
-def test_no_module_but_releases_github_imports_a_network_client():
+def test_no_module_but_the_two_network_modules_imports_a_network_client():
     violations: list[str] = []
     for path in s.network_scan_files():
         violations += s.scan_network_imports(_read(path), path)
     assert violations == []
     scanned = {str(p.relative_to(s.BACKEND_ROOT)) for p in s.network_scan_files()}
-    assert s.NETWORK_MODULE_ALLOWED in scanned and "manage.py" in scanned  # every backend module but the tests
+    assert scanned >= s.NETWORK_MODULES_ALLOWED and "manage.py" in scanned  # every backend module but the tests
+    assert {"releases/github.py", "notifications/telegram.py"} == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
 
 def test_proof_network_import_guard_catches_bad_example():
     found = s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel="fleet/x.py")
     assert [line.split(":")[1] for line in found] == ["2", "4", "5", "6", "9", "10"]
-    allowed = s.scan_network_imports(
-        _read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=s.NETWORK_MODULE_ALLOWED
-    )
-    assert allowed == []
+    for rel in s.NETWORK_MODULES_ALLOWED:
+        assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel) == []
+    # the other modules of the same apps are not allowed
+    for rel in ("releases/services.py", "notifications/services.py"):
+        assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel)
 
 
 # 13. no data export from the frontend ---------------------------------------------------------------------------------

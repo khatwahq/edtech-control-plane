@@ -1,0 +1,112 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+
+import type { Alert, AlertDetail } from "./alertsApi";
+
+const DOWN: Alert = {
+  id: "a1", kind: "health.down", severity: "critical", subject_type: "server", subject_id: "s1",
+  text: "Server example-1 is down", state: "open", opened_at: "2026-12-05T10:00:00Z", last_seen_at: "2026-12-05T10:05:00Z",
+  times_seen: 3, resolved_at: null, acknowledged_by: null, acknowledged_by_name: null, acknowledged_at: null, version: 1,
+  delivery_failed: false,
+};
+const TLS: Alert = {
+  ...DOWN, id: "a2", kind: "tls.expiring", severity: "warning", text: "Certificate of example-2 expires in 10 days",
+  delivery_failed: true,
+};
+const DETAIL: AlertDetail = {
+  ...DOWN,
+  delivery: {
+    email: { pending: 0, sent: 2, failed: 0, cancelled: 1 },
+    telegram: { pending: 1, sent: 0, failed: 0, cancelled: 0 },
+  },
+};
+
+function serve(overrides: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
+  return async (request: Request, url: URL) => {
+    const answer = await overrides(request, url);
+    if (answer) return answer;
+    if (url.pathname === "/api/alerts/" && request.method === "GET") return Response.json(page([DOWN, TLS]));
+    if (url.pathname === "/api/alerts/a1/") return Response.json(DETAIL);
+    if (url.pathname === "/api/alerts/a2/") return Response.json({ ...TLS, delivery: {} });
+    return undefined;
+  };
+}
+
+describe("Alerts page", () => {
+  it("is closed without an alerts permission, even on a direct URL", async () => {
+    const { fetch } = renderApp("/alerts", meWith("servers.view"), serve());
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/alerts"))).toEqual([]);
+  });
+
+  it("lists the active alerts with their severity and flags an undelivered message", async () => {
+    const { fetch } = renderApp("/alerts", meWith("alerts.view"), serve());
+    const down = await screen.findByRole("row", { name: /Server example-1 is down/ });
+    expect(down).toHaveTextContent("Critical");
+    expect(down).toHaveTextContent("Not acknowledged");
+    const tls = screen.getByRole("row", { name: /Certificate of example-2/ });
+    expect(tls).toHaveTextContent("Warning");
+    expect(tls).toHaveTextContent("A message was not delivered");
+    expect(down).not.toHaveTextContent("not delivered");
+    expect(screen.getByRole("link", { name: "Alerts" })).toBeInTheDocument();
+    expect(requestsOf(fetch)).toContain("GET /api/alerts/?state=active");
+  });
+
+  it("filters by state in the URL and the request", async () => {
+    const user = userEvent.setup();
+    const { router, fetch } = renderApp("/alerts", meWith("alerts.view"), serve());
+    await screen.findByRole("row", { name: /Server example-1 is down/ });
+    await user.click(screen.getByRole("button", { name: /^Resolved/ }));
+    await waitFor(() => expect(router.state.location.search).toBe("?state=resolved"));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/alerts/?state=resolved"));
+  });
+
+  it("shows each channel's messages, and a viewer gets no acknowledge button", async () => {
+    const user = userEvent.setup();
+    renderApp("/alerts", meWith("alerts.view"), serve());
+    await user.click(await screen.findByRole("button", { name: "Server example-1 is down" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Server example-1 is down" }));
+    const messages = within(panel.getByRole("list", { name: "Messages" }));
+    expect(messages.getByText(/Email:/).closest("li")).toHaveTextContent("2 sent, 1 cancelled");
+    expect(messages.getByText(/Telegram:/).closest("li")).toHaveTextContent("1 waiting or being retried");
+    expect(panel.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  });
+
+  it("acknowledges on the version seen; a stale answer shows the alert as it is now", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/alerts", meWith("alerts.ack"), serve(async (request, url) => {
+      if (url.pathname === "/api/alerts/a1/acknowledge/") {
+        sent.push(await request.json());
+        return sent.length === 1
+          ? apiError(409, "stale_version", { version: 2, current: { ...DOWN, version: 2, times_seen: 9 } })
+          : Response.json({ ...DOWN, version: 3, state: "acknowledged" });
+      }
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("button", { name: "Server example-1 is down" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Server example-1 is down" }));
+    await user.click(panel.getByRole("button", { name: "Acknowledge" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Acknowledge this alert?" }));
+    expect(confirm.getByText(/It silences nothing/)).toBeVisible();
+    await user.click(confirm.getByRole("button", { name: "Acknowledge" }));
+    expect(await confirm.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
+    expect(await panel.findByText("9")).toBeInTheDocument(); // the current state, from the 409, no second read
+    await user.click(confirm.getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 1 }, { version: 2 }]));
+  });
+
+  it("offers no way to open, resolve, delete or export an alert", async () => {
+    const user = userEvent.setup();
+    renderApp("/alerts", meWith("alerts.ack"), serve());
+    await user.click(await screen.findByRole("button", { name: "Server example-1 is down" }));
+    await screen.findByRole("dialog", { name: "Server example-1 is down" });
+    for (const name of [/resolve/i, /delete/i, /export/i, /download/i, /new alert/i]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+});

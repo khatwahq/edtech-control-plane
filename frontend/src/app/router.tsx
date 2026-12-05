@@ -1,11 +1,12 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  auditReaders, clientReaders, releaseReaders, roleReaders, serverReaders, staffReaders,
+  alertReaders, auditReaders, clientReaders, releaseReaders, roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { SettingsLayout } from "@/components/crm/SettingsLayout";
 import { AccountPage } from "@/features/account/AccountPage";
+import { AlertsPage } from "@/features/alerts/AlertsPage";
 import { AuditPage } from "@/features/audit/AuditPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
 import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
@@ -45,6 +46,7 @@ export const routes: RouteObject[] = [
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
               { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
               { path: "releases", element: <RequirePermission anyOf={releaseReaders}><ReleasesPage /></RequirePermission> },
+              { path: "alerts", element: <RequirePermission anyOf={alertReaders}><AlertsPage /></RequirePermission> },
               // Admin, in the Settings area
               {
                 element: <SettingsLayout />,

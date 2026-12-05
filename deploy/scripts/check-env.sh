@@ -46,7 +46,7 @@ mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
 for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
-    EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL; do
+    EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
     rc=0
     v="$(value_of "$name")" || rc=$?
     if [ "$rc" -eq 1 ]; then
@@ -88,6 +88,17 @@ if [ -n "$allowed" ]; then
         fi
     done
 fi
+
+# The same shapes the backend requires at startup (config/settings/prod.py); the values are never printed.
+bot_token="$(value_of TELEGRAM_BOT_TOKEN || true)"
+if [ -n "$bot_token" ] && ! [[ "$bot_token" =~ ^[0-9]{5,16}:[A-Za-z0-9_-]{30,64}$ ]]; then
+    problem "TELEGRAM_BOT_TOKEN is not a bot token (digits, a colon, then 30-64 letters, digits, '-' or '_')"
+fi
+chat_id="$(value_of TELEGRAM_CHAT_ID || true)"
+if [ -n "$chat_id" ] && ! [[ "$chat_id" =~ ^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$ ]]; then
+    problem "TELEGRAM_CHAT_ID must be a numeric chat id (like -1001234567890) or @channelname"
+fi
+unset bot_token chat_id
 
 repo="$(value_of RELEASES_GITHUB_REPO || true)"
 if [ -z "$repo" ]; then

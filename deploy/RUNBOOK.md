@@ -200,6 +200,10 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`; and `EMAIL_PORT=` if it is not 587.
   If the SMTP password contains `$`, `#`, a space or `"`, write it in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` the platform repository as `owner/name`. Optionally `RELEASES_GITHUB_TOKEN=` (read-only).
+- `TELEGRAM_BOT_TOKEN=` and `TELEGRAM_CHAT_ID=`: the bot that posts critical alerts and the daily audit anchor, and
+  the private group or channel it posts to. Create the bot with @BotFather, add it to the group, and take the group's
+  numeric id (it starts with `-100` for a channel or a supergroup). The backend does not start without both. Keep the
+  token in your password manager too; never paste it into a chat or a ticket.
 
 Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `POSTGRES_PASSWORD`,
 `POSTGRES_APP_PASSWORD`) as they are.
