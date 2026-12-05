@@ -1,12 +1,12 @@
-"""Notifications for accounts, until the notifications app exists (ARCHITECTURE.md §2).
-
-A deliberately small interface, so the notifications app can replace the body of these three functions without
-touching callers:
+"""Notifications for accounts (ARCHITECTURE.md §2). A deliberately small interface, so the notifications app can
+replace the body of these three functions without touching callers. Since phase 3 PR 3a ``telegram()`` sends through
+the notifications app; the other two are still as they were:
 
 - ``email_user(user, subject, body)``: email through Django's email backend (SMTP from the environment; the console
   in development, so links are printed there and only there);
 - ``owners(subject, body, exclude=None)``: every active Owner by email, plus an in-app notice (logged for now);
-- ``telegram(severity, text)``: logged for now.
+- ``telegram(severity, text)``: queued as a Telegram message in the notifications outbox (sent by the worker, retried,
+  a failure reported as an alert), in the caller's transaction: a change that rolls back sends nothing.
 
 Bodies may carry a single-use link for the recipient only; callers never put a secret in a subject, in ``owners()`` or
 in ``telegram()``. Nothing here logs a body.
@@ -45,4 +45,7 @@ def owners(subject: str, body: str, *, exclude: StaffUser | None = None) -> None
 
 
 def telegram(severity: str, text: str) -> None:
-    logger.warning("telegram %s (pending the notifications app): %s", severity, text)
+    from notifications import services as notifications  # here: notifications imports accounts.models
+
+    logger.warning("telegram %s: %s", severity, text)
+    notifications.send_message(severity, text, text)

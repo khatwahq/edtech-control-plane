@@ -1,5 +1,5 @@
 import {
-  Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users, type LucideIcon,
+  Bell, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -28,6 +28,7 @@ export const auditReaders = ["audit.view"];
 export const clientReaders = ["clients.view", "clients.manage"];
 export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
 export const releaseReaders = ["releases.view", "releases.manage"];
+export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
 
@@ -42,6 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
       { label: "Servers", to: "/servers", icon: Server, anyPermission: serverReaders },
       { label: "Releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
+      { label: "Alerts", to: "/alerts", icon: Bell, anyPermission: alertReaders },
     ],
   },
   { label: "Business", items: [] },

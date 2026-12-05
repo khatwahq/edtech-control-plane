@@ -134,6 +134,15 @@ The `Release` row above is the design for deployments. PR 2b records what GitHub
 | `Release` | tag (unique; strict `vMAJOR.MINOR.PATCH` with an optional semver `-prerelease`, numeric identifiers without leading zeros; also a database check), commit_sha (40 lowercase hex, database check), published_at, prerelease, html_url (`https://github.com/<configured repository>/releases/tag/<tag>`, checked when read), withdrawn (default false), integrity_alert (default false), first_seen_at, version | `commit_sha` is the commit the tag pointed at when first seen and is never overwritten: a later poll that sees another commit sets `integrity_alert`. No release notes or other text from GitHub. Never deleted; a withdrawn release stays in history. Record only: not trusted for a deployment |
 | `ReleasePollState` | one row (id 1, database check): last_attempt_at, last_success_at, last_error_code (fixed: `network`, `rate_limited`, `unauthorized`, `bad_response`, `not_configured`, or empty; database check), consecutive_failures, releases_seen | `last_attempt_at` is also the cooldown claim: a poll starts only if it is unset or older than 60 s |
 
+### Alerts as built (phase 3 PR 3a, app `notifications`; design/phase-3.md §6.1)
+
+The `Alert` and `Notification` row above is the design. PR 3a builds it as an alert plus an outbox of messages:
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Alert` | kind (`area.condition`, database check), severity (`info`/`warning`/`critical`, database check), subject_type (`panel`/`server`/`client`), subject_id (null exactly for `panel`, database check), dedupe, text (at most 500 characters), opened_at, last_seen_at, times_seen, resolved_at, acknowledged_by + acknowledged_at (both or neither, database check), version | at most one open alert per `dedupe` (a partial unique index where `resolved_at` is null): a condition seen again moves `last_seen_at`; a higher severity escalates it (severity never goes down while open). The text is the caller's: the condition and its server or client, never a secret or a student's personal data. Never deleted. In-app is these rows |
+| `Notification` | → Alert (null for a plain message), event (`opened`/`escalated`/`resolved`/`message`), severity, channel (`email`/`telegram`), recipient (→ StaffUser for email, null for Telegram; database check), dedupe (for a plain message, e.g. the day's audit anchor), subject, body, state (`pending`/`sent`/`failed`/`cancelled`), attempts, next_attempt_at, sent_at, last_error (a fixed code) | an outbox row written in the transaction of the alert change. Unique per (alert, event, severity, channel, recipient): no duplicate message. The recipient's id is stored, never the address; never the Telegram token or chat |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3

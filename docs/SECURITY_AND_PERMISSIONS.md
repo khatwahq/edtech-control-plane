@@ -662,6 +662,28 @@ The pages only shape what a person sees; every rule is the server's, checked on 
 The step-up proof lives on the server only. The authenticator code typed in the step-up dialog goes to
 `/api/auth/step-up/` in the request body and nowhere else: not into the URL, browser storage or the API cache's state.
 
+### 6.2e As built in phase 3 PR 3a (alerts and their channels)
+
+`notifications/permission_catalog.py` registers two keys, scope `all` only (an alert has no owner field), neither
+dangerous: reading an alert changes nothing, and acknowledging one records who has seen it and silences nothing.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list and read alerts, with the delivery state of their messages (`GET /api/alerts/`, `/api/alerts/<id>/`) | `alerts.view` or `alerts.ack` | — |
+| acknowledge an alert (`POST /api/alerts/<id>/acknowledge/`) | `alerts.ack` | the alert's version (428/409 `stale_version`); not resolved (409 `alert_resolved`); not already acknowledged (409 `already_acknowledged`); the actor's permission again after the lock |
+| receive alert emails | every active, activated holder of `alerts.view` or `alerts.ack` | checked again when each email is sent: a deactivated user or one who lost both keys is skipped (`cancelled`) |
+
+No route opens, resolves or deletes an alert: the code that watches a condition does. Locks: the actor's row (step 1),
+the alert (step 2d), the session, then the audit event. Audit: `alert.opened`, `alert.escalated`, `alert.resolved`
+(actor `system`), `alert.acknowledged` (the actor; a 403 or a stale version is recorded as refused), `notification.failed`,
+`audit.anchor_queued`; each carries the kind, severity and subject, or the channel and a fixed error code, never a text,
+a body, an address or the Telegram token.
+
+**The Telegram token** (`TELEGRAM_BOT_TOKEN`) and chat (`TELEGRAM_CHAT_ID`) come from the environment only, with no
+default; production refuses to start without well-formed values (`config/settings/prod.py`, and `check-env.sh` before
+it). `notifications.telegram` reads them when it sends; the token travels in the request path to `api.telegram.org`
+only, as Telegram's API requires, and is never stored, logged, audited, returned or put in an error.
+
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
 | Action | Who | Server checks |
@@ -774,5 +796,6 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   every 5 min as one JSONL object (`first_seq`, `last_seq`, `last_hash`) to object storage with **Object Lock in
   compliance mode**, using a credential that can only put objects, and the nightly job will compare the database chain
   with the shipped objects. Which providers offer this is **unverified** (OPEN_QUESTIONS.md Q6). Until then the anchor
-  line is the only off-host evidence. A Telegram sink for the anchor arrives with the phase-3 alerts.
+  line is the only off-host evidence. Since phase 3 PR 3a the anchor line is also sent to the alert Telegram chat
+  once a day (beat, `notifications.tasks.send_audit_anchor`): a copy off the server every day, without a person.
 - **Retention**: 3 years, a placeholder to confirm (OPEN_QUESTIONS.md Q9).

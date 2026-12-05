@@ -6,6 +6,7 @@ Security baseline: docs/SECURITY_AND_PERMISSIONS.md §2 (decision 9).
 import tempfile
 from pathlib import Path
 
+from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
 
 from config.env import checked_hosts, env_bool, env_int, env_list, env_str
@@ -29,6 +30,7 @@ INSTALLED_APPS = [
     "vault",
     "fleet",
     "releases",
+    "notifications",
 ]
 
 MIDDLEWARE = [
@@ -219,7 +221,16 @@ CELERY_BEAT_SCHEDULE = {
         "task": "accounts.tasks.announce_returned_permissions",
         "schedule": 5 * 60,
     },
+    # alerts (phase 3 PR 3a): the outbox sweep (new messages whose task was lost, and retries), and the daily audit
+    # anchor to Telegram at a fixed time (a crontab, so a beat restart cannot keep postponing it; once per day).
+    "notifications-deliver-due": {"task": "notifications.tasks.deliver_due", "schedule": 60},
+    "notifications-audit-anchor": {
+        "task": "notifications.tasks.send_audit_anchor",
+        "schedule": crontab(hour=5, minute=0),
+    },
 }
+# The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
+# it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 
 LOGGING = {
     "version": 1,

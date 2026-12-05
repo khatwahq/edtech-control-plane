@@ -1,8 +1,11 @@
 """Production. Every value that matters must come from the environment; nothing falls back to a dev default."""
 
+import os
+
 from django.core.exceptions import ImproperlyConfigured
 
 from config.env import checked_hosts, env_int, env_list
+from notifications import telegram
 from vault.services import parse_ring
 
 from .base import *  # noqa: F403
@@ -37,3 +40,11 @@ EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"  # never the conso
 SECURE_HSTS_SECONDS = env_int("DJANGO_HSTS_SECONDS", 300)
 # Deliberate: no includeSubDomains and no preload while HSTS is in its first step (SECURITY_AND_PERMISSIONS.md §2).
 SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
+
+# Critical alerts go to Telegram (decision 12, design/phase-3.md §6.1): without a usable bot token and chat, a critical
+# alert would reach only the panel and email. Read here only to refuse a bad start; notifications.telegram reads them
+# again when it sends. Neither value is ever printed.
+if not telegram.TOKEN_PATTERN.fullmatch(os.environ.get(telegram.TOKEN_ENV, "")):
+    raise ImproperlyConfigured(f"{telegram.TOKEN_ENV} is required in production (the bot token, <digits>:<secret>)")
+if not telegram.CHAT_PATTERN.fullmatch(os.environ.get(telegram.CHAT_ENV, "")):
+    raise ImproperlyConfigured(f"{telegram.CHAT_ENV} is required in production (a chat id, or @channel)")

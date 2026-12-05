@@ -312,8 +312,25 @@ Nothing to do:
 
 ### From: Deferred by PR 4, the audit chain (recorded 2026-12-03, decision 16)
 
-- **Phase 3, with the alerts**: a Telegram sink that sends the `audit_anchor` line on a schedule (no sink interface was
-  built in PR 4).
+- Done in phase 3 PR 3a: the beat sends the `audit_anchor` line to the alert Telegram chat once a day
+  (`notifications.tasks.send_audit_anchor`). The owner still keeps their own copies.
+
+### From: Phase 3 PR 3a, alerts and channels (recorded 2026-12-05)
+
+Left by PR 3a, each for the PR named:
+
+- **Muting** during a deploy and in `maintenance` (design §6.1; features alerts never muted): with the first alerts
+  that are muted, health in 3b and the deploy window in 3f. Today nothing is muted.
+- **The `integrity_alert` Telegram alert** (the PR 2b item above): open a critical alert when a poll sets it. Not in
+  the 3a row; any later releases change can call `open_alert`.
+- `accounts.notify.owners()` still only logs its in-app notice: there is no per-user inbox, the alert list is the
+  in-app channel. Decide whether security notices (ARCHITECTURE.md §6, `security`) become alerts.
+- Delivery is at least once: a worker that dies after Telegram or SMTP accepted a message, before its commit, sends it
+  again on the next attempt. A duplicate, never a loss.
+- DECISIONS.md decision 18 still says `releases.github` is the only network code; the guard and import-linter now allow
+  `notifications.telegram` too (decision 12). The owner may want that sentence amended.
+- **Upgrade note**: production now refuses to start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Add both
+  lines to `deploy/.env` (RUNBOOK step 9) before the update that brings PR 3a; `check-env.sh` reports them missing.
 
 ## Phase 4 and later
 

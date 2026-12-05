@@ -513,7 +513,15 @@ def scan_pickle(source: str, path: Path) -> list[str]:
 
 # --- 4. app boundaries: another app only through <app>.services / <app>.models ------------------------------------
 
-APPS = {"accounts", "rbac", "audit", "vault", "fleet", "releases"}  # core is the base layer and may be imported freely
+APPS = {
+    "accounts",
+    "rbac",
+    "audit",
+    "vault",
+    "fleet",
+    "releases",
+    "notifications",
+}  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
 
@@ -908,18 +916,22 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
     return violations
 
 
-# --- 12. network code only in releases.github -------------------------------------------------------------------------
+# --- 12. network code only in releases.github and notifications.telegram ----------------------------------------------
 #
-# DECISIONS.md decision 18: the one module that talks to a network service is ``releases.github`` (GitHub's API, one
-# fixed host). Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded)
-# importing a network client fails.
+# DECISIONS.md decision 18: the modules that talk to a network service are ``releases.github`` (GitHub's API, one
+# fixed host) and, since phase 3 PR 3a, ``notifications.telegram`` (Telegram's API, one fixed host; decision 12).
+# Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded) importing a network
+# client fails. Email goes through Django's mail backend, which the guard does not see (an indirect import).
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
-NETWORK_MODULE_ALLOWED = "releases/github.py"  # relative to backend/
+NETWORK_MODULES_ALLOWED = frozenset({"releases/github.py", "notifications/telegram.py"})  # relative to backend/
 _NETWORK_ROOTS = {"socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc",
                   "telnetlib", "asyncssh", "paramiko", "websocket", "websockets", "pycurl"}  # fmt: skip
 _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "urllib.robotparser"}
+
+
+_NETWORK_HOMES = "releases.github and notifications.telegram"
 
 
 def _network_module(name: str) -> bool:
@@ -937,7 +949,7 @@ def network_scan_files() -> Iterator[Path]:
 
 def scan_network_imports(source: str, path: Path, rel: str | None = None) -> list[str]:
     rel = rel if rel is not None else str(path.relative_to(BACKEND_ROOT))
-    if rel == NETWORK_MODULE_ALLOWED:
+    if rel in NETWORK_MODULES_ALLOWED:
         return []
     violations = []
     for node in ast.walk(ast.parse(source, filename=str(path))):
@@ -953,7 +965,7 @@ def scan_network_imports(source: str, path: Path, rel: str | None = None) -> lis
             names = [arg.value for arg in node.args[:1] if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
         for name in names:
             if _network_module(name):
-                violations.append(f"{rel}:{node.lineno}: imports {name}; network code lives only in releases.github")
+                violations.append(f"{rel}:{node.lineno}: imports {name}; network code lives only in {_NETWORK_HOMES}")
                 break
     return violations
 

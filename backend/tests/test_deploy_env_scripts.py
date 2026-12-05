@@ -135,6 +135,9 @@ def valid_env() -> dict[str, str]:
         "EMAIL_HOST_PASSWORD": secrets.token_hex(12),
         "DEFAULT_FROM_EMAIL": "panel@example.test",
         "RELEASES_GITHUB_REPO": "example/platform",
+        # a well-formed bot token built at run time (all ones as the bot id), and a fake chat
+        "TELEGRAM_BOT_TOKEN": "1" * 9 + ":" + secrets.token_urlsafe(30)[:40],
+        "TELEGRAM_CHAT_ID": "-1001",
     }
 
 
@@ -177,6 +180,28 @@ def test_check_env_reports_what_the_runbook_would_stop_on(deploy, change, reason
     result = check_env(deploy, env_text(values))
     assert result.returncode == 1
     assert f"FIX: {reason}" in result.stdout
+
+
+@pytest.mark.parametrize("name", ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"])
+def test_check_env_requires_the_telegram_bot_and_chat(deploy, name):
+    values = valid_env()
+    del values[name]
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 1 and f"FIX: {name} is missing" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "bad"),
+    [("TELEGRAM_BOT_TOKEN", "no-colon-sentinel-value-0123456789abc"), ("TELEGRAM_CHAT_ID", "sentinel chat")],
+)
+def test_check_env_reports_a_malformed_telegram_setting_without_printing_it(deploy, name, bad):
+    values = valid_env()
+    good_token = values["TELEGRAM_BOT_TOKEN"]
+    values[name] = bad
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 1 and f"FIX: {name}" in result.stdout
+    assert "sentinel" not in result.stdout + result.stderr
+    assert good_token.split(":")[1] not in result.stdout + result.stderr
 
 
 def test_check_env_reports_a_line_written_twice_once_and_not_as_missing(deploy):

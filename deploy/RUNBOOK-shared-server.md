@@ -180,6 +180,8 @@ Fill these lines (after the `=`, no spaces, no quotes unless the comment above t
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`, and `EMAIL_PORT=` if not 587. A
   password with `$`, `#`, a space or `"` goes in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` as `owner/name`; optionally `RELEASES_GITHUB_TOKEN=` (read-only).
+- `TELEGRAM_BOT_TOKEN=` and `TELEGRAM_CHAT_ID=`: the alert bot and its private group or channel (RUNBOOK.md step 9
+  says how to get them). The backend does not start without both.
 - Only if step 2 told you to: `PANEL_LOCAL_PORT=`, `PANEL_WEB_SUBNET=`, `PANEL_WEB_GATEWAY=`.
 
 Leave the generated lines as they are. Save (`Ctrl+O`, `Enter`, `Ctrl+X`), then:
