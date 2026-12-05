@@ -107,7 +107,10 @@ that point has run.
        from audit_auditevent where seq > $N order by seq"'
    ```
    **You should see:** the list of events recorded after the dump (it can be empty). Write down every `users.*`,
-   `roles.*`, `auth.*` and `servers.*` action: each one must be done again in the panel.
+   `roles.*`, `auth.*` and `servers.*` action: each one must be done again in the panel. Once phase 3 PR 3d ships,
+   also every `client.suspended`, `client.unsuspended` and `features.*` action. **A lost suspension is redone first**
+   (an explicit suspend in the panel, after step 9 reopens it for you), **before any features hold is released**:
+   a hold release is refused while the server is suspended and the client is not (docs/design/phase-3.md §3.5).
 
 8. **End every session** restored from the dump. A browser cookie that was signed out or revoked after the dump was
    taken would otherwise be valid again:
@@ -121,8 +124,9 @@ that point has run.
 
 8a. **Hold every client's features file (mandatory once the panel signs features files, phase 3 PR 3d).** A restored
    panel must not renew or change any client's file until it has read that server's current version
-   (docs/design/phase-3.md §3.5). PR 3d adds the command and the exact block here; it is run before step 9 starts
-   the workers:
+   (docs/design/phase-3.md §3.5). PR 3d adds the command and the exact block here (signing starts in 3d, so this
+   step exists from then; releasing a hold comes with PR 3h, and until then a held client simply stays held). It is
+   run before step 9 starts the workers:
    `docker compose -f deploy/compose.prod.yml run --rm --no-deps backend python manage.py features_hold --all`.
    Before PR 3d the command does not exist and this step is skipped. Each hold is recorded in the audit log, and
    each is released per client by an Owner (design §3.5).
