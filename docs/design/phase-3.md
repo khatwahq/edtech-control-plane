@@ -82,11 +82,15 @@ off for that client.** Renewal, its alerts and the deploy guard are therefore cr
   it on stdin. That password reads the client's images only, until it is revoked (§5.2). The attacker learns no SSH
   private key (public-key authentication does not reveal it); a features file it receives is signed, not secret.
 - **A short hold after every pin change**: after any change of a server's address or host-key pin, SSH jobs for that
-  server wait **1 hour**; all Owners are notified at once and any Owner can revert the change during the hold. A
-  revert made during the hold applies at once and does not start a new hold (it restores the pin the Owners already
-  trusted). This
+  server wait **1 hour**; all Owners are notified at once and any Owner can revert the change during the hold. This
   stops a stolen staff session or a mistake from sending a password before an Owner sees the notice. It does not stop
   code running in `web`, which can backdate the change in the database: that residual exposure is the one above.
+- **What a revert is**: an instant revert may only restore the address and pin **in force before the current hold
+  began** (the last values whose hold completed, or the values pinned at first contact). It applies at once and
+  ends the hold. Changing to **any other value**, including an intermediate pin from a chained change, is a new
+  change and starts a new 1-hour hold. Tests (PR 3e): A → B (hold) → revert to A applies at once; A → B (hold) → C
+  (hold) → "revert to B" is a new change with a new hold, and no SSH job runs before it ends; A → B (hold) → C (hold)
+  → revert to A applies at once.
 - **This is a written exception to decisions 17 and 20** (decision 25): the panel holds per-server SSH private keys,
   encrypted in the vault. It covers `ServerCredential` only (kinds `ssh_edtech_ops` and `ssh_bootstrap`); the guard
   that fails on credential-like fields outside `accounts` gets one named exception for it when PR 3e adds it.
@@ -235,6 +239,10 @@ A **package** is a named set of catalog keys (decision 30), for example "Courses
   critical alert. **"Would add or drop" is compared against the verified installed payload**: for a client that is
   not on hold, the newest file the server confirmed as installed (§3.6), its signature checked again by the signer;
   for a hold release, the installed file's payload fetched and verified as below.
+- **While a file is pending** (signed but not yet confirmed, for example a suspend or un-suspend of §4.4), renewals
+  and package changes for that client compare against the **newest confirmed** file and are **refused until the
+  pending file confirms** (or is marked `failed`, after which the newest confirmed file is the base again). So a
+  renewal or a package change can never overtake, or undo, a pending suspension, un-suspension or package change.
 - **Renewal** (review note 3) has no human requester. The signer takes `enabled` **from the signed payload of the
   client's newest genuine file** (it verifies that file's signature with its own public key; never from a database
   column), and changes only `version`, `issued_at` and `expires_at`. A renewal never changes `enabled`. If that
@@ -266,10 +274,19 @@ A **package** is a named set of catalog keys (decision 30), for example "Courses
     even while the client is on hold: its set is the verified installed payload's keys, with only `suspended_mode`
     added or removed, so it changes nothing but the suspension. A status the Owner merely
     confirms on the release screen **never** sets or drops `suspended_mode`.
+  - **When there is no verified installed payload** (the installed file is missing, junk, or signed by another key),
+    the server's reported `suspended` state is the only signal, and it is not trusted (T7). Then:
+    - an Owner-picked release is **refused unless the server reports `suspended: true` and `Client.status` is
+      `suspended`**; its set gets `suspended_mode` from that status;
+    - in every other case the client leaves the hold only through an explicit §4 suspend or un-suspend: **the Owner
+      picks the set explicitly** on the §4 screen, and `suspended_mode` follows the §4 action (present for a suspend,
+      absent for an un-suspend), with the full §4 ceremony.
   - Tests (PR 3h): a release refused when the installed payload is suspended and the client is `active`; refused when
     the installed payload is not suspended and the client is `suspended`; refused the same way when the server's
     reported `suspended` differs; an explicit un-suspend (or suspend) and then the release succeeds; an Owner-picked
-    set refused on a mismatch in either direction.
+    set refused on a mismatch in either direction; with no verified payload, an Owner-picked release refused when
+    the server reports `suspended: false` or the client is `active`, accepted when both say suspended; with no
+    verified payload, an explicit un-suspend with an Owner-picked set succeeds.
 - **The catalog**: proposed platform change, the release's catalog (keys, released, control, core) in the signed
   `release.json` (P10). Until then, a catalog table in the panel updated by a PR.
 
@@ -289,16 +306,22 @@ A **package** is a named set of catalog keys (decision 30), for example "Courses
   - **the floor** (re-verify note 5) is the highest of: the version the installer recorded at its last install
     (`/var/lib/edtech/features/floor`, root:root 0600, outside the containers' mount); the version of the installed
     file **if its signature verifies for this client, even when it is expired**; and the version in the `suspended`
-    marker (§4.3). A removed, junk or wrongly signed file is ignored, so it **never lowers the floor**. If the floor
-    file itself is missing or unreadable, the installer uses the other two sources; with none of the three it refuses
-    (a critical result) rather than assume 0, and an Owner restores the floor by hand in a root shell;
+    marker (§4.3). A removed, junk or wrongly signed file is ignored, so it **never lowers the floor**;
+  - **the floor file always exists on a server that can receive a file**: `bootstrap.sh` writes it at install
+    (version 0, root:root 0600), before the first `features install` (§3.8 item 6). A server bootstrapped before the
+    installer existed gets it in the same root step that installs the installer, set to the highest of the verified
+    installed file and the marker, or 0 when neither exists. After that, **a missing or unreadable floor file is the
+    only case that refuses** for the floor (a critical result, naming the other two sources' highest version); the
+    installer never recreates it and never assumes 0. An Owner restores it by hand in a root shell, to at least that
+    version;
   - then a temporary file in `/etc/edtech/features/`, root:root 0644, and `rename`. It never follows a symlink.
   - It prints one JSON result line: `{"step":"features","status":"installed"|"unchanged"|"refused","version":…,
     "sha256":…,"reason":…}`; exit 0 installed or unchanged, a non-zero code per refusal reason.
   The installer is written in a language available on every server (proposed: Python 3 from Ubuntu with the
   `cryptography` package, or a small binary; the platform chooses), and its tests run in the throwaway-server
-  container: junk, a wrong slug, an older version, an equal version with other bytes, an expired file, a symlink,
-  and the floor file removed or unreadable (the floor then comes from the installed file or the marker).
+  container: junk, a wrong slug, an older version, an equal version with other bytes, an expired file, a symlink;
+  a fresh bootstrap followed by the first `features install` (accepted, floor 0); and the floor file removed or made
+  unreadable later (refused, even with a valid installed file).
 - **Confirmation** (review note 7): `GET /api/features/` cannot confirm a renewal, because the keys do not change.
   Confirmation comes from two places:
   1. the installer's result line and exit code (`installed` / `unchanged` with the expected version and sha256);
@@ -363,6 +386,12 @@ un-suspending signs a new, higher version without it, so the client gets back ex
 `clients.suspend`, a written reason and a step-up; all Owners are notified and a Telegram alert is sent.
 `fleet.Client.status` becomes `suspended` in the same transaction as the signing request; no deploys to a suspended
 client (DATA_MODEL.md, `client_suspended`).
+
+**A suspend or un-suspend that restores agreement** is allowed even when `Client.status` already shows the target:
+for example a suspend of a client the panel shows as `suspended` whose server is not suspended, or an un-suspend of
+an `active` client whose server is. It is the same §4 action with the same ceremony (`clients.suspend`, a written
+reason, step-up, all Owners notified, Telegram); the status stays or becomes the target, and the new file settles
+the difference (§3.5).
 
 ### 4.2 What a suspended platform does (decision 29)
 
@@ -500,7 +529,7 @@ contract. Nothing here needs SSH.
 | 3f | **Deploy engine**: jobs, deployments, pre-checks (incl. features), dry-run, approval, run, exit map, verify, reconcile, pull-password revocation, deploy alerts | 3b, 3c, 3e, P4, P5 | yes |
 | 3g | **One-click deploy screen** over 3f | 3f | yes |
 | 3h | **Features delivery**: delivery through 3e, confirmation, the renewal task, the release of holds, features alerts, `features_renew`; the interim signer retired | 3d, 3e, platform 7.1 item 3 incl. §3.6 (2) | yes |
-| 3i | **Suspension**: `clients.suspend`, the status transition, suspension pending, audit | 3h, platform 7.1 item 4 | yes |
+| 3i | **Suspension**: `clients.suspend`, the status transition (including a suspend or un-suspend that restores agreement when the status already shows the target, §4.1), suspension pending, audit | 3h, platform 7.1 item 4 | yes |
 | 3j | **P10 integration and the go-live transition** | 3f, P10 | yes |
 
 3a to 3d need no server and start after this design merges.
