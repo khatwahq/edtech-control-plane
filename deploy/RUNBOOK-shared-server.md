@@ -256,13 +256,14 @@ you set `PANEL_LOCAL_PORT`), then
 `nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` and `... test is successful`.
 
 - **Only if the test is successful**, reload (a reload keeps every open connection of the other sites). First check
-  with the server's owner that nobody has pending nginx edits in another site's file: a reload applies them too.
+  with the server's owner that nobody has pending nginx edits in another site's file: a reload applies them too. The
+  reload runs only after the same test passes again, in one command:
   ```sh
-  systemctl reload nginx && systemctl is-active nginx
+  nginx -t && systemctl reload nginx && systemctl is-active nginx
   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/api/health/"
   /root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"
   ```
-  **You should see:** `active`; `301 https://panel.213-199-62-206.sslip.io/api/health/` (the panel itself sends plain
+  **You should see:** `test is successful`, then `active`; `301 https://panel.213-199-62-206.sslip.io/api/health/` (the panel itself sends plain
   HTTP to HTTPS; there is no certificate yet, that is step 10); `OTHER SITES UNCHANGED`.
 - **If the test failed**, **undo** without reloading anything (nothing was reloaded, so the running nginx never loaded
   the panel's file):
@@ -284,24 +285,25 @@ you set `PANEL_LOCAL_PORT`), then
 
 ## 10. The certificate: certbot, for this domain only
 
+certbot reloads nginx itself, which also applies any pending edit in another site's file: before running this block,
+confirm with the server's owner, as before step 9's reload, that nobody has one.
+
 ```sh
 D=$(/opt/control-plane/deploy/scripts/env-value.sh PANEL_DOMAIN) || D=
 certbot certificates 2>/dev/null | grep 'Certificate Name' | tee /root/panel-certs-before.txt
 if [ -z "$D" ]; then
   echo "STOP: PANEL_DOMAIN could not be read (the line above says why). certbot was NOT run."
-elif [ "$(readlink /etc/nginx/sites-enabled/control-plane-panel.conf)" != /etc/nginx/sites-available/control-plane-panel.conf ]; then
-  echo "STOP: the panel's nginx site is not enabled (or its link points elsewhere); finish step 9 first. certbot was NOT run."
+elif [ "$(readlink /etc/nginx/sites-enabled/control-plane-panel.conf)" != /etc/nginx/sites-available/control-plane-panel.conf ] \
+  || [ ! -e /etc/nginx/sites-available/control-plane-panel.conf ]; then
+  echo "STOP: the panel's nginx site is not enabled (or its link points elsewhere, or its file is missing); finish step 9 first. certbot was NOT run."
 else
   certbot --nginx -d "$D" --redirect
 fi
 ```
 
 certbot runs only while the panel's own site is enabled, by a link that points exactly to the panel's own file in
-`sites-available`: without it, certbot could choose another site's server block for this name and edit that file. If
+`sites-available`, and that file exists: without it, certbot could choose another site's server block for this name and edit that file. If
 you see `STOP: ...`, do step 9 again (with its checks) before this step.
-
-certbot reloads nginx itself, which also applies any pending edit in another site's file: confirm with the server's
-owner, as before step 9's reload, that nobody has one.
 
 certbot may ask for an email or the terms only if this server never used it before (answer them); it must not ask
 which names to include (`-d` names exactly one). Do **not** add `--hsts`: the panel sends HSTS itself, once.

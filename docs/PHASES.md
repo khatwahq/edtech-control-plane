@@ -490,6 +490,22 @@ before or right after the first shared-server install:
   with two proxies it is the entry nginx wrote. `deploy/smoke/smoke-proxy.sh` hard-codes the rogue address
   `172.30.247.200`, so it ignores `PANEL_WEB_SUBNET`.
 
+### From: Review notes on PR #23, shared-server runbook follow-ups (recorded 2026-12-05)
+
+- **A STOP from `deploy/scripts/env-value.sh` does not stop the whole block** in runbook steps 7, 12 and 15. In step
+  7, `PORT=$(...) && echo` is not chained to build/migrate/up, so they still run and `ss` greps for an empty port. In
+  steps 12 and 15, `curl` runs against an empty host. Harmless (compose reads `.env` itself), but steps 9 and 10 are
+  fully chained; make the others match.
+- **`check-env.sh` and `env-value.sh` parse differently.** `check-env.sh`'s `value_of` strips one pair of quotes and
+  takes the last of several lines; `env-value.sh` stops on both. check-env can say OK for a `.env` that the runbook
+  then stops on (fails closed). One shared parser would remove the mismatch (as already suggested for `backup.sh`).
+- **`env-value.sh` prints an inline comment unchanged** (`PANEL_DOMAIN=a.b # c` gives `a.b # c`) and does not check
+  that `PANEL_LOCAL_PORT` is a number. `check-env.sh` (step 5) and step 9's `nginx -t` catch both, but the script
+  should refuse them itself.
+- **Flaky frontend test, fix in the cleanup PR:** `frontend/src/features/auth/auth.test.tsx`, "goes password → TOTP →
+  the page it came from", failed once in CI on PR #23 (run 47431478680, attempt 1: expected `/account/security`, got
+  `/account`) and passed on the re-run with no change. A timing race in the redirect after TOTP.
+
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 
 - The recovery codes' "download once" was removed in PR 2c (the review read it as an export, which the no-export rule
