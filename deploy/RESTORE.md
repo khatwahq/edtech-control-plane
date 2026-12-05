@@ -119,6 +119,14 @@ that point has run.
    ```
    **You should see:** `sessions ended: <n>` and `STEP-OK`. Each one is recorded in the audit log.
 
+8a. **Hold every client's features file (mandatory once the panel signs features files, phase 3 PR 3d).** A restored
+   panel must not renew or change any client's file until it has read that server's current version
+   (docs/design/phase-3.md §3.5). PR 3d adds the command and the exact block here; it is run before step 9 starts
+   the workers:
+   `docker compose -f deploy/compose.prod.yml run --rm --no-deps backend python manage.py features_hold --all`.
+   Before PR 3d the command does not exist and this step is skipped. Each hold is recorded in the audit log, and
+   each is released per client by an Owner (design §3.5).
+
 9. **Reopen for you only, redo those changes, then for everyone.** Put your own address in `PANEL_ALLOWED_IPS`
    (RUNBOOK step 20), then:
    ```sh
