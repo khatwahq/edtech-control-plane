@@ -107,10 +107,12 @@ that point has run.
        from audit_auditevent where seq > $N order by seq"'
    ```
    **You should see:** the list of events recorded after the dump (it can be empty). Write down every `users.*`,
-   `roles.*`, `auth.*` and `servers.*` action: each one must be done again in the panel. Once phase 3 PR 3d ships,
-   also every `client.suspended`, `client.unsuspended` and `features.*` action. **A lost suspension is redone first**
-   (an explicit suspend in the panel, after step 9 reopens it for you), **before any features hold is released**:
-   a hold release is refused while the server is suspended and the client is not (docs/design/phase-3.md §3.5).
+   `roles.*`, `auth.*` and `servers.*` action: each one must be done again in the panel. Once phase 3 PR 3d ships
+   (suspension events from PR 3i), also every `client.suspended`, `client.unsuspended` and `features.*` action.
+   **A lost suspension is redone first** (an explicit suspend in the panel, after step 9 reopens it for you), and
+   **a lost un-suspension is redone with an explicit un-suspend**, each **before that client's features hold is
+   released**: a hold release is refused while the server and the client disagree about the suspension
+   (docs/design/phase-3.md §3.5, §4.1).
 
 8. **End every session** restored from the dump. A browser cookie that was signed out or revoked after the dump was
    taken would otherwise be valid again:
