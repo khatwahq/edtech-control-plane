@@ -13,6 +13,17 @@ let rendered: Location | null = null;
 let renderedQuery = "";
 let unrendered: string[] = [];
 
+/**
+ * Forget every rendered and unrendered query. For tests only (src/test/setup.ts runs it after each test): the state above
+ * belongs to the module, so without it a test could start with writes an earlier test sent and never rendered. Nothing
+ * in the app calls it; there is one router per page load.
+ */
+export function resetQueryWriter() {
+  rendered = null;
+  renderedQuery = "";
+  unrendered = [];
+}
+
 function noteRender(location: Location) {
   if (location === rendered) return; // every filter hook on the page reports the same location
   rendered = location;

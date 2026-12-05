@@ -220,7 +220,7 @@ export function OverviewPage() {
                   )}
                 </TableBody>
               </Table>
-              {partial && <p className="mt-3 text-sm text-gray-700">Checked the first {SCAN} active clients and servers.</p>}
+              {partial && <p className="mt-3 text-sm text-gray-700">Checked the first {SCAN} active clients and the first {SCAN} servers.</p>}
             </Panel>
           </div>
         )}

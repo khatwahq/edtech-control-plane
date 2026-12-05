@@ -951,17 +951,21 @@ class LinkError(Exception):
 
 def reset_password(token: str, new_password: str, code: str, request) -> StaffUser:
     """Sets a new password from a reset link: an emailed link also needs a TOTP code; a host link (recover_owner)
-    does not, because the TOTP was just cleared on the host. Every session of the user is revoked."""
+    does not, because the TOTP was just cleared on the host. Every session of the user is revoked. As in
+    ``accept_invitation``, the password rules that do not read the account are answered first without using an
+    attempt; the rules that read it (similarity to the address) only after the attempt is reserved and the TOTP
+    checked, so a link holder without the authenticator learns nothing about the address."""
     link = _valid_link(token, {AccountLink.Purpose.PASSWORD_RESET, AccountLink.Purpose.HOST_PASSWORD})
     if link is None:
         raise LinkError
     user = link.user
-    validate_password(new_password, user)  # ValidationError: the caller shows the policy messages (no attempt used)
+    validate_password(new_password)  # account-independent rules only (no user): no attempt used
     spent = _reserve_attempt(link)
     emailed = link.purpose == AccountLink.Purpose.PASSWORD_RESET  # guard: not-a-secret: compares a purpose enum
     if emailed and not verify_user_totp(user, code):
         _link_failure(link, request, "auth.password_reset.failed", "totp", spent)
         raise LinkError
+    validate_password(new_password, user)  # the rules that read the account: the TOTP is proven, the attempt spent
     encoded = make_password(new_password)  # hashed before the row lock, never under it
     with transaction.atomic(), audit.batch():
         # Lock order: the account row first (a sign-in that verified the old hash sees the change and fails), then

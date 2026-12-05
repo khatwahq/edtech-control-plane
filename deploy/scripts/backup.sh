@@ -40,7 +40,12 @@ command -v flock >/dev/null 2>&1 || finish 2 "FAILED: flock is not installed"
 # A shared server (PANEL_MODE=proxy in deploy/.env, deploy/RUNBOOK-shared-server.md) runs the panel as its own compose
 # project: the proxy file names it, so it is added here. The env file is read as text, never sourced.
 compose_files=(-f "$compose_file")
-panel_mode="$(awk 'index($0, "PANEL_MODE=") == 1 { v = substr($0, 12) } END { gsub(/["\047]/, "", v); print v }' "$deploy_dir/.env")"
+# shellcheck source=lib/env-file.sh
+. "$script_dir/lib/env-file.sh"
+rc=0
+env_read "$deploy_dir/.env" PANEL_MODE || rc=$?
+[ "$rc" -ne 2 ] || finish 2 "FAILED: PANEL_MODE in $deploy_dir/.env $ENV_PROBLEM"
+panel_mode="$ENV_VALUE"
 case "$panel_mode" in
     "" | standalone) ;;
     proxy)

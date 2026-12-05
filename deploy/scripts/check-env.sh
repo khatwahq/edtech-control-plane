@@ -18,28 +18,44 @@ fi
 problems=0
 problem() { echo "FIX: $1"; problems=$((problems + 1)); }
 
-# The value of NAME as written in the file (last occurrence), with one pair of surrounding quotes removed.
+# shellcheck source=lib/env-file.sh
+. "$script_dir/lib/env-file.sh"
+
+# The value of NAME, read by the shared reader (lib/env-file.sh, also used by env-value.sh and backup.sh): one pair of
+# surrounding quotes removed. Returns 1 when no line sets NAME, 2 when the line is malformed (reported once, below).
 value_of() {
-    awk -v name="$1" '
-        index($0, name "=") == 1 { v = substr($0, length(name) + 2); found = 1 }
-        END {
-            if (!found) exit 1
-            if (v ~ /^".*"$/ || v ~ /^\x27.*\x27$/) v = substr(v, 2, length(v) - 2)
-            printf "%s", v
-        }' "$env_file"
+    local rc=0
+    env_read "$env_file" "$1" || rc=$?
+    printf '%s' "$ENV_VALUE"
+    return "$rc"
 }
+
+# Every line that sets a name, read once here: a malformed one is a problem of its own (the reader names it).
+while read -r name; do
+    rc=0
+    env_read "$env_file" "$name" || rc=$?
+    [ "$rc" -ne 2 ] || problem "$name $ENV_PROBLEM"
+    # The shared-server runbook reads these two as plain text (env-value.sh): no quotes.
+    if [ "$rc" -eq 0 ] && [ "$ENV_QUOTED" -eq 1 ] && { [ "$name" = PANEL_DOMAIN ] || [ "$name" = PANEL_LOCAL_PORT ]; }; then
+        problem "$name is written in quotes; write it without quotes"
+    fi
+done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$env_file" | sort -u)
+unset name rc
 
 mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
 for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
     EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL; do
-    if ! v="$(value_of "$name")"; then
+    rc=0
+    v="$(value_of "$name")" || rc=$?
+    if [ "$rc" -eq 1 ]; then
         problem "$name is missing from the file (add the line $name=...)"
-    elif [ -z "$v" ]; then
+    elif [ "$rc" -eq 0 ] && [ -z "$v" ]; then
         problem "$name is empty"
     fi
 done
+unset v
 
 secret_key="$(value_of DJANGO_SECRET_KEY || true)"
 if [ -n "$secret_key" ] && [ "${#secret_key}" -lt 50 ]; then problem "DJANGO_SECRET_KEY is too short (50+ characters)"; fi

@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from accounts import totp
-from accounts.exceptions import StepUpRequired
+from accounts.exceptions import SessionEnded, StepUpRequired
 from accounts.models import AccountLink, RecoveryCode, StaffUser, UserSession
 from rbac import services as rbac
 from rbac import staff
@@ -224,9 +224,11 @@ def _assert_nothing_left(target) -> None:
     assert not UserSession.objects.filter(user=target, revoked_at__isnull=True).exists()
 
 
-def _close_while_paused(entered, release, writer, owner, target) -> dict:
+def _close_while_paused(entered, release, writer, owner, target, *, writer_outcome) -> dict:
     """The writer thread was admitted and is paused before its write; a deactivation runs meanwhile. It commits at
-    once if nothing holds the account row, and waits otherwise. Then the writer continues."""
+    once if nothing holds the account row, and waits otherwise. Then the writer continues. ``writer_outcome`` checks
+    what the writer returned or raised: the outcome the lock order gives, so an unrelated failure of the writer cannot
+    pass for it."""
     results: dict = {}
     writing = _run_named("writer", writer, results)
     assert entered.wait(timeout=10)
@@ -236,6 +238,7 @@ def _close_while_paused(entered, release, writer, owner, target) -> dict:
     _join(writing, closing)
     assert not _deadlocks(results), results
     assert results["close"] is None, results["close"]
+    assert writer_outcome(results["writer"]), results["writer"]
     return results
 
 
@@ -246,7 +249,15 @@ def test_recovery_codes_regenerated_across_a_deactivation_leave_none(monkeypatch
     request = _request(target)
     stale = StaffUser.objects.get(pk=target.pk)
     entered, release = _pause_before(monkeypatch, accounts, "generate_recovery_codes", "writer")
-    _close_while_paused(entered, release, lambda: accounts.regenerate_recovery_codes(stale, request), owner, target)
+    # The writer holds the account row while paused: the deactivation waits, then removes the codes it wrote.
+    _close_while_paused(
+        entered,
+        release,
+        lambda: accounts.regenerate_recovery_codes(stale, request),
+        owner,
+        target,
+        writer_outcome=lambda out: isinstance(out, list) and len(out) == 10,
+    )
     _assert_nothing_left(target)
 
 
@@ -256,7 +267,15 @@ def test_an_enrolment_started_across_a_deactivation_leaves_no_seed(monkeypatch):
     target, _ = make_user("target-w2@example.test", with_totp=False)
     session = accounts.create_session(target, _request(), UserSession.Stage.ENROLMENT, via_enrolment_link=True)
     entered, release = _pause_before(monkeypatch, totp, "new_secret", "writer")
-    _close_while_paused(entered, release, lambda: accounts.start_enrolment(session), owner, target)
+    # The deactivation commits first (the writer holds no row yet) and revokes the enrolment session.
+    _close_while_paused(
+        entered,
+        release,
+        lambda: accounts.start_enrolment(session),
+        owner,
+        target,
+        writer_outcome=lambda out: isinstance(out, SessionEnded),
+    )
     _assert_nothing_left(target)
 
 
@@ -265,7 +284,14 @@ def test_a_reset_email_worker_across_a_deactivation_leaves_no_link(monkeypatch):
     owner, _ = make_user("owner-w3@example.test", owner=True)
     target, _ = make_user("target-w3@example.test")
     entered, release = _pause_before(monkeypatch, accounts, "create_link", "writer")
-    _close_while_paused(entered, release, lambda: accounts.send_password_reset_email(str(target.pk)), owner, target)
+    _close_while_paused(
+        entered,
+        release,
+        lambda: accounts.send_password_reset_email(str(target.pk)),
+        owner,
+        target,
+        writer_outcome=lambda out: out is None,  # the worker finishes without an error either way
+    )
     _assert_nothing_left(target)
 
 
@@ -282,6 +308,7 @@ def test_an_owner_totp_reset_across_a_deactivation_leaves_no_link(monkeypatch):
         lambda: accounts.reset_totp(owner, stale, "verified by a video call", request),
         owner,
         target,
+        writer_outcome=lambda out: out is None,  # the reset completed; the deactivation then voids its link
     )
     _assert_nothing_left(target)
 
@@ -296,14 +323,14 @@ def test_a_recovery_code_sign_in_and_a_deactivation_never_deadlock(monkeypatch):
     codes = accounts.generate_recovery_codes(target)
     session = accounts.create_session(target, _request(), UserSession.Stage.MFA_PENDING)
     entered, release = _pause_after(monkeypatch, accounts, "use_recovery_code", "writer")
-    results = _close_while_paused(
+    _close_while_paused(
         entered,
         release,
         lambda: accounts.verify_mfa(session, _request(ip="198.51.100.9"), recovery_code=codes[0]),
         owner,
         target,
+        writer_outcome=lambda out: out in (None, UserSession.Stage.ENROLMENT),
     )
-    assert results["writer"] in (None, UserSession.Stage.ENROLMENT), results["writer"]
     _assert_nothing_left(target)
 
 

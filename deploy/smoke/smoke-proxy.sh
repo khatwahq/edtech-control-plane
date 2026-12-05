@@ -122,7 +122,8 @@ $client_b/32 1" ] || fail "the lockout did not key on the real client addresses"
 echo "== 6. A peer the edge does not trust cannot choose its address (straight to the edge, forging the header)"
 gateway="$(docker network inspect control-plane-panel-web --format '{{(index .IPAM.Config 0).Gateway}}')"
 echo "trusted peer (PANEL_PROXY_PEER) = the web network's gateway: $gateway"
-rogue="172.30.247.200"
+# A free address on the same network, whatever PANEL_WEB_SUBNET says (the network is always a /24: check-env.sh).
+rogue="${gateway%.*}.200"
 docker run --rm --network control-plane-panel-web --ip "$rogue" -v "$work:/w" "$curl_image" -s -c /w/jar-rogue \
     -b /w/jar-rogue -o /dev/null -H "Host: $domain" -H "X-Forwarded-Proto: https" "http://edge:8090/api/auth/csrf/"
 token="$(awk '$6 == "__Host-cp_csrftoken" { print $7 }' "$work/jar-rogue")"

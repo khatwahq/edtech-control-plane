@@ -52,8 +52,8 @@ column choice, sorting, selection with bulk archive/restore, the side sheet with
     selection, or show what changed, in part 2.
   - The selection bar counts every selected row, while the bulk action keeps only rows matching the tab (archived or
     not); the two can differ if a list ever mixes statuses.
-  - The "Checked the first 200" note on Overview says "active clients and servers"; the server scan is not limited to
-    active servers. Reword.
+  - Left by the cleanup PR (2026-12-05): the two notes above need a design choice (drop the refused rows or show
+    what changed; which count the bar shows). The Overview wording note was fixed there (History).
 
 ### From: Deployment readiness (recorded 2026-12-04)
 
@@ -78,18 +78,9 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 - Phase 2 or later adds the default roles beyond Owner.
 
-### From: Follow-ups after PR 3d (recorded 2026-12-03)
-
-- `reset_password` still runs the account-dependent password rule (similarity to the address) before reserving its
-  attempt; give it the order `accept_invitation` now has.
-- The four credential-race tests in `tests/rbac/test_lock_order.py` ignore the writer's exception: assert it is the
-  expected refusal (or success), so an unrelated writer failure cannot satisfy their final-state assertions.
-
 ### From: Review notes on PR 4 (recorded 2026-12-03)
 
-- Open: `verify_chain` reads the events and the head row in separate snapshots, so an append committed between them
-  reports a false break; run it in one REPEATABLE READ transaction.
-- Open: `details` lists are cut at 200 items; a role assignment of more than 200 roles would record a truncated
+- Open (left by the cleanup PR, 2026-12-05: two possible fixes, a design choice): `details` lists are cut at 200 items; a role assignment of more than 200 roles would record a truncated
   before/after list. Limit role lists to 200 in the serializer, or store a count and a digest beyond that.
 
 ## After first deployment
@@ -444,67 +435,38 @@ matches** (BRAND.md, "Style match with the Deal CRM").
 
 An independent read-only review (fresh-context subagent) of `a8a9fd6..ce7fd9b` found no BLOCKER. Its notes:
 
-- `lib/useUrlFilters.ts`: the writer's state is module-level, so nothing resets it between routers or tests. A test
-  that ends with unrendered writes could, if the next test's first query matches one of them, leave later entries in
-  place. Unlikely; a test-only reset or keying the state by router would rule it out.
-- `lib/useUrlFilters.ts:20`: `indexOf` should be `lastIndexOf`. Replace-only writes can repeat a query in the queue
-  (A, B, A); a render of A then drops only up to the first A. Contrived, and only matters if a later outside
-  navigation lands on B.
+- `lib/useUrlFilters.ts`, `indexOf` vs `lastIndexOf` (the queue A, B, A and a render of A). Left by the cleanup PR
+  (2026-12-05): `lastIndexOf` is not a safe one-word fix. With the render of the first A, `indexOf` keeps B and A
+  (right) and `lastIndexOf` drops them, so a later render of B would then drop a newer write. Each choice is wrong
+  for one order of renders; telling them apart needs an id per write (for example the location key), a design change.
 - Sidebar "Settings" points to the first visible Admin page, which is Audit for an audit-only reader: cosmetic, not
-  an escalation.
-- `vite.config.ts`: the global 15 s test timeout could hide slow or hanging tests.
+  an escalation. Left (a navigation choice).
+- `vite.config.ts`: the global 15 s test timeout could hide slow or hanging tests. Left: lowering it needs timings
+  from CI first, or it trades a hidden slow test for new flaky ones.
 - react-day-picker 9 brings @date-fns/tz, date-fns-jalali and a hijri converter as transitive dependencies (bundle
-  weight).
+  weight). Left (a dependency choice).
+- Fixed by the cleanup PR: the writer's module-level state is reset after every test (History).
 - Confirmed unchanged: permission gating, 409 and `stale_version` handling, step-up and host-key flows, the CSP file
   and nonce code. Also confirmed: no browser storage, no export, contact data kept out of URLs, exact dependency
   pins, and no test assertion weakened (the audit hostile-values test allows only the banner's own image).
 
 ### From: Review notes on PR #22, proxy mode behind a host nginx (recorded 2026-12-04)
 
-An independent read-only review (fresh-context subagent) of `9ff9a07..e0be002` found no BLOCKER. Its notes, to address
-before or right after the first shared-server install:
+An independent read-only review (fresh-context subagent) of `9ff9a07..e0be002` found no BLOCKER. Still open:
 
-- **Host processes are trusted proxies.** Caddy trusts the `web` gateway /32, and every connection to the loopback port
-  arrives from it. So does any host process or `network_mode: host` container, or an SSRF in another site on the
-  server that can set headers. Such a caller can forge X-Forwarded-For, which defeats the lockout, the throttles and
-  `PANEL_ALLOWED_IPS`. It is not reachable from outside. Hardening options: nginx sends a secret header that Caddy
-  requires before it trusts the forwarded headers, or nginx connects over a unix socket.
+- **Host processes are trusted proxies:** see "Before first real use" (the PR #22 entry there: the secret header or
+  the unix socket).
 - **The gateway assumption.** It holds for iptables Docker 28/29 with the userland proxy on and off (hairpin
   MASQUERADE), and is less certain with the nftables backend. The smoke test ran on Docker Desktop, so runbook step
-  12's audit-IP check is the proof on Linux and stays mandatory.
-- **Runbook step 2:** add `nginx -T 2>/dev/null | grep -E 'real_ip|set_real_ip_from'` and stop on any match (a global
-  `real_ip_header X-Forwarded-For` would make `$remote_addr` client-controlled). Also require Compose 2.24.4 or later,
-  which `ports: !override` and `sysctls: !reset` need; an older one merges in 80/443 and fails on the taken ports,
-  without exposing anything.
-- **Runbook step 10:** run certbot only if the panel's site is enabled
-  (`test -L /etc/nginx/sites-enabled/control-plane-panel.conf && certbot ...`). If step 9 was undone, certbot could
-  otherwise pick another block.
-- **Runbook step 9's undo** runs `systemctl reload nginx`, but nothing was reloaded before. Drop that reload, so nobody
-  else's pending nginx edits get applied.
-- **Steps 7, 12 and 19** hard-code 8090; use `$PORT` from `PANEL_LOCAL_PORT`.
-- **`backup.sh`'s `PANEL_MODE` parsing** fails closed (exit 2) on a comment, CRLF or a bad value. Leading whitespace or
-  `export PANEL_MODE=proxy` reads as standalone and gives a misleading exit 3. Share check-env's `value_of` instead.
+  12's audit-IP check is the proof on Linux and stays mandatory. Left: only a Linux server can prove it.
 - **Forgetting the second `-f`** starts project `control-plane` with an empty `pgdata`. Ports 80/443 make it fail and
-  step 8 catches it, but the stray empty volumes stay behind.
-- **Stale docstring and a hard-coded address.** `core/net.py:11` still says "the entry the nearest proxy appended";
-  with two proxies it is the entry nginx wrote. `deploy/smoke/smoke-proxy.sh` hard-codes the rogue address
-  `172.30.247.200`, so it ignores `PANEL_WEB_SUBNET`.
+  step 8 catches it, but the stray empty volumes stay behind. Left by the cleanup PR (2026-12-05): preventing it
+  needs a design choice (a wrapper script, or a guard compose itself can enforce), and removing the stray volumes on
+  the server is deleting Docker data, which only the owner does.
 
-### From: Review notes on PR #23, shared-server runbook follow-ups (recorded 2026-12-05)
-
-- **A STOP from `deploy/scripts/env-value.sh` does not stop the whole block** in runbook steps 7, 12 and 15. In step
-  7, `PORT=$(...) && echo` is not chained to build/migrate/up, so they still run and `ss` greps for an empty port. In
-  steps 12 and 15, `curl` runs against an empty host. Harmless (compose reads `.env` itself), but steps 9 and 10 are
-  fully chained; make the others match.
-- **`check-env.sh` and `env-value.sh` parse differently.** `check-env.sh`'s `value_of` strips one pair of quotes and
-  takes the last of several lines; `env-value.sh` stops on both. check-env can say OK for a `.env` that the runbook
-  then stops on (fails closed). One shared parser would remove the mismatch (as already suggested for `backup.sh`).
-- **`env-value.sh` prints an inline comment unchanged** (`PANEL_DOMAIN=a.b # c` gives `a.b # c`) and does not check
-  that `PANEL_LOCAL_PORT` is a number. `check-env.sh` (step 5) and step 9's `nginx -t` catch both, but the script
-  should refuse them itself.
-- **Flaky frontend test, fix in the cleanup PR:** `frontend/src/features/auth/auth.test.tsx`, "goes password → TOTP →
-  the page it came from", failed once in CI on PR #23 (run 47431478680, attempt 1: expected `/account/security`, got
-  `/account`) and passed on the re-run with no change. A timing race in the redirect after TOTP.
+Done: runbook steps 2, 9 and 10, the port in steps 7, 12 and 19, and the `core/net.py` docstring (the PR #22 fix
+commit and PR #23); `backup.sh`'s `PANEL_MODE` parsing and the hard-coded rogue address in `smoke-proxy.sh` (the
+cleanup PR, History). The PR #23 review notes are all fixed by the cleanup PR (History).
 
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 
@@ -558,6 +520,56 @@ before or right after the first shared-server install:
   `control-plane-dev_frontend_node_modules`).
 
 ## History (done or closed, kept for the record)
+
+### From: Cleanup PR, recorded notes only (recorded 2026-12-05)
+
+Fixed, each with a test or a stated proof:
+
+- **Flaky `auth.test.tsx` "goes password → TOTP → the page it came from"** (PR #23 notes). The cause:
+  `/account/security` is the old address of the account page and `<Navigate>`s to `/account` at once
+  (`app/router.tsx`). The test asserted the current location, so it passed only if `waitFor` polled between the two
+  navigations. A 300 ms delay before the check reproduces the CI failure every time (locations
+  `["/account/security", "/account"]`). The test now records the navigations: sign-in goes to `next` first and
+  settles on `/account`. It passes with the delay, and still fails if sign-in ignores `next`.
+- **Hash-randomised test ids** in `tests/rbac/test_permission_matrix.py`: the ids printed sets. They are now
+  `route-method` and `route`. Proof: `pytest --collect-only` lists the same ids with `PYTHONHASHSEED` 1, 2 and 3
+  (before, the two parametrised tests of that file differed, the only ones in the suite).
+- **celery beat's schedule file** was written to the working directory, which is the backend source tree in the dev
+  container. `CELERY_BEAT_SCHEDULE_FILENAME` now points to the system temp directory (production still passes its own
+  `--schedule=/tmp/...`), and `celerybeat-schedule*` is git-ignored. Test:
+  `test_the_beat_schedule_file_is_outside_the_source_tree` (fails without the setting).
+- **One shared `.env` reader** (`deploy/scripts/lib/env-file.sh`) for `check-env.sh`, `env-value.sh` and
+  `backup.sh` (PR #22 and #23 notes). It reports a name written twice, with leading spaces or `export`, a carriage
+  return, an unmatched quote, and a comment after an unquoted value (compose would cut the value there). One pair of
+  quotes is still allowed (a password with `$` needs single quotes). `env-value.sh` keeps PR #23's choice to stop on
+  quotes, and `check-env.sh` now reports quotes on `PANEL_DOMAIN` and `PANEL_LOCAL_PORT`, so step 5 catches what the
+  runbook would stop on. `env-value.sh` also refuses a `PANEL_LOCAL_PORT` that is not 1000 to 65535. `backup.sh`
+  given `PANEL_MODE` with `export`, leading spaces, a comment, CRLF or two lines now exits 2 with the reason, not a
+  misleading exit 3. Tests: `tests/test_deploy_env_scripts.py` runs the three real scripts (40 cases; 24 of them fail
+  against the scripts before this PR).
+- **Runbook steps 7, 12 and 15** read their values first, in `if ...; then ... fi`: a STOP runs nothing else in the
+  block. Proof: the three blocks, taken from the runbook text, run with stub docker, curl and ss: with a bad `.env`
+  only the STOP line is printed; with a good one every command runs (step 15's `sed` checked under GNU sed).
+- **`smoke-proxy.sh`'s rogue address** is the web network's gateway with `.200`, so it follows `PANEL_WEB_SUBNET`.
+  Proof: the smoke test passes on the default subnet and on `172.30.248.0/24` (rogue `172.30.248.200`).
+- **`verify_chain` in one snapshot** (PR 4 notes): a REPEATABLE READ, read-only transaction when called outside one.
+  Test: `test_an_append_committed_during_verification_is_not_a_false_break` commits an append from another
+  connection while the log is read; without the fix it reports "the head names seq 4, the log ends at 3".
+- **`reset_password`'s order** (PR 3d follow-ups): the account-independent password rules first (no attempt used),
+  then the attempt, the TOTP, and only then the similarity rule, as `accept_invitation` does. Test:
+  `test_a_reset_link_without_the_authenticator_learns_nothing_about_the_address` (before, a link holder without the
+  authenticator got "too similar to the email" and spent no attempt).
+- **The credential-race tests in `tests/rbac/test_lock_order.py`** check the writer's outcome (the codes, the ended
+  session, or a clean finish, as the lock order gives), so an unrelated writer failure no longer passes. Proof: 5 of 5
+  runs pass; a writer replaced by one that raises an unrelated error fails.
+- **`useUrlFilters`' module-level state** is reset after every test (`resetQueryWriter`, called only from
+  `src/test/setup.ts`).
+- **Overview's "Checked the first 200" note** now says "the first 200 active clients and the first 200 servers": the
+  server scan is not limited to active servers.
+
+Skipped: `.gitleaksignore` for known test false positives. gitleaks finds nothing in the history or the tree, so there
+is no fingerprint to add; the one entry there is already by fingerprint. (A local `gitleaks dir .` also flags the
+git-ignored dev `.env`, which is a real local secret file and must never be ignored.)
 
 ### From: Deployment readiness (recorded 2026-12-04)
 

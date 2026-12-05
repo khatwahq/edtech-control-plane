@@ -103,6 +103,18 @@ def test_the_beat_tasks_are_scheduled():
     assert {"rbac.tasks.record_effective_grants", "accounts.tasks.announce_returned_permissions"} <= tasks
 
 
+def test_the_beat_schedule_file_is_outside_the_source_tree():
+    from pathlib import Path
+
+    from django.conf import settings
+
+    from config.celery import app
+
+    path = Path(app.conf.beat_schedule_filename).resolve()
+    assert path.is_absolute()
+    assert not path.is_relative_to(Path(settings.BASE_DIR).resolve())
+
+
 def test_a_recovery_code_login_sets_the_notice(clock):
     from tests.accounts.test_recovery import _codes_for, _recovery_login
 
