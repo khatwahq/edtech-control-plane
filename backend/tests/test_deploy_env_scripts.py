@@ -1,0 +1,253 @@
+"""The deploy scripts' one shared reader of deploy/.env (deploy/scripts/lib/env-file.sh), as check-env.sh, env-value.sh
+and backup.sh use it. Each test runs the real scripts with bash against a throwaway copy of deploy/scripts and a
+throwaway env file: never the repository's own deploy/.env, never docker (backup.sh gets a stub that fails)."""
+
+from __future__ import annotations
+
+import base64
+import os
+import secrets
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+BASH = shutil.which("bash")
+
+pytestmark = pytest.mark.skipif(BASH is None, reason="bash is needed to run the deploy scripts")
+
+
+@pytest.fixture
+def deploy(tmp_path):
+    """A copy of deploy/scripts in a throwaway deploy directory; returns that directory."""
+    target = tmp_path / "deploy"
+    shutil.copytree(REPO / "deploy" / "scripts", target / "scripts")
+    return target
+
+
+def write_env(deploy: Path, text: str) -> Path:
+    path = deploy / ".env"
+    path.write_bytes(text.encode())
+    path.chmod(0o600)
+    return path
+
+
+def run(script: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [BASH, str(script), *args], capture_output=True, text=True, timeout=30, env=env or dict(os.environ), check=False
+    )
+
+
+# --- env-value.sh ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "args", "printed"),
+    [
+        ("PANEL_DOMAIN=panel.example.test\n", ["PANEL_DOMAIN"], "panel.example.test"),
+        ("PANEL_LOCAL_PORT=8091\n", ["PANEL_LOCAL_PORT", "8090"], "8091"),
+        ("OTHER=1\n", ["PANEL_LOCAL_PORT", "8090"], "8090"),
+        ("PANEL_LOCAL_PORT=\n", ["PANEL_LOCAL_PORT", "8090"], "8090"),
+        ("PANEL_DOMAINX=other.test\nPANEL_DOMAIN=panel.example.test", ["PANEL_DOMAIN"], "panel.example.test"),
+    ],
+    ids=["domain", "port", "port-default-missing", "port-default-empty", "no-final-newline-and-lookalike-name"],
+)
+def test_env_value_prints_a_well_formed_value(deploy, line, args, printed):
+    write_env(deploy, line)
+    result = run(deploy / "scripts" / "env-value.sh", *args)
+    assert (result.returncode, result.stdout) == (0, printed), result.stderr
+
+
+@pytest.mark.parametrize(
+    ("text", "args", "reason"),
+    [
+        ('PANEL_DOMAIN="panel.example.test"\n', ["PANEL_DOMAIN"], "in quotes"),
+        ("PANEL_DOMAIN='panel.example.test'\n", ["PANEL_DOMAIN"], "in quotes"),
+        ("PANEL_DOMAIN=panel.example.test\r\n", ["PANEL_DOMAIN"], "carriage return"),
+        ("PANEL_DOMAIN=a.test\nPANEL_DOMAIN=b.test\n", ["PANEL_DOMAIN"], "on 2 lines"),
+        ("export PANEL_DOMAIN=panel.example.test\n", ["PANEL_DOMAIN"], "export"),
+        ("  PANEL_DOMAIN=panel.example.test\n", ["PANEL_DOMAIN"], "leading spaces"),
+        ("PANEL_DOMAIN=panel.example.test # the test panel\n", ["PANEL_DOMAIN"], "comment after the value"),
+        ("PANEL_DOMAIN=panel.example.test\t# tab\n", ["PANEL_DOMAIN"], "comment after the value"),
+        ("PANEL_DOMAIN=panel'example.test\n", ["PANEL_DOMAIN"], "unmatched quote"),
+        ("OTHER=1\n", ["PANEL_DOMAIN"], "missing or empty"),
+        ("PANEL_LOCAL_PORT=abc\n", ["PANEL_LOCAL_PORT", "8090"], "not a port number"),
+        ("PANEL_LOCAL_PORT=80\n", ["PANEL_LOCAL_PORT", "8090"], "not a port number"),
+        ("PANEL_LOCAL_PORT=70000\n", ["PANEL_LOCAL_PORT", "8090"], "not a port number"),
+        ("PANEL_LOCAL_PORT=8090 # default\n", ["PANEL_LOCAL_PORT", "8090"], "comment after the value"),
+    ],
+    ids=[
+        "double-quotes",
+        "single-quotes",
+        "crlf",
+        "twice",
+        "export",
+        "leading-spaces",
+        "inline-comment",
+        "inline-comment-tab",
+        "unmatched-quote",
+        "missing-no-default",
+        "port-letters",
+        "port-too-low",
+        "port-too-high",
+        "port-inline-comment",
+    ],
+)
+def test_env_value_stops_instead_of_guessing(deploy, text, args, reason):
+    write_env(deploy, text)
+    result = run(deploy / "scripts" / "env-value.sh", *args)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith(f"STOP: {args[0]} in ")
+    assert reason in result.stderr
+
+
+def test_env_value_never_reads_another_name(deploy):
+    write_env(deploy, "DJANGO_SECRET_KEY=not-for-printing\n")
+    result = run(deploy / "scripts" / "env-value.sh", "DJANGO_SECRET_KEY")
+    assert result.returncode == 2
+    assert "not-for-printing" not in result.stdout + result.stderr
+
+
+def test_a_stop_never_shows_the_value(deploy):
+    write_env(deploy, "PANEL_DOMAIN=sentinel-value-1234 # comment\n")
+    result = run(deploy / "scripts" / "env-value.sh", "PANEL_DOMAIN")
+    assert result.returncode == 1
+    assert "sentinel-value-1234" not in result.stdout + result.stderr
+
+
+# --- check-env.sh --------------------------------------------------------------------------------------------------
+
+
+def valid_env() -> dict[str, str]:
+    """A complete env file's settings with throwaway values made at run time (none is committed)."""
+    return {
+        "DJANGO_SECRET_KEY": secrets.token_urlsafe(48),
+        "DATA_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+        "DATA_KEK_ID": "1",
+        "POSTGRES_PASSWORD": secrets.token_hex(16),
+        "POSTGRES_APP_PASSWORD": secrets.token_hex(16),
+        "PANEL_DOMAIN": "panel.example.test",
+        "EMAIL_HOST": "smtp.example.test",
+        "EMAIL_HOST_USER": "panel@example.test",
+        "EMAIL_HOST_PASSWORD": secrets.token_hex(12),
+        "DEFAULT_FROM_EMAIL": "panel@example.test",
+        "RELEASES_GITHUB_REPO": "example/platform",
+    }
+
+
+def env_text(values: dict[str, str], extra: str = "") -> str:
+    return "# a comment line\n" + "".join(f"{k}={v}\n" for k, v in values.items()) + extra
+
+
+def check_env(deploy, text: str) -> subprocess.CompletedProcess[str]:
+    write_env(deploy, text)
+    return run(deploy / "scripts" / "check-env.sh")
+
+
+def test_check_env_accepts_a_complete_file(deploy):
+    result = check_env(deploy, env_text(valid_env()))
+    assert result.returncode == 0, result.stdout
+    assert "OK:" in result.stdout
+
+
+def test_check_env_still_accepts_a_quoted_password_with_a_dollar(deploy):
+    values = valid_env()
+    values["EMAIL_HOST_PASSWORD"] = "'pa$$ word #1'"
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda v: v.update(PANEL_DOMAIN='"panel.example.test"'), "PANEL_DOMAIN is written in quotes"),
+        (lambda v: v.update(PANEL_LOCAL_PORT="'8091'"), "PANEL_LOCAL_PORT is written in quotes"),
+        (lambda v: v.update(EMAIL_HOST="smtp.example.test # the relay"), "EMAIL_HOST has a comment after the value"),
+        (lambda v: v.update(EMAIL_HOST="smtp.example.test\r"), "EMAIL_HOST ends in a carriage return"),
+        (lambda v: v.update(PANEL_MODE="prox'y"), "PANEL_MODE has an unmatched quote"),
+    ],
+    ids=["quoted-domain", "quoted-port", "inline-comment", "crlf", "unmatched-quote"],
+)
+def test_check_env_reports_what_the_runbook_would_stop_on(deploy, change, reason):
+    values = valid_env()
+    change(values)
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 1
+    assert f"FIX: {reason}" in result.stdout
+
+
+def test_check_env_reports_a_line_written_twice_once_and_not_as_missing(deploy):
+    values = valid_env()
+    secret = values["DJANGO_SECRET_KEY"]
+    result = check_env(deploy, env_text(values, extra=f"DJANGO_SECRET_KEY={secret}\n"))
+    assert result.returncode == 1
+    assert "FIX: DJANGO_SECRET_KEY is written on 2 lines" in result.stdout
+    assert "DJANGO_SECRET_KEY is missing" not in result.stdout
+    assert secret not in result.stdout + result.stderr
+
+
+def test_check_env_reports_an_exported_line(deploy):
+    values = valid_env()
+    result = check_env(deploy, env_text(values, extra="export PANEL_MODE=proxy\n"))
+    assert result.returncode == 1
+    assert 'FIX: PANEL_MODE is written with leading spaces or "export"' in result.stdout
+
+
+# --- backup.sh: PANEL_MODE ---------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def backup(deploy, tmp_path):
+    """backup.sh with stub docker (records its arguments, then fails like a stopped database) and flock."""
+    (deploy / "compose.prod.yml").write_text("services: {}\n")
+    (deploy / "compose.proxy.yml").write_text("services: {}\n")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    calls = tmp_path / "docker-calls"
+    (stubs / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\nexit 1\n')
+    (stubs / "flock").write_text("#!/bin/sh\nexit 0\n")
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    env = dict(os.environ, PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}", BACKUP_DIR=str(tmp_path / "backups"))
+
+    def go(text: str) -> tuple[subprocess.CompletedProcess[str], str]:
+        write_env(deploy, text)
+        result = run(deploy / "scripts" / "backup.sh", env=env)
+        return result, calls.read_text() if calls.exists() else ""
+
+    return go
+
+
+@pytest.mark.parametrize(
+    ("line", "uses_proxy_file"),
+    [("", False), ("PANEL_MODE=standalone\n", False), ("PANEL_MODE=proxy\n", True), ('PANEL_MODE="proxy"\n', True)],
+    ids=["unset", "standalone", "proxy", "proxy-quoted"],
+)
+def test_backup_reads_panel_mode(backup, line, uses_proxy_file):
+    result, calls = backup("OTHER=1\n" + line)
+    # Past the configuration: the stub docker fails as a stopped database would (exit 3), so the mode was accepted.
+    assert result.returncode == 3, result.stdout
+    assert ("compose.proxy.yml" in calls) is uses_proxy_file
+
+
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        ("export PANEL_MODE=proxy\n", 'leading spaces or "export"'),
+        ("  PANEL_MODE=proxy\n", 'leading spaces or "export"'),
+        ("PANEL_MODE=proxy # shared server\n", "comment after the value"),
+        ("PANEL_MODE=proxy\r\n", "carriage return"),
+        ("PANEL_MODE=proxy\nPANEL_MODE=standalone\n", "on 2 lines"),
+        ("PANEL_MODE=shared\n", "must be empty, standalone or proxy"),
+    ],
+    ids=["export", "leading-spaces", "inline-comment", "crlf", "twice", "unknown-mode"],
+)
+def test_backup_refuses_a_panel_mode_it_could_misread(backup, line, reason):
+    result, calls = backup(line)
+    assert result.returncode == 2
+    assert result.stdout.strip().splitlines()[-1].startswith("backup: FAILED: PANEL_MODE")
+    assert reason in result.stdout
+    assert calls == ""

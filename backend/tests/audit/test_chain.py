@@ -294,6 +294,39 @@ def test_a_full_rewrite_with_the_key_passes_alone_but_not_against_an_anchor_stor
         call_command("verify_audit_chain", "--from-seq", "6", "--prev-hash", anchor.hash, stdout=StringIO())
 
 
+@RACE
+def test_an_append_committed_during_verification_is_not_a_false_break(monkeypatch):
+    _append(3)
+    original, appended, errors = audit.compute_hash, [], []
+
+    def append_elsewhere():
+        try:
+            with transaction.atomic():
+                audit.record("auth.step_up", actor=audit.SYSTEM, details={"purpose": "meanwhile"})
+        except Exception as exc:  # recorded for the assertion
+            errors.append(exc)
+        finally:
+            connection.close()
+
+    def hash_then_append(event):  # the first row is being checked: another connection appends and commits now
+        if not appended and threading.current_thread() is threading.main_thread():
+            appended.append(True)
+            thread = threading.Thread(target=append_elsewhere, name="append-during-verify")
+            thread.start()
+            thread.join(timeout=30)
+        return original(event)
+
+    monkeypatch.setattr(audit, "compute_hash", hash_then_append)
+    report = audit.verify_chain()
+    assert errors == []
+    assert appended == [True]
+    # One snapshot: the log and the head both end at seq 3; the append (seq 4) is seen by the next run.
+    assert report.ok and report.checked == 3, report
+    assert _seqs() == [1, 2, 3, 4]
+    later = audit.verify_chain()
+    assert later.ok and later.checked == 4, later
+
+
 # --- (e) key rotation keeps old rows verifiable -------------------------------------------------------------------
 
 

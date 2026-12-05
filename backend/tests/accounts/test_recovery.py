@@ -181,6 +181,23 @@ def test_reset_needs_the_link_and_a_totp_and_works_once(user, clock):
     assert staff.check_password(new_password)
 
 
+def test_a_reset_link_without_the_authenticator_learns_nothing_about_the_address(user, clock):
+    staff, secret = user
+    token = _token(services.create_link(staff, AccountLink.Purpose.PASSWORD_RESET))
+    # The address itself as the new password: only the similarity rule, which reads the account, refuses it.
+    guess = {"token": token, "new_password": staff.email, "code": "000000"}
+    response = post(new_client(), "/api/auth/password-reset/confirm/", guess)
+    assert response.status_code == 400
+    assert "fields" not in response.json() or not response.json()["fields"], response.json()
+    assert AccountLink.objects.get(user=staff).attempts == 1  # the wrong code used an attempt
+    # With the authenticator code, the rule that reads the account answers.
+    proven = {**guess, "code": code(secret, clock)}
+    response = post(new_client(), "/api/auth/password-reset/confirm/", proven)
+    assert response.json()["fields"]["new_password"]
+    staff.refresh_from_db()
+    assert staff.check_password(PASSWORD)
+
+
 def test_expired_reset_link_is_refused(user, clock):
     staff, secret = user
     url = services.create_link(staff, AccountLink.Purpose.PASSWORD_RESET)

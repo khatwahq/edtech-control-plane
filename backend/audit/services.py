@@ -374,7 +374,21 @@ def verify_chain(from_seq: int = 1, prev_hash: str | None = None) -> Report:
     """Recomputes the chain from ``from_seq`` (1: the genesis) with every key of the ring. Reports the first break:
     a gap, a duplicate or out-of-order seq, a wrong ``prev_hash``, a wrong hash, an unknown key id, or a head row that
     does not name the last event. ``prev_hash`` is the trusted hash of event ``from_seq - 1`` (a stored anchor or a
-    retention checkpoint); without it, that row's own hash is used."""
+    retention checkpoint); without it, that row's own hash is used.
+
+    The events and the head row are read in one snapshot (a REPEATABLE READ, read-only transaction), so an append
+    committed while the log is read cannot make the head look ahead of the log (a false break). Called inside a
+    transaction, the caller's transaction is used as it is."""
+    if connection.in_atomic_block:
+        return _verify_chain(from_seq, prev_hash)
+    with transaction.atomic():
+        # guard: unscoped-ok: sets this transaction's isolation level; reads and writes no row
+        with connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        return _verify_chain(from_seq, prev_hash)
+
+
+def _verify_chain(from_seq: int, prev_hash: str | None) -> Report:
     known = vault.key_ids()
     expected_seq = from_seq
     if prev_hash is None and from_seq == 1:

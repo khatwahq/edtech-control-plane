@@ -204,15 +204,19 @@ Every compose command on this server names **both** files; the second one makes 
 
 ```sh
 cd /opt/control-plane
-PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) && echo "panel port $PORT"
-docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml build
-docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml run --rm migrate
-docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
-sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
-ss -ltn | grep -E "[:.]$PORT\b"
-D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) && \
-curl -sS -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
+if PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) && D=$(deploy/scripts/env-value.sh PANEL_DOMAIN); then
+  echo "panel port $PORT"
+  docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml build
+  docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml run --rm migrate
+  docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
+  sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+  ss -ltn | grep -E "[:.]$PORT\b"
+  curl -sS -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
+fi
 ```
+
+The first line reads the two values from `deploy/.env`; if either is malformed it prints `STOP: ...` and nothing else
+in the block runs (fix the line, then run the block again).
 
 **You should see:** `panel port 8090` (or the port you set); `Built` lines; migrate's `OK` lines (or
 `No migrations to apply.`); seven services `Up`, healthy except `beat`, and ports **only** on `edge`:
@@ -344,14 +348,15 @@ On the server:
 
 ```sh
 cd /opt/control-plane
-D=$(deploy/scripts/env-value.sh PANEL_DOMAIN)
-curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/"
-curl -sS "https://$D/api/health/"; echo
-for u in / /api/health/; do curl -sSI "https://$D$u" | grep -ciE '^strict-transport-security:'; done
-curl -sSI "https://$D/" | grep -iE '^(strict-transport-security|content-security-policy):' | cut -c1-80
-docker build -q --target build -t control-plane-spa-build frontend >/dev/null && \
-  docker run --rm control-plane-spa-build node scripts/verify-spa.mjs --url "https://$D/" --edge | cut -c1-70
-docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py verify_audit_chain
+if D=$(deploy/scripts/env-value.sh PANEL_DOMAIN); then
+  curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/"
+  curl -sS "https://$D/api/health/"; echo
+  for u in / /api/health/; do curl -sSI "https://$D$u" | grep -ciE '^strict-transport-security:'; done
+  curl -sSI "https://$D/" | grep -iE '^(strict-transport-security|content-security-policy):' | cut -c1-80
+  docker build -q --target build -t control-plane-spa-build frontend >/dev/null && \
+    docker run --rm control-plane-spa-build node scripts/verify-spa.mjs --url "https://$D/" --edge | cut -c1-70
+  docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backend python manage.py verify_audit_chain
+fi
 ```
 
 **You should see**, line by line:
@@ -425,10 +430,11 @@ show `backup: OK`. Copying backups off the server, and the restore drill: as in 
 
 ```sh
 cd /opt/control-plane
-sed -i 's/^DJANGO_HSTS_SECONDS=.*/DJANGO_HSTS_SECONDS=31536000/' deploy/.env
-docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
-D=$(deploy/scripts/env-value.sh PANEL_DOMAIN)
-for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transport-security'; done
+if D=$(deploy/scripts/env-value.sh PANEL_DOMAIN); then
+  sed -i 's/^DJANGO_HSTS_SECONDS=.*/DJANGO_HSTS_SECONDS=31536000/' deploy/.env
+  docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
+  for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transport-security'; done
+fi
 ```
 
 **You should see:** `strict-transport-security: max-age=31536000` twice. Update your offline copy (step 6). HSTS covers
@@ -519,7 +525,7 @@ first (step 14), and keep your offline `deploy/.env`. Each block names only the 
 | step 2 | the port (8090 by default) or the subnet in use | pick a free port / `/24` as step 2 says, set it in step 5 |
 | step 3 | `Permission denied (publickey)` on clone | the deploy key is not on GitHub or was pasted wrong |
 | step 5 | `FIX: ...` lines | fix each named variable in `nano deploy/.env`, run the check again |
-| steps 7, 9, 10, 12, 15 | `STOP: PANEL_DOMAIN in ...` or `STOP: PANEL_LOCAL_PORT in ...` | the line in `deploy/.env` is written twice, has quotes or Windows line endings: one line, no quotes (`sed -i 's/\r$//' deploy/.env` removes Windows line endings), run `deploy/scripts/check-env.sh`, then the block again |
+| steps 7, 9, 10, 12, 15 | `STOP: PANEL_DOMAIN in ...` or `STOP: PANEL_LOCAL_PORT in ...` | nothing else in that block ran. The message names the problem (written twice, leading spaces or `export`, quotes, Windows line endings, a comment after the value, a port that is not 1000 to 65535): one plain line (`sed -i 's/\r$//' deploy/.env` removes Windows line endings), run `deploy/scripts/check-env.sh`, then the block again |
 | step 7 | build `Killed` or exit 137 | not enough free memory: ask before adding swap on a shared server |
 | step 7 | `port is already allocated` / `Pool overlaps` | `down` (no `-v`), another port or subnet (step 2), repeat step 7 |
 | step 7 | a service `Restarting` or `unhealthy` | `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --tail 50 <service>` |

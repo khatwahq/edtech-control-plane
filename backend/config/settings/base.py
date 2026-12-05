@@ -3,6 +3,7 @@
 Security baseline: docs/SECURITY_AND_PERMISSIONS.md §2 (decision 9).
 """
 
+import tempfile
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -207,6 +208,9 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_TIME_LIMIT = env_int("CELERY_TASK_TIME_LIMIT", 30 * 60)
+# beat's schedule file: in the system temp directory, never in the working directory (in the dev container that is
+# the backend source tree). Losing it only restarts the intervals, which the idempotent sweeps allow.
+CELERY_BEAT_SCHEDULE_FILENAME = str(Path(tempfile.gettempdir()) / "celerybeat-schedule")
 # beat (ARCHITECTURE.md §1): small idempotent sweeps; each claims its rows with a conditional update.
 CELERY_BEAT_SCHEDULE = {
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},

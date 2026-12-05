@@ -60,7 +60,8 @@ MATRIX = [
 ]
 
 
-@pytest.mark.parametrize(("route", "method", "allowed", "ok", "body"), MATRIX, ids=lambda v: str(v)[:24])
+# Stable ids (route-method): a set's text changes with PYTHONHASHSEED, so it must not name a test.
+@pytest.mark.parametrize(("route", "method", "allowed", "ok", "body"), MATRIX, ids=[f"{r}-{m}" for r, m, *_ in MATRIX])
 def test_permission_matrix(actors, route, method, allowed, ok, body):
     from tests.accounts.conftest import make_user
 
@@ -165,7 +166,7 @@ LIFECYCLE = [
 ]
 
 
-@pytest.mark.parametrize(("route", "allowed", "ok", "ok_code"), LIFECYCLE, ids=lambda v: str(v)[:24])
+@pytest.mark.parametrize(("route", "allowed", "ok", "ok_code"), LIFECYCLE, ids=[row[0] for row in LIFECYCLE])
 def test_lifecycle_permission_matrix(actors, route, allowed, ok, ok_code):
     for kind, actor in actors.items():
         tag = kind.replace(".", "-")

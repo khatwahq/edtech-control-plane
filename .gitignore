@@ -21,3 +21,6 @@ frontend/coverage/
 .DS_Store
 .idea/
 .vscode/
+
+# celery beat (the settings put it in the temp directory; this catches an old run)
+celerybeat-schedule*

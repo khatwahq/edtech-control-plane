@@ -68,8 +68,14 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.type(await screen.findByLabelText("Authenticator code"), "123456");
+    // /account/security is the old address of the account page and redirects to /account at once. Asserting the
+    // current location raced that redirect (it passed only if waitFor polled in between), so record the navigations:
+    // sign-in must go to `next` first, and the redirect then settles on /account.
+    const seen: string[] = [];
+    router.subscribe((state) => seen.push(state.location.pathname));
     await user.click(screen.getByRole("button", { name: "Verify" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/account/security"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
+    expect(seen[0]).toBe("/account/security");
     expect(sent.find((s) => s.key === "POST /api/auth/totp/verify/")?.body).toEqual({ code: "123456" });
   });
 
