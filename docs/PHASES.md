@@ -222,8 +222,11 @@ has no endpoint for it:
 
 ## Phase 3 (engine)
 
-The design proposal for phase 3 (server access, signed features, suspension, one-click deploy, alerts) is
-[design/phase-3.md](design/phase-3.md). Its decisions are open until the owner makes them.
+The phase 3 design (server access, signed features and packages, suspension, one-click deploy, alerts) is
+[design/phase-3.md](design/phase-3.md), decided by the owner on 2026-12-05 (decisions 25 to 31). Its §7 is the order of
+work; PRs 3a to 3d need no server and start first. The platform-side prerequisites (§7.1) are the platform
+repository's own PRs: the module inventory and gating, the deploy.sh features guard, the verifying `features install`
+command, fail-closed suspension.
 
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
@@ -536,8 +539,8 @@ without fixes:
 
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
-- Decision 17 (no credentials in the panel's records) and the phase-3 design's `ServerCredential` (an encrypted
-  per-server SSH key, DATA_MODEL.md) disagree: decide where the deploy key lives before phase 3.
+- Decided 2026-12-05 (decision 25): the panel holds per-server SSH keys, encrypted in the vault, as a written
+  exception to decisions 17/20. The credential guard gets one named exception for `ServerCredential` in PR 3e.
 
 ### From: Phase 1 additions from the review of PR #2 (recorded 2026-12-02)
 

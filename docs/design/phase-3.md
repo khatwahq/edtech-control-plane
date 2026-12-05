@@ -1,422 +1,479 @@
-# Phase 3 design: server access, signed features, suspension, one-click deploy, alerts
+# Phase 3 design: server access, signed features and packages, suspension, one-click deploy, alerts
 
-Status: **proposal**. Nothing here is decided. Every choice marked **Decision** is Moataz's; the recommendation next to
-it is the architect's. When a decision is made it goes into [DECISIONS.md](../DECISIONS.md) and this file is updated to
-match.
+Status: **decided** by Moataz on 2026-12-05 (DECISIONS.md, decisions 25 to 31). Points still marked **proposed** are
+design details inside those decisions; they are settled in the PR that builds them, and a change to a decision goes
+back to the owner.
 
 Sources: this repository's [ARCHITECTURE.md](../ARCHITECTURE.md), [WORKFLOWS.md](../WORKFLOWS.md),
 [SECURITY_AND_PERMISSIONS.md](../SECURITY_AND_PERMISSIONS.md), [DATA_MODEL.md](../DATA_MODEL.md),
 [PHASES.md](../PHASES.md) and [DECISIONS.md](../DECISIONS.md); the platform repository's `docs/DEPLOY_SCRIPT.md`,
-`docs/EDTECH_OPS.md`, `docs/SERVER_CONTRACT.md`, `docs/FEATURE_ENTITLEMENTS.md` and `docs/FEATURES_SIGNING.md` (read
-at platform `main` `f630bdb`). Platform documents are cited as `platform:<file>`.
+`docs/EDTECH_OPS.md`, `docs/SERVER_CONTRACT.md`, `docs/FEATURE_ENTITLEMENTS.md`, `docs/FEATURES_SIGNING.md`,
+`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §4.1 and `backend/core/feature_file.py` (read at platform `main` `b34984d`,
+which contains the flags-file delivery merged as `e146a6b`). Platform documents are cited as `platform:<file>`.
 
-## 0. Scope, and what the item codes mean here
+## 0. Scope and the item codes
 
-The task names items by code. **The codes C1, C3, C4, M1, M3, X1, "open decision 27" and the platform's "L10 plan"
-are not defined in this repository or the platform repository** (searched 2026-12-05), so this document uses the
-task's own descriptions, and each heading says which:
+The item codes are the owner's. The readings below were confirmed by Moataz (decision 31):
 
-| Code | Taken to mean | Section |
+| Code | Meaning | Section |
 | --- | --- | --- |
 | C1 | one-click deploy of a tagged release | §5 |
-| C3 | feature flags from the panel: the panel signs the platform's `edtech-features/1` file | §3 |
+| C3 | feature flags from the panel: the panel signs the platform's `edtech-features/1` file; packages | §3 |
 | C4 | suspend a client: a signed file that turns on `suspended_mode` | §4 |
 | M3 | alerts | §6 |
 | M1 (base) | the monitoring base the alerts read: health state, backup freshness, deploy results, flags-file state | §6 |
 | P10 | this repo's P10 (WORKFLOWS.md §14): deploy.sh verifies a signed `release.json` | §5.3 |
-| decision 27 | how the panel reaches client servers: the conflict between decisions 17/20 ("no credential in the panel") and the design's encrypted per-server SSH key, `ServerCredential` (PHASES.md, "Open decisions") | §2 |
-| X1 | **not defined anywhere this document could read.** Nothing here designs it; give its definition and it is added | — |
-| L10 (platform) | no plan with this name exists in the platform repo; §4.3 lists what the platform code is missing for suspension instead | §4.3 |
+| decision 27 (owner's numbering) | how the panel reaches client servers; settled as decision 25 here | §2 |
+| X1 | **dropped** (it was never defined) | — |
+| L10 (platform) | no plan with this name exists; §4.3 and §3.8 list what the platform must change | §3.8, §4.3 |
 
-**Decision 0.** Confirm the meanings above, and give X1's definition.
+Hard rules that bind everything below:
 
-Hard rules that bind every option below (DECISIONS.md and the task):
-
-- **No data export** (decision 22): nothing in the panel downloads, copies out or prints a file. A signed features file
-  is delivered to a server by the panel's own channel, never handed to a person to carry.
-- **No technical access for business roles** (decision 21): every permission below is technical unless it says
-  otherwise, and the default business roles do not hold it.
-- **Every action is audited** (decision 9, §7 of SECURITY_AND_PERMISSIONS.md): each section lists its audit events.
+- **No data export** (decision 22): the panel never offers a signed file, a key or any record for download, copy or
+  print. A features file reaches a server only through the panel's own SSH channel (§3.6).
+- **No technical access for business roles** (decision 21). Server access, keys, releases and deployments stay
+  technical. **Feature packaging is a business function** (decision 27): `features.manage` may be held by any role, and
+  it reaches no server itself; the system delivers what it signs.
+- **Every action is audited**; each section lists its events. Audit entries, logs and alert texts never contain a
+  secret, a private key, a signature, a token or a student's personal data.
 - **No secrets in the repository** (or in images, logs, the audit log, API answers or URLs).
-- **Host commands are Owner-only**: key generation, key rotation and anything that needs the host are `manage.py`
-  commands run by an Owner in a root shell, never an API.
+- **Host commands are Owner-only**: generating and rotating keys are `manage.py` commands an Owner runs in a root
+  shell on the panel host, never an API.
 
 ## 1. The phase in one page
 
-| Need | What the panel does | What must exist on the platform first |
+| Need | What the panel does | What the platform must have first |
 | --- | --- | --- |
-| Reach servers (decision 27) | one of three channels (§2) | (a): nothing new; (c): an agent |
-| Signed features (C3) | signs `edtech-features/1` files, delivers them, renews them before they expire (§3) | a delivery path for the file under the chosen channel |
-| Suspension (C4) | a signed file with `suspended_mode` (§4) | **the platform does not act on `suspended_mode` yet** (§4.3) |
+| Reach servers | SSH push, one key per server, forced command only (§2) | a `features install` command on the dispatcher, with a verifying installer (§3.6) |
+| Signed features and packages (C3) | packages, signing, delivery, renewal, days left (§3) | **every module behind a flag** (§3.8), the deploy.sh features guard (§3.8), fail-closed suspension (§4.3), features state in the detailed health answer (§3.6) |
+| Suspension (C4) | a signed file with `suspended_mode` (§4) | the suspended pages and the suspension latch (§4.3) |
 | One-click deploy (C1) | the deploy flow of WORKFLOWS.md §2 behind one guided screen (§5) | P2, P4, P5; P10 before the first live client |
-| Alerts and the monitoring base (M3, M1) | health state, backup freshness, deploy results, features state, one alert model (§6) | P2 (backup heartbeat), or the agent's reports under (c) |
+| Alerts and monitoring (M3, M1) | one alert model; health, backups, deploys, features (§6) | P2 (backup heartbeat) |
 
-Order of work and the PR list: §7. Decisions for Moataz: §8.
+**Because every module is behind a flag (decision 30), a missing, expired or invalid file turns the whole platform
+off for that client.** Renewal, its alerts and the deploy guard are therefore critical paths, not conveniences.
 
-## 2. How the panel reaches client servers (decision 27)
+## 2. How the panel reaches client servers (decision 25)
 
-### 2.1 What is fixed whatever the choice
+### 2.1 The choice
 
-- On the server, only `deploy.sh` changes the platform (platform:DEPLOY_SCRIPT.md). Its contract stays: pre-deploy
-  backup verified with `pg_restore --list`, migration gate, health verification, automatic rollback, never a database
-  restore, JSON step lines and a result line, the exit-code table.
-- deploy.sh runs as root through one sudoers rule pinned to its sha256 (platform:EDTECH_OPS.md). No option adds a
-  shell, a generic command or the `docker` group.
-- With P10 (SECURITY_AND_PERMISSIONS.md §4.4 option B), deploy.sh accepts only a `release.json` signed by the
-  platform's CI, for exactly the requested version, listing its own slug; with P5 it refuses a downgrade. **This is
-  what limits a stolen panel under every option**: it can trigger genuine, newer releases, never an arbitrary image.
-- Health is polled over HTTPS from outside (platform:SERVER_CONTRACT.md §10), never over SSH.
+**SSH push with one key per server** (option (a) of the proposal; ARCHITECTURE.md §3–4, WORKFLOWS.md §2):
 
-### 2.2 The three options
+- The `ssh-worker` holds one Ed25519 key per server, encrypted with `SSH_KEK` in the vault (`ServerCredential`,
+  DATA_MODEL.md). `web` and `worker` never hold `SSH_KEK`.
+- The key reaches only the platform's dispatcher (`authorized_keys`: `restrict,command="…/edtech-ops-dispatch",
+  from="<panel egress IP>"`). The dispatcher accepts exactly two commands, each matched by a fixed regex; anything
+  else exits 126:
+  - `deploy vX.Y.Z [--dry-run]` (exists: platform:EDTECH_OPS.md);
+  - `features install` (new, §3.6), the signed file on stdin.
+- **No shell, no pty, no forwarding, no generic command**, on either side: the panel's `remote` module exposes only
+  `{deploy, dry_run, bootstrap, install_features}`, with the argv-corpus tests of ARCHITECTURE.md §4 extended to the
+  new function.
+- **Host-key pinning**: the host key is pinned at first contact (confirmed by the Owner); unknown or changed fails
+  closed with a critical alert. The address and the pin change only through `servers.set_host_key` (dangerous, fresh
+  step-up each time, decision 20); every change notifies all Owners. The ssh-worker re-reads the address and pin from
+  that record at connect time (review note 14); a forged change by code running in `web` is the accepted T5 risk
+  (SECURITY_AND_PERMISSIONS.md §1).
+- **This is a written exception to decisions 17 and 20** (decision 25): the panel holds per-server SSH private keys,
+  encrypted in the vault. It covers `ServerCredential` only (kinds `ssh_edtech_ops` and `ssh_bootstrap`); the guard
+  that fails on credential-like fields outside `accounts` gets one named exception for it when PR 3e adds it.
 
-**(a) The panel pushes over SSH with a key per server** (today's design: ARCHITECTURE.md §3–4). The `ssh-worker`
-holds one Ed25519 key per server, encrypted with `SSH_KEK`; it runs `ssh edtech-ops@<server> deploy vX.Y.Z` with the
-registry pull password on stdin; `authorized_keys` pins the key to the panel's address (`from=`) and to the dispatcher.
+### 2.2 What a stolen panel gets, and what holds
 
-**(b) A separate deploy host holds the keys.** A second small machine holds the per-server SSH keys and does what the
-ssh-worker does in (a). It takes jobs from the panel (it polls the panel for approved deployments, so the panel never
-connects to it) and re-validates each one against the panel's database through a read-only API before it runs.
+- **With the host (or the DB and `SSH_KEK`)**: every per-server key. Each key runs only the dispatcher's two commands,
+  only from the panel's address. So: deploy a release, and install a features file.
+  - **Before P5 and P10 ship**, "a release" means **any image** pushed to the registry (T6): deploy.sh checks labels
+    only. **After P5 and P10**, only genuine, newer releases signed by the platform's CI (review note 10). P10 is the
+    gate before the first live client (PHASES.md).
+  - A features file must pass the installer's own verification (§3.6): a stolen SSH key **without** the signing key
+    cannot install junk, an older file, or a file for another client. With the signing key (same host, `signer`
+    container), it can install any valid file: the accepted risk of decision 26.
+  - Recovery: rotate every per-server key as root on every server (BREAK_GLASS.md §5), and the signing key (§3.2).
+- **Panel down**: servers keep running; no deploys, no feature changes, **no renewals**. With 30-day files renewed at
+  10 days left, the panel can be down about 10 days before the first file expires, and then that client's whole
+  platform turns off (decision 30). Restoring the panel within that window is a Break-glass priority.
+- **Shared test server**: the `edtech-ops` login, an sshd `Match User` drop-in and inbound SSH from the panel are
+  needed, as on any server; SERVER_CONTRACT §2 assumes a dedicated host. A shared test host also needs the platform's
+  equivalent of the panel's proxy mode. Not in this phase.
 
-**(c) A pull agent on each server.** A small program on every client server polls the panel over HTTPS (outbound only),
-fetches **instructions signed by the panel** (`deploy vX.Y.Z`, `install features file`), verifies them against a public
-key pinned on the server at bootstrap, and applies only those two actions, through the same pinned sudoers rule as
-edtech-ops (plus one more pinned script for the features file). It posts the step lines and result back, signed with
-its own per-server key. **The panel holds no server login**: it stores each agent's public key only.
+### 2.3 Not chosen
 
-### 2.3 Comparison
+- **A pull agent on each server** was considered: it would keep the panel free of server logins and report disk and
+  backups. It was not chosen because SSH push is simpler, and operations on the server stay easy (decision 25): the
+  platform side already exists and is tested, and there is no extra program to run, update and debug on every server.
+- **A separate deploy host** holds the keys but not the decision to deploy: a stolen panel still deploys through it.
 
-| | (a) push over SSH | (b) deploy host | (c) pull agent |
-| --- | --- | --- | --- |
-| **Panel stolen (host or DB + KEKs)** | the attacker gets every per-server SSH key. Each key only reaches the dispatcher (`deploy vX.Y.Z [--dry-run]`) and only from the panel's address (`from=`), so: genuine, newer releases to any server, from the panel's IP. No shell. Every key must be rotated as root on every server (BREAK_GLASS.md §5) | no SSH key on the panel. The attacker can still write "approved" deployments into the database; the deploy host runs them unless its re-validation needs something the panel cannot forge (a second factor per approval, §2.4). Stolen deploy host = (a) | no login at all. With the instruction-signing key (if it lives on the panel host): genuine, newer releases to any server, and any features file (same as (a), whose features path also runs from the panel). Without the key (signer elsewhere): nothing reaches a server. No server credential to rotate; the agent's pinned public key is replaced only if the signing key leaked |
-| **Panel down** | servers keep running; no deploys, no features changes, no renewals, no monitoring (T11) | the same, and the deploy host idles | the same; agents keep the last valid state and retry with backoff. **Under every option, a features file expires if the panel is down longer than its remaining lifetime** (§3.5) |
-| **Installed on each server** | `edtech-ops` user, sshd drop-in, dispatcher, pinned sudoers rule (exists: `edtech-ops-setup.sh`, tested in containers) | the same as (a) | an `edtech-agent` user (no shell, no login, no inbound port), the agent, a systemd timer, the pinned sudoers rules for deploy.sh and the features installer, the panel's public key. **No sshd change, no inbound SSH from the panel** |
-| **Shared test server** (a host that also runs other sites) | needs the `edtech-ops` login, an sshd `Match User` drop-in and inbound SSH from the panel on a host other people run; the setup script refuses if `deploy`/`root` sshd settings change, but SERVER_CONTRACT §2 also requires "no other login users", which a shared host cannot meet | the same as (a), plus the deploy host | outbound HTTPS only; no sshd change. Still needs root once to install, and a sudoers drop-in. **Under every option** the platform's own compose stack expects a dedicated host (nginx owns 80/443, `/opt/edtech/<slug>`); a shared test server needs the platform's equivalent of the panel's proxy mode first |
-| **Bootstrap** | as WORKFLOWS.md §4: a one-time root key, held by the panel for ≤ 24 h | as (a), from the deploy host | can stay a human step: the owner runs one install script in a root shell (as today for edtech-ops). The panel never holds even a one-time root credential |
-| **Learning the result** | reads the JSON lines and exit code over the SSH session; a lost session → `unknown` → reconcile | as (a) | the agent posts each JSON line and the exit code (signed). A lost post is retried; the agent also reports `current_version` and the backup state it reads locally (§6.2) |
-| **Monitoring it adds** | none (no SSH polling, §2.1) | none | the agent's check-in is a liveness signal; it can report backup results and disk usage, which SERVER_CONTRACT §10 says the panel cannot see today |
-| **Decision 17/20 ("no credential in the panel")** | conflicts (per-server private keys in the panel) | satisfied for the panel; the deploy host holds them | satisfied, except the instruction-signing key (§2.5) |
-| **Work: panel** | designed (ARCHITECTURE.md §3–4, WORKFLOWS.md §2), not built: `remote`, ssh-worker, host-key pinning, asyncssh | (a) plus a second service, its API, hardening, backups and break-glass | an agent API (enrol, poll, report), instruction signing, result ingestion; no SSH code at all |
-| **Work: platform** | done (deploy.sh, edtech-ops, tests); a features command for the dispatcher (§3.6) | as (a) | new: the agent, its installer, the features installer script, tests in the throwaway-server container |
-| **Latency of "one click"** | immediate | one poll interval (seconds) | one poll interval (proposed 30 s; the agent can long-poll) |
+### 2.4 Audit events (review note 12)
 
-### 2.4 Why (b) is weaker than it looks
+`server.ssh_key_generated` / `server.ssh_key_rotated` / `server.ssh_key_destroyed` (fingerprints only),
+`server.host_key_set` (old and new fingerprint, actor), `server.host_key_mismatch` (critical alert),
+`remote.command_run` (server, command name from the enum, version or features version, exit code, duration; never
+stdin), `remote.bootstrap_run` (as ARCHITECTURE.md §4).
 
-A deploy host protects the keys, not the decision to deploy. If it trusts the panel's database, a stolen panel still
-deploys through it, exactly as in (a) without the keys. It only adds protection if each approval carries something the
-panel cannot forge, such as a WebAuthn signature from the approver's device checked by the deploy host. That is a large
-piece of work (passkeys are in the Later list) for one more host to run, patch and back up.
-
-### 2.5 Recommendation
-
-**(c), the pull agent**, with its instruction-signing key outside `web` (a `signer` worker, like the ssh-worker in (a),
-§3.2). Reasons: it is the only option that keeps decision 17/20 without an exception for login credentials; nothing
-connects into a client server; it works on a shared host without touching sshd; and it gives the monitoring base the
-two signals the panel cannot get today (backup results, disk). Costs: a new platform component that runs on every
-server, and an agent that turns signed instructions into root actions must be small and verify the signature before it
-parses anything.
-
-**If speed to the first UAT client matters more**, (a) is the shorter path: the platform side exists and is tested, and
-the panel side is designed. It needs an explicit exception to decision 17/20 for the encrypted per-server keys, and a
-features command on the dispatcher (§3.6). A later move from (a) to (c) is possible: both run the same deploy.sh.
-
-**Decision 1.** (a), (b) or (c). If (a): the written exception to decisions 17/20 for `ServerCredential`.
-
-### 2.6 What (c) needs, in more detail (only if chosen)
-
-- **Identity.** At install the agent creates its own Ed25519 key pair on the server; the owner enters its public key
-  fingerprint in the panel (`servers.set_host_key`-style dangerous permission and step-up), which also pins the server
-  to its client. The panel stores the public key only.
-- **Requests from the agent** are signed with its key (timestamp ± 5 min, a nonce kept 10 min), over HTTPS to
-  `agent.<domain>`, a new site block with only the agent endpoints. An unknown key gets 404.
-- **Instructions from the panel** are a small JSON payload signed with Ed25519 the same way as the features file
-  (a fixed prefix, e.g. `edtech-instruction/1\n`, plus the exact payload bytes): `{server_id, seq, issued_at,
-  expires_at, action, args}`. `action` is `deploy` or `install_features`; `args` is `{version, dry_run}` or the
-  features file. The agent refuses another server's id, a `seq` not above the last one it ran (stored on the server),
-  an expired instruction (lifetime: minutes), and any other action. Then it runs exactly
-  `sudo -n /usr/local/lib/edtech/deploy.sh <version> [--dry-run]` with the signed `release.json` (P10) and the pull
-  password on stdin, or the features installer (§3.6).
-- **The registry pull password** (SECURITY_AND_PERMISSIONS.md §4.3) is created per deploy, as today, and sent inside
-  the response to that agent's own signed poll only (over TLS; never in the signed instruction, never logged), and
-  revoked after the result. Encrypting it to the agent as well would need a second, encryption key pair per agent
-  (an Ed25519 key signs, it does not encrypt): a detail for PR 3e.
-- **The agent never runs anything else**, and has a test corpus like ARCHITECTURE.md §4's: a tampered signature, an
-  older `seq`, another server's id, an unknown action, extra fields, huge input, a shell string in `version`.
-
-## 3. Signed features from the panel (C3)
+## 3. Signed features and packages (C3)
 
 ### 3.1 The format: the platform's, exactly
 
-From platform:FEATURE_ENTITLEMENTS.md (the server-side verifier is the authority; the panel must produce exactly this):
+Checked against the platform's verifier (`backend/core/feature_file.py`); the panel produces exactly this:
 
-- File: UTF-8 JSON, **at most 64 KiB**: `{"format": "edtech-features/1", "payload": "<base64url of the payload
-  bytes>", "signature": "<base64url of Ed25519(\"edtech-features/1\\n\" + payload bytes)>"}`.
+- File: UTF-8 JSON, **at most 65 536 bytes in total, after base64** (the signer checks the final envelope size, review
+  note 15): `{"format": "edtech-features/1", "payload": "<base64url of the payload bytes>", "signature": "<base64url of
+  Ed25519(\"edtech-features/1\\n\" + payload bytes)>"}`.
 - Payload: UTF-8 JSON `{"client": "<slug>", "version": <int ≥ 1>, "issued_at": <Unix s>, "expires_at": <Unix s>,
-  "enabled": [<catalog keys>]}`. The signature covers the prefix plus the **exact payload bytes** (no
-  canonicalisation), and is checked before any payload field is read.
-- The server refuses (every feature OFF): another client's slug, expired, `issued_at` more than 300 s in the future,
-  a `version` lower than the highest it ever accepted (stored in its database), a bad signature or envelope. It
-  ignores unknown keys in `enabled` and extra payload fields. A **same** version with different content is accepted,
-  so the panel must never re-sign an existing version.
-- The server reads it from `/etc/edtech/features/features.json` (mounted read-only into the containers as a
-  directory), notices a change within about 2 s, and needs it **written atomically** (a temporary file in the same
-  directory, then `rename`).
-- `FEATURES_PUBLIC_KEY` (32 raw bytes, base64url) is in each server's `backend/.env.prod`. One key per server; no key
-  id yet (rotation, §3.3).
-- The catalog today: `interactive_questions`, `lecture_chapters`, `lecture_studio`, `ai_speaking`, `payment_gateway`
-  (released or not, per release) and the control switch `suspended_mode`, which `--all` never enables.
+  "enabled": [<catalog keys>]}`. The signature covers the prefix plus the **exact payload bytes**, and is checked
+  before any payload field is read.
+- The server refuses (every feature OFF): another client's slug; `version < 1`; `expires_at <= issued_at`; expired;
+  `issued_at` more than 300 s in the future; a `version` lower than the highest it ever accepted (in its database); a
+  bad signature or envelope. It accepts an **equal** version, so the panel never re-signs an existing version. It
+  ignores unknown keys in `enabled` and extra payload fields.
+- The signer sets `issued_at` to the real time of signing, never to the version (review note 15).
+- The file lives at `/etc/edtech/features/features.json` (root:root 0644), in a folder mounted read-only into `django`
+  and `worker` at `/run/edtech/features`; a replace is seen within a few seconds without a restart, and must be atomic
+  (a temporary file in the same folder, then `rename`). `FEATURES_PUBLIC_KEY` (32 raw bytes, base64url) is in
+  `backend/.env.prod`; changing it needs `django` and `worker` recreated (a deploy).
+- `manage.py features_status` reports present, signature, client, version, enabled keys and days to expiry, and exits
+  `0` valid (or no file), `1` invalid, `2` valid but fewer than `--warn-days` days left (default 30), `3` no file with
+  `--require-file`. The relative-threshold change the proposal asked for is not needed: callers pass `--warn-days 10`.
+- **Interim signer**: `scripts/features_sign.py` on the owner's computer, with the manual root install of
+  platform:TESTING_AND_DEPLOYMENT_GUIDE.md §4.1. It stays until PR 3h delivers from the panel; then the panel is the
+  only signer, and the owner's offline key is retired (§3.2).
 
-The panel's own tests must include a byte-for-byte fixture: a file signed by the panel verifies with the platform's
-verifier (the platform's `core.features` code run in CI against a panel-made file, or a shared test vector committed to
-both repositories).
+The panel's tests include a shared test vector committed to both repositories: a panel-signed file that the platform's
+verifier accepts, and the same file with one byte changed that it refuses.
 
-### 3.2 Where the signing key lives
+### 3.2 The signing key (decision 26)
 
-Today the private key is on the owner's computer (platform:FEATURES_SIGNING.md); "Phase 3 of the control plane
-replaces this script".
+- **K1**: the private key is in the panel's vault, encrypted with its own KEK, `SIGN_KEK`, and used only by a
+  `signer` background worker: its own container and Celery queue. `web`, `worker` and `ssh-worker` never hold
+  `SIGN_KEK`; `signer` holds no SSH key and no `DATA_KEK`.
+- **Every signing needs a fresh step-up by the requester and is audited** (§3.7). Renewals are the one exception: the
+  system re-signs an unchanged set (§3.5).
+- **Accepted risk** (decision 26, review note 2): code running in `web` can write the database rows the signer
+  re-checks (requester, grants, step-up time, package, client state), so it can make the signer produce **any flags
+  file for any client**: a package switched on, a client suspended or un-suspended, or a client's whole platform
+  turned off. The signer's re-checks stop mistakes and bugs, not that attacker. Recorded in SECURITY_AND_PERMISSIONS.md
+  §1 (T5 and the summary).
+- **Generation** (review note 9) is an Owner host command run **inside the `signer` container**, so `SIGN_KEK` never
+  enters another process: `docker compose run --rm signer python manage.py features_key generate`. It stores the key
+  encrypted and prints only the public key and its fingerprint; the private key is never shown, logged, exported or
+  put in a backup in plaintext. The public key goes into each server's `FEATURES_PUBLIC_KEY`.
+- **`SIGN_KEK` is kept offline in two places, like the other KEKs** (RUNBOOK.md step 10), never in git or in the
+  backup. Losing it means a new key and a new `FEATURES_PUBLIC_KEY` on every server, then a re-sign of every client.
+- **Rotation and suspected leak**: today the platform accepts one public key per server, so rotation is: new key,
+  new public key on every server (a deploy), re-sign every client. Proposed platform change: a key id in the envelope
+  and a list of accepted keys, so old and new overlap. BREAK_GLASS.md gains a section for a suspected leak.
 
-| Option | Panel stolen → | Cost |
-| --- | --- | --- |
-| **K1. In the panel's vault, used only by a `signer` worker** (its own Celery queue and container, its own KEK `SIGN_KEK`, which `web` and `worker` never get; the same pattern as `SSH_KEK` in the ssh-worker) | with the host: any features file for any client (switch paid features on, suspend or un-suspend). `web` alone (T5) cannot read the key but can forge a "signed by a human" request in the database, which the signer re-validates (§3.4) | one container, one KEK, a re-validation step |
-| K2. Offline: the panel prepares the payload, the owner signs on their computer and gives the signature back | nothing | a human step for every change and every renewal; renewals before expiry become a chore that fails closed (features OFF) when missed |
-| K3. A cloud KMS / HSM holding the key, the signer calling it | the key cannot be copied, but the signer can still ask for signatures while the attacker holds the host | a provider dependency and network calls from the signer |
+### 3.3 Who may sign (decision 27)
 
-**Recommendation: K1.** It matches how the panel already separates `DATA_KEK` and `SSH_KEK`, and renewals can run
-unattended. K3 is the upgrade if the panel ever holds many clients. Under option (c) of §2, the same signer also holds
-the **instruction-signing key** (a different key: one key per purpose, so a features key can never sign a deploy).
-
-**Decision 2.** K1, K2 or K3. Under K1 or K3 this is a credential held by the panel: decisions 17/20 need a written
-exception for signing keys (they are not fleet records, but the rule says "no credential of any kind").
-
-Key handling (K1):
-
-- **Generation is an Owner host command** (`manage.py features_key generate`): it creates the key in the signer, stores
-  it encrypted, and prints only the public key and its fingerprint. Never an API, never shown again, never in a log,
-  backup in plaintext, the audit log or an API answer. The public key and fingerprint are shown in the UI.
-- **Rotation**: the platform accepts one public key per server today. Rotating means: a new key, the new public key in
-  every server's `.env.prod` (a redeploy), then re-sign every client's file. Proposed platform change: a key id in the
-  envelope and a list of accepted public keys, so old and new overlap.
-- **Suspected leak**: BREAK_GLASS.md gains a section: new key, new public key on every server, re-sign everything; the
-  old key's files keep verifying until each server has the new key, which is why the key-id change above matters.
-
-### 3.3 Who may sign
-
-| Action | Permission | Dangerous (24 h wait) | Step-up | Notes |
+| Action | Permission | Second approver | Step-up | Notes |
 | --- | --- | --- | --- | --- |
-| change a client's enabled features | `features.manage` (new, scope all/own) | **yes** | each time | a written reason; all Owners notified for a `live` client |
-| suspend / un-suspend (§4) | `clients.suspend` (new) | **yes** | each time | a written reason; all Owners notified; Telegram alert for a `live` client |
-| renew an unchanged file before expiry | none (system, beat) | — | — | same `enabled` set, new version; audited as `system` |
-| generate / rotate the signing key | Owner, host command | — | — | never an API |
+| define or edit a package | `features.manage` | no | each time | audited |
+| apply a package or a custom set to a client | `features.manage` | no | each time | a written reason |
+| suspend / un-suspend (§4) | `clients.suspend` (proposed: granted like `features.manage`) | no | each time | a written reason; all Owners notified; Telegram |
+| renew an unchanged file | none (system) | — | — | §3.5 |
+| generate / rotate the signing key | Owner host command | — | — | never an API |
 
-Neither permission is in a business role by default (decision 21). **Decision 3**: whether sales request a feature
-change and a technical holder approves it (request/approve, like a deploy), and whether a live client's feature change
-needs a second approver as a live deploy does (decision 15).
+- **Any role** may hold `features.manage` (decision 27): there is no fixed role and no second approver. Holding it is
+  enough; step-up and audit apply each time.
+- About the "24 h wait" (review note 11): in this repository the wait applies to **granting** a dangerous permission
+  (SECURITY_AND_PERMISSIONS.md §6.1 rule 6), never to using it. **Proposed**: `features.manage` and `clients.suspend`
+  are dangerous grants (24 h before a new grant takes effect), because a wrong package turns a client's platform off.
+  The action itself is immediate.
+- Scope: `all` only. A per-client "own" scope is not offered, so no grant reaches part of the fleet by accident.
 
-### 3.4 Version, signing and re-validation
+### 3.4 Packages
 
-- A `FeatureFile` row per signed file: client, version, issued_at, expires_at, enabled keys, reason, requested_by,
-  the file bytes (not secret), sha256, state (`signed` → `delivered` → `confirmed` / `superseded` / `failed`).
-- **Version always increases, even after the panel's database is restored from a backup**: `version = max(last
-  version for the client + 1, current Unix time)`, taken under a row lock on the client, unique per (client, version).
-  A restored panel database cannot reissue a version a server already accepted (the server would refuse it and turn
-  every feature OFF). Unix seconds fit the platform's cap of 2^63−1.
-- The `signer` re-reads the request from the database and re-checks, as the ssh-worker does for a deployment
-  (ARCHITECTURE.md §3): the requester is still active, enrolled and holds the effective permission; the step-up was
-  fresh; every key is in the catalog of the release the client's server runs; `suspended_mode` appears only through
-  §4's action; the client is not archived. Only then does it sign.
-- **The catalog the panel uses** must match the platform release: proposed platform change, the release's catalog
-  (keys, released, control) in the signed `release.json` (with P10), so the panel never offers a key the server does
-  not know. Until then, a catalog table in the panel updated by a PR.
+A **package** is a named set of catalog keys (decision 30), for example "Courses only" or "Everything".
 
-### 3.5 Lifetime, renewal and what expiry does
+- `features.Package`: name, description, the enabled keys, archived. Edited with `features.manage` + step-up; never
+  deleted (archived), so old files stay explainable.
+- **Applying a package** to a client creates a signing request with the package's keys (plus `suspended_mode` while
+  the client is suspended). A client may also get a custom set. The client records which package (and version of it)
+  its current file came from.
+- **Editing a package does not re-sign anyone.** The page lists the clients on the older version of the package, and
+  re-applying is a per-client action (or a bulk action that is one request per client, each audited), so one edit can
+  never change many platforms silently.
+- The panel shows, per client (decision 30(d)): the current package (or "custom"), the enabled modules, the file's
+  version, **days left**, and whether the server confirmed it (§3.6). The clients list shows days left and sorts by it.
 
-- **The platform turns every feature OFF when the file expires, including `suspended_mode`.** So expiry fails closed
-  for paid features and **fails open for a suspension**.
-- Proposed lifetime: **30 days**, renewed by a beat task when fewer than **10 days** remain (a new version with the same
-  `enabled` set), so the panel can be down for up to about 10 days without any client losing a feature. The platform's
-  own note asks for "days".
-- Alerts (§6): renewal not confirmed with 7 days left → warning; 3 days → critical; expired → critical.
-- **Platform mismatch:** `features_status` warns from 30 days before expiry, so a 30-day file would always warn there.
-  Proposed platform change: a warning threshold relative to the lifetime, or a setting.
-- **Platform database restore** lowers the server's stored version, so an older unexpired file could be accepted again
-  (platform note). Short lifetimes bound this; after a platform restore the panel re-issues the current file at once
-  (a step in the platform's restore runbook).
+### 3.5 Version, signing and re-validation
 
-**Decision 4.** The lifetime and the renewal window. Also: should a suspension file have a longer lifetime than a
-normal one, or should the platform treat an expired file that had `suspended_mode` as still suspended? (The second is
-a platform change and makes a lapsed panel lock a client out.)
+- A `FeatureFile` row per signed file: client, version, issued_at, expires_at, enabled keys, package, reason,
+  requested_by, the file bytes (signed, not secret), sha256, state (`signed` → `delivered` → `confirmed` /
+  `superseded` / `failed`).
+- **Version always increases**: `version = max(last version for the client + 1, current Unix time)`, under a row
+  lock on the client, unique per (client, version). A restored panel database therefore never reissues a version a
+  server already accepted.
+- The `signer` re-reads the request and re-checks: the requester is active, enrolled and holds `features.manage` (or
+  `clients.suspend` for §4); the step-up is fresh; every key is in the catalog of the release the client's server
+  runs; `suspended_mode` appears only through §4's action; the client is not archived; the final envelope is ≤ 65 536
+  bytes. Only then does it sign.
+- **Renewal** (review note 3) has no human requester. The signer takes `enabled` **from the signed payload of the
+  client's newest genuine file** (it verifies that file's signature with its own public key; never from a database
+  column), and changes only `version`, `issued_at` and `expires_at`. A renewal never changes `enabled`. This prevents a
+  bug from changing a package through renewal; it does not stop code running in `web` (accepted risk, §3.2).
+- **After a panel database restore** (review note 4), changes made after the backup are lost, and a renewal could
+  re-sign an old set (for example without `suspended_mode`). So:
+  - Every client whose server reports (§3.6) a features version **higher** than the panel's newest file is put on
+    **hold**: no renewal and no change for it, and a critical alert.
+  - The restore runbook adds a host command, `features_hold --all`, that puts every client on hold at once.
+  - An Owner releases a hold per client after comparing the server's reported state with the panel's (a host
+    command, or a screen with step-up; audited). Releasing it re-signs the server's reported set as the new baseline.
+- **The catalog**: proposed platform change, the release's catalog (keys, released, control, core) in the signed
+  `release.json` (P10). Until then, a catalog table in the panel updated by a PR.
 
-### 3.6 How the file reaches the server
+### 3.6 Lifetime, renewal, delivery and confirmation (decision 28)
 
-| Channel | How | Platform change |
-| --- | --- | --- |
-| (a) SSH | a second dispatcher command, `features install`, with the file on stdin; a new root-owned script pinned in sudoers like deploy.sh, which checks size ≤ 64 KiB and the envelope shape, writes a temporary file in `/etc/edtech/features/` (root:root 0644) and renames it | the dispatcher's regex, a second sudoers rule, the script, tests (EDTECH_OPS.md) |
-| (b) deploy host | as (a), from the deploy host | as (a) |
-| (c) agent | an `install_features` instruction carrying the file; the agent verifies the features signature itself (the pinned `FEATURES_PUBLIC_KEY`, its own slug, a version above the installed one) before calling the same pinned installer script | the installer script and its sudoers rule, in the agent's installer |
-
-**Confirmation without a shell, under every option:** the platform's public `GET /api/features/` returns the sorted
-list of enabled keys. The panel's health poller reads it after each delivery and every 5 min, and marks the file
-`confirmed` when the list equals what it signed. A mismatch for longer than 10 min is an alert. (It cannot see the
-version or expiry; `features_status` is for a human on the server.)
-
-**No interim manual delivery**: the panel never offers the signed file for download (decision 22). Until the channel
-exists, the owner keeps using `scripts/features_sign.py` on their computer, as today.
+- **Lifetime 30 days. Automatic renewal when 10 days are left**, retried every hour until confirmed.
+- **Telegram alerts** (critical, decision 12) when a client's renewal has not succeeded at **10 days left** (the
+  renewal starts at that point, so this alert fires when it is not confirmed within 1 hour of it) and again at
+  **3 days left**; expired is critical too (the platform is off).
+- **Delivery**: `ssh edtech-ops@<server> features install` with the file on stdin. On the server, a new root-owned
+  installer, pinned by sha256 in sudoers like deploy.sh, **verifies before it installs** (review note 1, decision 25):
+  - size ≤ 65 536 bytes, the envelope, the Ed25519 signature against the server's `FEATURES_PUBLIC_KEY`, the
+    `client` equal to the server's slug, `version ≥ 1`, `issued_at < expires_at`, not expired, `issued_at` not more
+    than 300 s ahead;
+  - `version` **≥** the installed file's version. An **equal** version is accepted only when the file is
+    byte-identical (same sha256), and then it is a no-op that reports success: a retry after a lost result is safe
+    (review note 6);
+  - then a temporary file in `/etc/edtech/features/`, root:root 0644, and `rename`. It never follows a symlink.
+  - It prints one JSON result line: `{"step":"features","status":"installed"|"unchanged"|"refused","version":…,
+    "sha256":…,"reason":…}`; exit 0 installed or unchanged, a non-zero code per refusal reason.
+  The installer is written in a language available on every server (proposed: Python 3 from Ubuntu with the
+  `cryptography` package, or a small binary; the platform chooses), and its tests run in the throwaway-server
+  container: junk, a wrong slug, an older version, an equal version with other bytes, an expired file, a symlink.
+- **Confirmation** (review note 7): `GET /api/features/` cannot confirm a renewal, because the keys do not change.
+  Confirmation comes from two places:
+  1. the installer's result line and exit code (`installed` / `unchanged` with the expected version and sha256);
+  2. **proposed platform change**: the detailed health answer (behind `X-Health-Token`) gains
+     `features: {valid, version, expires_at, suspended}`. The panel marks a file `confirmed` when the server reports
+     that version. This is also where the panel reads days left and the restore check of §3.5.
+  Until (2) exists, (1) alone confirms, and `/api/features/` is checked for the key list.
+- **Server-side check, both ways**: `features_status --warn-days 10` on the server reports the same, for a human.
 
 ### 3.7 Audit events
 
-`features.file_signed` (client, version, enabled keys, expires_at, reason, actor), `features.file_delivered` (server,
-version, sha256, channel result), `features.file_confirmed` / `features.file_mismatch`, `features.file_renewed` (actor
-`system`), `features.renewal_failed`, `features.key_generated` / `features.key_rotated` (fingerprints only, actor
-`host`). Never the signature, never the private key, never the full file in the audit log (the row keeps it).
+`features.package_created` / `features.package_changed` / `features.package_archived`; `features.file_signed`
+(client, version, package, enabled keys, expires_at, reason, actor); `features.file_delivered` (server, version,
+sha256, installer result); `features.file_confirmed` / `features.file_mismatch`; `features.file_renewed` (actor
+`system`); `features.renewal_failed`; `features.hold_set` / `features.hold_released`; `features.key_generated` /
+`features.key_rotated` (fingerprints only, actor `host`). Never a signature, a private key or a whole file in the
+audit log (the `FeatureFile` row keeps the file).
+
+### 3.8 Every module behind flags (decision 30): what the platform must do
+
+Goal: Khatwa sells packages per teacher (a small teacher gets courses only, even for free; a bigger one gets
+everything), controlled per client from the panel.
+
+1. **An inventory** of every platform module, made in the platform repository: courses, videos, exams/quizzes, the
+   question bank, student registration, orders/payments, reports, and every add-on (today's catalog:
+   `interactive_questions`, `lecture_chapters`, `lecture_studio`, `ai_speaking`, `payment_gateway`). Each gets a
+   catalog key, its backend endpoints, its frontend routes and its dependencies (for example the question bank under
+   exams).
+2. **A core that is never behind a flag**: sign-in and accounts, the suspended and "service unavailable" pages, the
+   health endpoints, `/api/features/`, and what staff need to read their data. Without it, staff could not even sign
+   in to see the banner.
+3. **Gating**: every module answers 404 when off (as signed features do today) and is hidden in both frontends. **No
+   data is deleted when a module is off**; turning it on again shows the data as it was.
+4. **What a client sees with no valid file**: students see a "service temporarily unavailable" page; staff can sign
+   in and see a banner "the platform's licence file is not valid; contact Khatwa" with the contact details from the
+   server's configuration (no client name in core code).
+5. **The deploy.sh guard** (decision 30(b)): deploy.sh refuses a deploy, **before it changes anything**, when the
+   features file is missing, invalid, or has fewer than 10 days left. Proposed: in `preflight`, using the running
+   image (`features_status --require-file --warn-days 10`), so it fails before the backup; on a first deploy (no
+   running image) in a step after `verify_images` and before `migrate` and `switch`, using the target image. A new
+   exit code (platform to assign), mapped in WORKFLOWS.md §2.5 to `failed_nothing_changed` + critical alert. The
+   panel's pre-check (§5.1) refuses the same case first, from its own records.
+6. **A new server gets its file before the platform first starts** (decision 30(c)): the order is bootstrap,
+   `features install`, then the first deploy; the guard in 5 refuses a first deploy without it.
+7. **Roll-out order**: the release that gates all modules must not reach a server without a valid file. So the guard
+   (5) ships in a release before it, and every server gets a valid file with its current package (the interim signer
+   until PR 3h) before that release is deployed.
 
 ## 4. Suspending a client (C4)
 
 ### 4.1 What suspension is
 
-A suspension is a new signed file for the client whose `enabled` list is the client's current features **plus
-`suspended_mode`**. Keeping the paid features in the list means un-suspending restores exactly what the client had.
-It goes through §3's signer and channel, with the `clients.suspend` permission (§3.3), a written reason, a step-up,
-and all Owners notified (Telegram for a `live` client). `fleet.Client.status` becomes `suspended` in the same
-transaction as the signing request; the existing rules then apply: no deploys to a suspended client
-(DATA_MODEL.md, `client_suspended`), and its live server may be taken off it (decision 20).
+A suspension is a new signed file whose `enabled` list is the client's current package **plus `suspended_mode`**;
+un-suspending signs a new, higher version without it, so the client gets back exactly its package. It needs
+`clients.suspend`, a written reason and a step-up; all Owners are notified and a Telegram alert is sent.
+`fleet.Client.status` becomes `suspended` in the same transaction as the signing request; no deploys to a suspended
+client (DATA_MODEL.md, `client_suspended`).
 
-**Un-suspending** signs a new, higher version without `suspended_mode` and sets the status back to `active`. Both are
-audited: `client.suspended` / `client.unsuspended` with the reason and the version of the file.
+### 4.2 What a suspended platform does (decision 29)
 
-### 4.2 Timing and failure
+- **Students** see a "service temporarily suspended" page and no content.
+- **Staff** can sign in **read-only**, with a clear banner: the platform is suspended, contact Khatwa (the contact
+  details come from the server's configuration).
+- **No new payments.** **No data is deleted**; backups and health polling continue.
 
-- The platform applies a new file within about 2 s of it landing on the server.
-- If delivery fails, the client is shown as **"suspension pending"** (status `suspended`, file not confirmed) with an
-  alert; the panel retries. It never reports a suspension as done until `GET /api/features/` lists `suspended_mode`.
-- A suspension **lapses when the file expires** (§3.5): renewals keep it in force while the panel is up.
+### 4.3 A suspension fails closed (decision 28)
 
-### 4.3 What the platform is still missing
+A suspension **stays in force** if the file expires, is deleted, or is replaced by an older or junk file. Today the
+platform does the opposite (any of those turns every feature OFF, including `suspended_mode`). The platform must
+change exactly this (review note 8):
 
-Checked in the platform repository at `f630bdb`: `suspended_mode` exists in the catalog (`backend/core/features.py`,
-`control=True`), `--all` can never enable it, and the frontends' generated key lists include it. **Nothing reads it**:
-no backend gate, no student notice, no dashboard banner. Before C4 is useful, the platform needs:
+1. **A suspension latch the backend keeps.** When the backend accepts a file with `suspended_mode`, it records
+   `suspended = true` with that version (next to `FeatureFileState`). Only a **valid file with a higher version and
+   without `suspended_mode`** clears it. An expired, missing, invalid, older or other-client file leaves it set.
+2. **A host marker that survives a database restore.** The root installer (§3.6) writes
+   `/etc/edtech/features/suspended` (root:root 0644, holding the version) when it installs a file with
+   `suspended_mode`, and removes it only when it installs a valid, higher-version file without it. The backend reads it
+   through the same read-only mount, so a platform database restore cannot lift a suspension.
+3. **The effective state**: suspended if the valid file says so, **or** the latch is set, **or** the marker exists.
+   Suspended wins over "no valid file".
+4. **The pages and gates** of §4.2: the student page, the read-only staff mode, the banner, payments refused.
+5. **Tests** in the throwaway-server container: suspend, then expire, delete, replace with junk, replace with an
+   older valid file, restore the database: still suspended. A valid higher un-suspension file: un-suspended.
 
-1. A backend gate: with `suspended_mode` on, the student-facing API answers with one fixed "suspended" response for
-   content endpoints. **Decision 5** (with the platform): what stays open (sign-in, the notice text, staff dashboard
-   read-only or not, payments, public pages).
-2. The student app: a notice screen instead of content (text and contact line from the client's configuration, no
-   client name in core code).
-3. The dashboard: a banner, and whatever Decision 5 keeps or blocks for staff.
-4. Tests, and an entry in the platform's operations guide.
-5. Optional: the relative warning threshold of §3.5.
+What still lifts it: root on the server (removing the marker and the file and editing the database). Root on a client
+server is outside this design's protection, as everywhere else.
 
-Data is untouched by a suspension: nothing is deleted, backups continue, health polling continues (with the API up,
-health stays `ok`).
+### 4.4 Timing, failure and audit
+
+- If delivery fails, the client shows **"suspension pending"** with an alert, and the panel retries. It reports a
+  suspension as done only on the installer's `installed` result and, once §3.6 (2) exists, the server reporting
+  `suspended: true`.
+- Audit: `client.suspended` / `client.unsuspended` (reason, file version, actor), plus §3.7's file events.
 
 ## 5. One-click deploy of a tagged release (C1)
 
 ### 5.1 The flow
 
-"One click" is a guided screen over the deploy flow already designed in WORKFLOWS.md §2. Nothing in it is new
-behaviour; it removes steps a person would otherwise do by hand:
+A guided screen over the deploy flow of WORKFLOWS.md §2:
 
-1. On a client (or a release), **Deploy**: the panel lists only releases the client may receive (decision 7's pin,
-   decision 23's eligibility, P10's signed `release.json` listing the client's slug, P5: not older than the running
-   version).
-2. The pre-checks of WORKFLOWS.md §2.2 run at once and are shown as a checklist (backup fresh, server `ready`, health
-   ok, no active deployment, support policy, staging rule).
-3. A **dry-run** starts automatically; its gate result (`passed`, `blocked`, ...) is shown.
-4. **Confirm** (a typed confirmation for a `live` client) with a step-up; the second approval of decision 15 when it
-   applies.
-5. The run: deploy.sh does the pre-deploy backup, the image checks, the migration gate, the switch, the verification
-   and, on failure after the switch, the **automatic rollback** (platform:DEPLOY_SCRIPT.md). The panel shows each step
-   line as it arrives.
-6. Verify (WORKFLOWS.md §2.4) and the final state (§2.5's exit-code map), with an alert where the map says so.
+1. **Deploy** on a client: only releases it may receive (decision 7's pin, decision 23's eligibility, P10's signed
+   `release.json` listing the client, P5: not older than the running version).
+2. The pre-checks of WORKFLOWS.md §2.2 at once, as a checklist, plus **the features check** (§3.8 item 5): a confirmed
+   file with 10 or more days left.
+3. A **dry-run** starts automatically; its gate result is shown.
+4. **Confirm** (typed for a `live` client) with a step-up; the second approval of decision 15 when it applies.
+5. deploy.sh does the pre-deploy backup, the image checks, the features guard, the migration gate, the switch, the
+   verification and the **automatic rollback** (platform:DEPLOY_SCRIPT.md). Each step line shows as it arrives.
+6. Verify (WORKFLOWS.md §2.4) and the final state from the exit-code map (§2.5), with its alert.
 
-Permissions as designed: `deploy.uat` / `deploy.live`, `deploy.approve`; none in a business role (decision 21).
+Permissions: `deploy.uat` / `deploy.live`, `deploy.approve`; none in a business role (decision 21).
 
 ### 5.2 How the panel learns the result
 
-- (a)/(b): the JSON lines and the exit code over the SSH session (WORKFLOWS.md §2.4); a lost session → `unknown` →
-  reconcile.
-- (c): the agent posts each step line and the result (signed with its key) as they happen; a lost post is retried
-  from the agent's local copy (`deploy-log.jsonl` is on the server, readable by the agent). If no result arrives
-  within `HEALTH_TIMEOUT` × 2 + margin → `unknown` → the same reconcile rules (§2.4 of WORKFLOWS.md), with the
-  agent's report of `current_version` as one more input.
-- Under every option the verification is the detailed health probe (`version` equals the target), never the panel's
-  own belief.
+The JSON lines and the exit code over the SSH session (WORKFLOWS.md §2.4). A lost session is `unknown`, then the
+reconcile rules. The verification is always the detailed health probe reporting the target version.
 
-### 5.3 P10 and the platform prerequisites
+**The registry pull password** (review note 13) is created for one deploy and revoked when the result line arrives,
+when the deployment becomes `unknown`, or at the latest `2 × HEALTH_TIMEOUT` + 15 min after the run started, whichever
+comes first.
 
-- **P2** (backup heartbeat) or the agent's backup report: the "backup fresh" pre-check needs one of them.
-- **P4** (deploy.sh prints its own sha256): to know which deploy.sh a server runs.
-- **P5** (no downgrade) and **P10** (signed `release.json`): required before the first `live` client (the gate in
-  PHASES.md). Under (c) the agent passes the signed `release.json` to deploy.sh on stdin exactly as (a) would.
+### 5.3 Platform prerequisites
+
+- **P2** (backup heartbeat), for the "backup fresh" pre-check.
+- **P4** (deploy.sh prints its own sha256).
+- **P5** and **P10**: required before the first `live` client (PHASES.md gate). P10 puts a second item on deploy.sh's
+  stdin after the registry token (today one line); **P10 defines that framing** (review note 13), and the panel
+  follows it.
+- The features guard (§3.8 item 5).
+
+### 5.4 Audit events (review note 12)
+
+`deployment.requested`, `deployment.approved` / `deployment.approval_bypassed` (decision 15), `deployment.started`,
+`deployment.finished` (state, exit code, running version), `deployment.reconcile_requested`,
+`deployment.pull_password_revoked` (no password). The step lines are stored as `DeploymentStep` rows, not in the
+audit log.
 
 ## 6. Alerts (M3) and the monitoring base (M1)
 
 ### 6.1 One alert model
 
-An `Alert` row: subject (server, client or the panel), kind, severity (`info`, `warning`, `critical`), a dedup key
-(one open alert per key), opened_at, last_seen_at, resolved_at, acknowledged_by/at. Opening and resolving are audited.
-Channels (decision 12): in-app and email for every alert; **Telegram for critical only**. A resolve message when it
-clears. Muted during a deploy and in `maintenance` (WORKFLOWS.md §7).
+An `Alert` row: subject (server, client or the panel), kind, severity (`info`, `warning`, `critical`), a dedup key,
+opened_at, last_seen_at, resolved_at, acknowledged_by/at. **Opening, acknowledging and resolving are audited**
+(`alert.opened`, `alert.acknowledged`, `alert.resolved`; review note 12). Channels (decision 12): in-app and email for
+every alert, **Telegram for critical only**; a resolve message when it clears. Muted during a deploy and in
+`maintenance`, **except features alerts, which are never muted** (decision 30). Alert texts name the client and server
+and the condition; they never contain a secret, a token, a key or a student's personal data.
 
 ### 6.2 The signals
 
 | Signal | Source | Rule → alert |
 | --- | --- | --- |
 | server health | HTTPS probes (SERVER_CONTRACT §10) | 3 failures → `down`, critical; version mismatch → `degraded`, warning; TLS < 14 d warning, < 3 d critical |
-| backup freshness | P2 heartbeat to `hooks.<domain>/hooks/backup/` (HMAC per server), or the agent's report under (c) | `ok: false` → critical; newest ok nightly > 26 h → critical "backup stale"; off-site not ok for 48 h → critical (WORKFLOWS.md §9) |
-| deploy result | §5.2 | per the exit-code map (WORKFLOWS.md §2.5); exit 10 and 21 critical |
-| "succeeded with warning" | the `prune` step's `status: "warning"` | warning "old images not removed"; two in a row on one server → critical (WORKFLOWS.md §8) |
-| features file | §3.6 confirmation and §3.5 renewal | not confirmed 10 min after delivery → warning; renewal not confirmed with 7 d left → warning, 3 d → critical; expired → critical; suspension pending → warning |
-| agent check-in (only (c)) | the agent's poll | no poll for 10 min → warning, 30 min → critical (the server may be fine; the channel is not) |
-| disk (only (c)) | the agent's report | > 85 % warning, > 95 % critical |
-| release integrity | existing `integrity_alert` (PHASES.md phase 3 items) | critical |
-| audit anchor | a scheduled Telegram message with the chain head (PHASES.md, PR 4 deferral) | not an alert; a heartbeat of the audit log |
+| backup freshness | P2 heartbeat (HMAC per server) | `ok: false` → critical; newest ok nightly > 26 h → critical; off-site not ok 48 h → critical (WORKFLOWS.md §9) |
+| deploy result | §5.2 | the exit-code map (WORKFLOWS.md §2.5); exit 10, 21 and the features guard critical |
+| "succeeded with warning" | the `prune` step's `status: "warning"` | warning; two in a row on one server → critical (WORKFLOWS.md §8) |
+| features renewal | §3.6 | not renewed at 10 d left → **critical (Telegram)**; at 3 d → **critical (Telegram)**; expired → critical |
+| features delivery | installer result, detailed health | refused or not confirmed 10 min after delivery → critical; server reports invalid → critical; restore hold → critical |
+| suspension pending | §4.4 | critical |
+| release integrity | `integrity_alert` | critical |
+| audit anchor | a scheduled Telegram message with the chain head | not an alert; a heartbeat of the audit log |
 
 ### 6.3 The monitoring base (M1)
 
-A `ServerHealth` row per server (current state, since when, last probe of each kind, last version seen, last backup
-signal, last features confirmation) updated by the pollers, and an append-only `HealthSample` table kept 30 days for
-the server page's history. Pollers run in `worker` (HTTPS only, through one small `probes` module, the only network
-code besides `releases.github`, with an import-linter contract like it). Nothing here needs server access.
+A `ServerHealth` row per server (state, since when, last probe of each kind, last version seen, last backup signal,
+features version and days left as the server reports them) updated by the pollers, and an append-only `HealthSample`
+table kept 30 days. Pollers run in `worker`, HTTPS only, through one small `probes` module with an import-linter
+contract. Nothing here needs SSH.
 
-## 7. Order of work
+## 7. Order of work (decision 31)
 
-### 7.1 Platform first (the platform repository's own PRs; nothing changes there from this repo)
+### 7.1 Platform first (the platform repository's own PRs)
 
-1. **P2**: the backup heartbeat (if §2 is not (c); under (c) the agent reports instead).
-2. **P4**, **P5**, then **P10** with its signing environment (gate before the first live client).
-3. **The `suspended_mode` gate, notice and banner** (§4.3), once Decision 5 is made.
-4. Under (a): the `features install` dispatcher command and installer (§3.6). Under (c): the agent, its installer,
-   the features installer, and their tests in the throwaway-server container.
-5. Optional: a key id and a list of accepted features keys (§3.2); the relative expiry warning (§3.5); the catalog in
-   `release.json` (§3.4).
+1. **The module inventory and the core set** (§3.8 items 1–2).
+2. **The deploy.sh features guard** (§3.8 item 5), in a release before the gating release.
+3. **The `features install` dispatcher command and its verifying installer** (§3.6), and the features state in the
+   detailed health answer (§3.6 (2)).
+4. **Fail-closed suspension and the suspended pages** (§4.2, §4.3), and the "no valid file" pages (§3.8 item 4).
+5. **Module gating** (§3.8 item 3), deployed only after every server has a valid file (§3.8 item 7).
+6. **P2**, **P4**, **P5**, then **P10** with its signing environment (gate before the first live client).
+7. Optional: a key id and a list of accepted features keys (§3.2); the catalog in `release.json` (§3.5).
 
 ### 7.2 Panel PRs (one task per PR, in this order)
 
 | # | PR | Needs | Server access? |
 | --- | --- | --- | --- |
-| 3a | **Alert model and channels**: `Alert`, in-app + email + Telegram (critical), dedup, resolve, audit; the audit-anchor Telegram message | — | no |
-| 3b | **Monitoring base**: `probes` module, HTTPS health and TLS polling, `ServerHealth` / `HealthSample`, health alerts | 3a | no |
-| 3c | **Backup freshness**: the signed heartbeat endpoint and rules (or the agent's report, after 3e) | 3a, P2 | no |
-| 3d | **Features signer**: `signer` container and `SIGN_KEK`, the Owner host command for the key, `FeatureFile`, versioning, re-validation, the catalog, `features.manage`, UI to request and review; signing only, no delivery; the cross-repo test vector | 3a, Decisions 2–4 | no |
-| 3e | **The server channel** chosen in Decision 1: (a) `remote` + ssh-worker + host-key pinning, or (c) the agent API (enrol, poll, report, instruction signing) | Decision 1, platform §7.1 item 4 | yes |
-| 3f | **Deploy engine**: jobs, deployments, pre-checks, dry-run, approval (decision 15), run, exit map, verify, reconcile, deploy alerts | 3b, 3c, 3e, P4, P5 | yes |
+| 3a | **Alert model and channels**: `Alert`, in-app + email + Telegram (critical), dedup, acknowledge, resolve, audit; the audit-anchor message | — | no |
+| 3b | **Monitoring base**: `probes`, HTTPS health and TLS polling, `ServerHealth` / `HealthSample`, health alerts | 3a | no |
+| 3c | **Backup freshness**: the signed heartbeat endpoint and rules | 3a, P2 | no |
+| 3d | **Features signer and packages**: `signer` container and `SIGN_KEK`, the key host command, `Package`, `FeatureFile`, versioning, re-validation, renewal logic, holds, the catalog, `features.manage`, the package and days-left screens, the shared test vector; signing only, no delivery | 3a | no |
+| 3e | **The SSH channel**: `remote` (`deploy`, `dry_run`, `bootstrap`, `install_features`), ssh-worker, `ServerCredential` with its guard exception, host-key pinning, the argv corpus | platform 7.1 item 3 | yes |
+| 3f | **Deploy engine**: jobs, deployments, pre-checks (incl. features), dry-run, approval, run, exit map, verify, reconcile, pull-password revocation, deploy alerts | 3b, 3c, 3e, P4, P5 | yes |
 | 3g | **One-click deploy screen** over 3f | 3f | yes |
-| 3h | **Features delivery**: delivery through 3e, confirmation via `/api/features/`, renewal task, features alerts | 3d, 3e | yes |
-| 3i | **Suspension**: `clients.suspend`, the status transition, suspension pending, audit | 3h, platform §7.1 item 3 | yes |
-| 3j | **P10 integration and the go-live transition** (`clients.go_live`, the gate) | 3f, P10 | yes |
+| 3h | **Features delivery**: delivery through 3e, confirmation, the renewal task, features alerts; the interim signer retired | 3d, 3e | yes |
+| 3i | **Suspension**: `clients.suspend`, the status transition, suspension pending, audit | 3h, platform 7.1 item 4 | yes |
+| 3j | **P10 integration and the go-live transition** | 3f, P10 | yes |
 
-3a to 3d need no server, no platform change beyond P2, and no answer to Decision 1, so they can start first.
+3a to 3d need no server and start after this design merges.
 
-## 8. Decisions for Moataz
+## 8. The decisions (Moataz, 2026-12-05)
 
-0. Confirm the meanings of the item codes (§0) and give X1's definition.
-1. **How the panel reaches servers**: (a) SSH push, (b) deploy host, or (c) pull agent (**recommended: (c)**; (a) if
-   the first UAT client must come sooner). If (a): a written exception to decisions 17/20 for the per-server keys.
-2. **Where the features signing key lives**: K1 vault + `signer` (**recommended**), K2 offline, K3 KMS; and the written
-   exception to decisions 17/20 for signing keys under K1/K3.
-3. **Who may change features**: `features.manage` as a dangerous technical permission (**recommended**), or a
-   request by sales approved by a technical holder; and whether a live client's change needs a second approver.
-4. **Lifetime and renewal** of a features file (**recommended**: 30 days, renew at 10 days left); and what an expired
-   suspension does (lapses, as today, or a platform change that keeps it).
-5. **What a suspended platform shows and allows** (students, staff, payments, sign-in): the platform's work in §4.3
-   depends on it.
-6. The order of §7 (**recommended**: 3a–3d first, they need no other decision).
+Recorded in DECISIONS.md as decisions 25 to 31:
+
+- **25** Server access: SSH push, one key per server, forced command only (deploy, install the features file),
+  host-key pinning; a written exception to decisions 17/20 for the encrypted per-server keys. The pull agent is
+  dropped.
+- **26** Signing key: K1 (the vault, a `signer` worker), step-up and audit for every signing; the T5 risk accepted.
+- **27** Features: any holder of the features permission, whatever the role; no second approver; step-up and audit.
+- **28** Lifetime: 30 days, renewed at 10 days left, Telegram at 10 and 3 days; a suspension fails closed.
+- **29** A suspended platform: students see a suspended page; staff read-only with a banner; no new payments; no
+  data deleted.
+- **30** Every module behind flags; packages; the whole-platform consequences (renewal critical, the deploy.sh
+  guard, the file before first start, package and days left in the panel).
+- **31** The order of §7; the §0 readings confirmed; X1 dropped.
+
+### Review notes on the proposal, and where each is answered
+
+| Note | Answered in |
+| --- | --- |
+| 1 installer must verify | §3.6, §2.2 |
+| 2 T5 can produce any file | §3.2; SECURITY_AND_PERMISSIONS.md §1 (accepted, decision 26) |
+| 3 renewal source | §3.5 |
+| 4 panel restore | §3.5 (holds) |
+| 5 agent `seq` | no longer applies: the agent is dropped (decision 25) |
+| 6 equal version | §3.6 |
+| 7 renewal confirmation | §3.6 |
+| 8 suspension lapses | §4.3 (fails closed, decision 28); under SSH push no outbound path can be blocked by the server, and a blocked panel is §2.2's "panel down" |
+| 9 key generation, `SIGN_KEK` backup, instruction key | §3.2; the instruction key went with the agent |
+| 10 before P5/P10 | §2.2 |
+| 11 the 24 h wait; scope | §3.3 |
+| 12 audit events; alert texts | §2.4, §3.7, §4.4, §5.4, §6.1 |
+| 13 stdin framing; pull password lifetime | §5.2, §5.3 |
+| 14 key binding | §2.1 (host key and address) |
+| 15 format details | §3.1 |
+| 16 platform delivery | §3.1, §3.6 (checked at `b34984d`; `e146a6b` was already in `f630bdb`) |
