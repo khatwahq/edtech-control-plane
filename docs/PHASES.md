@@ -236,6 +236,42 @@ command, fail-closed suspension.
   SECURITY_AND_PERMISSIONS.md's rule for a key that becomes dangerous ("affected grants stop…") applies to existing
   Admin holders: whether they wait 24 h like a new grant (decision 32 B).
 
+### From: Re-verify notes on PR #27, phase 3 design follow-ups (recorded 2026-12-05)
+
+None of these can lift a suspension or leak anything: every case fails closed. Grouped by the PR that settles them.
+
+Before PR 3h (features delivery), in `docs/design/phase-3.md`:
+
+- §3.5 item 4, pending files. Say plainly that renewals and package changes are refused while any file is pending,
+  and that the newest confirmed file is the base once nothing is pending. Say that §3.6's hourly renewal retry
+  re-delivers the same bytes (the equal-version no-op), so the rule does not block the retry itself. Name what marks a
+  pending file `failed`, and when: without it, a suspension that never confirms on an unreachable server blocks
+  renewals until the file expires. Say whether a second §4 action can be signed while one is pending.
+- §3.6 item 1, the floor. Name where the floor file is written on servers set up before the installer existed
+  (BREAK_GLASS, the 3h roll-out or §3.8 item 7), and point §3.8 item 5's break-glass at restoring the floor by hand, so
+  an Owner finds it before the file expires (a refused floor blocks renewals).
+- §2.1 item 2, the pin revert. Lead with the definition "the last values whose hold completed": in a chain A→B→C,
+  "in force before the current hold began" could be read as B. The tests are already right (a revert to B is a new
+  hold, a revert to A applies at once).
+
+In PR 3i (suspension):
+
+- §3.5 item 3, a junk file with both sides active. With no verified payload, a server that reports not suspended and a
+  client that is active leave the hold only through a §4 "un-suspend" of an already-active client, which needs
+  `clients.suspend`. Name this case in the §4.1 examples or the 3i row; a `features.manage` holder without
+  `clients.suspend` cannot return such a client to its package.
+
+With the next docs change to `deploy/RESTORE.md`:
+
+- Step 7: "a hold release is refused while the server and the client disagree about the suspension" should read
+  "disagree, or cannot be verified (§3.5)".
+- Step 7: optionally name `features.hold_*` (§3.7), so the reader knows `features.*` includes holds.
+
+Nothing to do:
+
+- §4.1 and the 3i row are consistent (the full ceremony is kept).
+- §2.1 lines with "→" are over 120 bytes but within 120 characters. Cosmetic.
+
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
 - Deployments read releases only through the signed `release.json` (P10); a release row alone is never trusted.
