@@ -52,8 +52,8 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     servers are archived, never deleted. **No fleet record holds a credential**: no password, private key, API token,
     SSH key or cloud-provider key; a server's SSH host-key *fingerprint* is public and allowed. A guard fails on any
     model field outside `accounts` whose name suggests a credential. The phase-3 design's encrypted per-server SSH key
-    (`ServerCredential`, DATA_MODEL.md) conflicts with "no credentials ever stored in the panel": open decision
-    (PHASES.md, "Open decisions").
+    (`ServerCredential`, DATA_MODEL.md) conflicts with "no credentials ever stored in the panel": settled by
+    decision 25 (a written exception for the per-server SSH keys) and decision 26 (the features signing key).
 18. **Releases: polling first, record only, no release notes** (recorded 2026-12-03, phase 2 PR 2b). The panel learns
     which platform versions exist by polling the GitHub REST API (daily, by command, or on demand with a 60 s
     cooldown). The webhook comes later: it needs a public URL. A release row is a **record only**: nothing trusts it
@@ -79,8 +79,8 @@ own list; that number is given in brackets. References in the code and docs use 
     `planned`, a server's address and SSH host-key fingerprint change only with the dangerous `servers.set_host_key` and
     a fresh step-up each time. Client contacts are personal data: never in the audit log, a URL, browser storage or
     logs, and gone from the browser on sign-out. The panel stores no credential of any kind (decision 17's guard). The
-    design's encrypted per-server SSH key (`ServerCredential`) still conflicts with this rule; that conflict stays an
-    open decision (PHASES.md) and this entry does not settle it.
+    design's encrypted per-server SSH key (`ServerCredential`) conflicted with this rule; decisions 25 and 26 are the
+    owner's written exceptions to it.
 21. **The panel is the whole company's operating system** (owner's decision 28). Every team works in it: navigation is
     grouped (Operations, Business, Admin), and every item and route is shown only to holders of its permission. Hiding
     is for the person's convenience; the server decides every request. Business teams never reach technical functions:
@@ -97,6 +97,37 @@ own list; that number is given in brackets. References in the code and docs use 
 24. **The control plane uses the Deal CRM design system with the Khatwa logo palette (#4F46E5 / #111827 / #A5B4FC /
     #F5F5FF); remaining contrast pins are accepted.** (Moataz, 2026-12-04.) The colours are theme tokens declared once
     in `frontend/src/index.css`; everything else is the CRM's. The remaining pins are C1 to C4 in BRAND.md.
+25. **Server access: SSH push, one key per server** (Moataz, 2026-12-05; the owner's open decision 27). The panel
+    reaches a client server only as `ssh edtech-ops@<server>`, with one Ed25519 key per server. The key runs only the
+    platform's dispatcher (a forced command) and its fixed commands, `deploy vX.Y.Z [--dry-run]` and
+    `features install`; never a shell. Host keys are pinned. **A written exception to decisions 17 and 20**: the
+    panel holds the per-server SSH private keys (`ServerCredential`), encrypted in the vault with `SSH_KEK`, which
+    only the ssh-worker holds; the credential guard gets one named exception for them. A pull agent was considered and
+    not chosen: SSH push is simpler, and operations on the server stay easy (design/phase-3.md §2).
+26. **The features signing key lives in the panel** (Moataz, 2026-12-05). It is encrypted in the vault with its own
+    KEK and used only by a `signer` background worker. Every signing needs a step-up and is audited; renewals of an
+    unchanged file are signed by the system. **Accepted risk**: code running in `web` can produce any flags file for
+    any client (SECURITY_AND_PERMISSIONS.md §1, T5). This is a written exception to decisions 17 and 20 for this key.
+27. **Who may change features** (Moataz, 2026-12-05): anyone holding the features permission (`features.manage`),
+    whatever their role. No fixed role and no second approver; step-up and audit every time. Feature packaging is a
+    business function, so this is not technical access under decision 21.
+28. **Flags-file lifetime** (Moataz, 2026-12-05): files last 30 days and renew automatically with 10 days left; a
+    Telegram alert at 10 and at 3 days left if renewal has not succeeded. **A suspension fails closed**: it stays in
+    force if the file expires, is deleted, or is replaced by an older or junk file (the platform's changes:
+    design/phase-3.md §4.3).
+29. **A suspended platform** (Moataz, 2026-12-05): students see a "service temporarily suspended" page and no
+    content; staff can sign in read-only, with a clear banner that the platform is suspended and how to contact
+    Khatwa; no new payments; no data is deleted.
+30. **Every platform module behind flags; packages** (Moataz, 2026-12-05). Courses, videos, exams/quizzes, the
+    question bank, student registration, orders/payments, reports and every add-on move behind feature flags (the full
+    list from a platform inventory), so Khatwa sells packages per teacher and controls them per client from the panel.
+    Packages are named feature sets the panel applies to a client, then signs. Because an expired, missing or invalid
+    file then turns the whole platform off: renewal and its alerts are critical; deploy.sh refuses a deploy, before
+    changing anything, when the file is missing, invalid or has under 10 days left; a new server gets its signed file
+    before the platform first starts; the panel shows each client's package and the file's days left.
+31. **Phase 3 order and scope** (Moataz, 2026-12-05): design/phase-3.md §7, with SSH push and decision 30; the
+    platform prerequisites include the module inventory and gating and the deploy.sh guard. Panel PRs that need no
+    server start after the design merges. The item-code readings of design/phase-3.md §0 are confirmed; X1 is dropped.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

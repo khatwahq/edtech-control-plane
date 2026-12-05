@@ -116,7 +116,8 @@ plane has its own whitelist too, so a bug on one side alone is not enough.
   session it runs `deploy <same target> --dry-run` and, only if that reports `recover` or `unchanged`, `deploy <same target>`
   (reconcile, WORKFLOWS.md §2.4), and reads each run's output. Reading the files by
   hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile uses only `dry_run` and `deploy`, so the surface below stays
-  `{deploy, dry_run, bootstrap}`.
+  `{deploy, dry_run, bootstrap}`. Decision 25 adds one function, `install_features` (`features install`, the signed
+  file on stdin, design/phase-3.md §3.6), in PR 3e; the tests below then cover it too.
 - SSH library: `asyncssh` (choice **unverified**, confirm in phase 1). Host key pinned per server; unknown or changed →
   fail closed + critical alert. No agent forwarding, no pty, no port forwarding, **one connection per deploy**
   (platform:SERVER_CONTRACT.md §3: `ufw limit` + fail2ban).

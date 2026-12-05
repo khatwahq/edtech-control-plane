@@ -424,6 +424,12 @@ help before trying again.
 If check-env reports a new empty variable, the commit added one to `deploy/env.example`: copy that line from
 `deploy/env.example` into `deploy/.env` and fill it.
 
+If it stopped at **check-env** (`FIX: ...` lines), the new code is already checked out, including the new
+`deploy/scripts/backup.sh`, which refuses a `PANEL_MODE` line it could misread (exit 2). Fix each named line
+(`nano deploy/.env`) and run `deploy/scripts/check-env.sh` until it says `OK` **before the next nightly backup runs**
+(step 16's cron), then run the update block again. After the first update past PR #24, run `deploy/scripts/check-env.sh`
+once even if the update finished: a hand-edited line it used to accept may now be reported.
+
 **To go back** to the previous commit: `git checkout --detach <previous commit>`, then the build and `up -d` lines. Do not
 run `migrate` backwards without asking: a migration that changed data may need the backup (RESTORE.md).
 
