@@ -222,6 +222,9 @@ has no endpoint for it:
 
 ## Phase 3 (engine)
 
+The design proposal for phase 3 (server access, signed features, suspension, one-click deploy, alerts) is
+[design/phase-3.md](design/phase-3.md). Its decisions are open until the owner makes them.
+
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
 - Deployments read releases only through the signed `release.json` (P10); a release row alone is never trusted.
@@ -467,6 +470,41 @@ An independent read-only review (fresh-context subagent) of `9ff9a07..e0be002` f
 Done: runbook steps 2, 9 and 10, the port in steps 7, 12 and 19, and the `core/net.py` docstring (the PR #22 fix
 commit and PR #23); `backup.sh`'s `PANEL_MODE` parsing and the hard-coded rogue address in `smoke-proxy.sh` (the
 cleanup PR, History). The PR #23 review notes are all fixed by the cleanup PR (History).
+
+### From: Review notes on PR #24, cleanup of the recorded notes (recorded 2026-12-05)
+
+An independent read-only review (fresh-context subagent) of `c5746fb..24e91a4` found no BLOCKER. Its notes, recorded
+without fixes:
+
+1. `backend/accounts/services.py` (`reset_password`): a new password refused by the rule that reads the account
+   (too similar to the address) now uses one of the link's 5 attempts, and its TOTP step is spent, so the user waits
+   for the next code. If the account has an active login lock, the link is already used (`spent`): the user sees the
+   policy message but needs a new email (or `recover_owner` again for a host link). Friction only, no takeover;
+   `accept_invitation` has the same trade-off.
+2. `backend/audit/services.py` (`verify_chain`): called inside an outer transaction it uses the caller's isolation
+   level (READ COMMITTED by default), so the false-break race remains for such callers. Only tests call it that way;
+   no production caller may wrap it.
+3. `backend/audit/services.py`: on a large log the REPEATABLE READ snapshot is held for the whole run and delays
+   vacuum. Harmless for a periodic host command.
+4. `deploy/scripts/lib/env-file.sh`, `deploy/scripts/check-env.sh`: check-env now reads every line, so some hand-edited
+   lines that passed before get a FIX: `X=foo # comment`, `X=ab"cd`, `'x' # c`, `"a\"b"` (compose accepts that
+   escape), `export X=...`, an indented line, any CRLF line. Each is outside the documented format (`env.example`) or
+   read differently by compose; `generate-secrets.sh` output passes. Fixing means editing the named line.
+5. `deploy/scripts/backup.sh`: a malformed or duplicated `PANEL_MODE` line now makes the backup exit 2 (before, it
+   took the last line and stripped quotes), so a cron backup that used to run can now fail. Safer than guessing the
+   compose files. **Runbook line added** (`deploy/RUNBOOK.md` step 18, `deploy/RUNBOOK-shared-server.md` step 16): if
+   the update stops at check-env, fix the named lines before the next nightly backup; after the first update past
+   PR #24, run `check-env.sh` once.
+6. `frontend/src/features/auth/auth.test.tsx`: `seen[0]` assumes the first router update after Verify is already the
+   new location. True while these routes have no loaders; a loader or lazy route would make the first update a
+   loading state on `/login`. Sturdier: assert `/account/security` comes before `/account` in `seen`. The
+   subscription is never removed (harmless in a test).
+7. `deploy/smoke/smoke-proxy.sh`: the rogue address `${gateway%.*}.200` assumes a /24 with its gateway at .1 (enforced
+   by check-env only when the subnet is set; otherwise compose's default applies). .200 could clash if something else
+   joins that network.
+8. `backend/tests/rbac/test_permission_matrix.py`: if a route and method ever appear twice, the ids repeat (pytest
+   adds suffixes). Cosmetic.
+9. `deploy/scripts/lib/env-file.sh` is mode 644: it is sourced, never run. Fine.
 
 ### From: Phase 2 PR 2c, fleet and releases pages (recorded 2026-12-04)
 

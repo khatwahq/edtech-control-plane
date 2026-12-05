@@ -462,6 +462,12 @@ certificate need nothing: they do not change with the panel's code. If the devel
 
 `UPDATE STOPPED` and going back: as in `deploy/RUNBOOK.md` step 18, with both `-f` files in every compose command.
 
+If it stopped at **check-env** (`FIX: ...` lines), the new code is already checked out, including the new
+`deploy/scripts/backup.sh`, which refuses a `PANEL_MODE` line it could misread (exit 2). Fix each named line
+(`nano deploy/.env`) and run `deploy/scripts/check-env.sh` until it says `OK` **before the next nightly backup runs**
+(step 14's cron), then run the update block again. After the first update past PR #24, run `deploy/scripts/check-env.sh`
+once even if the update finished: a hand-edited line it used to accept may now be reported.
+
 ## 17. Reading logs
 
 ```sh
