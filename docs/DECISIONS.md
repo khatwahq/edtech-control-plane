@@ -128,6 +128,11 @@ own list; that number is given in brackets. References in the code and docs use 
 31. **Phase 3 order and scope** (Moataz, 2026-12-05): design/phase-3.md §7, with SSH push and decision 30; the
     platform prerequisites include the module inventory and gating and the deploy.sh guard. Panel PRs that need no
     server start after the design merges. The item-code readings of design/phase-3.md §0 are confirmed; X1 is dropped.
+32. **Phase 3 confirmations** (Moataz, 2026-12-05). (A) Feature packaging, choosing a client's package, is a business
+    function: this is how decision 27 ("any role with the permission") fits decision 21. (B) `features.manage` and
+    `clients.suspend` are dangerous permissions: granting either to a person takes effect after 24 h, like the other
+    dangerous permissions; a one-time wait per grant, not per action. (C) The Admin role holds `clients.suspend`
+    through "all `clients.*` except `clients.live_approval`", and that is intended.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

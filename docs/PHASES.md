@@ -223,10 +223,18 @@ has no endpoint for it:
 ## Phase 3 (engine)
 
 The phase 3 design (server access, signed features and packages, suspension, one-click deploy, alerts) is
-[design/phase-3.md](design/phase-3.md), decided by the owner on 2026-12-05 (decisions 25 to 31). Its §7 is the order of
+[design/phase-3.md](design/phase-3.md), decided by the owner on 2026-12-05 (decisions 25 to 32). Its §7 is the order of
 work; PRs 3a to 3d need no server and start first. The platform-side prerequisites (§7.1) are the platform
 repository's own PRs: the module inventory and gating, the deploy.sh features guard, the verifying `features install`
 command, fail-closed suspension.
+
+### From: Re-verify notes on PR #26, phase 3 design follow-ups (recorded 2026-12-05)
+
+- `docs/design/phase-3.md` §3.5: the bullet that names `features_hold --all` wraps the RESTORE link onto its own
+  line. Cosmetic.
+- When `clients.suspend` is first registered as a dangerous permission (PR 3i), say how
+  SECURITY_AND_PERMISSIONS.md's rule for a key that becomes dangerous ("affected grants stop…") applies to existing
+  Admin holders: whether they wait 24 h like a new grant (decision 32 B).
 
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 

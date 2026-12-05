@@ -52,7 +52,8 @@ so code review stays mandatory.
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
 | `deployments` | `Deployment`, `DeploymentStep`, `Approval`, pre-checks, the deploy state machine, exit-code map | opening SSH |
-| `remote` | **the only code that opens SSH**. Exactly three functions: `deploy`, `dry_run`, `bootstrap`. Runs only in `ssh-worker` | anything else |
+| `remote` | **the only code that opens SSH**. Exactly three functions: `deploy`, `dry_run`, `bootstrap`; a fourth, `install_features`, from phase 3 PR 3e (decision 25). Runs only in `ssh-worker` | anything else |
+| `features` (phase 3) | `Package`, `FeatureFile`, holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
@@ -221,14 +222,15 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   switch, verify, roll back). The control plane never deploys itself.
 - **Secrets per container** (env files, root 0600):
 
-| Secret | `web` | `worker` | `ssh-worker` |
-| --- | --- | --- | --- |
-| `DATA_KEK` (TOTP seeds, HEALTH_TOKENs, heartbeat keys) | yes | yes | no |
-| `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes |
-| Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no |
-| write access to Zot's htpasswd file (per-deploy pull passwords) | no | no | yes |
-| GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no |
-| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only |
+| Secret | `web` | `worker` | `ssh-worker` | `signer` (phase 3, PR 3d) |
+| --- | --- | --- | --- | --- |
+| `DATA_KEK` (TOTP seeds, HEALTH_TOKENs, heartbeat keys) | yes | yes | no | **no** |
+| `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
+| `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
+| Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no | no |
+| write access to Zot's htpasswd file (per-deploy pull passwords) | no | no | yes | no |
+| GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |
+| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only | DB only |
 
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.
