@@ -504,6 +504,11 @@ features version and days left as the server reports them) updated by the poller
 table kept 30 days. Pollers run in `worker`, HTTPS only, through one small `probes` module with an import-linter
 contract. Nothing here needs SSH.
 
+**Superseded (proposed 2026-12-06):** the monitoring base, the health rows of §6.2 and the per-server status pages are
+redesigned in [observability.md](observability.md): the inventory, the external probe (kept), a reporting agent on
+each server that pushes to the panel, storage, thresholds and the pages. Until the owner decides it, nothing in 3b is
+built.
+
 ## 7. Order of work (decision 31)
 
 ### 7.1 Platform first (the platform repository's own PRs)
@@ -522,17 +527,22 @@ contract. Nothing here needs SSH.
 | # | PR | Needs | Server access? |
 | --- | --- | --- | --- |
 | 3a | **Alert model and channels**: `Alert`, in-app + email + Telegram (critical), dedup, acknowledge, resolve, audit; the audit-anchor message | — | no |
-| 3b | **Monitoring base**: `probes`, HTTPS health and TLS polling, `ServerHealth` / `HealthSample`, health alerts | 3a | no |
+| 3b | **Monitoring base**: replaced by [observability.md](observability.md) §8.2, PRs O1–O5 (inventory and probe, ingest, rules, status pages, business section) and the platform's A1–A5 | 3a | O2b only |
 | 3c | **Backup freshness**: the signed heartbeat endpoint and rules | 3a, P2 | no |
 | 3d | **Features signer and packages**: `signer` container and `SIGN_KEK`, the key host command, `Package`, `FeatureFile`, versioning, re-validation, renewal logic, holds and the `features_hold` host command (holds exist from the first signing; their release ships in 3h), the catalog, `features.manage`, the package and days-left screens, the shared test vector; signing only, no delivery | 3a | no |
 | 3e | **The SSH channel**: `remote` (`deploy`, `dry_run`, `bootstrap`, `install_features`), ssh-worker, `ServerCredential` with its guard exception, host-key pinning, the argv corpus | platform 7.1 item 3 | yes |
-| 3f | **Deploy engine**: jobs, deployments, pre-checks (incl. features), dry-run, approval, run, exit map, verify, reconcile, pull-password revocation, deploy alerts | 3b, 3c, 3e, P4, P5 | yes |
+| 3f | **Deploy engine**: jobs, deployments, pre-checks (incl. features), dry-run, approval, run, exit map, verify, reconcile, pull-password revocation, deploy alerts | O1 (was 3b), 3c, 3e, P4, P5 | yes |
 | 3g | **One-click deploy screen** over 3f | 3f | yes |
 | 3h | **Features delivery**: delivery through 3e, confirmation, the renewal task, the release of holds, features alerts, `features_renew`; the interim signer retired | 3d, 3e, platform 7.1 item 3 incl. §3.6 (2) | yes |
 | 3i | **Suspension**: `clients.suspend`, the status transition (including a suspend or un-suspend that restores agreement when the status already shows the target, §4.1), suspension pending, audit | 3h, platform 7.1 item 4 | yes |
 | 3j | **P10 integration and the go-live transition** | 3f, P10 | yes |
 
 3a to 3d need no server and start after this design merges.
+
+Rows 3b and later: monitoring, the alerts on server data, the status pages and the platform's agent follow
+[observability.md](observability.md) §8 (proposed 2026-12-06). 3c may take its backup values from the agent's report
+instead of a separate heartbeat (observability.md §12.3); 3f reads the reported version and mutes O1's alerts during a
+deploy.
 
 ## 8. The decisions (Moataz, 2026-12-05)
 
