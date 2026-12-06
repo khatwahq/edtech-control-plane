@@ -9,7 +9,7 @@ import type { Client } from "./fleetApi";
 function client(id: string, name: string, extra: Partial<Client> = {}): Client {
   return {
     id, name, slug: name.toLowerCase().replace(/\s+/g, "-"), kind: "customer", stage: "uat", status: "active", support_policy: "stop",
-    support_until: null, contract_start: null, contract_end: null, notes: "", version: 1, pinned_release: null, pinned_release_tag: null,
+    support_until: null, contract_start: null, contract_end: null, notes: "", domain: "", version: 1, pinned_release: null, pinned_release_tag: null,
     pin_attention: null, update_eligibility: { allowed: true, reason: "support_active" },
     created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", ...extra,
   };

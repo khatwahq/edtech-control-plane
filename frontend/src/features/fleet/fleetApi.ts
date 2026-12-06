@@ -27,6 +27,8 @@ export interface Client {
   contract_start: string | null;
   contract_end: string | null;
   notes: string;
+  /** The client's own domain (lower case, no scheme): the outside probe asks it, api.<domain> and dashboard.<domain>. */
+  domain: string;
   /** The release this client is held at (decision 7): its id and tag. Display only until Phase 3. */
   pinned_release: string | null;
   pinned_release_tag: string | null;
@@ -68,14 +70,28 @@ export interface ClientDetail extends Client {
   contacts: Contact[];
 }
 
-export type ServerStatus = "planned" | "provisioned" | "ready" | "decommissioned";
+export type ServerStatus = "planned" | "provisioned" | "ready" | "maintenance" | "decommissioned";
+export type CostPeriod = "month" | "year";
+
+/** An open maintenance window: alerts that maintenance mutes stay quiet until it ends (24 h at most). */
+export interface MaintenanceWindow {
+  id: string;
+  started_at: string;
+  planned_end: string;
+  ended_at: string | null;
+  reason: string;
+}
 
 export interface Server {
   id: string;
   label: string;
   provider: string;
   region: string;
+  /** An IPv4 or IPv6 address: the probe connects to it, never to a looked-up name. */
   address: string;
+  /** The provider's own id of the machine, and its plan: entered facts. */
+  provider_ref: string;
+  plan: string;
   os: string;
   vcpu: number | null;
   ram_mb: number | null;
@@ -94,6 +110,12 @@ export interface Server {
   installed_release_tag: string | null;
   installed_recorded_at: string | null;
   installed_attention: Attention;
+  /** Set while the server is in maintenance. */
+  maintenance: MaintenanceWindow | null;
+  /** Sent only to someone with servers.costs: absent otherwise. All three are set, or none. */
+  cost_amount?: string | null;
+  cost_currency?: string;
+  cost_period?: CostPeriod | "";
   archived_at: string | null;
   version: number;
   created_at: string;
@@ -105,16 +127,17 @@ export const NEXT_STATUS: Record<ServerStatus, ServerStatus[]> = {
   planned: ["provisioned", "decommissioned"],
   provisioned: ["ready", "decommissioned"],
   ready: ["decommissioned"],
+  maintenance: [], // left only through "End maintenance"
   decommissioned: [],
 };
 
 export type ClientFilters = Record<"stage" | "status" | "support_policy" | "kind" | "search", string> & { page: number; page_size?: number };
 export type ServerFilters = Record<"status" | "provider" | "assigned" | "client" | "search" | "archived", string> & { page: number; page_size?: number };
 
-export type ClientInput = Partial<Pick<Client, "name" | "kind" | "support_policy" | "support_until" | "contract_start" | "contract_end" | "notes">> &
+export type ClientInput = Partial<Pick<Client, "name" | "kind" | "support_policy" | "support_until" | "contract_start" | "contract_end" | "notes" | "domain">> &
   { status?: "active" | "suspended" };
 export type ContactInput = Partial<Omit<Contact, "id">>;
-export type ServerInput = Partial<Pick<Server, "label" | "provider" | "region" | "address" | "os" | "vcpu" | "ram_mb" | "disk_gb" | "status" | "renewal_date" | "ssh_host_key_fingerprint" | "notes" | "client">>;
+export type ServerInput = Partial<Pick<Server, "label" | "provider" | "provider_ref" | "plan" | "region" | "address" | "os" | "vcpu" | "ram_mb" | "disk_gb" | "status" | "renewal_date" | "ssh_host_key_fingerprint" | "notes" | "client">>;
 
 /** `status` "all" asks for archived clients too; "" leaves the server's default (archived hidden). */
 function listQuery(path: string, filters: Record<string, string | number | undefined>, special: Record<string, (value: string) => [string, string]> = {}) {
@@ -226,6 +249,20 @@ export const fleetApi = api.injectEndpoints({
       query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}host-key/`, method: "POST", body }),
       ...write("Servers"),
     }),
+    /** servers.costs: all three fields, or none (`cost_amount: null` and the other two empty) to clear. */
+    setCost: build.mutation<Server, { id: string; version: number; cost_amount: string | null; cost_currency: string; cost_period: CostPeriod | "" }>({
+      query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}cost/`, method: "POST", body }),
+      ...write("Servers"),
+    }),
+    /** servers.manage: a ready server into maintenance until `until` (5 minutes to 24 hours away), with a reason. */
+    startMaintenance: build.mutation<Server, { id: string; version: number; reason: string; until: string }>({
+      query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}maintenance/start/`, method: "POST", body }),
+      ...write("Servers"),
+    }),
+    endMaintenance: build.mutation<Server, { id: string; version: number }>({
+      query: ({ id: serverId, version }) => ({ url: `${serverPath(serverId)}maintenance/end/`, method: "POST", body: { version } }),
+      ...write("Servers"),
+    }),
     /** Records which release runs on the server, or that none is known (`release: null`), on the server's version. */
     setInstalled: build.mutation<Server, { serverId: string; release: string | null; version: number }>({
       query: ({ serverId, ...body }) => ({ url: `${serverPath(serverId)}installed/`, method: "POST", body }),
@@ -290,6 +327,21 @@ fleetApi.enhanceEndpoints({
         await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
       },
     },
+    setCost: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
+    startMaintenance: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
+    endMaintenance: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
     setHostKey: {
       async onQueryStarted(_args, { dispatch, queryFulfilled }) {
         await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
@@ -303,4 +355,5 @@ export const {
   useAddContactMutation, useUpdateContactMutation, useRemoveContactMutation,
   useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
   useSetHostKeyMutation, useGetClientChoicesQuery, useSetPinMutation, useSetInstalledMutation,
+  useSetCostMutation, useStartMaintenanceMutation, useEndMaintenanceMutation,
 } = fleetApi;

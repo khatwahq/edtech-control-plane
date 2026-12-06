@@ -9,7 +9,7 @@ import { type ClientDetail, fleetApi, type Server } from "./fleetApi";
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
-  support_until: "2026-06-30", contract_start: null, contract_end: null, notes: "", version: 1,
+  support_until: "2026-06-30", contract_start: null, contract_end: null, notes: "", domain: "", version: 1,
   pinned_release: null, pinned_release_tag: null, pin_attention: null,
   update_eligibility: { allowed: true, reason: "support_active" },
   created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", contacts: [],
@@ -23,7 +23,7 @@ const NEWER: Release = { ...GOOD, id: "r2", tag: "v1.5.0" };
 const WITHDRAWN: Release = { ...GOOD, id: "r3", tag: "v1.3.0", withdrawn: true };
 const SERVER: Server = {
   id: "s1", label: "web-1", provider: "", region: "", address: "", os: "", vcpu: null, ram_mb: null, disk_gb: null,
-  status: "ready", renewal_date: null, ssh_host_key_fingerprint: "", notes: "", client: "c1", client_name: "Client A",
+  status: "ready", renewal_date: null, ssh_host_key_fingerprint: "", notes: "", client: "c1", provider_ref: "", plan: "", maintenance: null, client_name: "Client A",
   installed_release: null, installed_release_tag: null, installed_recorded_at: null, installed_attention: null,
   archived_at: null, version: 5, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
 };

@@ -521,6 +521,7 @@ APPS = {
     "fleet",
     "releases",
     "notifications",
+    "monitoring",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
@@ -916,22 +917,24 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
     return violations
 
 
-# --- 12. network code only in releases.github and notifications.telegram ----------------------------------------------
+# --- 12. network code only in releases.github, notifications.telegram and monitoring.probes ---------------------------
 #
 # DECISIONS.md decision 18: the modules that talk to a network service are ``releases.github`` (GitHub's API, one
-# fixed host) and, since phase 3 PR 3a, ``notifications.telegram`` (Telegram's API, one fixed host; decision 12).
+# fixed host), since phase 3 PR 3a ``notifications.telegram`` (Telegram's API, one fixed host; decision 12), and since
+# observability O1 ``monitoring.probes`` (the registered client servers: the IP on the record, HTTPS only, no
+# redirects, no credentials; ``scan_probe_targets`` below checks how it connects).
 # Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded) importing a network
 # client fails. Email goes through Django's mail backend, which the guard does not see (an indirect import).
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
-NETWORK_MODULES_ALLOWED = frozenset({"releases/github.py", "notifications/telegram.py"})  # relative to backend/
+NETWORK_MODULES_ALLOWED = frozenset({"releases/github.py", "notifications/telegram.py", "monitoring/probes.py"})
 _NETWORK_ROOTS = {"socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc",
                   "telnetlib", "asyncssh", "paramiko", "websocket", "websockets", "pycurl"}  # fmt: skip
 _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "urllib.robotparser"}
 
 
-_NETWORK_HOMES = "releases.github and notifications.telegram"
+_NETWORK_HOMES = "releases.github, notifications.telegram and monitoring.probes"
 
 
 def _network_module(name: str) -> bool:
@@ -1027,3 +1030,56 @@ def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/pa
     names = sorted({name for key in sections for name in manifest.get(key, {})})
     found = [name for name in names if name in _EXPORT_LIBRARIES]
     return [f"{rel}: depends on {name}: the panel offers no export of any kind" for name in found]
+
+
+# --- 12b. how monitoring.probes connects (decision 18) ----------------------------------------------------------------
+#
+# The probe may reach only the IP on a server's record, on port 443, with the name in SNI and the certificate verified,
+# and no credential. Statically: no name resolution or URL-level client (``getaddrinfo``, ``gethostbyname``,
+# ``urlopen``, ``HTTPConnection``, ``HTTPSConnection``, ``Request``); no TLS setting that weakens verification
+# (``CERT_NONE``, ``check_hostname`` assigned, ``_create_unverified_context``); no header that carries a credential
+# (``Authorization``, ``Cookie``, ``X-Health-Token``, ``Proxy-Authorization``); and every function that opens a
+# connection (``_open``) first calls ``target``, which accepts only a public IP literal and a validated domain.
+
+PROBES_PATH = "monitoring/probes.py"
+_PROBE_FORBIDDEN_NAMES = {
+    "getaddrinfo",
+    "gethostbyname",
+    "gethostbyname_ex",
+    "urlopen",
+    "HTTPConnection",
+    "HTTPSConnection",
+    "Request",
+    "CERT_NONE",
+    "_create_unverified_context",
+}
+_PROBE_FORBIDDEN_HEADERS = re.compile(r"(?i)\b(authorization|cookie|x-health-token|proxy-authorization)\s*:")
+
+
+def scan_probe_targets(source: str, rel: str = PROBES_PATH) -> list[str]:
+    tree = ast.parse(source)
+    violations = []
+    for node in ast.walk(tree):
+        name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+        if name in _PROBE_FORBIDDEN_NAMES:
+            violations.append(f"{rel}:{node.lineno}: {name} is not allowed in the probe")
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Attribute) and target.attr in {"check_hostname", "verify_mode"}
+            for target in node.targets
+        ):
+            violations.append(f"{rel}:{node.lineno}: the probe must not change certificate verification")
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and _PROBE_FORBIDDEN_HEADERS.search(node.value)
+        ):
+            violations.append(f"{rel}:{node.lineno}: the probe sends no credential header")
+        if isinstance(node, ast.FunctionDef) and node.name != "_open":
+            calls = [
+                call.func.id
+                for call in ast.walk(node)
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+            ]
+            if "_open" in calls and ("target" not in calls or calls.index("target") > calls.index("_open")):
+                violations.append(f"{rel}:{node.lineno}: {node.name} opens a connection without target() first")
+    return violations

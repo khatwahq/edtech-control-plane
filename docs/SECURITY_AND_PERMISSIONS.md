@@ -683,6 +683,41 @@ default; production refuses to start without well-formed values (`config/setting
 it). `notifications.telegram` reads them when it sends; the token travels in the request path to `api.telegram.org`
 only, as Telegram's API requires, and is never stored, logged, audited, returned or put in an error.
 
+### 6.2f As built in observability O1 (inventory, the outside probe, maintenance)
+
+`fleet/permission_catalog.py` gains one key, scope `all`, not dangerous:
+
+| Permission | Allows | Dangerous |
+| --- | --- | --- |
+| `servers.costs` | see a server's cost fields and set or clear them (`POST /api/servers/<id>/cost/`); the server itself is found through the holder's server reader permission, so `servers.costs` alone reads no server | |
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| set a client's domain | `clients.manage` | the client's version; a domain another client has (409 `domain_taken`) |
+| set a server's provider reference and plan | `servers.manage` | the server's version |
+| set or clear a server's cost | `servers.costs` (and a server reader to find it) | the server's version; all three fields or none |
+| start maintenance (`POST /api/servers/<id>/maintenance/start/`) | `servers.manage`; an Owner when the last window ended less than an hour ago (403 `owner_required`) | the server's version; `ready` only (409 `not_ready`); a reason; an end 5 minutes to 24 h away |
+| end maintenance (`POST /api/servers/<id>/maintenance/end/`) | `servers.manage` | the server's version; in maintenance (409 `not_in_maintenance`) |
+
+Audit: `servers.cost_updated` (field names only, never an amount), `servers.maintenance_started` (window id, planned
+end, whether it was an Owner re-entry), `servers.maintenance_ended` (window id, and `expired` true with actor `system`
+when the planned end passed). The reason is kept on the window, not in the audit log.
+
+**What maintenance mutes.** Only the down, TLS expiry, TLS names and renewal alerts of that server, and only while it is
+in maintenance inside an open window whose planned end has not passed (so muting ends at the planned end even if the
+expiry sweep does not run): they are not opened, and an alert already open stays open and still resolves when the condition clears.
+The 48 h-in-7-days warning is never muted. Muting ends with the window: alerts are evaluated from stored state on every
+cycle, so a condition still true alerts within a minute of the end. Nothing else is muted (later rules: features, image
+digest and backup are never muted).
+
+**The outside probe** (`monitoring.probes`, decision 18): HTTPS GET to the IP on the server's record, port 443, with the
+client's domain as the TLS name (SNI) and `Host`; the certificate is verified for that name (the system CA store, TLS
+1.2 at least); no redirect is followed (a 3xx is a failure); no credential, cookie or token is sent; 10 s for the
+whole request, enforced by a watchdog that shuts the connection down at the deadline (a peer that trickles bytes cannot
+stretch it), and a 45 s budget per cycle so one slow server never holds the others' alerts; every 60 s from beat; the body is read up to 4 KiB. A target that is not a public IP literal (loopback,
+private, link-local, documentation ranges, …) or has no valid domain is never contacted. A guard (`scan_probe_targets`)
+keeps name resolution, URL-level clients, weakened verification and credential headers out of the module.
+
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
 | Action | Who | Server checks |

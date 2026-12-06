@@ -13,7 +13,7 @@ const OTHER: ClientChoice = { ...LIVE, id: "c2", name: "Client B", stage: "uat" 
 const SERVER: Server = {
   id: "s1", label: "web-1", provider: "Provider X", region: "eu", address: "198.51.100.7", os: "Debian 13",
   vcpu: 2, ram_mb: 4096, disk_gb: 80, status: "provisioned", renewal_date: null,
-  ssh_host_key_fingerprint: "SHA256:AAAAbbbbCCCCddddEEEEffffGGGGhhhhIIIIjjjjKKK", notes: "", client: "c1",
+  ssh_host_key_fingerprint: "SHA256:AAAAbbbbCCCCddddEEEEffffGGGGhhhhIIIIjjjjKKK", notes: "", client: "c1", provider_ref: "", plan: "", maintenance: null,
   client_name: "Client A", installed_release: null, installed_release_tag: null, installed_recorded_at: null,
   installed_attention: null, archived_at: null, version: 5, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
 };

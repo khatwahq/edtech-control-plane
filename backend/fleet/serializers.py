@@ -9,8 +9,8 @@ from rest_framework import serializers
 from core.serializers import StrictModelSerializer
 
 from .eligibility import update_eligibility
-from .models import Client, ClientContact, Server, attention
-from .validators import validate_address, validate_fingerprint, validate_slug
+from .models import Client, ClientContact, MaintenanceWindow, Server, attention
+from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
 
 
 class ClosedSerializer(serializers.Serializer):
@@ -81,6 +81,7 @@ class ClientSerializer(StrictModelSerializer):
             "contract_start",
             "contract_end",
             "notes",
+            "domain",
             "pinned_release",
             "pinned_release_tag",
             "pin_attention",
@@ -115,10 +116,34 @@ class ClientDetailSerializer(ClientSerializer):
         return ContactSerializer(self.context.get("contacts", []), many=True).data
 
 
+class MaintenanceWindowSerializer(StrictModelSerializer):
+    class Meta:
+        model = MaintenanceWindow
+        fields = ["id", "started_at", "planned_end", "ended_at", "reason"]
+        read_only_fields = fields
+
+
+COST_FIELDS = ("cost_amount", "cost_currency", "cost_period")
+
+
 class ServerSerializer(StrictModelSerializer):
     """A server. Of its client, only the id and the name (``client_name``); of the installed release, its id and tag,
     with ``installed_attention`` computed on every read (the queryset must ``select_related("client",
-    "installed_release")``)."""
+    "installed_release")``). ``maintenance`` is the open window, from the prefetch ``open_windows`` the views make.
+    The cost fields are left out unless the context says the reader holds ``servers.costs`` (``costs``)."""
+
+    maintenance = serializers.SerializerMethodField()
+
+    def get_maintenance(self, obj) -> dict | None:
+        windows = getattr(obj, "open_windows", None)
+        return MaintenanceWindowSerializer(windows[0]).data if windows else None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self.context.get("costs"):
+            for name in COST_FIELDS:
+                data.pop(name, None)
+        return data
 
     client = serializers.UUIDField(source="client_id", read_only=True, allow_null=True)
     client_name = serializers.SerializerMethodField()
@@ -141,6 +166,8 @@ class ServerSerializer(StrictModelSerializer):
             "id",
             "label",
             "provider",
+            "provider_ref",
+            "plan",
             "region",
             "address",
             "os",
@@ -149,6 +176,10 @@ class ServerSerializer(StrictModelSerializer):
             "disk_gb",
             "status",
             "renewal_date",
+            "cost_amount",
+            "cost_currency",
+            "cost_period",
+            "maintenance",
             "ssh_host_key_fingerprint",
             "notes",
             "client",
@@ -187,6 +218,12 @@ class _ClientFields(ClosedSerializer):
     contract_start = serializers.DateField(required=False, allow_null=True)
     contract_end = serializers.DateField(required=False, allow_null=True)
     notes = serializers.CharField(max_length=1000, required=False, allow_blank=True)
+    domain = serializers.CharField(max_length=253, required=False, allow_blank=True)
+
+    def validate_domain(self, value):
+        if value:
+            _django(validate_domain)(value)
+        return value
 
 
 class ClientCreateSerializer(_ClientFields):
@@ -210,6 +247,8 @@ class ContactInputSerializer(ClosedSerializer):
 class _ServerFields(ClosedSerializer):
     label = serializers.CharField(max_length=100, validators=[_django(validate_slug)])
     provider = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    provider_ref = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    plan = serializers.CharField(max_length=100, required=False, allow_blank=True)
     region = serializers.CharField(max_length=100, required=False, allow_blank=True)
     address = serializers.CharField(max_length=253, required=False, allow_blank=True)
     os = serializers.CharField(max_length=100, required=False, allow_blank=True)
@@ -237,7 +276,10 @@ class ServerCreateSerializer(_ServerFields):
 
 
 class ServerUpdateSerializer(_ServerFields):
-    status = serializers.ChoiceField(choices=Server.Status.choices, required=False)
+    # 'maintenance' only through the maintenance actions
+    status = serializers.ChoiceField(
+        choices=[value for value in Server.Status.values if value != Server.Status.MAINTENANCE], required=False
+    )
     version = _version()
 
 
@@ -254,3 +296,25 @@ class HostKeySerializer(ClosedSerializer):
         if value:
             _django(validate_fingerprint)(value)
         return value
+
+
+class CostSerializer(ClosedSerializer):
+    """All three cost fields, or all three cleared (null, "", "")."""
+
+    cost_amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0, allow_null=True)
+    cost_currency = serializers.RegexField(r"^[A-Z]{3}$", allow_blank=True)
+    cost_period = serializers.ChoiceField(choices=Server.CostPeriod.choices, allow_blank=True)
+    version = _version()
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        given = [attrs["cost_amount"] is not None, bool(attrs["cost_currency"]), bool(attrs["cost_period"])]
+        if any(given) and not all(given):
+            raise serializers.ValidationError({"non_field_errors": ["Give the amount, currency and period, or none."]})
+        return attrs
+
+
+class MaintenanceStartSerializer(ClosedSerializer):
+    reason = serializers.CharField(max_length=200)
+    until = serializers.DateTimeField()
+    version = _version()

@@ -199,11 +199,12 @@ def test_server_status_moves_forward_only_and_decommissioned_is_terminal(manager
 def test_validation_of_label_address_and_fingerprint(manager):
     assert manager.send("post", "/api/servers/", {"label": "server-a"}).status_code == 201
     assert manager.send("post", "/api/servers/", {"label": "server-a"}).status_code == 409
-    for address in ("203.0.113.10", "2001:db8::1", "host-1.example.test"):
+    for address in ("203.0.113.10", "2001:db8::1"):
         assert (
             manager.send("post", "/api/servers/", {"label": f"s-{len(address)}", "address": address}).status_code == 201
         ), address
-    for address in ("not an address", "localhost", "-bad.example.test", "999.1.1.1", "a..example.test"):
+    # an IP address only: the probe connects to it with no DNS lookup (design/observability.md §1)
+    for address in ("not an address", "localhost", "host-1.example.test", "999.1.1.1", "a..example.test"):
         assert manager.send("post", "/api/servers/", {"label": "s-bad", "address": address}).status_code == 400
     for fingerprint in ("SHA256:short", "MD5:" + "a" * 43, "ssh-ed25519 AAAA", "SHA256:" + "!" * 43):
         response = manager.send("post", "/api/servers/", {"label": "s-fp", "ssh_host_key_fingerprint": fingerprint})
@@ -301,7 +302,7 @@ def test_every_write_is_audited_with_ids_and_field_names_only(manager):
     server = manager.send(
         "post",
         "/api/servers/",
-        {"label": "server-zed", "address": "host-zed.example.test", "ssh_host_key_fingerprint": FINGERPRINT},
+        {"label": "server-zed", "address": "198.51.100.26", "ssh_host_key_fingerprint": FINGERPRINT},
     ).json()
     sid = server["id"]
     manager.send("patch", f"/api/servers/{sid}/", {"version": 1, "address": "203.0.113.77", "client": cid})

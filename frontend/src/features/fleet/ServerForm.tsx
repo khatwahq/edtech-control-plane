@@ -26,7 +26,7 @@ const HOST_FIELDS = ["address", "ssh_host_key_fingerprint"];
 function toDraft(server?: Server): Draft {
   const text = (value: string | number | null | undefined) => (value === null || value === undefined ? "" : String(value));
   return {
-    label: text(server?.label), provider: text(server?.provider), region: text(server?.region), os: text(server?.os),
+    label: text(server?.label), provider: text(server?.provider), provider_ref: text(server?.provider_ref), plan: text(server?.plan), region: text(server?.region), os: text(server?.os),
     vcpu: text(server?.vcpu), ram_mb: text(server?.ram_mb), disk_gb: text(server?.disk_gb),
     renewal_date: text(server?.renewal_date), notes: text(server?.notes), status: server?.status ?? "planned",
     address: text(server?.address), ssh_host_key_fingerprint: text(server?.ssh_host_key_fingerprint), client: text(server?.client),
@@ -86,6 +86,8 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
     <form onSubmit={submit} className="grid gap-4">
       {text("label", "Label", { required: true, maxLength: 100, pattern: "[-a-zA-Z0-9_]+" })}
       {text("provider", "Provider", { maxLength: 100 })}
+      {text("provider_ref", "Provider reference", { maxLength: 100, dir: "ltr" })}
+      {text("plan", "Plan", { maxLength: 100 })}
       {text("region", "Region", { maxLength: 100 })}
       {text("os", "Operating system", { maxLength: 100 })}
       {text("vcpu", "vCPU", { type: "number", min: 1, max: 1024 })}
@@ -120,7 +122,7 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
         <fieldset className="space-y-3 rounded-lg border border-border p-3">
           <legend className="px-1 text-sm font-medium text-gray-900">Address and SSH host key</legend>
           <HostWarning />
-          {text("address", "Address", { maxLength: 253, dir: "ltr", placeholder: "Host name or IP address" })}
+          {text("address", "Address", { maxLength: 253, dir: "ltr", placeholder: "IPv4 or IPv6 address", inputMode: "text" })}
           {text("ssh_host_key_fingerprint", "SSH host-key fingerprint (public)", { maxLength: 50, dir: "ltr", placeholder: "SHA256:…" })}
           <p className="text-xs text-gray-500">Editable here only while the server is planned.</p>
         </fieldset>

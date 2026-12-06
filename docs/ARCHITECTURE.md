@@ -188,6 +188,8 @@ and in `maintenance` arrives with the alerts that are muted (health in 3b, deplo
 | 60 s | public health probes (async HTTP, 10 s timeout) |
 | 5 min | detailed health (`X-Health-Token`); `audit.ship` |
 | 1 min (as built, 3a) | the notifications outbox sweep (`notifications.tasks.deliver_due`) |
+| 1 min (as built, O1) | the outside probe cycle (`monitoring.tasks.probe_cycle`: three HTTPS probes per watched server, TLS once a day, the down, TLS and renewal rules); the end of expired maintenance windows (`fleet.tasks.end_expired_maintenance`) |
+| daily 04:30 (as built, O1) | prune probe samples older than 30 days (`monitoring.tasks.prune`) |
 | daily 05:00 (as built, 3a) | the audit anchor to Telegram (`notifications.tasks.send_audit_anchor`, once per day) |
 | 1 min | reminders due; job heartbeat reaper; bootstrap deadlines |
 | daily 06:00 | release poll, TLS expiry, support expiry, backup freshness |

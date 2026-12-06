@@ -11,7 +11,7 @@ const PERSON = { name: "Pat Contact", email: "pat.contact@example.test", phone: 
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
-  support_until: null, contract_start: "2026-01-01", contract_end: null, notes: "", version: 1,
+  support_until: null, contract_start: "2026-01-01", contract_end: null, notes: "", domain: "", version: 1,
   pinned_release: null, pinned_release_tag: null, pin_attention: null,
   update_eligibility: { allowed: true, reason: "support_active" },
   created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
@@ -171,6 +171,25 @@ describe("Clients page: versioned writes", () => {
     expect(form.getByLabelText(/^Notes/)).toHaveValue("Paid in March"); // this person's edit, kept
     await user.click(form.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(sent[1]).toEqual({ version: 2, notes: "Paid in March" })); // never the old name
+  });
+
+  it("sets the client's domain, and shows a taken domain as the server's refusal", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/" && request.method === "PATCH") {
+        sent.push(await request.json());
+        return apiError(409, "domain_taken");
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Edit" }));
+    const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
+    await user.type(form.getByLabelText(/^Domain/), "a.example.test");
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("Another client already has this domain.");
+    expect(sent).toEqual([{ version: 1, domain: "a.example.test" }]);
   });
 
   it("428 version_required: explains, and keeps the edit on screen", async () => {

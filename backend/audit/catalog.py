@@ -149,6 +149,9 @@ _register("servers.unassigned", "Server taken off its client", "previous_client_
 _register("servers.archived", "Server archived")
 _register("servers.restored", "Server restored from the archive")
 _register("servers.host_key_changed", "Server address or SSH host-key fingerprint changed", "fields")
+_register("servers.cost_updated", "Server cost edited", "fields")
+_register("servers.maintenance_started", "Server put in maintenance", "window_id", "planned_end", "owner_reentry")
+_register("servers.maintenance_ended", "Server maintenance ended (by hand, or expired)", "window_id", "expired")
 # release links (phase 2 PR 2d): ids only, never a tag or a URL
 _register("clients.pin_set", "Client pinned to a release", "release_id", "previous_release_id")
 _register("clients.pin_cleared", "Client's release pin cleared", "previous_release_id")

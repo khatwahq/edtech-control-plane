@@ -331,6 +331,34 @@ Left by PR 3a, each for the PR named:
 - **Upgrade note**: production now refuses to start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Add both
   lines to `deploy/.env` (RUNBOOK step 9) before the update that brings PR 3a; `check-env.sh` reports them missing.
 
+### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
+
+Design gaps in design/observability.md, each for the PR named:
+
+- **Before O5. Business values stay out of `ServerHealth`** (note 1). `ServerHealth` holds "the current values the
+  pages show", and the server API answers `servers.view`. Business numbers go only to `BusinessDay`, read with
+  `clients.business_metrics` (decision 21).
+- **Before O5. `Client.business_source` is versioned** (note 2). A change names the client's version: a stale write
+  answers 409, as every fleet edit does.
+- **Before O2. A rotation that is never confirmed** (note 3). Both tokens stay live with no end date; only a warning
+  opens. Set an upper limit, for example revoke the unconfirmed new token after 7 days and alert.
+- **Before O2. What a stolen token can hide** (note 5). A forged "all healthy" cannot hide a dead server, but it can
+  hide backup, features or image-digest failures on that one server. Say so in §9, and decide whether the
+  features check needs a second source (3h's delivery confirmation).
+- **O2. The failure block is per source address** (note 4). A caller sharing a NAT or egress address with a client
+  server can get that server's reports blocked for an hour. Availability only; the probe still covers a dead server.
+  Decide whether a valid token bypasses the block.
+- **O2. T7 wording** (note 6). SECURITY_AND_PERMISSIONS.md T7 says "No path from a server to the panel" next to a
+  server that posts to `/hooks/report/`. Reword it to "no path beyond the ingest endpoint, bounded by
+  observability.md §5".
+- **3e. A stale `ServerCredential` clause** (note 7). DATA_MODEL.md says "the others with `DATA_KEK`", but no other
+  kinds are left. Drop it when `ServerCredential` is built.
+- **Next alerts or accounts change. Personal data in logs** (note 8). The PR #28 note 7 above (`telegram()` logs staff
+  email addresses at WARNING) is existing code; fix it soon.
+- **A3 and A4. How the token reaches the agent** (note 9). The agent container runs as non-root and its token file is
+  root-only (0600). Name the path (Docker `env_file`, read by the daemon), so the platform's A3 and A4 agree.
+- **Done in this commit.** The stale HEALTH_TOKEN comment in `backend/vault/services.py`.
+
 ### From: Review notes on PR #28, alerts and channels (recorded 2026-12-06)
 
 Not fixed in 3a or 3b; each for a later alerts change:

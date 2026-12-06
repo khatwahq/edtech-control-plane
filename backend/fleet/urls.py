@@ -27,4 +27,15 @@ urlpatterns = [
     path("servers/<uuid:pk>/restore/", views.ServerRestoreView.as_view(), name="fleet-server-restore"),
     path("servers/<uuid:pk>/host-key/", views.ServerHostKeyView.as_view(), name="fleet-server-host-key"),
     path("servers/<uuid:pk>/installed/", views.ServerInstalledView.as_view(), name="fleet-server-installed"),
+    path("servers/<uuid:pk>/cost/", views.ServerCostView.as_view(), name="fleet-server-cost"),
+    path(
+        "servers/<uuid:pk>/maintenance/start/",
+        views.ServerMaintenanceStartView.as_view(),
+        name="fleet-server-maintenance-start",
+    ),
+    path(
+        "servers/<uuid:pk>/maintenance/end/",
+        views.ServerMaintenanceEndView.as_view(),
+        name="fleet-server-maintenance-end",
+    ),
 ]

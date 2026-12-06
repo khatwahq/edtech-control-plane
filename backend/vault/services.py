@@ -1,10 +1,10 @@
 """Encryption of secret fields and keys derived from a KEK (SECURITY_AND_PERMISSIONS.md §3).
 
 AES-256-GCM with one KEK per purpose, read from the environment through settings. Phase 1 has ``DATA_KEK`` only (TOTP
-seeds; later HEALTH_TOKENs and heartbeat keys); ``SSH_KEK`` arrives with the ssh-worker. Every encrypted value stores
-``key_version``, ``nonce``, ``ciphertext`` and ``fingerprint``; the AAD is ``table|row id|field|key_version``, so a
-ciphertext copied to another row or field does not decrypt. Plaintext never leaves this module except to the caller
-that asked for it; nothing here logs.
+seeds only: decision 33 retired HEALTH_TOKENs and heartbeat keys); ``SSH_KEK`` arrives with the ssh-worker. Every
+encrypted value stores ``key_version``, ``nonce``, ``ciphertext`` and ``fingerprint``; the AAD is
+``table|row id|field|key_version``, so a ciphertext copied to another row or field does not decrypt. Plaintext never
+leaves this module except to the caller that asked for it; nothing here logs.
 """
 
 from __future__ import annotations

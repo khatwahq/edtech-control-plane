@@ -40,6 +40,7 @@ import { HostWarning } from "./HostWarning";
 import { SERVER_STATUS_LABELS, labelOf, options } from "./labels";
 import { InstalledSection } from "./ReleaseLinks";
 import { ServerEditor } from "./ServerForm";
+import { CostEditor, EndMaintenance, StartMaintenance } from "./ServerOps";
 
 const FILTERS = [
   "search",
@@ -57,7 +58,7 @@ const isLive = (client?: ClientChoice) =>
 function statusTone(status: string) {
   return status === "ready"
     ? "success"
-    : status === "provisioned"
+    : status === "provisioned" || status === "maintenance"
       ? "silver"
       : status === "planned"
         ? "orange"
@@ -208,6 +209,7 @@ function ServerSheet({
 }) {
   const me = useMe();
   const canManage = hasPermission(me, "servers.manage");
+  const seesCosts = hasPermission(me, "servers.costs");
   const { currentData: server, error, refetch } = useGetServerQuery(id);
   const [archive] = useArchiveServerMutation();
   const client = server?.client ? clients?.get(server.client) : undefined;
@@ -262,6 +264,25 @@ function ServerSheet({
               <Detail label="Client">
                 {server.client ? server.client_name : "None (inventory)"}
               </Detail>
+              {server.maintenance && (
+                <Detail label="Maintenance">
+                  {server.maintenance.reason} · until{" "}
+                  <time dateTime={server.maintenance.planned_end}>
+                    {new Date(server.maintenance.planned_end).toLocaleString()}
+                  </time>
+                </Detail>
+              )}
+              <Detail label="Provider reference">
+                <span dir="ltr">{server.provider_ref || "—"}</span>
+              </Detail>
+              <Detail label="Plan">{server.plan || "—"}</Detail>
+              {seesCosts && (
+                <Detail label="Cost">
+                  {server.cost_amount != null
+                    ? `${server.cost_amount} ${server.cost_currency} per ${server.cost_period}`
+                    : "—"}
+                </Detail>
+              )}
               <Detail label="Operating system">{server.os || "—"}</Detail>
               <Detail label="Size">
                 {[
@@ -324,6 +345,17 @@ function ServerSheet({
             <InstalledSection server={server} canManage={canManage} />
             {canManage && open && server.status !== "decommissioned" && (
               <Assignment server={server} clients={assignable} />
+            )}
+            {(canManage || seesCosts) && (
+              <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+                {seesCosts && open && <CostEditor server={server} />}
+                {canManage && open && server.status === "ready" && (
+                  <StartMaintenance server={server} />
+                )}
+                {canManage && open && server.status === "maintenance" && (
+                  <EndMaintenance server={server} />
+                )}
+              </div>
             )}
             {canManage && (
               <div className="flex flex-wrap gap-2 border-t border-border pt-4">
