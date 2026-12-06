@@ -327,10 +327,29 @@ Left by PR 3a, each for the PR named:
   in-app channel. Decide whether security notices (ARCHITECTURE.md §6, `security`) become alerts.
 - Delivery is at least once: a worker that dies after Telegram or SMTP accepted a message, before its commit, sends it
   again on the next attempt. A duplicate, never a loss.
-- DECISIONS.md decision 18 still says `releases.github` is the only network code; the guard and import-linter now allow
-  `notifications.telegram` too (decision 12). The owner may want that sentence amended.
+- Done: decision 18 amended by the owner on 2026-12-06 (the four outbound destinations).
 - **Upgrade note**: production now refuses to start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Add both
   lines to `deploy/.env` (RUNBOOK step 9) before the update that brings PR 3a; `check-env.sh` reports them missing.
+
+### From: Review notes on PR #28, alerts and channels (recorded 2026-12-06)
+
+Not fixed in 3a or 3b; each for a later alerts change:
+
+- **One bad row stops the sweep** (note 1): `notifications.services.deliver_due` calls `deliver` in a plain loop. An
+  unexpected exception (not a channel error) ends that sweep, and the rows after it wait for the next one. Nothing is
+  lost, but with the broker down one failing row can hold back the rest. Catch, log and continue per row.
+- **A wrong token or chat is retried for about 10 hours** (note 4): only `not_configured` fails at once.
+  `unauthorized` and `bad_request` are retried 24 times; the channel alert still opens after 3 attempts. Decide
+  whether they fail at once.
+- **A missed anchor is not caught up** (note 5): the anchor is a 05:00 crontab and beat keeps its schedule in tmpfs, so
+  a beat that is down at 05:00 skips that day. The per-day dedupe would make a catch-up on start safe.
+- **Every backend container holds the Telegram token** (note 6): the keys are in the shared `backend_env`, so web,
+  beat and migrate get them, not only the worker; prod settings require them in each. Consider passing them to the
+  worker only, with a settings check that knows which process it is.
+- **`accounts/notify.py` docstring is wrong** (note 7): it says nothing logs a body, but `telegram()` logs the full
+  text at WARNING, and the host-command texts include staff email addresses. Fix the docstring or log less.
+- **Long dedupe keys are cut silently** (note 8): `open_alert` cuts a caller's `dedupe` to 200 characters, so two
+  long keys with the same first 200 characters would merge. Reject a key that is too long.
 
 ## Phase 4 and later
 

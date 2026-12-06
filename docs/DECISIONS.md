@@ -61,7 +61,12 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     from GitHub are never stored (untrusted text, XSS and size). The first commit seen for a tag is kept for good; a
     later different commit raises an integrity alert instead of overwriting it. The repository and an optional
     read-only token come from the environment at run time; the token is never stored, logged, audited or returned.
-    `releases.github` is the only network code in the project (an import-linter contract and a guard test).
+    **Outbound connections** (amended by Moataz, 2026-12-06; this replaces "`releases.github` is the only network
+    code"): "The panel makes outbound network connections only to: the GitHub API, the Telegram Bot API, the configured
+    email (SMTP) server, and the registered client servers (HTTPS health probes to the address on the server's record,
+    HTTPS only, no redirects followed, no credentials sent; SSH as decision 25). Internal services of the deployment
+    (database, cache) are not outbound. Any new destination needs a new written decision." An import-linter contract
+    and a guard test name the modules allowed to open a connection.
 
 Entries 19 to 23 were recorded on 2026-12-04 (phase 2 PR 2d). The owner made them earlier and numbers them in their
 own list; that number is given in brackets. References in the code and docs use the numbers of this file.
