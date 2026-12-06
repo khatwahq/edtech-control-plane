@@ -97,6 +97,9 @@ class _Raw:
         self.record["shutdown"] = True
         self.down.set()
 
+    def settimeout(self, value):
+        self.record["raw_timeout"] = value
+
     def close(self):
         pass
 
@@ -129,8 +132,6 @@ class _Context:
         answer = self.net.answers.get(server_hostname, OSError("no route"))
         if isinstance(answer, Exception):
             raise answer
-        if answer == "slow_handshake" and raw.down.wait(30):
-            raise OSError("connection shut down during the handshake")
         return _TLS(self.net, raw.record, answer, raw)
 
 
@@ -140,6 +141,9 @@ class _TLS:
 
     def settimeout(self, value):
         self.record["sock_timeout"] = value
+
+    def shutdown(self, how):
+        self.raw.shutdown(how)
 
     def sendall(self, data: bytes):
         self.record["sent"] += data

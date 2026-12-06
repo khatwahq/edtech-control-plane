@@ -109,9 +109,12 @@ def _classify(exc: BaseException) -> str:
 
 
 class _Watchdog:
-    """A hard limit on the whole request. The socket timeout bounds each read only, so a peer that sends a byte every
-    few seconds could hold a handshake, the headers or the body far longer; at the deadline this shuts the connection
-    down, which ends any read in progress, and the result is ``timeout`` whatever the read then raised."""
+    """A hard limit on the request after the handshake. The socket timeout bounds each read only, so a peer that sends a
+    byte every few seconds could hold the headers or the body far longer; at the deadline this shuts the TLS socket's
+    connection down, which ends any read in progress, and the result is ``timeout`` whatever the read then raised.
+    It is armed on the socket ``wrap_socket`` returns (``wrap_socket`` detaches the raw socket, so a watchdog on that
+    one would shut down nothing). The handshake itself needs none: with a socket timeout set, CPython's ``_ssl`` gives
+    the whole handshake that timeout as one deadline."""
 
     def __init__(self, sock, seconds: float):
         self.fired = False
@@ -123,25 +126,34 @@ class _Watchdog:
     def _fire(self) -> None:
         self.fired = True
         with contextlib.suppress(OSError):  # already closed
-            self._sock.shutdown(socket.SHUT_RDWR)
+            if isinstance(self._sock, socket.socket):
+                # the plain socket's shutdown: SSLSocket.shutdown would also drop the TLS object a reader is using
+                socket.socket.shutdown(self._sock, socket.SHUT_RDWR)
+            else:
+                self._sock.shutdown(socket.SHUT_RDWR)
 
     def cancel(self) -> None:
         self._timer.cancel()
 
 
+def _left(started: float) -> float:
+    return TIMEOUT_SECONDS - (time.monotonic() - started)
+
+
 def _open(ip: str, host: str, started: float) -> tuple[ssl.SSLSocket, _Watchdog]:
-    raw = _create_connection((ip, PORT), timeout=TIMEOUT_SECONDS)
-    watchdog = _Watchdog(raw, max(0.0, TIMEOUT_SECONDS - (time.monotonic() - started)))
+    raw = _create_connection((ip, PORT), timeout=max(0.001, _left(started)))
     try:
+        raw.settimeout(max(0.001, _left(started)))  # the handshake's one deadline (see _Watchdog)
         tls = _tls_context().wrap_socket(raw, server_hostname=host)
-    except BaseException as exc:
-        watchdog.cancel()
+    except BaseException:
         raw.close()
-        if watchdog.fired:  # the handshake was cut at the deadline
-            raise TimeoutError("the total deadline passed during the TLS handshake") from exc
         raise
-    tls.settimeout(TIMEOUT_SECONDS)
-    return tls, watchdog
+    left = _left(started)
+    if left <= 0:
+        tls.close()
+        raise TimeoutError("the total deadline passed during the TLS handshake")
+    tls.settimeout(left)
+    return tls, _Watchdog(tls, left)
 
 
 def _request(host: str, path: str) -> bytes:
