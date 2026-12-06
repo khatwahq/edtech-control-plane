@@ -10,7 +10,7 @@ prompt.
 | Capability | Without the control plane? | Why |
 | --- | --- | --- |
 | teacher sites serving students | yes | no runtime dependency on the control plane |
-| nightly + off-site backups | yes | cron on each server. With P2, a failed heartbeat POST must not fail the backup |
+| nightly + off-site backups | yes | cron on each server. With P2, a failed status-file write must not fail the backup |
 | human root access | yes | `deploy` user (key or password) + tmux + `sudo -i` |
 | deploying a release | yes, by hand | `deploy.sh vX.Y.Z < /dev/null` with locally loaded images (§2) |
 | rollback | yes | deploy.sh's automatic rollback, or a re-run of the previous version |
@@ -101,7 +101,7 @@ When the control plane is suspected compromised. For **each** server in the offl
    with the right version.
 
 Then, off the fleet: rotate the GitHub webhook secret, revoke the GitHub App key and any GHCR credential, rotate the Telegram bot
-token and SMTP password, stop Zot (or remove all accounts), and rotate each server's `HEALTH_TOKEN` and heartbeat key when it is
+token and SMTP password, stop Zot (or remove all accounts), and revoke every server's report token, issuing a new one when the server is
 reinstalled. Rebuild the control plane from a clean image and a backup taken before the incident, with **new** KEKs and new
 per-server keys. Then re-install access with §5 for each server.
 
@@ -130,5 +130,5 @@ bootstrap or by the owner in the tmux root shell (OPEN_QUESTIONS.md Q5). Steps:
 | state reading and an interrupted switch (§3) | on the platform's throwaway server: kill a deploy after `switch`; follow §3; the re-run recovers | phase 3 (reuses the platform's interruption tests) |
 | fleet key revocation (§4) | on the staging server: revoke, then show the control plane's dry-run fails (permission denied) and the timing per server | phase 3, then yearly |
 | manual setup (§5) | rotate the staging server's key with §5; dry-run 0 with the new key, refused with the old one | phase 3, then yearly |
-| backups without the control plane | stop the control plane for a night; the nightly and off-site backups exist and the heartbeat failure did not fail them (P2) | after P2 |
+| backups without the control plane | stop the control plane for a night; the nightly and off-site backups exist and a missing panel did not fail them (P2) | after P2 |
 | offline inventory is current | compare the latest export with the control plane's server list | monthly drill |

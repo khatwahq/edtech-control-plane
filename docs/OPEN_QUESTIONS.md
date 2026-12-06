@@ -90,7 +90,7 @@ a separate small log host that accepts appends only.
 ## Q7. Bringing the first client under the control plane
 
 The first client's server has no edtech-ops, HEALTH_TOKEN last recorded unset, `/root/backups`, no swap, no off-site backup
-(platform:SERVER_CONTRACT.md §11). **Rec.:** phase 3, BREAK_GLASS.md §5 + HEALTH_TOKEN + heartbeat key + restic, set to `ready`
+(platform:SERVER_CONTRACT.md §11). **Rec.:** phase 3, BREAK_GLASS.md §5 + the report token (decision 33; it replaces HEALTH_TOKEN and the heartbeat key) + restic, set to `ready`
 directly (it already runs v1.0.0), then 2 weeks of dry-runs before the first panel deploy. That client is a **UAT** client
 (`Client.stage = uat`): demo data, no real students. The first-live-client gate (SECURITY_AND_PERMISSIONS.md §4.4) applies when
 any client's stage becomes `live`, the first client included.

@@ -49,7 +49,7 @@ Hard rules that bind everything below:
 | Signed features and packages (C3) | packages, signing, delivery, renewal, days left (§3) | **every module behind a flag** (§3.8), the deploy.sh features guard (§3.8), fail-closed suspension (§4.3), features state in the detailed health answer (§3.6) |
 | Suspension (C4) | a signed file with `suspended_mode` (§4) | the suspended pages and the suspension latch (§4.3) |
 | One-click deploy (C1) | the deploy flow of WORKFLOWS.md §2 behind one guided screen (§5) | P2, P4, P5; P10 before the first live client |
-| Alerts and monitoring (M3, M1) | one alert model; health, backups, deploys, features (§6) | P2 (backup heartbeat) |
+| Alerts and monitoring (M3, M1) | one alert model; health, backups, deploys, features (§6); monitoring in [observability.md](observability.md) | the reporting agent and backup status file (observability.md §8.1) |
 
 **Because every module is behind a flag (decision 30), a missing, expired or invalid file turns the whole platform
 off for that client.** Renewal, its alerts and the deploy guard are therefore critical paths, not conveniences.
@@ -458,7 +458,7 @@ comes first.
 
 ### 5.3 Platform prerequisites
 
-- **P2** (backup heartbeat), for the "backup fresh" pre-check.
+- **P2** (the backup status file reported by the agent, decision 33), for the "backup fresh" pre-check.
 - **P4** (deploy.sh prints its own sha256).
 - **P5** and **P10**: required before the first `live` client (PHASES.md gate). P10 puts a second item on deploy.sh's
   stdin after the registry token (today one line); **P10 defines that framing** (review note 13), and the panel
@@ -488,7 +488,7 @@ and the condition; they never contain a secret, a token, a key or a student's pe
 | Signal | Source | Rule → alert |
 | --- | --- | --- |
 | server health | HTTPS probes (SERVER_CONTRACT §10) | 3 failures → `down`, critical; version mismatch → `degraded`, warning; TLS < 14 d warning, < 3 d critical |
-| backup freshness | P2 heartbeat (HMAC per server) | `ok: false` → critical; newest ok nightly > 26 h → critical; off-site not ok 48 h → critical (WORKFLOWS.md §9) |
+| backup freshness | the agent's report (decision 33; observability.md §6.1) | `ok: false` → critical; newest ok nightly > 26 h → critical; off-site not ok 48 h → critical (WORKFLOWS.md §9) |
 | deploy result | §5.2 | the exit-code map (WORKFLOWS.md §2.5); exit 10, 21 and the features guard critical |
 | "succeeded with warning" | the `prune` step's `status: "warning"` | warning; two in a row on one server → critical (WORKFLOWS.md §8) |
 | features renewal | §3.6 | renewal not succeeded (not confirmed within 1 hour of reaching 10 d left) → **critical (Telegram)**; still not succeeded at 3 d left → **critical (Telegram)**; expired → critical |
@@ -503,6 +503,11 @@ A `ServerHealth` row per server (state, since when, last probe of each kind, las
 features version and days left as the server reports them) updated by the pollers, and an append-only `HealthSample`
 table kept 30 days. Pollers run in `worker`, HTTPS only, through one small `probes` module with an import-linter
 contract. Nothing here needs SSH.
+
+**Superseded (decision 33, 2026-12-06):** the monitoring base, the health and backup rows of §6.2 and the per-server
+status pages are redesigned in [observability.md](observability.md): the inventory, the external probe (kept, IP
+only), a reporting agent on each server that pushes to the panel, storage, thresholds and the pages. The detailed
+health probe with `X-Health-Token` is retired.
 
 ## 7. Order of work (decision 31)
 
@@ -522,17 +527,21 @@ contract. Nothing here needs SSH.
 | # | PR | Needs | Server access? |
 | --- | --- | --- | --- |
 | 3a | **Alert model and channels**: `Alert`, in-app + email + Telegram (critical), dedup, acknowledge, resolve, audit; the audit-anchor message | — | no |
-| 3b | **Monitoring base**: `probes`, HTTPS health and TLS polling, `ServerHealth` / `HealthSample`, health alerts | 3a | no |
-| 3c | **Backup freshness**: the signed heartbeat endpoint and rules | 3a, P2 | no |
+| 3b | **Monitoring base**: replaced by [observability.md](observability.md) §8.2, PRs O1–O5 (inventory and probe, ingest, rules, status pages, business section) and the platform's A1–A5 | 3a | O2b only |
+| 3c | **Backup freshness**: now part of observability O3 (the rules on the agent's backup values; no heartbeat endpoint, decision 33) | O2, P2 | no |
 | 3d | **Features signer and packages**: `signer` container and `SIGN_KEK`, the key host command, `Package`, `FeatureFile`, versioning, re-validation, renewal logic, holds and the `features_hold` host command (holds exist from the first signing; their release ships in 3h), the catalog, `features.manage`, the package and days-left screens, the shared test vector; signing only, no delivery | 3a | no |
 | 3e | **The SSH channel**: `remote` (`deploy`, `dry_run`, `bootstrap`, `install_features`), ssh-worker, `ServerCredential` with its guard exception, host-key pinning, the argv corpus | platform 7.1 item 3 | yes |
-| 3f | **Deploy engine**: jobs, deployments, pre-checks (incl. features), dry-run, approval, run, exit map, verify, reconcile, pull-password revocation, deploy alerts | 3b, 3c, 3e, P4, P5 | yes |
+| 3f | **Deploy engine**: jobs, deployments, pre-checks (incl. features), dry-run, approval, run, exit map, verify, reconcile, pull-password revocation, deploy alerts | O1 (was 3b); O2/O3 for the reported version and backups; 3e, P4, P5 | yes |
 | 3g | **One-click deploy screen** over 3f | 3f | yes |
 | 3h | **Features delivery**: delivery through 3e, confirmation, the renewal task, the release of holds, features alerts, `features_renew`; the interim signer retired | 3d, 3e, platform 7.1 item 3 incl. §3.6 (2) | yes |
 | 3i | **Suspension**: `clients.suspend`, the status transition (including a suspend or un-suspend that restores agreement when the status already shows the target, §4.1), suspension pending, audit | 3h, platform 7.1 item 4 | yes |
 | 3j | **P10 integration and the go-live transition** | 3f, P10 | yes |
 
 3a to 3d need no server and start after this design merges.
+
+Rows 3b and later: monitoring, the alerts on server data, the status pages and the platform's agent follow
+[observability.md](observability.md) §8 (decision 33). 3c's backup rules move into O3 and read the agent's report; 3f
+reads the reported version and backups and mutes O1's alerts during a deploy.
 
 ## 8. The decisions (Moataz, 2026-12-05)
 

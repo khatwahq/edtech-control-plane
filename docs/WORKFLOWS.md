@@ -188,7 +188,7 @@ flow in SERVER_CONTRACT §2.1 / C10 (OPEN_QUESTIONS.md Q5).
 6. `run`: read-only inspection (stop unless Ubuntu 24.04 x86_64); packages; ufw (`limit OpenSSH`, `Nginx Full`); fail2ban with
    the contract settings, **without** the control plane in `ignoreip`; swap; `Africa/Cairo`; unattended upgrades (Docker
    blacklisted); NTP; `/opt/edtech/<slug>` layout; `.env` and `backend/.env.prod` generated **on the server** (`SECRET_KEY`,
-   `DB_PASSWORD` never leave it); `HEALTH_TOKEN` and the backup heartbeat key from the control plane on stdin;
+   `DB_PASSWORD` never leave it); the first report token from the control plane on stdin (decision 33; no `HEALTH_TOKEN` or heartbeat key);
    `client-config.json`; backup cron; nginx + catch-all + reload check; certbot when DNS resolves (else the step is `pending_dns`
    and resumable); `edtech-ops-setup.sh --pubkey … --app-dir /opt/edtech/<slug> --backup-dir /opt/edtech/<slug>/backups --from <cp IP>`.
    Records `ServerFileSet` (source `bootstrap`).
@@ -257,10 +257,10 @@ control plane reads the **step status** (not the text): `succeeded_with_warning`
 
 ## 9. Backup freshness
 
-Today a failed backup raises nothing, and SSH polling is forbidden (platform:SERVER_CONTRACT.md §10). Proposed (P2,
-OPEN_QUESTIONS.md Q3): `backup.sh` and `offsite-restic.sh` end every run, success or failure, with a POST to
-`https://hooks.<domain>/hooks/backup/`. The body is `{slug, kind, ok, stamp, size, dump_entries}`, signed with HMAC-SHA256
-using the server's `backup_heartbeat` key, with a timestamp ± 5 min. A failed POST must never fail the backup.
+Today a failed backup raises nothing, and SSH polling is forbidden (platform:SERVER_CONTRACT.md §10). Decided
+(decision 33, replacing the signed heartbeat): `backup.sh` and `offsite-restic.sh` end every run, success or failure,
+by writing a status file `{kind, ok, stamp, size, dump_entries}`; the server's checker reads it and the agent reports it
+to the panel within about 5 minutes (design/observability.md §2.2). A failed write must never fail the backup.
 
 | Rule | Result |
 | --- | --- |
@@ -268,7 +268,7 @@ using the server's `backup_heartbeat` key, with a timestamp ± 5 min. A failed P
 | newest ok nightly > 26 h old, after the first 26 h of `ready` | critical "backup stale" |
 | off-site not ok for 48 h | critical |
 
-Until P2 ships, an operator records a "backup verified on <date>" entry (`BackupSignal` source `operator`, ≤ 7 days old for the pre-check).
+Until the agent reports backups, an operator records a "backup verified on <date>" entry (`BackupSignal` source `operator`, ≤ 7 days old for the pre-check).
 
 ## 10. Support expiry
 
@@ -283,10 +283,10 @@ Manual records. `past_due` 7 days after `renews_on` without a payment → a remi
 
 1. `clients.archive` + reason; pipeline → `offboarded` only after each step below (each audited).
 2. Final backup: the owner runs `deploy/backup.sh` in the tmux root shell; data handed over per the contract.
-3. Remove the registry account; revoke the heartbeat key.
+3. Remove the registry account; revoke the report token.
 4. Our server: wipe, `decommissioned`. The teacher's server: the owner removes the edtech-ops access (BREAK_GLASS.md §4 steps,
    one server) and hands over credentials per the contract.
-5. The control plane destroys the SSH key, HEALTH_TOKEN and heartbeat key; probes stop; alerts close.
+5. The control plane destroys the SSH key and revokes the report token; probes stop; alerts close.
 6. Client users deactivated; records kept per retention.
 
 ## 13. Control-plane incidents
@@ -299,7 +299,7 @@ shipping gap: critical alert; an Owner switch freezes all dangerous permissions 
 | # | Change | Why | Needed |
 | --- | --- | --- | --- |
 | P1 | **Merged** in platform PR #37 (main `12bec79`, head `44c8518`): a lost session no longer stops deploy.sh after the switch; `.deploy/in_progress` + recovery on the next run | §2.4 | re-test against `12bec79` with our reconcile flow in phase 2.5 |
-| P2 | `backup.sh` / `offsite-restic.sh` send a signed heartbeat on success and failure; a failed POST never fails the backup | §9 | before phase 3 |
+| P2 | `backup.sh` / `offsite-restic.sh` write a status file on success and failure that the agent reports (decision 33; replaces the signed heartbeat); a failed write never fails the backup | §9 | before phase 3 |
 | P3 | ship the compose file and `deploy/*.sh` in the backend image; deploy.sh installs them | §6 (C5) | phase 6 |
 | P4 | deploy.sh prints its own sha256 and the compose file's in the `preflight` output | §5 | before phase 3 |
 | P5 | deploy.sh refuses a target older than `current_version` | T6; with option B it also stops the replay of an older signed `release.json` | before phase 3; required together with P10 |

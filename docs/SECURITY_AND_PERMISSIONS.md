@@ -7,7 +7,7 @@ Design rule: **a single bug or a single stolen credential must not reach every s
 ## 1. Threat model
 
 Assets, most valuable first: the per-server SSH keys, the registry mirror (push) account, staff sessions with deploy
-rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
+rights, the per-server report tokens (stored as hashes, decision 33), client personal data, the audit log.
 
 | # | Threat | Impact | Mitigation |
 | --- | --- | --- | --- |
@@ -15,10 +15,10 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 | T2 | Phished password | as T1 | a password alone is useless (TOTP); step-up for dangerous actions |
 | T3 | Phished TOTP (real-time proxy) | session theft | session key rotated at login and step-up; `SameSite=Strict`; TOTP replay blocked; session bound to IP prefix + user agent (§5.4); new-session email with UTC time, network and user agent; passkeys later |
 | T4 | Malicious or careless insider | wrong deploy, data leak | least privilege; no grant escalation; separation of duties (§6.1); 24 h delay on dangerous grants. Live deploy: a second approver **when at least one eligible approver exists** (decision 15, configurable per client; eligibility in §6.1 rule 11). Otherwise the requester deploys alone as `single_holder`, with a written reason and a Telegram alert. An Owner may skip an available approver only as a bypass, with a written reason and a Telegram alert. `single` mode is set only by an Owner, 24 h after the change, and each deploy under it sends a Telegram alert. Removing, deactivating or re-granting an approver alerts all Owners at once and bars the actor from deploying alone for 30 days. **Accepted by design:** in a 2-person team, a stolen account invited in the last 30 days can deploy to a live client alone, with a written reason and a Telegram alert, because its only possible approver is the person who invited it. Every action is audited and shipped off the host |
-| T5 | Code execution in `web` only | read/write the DB; act as any user; deploy any **genuine** release to any server | `web` holds no SSH key, no SSH_KEK, no registry credential, no GitHub credential, no signing key. **But** with DB write it can forge a deploy request and approval, which the ssh-worker will run (ARCHITECTURE.md §3, "plain statement"). It reads what `DATA_KEK` protects (TOTP seeds, HEALTH_TOKENs, heartbeat keys). Without the mirror rules of §4.3 it could also write a `Release` row pointing at a foreign image and let the worker mirror it, so **an arbitrary image** would reach every server. The mirror rules close that path: the worker re-fetches `release.json` from GitHub itself and accepts only the platform's own GHCR refs. It cannot steal SSH keys or the features signing key. **Accepted risk (decision 26):** the `signer` re-checks database rows that `web` can write (requester, grants, step-up time, package, client state), so `web` can make it sign **any flags file for any client**: switch packages on or off, suspend or un-suspend, or turn a client's whole platform off (decision 30). The server's installer still refuses anything not signed by that key (design/phase-3.md §3.6) |
+| T5 | Code execution in `web` only | read/write the DB; act as any user; deploy any **genuine** release to any server | `web` holds no SSH key, no SSH_KEK, no registry credential, no GitHub credential, no signing key. **But** with DB write it can forge a deploy request and approval, which the ssh-worker will run (ARCHITECTURE.md §3, "plain statement"). It reads what `DATA_KEK` protects (TOTP seeds); report tokens are stored only as hashes, and no `HEALTH_TOKEN` or heartbeat key exists (decision 33). Without the mirror rules of §4.3 it could also write a `Release` row pointing at a foreign image and let the worker mirror it, so **an arbitrary image** would reach every server. The mirror rules close that path: the worker re-fetches `release.json` from GitHub itself and accepts only the platform's own GHCR refs. It cannot steal SSH keys or the features signing key. **Accepted risk (decision 26):** the `signer` re-checks database rows that `web` can write (requester, grants, step-up time, package, client state), so `web` can make it sign **any flags file for any client**: switch packages on or off, suspend or un-suspend, or turn a client's whole platform off (decision 30). The server's installer still refuses anything not signed by that key (design/phase-3.md §3.6) |
 | T6 | Code execution in `worker` (or the whole host) | **an arbitrary image deployed to every server**; with the host, also SSH key and features signing key theft (with the signing key, any flags file for any client; accepted, decision 26) | The worker holds the mirror (push) account and DB write. It can push any image under a release tag, with whatever labels deploy.sh expects, and queue deploys of it. **deploy.sh checks labels only**, so that image runs on every server it reaches, with the client's database and media. Closed only by the image-integrity gate (§4.4, P6 or P10), required **before the first live client**. Until then it is limited by: immutable tags (§4.3), per-server keys + `from=` pin (§4.2), edtech-ops running only `deploy vX.Y.Z` and `features install` (no shell), the shipped audit log, fleet key revocation ([BREAK_GLASS.md](BREAK_GLASS.md) §4) |
 | — | **Summary** | **T5 and T6 are different** | `web` alone (T5): any genuine mirrored release to any server, and any validly signed flags file for any client (accepted, decision 26); nothing else. `worker` or host (T6): an **arbitrary** image to every server, until the integrity gate ships. What holds in both: the server runs only deploy.sh; deploy.sh's migration gate, health check and automatic rollback; the shipped audit log; break-glass |
-| T7 | Compromised client server attacks the control plane | lateral movement | the only credentials on a server are: during a deploy, the pull password for its own three repositories (revoked at the end, §4.3); and the backup heartbeat key, which can only post heartbeats for that server. No path from a server to the panel |
+| T7 | Compromised client server attacks the control plane | lateral movement | the only credentials on a server are: during a deploy, the pull password for its own three repositories (revoked at the end, §4.3); and the server's report token (decision 33), which can only post aggregate reports for that server (design/observability.md §5). No path from a server to the panel |
 | T8 | Forged webhook / malicious release | untrusted code | HMAC before parsing; `release.json` re-fetched from the API; stable releases only; digests; staging first (decision 3); a human picks the version |
 | T9 | Compromised GitHub / CI | a "valid" malicious release | platform branch protection; staging, then UAT, then live with approval. The image-integrity gate (§4.4) does **not** help here: under option B, whoever controls GitHub Actions (or the signing environment's reviewers) signs any `release.json`, and deploy.sh accepts it. Narrowed only by the signing environment's required reviewers (PHASES.md gate) |
 | T10 | Secrets in logs, errors, backups | key exposure | write-only secret fields; a log redaction filter; backups hold ciphertext only; KEKs stored separately |
@@ -134,7 +134,7 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 - Unauthenticated endpoints, the complete list (amended in phase 1 PR 2, owner-confirmed 2026-12-02): login (password
   step), TOTP verify (including a recovery code), TOTP enrolment (needs the enrolment session from the password step at
   first sign-in, or from an enrolment link), the CSRF cookie, the password-reset link (request and confirm), the
-  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/backup/` (per-server HMAC), the control plane's own health
+  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), the control plane's own health
   (`{"status":"ok"}`). The registry has its own auth (§4.3). Each one is on the endpoint guard's allowlist with its
   reason (`backend/tests/guards/runtime_checks.py`); the guard also fails on any other route whose permissions are not
   the standard deny-by-default set. Links are single-use and short-lived, compared in constant time, rate-limited,
@@ -142,8 +142,7 @@ rights, HEALTH_TOKENs and heartbeat keys, client personal data, the audit log.
 
 ## 3. Secret storage
 
-v0: AES-256-GCM via `cryptography` with **one KEK per purpose**, each read from env: `DATA_KEK` (TOTP seeds,
-HEALTH_TOKENs, heartbeat keys) in `web`/`worker`, `SSH_KEK` (SSH private keys) in `ssh-worker` only, and, from
+v0: AES-256-GCM via `cryptography` with **one KEK per purpose**, each read from env: `DATA_KEK` (TOTP seeds) in `web`/`worker`, `SSH_KEK` (SSH private keys) in `ssh-worker` only, and, from
 phase 3 PR 3d, `SIGN_KEK` (the features signing key, decision 26) in the `signer` container only. Each value
 stores `key_version`, `nonce`, `ciphertext`, `fingerprint`; AAD = `table|row id|field|key_version`, so ciphertext
 cannot be moved between rows. Peppers (recovery codes, link tokens, session secrets) and the fingerprint key are
@@ -573,7 +572,7 @@ Added after review:
 | `servers.view` | all, own | |
 | `servers.manage` (metadata, maintenance, downloading the server-file bundle) | all | |
 | `servers.bootstrap` | all | **yes** |
-| `servers.secrets` (rotate/destroy keys, HEALTH_TOKEN, heartbeat key) | all | **yes** |
+| `servers.secrets` (rotate/destroy keys; issue, rotate and revoke report tokens) | all | **yes** |
 | `servers.decommission` | all | **yes** |
 | `releases.view` / `releases.sync` | all | |
 | `releases.withdraw` | all | **yes** |
