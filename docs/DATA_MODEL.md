@@ -89,11 +89,11 @@ stay separate. Both rows are written in the same transaction, so the timeline ne
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `Server` | → Client (unique among servers not `decommissioned`), name, public_ipv4, ssh_port, host_key_fingerprint, provider, bought_by (`us`/`teacher`), provider_ref (hook for a provider API later, decision 2), state, state_deadline, bootstrap_key_deadline (issued + 24 h; null once the key is destroyed), app_dir, backup_dir, current_version, previous_version, health_state, ready_at | one stack per client (decision 3). A replacement server's first deploy is a live deploy when the client is live (SECURITY_AND_PERMISSIONS.md §6.1 rule 11) |
-| `ServerCredential` | → Server, kind (`ssh_edtech_ops` / `ssh_bootstrap` / `health_token` / `backup_heartbeat`), public_part (public key or fingerprint), secret (encrypted), created_at, rotated_at, revoked_at | one active row per (server, kind); **one SSH key per server**. `ssh_*` encrypted with `SSH_KEK`, the others with `DATA_KEK` |
+| `ServerCredential` | → Server, kind (`ssh_edtech_ops` / `ssh_bootstrap`; `health_token` and `backup_heartbeat` dropped by decision 33), public_part (public key or fingerprint), secret (encrypted), created_at, rotated_at, revoked_at | one active row per (server, kind); **one SSH key per server**. `ssh_*` encrypted with `SSH_KEK`, the others with `DATA_KEK` |
 | `RegistryAccount` | → Client, username (= slug), repositories (the three `edtech/…` names), state (`no_password`/`active`/`revoked`), password_set_at, revoked_at | no password stored in the per-deploy model (SECURITY_AND_PERMISSIONS.md §4.3) |
 | `ServerFileSet` | → Server, deploy_sh_sha256, dispatch_sha256, compose_sha256, scripts_sha256 (JSON), from_version, installed_at, installed_by, source (`bootstrap`/`manual`) | which server files are installed |
 | `HealthSample` | → Server, probe, at, ok, http_status, latency_ms, version, detail | 30 days |
-| `BackupSignal` | → Server, kind (`nightly`/`predeploy`/`offsite`/`manual`), at, ok, stamp, size_bytes, detail, source (`heartbeat`/`operator`) | |
+| `BackupSignal` | → Server, kind (`nightly`/`predeploy`/`offsite`/`manual`), at, ok, stamp, size_bytes, detail, source (`agent`/`operator`) | superseded by `BackupRun` (design/observability.md §4, decision 33) |
 | `Release` | version (unique), git_sha, previous_version, published_at, state, release_json, release_json_sha256, changelog_markdown, has_server_file_changes, withdrawn_reason, staging_verified_at | |
 | `ReleaseImage` | → Release, app, → Client (null for backend), image, digest, ref, size_bytes, mirror_state, mirrored_digest | unique (release, app, client) |
 | `ReleaseMigration` | → Release, name, source, policy, reason | from `release.json` |

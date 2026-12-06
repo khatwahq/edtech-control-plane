@@ -1,10 +1,11 @@
 # Fleet observability design: inventory, probes, the reporting agent, status pages
 
-Status: **proposed** (Moataz asked for it on 2026-12-06; it replaces the 3b work). Nothing here is decided until the
-owner answers §12. It does not change a decision by itself: §11 lists what it touches.
+Status: **decided** by Moataz on 2026-12-06 (DECISIONS.md decision 33, and decision 25 amended with one dispatcher
+command). The owner's answers are in §12. Points marked **proposed** are design details inside those decisions; they
+are settled in the PR that builds them, and a change to a decision goes back to the owner.
 
 Sources: [design/phase-3.md](phase-3.md) (§6 alerts and the monitoring base, §7 the order of work),
-[DECISIONS.md](../DECISIONS.md) (12, 17, 18, 20, 21, 22, 25, 30), [WORKFLOWS.md](../WORKFLOWS.md) §4, §9 and §11,
+[DECISIONS.md](../DECISIONS.md) (12, 17, 18, 20, 21, 22, 25, 30, 33), [WORKFLOWS.md](../WORKFLOWS.md) §4, §9 and §12,
 [DATA_MODEL.md](../DATA_MODEL.md), [SECURITY_AND_PERMISSIONS.md](../SECURITY_AND_PERMISSIONS.md),
 [ARCHITECTURE.md](../ARCHITECTURE.md); the platform repository's `docs/SERVER_CONTRACT.md` §3 and §10 (cited as
 `platform:SERVER_CONTRACT.md`). The page layout follows four reference screenshots the owner supplied (a "System
@@ -16,8 +17,9 @@ and thresholds are copied, never their brand or names.
 The panel is Khatwa's operating system: every fact about every client server lives in it and can be seen there. That
 means three kinds of facts: what we **bought and installed** (the inventory, §1), whether the server **answers from
 outside** (the external probe, §2.1), and what the server **sees from inside** (host, containers, database, app,
-business counts, reported by an agent, §2.2). The panel never reads a server with a credential; the server pushes its
-own report, and the panel can still notice a dead server because the probe does not depend on the server's goodwill.
+backups, business counts, reported by an agent, §2.2). The panel never reads a server with a credential; the server
+pushes its own report, and the panel can still notice a dead server because the probe does not depend on the server's
+goodwill.
 
 ## 1. The inventory per server and per client
 
@@ -30,20 +32,20 @@ are never edited by hand; where both exist the page shows both and flags a diffe
 | VPS name at the provider, plan name | `Server.provider_ref`, `Server.plan` (new) | entered | the provider's own label, for support tickets |
 | region | `Server.region` (exists) | entered | |
 | CPU, RAM, disk | `Server.vcpu/ram_mb/disk_gb` (exist) | entered **and** reported | drift if the reported value differs by more than 10 % (a provider downgrade, a resized disk) |
-| IP address | `Server.address` (exists) | entered **and** reported | the probe connects here (§2.1); drift is a warning |
-| domain | `Client.domain` (new; planned in DATA_MODEL.md, never built) | entered | `^[a-z0-9-]+(\.[a-z0-9-]+)+$`, lower case, no scheme or path; the probe and TLS names derive from it (§2.1) |
-| SSH: host-key fingerprint, user | `Server.ssh_host_key_fingerprint` (exists); the user is always `edtech-ops` (decision 25) | entered at bootstrap, pinned | **never** a private key or password here; the SSH private key is the separate `ServerCredential` of decision 25, never shown |
+| IP address | `Server.address` (exists) | entered **and** reported | **must be an IP address** (IPv4 or IPv6 literal) to be probed (§2.1); changed after `planned` only as decision 20 says (`servers.set_host_key` with a fresh step-up, together with the fingerprint); a different reported address is drift (warning) |
+| domain | `Client.domain` (new; planned in DATA_MODEL.md, never built) | entered | `^[a-z0-9-]+(\.[a-z0-9-]+)+$`, lower case, no scheme or path; the probe's TLS names derive from it (§2.1) |
+| SSH: host-key fingerprint, user | `Server.ssh_host_key_fingerprint` (exists); the user is always `edtech-ops` (decision 25) | entered at bootstrap, pinned (decision 20) | **never** a private key or password here; the SSH private key is the separate `ServerCredential` of decision 25, never shown |
 | renewal date | `Server.renewal_date` (exists) | entered | an alert 14 and 3 days before (§6) |
-| cost | `Server.cost_amount`, `cost_currency`, `cost_period` (new: month/year) | entered | business data; who may see it is open question §12.6 |
+| cost | `Server.cost_amount`, `cost_currency`, `cost_period` (new: month/year) | entered | seen and edited only with `servers.costs` (§7.3) |
 | installed version | `Server.installed_release` (exists, set by deploys) | entered by the deploy engine **and** reported | a mismatch is `degraded` (phase-3.md §6.2), now without any token (§2.2) |
 | image digests | reported | reported | compared with the release's digests (`Release`, phase 2); a foreign digest is critical |
 | features file: version, expiry, enabled keys | `FeatureFile` (3d) **and** reported | both | the server's own reading of its installed file; a difference to what the panel signed is critical (phase-3.md §6.2 "features delivery") |
 | uptime / downtime history | `Outage`, `UptimeDay` (new, §4) | derived from the probe | kept for the life of the client (§4) |
 | OS and kernel | reported | reported | shown, no alert |
 
-Editing entered facts needs `servers.manage` (existing; scope `all`), is versioned like every server edit, and is
-audited (`server.updated` with the changed field names, not values, as today). `Client.domain` needs
-`clients.manage`, audited as `client.updated`.
+Editing the other entered server facts needs `servers.manage` (existing; scope `all`), is versioned like every server
+edit, and is audited (`server.updated` with the changed field names, not values, as today); the address and
+fingerprint keep decision 20's stricter rule. `Client.domain` needs `clients.manage`, audited as `client.updated`.
 
 ## 2. Two data paths
 
@@ -52,24 +54,26 @@ audited (`server.updated` with the changed field names, not values, as today). `
 Kept from phase-3.md §6.3, because it is **the only thing that notices a dead server**: a server that is off, cut from
 the network or whose agent has died says nothing, and silence alone cannot tell "dead" from "agent broken".
 
-- **Targets.** The panel connects to `Server.address` on port 443 and sends the client's domain as the TLS name (SNI)
-  and the `Host` header. Three requests: `GET https://api.<domain>/api/health/`, `GET https://<domain>/`,
-  `GET https://dashboard.<domain>/` (platform:SERVER_CONTRACT.md §10). The certificate must verify for that name.
-  Connecting to the recorded address, not to whatever DNS says, keeps decision 18's "the address on the server's
-  record" and means a hijacked DNS record cannot point the probe elsewhere.
-- **Rules (decision 18, as amended 2026-12-06):** HTTPS only, certificate verified, **no redirect followed** (a 3xx is
-  a failure), **no credential sent** (no token, cookie or auth header), `GET` only, 10 s timeout, the answer read up to
-  4 KB and parsed only for `{"status": "ok"}` on the API probe.
-- **TLS** of the four names (`<domain>`, `www.`, `api.`, `dashboard.`): read daily from the same handshake; days left
-  stored.
-- **The detailed health probe with `X-Health-Token` (platform:SERVER_CONTRACT.md §10) is dropped.** It sent a
-  credential, which decision 18 now forbids, and the agent reports the same facts (version, database, Redis, pending
-  migrations) without the panel holding a token. `HEALTH_TOKEN` is then no longer delivered to the panel (§8, P-item).
+- **Target: an IP address only.** The panel connects to `Server.address`, which must be an IPv4 or IPv6 literal (a host
+  name is refused as a probe target, and such a server shows "no probe target" until the address is corrected under
+  decision 20). No DNS lookup is made, so a hijacked DNS record cannot point the probe elsewhere.
+- **Requests.** On port 443, with the client's domain as the TLS name (SNI) and the `Host` header:
+  `GET https://api.<domain>/api/health/`, `GET https://<domain>/`, `GET https://dashboard.<domain>/`
+  (platform:SERVER_CONTRACT.md §10). The certificate must verify for that name.
+- **Rules (decision 18):** HTTPS only, certificate verified, **no redirect followed** (a 3xx is a failure), **no
+  credential sent** (no token, cookie or auth header), `GET` only, 10 s timeout, the answer read up to 4 KB and parsed
+  only for `{"status": "ok"}` on the API probe.
+- **TLS, daily.** The server has one certificate for four names (`<domain>`, `www.`, `dashboard.`, `api.`;
+  platform:SERVER_CONTRACT.md §3, certbot). The daily check reads it from the API handshake and requires all four names
+  in its subject alternative names; days left are stored. A missing name is a warning.
+- **The detailed health probe with `X-Health-Token` is retired** (decision 33). It sent a credential, which decision 18
+  forbids, and the agent reports the same facts (version, database, Redis, pending migrations). `HEALTH_TOKEN` is no
+  longer delivered, stored or used (§10).
 - **Down** = 3 consecutive failures of the same probe (about 3 minutes), as the contract says; one failure is recorded
   only. During a deploy (3f) failures are expected and not alerted.
-- One small `probes` module, the only code allowed to open these connections; the guard and an import-linter contract
-  allow it only for the targets above, built from the server's record (never a URL typed by a user or read from a
-  report).
+- One small `probes` module is the only code allowed to open these connections. The guard and an import-linter
+  contract allow it only for the targets above, built from the server's record (never a URL typed by a user or read
+  from a report).
 
 ### 2.2 The reporting agent (from each server, every 60 s)
 
@@ -87,11 +91,11 @@ What the agent reports (all aggregates; §3):
 | app | requests per minute, p50/p95/p99 and mean latency, 4xx and 5xx counts, unexpected exceptions, timeouts and client-cancelled requests, active sessions count; per **route template** (top 50 by p95, last hour): requests, p95, mean, max, 4xx, 5xx |
 | jobs and services | Celery queue lengths, tasks failed in the last hour, beat last run, Redis connected and memory, nginx up, certbot timer enabled |
 | security | SSH auth failures (last hour), fail2ban banned count, pending security updates, reboot required, ufw active, listening public ports vs the contract's list (22, 80, 443), app failed sign-ins and locked accounts (last hour) |
-| backups | the last nightly and off-site run: stamp, ok, size, dump entries (WORKFLOWS.md §9; see §12.3) |
+| backups | the last nightly, pre-deploy and off-site runs: stamp, ok, size, dump entries (WORKFLOWS.md §9). **This replaces the separate signed backup heartbeat** (decision 33): the backup scripts write a status file, the checker reads it (§8.1 A2), and a failed backup reaches the panel within about 5 minutes |
 | release | installed version, image digests, features file (version, expiry, enabled keys, state) |
-| business | students total, active users (day / 7 days / 30 days), daily actions (sign-ins, lessons viewed, exam attempts), orders (count and amount per currency, per day) |
+| business (decision 33) | total students; active students (7 days, 30 days); new registrations (per day); orders (count and amount per currency, per day); watch hours (per day); exam attempts (per day); interactive answers (per day); daily actions (per day) |
 
-### 2.3 Push or pull: why push
+### 2.3 Push or pull: why push (decided)
 
 | | Pull (panel reads each server) | **Push (server reports to the panel)** |
 | --- | --- | --- |
@@ -102,8 +106,8 @@ What the agent reports (all aggregates; §3):
 | gaps | lost if the panel is down | the agent spools up to 60 reports and sends them late (§5.5) |
 | fleet of 50 | 50 connections a minute from the panel, scheduling and timeouts in the worker | 50 small POSTs a minute into one endpoint |
 
-**Choice: push, plus the external probe.** Pull would make the panel the keeper of 50 read credentials and open a
-new door on every server; push keeps both sides closed and the probe answers the one question push cannot.
+**Push, plus the external probe** (decision 33). Pull would make the panel the keeper of 50 read credentials and open
+a new door on every server; push keeps both sides closed and the probe answers the one question push cannot.
 
 ## 3. Privacy: aggregates only
 
@@ -116,28 +120,34 @@ new door on every server; push keeps both sides closed and the probe answers the
 - The ingest schema enforces this (§5.3): every string field has a strict pattern or is an enum, lists are capped, and
   unknown keys are rejected. A report that breaks it is refused whole and nothing of it is stored.
 - Security counts are counts: no banned IPs, no usernames from SSH or sign-in failures.
-- Business counts are the client's commercial data: shown only with a permission (§12.6), never in alert texts, never
-  exported (decision 22).
+- Business counts are the client's commercial data: shown only with `clients.business_metrics` (§7.3), never in alert
+  texts, never exported (decision 22).
 
-## 4. Storage and retention
+## 4. Storage and retention (decided)
 
 New app `monitoring` (proposed name). Wide rows, one per server per minute, so 50 servers stay small.
 
 | Table | What | Kept |
 | --- | --- | --- |
-| `ServerHealth` | one row per server: overall state (`ok`, `degraded`, `down`, `unknown`, `silent`), since, last probe result per kind, last report at, last values the pages show | always (current state) |
+| `ServerHealth` | one row per server: overall state, since, last probe result per kind, last live report at, the current values the pages show | always (current state) |
 | `ProbeSample` | per server per minute: the three probe results (ok, status, ms, error code) | **raw 30 days** |
-| `ReportSample` | per server per accepted report: received at, sent at, sequence, the host/db/app/jobs/security numbers as typed columns; containers as a small capped JSON list validated by the schema | **raw 48 h** (the 24 h charts) |
+| `ReportSample` | per server per accepted report: sample time (§5.4), received at, stream and sequence, the host/db/app/jobs/security numbers as typed columns; containers as a small capped JSON list validated by the schema | **raw 48 h** (the 24 h charts) |
 | `RouteStatHour` | per server per hour per route template (top 50) | 30 days |
 | `MetricHour` | per server per hour: min/mean/max of each numeric column, sums of counters | **13 months** (7 d and 30 d charts, a year back) |
 | `MetricDay` | per server per day: the same at day level | for the life of the client |
 | `Outage` | per server: start, end, which probe, cause (`down`, `silent`, `deploy`) | for the life of the client |
 | `UptimeDay` | per server per day: uptime % from the probe | for the life of the client |
-| `BusinessDay` | per client per day: the business counts | for the life of the client |
-| `ReportToken` | per server: key id, SHA-256 of the secret, created, last used, revoked at; at most two live (rotation) | revoked rows 1 year |
+| `BusinessDay` | per **client** per day: the business counts of §2.2, from the client's business source server only (§7.3) | for the life of the client |
+| `BackupRun` | per server per backup run reported: kind, stamp, ok, size, dump entries (replaces the `BackupSignal` heartbeat source) | 13 months |
+| `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | revoked rows 1 year |
+| `MaintenanceWindow` | per server: start, planned end, actual end, reason, by whom | for the life of the client |
+
+**ServerHealth states, one list used everywhere** (the pages' badges are the same list): `unknown` (no probe or
+report yet), `ok`, `degraded`, `down`, `silent` (probe ok, agent silent), `maintenance`.
 
 Charts read: 24 h from `ReportSample` (1,440 points), 7 d and 30 d from `MetricHour` (168 and 720 points). Rollups
 run in the worker every hour and nightly; deletes run nightly in batches (or by daily partitions if needed later).
+Rollups and deletes never touch `ServerHealth`; a late report never changes it either (§5.5).
 
 **Size for 50 servers** (row sizes estimated with indexes):
 
@@ -147,40 +157,48 @@ run in the worker every hour and nightly; deletes run nightly in batches (or by 
 | `ProbeSample`, 30 d | 50 × 1,440 × 30 = 2.16 M × ~120 B | ~260 MB |
 | `RouteStatHour`, 30 d | 50 × 24 × 50 × 30 = 1.8 M × ~150 B | ~270 MB |
 | `MetricHour`, 13 months | 50 × 24 × 395 = 474,000 × ~1 KB | ~470 MB |
-| `MetricDay`, `UptimeDay`, `BusinessDay`, `Outage` | ~20,000 rows a year each | ~30 MB a year |
+| `MetricDay`, `UptimeDay`, `BusinessDay`, `Outage`, `BackupRun` | ~20,000 rows a year each | ~40 MB a year |
 
-About **1.3 GB steady state** for 50 servers, growing ~30 MB a year; well inside one Postgres. Writes: ~50 inserts a
-minute plus 150 probe rows, which Postgres handles easily. Backups of the panel grow accordingly (WORKFLOWS.md §11).
+About **1.3 GB steady state** for 50 servers, growing ~40 MB a year; well inside one Postgres. Writes: ~50 inserts a
+minute plus 150 probe rows, which Postgres handles easily. Backups of the panel grow accordingly.
 
 ## 5. The ingest API
 
-`POST https://hooks.<cp-domain>/hooks/report/` on the public `hooks` host (ARCHITECTURE.md: the hooks host already
-takes signed, public calls). Not on `cp.<domain>`, which may be IP-restricted (decision 10).
+`POST https://hooks.<cp-domain>/hooks/report/` on the public `hooks` host (ARCHITECTURE.md). Not on `cp.<domain>`,
+which may be IP-restricted (decision 10). It is added to the unauthenticated-endpoint list and the endpoint guard's
+allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 ### 5.1 Authentication
 
 - `Authorization: Bearer <key_id>.<secret>`; `key_id` is 12 random characters, `secret` 32 random bytes in base64url.
 - The panel looks the row up by `key_id`, compares `SHA-256(secret)` with `hmac.compare_digest`, and checks the row
-  is live and belongs to a server in `ready` (or `maintenance`). The token says nothing about which server it is beyond
-  its row; the report's `server` field must match the row's server, or the report is refused.
+  is live and belongs to a server in `ready` or `maintenance`. The report's `server` field must match the row's
+  server, or the report is refused.
 - **Scope:** the token can only `POST` reports for its own server. It opens no session, reads nothing (the answer is
   `204` with no body, or an error code), and no other endpoint accepts it.
-- The header is checked **before** the body is read. Failures answer `401` with no detail and count per source IP;
-  20 failures in 10 minutes from one IP block it for 1 hour at the edge, and 100 failures an hour in total open a
-  warning alert (someone is guessing).
-- **Issue and rotation.** The panel makes the token in memory, sends it to the server over the SSH channel on stdin
-  (decision 25; a new fixed dispatcher command, see §11 and §12.2), stores only the hash, and forgets the secret. At
-  bootstrap it goes with the other per-server values (WORKFLOWS.md §4). Rotation issues a second token, delivers it,
-  and revokes the old one when the first report with the new one arrives (or after 24 h). Issue, rotate and revoke
-  are audited (`report_token.issued`, `.rotated`, `.revoked`: server and key id only). Decommissioning revokes it
-  (WORKFLOWS.md §11 step 5).
+- The header is checked **before** the body is read.
+- **Failures.** A failure answers `401` with no detail. The source address is the client address Django already uses
+  for its throttles, under the forwarded-header rules of SECURITY_AND_PERMISSIONS.md §2 (the edge replaces any
+  `X-Forwarded-For` a client sends, so a caller cannot choose its own address). Failures are counted per source address for this path only: 20 in 10 minutes block that address on
+  `/hooks/report/` for 1 hour. The block does not touch `/hooks/github/` or any other path. 100 failures an hour in total
+  open a warning alert (someone is guessing). A valid report from an address other than the server's recorded IP is
+  accepted and shown as drift (a warning), because a server's egress address can change.
+- **Issue and rotation.** The panel makes the token in memory, sends it to the server over the SSH channel on stdin with
+  the fixed dispatcher command `report-token install` (decision 25 as amended), stores only the hash, and forgets the
+  secret. At bootstrap the first token goes with the other per-server values (WORKFLOWS.md §4). Rotation issues a
+  second token and delivers it; **the old one is revoked only after the first report signed with the new one
+  arrives**. If none arrives within 24 h, both stay live and a warning alert "token rotation not confirmed" opens
+  (delivery failed; the server keeps reporting with the old token). An explicit **revoke** (suspected compromise)
+  revokes at once, whatever the rotation state; the server is then silent until a new token is delivered. Issue,
+  rotate and revoke need `servers.secrets` (existing, dangerous) and are audited (`report_token.issued`, `.rotated`,
+  `.revoked`: server and key id only). Offboarding and decommissioning revoke it (WORKFLOWS.md §12).
 - **Never** shown in the UI, returned by an API, logged, audited or put in an alert; the agent's env file on the
-  server is root-readable only.
+  server is root-readable only (0600).
 
 ### 5.2 Limits
 
-- One report per server per 50 s (a second one inside 50 s gets `429`, except spooled late reports, §5.5, which are
-  capped at 10 a minute).
+- One live report per server per 50 s (a second one inside 50 s gets `429`); spooled late reports (§5.5) are capped at
+  10 a minute.
 - Body ≤ 64 KB, `Content-Type: application/json`, no compression accepted (no decompression bombs).
 - The edge (Caddy) limits the path to 600 requests a minute in total and the body to 64 KB before Django sees it.
 
@@ -194,21 +212,34 @@ takes signed, public calls). Not on `cp.<domain>`, which may be IP-restricted (d
 - A refused report answers `422` with one error code (never an echo of the input) and is counted; 10 refused in a row
   from one server opens a warning "agent reports are refused" (usually a version skew between agent and panel).
 
-### 5.4 Replay and clock skew
+### 5.4 Ordering, replay and clock skew
 
-- Every report carries `seq` (an integer the agent increases by one per report, kept across restarts) and `sent_at`.
-- The panel keeps the last `seq` per server; a report with `seq` ≤ the last one is answered `204` and ignored
-  (an agent retry is harmless, a replayed capture changes nothing).
-- `sent_at` must be within ±10 minutes of the panel's clock for a live report. The panel stores **its own receive
-  time** as the sample time, so a wrong server clock cannot move data in the charts.
-- Skew over 2 minutes opens a warning "clock skew" (NTP broken: TLS, TOTP on the platform and backups depend on time).
+- Every report carries `stream` (a random id the agent makes when its state is created), `seq` (one more per report
+  within the stream), `sent_at` (the agent's clock, for the skew check only) and `age_s` (how many seconds before
+  sending it was captured, measured on the agent's own clock; 0 for a live report).
+- **Sample time** = the panel's receive time minus `age_s`. A difference of two readings of the same clock is not
+  moved by a wrong server clock, so a skewed server cannot shift data in the charts.
+- **Order.** The agent always sends its spool first, oldest first, and only then live reports; so within a stream
+  `seq` arrives in order. The panel accepts a report only if its `seq` is greater than the last one accepted for that
+  stream. A report with a smaller or equal `seq` is answered `204` and ignored (an agent retry is harmless; a replayed
+  capture changes nothing), and counted.
+- **A new stream** (the agent lost its state: a recreated container or volume, a rebuilt server) is accepted from its
+  first report, once per stream id; a stream id already seen for that token is refused. A new stream opens an info
+  alert "agent state reset" and resets the expected `seq`. Issuing a new token also starts the expected sequence
+  afresh. 5 ignored reports in a row from one server open a warning "agent reports ignored" (a cause is then visible,
+  never a silent gap).
+- `sent_at` must be within ±10 minutes of the panel's clock for a live report. Skew over 2 minutes opens a warning
+  "clock skew" (NTP broken: TLS, TOTP on the platform and backups depend on time); over 10 minutes it is critical and
+  live reports are refused with the code `clock_skew` until the clock is fixed.
 
-### 5.5 When a server stops reporting
+### 5.5 Late reports and a server that stops reporting
 
-- The agent spools up to 60 reports when the panel is unreachable and sends them oldest first when it comes back,
-  marked `late: true`; a late report up to 1 hour old is stored at its `sent_at` minute (checked against the gap and the
-  sequence), older ones are dropped and counted.
-- **No report for 5 minutes** → `ServerHealth` `silent`; **15 minutes** → warning alert "agent silent"; **60
+- The agent spools up to 60 reports when the panel is unreachable and sends them (§5.4 order) when it comes back,
+  marked `late: true`. A late report whose sample time is up to 1 hour old is stored in `ReportSample` and the
+  rollups; older ones are dropped and counted.
+- **A late report never updates `ServerHealth`** or the current values on the pages, and never opens or resolves an
+  alert; only live reports do. An old report cannot overwrite a newer state.
+- **No live report for 5 minutes** → `ServerHealth` `silent`; **15 minutes** → warning alert "agent silent"; **60
   minutes** → critical (the reference page uses 15 and 60 minutes).
 - If the external probe also fails, the probe's **down** alert is the one that fires (the server is dead, not just the
   agent); "agent silent" is not opened on top of it.
@@ -220,12 +251,14 @@ takes signed, public calls). Not on `cp.<domain>`, which may be IP-restricted (d
 
 Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule has a warning and a critical value, a
 "sustained for" time and a clear-below time (hysteresis), so one spike does not page anyone. They are data
-(`AlertRule` with defaults; a per-server override), edited on the "Alert limits" tab (§7).
+(`AlertRule` with defaults; a per-server override), edited on the "Alert limits" tab (§7) with `monitoring.limits`
+(§7.3).
 
 | Signal | Warning | Critical | Sustained |
 | --- | --- | --- | --- |
 | probe down (§2.1) | — | 3 failures | 3 min |
 | TLS days left | < 14 | < 3 | daily |
+| TLS name missing from the certificate | any | — | daily |
 | agent silent | 15 min | 60 min | — |
 | CPU % | 80 | 95 | 5 min |
 | memory % | 85 | 95 | 5 min |
@@ -250,6 +283,9 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
 | unexpected exceptions (last hour) | 1 | 10 | — |
 | timeouts and cancelled (last hour) | 5 | 50 | — |
 | Celery tasks failed (last hour) | 1 | 10 | — |
+| backup: a run with `ok: false` | — | at once | 1 report |
+| backup: newest ok nightly older than | — | 26 h | after the first 26 h of `ready` |
+| backup: off-site not ok for | — | 48 h | — |
 | pending security updates | 1 for 7 days | 1 for 30 days | — |
 | reboot required | 7 days | 30 days | — |
 | unexpected public port | — | any | 1 report |
@@ -258,31 +294,39 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
 | features file differs from the signed one, or invalid | — | critical (never muted, decision 30) | 1 report |
 | days to provider renewal | 14 | 3 | daily |
 | clock skew | 2 min | 10 min | 3 reports |
+| report token rotation not confirmed | 24 h | — | — |
+| maintenance: more than 48 h in any 7 days | at once (to Owners) | — | — |
 
-4xx is shown, never alerted (users make mistakes). Backups follow WORKFLOWS.md §9 and 3c's rules, whichever path
-carries the signal (§12.3).
+4xx is shown, never alerted (users make mistakes). The backup rules are WORKFLOWS.md §9's, now on the agent's data
+(decision 33).
 
-### 6.2 Muting and lifecycle
+### 6.2 Muting, limits and lifecycle
 
 - Every rule goes through `notifications.services.open_alert` / `resolve_alert` (3a): one open alert per rule and
   server, escalation from warning to critical, a resolve message when it clears, in-app and email always, Telegram
   for critical.
-- **Muted in `maintenance`** (a new server state, `ready ⇄ maintenance`, already in DATA_MODEL.md's state diagram, set
-  with `servers.manage`, audited both ways, with a required end time of at most 24 h, after which it ends by itself and
-  any condition still true alerts) **and during a deploy window** (3f). **Features and image-digest alerts are never
-  muted** (decision 30). Muted conditions are still recorded and shown on the page with a "muted" mark.
-- Changing a threshold or override needs a permission (§12.5), is versioned and audited (`alert_rule.updated`: rule,
-  server, old and new values). A critical value can be raised but not removed, and the probe-down and features rules
-  cannot be changed at all.
+- **`maintenance`** is a new server state (`ready ⇄ maintenance`, already in DATA_MODEL.md's state diagram), set with
+  `servers.manage`, audited both ways (`server.maintenance_started`, `.maintenance_ended`), with a written reason and a
+  planned end of at most 24 h; at the planned end it ends by itself and any condition still true alerts. **Re-entry
+  is limited**: a new window within 1 hour of the last one's end needs an Owner, and more than 48 h of maintenance in
+  any 7 days opens a warning to all Owners. Every window is listed on the server's page (`MaintenanceWindow`).
+- **Muted in `maintenance` and during a deploy window** (3f). **Features, image-digest and backup `ok: false` alerts
+  are never muted** (decision 30 for features; a foreign image and a failed backup are never "expected"). Muted
+  conditions are still recorded and shown on the page with a "muted" mark.
+- **Limits.** Changing a threshold or override needs `monitoring.limits` (§7.3), is versioned (a stale write is
+  refused with 409) and audited (`alert_rule.updated`: rule, server, old and new values). Hard bounds keep a limit
+  from silencing a rule: a critical value can be moved only inside a fixed range per rule (for example disk critical
+  between 85 and 98 %, p95 critical at most 10,000 ms), never removed; the probe-down, agent-silent, backup, features
+  and image-digest rules cannot be changed at all.
 
 ## 7. The pages
 
 ### 7.1 Fleet overview (`/fleet/status`)
 
-One table, one row per server: client, server, state badge (`ok`, `degraded`, `down`, `silent`, `maintenance`),
-version, CPU / memory / disk %, p95, 5xx %, uptime 30 days, last report, open alerts (count by severity), features
-days left, renewal date, and (with the permission, §12.6) monthly cost. Filters by state, client, provider; a summary row
-of stat cards (servers by state, open critical alerts, servers renewing in 14 days). Sorting by the worst first.
+One table, one row per server: client, server, state badge (the six states of §4), version, CPU / memory / disk %,
+p95, 5xx %, uptime 30 days, last live report, open alerts (count by severity), features days left, renewal date, and
+(with `servers.costs`) monthly cost. Filters by state, client, provider; a summary row of stat cards (servers by state,
+open critical alerts, servers renewing in 14 days). Sorted by the worst first. Needs `servers.view`.
 
 ### 7.2 System status per server (`/fleet/servers/<id>/status`)
 
@@ -302,15 +346,34 @@ The layout of the reference screenshots:
 - **Tables:** containers (name, state and health, CPU, memory used/limit, restarts, up since, image); disks and
   network interfaces; **slowest routes** (route template, requests, p95, mean, max, 4xx, 5xx; sortable; 10 a page,
   last hour or last day); latest server errors (route, status, exception class, time; "no server errors in this
-  period" when empty).
-- **Overview tab:** the inventory of §1 with drift marks, the probe results, uptime for 24 h / 7 d / 30 d / 1 year,
-  the outage list, open alerts, and (with the permission) the business counts with 30-day charts.
+  period" when empty); backup runs; maintenance windows.
+- **Overview tab:** the inventory of §1 with drift marks (cost only with `servers.costs`), the probe results, uptime for
+  24 h / 7 d / 30 d / 1 year, the outage list, open alerts. **No business numbers here** (§7.3).
 - **Deploy tab:** installed version, image digests vs the release, last deploys (3f), features file and days left.
-- **Alert limits tab:** the rules of §6.1 for this server, defaults and overrides, editable with the permission.
+- **Alert limits tab:** the rules of §6.1 for this server, defaults and overrides; read with `servers.view`, edited with
+  `monitoring.limits`.
 
-Nothing on these pages downloads, copies or exports data (decision 22); there is no CSV, no "copy JSON".
-Pages need `servers.view` (scope `all` or `own`, as servers today); the business section and cost need §12.6's
-permission. The UI follows the panel's design system (decision 24), in the panel's language.
+Nothing on these pages downloads, copies or exports data (decision 22); there is no CSV, no "copy JSON". Pages need
+`servers.view` (scope `all` or `own`, as servers today). The UI follows the panel's design system (decision 24), in the
+panel's language.
+
+### 7.3 Business numbers and the permissions (decision 33)
+
+- **Business page per client** (`/clients/<id>/business`): the business counts of §2.2 with 30-day and 12-month charts.
+  It is a **client** page, not a server page: it needs `clients.business_metrics` only, so a business role sees
+  business numbers without any server access, and a technical role with `servers.view` does not see them (decision 21).
+- **Which server counts.** `BusinessDay` takes a client's numbers from one server only, the client's **business source**
+  (`Client.business_source`, → Server): set automatically to the client's first server that reaches `ready`, changed
+  with `servers.manage` (audited `client.business_source_changed`), and switched by the deploy engine when a
+  replacement server takes over (decision 17). Reports from any other server of the same client keep their business
+  values out of `BusinessDay`, so nothing is counted twice.
+- **New permissions** (catalog, SECURITY_AND_PERMISSIONS.md §6.2):
+
+| Permission | Scopes | Dangerous | What |
+| --- | --- | --- | --- |
+| `monitoring.limits` | all | no | edit alert thresholds and per-server overrides inside the hard bounds of §6.2 |
+| `servers.costs` | all | no | see and edit server cost fields |
+| `clients.business_metrics` | all, own | no | see a client's business page |
 
 ## 8. The work, split by repository
 
@@ -318,11 +381,11 @@ permission. The UI follows the panel's design system (decision 24), in the panel
 
 | # | PR | What |
 | --- | --- | --- |
-| A1 | **Internal stats endpoint** | `GET /internal/stats/` in Django, reachable only on the compose network (not routed by nginx; refused unless the request comes from the agent's container network), returning the database, app, jobs and business values of §2.2 as aggregates. Includes the request-metrics middleware (route templates, latency histograms kept in Redis per minute), the exception-class counter and the business counters (counts and sums only). |
-| A2 | **The checker** | a root-run systemd timer every 5 minutes, fixed script from the release, that writes one JSON snapshot readable by the agent: containers (through the Docker socket, which only it touches), Docker disk use, backups status, fail2ban and SSH counts, ufw and ports, updates and reboot required. |
-| A3 | **The agent** | a small non-root container (no Docker socket, read-only `/proc` and `/sys`, read-only snapshot file) that every 60 s reads host metrics, the snapshot and A1, builds an `edtech-report/1` report, and POSTs it with its token; the spool of §5.5; the shared schema test vector. Its only outbound destination is the panel's hooks host. |
-| A4 | **Token install** | a fixed dispatcher command (`report-token install`, token on stdin) that writes the agent's env file (root 0600) and restarts the agent; and the bootstrap step that does the same with the first token. Needs decision 25's list amended (§12.2). |
-| A5 | **Contract update** | SERVER_CONTRACT.md: §3 the agent's outbound call; §10 the detailed-health probe dropped and `HEALTH_TOKEN` retired; the checker and agent in the server baseline. |
+| A1 | **Internal stats endpoint** | `GET /internal/stats/` in Django, never routed by nginx, reachable only on a **dedicated internal network** that only the backend and the agent containers join, and requiring a **shared random secret** in a header (generated on the server at install, root 0600, compared in constant time). Returns the database, app, jobs and business values of §2.2 as aggregates. Includes the request-metrics middleware (route templates, latency histograms kept in Redis per minute), the exception-class counter and the business counters of decision 33 (counts and sums only). |
+| A2 | **The checker** | a root-run systemd timer every 5 minutes, fixed script from the release, that writes one JSON snapshot readable by the agent: containers (through the Docker socket, which only it touches), Docker disk use, the backup scripts' status file (backups write it on success and failure; a failed write never fails the backup), fail2ban and SSH counts, ufw and ports, updates and reboot required. |
+| A3 | **The agent** | a small non-root container (no Docker socket, read-only `/proc` and `/sys`, read-only snapshot file) that every 60 s reads host metrics, the snapshot and A1, builds an `edtech-report/1` report, and POSTs it with its token; the stream, sequence and spool of §5.4–5.5; the shared schema test vector. Its only outbound destination is the panel's hooks host. |
+| A4 | **Token install** | the fixed dispatcher command `report-token install` (decision 25 as amended; token on stdin) that writes the agent's env file (root 0600) and restarts the agent; and the bootstrap step that does the same with the first token. |
+| A5 | **Contract update** | SERVER_CONTRACT.md: §3 the agent's outbound call; §10 the detailed-health probe dropped; `HEALTH_TOKEN` removed from the server's env files and the bootstrap; the signed backup heartbeat (P2) replaced by the status file of A2; the checker and agent in the server baseline. |
 
 A1 and A2 can run in parallel; A3 needs both; A4 before the first server reports.
 
@@ -330,63 +393,74 @@ A1 and A2 can run in parallel; A3 needs both; A4 before the first server reports
 
 | # | PR | Needs | Server access? |
 | --- | --- | --- | --- |
-| O1 | **Inventory and probe**: `Client.domain`, the new `Server` fields (provider ref, plan, cost), the `probes` module (§2.1) and its guard, `ServerHealth`, `ProbeSample`, `Outage`, `UptimeDay`, down and TLS alerts, renewal alerts, `maintenance` state and muting | 3a | no |
-| O2 | **Ingest**: `ReportToken` (hash, rotation, revoke, audit), the ingest endpoint with §5's auth, limits, schema, replay and skew rules, `ReportSample`, rollups and retention, "agent silent" | O1 | no (tokens are delivered later by O2b) |
+| O1 | **Inventory and probe**: `Client.domain`, the new `Server` fields (provider ref, plan, cost with `servers.costs`), IP-only probe targets, the `probes` module (§2.1) and its guard, `ServerHealth`, `ProbeSample`, `Outage`, `UptimeDay`, down, TLS and renewal alerts, the `maintenance` state with its limits and muting | 3a | no |
+| O2 | **Ingest**: `ReportToken` (hash, rotation, revoke, audit), the ingest endpoint with §5's auth, limits, schema, ordering, replay and skew rules, its entry in the endpoint guard, `ReportSample`, `BackupRun`, rollups and retention, "agent silent" | O1 | no (tokens are delivered by O2b) |
 | O2b | **Token delivery** over the SSH channel (the A4 command) and at bootstrap | O2, 3e, A4 | yes |
-| O3 | **Rules on report data**: `AlertRule` with defaults and overrides, every §6.1 rule on report data, drift marks, muting in deploys (with 3f) | O2 | no |
+| O3 | **Rules on report data**: `AlertRule` with defaults, overrides and hard bounds, `monitoring.limits`, every §6.1 rule on report data (backup rules included: this is 3c's work, decision 33), drift marks, muting in deploys (with 3f) | O2 | no |
 | O4 | **Status pages**: fleet overview and the per-server page with its tabs, charts and tables | O2 (pages fill as data arrives) | no |
-| O5 | **Business section**: `BusinessDay`, the business part of the overview tab, its permission | O4, A1 | no |
+| O5 | **Business page**: `BusinessDay`, `Client.business_source`, `clients.business_metrics`, the client business page | O2, A1 | no |
 
-Rows 3c and later of phase-3.md §7 keep their order. 3c (backup freshness) either stays as designed or reads the
-backup values from the agent's report (§12.3). 3f's "needs 3b" becomes "needs O1" (the deploy window mutes O1's
-alerts) and its version check reads the agent's reported version.
+Rows 3d and later of phase-3.md §7 keep their order. **3c becomes part of O3** (the backup rules on the agent's data;
+there is no `/hooks/backup/` endpoint). 3f needs O1 (the deploy window mutes O1's alerts), and its version and
+"backup fresh" checks read the agent's reported values (O2, O3).
 
 ## 9. Threats and what holds
 
 | If this is stolen | They get | What holds |
 | --- | --- | --- |
-| the panel database | token hashes, the inventory, samples | no token can be rebuilt from a hash; no server can be read; the SSH keys stay in the vault under `SSH_KEK` (decision 25) |
-| one server's token | can post fake reports for that one server | it cannot read anything; reports are bounded by the schema and the rate limit; the external probe still sees the real server, and a forged "all healthy" cannot hide a dead server; rotation is one command |
+| the panel database | token hashes, the inventory, samples | no token can be rebuilt from a hash; no server can be read; the SSH keys stay in the vault under `SSH_KEK` (decision 25); no `HEALTH_TOKEN` or heartbeat key exists any more |
+| one server's token | can post fake reports for that one server | it cannot read anything; reports are bounded by the schema and the rate limit; the external probe still sees the real server, and a forged "all healthy" cannot hide a dead server; revoke is one action |
 | the ingest endpoint | a public URL | auth before the body, size and rate limits at the edge and in Django, a strict schema, no answer body |
-| a compromised platform server | its own token and agent | the same as one token; it cannot reach another server's data or the panel's API |
+| a compromised platform server | its own token and agent | the same as one token; it cannot reach another server's data or the panel's API (SECURITY_AND_PERMISSIONS.md T7) |
+| another container on a platform server | the internal network | A1 needs its own network and the shared secret; its answer holds aggregates only |
 
-## 10. Effect on existing designs
+## 10. Effect on existing documents
 
-- phase-3.md §6.3 is replaced by §2 and §4 here; §6.2's health rows are §6.1 here; §7 row 3b becomes O1–O5.
-- WORKFLOWS.md §4 (bootstrap) delivers the report token instead of `HEALTH_TOKEN`; §11 (decommission) revokes it.
-- DATA_MODEL.md gains the tables of §4 when O1 and O2 are built (the docs are updated by those PRs).
+Updated in the same PR as this design (they described the retired token and heartbeat):
+
+- phase-3.md §1, §5.3, §6.2, §6.3 and §7: monitoring, backup freshness and the 3b and 3c rows point here.
+- SECURITY_AND_PERMISSIONS.md: assets, T5 and T7 (the report token replaces the heartbeat key; no `HEALTH_TOKEN`), the
+  unauthenticated-endpoint list (`/hooks/report/` replaces `/hooks/backup/`), the vault's `DATA_KEK` contents, and
+  `servers.secrets`.
+- ARCHITECTURE.md: the hooks host's paths and the `DATA_KEK` row.
+- DATA_MODEL.md: `ServerCredential` kinds (`health_token` and `backup_heartbeat` removed), `BackupSignal`'s source.
+- WORKFLOWS.md §4 (bootstrap delivers the report token, no `HEALTH_TOKEN` or heartbeat key), §9 (backups through the
+  agent), §12 (offboarding revokes the report token), §14 (P2 reworded).
+- BREAK_GLASS.md: the backup and rotation lines.
+
+Updated by the PRs that build them: DATA_MODEL.md gains the tables of §4 (O1, O2, O5); the catalog gains the three
+permissions (O1, O3, O5).
+
+**Stored `HEALTH_TOKEN` values.** The panel stores none today: `ServerCredential` is not built yet (3e), and with the
+`health_token` kind removed it never will. Any value on a server (`backend/.env.prod`) is deleted by the platform's
+A5 and by the next bootstrap or deploy; any copy an operator kept by hand is destroyed.
 
 ## 11. Decision 18 and other decisions
 
 - **Decision 18 does not change.** It lists the panel's **outbound** destinations; the agent pushes **into** the
-  panel, so it adds no destination. The probe stays as decision 18 describes it (the address on the record, HTTPS
-  only, no redirects, no credentials); this design also drops the one probe that would have sent a credential. The
-  panel's **inbound** public surface grows by one endpoint on the hooks host (§5); decisions do not list inbound
-  endpoints today, and ARCHITECTURE.md will.
-- **Decision 25 changes (owner decision needed, §12.2):** its list of fixed dispatcher commands (`deploy`,
-  `features install`) gains `report-token install`, so the panel can deliver and rotate tokens over SSH.
+  panel, so it adds no destination. The probe stays as decision 18 describes it (the address on the record, an IP,
+  HTTPS only, no redirects, no credentials); the one probe that would have sent a credential is retired. The panel's
+  **inbound** public surface changes by one endpoint on the hooks host (`/hooks/report/` instead of `/hooks/backup/`).
+- **Decision 25 is amended** (Moataz, 2026-12-06): the dispatcher's fixed commands are `deploy vX.Y.Z [--dry-run]`,
+  `features install` and `report-token install`.
+- **Decision 33** records the owner's answers of §12 (push, backups through the agent, the business numbers, the three
+  permissions, retention, retiring the detailed probe and its token).
 - **Decisions 17 and 20 (no credentials stored):** a token hash is not a usable credential; nothing new is stored in a
   form that opens anything. The secret exists in the panel only in memory while it is delivered.
-- **Decision 21 (no technical access for business roles):** the status pages are technical (`servers.view`); the
-  business counts are a separate permission (§12.6), so a business role can see business numbers without server access.
+- **Decision 21 (no technical access for business roles):** server pages need `servers.view`; business numbers have
+  their own client page and permission (§7.3).
 - **Decision 22 (no export):** no download or copy anywhere on these pages.
 - **Decision 30:** features alerts are never muted, here too.
 
-## 12. Open questions for Moataz
+## 12. The owner's answers (Moataz, 2026-12-06)
 
-1. **Push agent plus outside probe:** do you agree with push (the server reports in, the panel never logs in to read)
-   rather than pull? Recommended: push.
-2. **A new SSH command:** may the panel's SSH key run one more fixed command, `report-token install`, to deliver and
-   rotate each server's report token? (This changes decision 25's list.) Without it, tokens are installed by hand at
-   bootstrap and on rotation.
-3. **Backups through the agent:** should backup results come in the agent's report (one token, one endpoint), instead
-   of the separate signed backup heartbeat planned in 3c and WORKFLOWS.md §9? Recommended: yes, through the agent;
-   the backup script writes a status file the agent reports within 5 minutes.
-4. **Business numbers:** which ones matter most to you (students total, active users, lessons viewed, exam attempts,
-   orders count and amount)? Anything else, as long as it is a count or a sum?
-5. **Alert limits:** who may change thresholds: Owners only, or a new `monitoring.limits` permission?
-6. **Who sees money and business numbers:** server cost and the client's business counts, with `servers.view`, or with
-   a separate permission (recommended, so a technical role sees servers without the money)?
-7. **How long to keep history:** raw minutes 48 h, hourly 13 months, daily for the client's life (§4). Enough?
-8. **Retiring the detailed health probe:** agree to drop the `X-Health-Token` probe and `HEALTH_TOKEN`, since the
-   agent reports the same facts? Recommended: yes.
+1. **Push agent plus outside check:** yes.
+2. **A new SSH command `report-token install`:** yes; decision 25 amended.
+3. **Backups through the agent:** yes; the separate signed backup heartbeat is dropped.
+4. **Business numbers** (counts and sums only): total students; active students 7 d / 30 d; new registrations per day;
+   orders per day (count and amount); watch hours; exam attempts; interactive answers; daily actions.
+5. **Alert limits:** a new `monitoring.limits` permission, not Owner-only.
+6. **Money and business numbers:** their own permissions (`servers.costs`, `clients.business_metrics`), keeping
+   decision 21's split.
+7. **Retention:** as designed (raw 48 h, hourly 13 months, daily for the client's life).
+8. **The detailed health check:** retired with its token; stored `HEALTH_TOKEN` values are deleted (§10).

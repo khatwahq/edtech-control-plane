@@ -17,7 +17,7 @@ counters, and nothing in it must survive a restart.
         ┌────────────┴─────────────────────────────────────────┐
         │ edge: Caddy (TLS) on the control-plane VPS           │
         │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
-        │  hooks.<domain>     /hooks/github/ , /hooks/backup/  (public, signed)
+        │  hooks.<domain>     /hooks/github/ , /hooks/report/  (public, signed or token)
         │  registry.<domain>  Zot image registry               (public, client servers pull)
         │  portal.<domain>    Teacher Panel (later)            (public, client users)
         └────────────┬─────────────────────────────────────────┘
@@ -237,7 +237,7 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 | Secret | `web` | `worker` | `ssh-worker` | `signer` (phase 3, PR 3d) |
 | --- | --- | --- | --- | --- |
-| `DATA_KEK` (TOTP seeds, HEALTH_TOKENs, heartbeat keys) | yes | yes | no | **no** |
+| `DATA_KEK` (TOTP seeds) | yes | yes | no | **no** |
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no | no |

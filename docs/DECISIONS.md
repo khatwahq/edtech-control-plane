@@ -104,8 +104,10 @@ own list; that number is given in brackets. References in the code and docs use 
     in `frontend/src/index.css`; everything else is the CRM's. The remaining pins are C1 to C4 in BRAND.md.
 25. **Server access: SSH push, one key per server** (Moataz, 2026-12-05; the owner's open decision 27). The panel
     reaches a client server only as `ssh edtech-ops@<server>`, with one Ed25519 key per server. The key runs only the
-    platform's dispatcher (a forced command) and its fixed commands, `deploy vX.Y.Z [--dry-run]` and
-    `features install`; never a shell. Host keys are pinned. **A written exception to decisions 17 and 20**: the
+    platform's dispatcher (a forced command) and its fixed commands, `deploy vX.Y.Z [--dry-run]`, `features install`
+    and `report-token install` (the last added by Moataz on 2026-12-06: it delivers and rotates the server's report
+    token on stdin, decision 33, design/observability.md §5.1); never a shell. Host keys are pinned. **A written
+    exception to decisions 17 and 20**: the
     panel holds the per-server SSH private keys (`ServerCredential`), encrypted in the vault with `SSH_KEK`, which
     only the ssh-worker holds; the credential guard gets one named exception for them. A pull agent was considered and
     not chosen: SSH push is simpler, and operations on the server stay easy (design/phase-3.md §2).
@@ -138,6 +140,17 @@ own list; that number is given in brackets. References in the code and docs use 
     `clients.suspend` are dangerous permissions: granting either to a person takes effect after 24 h, like the other
     dangerous permissions; a one-time wait per grant, not per action. (C) The Admin role holds `clients.suspend`
     through "all `clients.*` except `clients.live_approval`", and that is intended.
+33. **Fleet observability** (Moataz, 2026-12-06): design/observability.md. (1) Each server **pushes** an aggregate
+    report to the panel (`/hooks/report/`) with its own token, which can only report for that server and is stored
+    hashed; the panel never reads a server with a credential. The external HTTPS probe stays, to an IP address only.
+    Decision 18 is unchanged (the push is inbound). (2) Backup results come through the agent's report; the separate
+    signed backup heartbeat (P2's `/hooks/backup/`) is dropped. (3) Business numbers, counts and sums only, never a
+    per-person row: total students, active students 7 d / 30 d, new registrations per day, orders per day (count and
+    amount), watch hours, exam attempts, interactive answers, daily actions. (4) New permissions: `monitoring.limits`
+    (alert thresholds, not Owner-only), `servers.costs` (server cost), `clients.business_metrics` (business numbers,
+    on a client page, so decision 21's split holds). (5) Retention: raw 48 h, hourly 13 months, daily for the life of
+    the client. (6) The detailed health check with `X-Health-Token` is retired with its token; stored `HEALTH_TOKEN`
+    values are deleted.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
