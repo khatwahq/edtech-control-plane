@@ -91,9 +91,33 @@ class FakeNet:
 class _Raw:
     def __init__(self, net, record):
         self.net, self.record = net, record
+        self.down = threading.Event()
+
+    def shutdown(self, how):
+        self.record["shutdown"] = True
+        self.down.set()
 
     def close(self):
         pass
+
+
+class _Trickle(io.RawIOBase):
+    """A peer that sends one byte of a never-ending header line every 20 ms, until the connection is shut down."""
+
+    def __init__(self, raw):
+        self.raw, self.sent = raw, b"HTTP/1.1 200 OK\r\nX-Slow: "
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if self.sent:
+            buffer[0], self.sent = self.sent[0], self.sent[1:]
+            return 1
+        if self.raw.down.wait(0.02):
+            raise OSError("connection shut down")
+        buffer[0] = ord("a")
+        return 1
 
 
 class _Context:
@@ -105,12 +129,14 @@ class _Context:
         answer = self.net.answers.get(server_hostname, OSError("no route"))
         if isinstance(answer, Exception):
             raise answer
-        return _TLS(self.net, raw.record, answer)
+        if answer == "slow_handshake" and raw.down.wait(30):
+            raise OSError("connection shut down during the handshake")
+        return _TLS(self.net, raw.record, answer, raw)
 
 
 class _TLS:
-    def __init__(self, net, record, answer):
-        self.net, self.record, self.answer = net, record, answer
+    def __init__(self, net, record, answer, raw=None):
+        self.net, self.record, self.answer, self.raw = net, record, answer, raw
 
     def settimeout(self, value):
         self.record["sock_timeout"] = value
@@ -121,6 +147,8 @@ class _TLS:
     def makefile(self, mode="rb"):
         if self.answer == "read_timeout":
             return io.BufferedReader(_Timeout())
+        if self.answer == "trickle":
+            return io.BufferedReader(_Trickle(self.raw), buffer_size=1)
         return io.BytesIO(self.answer)
 
     def getpeercert(self):

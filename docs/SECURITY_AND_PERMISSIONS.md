@@ -704,7 +704,8 @@ end, whether it was an Owner re-entry), `servers.maintenance_ended` (window id, 
 when the planned end passed). The reason is kept on the window, not in the audit log.
 
 **What maintenance mutes.** Only the down, TLS expiry, TLS names and renewal alerts of that server, and only while it is
-in maintenance: they are not opened, and an alert already open stays open and still resolves when the condition clears.
+in maintenance inside an open window whose planned end has not passed (so muting ends at the planned end even if the
+expiry sweep does not run): they are not opened, and an alert already open stays open and still resolves when the condition clears.
 The 48 h-in-7-days warning is never muted. Muting ends with the window: alerts are evaluated from stored state on every
 cycle, so a condition still true alerts within a minute of the end. Nothing else is muted (later rules: features, image
 digest and backup are never muted).
@@ -712,7 +713,8 @@ digest and backup are never muted).
 **The outside probe** (`monitoring.probes`, decision 18): HTTPS GET to the IP on the server's record, port 443, with the
 client's domain as the TLS name (SNI) and `Host`; the certificate is verified for that name (the system CA store, TLS
 1.2 at least); no redirect is followed (a 3xx is a failure); no credential, cookie or token is sent; 10 s for the
-whole request; every 60 s from beat; the body is read up to 4 KiB. A target that is not a public IP literal (loopback,
+whole request, enforced by a watchdog that shuts the connection down at the deadline (a peer that trickles bytes cannot
+stretch it), and a 45 s budget per cycle so one slow server never holds the others' alerts; every 60 s from beat; the body is read up to 4 KiB. A target that is not a public IP literal (loopback,
 private, link-local, documentation ranges, …) or has no valid domain is never contacted. A guard (`scan_probe_targets`)
 keeps name resolution, URL-level clients, weakened verification and credential headers out of the module.
 

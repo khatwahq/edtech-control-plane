@@ -28,7 +28,7 @@ Lock order (DEVELOPMENT.md): the ``ServerHealth`` row, then ``Outage`` and ``Upt
 from __future__ import annotations
 
 import logging
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -38,7 +38,7 @@ from django.utils import timezone
 
 from audit import services as audit
 from fleet.models import Server
-from fleet.services import maintenance_hours
+from fleet.services import maintenance_hours, open_window
 from notifications import services as alerts
 from notifications.models import RANK, Alert, Severity, Subject
 
@@ -54,7 +54,9 @@ TLS_WARNING_DAYS, TLS_CRITICAL_DAYS = 14, 3
 RENEWAL_WARNING_DAYS, RENEWAL_CRITICAL_DAYS = 14, 3
 MAINTENANCE_EXCESS_HOURS = 48
 SAMPLES_KEPT = timedelta(days=30)
-POOL = 16
+POOL = 32
+CYCLE_BUDGET = timedelta(seconds=45)  # every probe ends within 10 s; this bounds a cycle however many servers
+TLS_JOB = "tls"
 CYCLE_LOCK = 734_001  # pg advisory lock: one probe cycle at a time
 PROBED = (Server.Status.READY, Server.Status.MAINTENANCE)
 WATCHED = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)  # renewal dates
@@ -110,10 +112,42 @@ def targets() -> list[Target]:
     return found
 
 
-def _run(target: Target, tls_due: bool) -> Outcome:
-    results = {kind: probes.probe(target.address, target.domain, kind) for kind in probes.KINDS}
-    tls = probes.tls_info(target.address, target.domain) if tls_due else None
-    return Outcome(results, tls)
+def _probe_all(probed: list, tls_due: set) -> tuple[dict, set]:
+    """Every probe of every server, in parallel, within CYCLE_BUDGET. Each probe ends by itself within its 10 s
+    (probes' watchdog); the budget is a second wall so one slow target, or a long queue, never holds the cycle and with
+    it every other server's alerts. A probe still running at the budget counts as ``timeout``; a server none of whose
+    probes started is skipped this cycle (its state and streaks untouched) and logged."""
+    jobs: dict = {}
+    pool = ThreadPoolExecutor(max_workers=min(POOL, 4 * len(probed)))
+    try:
+        for target in probed:
+            for kind in probes.KINDS:
+                jobs[(target.server_id, kind)] = pool.submit(probes.probe, target.address, target.domain, kind)
+            if target.server_id in tls_due:
+                jobs[(target.server_id, TLS_JOB)] = pool.submit(probes.tls_info, target.address, target.domain)
+        wait(jobs.values(), timeout=CYCLE_BUDGET.total_seconds())
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    outcomes, skipped = {}, set()
+    for target in probed:
+        results, started = {}, False
+        for kind in probes.KINDS:
+            future = jobs[(target.server_id, kind)]
+            if future.done() and not future.cancelled():
+                results[kind], started = future.result(), True
+            elif future.cancelled():
+                results[kind] = None
+            else:
+                results[kind], started = probes.Result(False, error=probes.TIMEOUT), True
+        if not started or None in results.values():
+            skipped.add(target.server_id)
+            continue
+        tls_future = jobs.get((target.server_id, TLS_JOB))
+        tls = (
+            tls_future.result() if tls_future is not None and tls_future.done() and not tls_future.cancelled() else None
+        )
+        outcomes[target.server_id] = Outcome(results, tls)
+    return outcomes, skipped
 
 
 def run_cycle(now: datetime | None = None) -> int:
@@ -139,17 +173,15 @@ def _cycle(now: datetime) -> int:
     # guard: unscoped-ok: system read of the TLS readings of the servers just listed
     readings = ServerHealth.objects.filter(server_id__in=ids).values_list("server_id", "tls_checked_at")
     checked = dict(readings)
-    outcomes: dict = {}
+    outcomes, skipped = {}, set()
     if probed:
-        with ThreadPoolExecutor(max_workers=min(POOL, len(probed))) as pool:
-            futures = {
-                target.server_id: pool.submit(
-                    _run, target, checked.get(target.server_id) is None or now - checked[target.server_id] >= TLS_EVERY
-                )
-                for target in probed
-            }
-            outcomes = {pk: future.result() for pk, future in futures.items()}
+        due = {pk for pk in ids if checked.get(pk) is None or now - checked[pk] >= TLS_EVERY}
+        outcomes, skipped = _probe_all(probed, due)
+    if skipped:
+        logger.warning("the probe cycle ran out of time before %d server(s); they are probed next cycle", len(skipped))
     for target in found:
+        if target.server_id in skipped:
+            continue
         try:
             # every alert of this server is opened or resolved in one transaction: their audit events are appended
             # at the end, so the audit head stays the last lock (DEVELOPMENT.md, 'Lock order')
@@ -314,7 +346,9 @@ def _clear(kind: str, server_id) -> None:
 
 
 def _alerts(health: ServerHealth, server: Server, now: datetime) -> None:
-    muted = server.status == Server.Status.MAINTENANCE
+    # muted only inside a window that has not run out: if the expiry sweep fails, muting still ends at the planned end
+    window = open_window(server) if server.status == Server.Status.MAINTENANCE else None
+    muted = window is not None and window.planned_end > now
     if health.down:
         failing = _failing(health) or [kind for kind in probes.KINDS if getattr(health, f"{kind}_fail")]
         first = min(failing, key=lambda kind: getattr(health, f"{kind}_since") or now) if failing else probes.API

@@ -20,6 +20,7 @@ name, an address or notes.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from datetime import UTC, timedelta
 
@@ -78,6 +79,8 @@ COST_FIELDS = ("cost_amount", "cost_currency", "cost_period")
 MAINTENANCE_MAX = timedelta(hours=24)
 MAINTENANCE_MIN = timedelta(minutes=5)
 REENTRY_OWNER_ONLY = timedelta(hours=1)  # a new window this soon after the last one ended needs an Owner
+
+logger = logging.getLogger(__name__)
 
 
 # --- shared steps ----------------------------------------------------------------------------------------------------
@@ -762,22 +765,29 @@ def end_expired_maintenance(now=None) -> int:
     due = list(due_windows.values_list("pk", "server_id"))
     ended = 0
     for window_pk, server_pk in due:
-        with transaction.atomic():
-            server = _lock_server(server_pk)
-            # guard: unscoped-ok: the window of the server this transaction holds locked
-            window = MaintenanceWindow.objects.filter(pk=window_pk, ended_at__isnull=True).first()
-            if window is None or window.planned_end > now:
-                continue  # ended by hand meanwhile
-            _close_window(server, window, now, None)
-            audit.record(
-                "servers.maintenance_ended",
-                actor=audit.SYSTEM,
-                target_type="server",
-                target_id=server.pk,
-                details={"window_id": str(window.pk), "expired": True},
-            )
-            ended += 1
+        try:
+            ended += _expire(window_pk, server_pk, now)
+        except Exception:  # one window that fails must not keep the others open
+            logger.exception("ending expired maintenance window %s failed; the next sweep tries again", window_pk)
     return ended
+
+
+def _expire(window_pk, server_pk, now) -> int:
+    with transaction.atomic():
+        server = _lock_server(server_pk)
+        # guard: unscoped-ok: the window of the server this transaction holds locked
+        window = MaintenanceWindow.objects.filter(pk=window_pk, ended_at__isnull=True).first()
+        if window is None or window.planned_end > now:
+            return 0  # ended by hand meanwhile
+        _close_window(server, window, now, None)
+        audit.record(
+            "servers.maintenance_ended",
+            actor=audit.SYSTEM,
+            target_type="server",
+            target_id=server.pk,
+            details={"window_id": str(window.pk), "expired": True},
+        )
+    return 1
 
 
 def maintenance_hours(server_id, now=None, days: int = 7) -> float:

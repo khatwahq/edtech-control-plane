@@ -18,12 +18,14 @@ What it may reach, and how:
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import ipaddress
 import json
 import re
 import socket
 import ssl
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -106,15 +108,40 @@ def _classify(exc: BaseException) -> str:
     return CONNECT  # OSError: refused, unreachable, reset
 
 
-def _open(ip: str, host: str) -> ssl.SSLSocket:
+class _Watchdog:
+    """A hard limit on the whole request. The socket timeout bounds each read only, so a peer that sends a byte every
+    few seconds could hold a handshake, the headers or the body far longer; at the deadline this shuts the connection
+    down, which ends any read in progress, and the result is ``timeout`` whatever the read then raised."""
+
+    def __init__(self, sock, seconds: float):
+        self.fired = False
+        self._sock = sock
+        self._timer = threading.Timer(seconds, self._fire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _fire(self) -> None:
+        self.fired = True
+        with contextlib.suppress(OSError):  # already closed
+            self._sock.shutdown(socket.SHUT_RDWR)
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+
+
+def _open(ip: str, host: str, started: float) -> tuple[ssl.SSLSocket, _Watchdog]:
     raw = _create_connection((ip, PORT), timeout=TIMEOUT_SECONDS)
+    watchdog = _Watchdog(raw, max(0.0, TIMEOUT_SECONDS - (time.monotonic() - started)))
     try:
         tls = _tls_context().wrap_socket(raw, server_hostname=host)
-    except BaseException:
+    except BaseException as exc:
+        watchdog.cancel()
         raw.close()
+        if watchdog.fired:  # the handshake was cut at the deadline
+            raise TimeoutError("the total deadline passed during the TLS handshake") from exc
         raise
     tls.settimeout(TIMEOUT_SECONDS)
-    return tls
+    return tls, watchdog
 
 
 def _request(host: str, path: str) -> bytes:
@@ -137,21 +164,24 @@ def probe(address: str, domain: str, kind: str) -> Result:
         return Result(False, error=exc.code)
     host = prefix + domain
     started = time.monotonic()
-    sock = None
+    sock = watchdog = None
     try:
-        sock = _open(ip, host)
+        sock, watchdog = _open(ip, host, started)
         sock.sendall(_request(host, path))
         response = http.client.HTTPResponse(sock, method="GET")
         response.begin()
         status = response.status
         body = response.read(MAX_BODY + 1)
     except Exception as exc:
-        return Result(False, ms=_ms(started), error=_classify(exc))
+        late = watchdog is not None and watchdog.fired
+        return Result(False, ms=_ms(started), error=TIMEOUT if late else _classify(exc))
     finally:
+        if watchdog is not None:
+            watchdog.cancel()
         if sock is not None:
             sock.close()
     ms = _ms(started)
-    if ms > TIMEOUT_SECONDS * 1000:
+    if ms > TIMEOUT_SECONDS * 1000 or watchdog.fired:
         return Result(False, status, ms, TIMEOUT)
     if 300 <= status < 400:
         return Result(False, status, ms, REDIRECT)  # never followed
@@ -187,13 +217,15 @@ def tls_info(address: str, domain: str) -> TlsResult:
         ip, domain = target(address, domain)
     except TargetError as exc:
         return TlsResult(False, error=exc.code)
-    sock = None
+    sock = watchdog = None
     try:
-        sock = _open(ip, "api." + domain)
+        sock, watchdog = _open(ip, "api." + domain, time.monotonic())
         cert = sock.getpeercert() or {}
     except Exception as exc:
-        return TlsResult(False, error=_classify(exc))
+        return TlsResult(False, error=TIMEOUT if watchdog is not None and watchdog.fired else _classify(exc))
     finally:
+        if watchdog is not None:
+            watchdog.cancel()
         if sock is not None:
             sock.close()
     try:

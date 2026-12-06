@@ -124,6 +124,9 @@ def test_maintenance_mutes_the_down_alert_and_its_end_brings_it(net, server, clo
         "post", f"/api/servers/{server.pk}/maintenance/start/", {"version": 1, "reason": "disk", "until": until}
     )
     assert response.status_code == 200, response.content
+    MaintenanceWindow.objects.filter(server=server).update(  # guard: unscoped-ok: test (the window on the test clock)
+        started_at=T0 - timedelta(hours=1), planned_end=T0 + timedelta(hours=2)
+    )
     net.healthy()
     net.fail()
     cycles(net, 0, 5)
@@ -178,11 +181,19 @@ def test_a_certificate_that_misses_a_name_is_a_warning(net, server):
     assert health(server).tls_missing == [f"www.{DOMAIN}"]
 
 
-def test_tls_alerts_are_muted_in_maintenance(net, server):
+def maintenance(server, hours: float = 2) -> MaintenanceWindow:
     Server.objects.filter(pk=server.pk).update(status="maintenance")  # guard: unscoped-ok: test
+    return MaintenanceWindow.objects.create(  # guard: unscoped-ok: test
+        server=server, started_at=T0 - timedelta(minutes=5), planned_end=T0 + timedelta(hours=hours), reason="x"
+    )
+
+
+def test_tls_alerts_are_muted_in_maintenance(net, server):
+    window = maintenance(server)
     net.healthy(days=1)
     services.run_cycle(minute(0))
     assert open_alerts() == []
+    MaintenanceWindow.objects.filter(pk=window.pk).update(ended_at=minute(1))  # guard: unscoped-ok: test
     Server.objects.filter(pk=server.pk).update(status="ready")  # guard: unscoped-ok: test
     services.run_cycle(minute(1))
     assert open_alerts("tls.expiry")[0].severity == "critical"
@@ -290,3 +301,48 @@ def test_the_alert_text_never_holds_a_credential_or_an_address(net, server):
     (alert,) = open_alerts("health.down")
     assert IP not in alert.text and "secret-looking" not in alert.text
     assert audit.SYSTEM  # alert events are recorded by the system actor (3a)
+
+
+def test_a_stalled_probe_never_holds_the_cycle_or_the_other_servers(net, db, monkeypatch):
+    """The cycle waits CYCLE_BUDGET at most: a probe still running then counts as a timeout, and every other server is
+    recorded and alerted as usual."""
+    import threading
+    import time as _time
+
+    slow = make_server(client=make_client(domain=DOMAIN), status="ready", address=IP)
+    other_domain = "client-b.example.test"
+    fast = make_server(client=make_client(domain=other_domain), status="ready", address="11.0.0.2")
+    net.healthy()
+    net.healthy(other_domain)
+    release = threading.Event()
+    real = services.probes.probe
+
+    def probe(address, domain, kind):
+        if address == IP:
+            release.wait(5)  # stalls past the budget
+        return real(address, domain, kind)
+
+    monkeypatch.setattr(services.probes, "probe", probe)
+    monkeypatch.setattr(services, "CYCLE_BUDGET", timedelta(seconds=0.3))
+    started = _time.monotonic()
+    for n in range(3):
+        services.run_cycle(minute(n))
+    release.set()
+    assert _time.monotonic() - started < 4
+    assert health(fast).state == "ok"
+    row = health(slow)
+    assert (row.api_error, row.state) == ("timeout", "down")
+    assert [a.subject_id for a in open_alerts("health.down")] == [slow.pk]
+
+
+def test_a_window_past_its_end_mutes_nothing_even_if_the_expiry_sweep_did_not_run(net, server):
+    """Defence in depth: muting follows the window's planned end, not only the server's status."""
+    net.healthy()
+    net.fail()
+    start = T0 - timedelta(hours=3)
+    MaintenanceWindow.objects.create(  # guard: unscoped-ok: test
+        server=server, started_at=start, planned_end=T0 - timedelta(minutes=1), reason="x"
+    )
+    Server.objects.filter(pk=server.pk).update(status="maintenance")  # guard: unscoped-ok: test (sweep never ran)
+    cycles(net, 0, 3)
+    assert open_alerts("health.down")[0].severity == "critical"

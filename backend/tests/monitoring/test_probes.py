@@ -4,6 +4,7 @@ TLS name and Host, the certificate verified, GET only, no credential, no redirec
 from __future__ import annotations
 
 import ssl
+import time
 
 import pytest
 
@@ -81,7 +82,7 @@ def test_a_refused_connection_is_connect_and_a_slow_answer_is_a_timeout(net, mon
     assert probes.probe(IP, DOMAIN, probes.SITE).error == "connect"
     net.connect_error = None
     net.healthy()
-    ticks = iter([0.0, 10.5])
+    ticks = iter([0.0, 0.0, 10.5])  # the start, the watchdog's deadline, the end
     monkeypatch.setattr(probes.time, "monotonic", lambda: next(ticks))
     result = probes.probe(IP, DOMAIN, probes.SITE)
     assert (result.ok, result.error) == (False, "timeout")
@@ -136,3 +137,20 @@ def test_the_health_answer_must_be_status_ok(net):
     assert probes.probe(IP, DOMAIN, probes.API).ok
     net.answers[f"api.{DOMAIN}"] = http(200, b'["ok"]')
     assert probes.probe(IP, DOMAIN, probes.API).error == "body"
+
+
+@pytest.mark.parametrize("answer", ["trickle", "slow_handshake"])
+def test_a_peer_that_trickles_bytes_is_cut_at_the_total_deadline(net, monkeypatch, answer):
+    """Each read stays under the socket timeout, but the whole request may not: the watchdog shuts the connection down
+    at the deadline, so one slow server can never hold a probe (and with it the cycle) longer than TIMEOUT_SECONDS."""
+    monkeypatch.setattr(probes, "TIMEOUT_SECONDS", 0.3)
+    net.healthy()
+    net.answers[f"api.{DOMAIN}"] = answer
+    started = time.monotonic()
+    result = probes.probe(IP, DOMAIN, probes.API)
+    assert time.monotonic() - started < 2
+    assert (result.ok, result.error) == (False, "timeout")
+    assert net.connections[0]["shutdown"] is True
+    started = time.monotonic()
+    assert probes.tls_info(IP, DOMAIN).error == ("timeout" if answer == "slow_handshake" else "")
+    assert time.monotonic() - started < 2
