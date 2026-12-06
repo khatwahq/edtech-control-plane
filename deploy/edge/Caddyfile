@@ -61,7 +61,8 @@ http://127.0.0.1:2080 {
 
 # The agents' reports (docs/design/observability.md §5): a host of its own, so the panel's IP allowlist never blocks a
 # server. One path is served; everything else is a bare 404. Bodies above 64 KB are refused here with 413; the request
-# rates (600 a minute in all, one live report per server per 50 s) and the token checks are Django's (monitoring/ingest).
+# rates (one live report per server per 50 s; 600 a minute for requests without a valid token) and the token checks are
+# Django's (monitoring/ingest).
 {$HOOKS_DOMAIN} {
 	header -Server
 

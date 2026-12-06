@@ -2,12 +2,13 @@
 
 ``POST https://hooks.<cp-domain>/hooks/report/``, in this order:
 
-1. **Total limit**: at most 600 requests a minute on the path (Django; the edge caps bodies at 64 KB).
-2. **Authentication, before the body is read**: ``Authorization: Bearer <key_id>.<secret>``; the row by key id, the
+1. **Authentication, before the body is read**: ``Authorization: Bearer <key_id>.<secret>``; the row by key id, the
    SHA-256 of the secret compared in constant time; the token live and its server ``ready`` or in ``maintenance``.
-   Any failure answers ``401`` with no body. Failures are counted per source address **only for requests without a
-   valid token**: 20 in 10 minutes block that address on this path for an hour (``429``); a report with a valid token
-   is never blocked by that rule (PR #29 note 4). 100 failures in an hour open a warning (someone is guessing).
+   Any failure answers ``401`` with no body.
+2. **Limits on requests without a valid token only** (PR #31 note 1): at most 600 such requests a minute on the path
+   (``429 busy``), and failures counted per source address: 20 in 10 minutes block that address on this path for an
+   hour (``429``); a report with a valid token is never blocked by that rule (PR #29 note 4). 100 failures in an
+   hour open a warning (someone is guessing).
 3. **Source address**: a report is accepted only from the IP on its server's record, read under the forwarded-header
    rules (``core.net.client_ip``). From any other address it is refused (``403 wrong_source``) and a critical alert
    opens: a stolen token used elsewhere (PR #29 note 5).
@@ -88,11 +89,13 @@ def _now() -> datetime:
 
 def receive(request) -> Answer:
     now = _now()
-    if _count(f"ingest:total:{int(now.timestamp() // 60)}", 120) > TOTAL_PER_MINUTE:
-        return Answer(429, "busy")
     ip = client_ip(request) or ""
+    # A valid token is checked first and limited per server only (one live report per 50 s, in _accept): the total
+    # limit and the per-address block apply only to requests without one (decided 2026-12-06, PR #31 note 1).
     token = _authenticate(request.META.get("HTTP_AUTHORIZATION", ""))
     if token is None:
+        if _count(f"ingest:total:{int(now.timestamp() // 60)}", 120) > TOTAL_PER_MINUTE:
+            return Answer(429, "busy")
         return _failure(ip, now)
     server = token.server
     if server.archived_at is not None or server.status not in ACCEPTED:
@@ -189,8 +192,11 @@ def _refused(server: Server, now: datetime) -> None:
 
 def _accept(token_id, server: Server, report: dict, now: datetime) -> Answer:
     health = _health(server.pk)
-    # guard: unscoped-ok: the authenticated token, locked after the health row (lock order)
-    token = ReportToken.objects.select_for_update(no_key=True).filter(pk=token_id, revoked_at__isnull=True).first()
+    # Every live token of the server, locked in created_at order after the health row: the order revoke and rotate
+    # use, so a rotation's first report and a revoke at the same moment cannot deadlock (PR #31 note 2).
+    live = tokens.live_tokens(server.pk, lock=True)
+    reporter = token_id
+    token = next((row for row in live if row.pk == reporter), None)
     if token is None:
         return Answer(401)  # revoked meanwhile
     late = report["late"]
@@ -239,7 +245,7 @@ def _accept(token_id, server: Server, report: dict, now: datetime) -> Answer:
         return NO_CONTENT
     row.last_seq = report["seq"]
     row.save(update_fields=["last_seq"])
-    _used(token, server, now)
+    _used(token, live, server, now)
     health.refused_in_row = health.ignored_in_row = 0
 
     age = report["age_s"]
@@ -280,15 +286,14 @@ def _skew(health: ServerHealth, server: Server, skew: int) -> None:
         _open(CLOCK_SKEW, severity, server, text, muted=False)
 
 
-def _used(token: ReportToken, server: Server, now: datetime) -> None:
+def _used(token: ReportToken, live: list[ReportToken], server: Server, now: datetime) -> None:
     token.first_used_at = token.first_used_at or now
     token.last_used_at = now
     fields = ["first_used_at", "last_used_at", "updated_at"]
     if token.replaces_id is not None:
-        # the first report signed with a rotated token: the old one ends now
-        # guard: unscoped-ok: the token this one replaces, of the same server (locked after it)
-        rows = ReportToken.objects.select_for_update(no_key=True).filter(pk=token.replaces_id)
-        old = list(rows.filter(revoked_at__isnull=True))
+        # the first report signed with a rotated token: the old one (already locked, in ``live``) ends now
+        replaced = token.replaces_id
+        old = [row for row in live if row.pk == replaced]
         tokens.end_by_system(server.pk, old, ReportToken.End.ROTATED)
         token.replaces = None
         fields.append("replaces")

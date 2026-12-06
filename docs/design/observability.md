@@ -218,8 +218,10 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 - Body ≤ 64 KB, `Content-Type: application/json`, no compression accepted (no decompression bombs).
 - **Where each limit lives** (decided 2026-12-06): the edge (Caddy, `deploy/edge/Caddyfile`, the `HOOKS_DOMAIN`
   site) refuses bodies over 64 KB with `413` and routes only `/hooks/report/` on that host. Caddy has no rate limiter
-  without a plugin, so the **600 requests a minute in total** and the per-server limits above are Django's
-  (`monitoring/ingest.py`, in the cache), checked before the body is read. Django checks the 64 KB again from
+  without a plugin, so the limits are Django's (`monitoring/ingest.py`, in the cache), checked before the body is
+  read. **A request with a valid token is checked first and limited only per server** (one live report per 50 s);
+  the **600 requests a minute in total** and the per-address block apply only to requests without a valid token, so
+  a flood cannot keep a real server's reports out (decided 2026-12-06, PR #31 note 1). Django checks the 64 KB again from
   `Content-Length` (`411` without one).
 
 ### 5.3 Schema validation

@@ -742,8 +742,8 @@ system).
 checked before the body (constant time on the hash); `401` with no body on failure; failures counted per address only
 for requests without a valid token (20 in 10 minutes block that address for an hour), a valid token never blocked; a
 report from any address but the server's registered IP refused (`403 wrong_source`) with a critical alert; 64 KB at the
-edge and again in Django, `application/json` only, no compression; 600 requests a minute in total and one live report
-per server per 50 s in Django; a strict schema refusing with one code; `seq`, stream, skew and late rules
+edge and again in Django, `application/json` only, no compression; one live report per server per 50 s, and 600 requests a
+minute in total for requests without a valid token only, in Django; a strict schema refusing with one code; `seq`, stream, skew and late rules
 (design/observability.md §5). Nothing of a request is logged; the answer is `204` with no body or `{"code": ...}`.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)

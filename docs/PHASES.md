@@ -369,6 +369,34 @@ The owner's decisions on the PR #29 notes above, built in O2:
   whose Host is `HOOKS_DOMAIN`, but host nginx has no server block (and no certificate) for that name yet. Add the
   template and its RUNBOOK-shared-server steps with the first agent.
 
+### From: Review notes on PR #31, observability O2 (recorded 2026-12-06)
+
+Decided by Moataz on 2026-12-06 and **done in the first commit of O3**: note 1, a request with a valid token is
+checked first and limited only per server (one live report per 50 s); the 600-a-minute total and the per-address
+block apply only to requests without a valid token. Note 2, the first report of a rotated token locks every live
+token of the server in `created_at` order, the order revoke and rotate use, so the two cannot deadlock. Open, for the
+PR named:
+
+- **O3. Summaries after a long rollup outage** (note 3). `rollup` rebuilds only the last 3 hours; if the hourly task
+  fails for longer, those hours never get a `MetricHour` row although the samples are kept 48 h. Rebuild back to the
+  last hour written, at most 48 h.
+- **O2b. Spool order** (note 4). `seq` must increase, so a live report accepted before spooled late reports makes all
+  of them ignored (and `agent.ignored` counts only live reports). The agent sends its spool first; say so in §5.5 and
+  in the agent's contract.
+- **Docs. 64 KB is two numbers** (note 5). Caddy's `64KB` is 64,000 bytes, Django's `MAX_BYTES` 65,536: the edge is
+  slightly stricter. Harmless; state it in §5.2 or align them.
+- **O3. A server archived during a report** (note 6). The status is read before the transaction, so one report can be
+  accepted from a server archived in that moment; the next cycle retires its tokens. Re-read the status under the
+  health lock.
+- **O3. Untested interleaving** (note 7). The wrong-source sweep is correct when a report holds the health row while
+  the sweep waits (Postgres re-checks the condition), but no test covers that case.
+- **O3. A misleading lock** (note 8). In `_sweep_ingest_alerts`, `select_for_update()` before `.update()` does
+  nothing (the UPDATE takes the row lock itself); drop it or fix the comment.
+- **O3. `_sweep_others` is not isolated** (note 9). If it raises, the token and ingest-alert sweeps wait a cycle.
+  Wrap it like the others.
+- **Docs. Caddyfile formatting** (note 10). `caddy adapt` warns that `deploy/edge/Caddyfile.proxy` is not formatted
+  (`caddy fmt`). Cosmetic.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:

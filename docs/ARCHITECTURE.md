@@ -155,7 +155,7 @@ audit event**, whatever the result.
 | --- | --- |
 | Identity | a GitHub App on the platform repo only: `contents: read`, `metadata: read`; webhook event `release`. GHCR read for the mirror: see OPEN_QUESTIONS.md Q4 |
 | Webhook | `POST https://hooks.<domain>/hooks/github/`; verify `X-Hub-Signature-256` with `hmac.compare_digest` on the raw body **before** parsing; reject → 401 + audit; drop repeated `X-GitHub-Delivery`; body ≤ 1 MB; only enqueues `release.sync(tag)`, returns 202 |
-| Agent report (as built, O2) | `POST https://<HOOKS_DOMAIN>/hooks/report/` (the edge serves only this path on that host, bodies ≤ 64 KB, no IP allowlist); a per-server report token checked before the body, from the server's registered IP only; 600 requests a minute in total and one live report per server per 50 s in Django; a strict schema; `204` with no body (design/observability.md §5, SECURITY_AND_PERMISSIONS.md §6.2g) |
+| Agent report (as built, O2) | `POST https://<HOOKS_DOMAIN>/hooks/report/` (the edge serves only this path on that host, bodies ≤ 64 KB, no IP allowlist); a per-server report token checked before the body, from the server's registered IP only; one live report per server per 50 s, and 600 a minute in total for requests without a valid token, in Django; a strict schema; `204` with no body (design/observability.md §5, SECURITY_AND_PERMISSIONS.md §6.2g) |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
 ## 6. Notifications
