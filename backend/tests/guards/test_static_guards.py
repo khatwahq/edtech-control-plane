@@ -120,6 +120,7 @@ def test_catalog_is_exactly_what_is_built():
         "servers.view",
         "servers.manage",
         "servers.costs",
+        "servers.secrets",
         "servers.set_host_key",
         "releases.view",
         "releases.manage",

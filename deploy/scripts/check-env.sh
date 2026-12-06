@@ -45,7 +45,7 @@ unset name rc
 mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
-for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
+for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
     EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
     rc=0
     v="$(value_of "$name")" || rc=$?
@@ -75,6 +75,14 @@ fi
 domain="$(value_of PANEL_DOMAIN || true)"
 if [ -n "$domain" ] && ! [[ "$domain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$|^localhost$ ]]; then
     problem "PANEL_DOMAIN must be a lowercase hostname only, like cp.example.com (no https://, no slash, no port)"
+fi
+
+hooks="$(value_of HOOKS_DOMAIN || true)"
+if [ -n "$hooks" ] && ! [[ "$hooks" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$|^localhost$ ]]; then
+    problem "HOOKS_DOMAIN must be a lowercase hostname only, like hooks.cp.example.com (no https://, no slash, no port)"
+fi
+if [ -n "$hooks" ] && [ "$hooks" = "$domain" ]; then
+    problem "HOOKS_DOMAIN must differ from PANEL_DOMAIN"
 fi
 
 allowed="$(value_of PANEL_ALLOWED_IPS || true)"

@@ -130,6 +130,7 @@ def valid_env() -> dict[str, str]:
         "POSTGRES_PASSWORD": secrets.token_hex(16),
         "POSTGRES_APP_PASSWORD": secrets.token_hex(16),
         "PANEL_DOMAIN": "panel.example.test",
+        "HOOKS_DOMAIN": "hooks.panel.example.test",
         "EMAIL_HOST": "smtp.example.test",
         "EMAIL_HOST_USER": "panel@example.test",
         "EMAIL_HOST_PASSWORD": secrets.token_hex(12),
@@ -154,6 +155,21 @@ def test_check_env_accepts_a_complete_file(deploy):
     result = check_env(deploy, env_text(valid_env()))
     assert result.returncode == 0, result.stdout
     assert "OK:" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("", "HOOKS_DOMAIN is empty"),
+        ("https://hooks.example.test", "HOOKS_DOMAIN must be a lowercase hostname"),
+        ("panel.example.test", "HOOKS_DOMAIN must differ from PANEL_DOMAIN"),
+    ],
+)
+def test_check_env_requires_a_separate_hooks_domain(deploy, value, reason):
+    values = valid_env()
+    values["HOOKS_DOMAIN"] = value
+    result = check_env(deploy, env_text(values))
+    assert result.returncode != 0 and reason in result.stdout
 
 
 def test_check_env_still_accepts_a_quoted_password_with_a_dollar(deploy):

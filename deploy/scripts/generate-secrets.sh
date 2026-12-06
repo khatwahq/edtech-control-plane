@@ -74,7 +74,7 @@ trap - EXIT
 echo "Created $target (mode $(stat -c '%a' "$target" 2>/dev/null || stat -f '%Lp' "$target"))."
 echo "Generated (values not shown): DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD"
 echo "Fill in by hand (nano $target):"
-echo "  required: PANEL_DOMAIN EMAIL_HOST EMAIL_HOST_USER EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL"
+echo "  required: PANEL_DOMAIN HOOKS_DOMAIN EMAIL_HOST EMAIL_HOST_USER EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL"
 echo "  required: TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID (critical alerts; the backend does not start without them)"
 echo "  recommended: RELEASES_GITHUB_REPO (empty: the release poll records not_configured)"
 echo "  optional: PANEL_ALLOWED_IPS RELEASES_GITHUB_TOKEN EMAIL_PORT (default 587) and the other [optional] lines"

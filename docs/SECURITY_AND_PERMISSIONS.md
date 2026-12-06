@@ -18,7 +18,7 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 | T5 | Code execution in `web` only | read/write the DB; act as any user; deploy any **genuine** release to any server | `web` holds no SSH key, no SSH_KEK, no registry credential, no GitHub credential, no signing key. **But** with DB write it can forge a deploy request and approval, which the ssh-worker will run (ARCHITECTURE.md §3, "plain statement"). It reads what `DATA_KEK` protects (TOTP seeds); report tokens are stored only as hashes, and no `HEALTH_TOKEN` or heartbeat key exists (decision 33). Without the mirror rules of §4.3 it could also write a `Release` row pointing at a foreign image and let the worker mirror it, so **an arbitrary image** would reach every server. The mirror rules close that path: the worker re-fetches `release.json` from GitHub itself and accepts only the platform's own GHCR refs. It cannot steal SSH keys or the features signing key. **Accepted risk (decision 26):** the `signer` re-checks database rows that `web` can write (requester, grants, step-up time, package, client state), so `web` can make it sign **any flags file for any client**: switch packages on or off, suspend or un-suspend, or turn a client's whole platform off (decision 30). The server's installer still refuses anything not signed by that key (design/phase-3.md §3.6) |
 | T6 | Code execution in `worker` (or the whole host) | **an arbitrary image deployed to every server**; with the host, also SSH key and features signing key theft (with the signing key, any flags file for any client; accepted, decision 26) | The worker holds the mirror (push) account and DB write. It can push any image under a release tag, with whatever labels deploy.sh expects, and queue deploys of it. **deploy.sh checks labels only**, so that image runs on every server it reaches, with the client's database and media. Closed only by the image-integrity gate (§4.4, P6 or P10), required **before the first live client**. Until then it is limited by: immutable tags (§4.3), per-server keys + `from=` pin (§4.2), edtech-ops running only `deploy vX.Y.Z` and `features install` (no shell), the shipped audit log, fleet key revocation ([BREAK_GLASS.md](BREAK_GLASS.md) §4) |
 | — | **Summary** | **T5 and T6 are different** | `web` alone (T5): any genuine mirrored release to any server, and any validly signed flags file for any client (accepted, decision 26); nothing else. `worker` or host (T6): an **arbitrary** image to every server, until the integrity gate ships. What holds in both: the server runs only deploy.sh; deploy.sh's migration gate, health check and automatic rollback; the shipped audit log; break-glass |
-| T7 | Compromised client server attacks the control plane | lateral movement | the only credentials on a server are: during a deploy, the pull password for its own three repositories (revoked at the end, §4.3); and the server's report token (decision 33), which can only post aggregate reports for that server (design/observability.md §5). No path from a server to the panel |
+| T7 | Compromised client server attacks the control plane | lateral movement | the only credentials on a server are: during a deploy, the pull password for its own three repositories (revoked at the end, §4.3); and the server's report token (decision 33), which can only post aggregate reports for that server, and only from that server's registered address (design/observability.md §5). No path from a server to the panel beyond the ingest endpoint, bounded by observability.md §5 |
 | T8 | Forged webhook / malicious release | untrusted code | HMAC before parsing; `release.json` re-fetched from the API; stable releases only; digests; staging first (decision 3); a human picks the version |
 | T9 | Compromised GitHub / CI | a "valid" malicious release | platform branch protection; staging, then UAT, then live with approval. The image-integrity gate (§4.4) does **not** help here: under option B, whoever controls GitHub Actions (or the signing environment's reviewers) signs any `release.json`, and deploy.sh accepts it. Narrowed only by the signing environment's required reviewers (PHASES.md gate) |
 | T10 | Secrets in logs, errors, backups | key exposure | write-only secret fields; a log redaction filter; backups hold ciphertext only; KEKs stored separately |
@@ -717,6 +717,34 @@ whole request, enforced by a watchdog that shuts the connection down at the dead
 stretch it), and a 45 s budget per cycle so one slow server never holds the others' alerts; every 60 s from beat; the body is read up to 4 KiB. A target that is not a public IP literal (loopback,
 private, link-local, documentation ranges, …) or has no valid domain is never contacted. A guard (`scan_probe_targets`)
 keeps name resolution, URL-level clients, weakened verification and credential headers out of the module.
+
+### 6.2g As built in observability O2 (the agent's reports: ingest, tokens, summaries)
+
+`monitoring/permission_catalog.py` adds `servers.secrets` (catalog v0, §6.2), scope `all`, **dangerous**, with the
+rules of `servers.set_host_key`: a grant needs the granter's step-up and waits 24 h, losing it ends the holder's
+sessions, and every use needs a fresh step-up (purpose `servers.secrets`, single use). It also needs a server reader
+permission to find the server.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list a server's report tokens (`GET /api/servers/<id>/report-tokens/`) | a server reader | key ids, dates and how each ended; never a token or its hash |
+| issue (`POST …/report-tokens/issue/`) | `servers.secrets` **and an Owner** (403 `token_owner_required`) until O2b delivers tokens over SSH | provisioned, ready or maintenance and not archived (409 `not_in_service`); no live token (409 `token_exists`); a fresh step-up |
+| rotate (`POST …/report-tokens/rotate/`) | the same | one live token (409 `no_token`); no rotation waiting (409 `rotation_pending`); a fresh step-up |
+| revoke (`POST …/report-tokens/revoke/`) | `servers.secrets` (no Owner needed, so a suspected compromise is cut by any holder) | a live token (409 `no_token`); a fresh step-up; every live token of the server ends at once |
+
+Issue and rotate answer the new token **once** (`Cache-Control: no-store`); the page shows it in a dialog and drops it
+when the dialog closes. The panel keeps the 12-character public key id and `SHA-256` of the 32-byte random secret, never
+the token. Audit: `report_token.issued` (`public_id`), `report_token.rotated` (`public_id`, `replaces`),
+`report_token.revoked` (`public_ids`, `reason`: `revoked` by a person; `rotated`, `unconfirmed` or `retired` by the
+system).
+
+**The ingest endpoint** (`POST /hooks/report/`, on the `HOOKS_DOMAIN` host only, with no IP allowlist): the token
+checked before the body (constant time on the hash); `401` with no body on failure; failures counted per address only
+for requests without a valid token (20 in 10 minutes block that address for an hour), a valid token never blocked; a
+report from any address but the server's registered IP refused (`403 wrong_source`) with a critical alert; 64 KB at the
+edge and again in Django, `application/json` only, no compression; 600 requests a minute in total and one live report
+per server per 50 s in Django; a strict schema refusing with one code; `seq`, stream, skew and late rules
+(design/observability.md §5). Nothing of a request is logged; the answer is `204` with no body or `{"code": ...}`.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 

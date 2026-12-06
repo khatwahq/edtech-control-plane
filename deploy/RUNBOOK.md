@@ -16,7 +16,8 @@ Words used below:
 
 ## 0. Before you start (on your computer)
 
-1. **DNS**: at your DNS provider, create an **A record** for `<domain>` pointing at the server's IPv4 address. Do **not**
+1. **DNS**: at your DNS provider, create an **A record** for `<domain>`, and one for `hooks.<domain>` (the agents'
+   report host, `HOOKS_DOMAIN`), pointing at the server's IPv4 address. Do **not**
    create an AAAA (IPv6) record: the panel listens on IPv4 only, and the allowlist (step 20) sees real addresses only on
    IPv4. Check it:
    ```sh
@@ -197,6 +198,8 @@ nano deploy/.env
 Fill these lines (after the `=`, no spaces, no quotes, unless the comment above the line says otherwise):
 
 - `PANEL_DOMAIN=` your `<domain>`, without `https://`.
+- `HOOKS_DOMAIN=` the agents' report host, for example `hooks.<domain>`: give it an A record to this server as well
+  (step 0). The edge gets its certificate itself; nothing listens there but the report path.
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`; and `EMAIL_PORT=` if it is not 587.
   If the SMTP password contains `$`, `#`, a space or `"`, write it in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` the platform repository as `owner/name`. Optionally `RELEASES_GITHUB_TOKEN=` (read-only).

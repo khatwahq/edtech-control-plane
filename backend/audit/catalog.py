@@ -152,6 +152,10 @@ _register("servers.host_key_changed", "Server address or SSH host-key fingerprin
 _register("servers.cost_updated", "Server cost edited", "fields")
 _register("servers.maintenance_started", "Server put in maintenance", "window_id", "planned_end", "owner_reentry")
 _register("servers.maintenance_ended", "Server maintenance ended (by hand, or expired)", "window_id", "expired")
+# report tokens (observability O2): the server and the tokens' public ids (their key ids) only, never a token
+_register("report_token.issued", "Report token issued (shown once to an Owner)", "public_id")
+_register("report_token.rotated", "Report token rotation started (the new token shown once)", "public_id", "replaces")
+_register("report_token.revoked", "Report token revoked (by a person, or by the system)", "public_ids", "reason")
 # release links (phase 2 PR 2d): ids only, never a tag or a URL
 _register("clients.pin_set", "Client pinned to a release", "release_id", "previous_release_id")
 _register("clients.pin_cleared", "Client's release pin cleared", "previous_release_id")

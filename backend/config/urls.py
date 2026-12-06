@@ -1,6 +1,7 @@
 from django.urls import include, path
 
 from core import views as core_views
+from monitoring import views as monitoring_views
 
 handler404 = "core.views.not_found"
 handler500 = "core.views.server_error"
@@ -13,4 +14,7 @@ urlpatterns = [
     path("api/", include("fleet.urls")),
     path("api/", include("releases.urls")),
     path("api/", include("notifications.urls")),
+    path("api/", include("monitoring.urls")),
+    # the agent's reports (design/observability.md §5): served on the hooks host only (deploy/edge/Caddyfile)
+    path("hooks/report/", monitoring_views.report, name="hooks-report"),
 ]

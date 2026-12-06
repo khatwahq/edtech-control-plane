@@ -331,6 +331,44 @@ Left by PR 3a, each for the PR named:
 - **Upgrade note**: production now refuses to start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Add both
   lines to `deploy/.env` (RUNBOOK step 9) before the update that brings PR 3a; `check-env.sh` reports them missing.
 
+### From: Review notes on PR #30, observability O1 (recorded 2026-12-06)
+
+Decided by Moataz on 2026-12-06: note 5 keeps the stricter rule (`servers.costs` plus a server read permission; the
+design wording is fixed in this commit); note 6 is accepted (client and TLS names in alert texts are fine). Open, for
+the PR named:
+
+- **O3. Down detection when the pool is congested** (note 1). Each server's probes run in parallel inside a 45 s cycle
+  budget; when many servers time out together, late probes count as `timeout`, and the same servers at the end of the
+  queue could build failure streaks. Size the pool from the fleet, or rotate the queue order each cycle.
+- **O3. A status read without a lock** (note 2). A cycle racing the start of maintenance can open one alert just as
+  the window begins. Harmless; read the status under the health lock if a rule ever needs it exact.
+- **O3. A server that loses its probe target** (note 3). Clearing a client's domain, or a server's address that is no
+  longer a public IP, silently resolves an open down alert and ends its outage (the edit itself is audited). Open a
+  warning "no probe target" for a `ready` server instead.
+- **O3. `maintenance.excess` after a server leaves the probe set** (note 4). `_sweep_others` does not close it; close
+  it there with the other rules.
+- **When an Owner-only channel exists. The 48 h-in-7-days warning** (note 7). §6.1 says "to Owners"; it goes to every
+  alert reader today, because there is no per-Owner channel.
+- **Done in this commit.** Note 5's wording: observability.md §1 and §7.3 now say that the cost needs a server read
+  permission as well; the `set_cost` docstring says the same.
+
+### Settled in observability O2 (2026-12-06)
+
+The owner's decisions on the PR #29 notes above, built in O2:
+
+- **Note 3, an unconfirmed rotation**: the new token is revoked after 7 days (reason `unconfirmed`, audited) with a
+  warning; the old one keeps working. The 24-hour warning stays.
+- **Note 4, the per-address block**: failures are counted, and addresses blocked, only for requests without a valid
+  token; a report with a valid token is never blocked by that rule.
+- **Note 5, a stolen token**: reports are accepted only from the server's registered IP; any other address is refused
+  and opens a critical alert. observability.md §9 now says what a token used from the server itself can still hide
+  (backup, features and image-digest failures) and that the outside probe still catches a dead server. Whether the
+  features check needs a second source stays with **O3** (3h's delivery confirmation).
+- **Note 6, T7 wording**: SECURITY_AND_PERMISSIONS.md T7 now says "no path beyond the ingest endpoint".
+- **Open, O2b. The report host on a shared server.** deploy/edge/Caddyfile.proxy serves the report path for a request
+  whose Host is `HOOKS_DOMAIN`, but host nginx has no server block (and no certificate) for that name yet. Add the
+  template and its RUNBOOK-shared-server steps with the first agent.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:

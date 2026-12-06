@@ -16,6 +16,13 @@ Rules (design/observability.md §6.1):
 - **TLS expiry**: under 14 days warning, under 3 days critical. **TLS names**: a name of the four missing, warning.
 - **renewal**: the provider renewal date 14 days away or less warning, 3 days or less (or passed) critical.
 - **maintenance excess**: more than 48 h of maintenance in 7 days, warning (never muted).
+- **agent silent** (O2): no live report for 5 minutes makes the state ``silent``; 15 minutes warning, 60 minutes
+  critical. Counted from the last live report, or from the issue of the oldest live token if it is newer; a server
+  with no live token expects no report. Not opened while the probe's down alert holds (the server is dead, not just
+  its agent), and muted in maintenance.
+
+Each cycle also ends tokens that need it (a rotation unconfirmed for 7 days, a server out of service), closes the
+"wrong source" alert after an hour without one, and the "guessing" alert after an hour under its limit.
 
 Muting: while a server is in ``maintenance`` the down, TLS and renewal alerts are not opened or raised; conditions are
 still recorded. When maintenance ends, the next cycle opens whatever is still true. Resolving is never muted.
@@ -43,7 +50,20 @@ from notifications import services as alerts
 from notifications.models import RANK, Alert, Severity, Subject
 
 from . import probes
-from .models import Outage, ProbeSample, ServerHealth, State, UptimeDay
+from .models import (
+    NUMBER_COLUMNS,
+    BackupRun,
+    MetricDay,
+    MetricHour,
+    Outage,
+    ProbeSample,
+    ReportSample,
+    ReportToken,
+    RouteStatHour,
+    ServerHealth,
+    State,
+    UptimeDay,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +88,15 @@ DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, MAINTENANCE_EXCESS = (
     "renewal.due",
     "maintenance.excess",
 )
-MUTED_IN_MAINTENANCE = frozenset({DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL})
+SILENT = "agent.silent"
+ROTATION, WRONG_SOURCE, GUESSING = "token.rotation", "report.source", "ingest.guessing"
+GUESS_LIMIT = 100
+MUTED_IN_MAINTENANCE = frozenset({DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, SILENT})
+SILENT_STATE, SILENT_WARNING, SILENT_CRITICAL = timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60)
+ROTATION_WARNING, ROTATION_LIMIT = timedelta(hours=24), timedelta(days=7)
+WRONG_SOURCE_QUIET = timedelta(hours=1)
+REPORTS_KEPT, ROUTES_KEPT, HOURS_KEPT = timedelta(hours=48), timedelta(days=30), timedelta(days=395)
+BACKUPS_KEPT, REVOKED_TOKENS_KEPT = timedelta(days=395), timedelta(days=365)
 LABELS = {probes.API: "the API health check", probes.SITE: "the website", probes.DASHBOARD: "the dashboard"}
 
 
@@ -190,6 +218,11 @@ def _cycle(now: datetime) -> int:
         except Exception:
             logger.exception("the probe cycle failed for server %s; the next cycle tries again", target.server_id)
     _sweep_others({target.server_id for target in found}, now)
+    for sweep in (_sweep_tokens, _sweep_ingest_alerts):
+        try:
+            sweep(now)
+        except Exception:
+            logger.exception("the %s sweep failed", sweep.__name__)
     return len(probed)
 
 
@@ -220,9 +253,11 @@ def _record(target: Target, outcome: Outcome | None, now: datetime) -> None:
     else:  # no target: nothing is known about the server from outside
         _reset_streaks(health)
     _down_rule(health, server, now)
-    _state(health, server, now)
+    silent_for = _silent_for(health, server.pk, now)
+    _state(health, server, now, silent=silent_for is not None and silent_for >= SILENT_STATE)
     health.save()
     _alerts(health, server, now)
+    _silent_alert(health, server, silent_for, now)
 
 
 def _streaks(health: ServerHealth, results: dict, now: datetime) -> None:
@@ -307,13 +342,15 @@ def _end_outage(server_id, now: datetime) -> None:
     Outage.objects.filter(server_id=server_id, ended_at__isnull=True).update(ended_at=now)
 
 
-def _state(health: ServerHealth, server: Server, now: datetime) -> None:
+def _state(health: ServerHealth, server: Server, now: datetime, *, silent: bool = False) -> None:
     if server.status == Server.Status.MAINTENANCE:
         state = State.MAINTENANCE
     elif health.target_error or health.last_probe_at is None:
         state = State.UNKNOWN
     elif health.down:
         state = State.DOWN
+    elif silent:
+        state = State.SILENT  # it answers from outside, but its agent has not reported for 5 minutes
     else:
         state = State.OK
     if state != health.state or health.since is None:
@@ -417,7 +454,7 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
     for a server that left (archived, decommissioned, back to an earlier status)."""
     # guard: unscoped-ok: system sweep over servers outside the probe set
     others = Server.objects.select_related("client").exclude(pk__in=probed_ids)
-    kinds = [DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL]
+    kinds = [DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, SILENT]
     # guard: unscoped-ok: system read: the servers that have an open alert of this module
     open_alerts = Alert.objects.filter(resolved_at__isnull=True, subject_type=Subject.SERVER, kind__in=kinds)
     with_alerts = set(open_alerts.values_list("subject_id", flat=True))
@@ -433,7 +470,7 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
                 if health.state != State.UNKNOWN:
                     health.state, health.since = State.UNKNOWN, now
                 health.save()
-                for kind in (DOWN, TLS_EXPIRY, TLS_NAMES):
+                for kind in (DOWN, TLS_EXPIRY, TLS_NAMES, SILENT):
                     _clear(kind, server.pk)
                 _renewal_alert(server, now, muted=False)
         except Exception:
@@ -441,12 +478,183 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
 
 
 def prune(now: datetime | None = None, batch: int = 10_000) -> int:
-    """Daily: probe samples older than 30 days, in batches. Returns how many were deleted."""
-    cutoff = (now or timezone.now()) - SAMPLES_KEPT
+    """Daily retention (design/observability.md §4), in batches: probe samples 30 days, report samples 48 h, route
+    statistics 30 days, hourly metrics and backup runs 13 months, revoked report tokens a year. Returns how many rows
+    were deleted."""
+    now = now or timezone.now()
+    tables = [
+        (ProbeSample, "at", SAMPLES_KEPT, {}),
+        (ReportSample, "sampled_at", REPORTS_KEPT, {}),
+        (RouteStatHour, "hour", ROUTES_KEPT, {}),
+        (MetricHour, "hour", HOURS_KEPT, {}),
+        (BackupRun, "stamp", BACKUPS_KEPT, {}),
+        (ReportToken, "revoked_at", REVOKED_TOKENS_KEPT, {"revoked_at__isnull": False}),
+    ]
     deleted = 0
-    while True:
-        # guard: unscoped-ok: system retention sweep
-        ids = list(ProbeSample.objects.filter(at__lt=cutoff).values_list("pk", flat=True)[:batch])
-        if not ids:
-            return deleted
-        deleted += ProbeSample.objects.filter(pk__in=ids).delete()[0]  # guard: unscoped-ok: system retention sweep
+    for model, field, kept, extra in tables:
+        while True:
+            # guard: unscoped-ok: system retention sweep
+            old = model.objects.filter(**{f"{field}__lt": now - kept}, **extra)
+            ids = list(old.values_list("pk", flat=True)[:batch])
+            if not ids:
+                break
+            deleted += model.objects.filter(pk__in=ids).delete()[0]  # guard: unscoped-ok: system retention sweep
+    return deleted
+
+
+# --- the agent's silence and the token sweeps (O2) ----------------------------------------------------------------
+
+
+def _silent_for(health: ServerHealth, server_id, now: datetime) -> timedelta | None:
+    """How long the agent has been silent, or None when no report is expected (no live token)."""
+    # guard: unscoped-ok: system read of the server's live tokens
+    issued = ReportToken.objects.filter(server_id=server_id, revoked_at__isnull=True).values_list(
+        "created_at", flat=True
+    )
+    oldest = min(issued, default=None)
+    if oldest is None:
+        return None
+    since = max(oldest, health.last_report_at) if health.last_report_at else oldest
+    return now - since
+
+
+def _silent_alert(health: ServerHealth, server: Server, silent_for: timedelta | None, now: datetime) -> None:
+    window = open_window(server) if server.status == Server.Status.MAINTENANCE else None
+    muted = window is not None and window.planned_end > now
+    if silent_for is None or silent_for < SILENT_WARNING or health.down:
+        _clear(SILENT, server.pk)  # nothing expected, recent enough, or dead: the down alert speaks instead
+        return
+    severity = Severity.CRITICAL if silent_for >= SILENT_CRITICAL else Severity.WARNING
+    minutes = int(silent_for.total_seconds() // 60)
+    text = f"The agent of server {_label(server)} has sent no report for {minutes} minutes; the server still answers."
+    _open(SILENT, severity, server, text, muted)
+
+
+def _sweep_tokens(now: datetime) -> None:
+    """Rotations unconfirmed for 24 h (warning) or 7 days (the new token revoked, warning); every live token of a
+    server out of service (archived, decommissioned, back before ``provisioned``) revoked."""
+    from . import tokens  # tokens imports nothing of this module; local to keep the import order simple
+
+    # guard: unscoped-ok: system sweep over pending rotations
+    pending = ReportToken.objects.select_related("server", "server__client").filter(
+        revoked_at__isnull=True, replaces__isnull=False, created_at__lte=now - ROTATION_WARNING
+    )
+    for token in pending:
+        try:
+            with transaction.atomic(), audit.batch():
+                # guard: unscoped-ok: the pending token, locked
+                rows = ReportToken.objects.select_for_update(no_key=True).filter(pk=token.pk)
+                locked = list(rows.filter(revoked_at__isnull=True))
+                if not locked or locked[0].replaces_id is None:
+                    continue
+                if now - token.created_at >= ROTATION_LIMIT:
+                    tokens.end_by_system(token.server_id, locked, ReportToken.End.UNCONFIRMED)
+                    _clear(ROTATION, token.server_id)  # the 24-hour warning gives way to a new one that says so
+                    text = (
+                        f"The new report token of server {_label(token.server)} sent no report within 7 days and was "
+                        "revoked; the old token keeps working. Rotate again and check the delivery."
+                    )
+                else:
+                    text = (
+                        f"The new report token of server {_label(token.server)} has sent no report for 24 hours: the "
+                        "delivery may have failed (the old token keeps working)."
+                    )
+                _open(ROTATION, Severity.WARNING, token.server, text, muted=False)
+        except Exception:
+            logger.exception("the token sweep failed for token %s", token.pk)
+    # guard: unscoped-ok: system sweep over the live tokens of servers out of service
+    stray = ReportToken.objects.filter(revoked_at__isnull=True).exclude(
+        server__status__in=tokens.IN_SERVICE, server__archived_at__isnull=True
+    )
+    for server_id in set(stray.values_list("server_id", flat=True)):
+        try:
+            with transaction.atomic(), audit.batch():
+                tokens.end_by_system(server_id, tokens.live_tokens(server_id, lock=True), ReportToken.End.RETIRED)
+        except Exception:
+            logger.exception("retiring the report tokens of server %s failed", server_id)
+
+
+def _sweep_ingest_alerts(now: datetime) -> None:
+    from django.core.cache import cache
+
+    # guard: unscoped-ok: system read of the servers whose last wrong-source report is an hour old
+    quiet = ServerHealth.objects.filter(wrong_source_at__lte=now - WRONG_SOURCE_QUIET).values_list(
+        "server_id", flat=True
+    )
+    for server_id in list(quiet):
+        try:
+            with transaction.atomic(), audit.batch():
+                # Checked again under the lock: a wrong-source report that committed after the read above moves
+                # wrong_source_at forward, and then the alert stays open.
+                # guard: unscoped-ok: the health row, locked and re-checked
+                row = ServerHealth.objects.select_for_update().filter(server_id=server_id)
+                if row.filter(wrong_source_at__lte=now - WRONG_SOURCE_QUIET).update(wrong_source_at=None):
+                    _clear(WRONG_SOURCE, server_id)
+        except Exception:
+            logger.exception("closing the wrong-source alert of server %s failed", server_id)
+    hour = int(now.timestamp() // 3600)
+    recent = [cache.get(f"ingest:fail:total:{h}") or 0 for h in (hour, hour - 1)]
+    if max(recent) < GUESS_LIMIT:
+        alerts.resolve_alert(alerts.default_dedupe(GUESSING, Subject.PANEL, None))
+
+
+# --- rollups (hourly, nightly) -------------------------------------------------------------------------------------
+
+
+def rollup(now: datetime | None = None, hours: int = 3) -> int:
+    """Hourly: ``MetricHour`` for the last ``hours`` hours (the current one included), rebuilt from the samples so a
+    late report still counts; then ``MetricDay`` for yesterday and today from the hours. Returns the hour rows written.
+    """
+    from django.db.models import Avg, Count, Max, Min
+    from django.db.models.functions import TruncHour
+
+    now = now or timezone.now()
+    start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=hours - 1)
+    aggregates = {"n": Count("id")}
+    for column in NUMBER_COLUMNS:
+        aggregates |= {f"{column}__min": Min(column), f"{column}__avg": Avg(column), f"{column}__max": Max(column)}
+    # guard: unscoped-ok: system rollup over every server's samples
+    recent = ReportSample.objects.filter(sampled_at__gte=start)
+    rows = recent.annotate(bucket=TruncHour("sampled_at")).values("server_id", "bucket").annotate(**aggregates)
+    written = 0
+    for row in rows:
+        stats = {
+            column: [_round(row[f"{column}__min"]), _round(row[f"{column}__avg"]), _round(row[f"{column}__max"])]
+            for column in NUMBER_COLUMNS
+            if row[f"{column}__avg"] is not None
+        }
+        # guard: unscoped-ok: system write
+        MetricHour.objects.update_or_create(
+            server_id=row["server_id"], hour=row["bucket"], defaults={"samples": row["n"], "stats": stats}
+        )
+        written += 1
+    for day in {(now - timedelta(days=1)).date(), now.date()}:
+        _rollup_day(day)
+    return written
+
+
+def _round(value):
+    return None if value is None else round(float(value), 3)
+
+
+def _rollup_day(day) -> None:
+    # guard: unscoped-ok: system rollup over every server's hours of one day
+    hours = MetricHour.objects.filter(hour__date=day).order_by("server_id", "hour")
+    by_server: dict = {}
+    for hour in hours:
+        by_server.setdefault(hour.server_id, []).append(hour)
+    for server_id, rows in by_server.items():
+        samples = sum(row.samples for row in rows)
+        stats = {}
+        for column in NUMBER_COLUMNS:
+            parts = [(row.samples, row.stats[column]) for row in rows if column in row.stats]
+            if not parts:
+                continue
+            weight = sum(n for n, _ in parts)
+            stats[column] = [
+                min(value[0] for _, value in parts),
+                round(sum(n * value[1] for n, value in parts) / weight, 3),
+                max(value[2] for _, value in parts),
+            ]
+        # guard: unscoped-ok: system write
+        MetricDay.objects.update_or_create(server_id=server_id, day=day, defaults={"samples": samples, "stats": stats})

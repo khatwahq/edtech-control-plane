@@ -36,7 +36,7 @@ are never edited by hand; where both exist the page shows both and flags a diffe
 | domain | `Client.domain` (new; planned in DATA_MODEL.md, never built) | entered | `^[a-z0-9-]+(\.[a-z0-9-]+)+$`, lower case, no scheme or path; the probe's TLS names derive from it (§2.1) |
 | SSH: host-key fingerprint, user | `Server.ssh_host_key_fingerprint` (exists); the user is always `edtech-ops` (decision 25) | entered at bootstrap, pinned (decision 20) | **never** a private key or password here; the SSH private key is the separate `ServerCredential` of decision 25, never shown |
 | renewal date | `Server.renewal_date` (exists) | entered | an alert 14 and 3 days before (§6) |
-| cost | `Server.cost_amount`, `cost_currency`, `cost_period` (new: month/year) | entered | seen and edited only with `servers.costs` (§7.3) |
+| cost | `Server.cost_amount`, `cost_currency`, `cost_period` (new: month/year) | entered | seen and edited only with `servers.costs` together with a server read permission (§7.3) |
 | installed version | `Server.installed_release` (exists, set by deploys) | entered by the deploy engine **and** reported | a mismatch is `degraded` (phase-3.md §6.2), now without any token (§2.2) |
 | image digests | reported | reported | compared with the release's digests (`Release`, phase 2); a foreign digest is critical |
 | features file: version, expiry, enabled keys | `FeatureFile` (3d) **and** reported | both | the server's own reading of its installed file; a difference to what the panel signed is critical (phase-3.md §6.2 "features delivery") |
@@ -179,28 +179,48 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 - The header is checked **before** the body is read.
 - **Failures.** A failure answers `401` with no detail. The source address is the client address Django already uses
   for its throttles, under the forwarded-header rules of SECURITY_AND_PERMISSIONS.md §2 (the edge replaces any
-  `X-Forwarded-For` a client sends, so a caller cannot choose its own address). Failures are counted per source address for this path only: 20 in 10 minutes block that address on
-  `/hooks/report/` for 1 hour. The block does not touch `/hooks/github/` or any other path. 100 failures an hour in total
-  open a warning alert (someone is guessing). A valid report from an address other than the server's recorded IP is
-  accepted and shown as drift (a warning), because a server's egress address can change.
+  `X-Forwarded-For` a client sends, so a caller cannot choose its own address). Failures are counted per source
+  address for this path only, and **only for requests without a valid token**: 20 in 10 minutes block that address on
+  `/hooks/report/` for 1 hour (`429`). A report with a valid token is never blocked by this rule, so a guesser sharing
+  a server's address cannot cut that server off (decided 2026-12-06, PR #29 note 4). The block does not touch
+  `/hooks/github/` or any other path. 100 failures an hour in total open a warning alert (someone is guessing); it
+  clears once an hour passes under that count.
+- **Source address (decided 2026-12-06, PR #29 note 5).** A report is accepted only from its server's registered IP
+  (`Server.address`), read under the same forwarded-header rules. From any other address it is refused
+  (`403 wrong_source`, not stored) and a **critical** alert opens: the token is being used somewhere else (or the
+  server's address changed without its record). The alert names the server, never an address, and clears after an
+  hour without another such report. A server whose egress address changes needs its record changed
+  (`servers.set_host_key`) before its reports are accepted again.
 - **Issue and rotation.** The panel makes the token in memory, sends it to the server over the SSH channel on stdin with
   the fixed dispatcher command `report-token install` (decision 25 as amended), stores only the hash, and forgets the
-  secret. At bootstrap the first token goes with the other per-server values (WORKFLOWS.md §4). Rotation issues a
+  secret. At bootstrap the first token goes with the other per-server values (WORKFLOWS.md §4). **Until that delivery
+  exists (O2b)**, a new token is shown **once** to an **Owner** holding `servers.secrets`, after a fresh step-up
+  (purpose `servers.secrets`), in an answer marked `Cache-Control: no-store`; the Owner installs it by hand. Issue
+  and rotate are refused to anyone else (`token_owner_required`). Rotation issues a
   second token and delivers it; **the old one is revoked only after the first report signed with the new one
   arrives**. If none arrives within 24 h, both stay live and a warning alert "token rotation not confirmed" opens
-  (delivery failed; the server keeps reporting with the old token). An explicit **revoke** (suspected compromise)
+  (delivery failed; the server keeps reporting with the old token). **After 7 days without one, the new token is
+  revoked** (reason `unconfirmed`, audited, by the system) and a warning says so; the old token keeps working
+  (decided 2026-12-06, PR #29 note 3). An explicit **revoke** (suspected compromise)
   revokes at once, whatever the rotation state; the server is then silent until a new token is delivered. Issue,
-  rotate and revoke need `servers.secrets` (existing, dangerous) and are audited (`report_token.issued`, `.rotated`,
-  `.revoked`: server and key id only). Offboarding and decommissioning revoke it (WORKFLOWS.md §12).
-- **Never** shown in the UI, returned by an API, logged, audited or put in an alert; the agent's env file on the
-  server is root-readable only (0600).
+  rotate and revoke need `servers.secrets` (dangerous, with the rules of `servers.set_host_key`: a grant waits 24 h,
+  losing it ends the holder's sessions, each use needs a fresh step-up) and are audited (`report_token.issued`,
+  `.rotated`, `.revoked`: the server and the tokens' public key ids only, as `public_id(s)`). A server leaving service
+  (archived, decommissioned, or back before `provisioned`) has its tokens revoked by the next cycle (reason
+  `retired`). Offboarding and decommissioning revoke it (WORKFLOWS.md §12).
+- **Never** logged, audited, put in an alert or returned twice: apart from the one answer above while O2b is not
+  built, no page or API shows it. The agent's env file on the server is root-readable only (0600).
 
 ### 5.2 Limits
 
 - One live report per server per 50 s (a second one inside 50 s gets `429`); spooled late reports (§5.5) are capped at
   10 a minute.
 - Body ≤ 64 KB, `Content-Type: application/json`, no compression accepted (no decompression bombs).
-- The edge (Caddy) limits the path to 600 requests a minute in total and the body to 64 KB before Django sees it.
+- **Where each limit lives** (decided 2026-12-06): the edge (Caddy, `deploy/edge/Caddyfile`, the `HOOKS_DOMAIN`
+  site) refuses bodies over 64 KB with `413` and routes only `/hooks/report/` on that host. Caddy has no rate limiter
+  without a plugin, so the **600 requests a minute in total** and the per-server limits above are Django's
+  (`monitoring/ingest.py`, in the cache), checked before the body is read. Django checks the 64 KB again from
+  `Content-Length` (`411` without one).
 
 ### 5.3 Schema validation
 
@@ -372,7 +392,7 @@ panel's language.
 | Permission | Scopes | Dangerous | What |
 | --- | --- | --- | --- |
 | `monitoring.limits` | all | no | edit alert thresholds and per-server overrides inside the hard bounds of §6.2 |
-| `servers.costs` | all | no | see and edit server cost fields |
+| `servers.costs` | all | no | see and edit server cost fields; the server itself is found through a server read permission (`servers.view` or another reader), so `servers.costs` alone reads nothing (decided 2026-12-06, PR #30 note 5) |
 | `clients.business_metrics` | all, own | no | see a client's business page |
 
 ## 8. The work, split by repository
@@ -409,7 +429,7 @@ there is no `/hooks/backup/` endpoint). 3f needs O1 (the deploy window mutes O1'
 | If this is stolen | They get | What holds |
 | --- | --- | --- |
 | the panel database | token hashes, the inventory, samples | no token can be rebuilt from a hash; no server can be read; the SSH keys stay in the vault under `SSH_KEK` (decision 25); no `HEALTH_TOKEN` or heartbeat key exists any more |
-| one server's token | can post fake reports for that one server | it cannot read anything; reports are bounded by the schema and the rate limit; the external probe still sees the real server, and a forged "all healthy" cannot hide a dead server; revoke is one action |
+| one server's token | can post fake reports for that one server, **but only from that server's registered address** | used from anywhere else it is refused and a critical alert opens; it cannot read anything; reports are bounded by the schema and the rate limit; revoke is one action. **What it can still do from the server itself** (a compromised server, or someone on it): post false values, so it **can hide backup, feature-file and image-digest failures** and other inside-only numbers until the rules of O3 cross-check them; the external probe still sees the real server, so a forged "all healthy" **cannot hide a dead server** |
 | the ingest endpoint | a public URL | auth before the body, size and rate limits at the edge and in Django, a strict schema, no answer body |
 | a compromised platform server | its own token and agent | the same as one token; it cannot reach another server's data or the panel's API (SECURITY_AND_PERMISSIONS.md T7) |
 | another container on a platform server | the internal network | A1 needs its own network and the shared secret; its answer holds aggregates only |
