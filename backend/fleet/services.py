@@ -641,8 +641,8 @@ def set_installed(actor, server: Server, *, release_id, version: int | None, req
 
 @audit.refusals("servers.cost_updated", target_type="server", target_arg="server")
 def set_cost(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
-    """Sets or clears what a server costs (all three fields, or none): ``servers.costs`` only, so someone who keeps
-    the books needs no technical permission to edit (design/observability.md §7.3). The audit keeps field names only."""
+    """Sets or clears what a server costs (all three fields, or none): ``servers.costs``, with the server found through
+    the caller's own server read permission (design/observability.md §7.3). The audit keeps field names only."""
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.costs")

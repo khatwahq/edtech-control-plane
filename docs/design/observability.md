@@ -36,7 +36,7 @@ are never edited by hand; where both exist the page shows both and flags a diffe
 | domain | `Client.domain` (new; planned in DATA_MODEL.md, never built) | entered | `^[a-z0-9-]+(\.[a-z0-9-]+)+$`, lower case, no scheme or path; the probe's TLS names derive from it (§2.1) |
 | SSH: host-key fingerprint, user | `Server.ssh_host_key_fingerprint` (exists); the user is always `edtech-ops` (decision 25) | entered at bootstrap, pinned (decision 20) | **never** a private key or password here; the SSH private key is the separate `ServerCredential` of decision 25, never shown |
 | renewal date | `Server.renewal_date` (exists) | entered | an alert 14 and 3 days before (§6) |
-| cost | `Server.cost_amount`, `cost_currency`, `cost_period` (new: month/year) | entered | seen and edited only with `servers.costs` (§7.3) |
+| cost | `Server.cost_amount`, `cost_currency`, `cost_period` (new: month/year) | entered | seen and edited only with `servers.costs` together with a server read permission (§7.3) |
 | installed version | `Server.installed_release` (exists, set by deploys) | entered by the deploy engine **and** reported | a mismatch is `degraded` (phase-3.md §6.2), now without any token (§2.2) |
 | image digests | reported | reported | compared with the release's digests (`Release`, phase 2); a foreign digest is critical |
 | features file: version, expiry, enabled keys | `FeatureFile` (3d) **and** reported | both | the server's own reading of its installed file; a difference to what the panel signed is critical (phase-3.md §6.2 "features delivery") |
@@ -372,7 +372,7 @@ panel's language.
 | Permission | Scopes | Dangerous | What |
 | --- | --- | --- | --- |
 | `monitoring.limits` | all | no | edit alert thresholds and per-server overrides inside the hard bounds of §6.2 |
-| `servers.costs` | all | no | see and edit server cost fields |
+| `servers.costs` | all | no | see and edit server cost fields; the server itself is found through a server read permission (`servers.view` or another reader), so `servers.costs` alone reads nothing (decided 2026-12-06, PR #30 note 5) |
 | `clients.business_metrics` | all, own | no | see a client's business page |
 
 ## 8. The work, split by repository

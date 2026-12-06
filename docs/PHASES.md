@@ -331,6 +331,27 @@ Left by PR 3a, each for the PR named:
 - **Upgrade note**: production now refuses to start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Add both
   lines to `deploy/.env` (RUNBOOK step 9) before the update that brings PR 3a; `check-env.sh` reports them missing.
 
+### From: Review notes on PR #30, observability O1 (recorded 2026-12-06)
+
+Decided by Moataz on 2026-12-06: note 5 keeps the stricter rule (`servers.costs` plus a server read permission; the
+design wording is fixed in this commit); note 6 is accepted (client and TLS names in alert texts are fine). Open, for
+the PR named:
+
+- **O3. Down detection when the pool is congested** (note 1). Each server's probes run in parallel inside a 45 s cycle
+  budget; when many servers time out together, late probes count as `timeout`, and the same servers at the end of the
+  queue could build failure streaks. Size the pool from the fleet, or rotate the queue order each cycle.
+- **O3. A status read without a lock** (note 2). A cycle racing the start of maintenance can open one alert just as
+  the window begins. Harmless; read the status under the health lock if a rule ever needs it exact.
+- **O3. A server that loses its probe target** (note 3). Clearing a client's domain, or a server's address that is no
+  longer a public IP, silently resolves an open down alert and ends its outage (the edit itself is audited). Open a
+  warning "no probe target" for a `ready` server instead.
+- **O3. `maintenance.excess` after a server leaves the probe set** (note 4). `_sweep_others` does not close it; close
+  it there with the other rules.
+- **When an Owner-only channel exists. The 48 h-in-7-days warning** (note 7). §6.1 says "to Owners"; it goes to every
+  alert reader today, because there is no per-Owner channel.
+- **Done in this commit.** Note 5's wording: observability.md §1 and §7.3 now say that the cost needs a server read
+  permission as well; the `set_cost` docstring says the same.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:
