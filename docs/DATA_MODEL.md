@@ -157,6 +157,19 @@ O1 adds entered inventory facts to fleet and the outside probe. Reported facts a
 | `Outage` | → Server, started_at, ended_at, probe (the first that failed), cause (`down`, later `silent`, `deploy`) | opened with the down state (from the first failed check of the streak), closed when it clears; at most one open per server. Kept for the life of the client |
 | `UptimeDay` | → Server, day (UTC), probed, up | cycles run and cycles where all three probes answered; unique per server and day. Kept for the life of the client |
 
+### The agent's reports as built (observability O2; design/observability.md §4, §5)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `ServerHealth` (added) | last_report_at, current (the last live report's typed values and lists; never business values), skew_seconds and skew_in_row, refused_in_row, ignored_in_row, late_minute and late_count, wrong_source_at | written by live reports only (a late report touches only its counters). `silent` is set by the cycle: a live token and no live report for 5 minutes, unless the server is down, unknown or in maintenance |
+| `ReportToken` | → Server (`PROTECT`), key_id (12 letters and digits, unique, public), secret_sha256 (64 hex), created_by (→ StaffUser, null for none), replaces (→ ReportToken: the token a rotation replaces, cleared once confirmed), first_used_at, last_used_at, revoked_at, ended (`rotated`/`revoked`/`unconfirmed`/`retired`) | the token is never stored: its secret cannot be rebuilt from the hash (decision 33). `ended` set exactly when `revoked_at` is (database check). At most two live per server (one rotation). Revoked rows are pruned after a year |
+| `ReportStream` | → ReportToken, stream (16–64 characters), last_seq, started_at, retired_at | unique (token, stream); at most one current stream per token (partial unique index). A new stream retires the current one; a retired stream's reports are refused |
+| `ReportSample` | → Server, sampled_at (receive time minus `age_s`), received_at, stream, seq, late, detail (os, kernel, mounts, containers, docker, queues, the last beat run, public ports, error groups, release; JSON); one nullable column per reported number (51) and flag (6) | one row per stored report; pruned after 48 h. Index (server, sampled_at) |
+| `RouteStatHour` | → Server, hour, route (a route template), requests, p95_ms, mean_ms, max_ms, http_4xx, http_5xx | unique (server, hour, route); the latest report of an hour replaces that hour's rows. 30 days |
+| `MetricHour` | → Server, hour, samples, stats (`{column: [min, mean, max]}`) | unique (server, hour); rebuilt each hour for the last 3 hours, so a late report still counts. 13 months |
+| `MetricDay` | → Server, day, samples, stats (the hours, weighted by samples) | unique (server, day); kept for the life of the client |
+| `BackupRun` | → Server, kind (`nightly`/`predeploy`/`offsite`), stamp, ok, size_bytes, dump_entries, reported_at | unique (server, kind, stamp): a run reported again is one row. 13 months |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3

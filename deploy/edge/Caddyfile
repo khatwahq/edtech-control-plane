@@ -7,6 +7,8 @@
 #   PANEL_ALLOWED_IPS    space-separated addresses or CIDR ranges allowed to reach the panel. compose turns an empty
 #                        value into "0.0.0.0/0 ::/0" (everyone): the allowlist is off until it is filled (decision 10).
 #   PANEL_HSTS_SECONDS   HSTS max-age. compose passes DJANGO_HSTS_SECONDS (default 300), the same value Django uses.
+#   HOOKS_DOMAIN         the hostname the servers' agents post their reports to (hooks.<panel domain>, for example). It
+#                        gets its own certificate, and no IP allowlist: the report token is the credential there.
 #
 # Headers: the edge adds none of the SPA's or the API's own headers. The SPA image sets its CSP, Permissions-Policy and
 # the rest; Django sets its own on /api/. The edge sets only Strict-Transport-Security, and only when the response has
@@ -54,5 +56,23 @@ http://127.0.0.1:2080 {
 
 		# Everything else: the SPA image, which sets its own security headers.
 		reverse_proxy spa:8080
+	}
+}
+
+# The agents' reports (docs/design/observability.md §5): a host of its own, so the panel's IP allowlist never blocks a
+# server. One path is served; everything else is a bare 404. Bodies above 64 KB are refused here with 413; the request
+# rates (600 a minute in all, one live report per server per 50 s) and the token checks are Django's (monitoring/ingest).
+{$HOOKS_DOMAIN} {
+	header -Server
+
+	request_body {
+		max_size 64KB
+	}
+
+	route {
+		reverse_proxy /hooks/report/ backend:8000
+		respond 404 {
+			close
+		}
 	}
 }

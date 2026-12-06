@@ -869,12 +869,20 @@ def scan_audit_writers(source: str, path: Path, owner: str | None = None) -> lis
 # --- 11. no credentials in models: only accounts holds credential material (hashed or encrypted) --------------------
 #
 # DECISIONS.md decision 17: the panel never stores a password, private key, API token, SSH key or cloud-provider key.
-# A model field whose name suggests one fails, in every app but ``accounts`` (staff credentials, decision 9). Two names
-# are reviewed exceptions: an audit row's ``key_id`` (which key of the ring made the hash, not a key) and a server's
-# ``ssh_host_key_fingerprint`` (public: what ``ssh-keygen -lf`` prints).
+# A model field whose name suggests one fails, in every app but ``accounts`` (staff credentials, decision 9). Reviewed
+# exceptions: an audit row's ``key_id`` (which key of the ring made the hash, not a key), a server's
+# ``ssh_host_key_fingerprint`` (public: what ``ssh-keygen -lf`` prints), and a report token's ``key_id`` and
+# ``secret_sha256`` (a public id and a one-way hash of a random secret; observability O2).
 
 CREDENTIAL_APPS = {"accounts"}
-ALLOWED_CREDENTIAL_LIKE_FIELDS = {("audit", "key_id"), ("fleet", "ssh_host_key_fingerprint")}
+ALLOWED_CREDENTIAL_LIKE_FIELDS = {
+    ("audit", "key_id"),
+    ("fleet", "ssh_host_key_fingerprint"),
+    # observability O2: a report token's public id and the SHA-256 of its random 32-byte secret; the token cannot be
+    # rebuilt from them (design/observability.md §11, decision 33)
+    ("monitoring", "key_id"),
+    ("monitoring", "secret_sha256"),
+}
 _CREDENTIAL_NAME = re.compile(
     r"pass|secret|token|private|credential|cert|otp|seed|cookie|pem|nonce|cipher|hmac|apikey|api_key|access_key"
     r"|ssh_key|(^|_)keys?(_|$)",

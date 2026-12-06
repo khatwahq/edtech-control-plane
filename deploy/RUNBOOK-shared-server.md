@@ -177,6 +177,8 @@ Fill these lines (after the `=`, no spaces, no quotes unless the comment above t
 
 - `PANEL_MODE=proxy` (this is what makes the backup script and the checks use proxy mode).
 - `PANEL_DOMAIN=panel.213-199-62-206.sslip.io`
+- `HOOKS_DOMAIN=hooks.panel.213-199-62-206.sslip.io` (the agents' report host; the host nginx site for it comes with
+  the first agent, docs/PHASES.md O2b. Until then nothing reaches it and it costs nothing.)
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`, and `EMAIL_PORT=` if not 587. A
   password with `$`, `#`, a space or `"` goes in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` as `owner/name`; optionally `RELEASES_GITHUB_TOKEN=` (read-only).

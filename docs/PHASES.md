@@ -352,6 +352,23 @@ the PR named:
 - **Done in this commit.** Note 5's wording: observability.md §1 and §7.3 now say that the cost needs a server read
   permission as well; the `set_cost` docstring says the same.
 
+### Settled in observability O2 (2026-12-06)
+
+The owner's decisions on the PR #29 notes above, built in O2:
+
+- **Note 3, an unconfirmed rotation**: the new token is revoked after 7 days (reason `unconfirmed`, audited) with a
+  warning; the old one keeps working. The 24-hour warning stays.
+- **Note 4, the per-address block**: failures are counted, and addresses blocked, only for requests without a valid
+  token; a report with a valid token is never blocked by that rule.
+- **Note 5, a stolen token**: reports are accepted only from the server's registered IP; any other address is refused
+  and opens a critical alert. observability.md §9 now says what a token used from the server itself can still hide
+  (backup, features and image-digest failures) and that the outside probe still catches a dead server. Whether the
+  features check needs a second source stays with **O3** (3h's delivery confirmation).
+- **Note 6, T7 wording**: SECURITY_AND_PERMISSIONS.md T7 now says "no path beyond the ingest endpoint".
+- **Open, O2b. The report host on a shared server.** deploy/edge/Caddyfile.proxy serves the report path for a request
+  whose Host is `HOOKS_DOMAIN`, but host nginx has no server block (and no certificate) for that name yet. Add the
+  template and its RUNBOOK-shared-server steps with the first agent.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:

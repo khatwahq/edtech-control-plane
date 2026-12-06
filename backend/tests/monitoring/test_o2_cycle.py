@@ -1,0 +1,239 @@
+"""What the probe cycle does with the agent's reports (observability O2): the "agent silent" state and alert, the token
+sweeps (an unconfirmed rotation, a server out of service), the ingest alerts that clear with quiet, the hourly and daily
+summaries and the retention of every table."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from django.core.cache import cache
+
+from audit.models import AuditEvent
+from fleet.models import MaintenanceWindow, Server
+from monitoring import services, tokens
+from monitoring.models import (
+    BackupRun,
+    MetricDay,
+    MetricHour,
+    ReportSample,
+    ReportToken,
+    RouteStatHour,
+    ServerHealth,
+)
+from notifications import services as alerts
+from notifications.models import Alert, Severity, Subject
+
+from .conftest import DOMAIN, IP, make_client, make_server
+
+pytestmark = pytest.mark.django_db
+T0 = datetime(2027, 3, 1, 10, 0, tzinfo=UTC)
+
+
+def minute(n: float) -> datetime:
+    return T0 + timedelta(minutes=n)
+
+
+@pytest.fixture(autouse=True)
+def _pinned(net):
+    net.now = T0
+    cache.clear()
+
+
+@pytest.fixture
+def server(db):
+    return make_server(client=make_client(domain=DOMAIN), status="ready", address=IP)
+
+
+def token(server, *, created=T0, replaces=None) -> ReportToken:
+    row = tokens._new(server, None, replaces=replaces).token
+    ReportToken.objects.filter(pk=row.pk).update(created_at=created)  # guard: unscoped-ok: test
+    row.refresh_from_db()
+    return row
+
+
+def health(server) -> ServerHealth:
+    return ServerHealth.objects.get(server=server)  # guard: unscoped-ok: test
+
+
+def reported(server, at) -> None:
+    ServerHealth.objects.filter(server=server).update(last_report_at=at)  # guard: unscoped-ok: test
+
+
+def open_alerts(kind):
+    return list(Alert.objects.filter(kind=kind, resolved_at__isnull=True))  # guard: unscoped-ok: test
+
+
+# --- the agent's silence ---------------------------------------------------------------------------------------------
+
+
+def test_no_live_token_means_no_report_is_expected(net, server):
+    net.healthy()
+    services.run_cycle(minute(120))
+    assert health(server).state == "ok" and not open_alerts(services.SILENT)
+
+
+def test_silence_is_counted_from_the_last_report_or_the_token(net, server):
+    net.healthy()
+    token(server)
+    services.run_cycle(minute(4))
+    assert health(server).state == "ok"
+    services.run_cycle(minute(5))
+    assert health(server).state == "silent" and not open_alerts(services.SILENT)
+    services.run_cycle(minute(15))
+    (alert,) = open_alerts(services.SILENT)
+    assert alert.severity == "warning" and "15 minutes" in alert.text
+    services.run_cycle(minute(60))
+    assert open_alerts(services.SILENT)[0].severity == "critical"
+    reported(server, minute(60))
+    services.run_cycle(minute(61))
+    assert health(server).state == "ok" and not open_alerts(services.SILENT)
+
+
+def test_a_dead_server_raises_down_not_silent(net, server):
+    token(server, created=T0 - timedelta(hours=2))
+    net.fail()
+    for n in range(5):
+        services.run_cycle(minute(n))
+    assert health(server).down and health(server).state == "down"
+    assert open_alerts(services.DOWN) and not open_alerts(services.SILENT)
+
+
+def test_silence_is_muted_in_maintenance(net, server):
+    token(server, created=T0 - timedelta(hours=2))
+    Server.objects.filter(pk=server.pk).update(status="maintenance")  # guard: unscoped-ok: test
+    MaintenanceWindow.objects.create(  # guard: unscoped-ok: test
+        server=server, started_at=T0 - timedelta(minutes=5), planned_end=T0 + timedelta(hours=2), reason="x"
+    )
+    net.healthy()
+    services.run_cycle(minute(0))
+    assert health(server).state == "maintenance" and not open_alerts(services.SILENT)
+
+
+def test_revoking_the_token_ends_the_silence(net, server):
+    net.healthy()
+    row = token(server, created=T0 - timedelta(hours=2))
+    services.run_cycle(minute(0))
+    assert open_alerts(services.SILENT)
+    tokens.end([row], ReportToken.End.REVOKED)
+    services.run_cycle(minute(1))
+    assert health(server).state == "ok" and not open_alerts(services.SILENT)
+
+
+# --- token sweeps ----------------------------------------------------------------------------------------------------
+
+
+def test_an_unconfirmed_rotation_warns_at_24_hours_and_is_revoked_at_7_days(net, server):
+    net.healthy()
+    old = token(server, created=T0 - timedelta(days=30))
+    reported(server, T0)
+    new = token(server, created=T0, replaces=old)
+    services.run_cycle(T0 + timedelta(hours=23))
+    assert not open_alerts(services.ROTATION)
+    services.run_cycle(T0 + timedelta(hours=24))
+    (alert,) = open_alerts(services.ROTATION)
+    assert alert.severity == "warning" and "24 hours" in alert.text
+    services.run_cycle(T0 + timedelta(days=7))
+    new.refresh_from_db()
+    old.refresh_from_db()
+    assert new.ended == "unconfirmed" and new.revoked_at is not None and old.revoked_at is None
+    assert "revoked" in open_alerts(services.ROTATION)[0].text
+    event = AuditEvent.objects.get(action="report_token.revoked")  # guard: unscoped-ok: test
+    assert event.details == {"public_ids": [new.key_id], "reason": "unconfirmed"} and event.actor_label == "system"
+
+
+@pytest.mark.parametrize("change", [{"status": "decommissioned"}, {"archived_at": T0}, {"status": "planned"}])
+def test_the_tokens_of_a_server_out_of_service_are_retired(net, server, change):
+    net.healthy()
+    row = token(server)
+    Server.objects.filter(pk=server.pk).update(**change)  # guard: unscoped-ok: test
+    services.run_cycle(minute(1))
+    row.refresh_from_db()
+    assert row.ended == "retired" and row.revoked_at is not None
+    assert AuditEvent.objects.get(action="report_token.revoked").details["reason"] == "retired"  # guard: unscoped-ok
+
+
+# --- ingest alerts that clear with quiet -----------------------------------------------------------------------------
+
+
+def test_the_wrong_source_alert_clears_after_an_hour_without_one(net, server):
+    net.healthy()
+    ServerHealth.objects.create(server=server, wrong_source_at=T0)  # guard: unscoped-ok: test
+    alerts.open_alert(
+        services.WRONG_SOURCE, Severity.CRITICAL, subject_type=Subject.SERVER, subject_id=server.pk, text="x"
+    )
+    services.run_cycle(minute(59))
+    assert open_alerts(services.WRONG_SOURCE)
+    services.run_cycle(minute(60))
+    assert not open_alerts(services.WRONG_SOURCE) and health(server).wrong_source_at is None
+
+
+def test_the_guessing_alert_clears_when_failures_drop(net, server):
+    net.healthy()
+    alerts.open_alert(services.GUESSING, Severity.WARNING, subject_type=Subject.PANEL, text="x")
+    hour = int(minute(0).timestamp() // 3600)
+    cache.set(f"ingest:fail:total:{hour}", 150, 7200)
+    services.run_cycle(minute(0))
+    assert open_alerts(services.GUESSING)
+    cache.clear()
+    services.run_cycle(minute(1))
+    assert not open_alerts(services.GUESSING)
+
+
+# --- rollups and retention -------------------------------------------------------------------------------------------
+
+
+def sample(server, at, **values) -> ReportSample:
+    return ReportSample.objects.create(  # guard: unscoped-ok: test
+        server=server, sampled_at=at, received_at=at, stream="s" * 16, seq=1, late=False, detail={}, **values
+    )
+
+
+def test_the_hourly_rollup_keeps_min_mean_max_and_late_reports_count(server):
+    sample(server, T0, cpu_pct=10.0, load1=1.0)
+    sample(server, T0 + timedelta(minutes=30), cpu_pct=30.0)
+    assert services.rollup(T0 + timedelta(minutes=59)) == 1
+    hour = MetricHour.objects.get(server=server)  # guard: unscoped-ok: test
+    assert hour.samples == 2 and hour.stats["cpu_pct"] == [10.0, 20.0, 30.0] and hour.stats["load1"] == [1.0, 1.0, 1.0]
+    assert "mem_used" not in hour.stats  # no value reported: no summary
+    sample(server, T0 + timedelta(minutes=10), cpu_pct=50.0)  # a late report, arriving after the first rollup
+    services.rollup(T0 + timedelta(hours=1, minutes=5))
+    hour.refresh_from_db()
+    assert hour.samples == 3 and hour.stats["cpu_pct"] == [10.0, 30.0, 50.0]
+    day = MetricDay.objects.get(server=server)  # guard: unscoped-ok: test
+    assert day.day == T0.date() and day.samples == 3 and day.stats["cpu_pct"] == [10.0, 30.0, 50.0]
+
+
+def test_the_day_is_weighted_by_samples(server):
+    sample(server, T0, cpu_pct=10.0)
+    for n in range(3):
+        sample(server, T0 + timedelta(hours=1, minutes=n), cpu_pct=50.0)
+    services.rollup(T0 + timedelta(hours=1, minutes=30))
+    day = MetricDay.objects.get(server=server)  # guard: unscoped-ok: test
+    assert day.samples == 4 and day.stats["cpu_pct"] == [10.0, 40.0, 50.0]
+
+
+def test_retention_deletes_each_table_past_its_age(server):
+    now = T0
+    sample(server, now - timedelta(hours=49))
+    keep = sample(server, now - timedelta(hours=47))
+    for hour, route in ((now - timedelta(days=31), "GET /a/"), (now - timedelta(days=29), "GET /b/")):
+        RouteStatHour.objects.create(  # guard: unscoped-ok: test
+            server=server, hour=hour, route=route, requests=1, p95_ms=1, mean_ms=1, max_ms=1, http_4xx=0, http_5xx=0
+        )
+    MetricHour.objects.create(server=server, hour=now - timedelta(days=400), samples=1, stats={})  # guard: unscoped-ok
+    MetricHour.objects.create(server=server, hour=now - timedelta(days=300), samples=1, stats={})  # guard: unscoped-ok
+    BackupRun.objects.create(  # guard: unscoped-ok: test
+        server=server, kind="nightly", stamp=now - timedelta(days=400), ok=True, reported_at=now
+    )
+    old = token(server)
+    ReportToken.objects.filter(pk=old.pk).update(  # guard: unscoped-ok: test
+        revoked_at=now - timedelta(days=366), ended="revoked"
+    )
+    live = token(server)
+    assert services.prune(now) == 5
+    assert list(ReportSample.objects.values_list("pk", flat=True)) == [keep.pk]  # guard: unscoped-ok: test
+    assert list(RouteStatHour.objects.values_list("route", flat=True)) == ["GET /b/"]  # guard: unscoped-ok: test
+    assert MetricHour.objects.count() == 1 and not BackupRun.objects.exists()  # guard: unscoped-ok: test
+    kept = list(ReportToken.objects.values_list("pk", flat=True))  # guard: unscoped-ok: test
+    assert kept == [live.pk]

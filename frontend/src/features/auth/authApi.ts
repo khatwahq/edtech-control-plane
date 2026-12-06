@@ -107,5 +107,6 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "users.deactivate": "Deactivate a staff user",
   "users.cancel_wait": "End another user's waiting period",
   "servers.set_host_key": "Change a server's address or SSH host key",
+  "servers.secrets": "Issue, rotate or revoke a server's report token",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };

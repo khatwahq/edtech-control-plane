@@ -1,12 +1,15 @@
-"""Health of each server from the outside probe (design/observability.md §2.1, §4; PR O1). Written by the system only
-(the probe cycle in ``worker``); read by server readers. No field holds a credential, a response body or an error's
-text: outcomes are fixed codes."""
+"""Health of each server: the outside probe (design/observability.md §2.1, §4; PR O1) and the agent's reports (§2.2,
+§5; PR O2). Written by the system only (the probe cycle in ``worker``, the ingest endpoint); read by server readers.
+No field holds a credential, a response body or an error's text: outcomes are fixed codes. The one credential-like
+pair, a report token's ``key_id`` and ``secret_sha256``, is a public id and a SHA-256 of a random 32-byte secret: the
+token cannot be rebuilt from it (decision 33; a reviewed exception of the credential-field guard)."""
 
 from __future__ import annotations
 
 from django.db import models
 from django.db.models import Q
 
+from accounts.models import StaffUser
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 from fleet.models import SERVER_READERS, Server
@@ -55,6 +58,16 @@ class ServerHealth(BaseModel):
     tls_not_after = models.DateTimeField(null=True, blank=True)
     tls_missing = models.JSONField(default=list, blank=True)  # names the certificate does not cover
     tls_error = models.CharField(max_length=20, blank=True, default="")
+    # --- the agent's reports (O2): only live reports write these; a late report never does (§5.5) ---
+    last_report_at = models.DateTimeField(null=True, blank=True)  # the last accepted live report
+    current = models.JSONField(default=dict, blank=True)  # the last live report's values for the pages (no business)
+    late_minute = models.DateTimeField(null=True, blank=True)  # the minute ``late_count`` counts in
+    late_count = models.PositiveIntegerField(default=0)
+    refused_in_row = models.PositiveIntegerField(default=0)  # reports with a valid token refused by the schema
+    ignored_in_row = models.PositiveIntegerField(default=0)  # reports with a seq not above the stream's last
+    skew_in_row = models.PositiveIntegerField(default=0)  # live reports with a clock more than 2 min off
+    skew_seconds = models.IntegerField(default=0)  # the last measured skew (agent minus panel)
+    wrong_source_at = models.DateTimeField(null=True, blank=True)  # the last report refused for its source address
 
     objects = ScopedManager.from_queryset(_ServerScoped)()
 
@@ -96,7 +109,7 @@ class Outage(BaseModel):
 
     class Cause(models.TextChoices):
         DOWN = "down"
-        SILENT = "silent"  # O2
+        SILENT = "silent"  # later: an outage of the agent, not the server
         DEPLOY = "deploy"  # 3f
 
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="outages")
@@ -132,3 +145,213 @@ class UptimeDay(models.Model):
 
     def __str__(self) -> str:
         return f"{self.server_id} on {self.day}: {self.up}/{self.probed}"
+
+
+# --- the agent's reports (O2) ----------------------------------------------------------------------------------------
+
+
+class ReportToken(BaseModel):
+    """A server's report token (design/observability.md §5.1). The bearer string is ``<key_id>.<secret>``; the panel
+    keeps only ``key_id`` (public, 12 characters) and the SHA-256 of the secret. At most two live per server: the
+    current one and, during a rotation, its replacement (``replaces`` names the token it will retire on its first
+    report). Revoked rows are kept a year, then pruned."""
+
+    class End(models.TextChoices):
+        ROTATED = "rotated"  # its replacement reported
+        REVOKED = "revoked"  # by a person (suspected compromise)
+        UNCONFIRMED = "unconfirmed"  # a replacement that never reported within 7 days
+        RETIRED = "retired"  # the server left service (decommissioned or archived)
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="report_tokens")
+    key_id = models.CharField(max_length=12, unique=True)
+    secret_sha256 = models.CharField(max_length=64)
+    created_by = models.ForeignKey(StaffUser, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    replaces = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    first_used_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    ended = models.CharField(max_length=12, choices=End.choices, blank=True, default="")
+
+    objects = ScopedManager.from_queryset(_ServerScoped)()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(revoked_at__isnull=True, ended="") | Q(revoked_at__isnull=False) & ~Q(ended=""),
+                name="monitoring_token_ended_with_revoke",
+            ),
+            models.CheckConstraint(condition=Q(key_id__regex=r"^[A-Za-z0-9]{12}$"), name="monitoring_token_key_id"),
+            models.CheckConstraint(
+                condition=Q(secret_sha256__regex=r"^[0-9a-f]{64}$"),  # noqa: S106 (a hex pattern, not a password)
+                name="monitoring_token_sha256",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"report token {self.key_id}"
+
+
+class ReportStream(models.Model):
+    """One agent state (``stream``) seen with a token, and the last ``seq`` accepted on it. A token has one current
+    stream; a new stream retires the old one, and a retired stream is never accepted again (§5.4)."""
+
+    id = models.BigAutoField(primary_key=True)
+    reporter = models.ForeignKey(ReportToken, on_delete=models.CASCADE, related_name="streams")  # the token
+    stream = models.CharField(max_length=64)
+    last_seq = models.BigIntegerField(default=0)
+    started_at = models.DateTimeField()
+    retired_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(_ServerScoped)()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["reporter", "stream"], name="monitoring_stream_unique"),
+            models.UniqueConstraint(
+                fields=["reporter"], condition=Q(retired_at__isnull=True), name="monitoring_stream_one_current"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"stream {self.stream} at {self.last_seq}"
+
+
+# Typed columns of a report sample (§4): numbers as floats (null: not measured), and yes/no values. The rollups
+# (MetricHour, MetricDay) keep min/mean/max of every number column.
+NUMBER_COLUMNS = (
+    # host
+    "cpu_pct", "cores", "load1", "load5", "load15", "mem_used", "mem_total", "swap_used", "swap_total",
+    "disk_pct_max", "inode_pct_max", "disk_busy_pct", "disk_read_bps", "disk_write_bps", "net_rx_bps", "net_tx_bps",
+    "net_errors", "net_drops", "uptime_s",
+    # database
+    "db_ms", "db_conn_used", "db_conn_max", "db_active", "db_idle", "db_idle_in_tx", "db_long_queries",
+    "db_cache_hit_pct", "db_deadlocks_24h", "db_size", "db_oldest_tx_s", "db_locks_waiting", "db_unapplied",
+    # app
+    "app_rpm", "app_p50_ms", "app_p95_ms", "app_p99_ms", "app_mean_ms", "app_4xx", "app_5xx", "app_exceptions",
+    "app_timeouts", "app_cancelled", "app_sessions",
+    # jobs and services
+    "jobs_queued", "jobs_failed_1h", "redis_mem",
+    # security
+    "sec_ssh_failures_1h", "sec_banned", "sec_updates", "sec_failed_signins_1h", "sec_locked_1h",
+)  # fmt: skip
+FLAG_COLUMNS = ("reboot_required", "db_connected", "redis_connected", "nginx_up", "acme_timer", "ufw_active")
+
+
+class ReportSample(models.Model):
+    """One accepted report of one server (§4): kept 48 h. ``sampled_at`` is the panel's receive time minus the agent's
+    ``age_s`` (§5.4), so a wrong server clock cannot move it. ``detail`` holds the schema-checked lists (mounts,
+    containers, queues, ports, errors, the release); business values are never stored here (O5 takes them)."""
+
+    id = models.BigAutoField(primary_key=True)
+    server = models.ForeignKey(Server, on_delete=models.CASCADE, related_name="+")
+    sampled_at = models.DateTimeField()
+    received_at = models.DateTimeField()
+    stream = models.CharField(max_length=64)
+    seq = models.BigIntegerField()
+    late = models.BooleanField(default=False)
+    detail = models.JSONField(default=dict, blank=True)
+    for _column in NUMBER_COLUMNS:
+        locals()[_column] = models.FloatField(null=True, blank=True)
+    for _column in FLAG_COLUMNS:
+        locals()[_column] = models.BooleanField(null=True, blank=True)
+    del _column
+
+    objects = ScopedManager.from_queryset(_ServerScoped)()
+
+    class Meta:
+        indexes = [models.Index(fields=["server", "-sampled_at"], name="monitoring_report_server_at")]
+
+    def __str__(self) -> str:
+        return f"{self.server_id} report at {self.sampled_at:%Y-%m-%d %H:%M}"
+
+
+class RouteStatHour(models.Model):
+    """Per server per hour per route template (the agent's top 50 by p95 over its last hour): the latest report of
+    that hour wins. Kept 30 days."""
+
+    id = models.BigAutoField(primary_key=True)
+    server = models.ForeignKey(Server, on_delete=models.CASCADE, related_name="+")
+    hour = models.DateTimeField()
+    route = models.CharField(max_length=130)
+    requests = models.PositiveIntegerField()
+    p95_ms = models.FloatField()
+    mean_ms = models.FloatField()
+    max_ms = models.FloatField()
+    http_4xx = models.PositiveIntegerField()
+    http_5xx = models.PositiveIntegerField()
+
+    objects = ScopedManager.from_queryset(_ServerScoped)()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["server", "hour", "route"], name="monitoring_route_hour_unique"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.route} at {self.hour:%Y-%m-%d %H}:00"
+
+
+class MetricHour(models.Model):
+    """Per server per hour: ``stats`` maps each number column to ``[min, mean, max]`` over the hour's samples. Kept 13
+    months. Rebuilt for the last hours on every run, so a late report still counts."""
+
+    id = models.BigAutoField(primary_key=True)
+    server = models.ForeignKey(Server, on_delete=models.CASCADE, related_name="+")
+    hour = models.DateTimeField()
+    samples = models.PositiveIntegerField()
+    stats = models.JSONField(default=dict)
+
+    objects = ScopedManager.from_queryset(_ServerScoped)()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["server", "hour"], name="monitoring_metric_hour_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.server_id} at {self.hour:%Y-%m-%d %H}:00"
+
+
+class MetricDay(models.Model):
+    """Per server per UTC day, from the day's hours: min of mins, sample-weighted mean, max of maxes. Kept for the
+    life of the client."""
+
+    id = models.BigAutoField(primary_key=True)
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    day = models.DateField()
+    samples = models.PositiveIntegerField()
+    stats = models.JSONField(default=dict)
+
+    objects = ScopedManager.from_queryset(_ServerScoped)()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["server", "day"], name="monitoring_metric_day_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.server_id} on {self.day}"
+
+
+class BackupRun(models.Model):
+    """A backup run the agent reported (WORKFLOWS.md §9; decision 33): one row per server, kind and stamp, kept 13
+    months. The backup rules on these rows come with O3."""
+
+    class Kind(models.TextChoices):
+        NIGHTLY = "nightly"
+        PREDEPLOY = "predeploy"
+        OFFSITE = "offsite"
+
+    id = models.BigAutoField(primary_key=True)
+    server = models.ForeignKey(Server, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    stamp = models.DateTimeField()
+    ok = models.BooleanField()
+    size_bytes = models.BigIntegerField(null=True, blank=True)
+    dump_entries = models.PositiveIntegerField(null=True, blank=True)
+    reported_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(_ServerScoped)()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["server", "kind", "stamp"], name="monitoring_backup_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.kind} backup at {self.stamp:%Y-%m-%d %H:%M}: {'ok' if self.ok else 'failed'}"

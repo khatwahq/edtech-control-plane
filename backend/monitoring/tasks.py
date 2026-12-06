@@ -13,5 +13,11 @@ def probe_cycle() -> None:
 
 @shared_task(ignore_result=True)
 def prune() -> None:
-    """Beat, daily: probe samples past their 30 days."""
+    """Beat, daily: every monitoring table past its retention (design/observability.md §4)."""
     services.prune()
+
+
+@shared_task(ignore_result=True)
+def rollup() -> None:
+    """Beat, hourly: MetricHour for the last hours and MetricDay for yesterday and today."""
+    services.rollup()

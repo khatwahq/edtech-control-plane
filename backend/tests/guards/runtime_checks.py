@@ -31,6 +31,8 @@ UNAUTHENTICATED_ALLOWLIST: dict[str, str] = {
     "/api/auth/password-reset/confirm/": "password-reset link; single-use token plus a TOTP code",
     "/api/auth/enrolment-link/": "enrolment link; single-use token plus the account's email and password, or for "
     "an invitation the invited email and a new password",
+    "/hooks/report/": "the agent's report (observability O2): a per-server report token, stored hashed, checked "
+    "before the body is read; 204 or an error code, nothing read back (design/observability.md §5)",
 }
 
 METHODS = ("get", "head", "options", "post", "put", "patch", "delete", "trace")

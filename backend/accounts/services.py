@@ -48,6 +48,7 @@ STEP_UP_PURPOSES = {
     "users.deactivate": "deactivate a staff user",
     "session.ip_changed": "the network changed; confirm before the next write",
     "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
+    "servers.secrets": "issue, rotate or revoke a server's report token",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 

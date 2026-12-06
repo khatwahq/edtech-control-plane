@@ -29,7 +29,7 @@ x-hardening: &hardening
 # The Django settings of backend, worker, beat and migrate (deploy/env.example explains each one).
 x-backend-env: &backend_env
   DJANGO_SETTINGS_MODULE: config.settings.prod
-  DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+  DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env},${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
   PUBLIC_BASE_URL: https://${PANEL_DOMAIN}
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?run deploy/scripts/generate-secrets.sh first}
   DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-}
@@ -85,6 +85,7 @@ services:
       - "0.0.0.0:443:443"
     environment:
       PANEL_DOMAIN: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+      HOOKS_DOMAIN: ${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
       # Empty = allowlist off (everyone). Space-separated addresses or CIDR ranges otherwise.
       PANEL_ALLOWED_IPS: ${PANEL_ALLOWED_IPS:-0.0.0.0/0 ::/0}
       PANEL_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-300}
