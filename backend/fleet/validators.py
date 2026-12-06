@@ -27,13 +27,26 @@ def validate_fingerprint(value: str) -> None:
 
 
 def validate_address(value: str) -> None:
-    """An IPv4 or IPv6 address, or a fully qualified host name (RFC 1123 labels, at least one dot)."""
+    """An IPv4 or IPv6 address, written as one (design/observability.md §1: the probe connects to this address and
+    makes no DNS lookup, so a host name is refused)."""
     try:
         ipaddress.ip_address(value)
-        return
     except ValueError:
-        pass
-    name = (value or "").rstrip(".")
+        raise ValidationError("An IPv4 or IPv6 address.", code="invalid_address") from None
+
+
+DOMAIN = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+def validate_domain(value: str) -> None:
+    """A client's domain: lower-case labels, at least one dot, no scheme, port or path (design/observability.md §1).
+    The probe derives ``api.``, ``dashboard.`` and ``www.`` from it."""
+    name = value or ""
     labels = name.split(".")
-    if len(name) > 253 or len(labels) < 2 or not all(_LABEL.match(label) for label in labels) or labels[-1].isdigit():
-        raise ValidationError("An IP address or a fully qualified host name.", code="invalid_address")
+    if (
+        not DOMAIN.match(name)
+        or len(name) > 253
+        or not all(_LABEL.match(label) for label in labels)
+        or labels[-1].isdigit()
+    ):
+        raise ValidationError("A domain like example.com: lower case, no scheme or path.", code="invalid_domain")

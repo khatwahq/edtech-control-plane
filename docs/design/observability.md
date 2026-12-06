@@ -44,8 +44,8 @@ are never edited by hand; where both exist the page shows both and flags a diffe
 | OS and kernel | reported | reported | shown, no alert |
 
 Editing the other entered server facts needs `servers.manage` (existing; scope `all`), is versioned like every server
-edit, and is audited (`server.updated` with the changed field names, not values, as today); the address and
-fingerprint keep decision 20's stricter rule. `Client.domain` needs `clients.manage`, audited as `client.updated`.
+edit, and is audited (`servers.updated` with the changed field names, not values, as today); the address and
+fingerprint keep decision 20's stricter rule. `Client.domain` needs `clients.manage`, audited as `clients.updated`.
 
 ## 2. Two data paths
 
@@ -306,7 +306,7 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
   server, escalation from warning to critical, a resolve message when it clears, in-app and email always, Telegram
   for critical.
 - **`maintenance`** is a new server state (`ready ⇄ maintenance`, already in DATA_MODEL.md's state diagram), set with
-  `servers.manage`, audited both ways (`server.maintenance_started`, `.maintenance_ended`), with a written reason and a
+  `servers.manage`, audited both ways (`servers.maintenance_started`, `servers.maintenance_ended`, as built in O1), with a written reason and a
   planned end of at most 24 h; at the planned end it ends by itself and any condition still true alerts. **Re-entry
   is limited**: a new window within 1 hour of the last one's end needs an Owner, and more than 48 h of maintenance in
   any 7 days opens a warning to all Owners. Every window is listed on the server's page (`MaintenanceWindow`).

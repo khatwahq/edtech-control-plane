@@ -29,6 +29,7 @@ function toDraft(client?: ClientDetail): Draft {
     contract_start: client?.contract_start ?? "",
     contract_end: client?.contract_end ?? "",
     notes: client?.notes ?? "",
+    domain: client?.domain ?? "",
   };
 }
 
@@ -81,6 +82,10 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
           {fieldError("slug")}
         </>
       )}
+      <Field label="Domain" hint="The client's own domain, lower case, without https:// (for example example.org). The outside probe checks it, api. and dashboard. under it.">
+        <Input maxLength={253} dir="ltr" value={draft.domain} onChange={set("domain")} placeholder="example.org" />
+      </Field>
+      {fieldError("domain")}
       <LabeledSelect label="Kind" value={draft.kind ?? ""} onValueChange={(value) => set("kind")({ target: { value } })}
           options={options(KIND_LABELS).map(([value, label]) => ({ value, label }))} />
         {editing && base.status !== "archived" && (

@@ -9,8 +9,12 @@ PERMISSIONS = [
     {"key": "servers.view", "label": "View servers"},
     {
         "key": "servers.manage",
-        "label": "Create, edit, assign, archive and restore servers (not the address or host key once provisioned)",
+        "label": (
+            "Create, edit, assign, archive and restore servers, and put them in maintenance "
+            "(not the address or host key once provisioned)"
+        ),
     },
+    {"key": "servers.costs", "label": "See and edit what each server costs"},
     {
         "key": "servers.set_host_key",
         "label": "Change a server's address or SSH host-key fingerprint after it leaves 'planned'",

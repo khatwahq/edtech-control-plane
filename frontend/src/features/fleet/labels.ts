@@ -11,6 +11,7 @@ export const SERVER_STATUS_LABELS: Record<ServerStatus, string> = {
   planned: "Planned",
   provisioned: "Provisioned",
   ready: "Ready",
+  maintenance: "Maintenance",
   decommissioned: "Decommissioned",
 };
 

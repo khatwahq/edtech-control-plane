@@ -21,8 +21,10 @@ name, an address or notes.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import UTC, timedelta
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -32,7 +34,7 @@ from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import CLIENT_READERS, Client, ClientContact, Server
+from .models import CLIENT_READERS, Client, ClientContact, MaintenanceWindow, Server
 
 HOST_KEY_PURPOSE = "servers.set_host_key"
 CLIENT_FIELDS = (
@@ -44,11 +46,14 @@ CLIENT_FIELDS = (
     "contract_start",
     "contract_end",
     "notes",
+    "domain",
 )
 CONTACT_FIELDS = ("name", "email", "phone", "role_label")
 SERVER_FIELDS = (
     "label",
     "provider",
+    "provider_ref",
+    "plan",
     "region",
     "address",
     "os",
@@ -66,8 +71,13 @@ NEXT_STATUS = {
     Server.Status.PLANNED: {Server.Status.PROVISIONED, Server.Status.DECOMMISSIONED},
     Server.Status.PROVISIONED: {Server.Status.READY, Server.Status.DECOMMISSIONED},
     Server.Status.READY: {Server.Status.DECOMMISSIONED},
+    Server.Status.MAINTENANCE: set(),  # only the maintenance actions leave it (design/observability.md §6.2)
     Server.Status.DECOMMISSIONED: set(),
 }
+COST_FIELDS = ("cost_amount", "cost_currency", "cost_period")
+MAINTENANCE_MAX = timedelta(hours=24)
+MAINTENANCE_MIN = timedelta(minutes=5)
+REENTRY_OWNER_ONLY = timedelta(hours=1)  # a new window this soon after the last one ended needs an Owner
 
 
 # --- shared steps ----------------------------------------------------------------------------------------------------
@@ -132,6 +142,15 @@ def _check_dates(values: dict) -> None:
 # --- clients ---------------------------------------------------------------------------------------------------------
 
 
+def _check_domain(domain: str | None, client_pk=None) -> None:
+    """A domain belongs to one client (a partial unique index backs this; the check gives the readable 409)."""
+    if not domain:
+        return
+    # guard: unscoped-ok: a uniqueness check over every client; it answers only whether the domain is taken
+    if Client.objects.filter(domain=domain).exclude(pk=client_pk).exists():
+        raise Conflict("Another client has this domain.", "domain_taken")
+
+
 @audit.refusals("clients.created", target_type="client")
 def create_client(actor, *, data: dict, request=None) -> Client:
     _check_dates(data)
@@ -139,11 +158,12 @@ def create_client(actor, *, data: dict, request=None) -> Client:
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "clients.manage")
         rbac.require_session(actor, request)
+        _check_domain(data.get("domain"))
         try:
             with transaction.atomic():
                 client = Client.objects.create(**data)
         except IntegrityError:
-            raise Conflict("A client with this slug exists.", "slug_taken") from None
+            raise Conflict("A client with this slug or domain exists.", "slug_taken") from None
         _record(
             "clients.created",
             request,
@@ -174,11 +194,17 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
         )
         fields = _changed(client, changes, CLIENT_FIELDS)
         rbac.require_session(actor, request)
+        if "domain" in fields:
+            _check_domain(changes["domain"], client.pk)
         if fields:
             for name in fields:
                 setattr(client, name, changes[name])
             client.version += 1
-            client.save(update_fields=[*fields, "version", "updated_at"])
+            try:
+                with transaction.atomic():  # a savepoint: a domain taken meanwhile is a 409
+                    client.save(update_fields=[*fields, "version", "updated_at"])
+            except IntegrityError:
+                raise Conflict("Another client has this domain.", "domain_taken") from None
             _record(
                 "clients.updated", request, actor, target_type="client", target_id=client.pk, details={"fields": fields}
             )
@@ -410,6 +436,8 @@ def create_server(actor, *, data: dict, request=None) -> Server:
 
 
 def _check_status(server: Server, wanted: str) -> None:
+    if wanted != server.status and Server.Status.MAINTENANCE in (wanted, server.status):
+        raise Conflict("Start or end maintenance with the maintenance actions.", "maintenance_action_required")
     if wanted != server.status and wanted not in NEXT_STATUS[server.status]:
         raise ValidationError({"status": [f"A server cannot go from {server.status} to {wanted}."]})
 
@@ -506,6 +534,8 @@ def _set_server_archived(actor, server: Server, version, request, *, archive: bo
                 "The server is already archived." if archive else "The server is not archived.",
                 "already_archived" if archive else "not_archived",
             )
+        if archive and server.status == Server.Status.MAINTENANCE:
+            raise Conflict("End the maintenance before archiving the server.", "in_maintenance")
         if archive and _client_is_live(clients.get(server.client_id)):
             raise Conflict("Suspend or archive the live client before archiving its server.", "client_live")
         rbac.require_session(actor, request)
@@ -601,3 +631,165 @@ def set_installed(actor, server: Server, *, release_id, version: int | None, req
                 details={"previous_release_id": before},
             )
     return server
+
+
+# --- server cost (servers.costs) and maintenance (servers.manage) -----------------------------------------------------
+
+
+@audit.refusals("servers.cost_updated", target_type="server", target_arg="server")
+def set_cost(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
+    """Sets or clears what a server costs (all three fields, or none): ``servers.costs`` only, so someone who keeps
+    the books needs no technical permission to edit (design/observability.md §7.3). The audit keeps field names only."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.costs")
+        server = _lock_server(server.pk)
+        _check_version(version, server.version)
+        if server.archived_at is not None:
+            raise Conflict("Restore the server before editing it.", "archived")
+        fields = _changed(server, changes, COST_FIELDS)
+        rbac.require_session(actor, request)
+        if not fields:
+            return server
+        for name in fields:
+            setattr(server, name, changes[name])
+        server.version += 1
+        server.save(update_fields=[*fields, "version", "updated_at"])
+        _record(
+            "servers.cost_updated",
+            request,
+            actor,
+            target_type="server",
+            target_id=server.pk,
+            details={"fields": fields},
+        )
+    return server
+
+
+def open_window(server: Server) -> MaintenanceWindow | None:
+    # guard: unscoped-ok: the open window of a server the caller found through for_user or holds locked
+    return MaintenanceWindow.objects.filter(server=server, ended_at__isnull=True).first()
+
+
+def _close_window(server: Server, window: MaintenanceWindow, now, ended_by) -> None:
+    window.ended_at = now
+    window.ended_by = ended_by
+    window.save(update_fields=["ended_at", "ended_by", "updated_at"])
+    server.status = Server.Status.READY
+    server.version += 1
+    server.save(update_fields=["status", "version", "updated_at"])
+
+
+@audit.refusals("servers.maintenance_started", target_type="server", target_arg="server")
+def start_maintenance(actor, server: Server, *, reason: str, until, version: int | None, request=None) -> Server:
+    """``ready`` → ``maintenance`` until ``until`` (at most 24 h away): ``servers.manage``, a written reason, the
+    server's version. A window that starts within an hour of the last one's end needs an Owner, so maintenance cannot
+    be renewed back to back to keep alerts muted (design/observability.md §6.2)."""
+    reason = " ".join(str(reason or "").split())
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.manage")
+        server = _lock_server(server.pk)
+        _check_version(version, server.version)
+        if server.archived_at is not None:
+            raise Conflict("Restore the server before editing it.", "archived")
+        if server.status != Server.Status.READY:
+            raise Conflict("Only a ready server can go into maintenance.", "not_ready")
+        now = timezone.now()
+        if not reason:
+            raise ValidationError({"reason": ["Say why the server goes into maintenance."]})
+        if until is None or until < now + MAINTENANCE_MIN or until > now + MAINTENANCE_MAX:
+            raise ValidationError({"until": ["Between 5 minutes and 24 hours from now."]})
+        # guard: unscoped-ok: the last window of the server this transaction holds locked
+        last = MaintenanceWindow.objects.filter(server=server, ended_at__isnull=False).order_by("-ended_at").first()
+        reentry = last is not None and now - last.ended_at < REENTRY_OWNER_ONLY
+        if reentry and not rbac.is_owner(actor):
+            raise Forbidden(
+                "Maintenance ended less than an hour ago: only an Owner can start it again.", "owner_required"
+            )
+        rbac.require_session(actor, request)
+        window = MaintenanceWindow.objects.create(
+            server=server, started_at=now, planned_end=until, reason=reason[:200], started_by=actor
+        )
+        server.status = Server.Status.MAINTENANCE
+        server.version += 1
+        server.save(update_fields=["status", "version", "updated_at"])
+        _record(
+            "servers.maintenance_started",
+            request,
+            actor,
+            target_type="server",
+            target_id=server.pk,
+            details={
+                "window_id": str(window.pk),
+                "planned_end": until.astimezone(UTC).isoformat(),
+                "owner_reentry": reentry,
+            },
+        )
+    return server
+
+
+@audit.refusals("servers.maintenance_ended", target_type="server", target_arg="server")
+def end_maintenance(actor, server: Server, *, version: int | None, request=None) -> Server:
+    """``maintenance`` → ``ready`` now: ``servers.manage`` and the server's version."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.manage")
+        server = _lock_server(server.pk)
+        _check_version(version, server.version)
+        window = open_window(server)
+        if server.status != Server.Status.MAINTENANCE or window is None:
+            raise Conflict("The server is not in maintenance.", "not_in_maintenance")
+        rbac.require_session(actor, request)
+        _close_window(server, window, timezone.now(), actor)
+        _record(
+            "servers.maintenance_ended",
+            request,
+            actor,
+            target_type="server",
+            target_id=server.pk,
+            details={"window_id": str(window.pk), "expired": False},
+        )
+    return server
+
+
+def end_expired_maintenance(now=None) -> int:
+    """Beat, every minute: every window past its planned end is closed by the system, and its server is ``ready``
+    again, so the conditions that were muted alert on the next probe cycle. Returns how many ended."""
+    now = now or timezone.now()
+    # guard: unscoped-ok: system sweep over every open window that is due
+    due_windows = MaintenanceWindow.objects.filter(ended_at__isnull=True, planned_end__lte=now)
+    due = list(due_windows.values_list("pk", "server_id"))
+    ended = 0
+    for window_pk, server_pk in due:
+        with transaction.atomic():
+            server = _lock_server(server_pk)
+            # guard: unscoped-ok: the window of the server this transaction holds locked
+            window = MaintenanceWindow.objects.filter(pk=window_pk, ended_at__isnull=True).first()
+            if window is None or window.planned_end > now:
+                continue  # ended by hand meanwhile
+            _close_window(server, window, now, None)
+            audit.record(
+                "servers.maintenance_ended",
+                actor=audit.SYSTEM,
+                target_type="server",
+                target_id=server.pk,
+                details={"window_id": str(window.pk), "expired": True},
+            )
+            ended += 1
+    return ended
+
+
+def maintenance_hours(server_id, now=None, days: int = 7) -> float:
+    """Hours of maintenance on a server in the last ``days`` days, an open window counted to its planned end."""
+    now = now or timezone.now()
+    since = now - timedelta(days=days)
+    total = timedelta()
+    # guard: unscoped-ok: system read of one server's windows (the excess rule)
+    windows = MaintenanceWindow.objects.filter(server_id=server_id).filter(
+        Q(ended_at__isnull=True) | Q(ended_at__gt=since)
+    )
+    for started, planned, ended in windows.values_list("started_at", "planned_end", "ended_at"):
+        end = ended or planned
+        total += max(timedelta(), end - max(started, since))
+    return total.total_seconds() / 3600

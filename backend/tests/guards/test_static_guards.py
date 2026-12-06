@@ -119,6 +119,7 @@ def test_catalog_is_exactly_what_is_built():
         "clients.manage",
         "servers.view",
         "servers.manage",
+        "servers.costs",
         "servers.set_host_key",
         "releases.view",
         "releases.manage",
@@ -426,17 +427,17 @@ def test_proof_credential_field_guard_catches_bad_example():
     assert s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="accounts") == []
 
 
-# 12. network code only in releases.github and notifications.telegram -------------------------------------------------
+# 12. network code only in releases.github, notifications.telegram and monitoring.probes ----------------------------
 
 
-def test_no_module_but_the_two_network_modules_imports_a_network_client():
+def test_no_module_but_the_three_network_modules_imports_a_network_client():
     violations: list[str] = []
     for path in s.network_scan_files():
         violations += s.scan_network_imports(_read(path), path)
     assert violations == []
     scanned = {str(p.relative_to(s.BACKEND_ROOT)) for p in s.network_scan_files()}
     assert scanned >= s.NETWORK_MODULES_ALLOWED and "manage.py" in scanned  # every backend module but the tests
-    assert {"releases/github.py", "notifications/telegram.py"} == s.NETWORK_MODULES_ALLOWED
+    assert {"releases/github.py", "notifications/telegram.py", "monitoring/probes.py"} == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
 
@@ -446,7 +447,7 @@ def test_proof_network_import_guard_catches_bad_example():
     for rel in s.NETWORK_MODULES_ALLOWED:
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel) == []
     # the other modules of the same apps are not allowed
-    for rel in ("releases/services.py", "notifications/services.py"):
+    for rel in ("releases/services.py", "notifications/services.py", "monitoring/services.py"):
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel)
 
 
@@ -490,3 +491,30 @@ def test_proof_export_guard_catches_bad_example():
     assert len(there) == len(found)
     deps = s.scan_frontend_export_dependencies('{"dependencies": {"react": "19.0.0", "xlsx": "0.18.5"}}')
     assert deps == ["frontend/package.json: depends on xlsx: the panel offers no export of any kind"]
+
+
+# 12b. the probe connects only to the checked target, verified, with no credential (decision 18) -----------------
+
+
+def test_the_probe_connects_only_to_a_checked_target_with_no_credential():
+    assert s.scan_probe_targets(_read(s.BACKEND_ROOT / s.PROBES_PATH)) == []
+
+
+def test_proof_probe_target_guard_catches_bad_example():
+    bad = """
+import socket, ssl, http.client
+def _open(ip, host):
+    return socket.create_connection((ip, 443))
+def probe(address, domain):
+    sock = _open(address, domain)
+    socket.getaddrinfo(domain, 443)
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    http.client.HTTPSConnection(domain)
+    headers = "Authorization: Bearer x"
+    target(address, domain)
+"""
+    found = s.scan_probe_targets(bad, rel="x.py")
+    lines = sorted({int(line.split(":")[1]) for line in found})
+    assert lines == [5, 7, 9, 10, 11, 12]

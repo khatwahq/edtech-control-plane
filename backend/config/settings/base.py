@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "fleet",
     "releases",
     "notifications",
+    "monitoring",
 ]
 
 MIDDLEWARE = [
@@ -228,6 +229,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "notifications.tasks.send_audit_anchor",
         "schedule": crontab(hour=5, minute=0),
     },
+    # the monitoring base (observability O1): the outside probe of every watched server, the end of expired
+    # maintenance windows, and the daily prune of probe samples past 30 days.
+    "monitoring-probe-cycle": {"task": "monitoring.tasks.probe_cycle", "schedule": 60},
+    "fleet-maintenance-expiry": {"task": "fleet.tasks.end_expired_maintenance", "schedule": 60},
+    "monitoring-prune": {"task": "monitoring.tasks.prune", "schedule": crontab(hour=4, minute=30)},
 }
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.

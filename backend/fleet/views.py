@@ -17,6 +17,10 @@ server: they are archived and restored.
 | ``/api/servers/<id>/archive/``, ``restore/`` | | servers.manage | |
 | ``/api/servers/<id>/host-key/`` | | servers.set_host_key (+ step-up) | |
 | ``/api/servers/<id>/installed/`` | | servers.manage (+ a release reader to set one) | |
+| ``/api/servers/<id>/cost/`` | | servers.costs (and a server reader, to find it) | |
+| ``/api/servers/<id>/maintenance/start/``, ``end/`` | | servers.manage | |
+
+A server's cost fields appear in answers only for a reader who holds ``servers.costs``.
 
 Every write but a create names the ``version`` it was made on (the client's for a contact): missing, 428
 ``version_required``; stale, 409 ``stale_version`` with the current ``version`` and state (``current``).
@@ -24,7 +28,7 @@ Every write but a create names the ``version`` it was made on (the client's for 
 
 from __future__ import annotations
 
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -37,7 +41,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import CLIENT_READERS, SERVER_READERS, Client, ClientContact, Server
+from .models import CLIENT_READERS, SERVER_READERS, Client, ClientContact, MaintenanceWindow, Server
 
 
 class Pages(PageNumberPagination):
@@ -279,37 +283,50 @@ class ClientChoicesView(APIView):
 # --- servers ---------------------------------------------------------------------------------------------------------
 
 
+def _servers(user, key: str):
+    """Servers ``user`` may read under ``key``, with what the serializer reads (client, installed release, the open
+    maintenance window)."""
+    servers = Server.objects.for_user(user, key).select_related("client", "installed_release")
+    return servers.prefetch_related(
+        Prefetch(
+            "maintenance_windows",
+            queryset=MaintenanceWindow.objects.for_user(user, key).filter(ended_at__isnull=True),
+            to_attr="open_windows",
+        )
+    )
+
+
+def _server_context(user) -> dict:
+    return {"costs": "servers.costs" in rbac.effective_permissions(user)}
+
+
 class _ServerView(_MethodPermissions):
     read_permissions = SERVER_READERS
     write_permission = "servers.manage"
 
     def _server(self, request, pk, key: str | None = None) -> Server:
         key = key or _reader_key(request.user, self.read_permissions)
-        server = (
-            Server.objects.for_user(request.user, key)
-            .select_related("client", "installed_release")
-            .filter(pk=pk)
-            .first()
-        )
+        server = _servers(request.user, key).filter(pk=pk).first()
         if server is None:
             raise NotFound
         return server
 
-    def _write(self, request, pk, call, key: str = "servers.manage"):
+    def _data(self, request, pk, key: str | None = None) -> dict:
+        return s.ServerSerializer(self._server(request, pk, key), context=_server_context(request.user)).data
+
+    def _write(self, request, pk, call, key: str | None = "servers.manage"):
         server = self._server(request, pk, key)
         try:
             return call(server)
         except StaleVersion as exc:
-            _stale_current(exc, s.ServerSerializer(self._server(request, pk, key)).data)
+            _stale_current(exc, self._data(request, pk, key))
             raise
 
 
 class ServerListView(_ServerView):
     def get(self, request):
         params = request.query_params
-        servers = Server.objects.for_user(
-            request.user, _reader_key(request.user, self.read_permissions)
-        ).select_related("client", "installed_release")
+        servers = _servers(request.user, _reader_key(request.user, self.read_permissions))
         archived = _flag(params, "archived")
         if archived is True:
             servers = servers.filter(archived_at__isnull=False)
@@ -331,20 +348,20 @@ class ServerListView(_ServerView):
             servers = servers.filter(label__icontains=search)
         paginator = Pages()
         page = paginator.paginate_queryset(servers, request, view=self)
-        return paginator.get_paginated_response(s.ServerSerializer(page, many=True).data)
+        return paginator.get_paginated_response(
+            s.ServerSerializer(page, many=True, context=_server_context(request.user)).data
+        )
 
     def post(self, request):
         server = services.create_server(
             request.user, data=_valid(s.ServerCreateSerializer, request), request=request._request
         )
-        return Response(
-            s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data, status=status.HTTP_201_CREATED
-        )
+        return Response(self._data(request, server.pk, "servers.manage"), status=status.HTTP_201_CREATED)
 
 
 class ServerDetailView(_ServerView):
     def get(self, request, pk):
-        return Response(s.ServerSerializer(self._server(request, pk)).data)
+        return Response(self._data(request, pk))
 
     def patch(self, request, pk):
         serializer = s.ServerUpdateSerializer(data=request.data, partial=True)
@@ -358,7 +375,7 @@ class ServerDetailView(_ServerView):
                 request.user, server, changes=data, version=version, request=request._request
             ),
         )
-        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data)
+        return Response(self._data(request, server.pk, "servers.manage"))
 
 
 class ServerArchiveView(_ServerView):
@@ -370,7 +387,7 @@ class ServerArchiveView(_ServerView):
         server = self._write(
             request, pk, lambda server: action(request.user, server, version=version, request=request._request)
         )
-        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data)
+        return Response(self._data(request, server.pk, "servers.manage"))
 
 
 class ServerRestoreView(ServerArchiveView):
@@ -391,7 +408,7 @@ class ServerHostKeyView(_ServerView):
             ),
             key="servers.set_host_key",
         )
-        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.set_host_key")).data)
+        return Response(self._data(request, server.pk, "servers.set_host_key"))
 
 
 class ServerInstalledView(_ServerView):
@@ -404,4 +421,50 @@ class ServerInstalledView(_ServerView):
                 request.user, server, release_id=data["release"], version=data.get("version"), request=request._request
             ),
         )
-        return Response(s.ServerSerializer(self._server(request, server.pk, "servers.manage")).data)
+        return Response(self._data(request, server.pk, "servers.manage"))
+
+
+class ServerCostView(_ServerView):
+    write_permission = "servers.costs"
+
+    def post(self, request, pk):
+        data = _valid(s.CostSerializer, request)
+        version = data.pop("version", None)
+        server = self._write(
+            request,
+            pk,
+            lambda server: services.set_cost(
+                request.user, server, changes=data, version=version, request=request._request
+            ),
+            key=None,  # found through the reader's own permission: servers.costs alone reads no server
+        )
+        return Response(self._data(request, server.pk))
+
+
+class ServerMaintenanceStartView(_ServerView):
+    def post(self, request, pk):
+        data = _valid(s.MaintenanceStartSerializer, request)
+        server = self._write(
+            request,
+            pk,
+            lambda server: services.start_maintenance(
+                request.user,
+                server,
+                reason=data["reason"],
+                until=data["until"],
+                version=data.get("version"),
+                request=request._request,
+            ),
+        )
+        return Response(self._data(request, server.pk, "servers.manage"))
+
+
+class ServerMaintenanceEndView(_ServerView):
+    def post(self, request, pk):
+        version = _valid(s.VersionSerializer, request).get("version")
+        server = self._write(
+            request,
+            pk,
+            lambda server: services.end_maintenance(request.user, server, version=version, request=request._request),
+        )
+        return Response(self._data(request, server.pk, "servers.manage"))

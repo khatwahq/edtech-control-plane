@@ -15,7 +15,7 @@ from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 from releases.models import Release
 
-from .validators import validate_address, validate_fingerprint, validate_slug
+from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
 
 CLIENT_READERS = ("clients.view", "clients.manage")
 SERVER_READERS = ("servers.view", "servers.manage", "servers.set_host_key")
@@ -78,6 +78,9 @@ class Client(BaseModel):
     contract_start = models.DateField(null=True, blank=True)
     contract_end = models.DateField(null=True, blank=True)
     notes = models.CharField(max_length=1000, blank=True, default="")
+    # The platform's domain on this client's server ("" = not recorded): the probe's TLS name and Host header
+    # (design/observability.md §2.1). Unique when set.
+    domain = models.CharField(max_length=253, blank=True, default="", validators=[validate_domain])
     # The release this client is held at (decision 7). Display only until Phase 3: nothing deploys or enforces it yet.
     pinned_release = models.ForeignKey(
         Release, on_delete=models.PROTECT, null=True, blank=True, related_name="pinned_clients"
@@ -102,6 +105,7 @@ class Client(BaseModel):
                 | Q(contract_end__gte=models.F("contract_start")),
                 name="fleet_client_contract_end_after_start",
             ),
+            models.UniqueConstraint(fields=["domain"], condition=~Q(domain=""), name="fleet_client_domain_unique"),
         ]
 
     def __str__(self) -> str:
@@ -128,12 +132,22 @@ class Server(BaseModel):
         PLANNED = "planned"
         PROVISIONED = "provisioned"
         READY = "ready"
+        # Only through the maintenance actions (``ready ⇄ maintenance``, at most 24 h, design/observability.md §6.2).
+        MAINTENANCE = "maintenance"
         DECOMMISSIONED = "decommissioned"  # terminal
+
+    class CostPeriod(models.TextChoices):
+        MONTH = "month"
+        YEAR = "year"
 
     label = models.CharField(max_length=100, unique=True, validators=[validate_slug])
     provider = models.CharField(max_length=100, blank=True, default="", db_index=True)
     region = models.CharField(max_length=100, blank=True, default="")
-    # An IP address or a host name; after 'planned' only servers.set_host_key changes it (with the fingerprint).
+    # The provider's own name of the VPS and its plan (for support tickets).
+    provider_ref = models.CharField(max_length=100, blank=True, default="")
+    plan = models.CharField(max_length=100, blank=True, default="")
+    # An IP address (the probe target, no DNS); after 'planned' only servers.set_host_key changes it (with the
+    # fingerprint). Rows recorded before phase 3 O1 may still hold a host name: they have no probe target.
     address = models.CharField(max_length=253, blank=True, default="", validators=[validate_address])
     os = models.CharField(max_length=100, blank=True, default="")
     vcpu = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -141,6 +155,10 @@ class Server(BaseModel):
     disk_gb = models.PositiveIntegerField(null=True, blank=True)
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.PLANNED, db_index=True)
     renewal_date = models.DateField(null=True, blank=True)
+    # What the server costs us: seen and changed only with servers.costs (design/observability.md §7.3).
+    cost_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    cost_currency = models.CharField(max_length=3, blank=True, default="")  # ISO 4217, upper case
+    cost_period = models.CharField(max_length=5, choices=CostPeriod.choices, blank=True, default="")
     # Public information (what `ssh-keygen -lf` prints), not a key: the panel never stores a private key.
     ssh_host_key_fingerprint = models.CharField(
         max_length=50, blank=True, default="", validators=[validate_fingerprint]
@@ -166,7 +184,45 @@ class Server(BaseModel):
                 | Q(installed_release__isnull=False, installed_recorded_at__isnull=False),
                 name="fleet_server_installed_recorded_together",
             ),
+            models.CheckConstraint(
+                condition=Q(cost_amount__isnull=True, cost_currency="", cost_period="")
+                | (Q(cost_amount__isnull=False, cost_amount__gte=0) & ~Q(cost_currency="") & ~Q(cost_period="")),
+                name="fleet_server_cost_complete",
+            ),
         ]
 
     def __str__(self) -> str:
         return self.label
+
+
+class MaintenanceWindowQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(SERVER_READERS)
+
+
+class MaintenanceWindow(BaseModel):
+    """One maintenance window of a server (design/observability.md §6.2). Opened by ``servers.manage`` with a reason and
+    a planned end at most 24 h later; closed by hand or, at its planned end, by the system (``ended_by`` null). While
+    one is open the server's status is ``maintenance``; at most one is open per server."""
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="maintenance_windows")
+    started_at = models.DateTimeField()
+    planned_end = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=200)
+    started_by = models.ForeignKey(
+        "accounts.StaffUser", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    ended_by = models.ForeignKey(
+        "accounts.StaffUser", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+
+    objects = ScopedManager.from_queryset(MaintenanceWindowQuerySet)()
+
+    class Meta:
+        ordering = ["-started_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"], condition=Q(ended_at__isnull=True), name="fleet_maintenance_one_open"
+            ),
+            models.CheckConstraint(condition=Q(planned_end__gt=models.F("started_at")), name="fleet_maintenance_ends"),
+        ]
