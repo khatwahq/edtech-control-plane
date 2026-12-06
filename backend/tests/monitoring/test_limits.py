@@ -126,6 +126,23 @@ def test_a_server_override_and_its_removal(editor, server):
     assert again.status_code == 409 and again.json()["code"] == "no_override"
 
 
+def test_a_version_never_repeats_after_an_override_is_removed(clock, editor, server):
+    """Review blocker: A saw override v1; B removed it; C set a new one. A's write on v1 must be refused, never
+    overwrite C's override unseen."""
+    path = f"/api/servers/{server.pk}/limits/"
+    assert editor.send("post", f"{path}cpu/", body(60, 75, 300, version=0)).status_code == 200  # v1, A reads it
+    assert editor.send("post", f"{path}cpu/clear/", {"version": 1}).status_code == 200  # v2, removed
+    again = editor.send("post", f"{path}cpu/", body(70, 80, 300, version=0))
+    assert again.status_code == 409 and again.json()["code"] == "stale_version"  # the kept row names v2
+    cpu = rule_of(editor.get(path), "cpu")
+    assert cpu["override"] is None and cpu["override_version"] == 2
+    assert editor.send("post", f"{path}cpu/", body(70, 80, 300, version=2)).status_code == 200  # C: v3
+    stale = editor.send("post", f"{path}cpu/", body(90, 95, 300, version=1))  # A, still on v1
+    assert stale.status_code == 409 and stale.json()["code"] == "stale_version"
+    cpu = rule_of(editor.get(path), "cpu")
+    assert cpu["override"]["warning"] == 70 and cpu["override"]["version"] == 3
+
+
 def test_who_may_read_and_change(clock, server):
     reader = sign_in(clock, "reader@example.test", {"servers.view": "all"})
     assert reader.get(FLEET).status_code == 200

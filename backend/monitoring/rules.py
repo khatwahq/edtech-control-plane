@@ -106,7 +106,9 @@ def _timeouts(values, _detail):
 
 
 def _containers_down(_values, detail):
-    containers = detail.get("containers") or []
+    containers = detail.get("containers")
+    if not containers:  # nothing reported (Docker unreadable): unknown, never "all running"
+        return None
     return float(sum(1 for item in containers if item.get("state") != "running"))
 
 

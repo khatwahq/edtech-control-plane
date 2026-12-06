@@ -202,6 +202,28 @@ def test_a_failed_backup_clears_when_the_newest_run_of_that_kind_is_ok(agent):
     assert severity(rules.BACKUP_FAILED) is None
 
 
+def test_a_report_that_leaves_out_the_failed_kind_does_not_clear_it(agent):
+    agent.send(0, lambda body: body.update(backups=[{**body["backups"][0], "kind": "nightly", "ok": False}]))
+    assert severity(rules.BACKUP_FAILED) == "critical"
+    offsite = lambda body: body.update(  # noqa: E731
+        backups=[{**body["backups"][0], "kind": "offsite", "ok": True, "stamp": "2027-03-02T03:00:00Z"}]
+    )
+    agent.send(1, offsite)
+    assert severity(rules.BACKUP_FAILED) == "critical"  # the nightly's newest run is still the failed one
+
+
+def test_an_empty_container_list_is_unknown_and_never_clears(agent):
+    def down(body):
+        body["containers"] = [{**body["containers"][0], "state": "exited"}]
+
+    for minute in (0, 1, 2):
+        agent.send(minute, down)
+    assert severity("rule.containers_down") == "critical"
+    for minute in range(3, 10):
+        agent.send(minute, lambda body: body.update(containers=[]))
+    assert severity("rule.containers_down") == "critical"
+
+
 def test_no_ok_nightly_backup_for_26_hours_is_critical_after_the_first_26_hours(agent, server):
     no_backups = lambda body: body.update(backups=[])  # noqa: E731
     agent.send(0, no_backups)

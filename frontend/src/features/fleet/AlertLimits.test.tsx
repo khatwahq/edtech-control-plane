@@ -17,7 +17,7 @@ const READY: Server = {
 const CPU: LimitRule = {
   key: "cpu", label: "CPU", unit: "%", lower_is_worse: false, editable: true,
   default: { warning: 80, critical: 95, sustained: 300 }, fleet: null, override: null,
-  effective: { warning: 80, critical: 95, sustained: 300 },
+  effective: { warning: 80, critical: 95, sustained: 300 }, override_version: 3,
   bounds: { warning: [50, 95], critical: [70, 100], sustained: [60, 3600] },
 };
 const PORT: LimitRule = {
@@ -60,7 +60,7 @@ describe("Alert limits", () => {
     expect(panel.queryByRole("button", { name: "Change CPU" })).toBeNull();
   });
 
-  it("saves an override for this server on version 0, and never offers fixed rules", async () => {
+  it("saves an override for this server on its kept version, and never offers fixed rules", async () => {
     const user = userEvent.setup();
     const sent: { path: string; body: unknown }[] = [];
     renderApp("/servers", meWith("servers.view", "monitoring.limits"), serve(async (request, url) => {
@@ -80,7 +80,7 @@ describe("Alert limits", () => {
     await user.type(warning, "70");
     await user.click(dialog.getByRole("button", { name: "Save for this server" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toEqual({ path: "/api/servers/s1/limits/cpu/", body: { warning: 70, critical: 95, sustained: 300, version: 0 } });
+    expect(sent[0]).toEqual({ path: "/api/servers/s1/limits/cpu/", body: { warning: 70, critical: 95, sustained: 300, version: 3 } });
   });
 
   it("shows the server's refusal of a value outside the bounds", async () => {

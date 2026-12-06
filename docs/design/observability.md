@@ -388,8 +388,8 @@ table below is generated from `rules.RULES` and is the one set of hard bounds: a
   value.
 - **Public ports.** The expected set is a code constant, `{22, 80, 443}`; any other port the agent reports as open
   to the world is critical at once. **Containers.** Until the platform names its expected set (PHASES.md, platform
-  A-rows), `containers_down` counts every reported container whose state is not `running`.
-- **Backups.** The newest run of a kind with `ok: false` opens `backup.failed` (critical, **never muted**) and clears
+  A-rows), `containers_down` counts every reported container whose state is not `running`; an empty list is no value (it never clears the alert).
+- **Backups.** The newest stored run of a kind with `ok: false` opens `backup.failed` (critical, **never muted**) and clears
   when the newest run of that kind is ok. No ok `nightly` run for 26 h opens `backup.stale`, no ok `offsite` run for
   48 h opens `backup.offsite` (critical, muted in maintenance); both wait 26 h / 48 h after the server's first report.
 - **Drift.** The entered vCPU, RAM and root-disk size are compared with the reported cores, memory and `/` mount; a
@@ -399,7 +399,7 @@ table below is generated from `rules.RULES` and is the one set of hard bounds: a
 - **Limits** (`AlertRule`): a fleet row per rule (`server` null) and a per-server override; effective = override,
   else fleet, else the default above. API: `GET /api/monitoring/limits/`, `POST /api/monitoring/limits/<key>/`,
   `GET /api/servers/<id>/limits/`, `POST /api/servers/<id>/limits/<key>/` and `…/<key>/clear/`, each change on the
-  row's `version` (0 when there is none; `409 version_required` / `stale_version`), audited `alert_rule.updated` /
+  row's `version` (0 when there is none; `409 version_required` / `stale_version`; a removed override keeps its row, inactive, so its version never repeats and the server table answers it as `override_version`), audited `alert_rule.updated` /
   `alert_rule.cleared` with the values before and after. The editor is the "Alert limits" section of the server
   sheet; O4 moves it into the status page.
 - **Deferred** (PHASES.md): version differs from the last deploy, image digest, unapplied migrations, the features

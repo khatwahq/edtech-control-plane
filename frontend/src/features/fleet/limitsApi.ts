@@ -20,6 +20,8 @@ export interface LimitRule {
   default: LimitValues;
   fleet: LimitRow | null;
   override: LimitRow | null;
+  /** The version a change of this server's override names (0: never had one); grows across removals. Null on the fleet table. */
+  override_version: number | null;
   effective: LimitValues;
   bounds: { warning: [number, number] | null; critical: [number, number] | null; sustained: [number, number] | null };
 }

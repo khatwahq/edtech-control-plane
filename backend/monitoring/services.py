@@ -91,7 +91,8 @@ DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, MAINTENANCE_EXCESS = (
 SILENT = "agent.silent"
 ROTATION, WRONG_SOURCE, GUESSING = "token.rotation", "report.source", "ingest.guessing"
 NO_TARGET = "probe.no_target"
-# every alert of this module about one server: closed by the sweep when the server leaves service
+# every alert of this module about one server: closed by the sweep when the server leaves service. Not the
+# rotation and wrong-source alerts: their own sweeps (_sweep_tokens, _sweep_ingest_alerts) open and end them.
 SERVER_KINDS = (
     DOWN,
     TLS_EXPIRY,
@@ -104,8 +105,6 @@ SERVER_KINDS = (
     "agent.ignored",
     "agent.reset",
     "clock.skew",
-    WRONG_SOURCE,
-    ROTATION,
     *rules.KINDS,
 )
 TARGET_ERRORS = {

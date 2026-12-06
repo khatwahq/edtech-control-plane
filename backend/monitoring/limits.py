@@ -37,8 +37,8 @@ def effective(server_id) -> dict[str, rules.Limit]:
     """Every rule's limit for one server: its override, else the fleet value, else the default."""
     # guard: unscoped-ok: system read of the fleet values and the server's overrides
     rows = AlertRule.objects.filter(server__isnull=True) | AlertRule.objects.filter(server_id=server_id)
-    fleet = {row.rule: row for row in rows if row.server_id is None}
-    own = {row.rule: row for row in rows if row.server_id is not None}
+    fleet = {row.rule: row for row in rows if row.server_id is None and row.active}
+    own = {row.rule: row for row in rows if row.server_id is not None and row.active}
     limits = {}
     for key, rule in rules.RULES.items():
         row = own.get(key) or fleet.get(key)
@@ -53,7 +53,8 @@ def describe(rows, server_id=None) -> list[dict]:
     table = []
     for key, rule in rules.RULES.items():
         base = fleet.get(key)
-        mine = own.get(key)
+        kept = own.get(key)  # an override, or a removed one kept for its version
+        mine = kept if kept is not None and kept.active else None
         used = mine or base
         table.append(
             {
@@ -65,6 +66,8 @@ def describe(rows, server_id=None) -> list[dict]:
                 "default": _values(rules.default(rule)),
                 "fleet": _row(base),
                 "override": _row(mine) if server_id is not None else None,
+                # the version a change of this server's override names: 0 when it never had one
+                "override_version": (kept.version if kept else 0) if server_id is not None else None,
                 "effective": _values(rules.Limit(used.warning, used.critical, used.sustained))
                 if used
                 else _values(rules.default(rule)),
@@ -179,7 +182,22 @@ def set_limit(
         before = _row(row)
         try:
             with transaction.atomic():
-                if row is None:
+                if row is not None and not row.active:  # a removed override set again: the version goes on
+                    row.warning, row.critical, row.sustained, row.active = warning, critical, sustained, True
+                    row.version += 1
+                    row.updated_by = actor
+                    row.save(
+                        update_fields=[
+                            "warning",
+                            "critical",
+                            "sustained",
+                            "active",
+                            "version",
+                            "updated_by",
+                            "updated_at",
+                        ]
+                    )
+                elif row is None:
                     row = AlertRule.objects.create(  # guard: unscoped-ok: system write under the locks above
                         rule=key,
                         server_id=server_id,
@@ -219,12 +237,15 @@ def clear_override(actor, key: str, *, server: Server, version, request=None) ->
         _rule(key)
         server = _lock_server(server.pk)
         row = _lock_row(key, server.pk)
-        if row is None:
+        if row is None or not row.active:
             raise Conflict("This server has no override of that rule.", "no_override")
         _check_version(version, row)
         rbac.require_session(actor, request)
         before = _row(row)
-        row.delete()
+        row.active = False  # kept, not deleted: the version never repeats (stale writes stay refused)
+        row.version += 1
+        row.updated_by = actor
+        row.save(update_fields=["active", "version", "updated_by", "updated_at"])
         audit.record(
             "alert_rule.cleared",
             actor=actor,
@@ -261,13 +282,15 @@ def evaluate(
 
 
 def _backups(health: ServerHealth, server: Server, report: dict, now: datetime, muted: bool, label: str) -> None:
-    failed = sorted(
-        {run["kind"] for run in report["backups"] if not run["ok"] and _newest(report["backups"], run["kind"]) is run}
-    )
+    # The newest stored run of each kind (this report's runs are stored before): a report that leaves a failed kind
+    # out does not clear it; only a newer ok run of that kind does.
+    # guard: unscoped-ok: system read of the server's backup runs, newest first per kind
+    runs = BackupRun.objects.filter(server=server).order_by("kind", "-stamp").distinct("kind")
+    failed = sorted(run.kind for run in runs if not run.ok)
     if failed:
         text = f"The {', '.join(failed)} backup of server {label} failed."
         _open(rules.BACKUP_FAILED, rules.CRITICAL, server, text, muted=False)  # never muted (§6.2)
-    elif report["backups"]:
+    else:
         _clear(rules.BACKUP_FAILED, server.pk)
     started = health.first_report_at or now
     for kind, alert, limit in (
@@ -283,11 +306,6 @@ def _backups(health: ServerHealth, server: Server, report: dict, now: datetime, 
         hours = int(limit.total_seconds() // 3600)
         text = f"Server {label} has no successful {kind} backup in the last {hours} hours."
         _open(alert, rules.CRITICAL, server, text, muted)
-
-
-def _newest(runs: list[dict], kind: str) -> dict | None:
-    of_kind = [run for run in runs if run["kind"] == kind]
-    return max(of_kind, key=lambda run: run["stamp"]) if of_kind else None
 
 
 def drift(server: Server, values: dict, detail: dict) -> dict:

@@ -49,7 +49,7 @@ function LimitDialog({ server, rule, onClose }: { server: Server; rule: LimitRul
     event.preventDefault();
     setError(null);
     const result = scope === "server"
-      ? await setServer({ serverId: server.id, key: rule.key, ...values, version: rule.override?.version ?? 0 })
+      ? await setServer({ serverId: server.id, key: rule.key, ...values, version: rule.override_version ?? 0 })
       : await setFleet({ key: rule.key, ...values, version: rule.fleet?.version ?? 0 });
     if (result.error) {
       setError(result.error);

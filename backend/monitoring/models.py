@@ -379,6 +379,9 @@ class AlertRule(BaseModel):
     critical = models.FloatField(null=True, blank=True)
     sustained = models.PositiveIntegerField(default=0)  # seconds
     version = models.PositiveIntegerField(default=1)
+    # A removed override keeps its row (active False) so its version only ever grows: a writer holding an old version
+    # can never pass the check against a later override of the same rule and server.
+    active = models.BooleanField(default=True)
     updated_by = models.ForeignKey(StaffUser, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     objects = ScopedManager.from_queryset(_LimitScoped)()

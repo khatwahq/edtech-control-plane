@@ -426,6 +426,23 @@ Deferred by the owner on 2026-12-06, for the PR named:
   the hour's average per minute); the share is `app_5xx / (app_rpm × 60)`.
 - **O4. The limits editor** moves from the server sheet into the status page's "Alert limits" tab.
 
+### From: Review notes on the O3 PR (recorded 2026-12-06)
+
+The review's one blocker (a removed override's version reused, so a stale write passed) is fixed in the PR: a
+removed override keeps its row, inactive, and its version only grows. Notes taken in the same commit: a report that
+leaves out a failed backup kind no longer clears `backup.failed` (the newest stored run per kind decides); an empty
+container list is no value; the rotation and wrong-source alerts are left to their own sweeps (no flapping). Open:
+
+- **O4. A sweep racing a server's promotion** (note 2). `_sweep_others` closes a server's alerts without re-reading
+  its status under a lock; a server made `ready` in that second can lose an alert opened in the same moment (rule
+  alerts reopen at the next report). Re-check the status under the health lock.
+- **O4. Rule state after a long absence** (note 7). `ServerHealth.rules` is kept when the sweep closes a server's
+  alerts, so a server back after weeks can open critical at its first report. Reset the rule state in the sweep.
+- **O2b. An empty port list** (note 6). `[]` reads as "no unexpected port" and clears the alert; the agent must send
+  `null` when it cannot read the ports.
+- **Note 8.** An exception in `limits.evaluate` rolls back the report (500); agent-silent catches a repeat. No
+  trigger found; keep it in mind if a rule ever reads untyped data.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:
