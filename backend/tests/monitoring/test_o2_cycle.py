@@ -237,3 +237,22 @@ def test_retention_deletes_each_table_past_its_age(server):
     assert MetricHour.objects.count() == 1 and not BackupRun.objects.exists()  # guard: unscoped-ok: test
     kept = list(ReportToken.objects.values_list("pk", flat=True))  # guard: unscoped-ok: test
     assert kept == [live.pk]
+
+
+def test_a_wrong_source_report_after_the_sweeps_read_keeps_the_alert_open(net, server, monkeypatch):
+    """The sweep reads the quiet servers without a lock; a wrong-source report committed before it takes the lock
+    moves wrong_source_at forward, and the critical alert must stay open."""
+    net.healthy()
+    ServerHealth.objects.create(server=server, wrong_source_at=T0)  # guard: unscoped-ok: test
+    alerts.open_alert(
+        services.WRONG_SOURCE, Severity.CRITICAL, subject_type=Subject.SERVER, subject_id=server.pk, text="x"
+    )
+    original = services.ServerHealth.objects.select_for_update
+
+    def racing(*args, **kwargs):
+        ServerHealth.objects.filter(server=server).update(wrong_source_at=minute(60))  # guard: unscoped-ok: test
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(services.ServerHealth.objects, "select_for_update", racing)
+    services._sweep_ingest_alerts(minute(60))
+    assert open_alerts(services.WRONG_SOURCE) and health(server).wrong_source_at == minute(60)

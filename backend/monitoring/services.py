@@ -218,8 +218,11 @@ def _cycle(now: datetime) -> int:
         except Exception:
             logger.exception("the probe cycle failed for server %s; the next cycle tries again", target.server_id)
     _sweep_others({target.server_id for target in found}, now)
-    _sweep_tokens(now)
-    _sweep_ingest_alerts(now)
+    for sweep in (_sweep_tokens, _sweep_ingest_alerts):
+        try:
+            sweep(now)
+        except Exception:
+            logger.exception("the %s sweep failed", sweep.__name__)
     return len(probed)
 
 
@@ -579,10 +582,16 @@ def _sweep_ingest_alerts(now: datetime) -> None:
         "server_id", flat=True
     )
     for server_id in list(quiet):
-        with transaction.atomic(), audit.batch():
-            # guard: unscoped-ok: the health row, locked
-            ServerHealth.objects.select_for_update().filter(server_id=server_id).update(wrong_source_at=None)
-            _clear(WRONG_SOURCE, server_id)
+        try:
+            with transaction.atomic(), audit.batch():
+                # Checked again under the lock: a wrong-source report that committed after the read above moves
+                # wrong_source_at forward, and then the alert stays open.
+                # guard: unscoped-ok: the health row, locked and re-checked
+                row = ServerHealth.objects.select_for_update().filter(server_id=server_id)
+                if row.filter(wrong_source_at__lte=now - WRONG_SOURCE_QUIET).update(wrong_source_at=None):
+                    _clear(WRONG_SOURCE, server_id)
+        except Exception:
+            logger.exception("closing the wrong-source alert of server %s failed", server_id)
     hour = int(now.timestamp() // 3600)
     recent = [cache.get(f"ingest:fail:total:{h}") or 0 for h in (hour, hour - 1)]
     if max(recent) < GUESS_LIMIT:

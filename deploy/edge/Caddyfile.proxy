@@ -53,9 +53,12 @@ http://:8090 {
 		request_body {
 			max_size 64KB
 		}
-		reverse_proxy /hooks/report/ backend:8000
-		respond 404 {
-			close
+		# route keeps this order: Caddy would otherwise sort respond before reverse_proxy
+		route {
+			reverse_proxy /hooks/report/ backend:8000
+			respond 404 {
+				close
+			}
 		}
 	}
 
