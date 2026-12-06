@@ -1,0 +1,96 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { apiError, meWith, page } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+
+import type { Server } from "./fleetApi";
+import type { LimitRule, ServerLimits } from "./limitsApi";
+
+const READY: Server = {
+  id: "s1", label: "web-1", provider: "Provider X", provider_ref: "vm-1", plan: "small", region: "eu", address: "198.51.100.7",
+  os: "Debian 13", vcpu: 4, ram_mb: 4096, disk_gb: 80, status: "ready", renewal_date: null, ssh_host_key_fingerprint: "",
+  notes: "", client: null, client_name: null, installed_release: null, installed_release_tag: null, installed_recorded_at: null,
+  installed_attention: null, maintenance: null, archived_at: null, version: 5,
+  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+};
+const CPU: LimitRule = {
+  key: "cpu", label: "CPU", unit: "%", lower_is_worse: false, editable: true,
+  default: { warning: 80, critical: 95, sustained: 300 }, fleet: null, override: null,
+  effective: { warning: 80, critical: 95, sustained: 300 },
+  bounds: { warning: [50, 95], critical: [70, 100], sustained: [60, 3600] },
+};
+const PORT: LimitRule = {
+  ...CPU, key: "public_port", label: "Unexpected public port", unit: "count", editable: false,
+  default: { warning: null, critical: 1, sustained: 0 }, effective: { warning: null, critical: 1, sustained: 0 },
+  bounds: { warning: null, critical: null, sustained: null },
+};
+const LIMITS: ServerLimits = {
+  results: [CPU, PORT],
+  states: { cpu: { level: "warning", value: 88, muted: true } },
+  drift: { vcpu: { entered: 4, reported: 8 } },
+};
+
+function serve(overrides: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
+  return async (request: Request, url: URL) => {
+    const answer = await overrides(request, url);
+    if (answer) return answer;
+    if (url.pathname === "/api/servers/" && request.method === "GET") return Response.json(page([READY]));
+    if (url.pathname === "/api/servers/s1/" && request.method === "GET") return Response.json(READY);
+    if (url.pathname === "/api/servers/s1/report-tokens/") return Response.json({ results: [] });
+    if (url.pathname === "/api/servers/s1/limits/" && request.method === "GET") return Response.json(LIMITS);
+    if (url.pathname === "/api/clients/choices/") return Response.json({ results: [], truncated: false });
+    return undefined;
+  };
+}
+
+async function openServer(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "web-1" }));
+  return within(await screen.findByRole("dialog", { name: "web-1" }));
+}
+
+describe("Alert limits", () => {
+  it("shows the limits, the muted level and the drift to a reader, with no change buttons", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", meWith("servers.view"), serve());
+    const panel = await openServer(user);
+    const table = within(await panel.findByRole("table", { name: "Alert limits" }));
+    expect(table.getByText("warning (muted)")).toBeInTheDocument();
+    expect(panel.getByLabelText("Inventory drift")).toHaveTextContent("vCPU 4 recorded, 8 reported");
+    expect(panel.queryByRole("button", { name: "Change CPU" })).toBeNull();
+  });
+
+  it("saves an override for this server on version 0, and never offers fixed rules", async () => {
+    const user = userEvent.setup();
+    const sent: { path: string; body: unknown }[] = [];
+    renderApp("/servers", meWith("servers.view", "monitoring.limits"), serve(async (request, url) => {
+      if (request.method === "POST") {
+        sent.push({ path: url.pathname, body: await request.json() });
+        return Response.json(LIMITS);
+      }
+      return undefined;
+    }));
+    const panel = await openServer(user);
+    expect(await panel.findByRole("button", { name: "Change CPU" })).toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "Change Unexpected public port" })).toBeNull();
+    await user.click(panel.getByRole("button", { name: "Change CPU" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "CPU limits" }));
+    const warning = dialog.getByRole("textbox", { name: /Warning/ });
+    await user.clear(warning);
+    await user.type(warning, "70");
+    await user.click(dialog.getByRole("button", { name: "Save for this server" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ path: "/api/servers/s1/limits/cpu/", body: { warning: 70, critical: 95, sustained: 300, version: 0 } });
+  });
+
+  it("shows the server's refusal of a value outside the bounds", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", meWith("servers.view", "monitoring.limits"), serve((request, url) =>
+      request.method === "POST" && url.pathname.endsWith("/cpu/") ? apiError(400, "out_of_bounds") : undefined));
+    const panel = await openServer(user);
+    await user.click(await panel.findByRole("button", { name: "Change CPU" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "CPU limits" }));
+    await user.click(dialog.getByRole("button", { name: "Save for every server" }));
+    expect(await dialog.findByText("That value is outside the rule's allowed range.")).toBeInTheDocument();
+  });
+});

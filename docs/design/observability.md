@@ -341,6 +341,71 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
   between 85 and 98 %, p95 critical at most 10,000 ms), never removed; the probe-down, agent-silent, backup, features
   and image-digest rules cannot be changed at all.
 
+### 6.3 As built in O3 (the rules on report data, limits and their bounds)
+
+`backend/monitoring/rules.py` holds every rule that report data allows today; `backend/monitoring/limits.py` evaluates
+them on each live report (never on a late one), under the `ServerHealth` lock of the ingest (DEVELOPMENT.md 2e). The
+table below is generated from `rules.RULES` and is the one set of hard bounds: a value outside it is refused with
+`400 out_of_bounds`, warning after critical with `400 warning_after_critical`, a rule marked fixed with
+`409 rule_fixed`. A limit can be moved, never removed (a `null` critical is out of bounds).
+
+| Rule (`key`) | Unit | Warning | Critical | Sustained | Warning bounds | Critical bounds | Sustained bounds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CPU (`cpu`) | % | 80 | 95 | 5 min | 50–95 | 70–100 | 1 min–60 min |
+| Memory (`memory`) | % | 85 | 95 | 5 min | 50–95 | 70–100 | 1 min–60 min |
+| Disk (fullest mount) (`disk`) | % | 80 | 90 | — | 50–95 | 85–98 | fixed |
+| Inodes (fullest mount) (`inodes`) | % | 80 | 90 | — | 50–95 | 85–98 | fixed |
+| Disk busy (`disk_busy`) | % | 80 | 95 | 10 min | 50–99 | 70–100 | 1 min–60 min |
+| Load per core (`load`) | ratio | 1.5 | 3 | 10 min | 0.5–5 | 1–10 | 1 min–60 min |
+| Containers not running (`containers_down`) | count | — | 1 | 2 min | fixed | fixed | 1 min–15 min |
+| Container restarts (24 h) (`container_restarts`) | count | 1 | 5 | — | 1–20 | 2–50 | fixed |
+| Container memory of its limit (`container_memory`) | % | 85 | 95 | 5 min | 50–95 | 70–100 | 1 min–60 min |
+| Database not connected (`db_down`) | flag | — | 1 | 2 min | fixed | fixed | 1 min–15 min |
+| Database response (`db_ms`) | ms | 200 | 1000 | 5 min | 50–2000 | 200–10000 | 1 min–60 min |
+| Database connections of max (`db_connections`) | % | 70 | 90 | 5 min | 50–95 | 70–100 | 1 min–60 min |
+| Long-running queries (`db_long_queries`) | count | 1 | 3 | 5 min | 1–20 | 1–50 | 1 min–60 min |
+| Database cache hit ratio (`db_cache_hit`) (lower is worse) | % | 95 | 90 | 30 min | 80–99.9 | 70–99 | 5 min–120 min |
+| Deadlocks (24 h) (`db_deadlocks`) | count | 1 | 10 | — | 1–50 | 1–200 | fixed |
+| Locks waiting (`db_locks`) | count | 1 | 5 | 5 min | 1–50 | 1–200 | 1 min–60 min |
+| Oldest open transaction (`db_oldest_tx`) | s | 600 | 3600 | — | 60–7200 | 300–86400 | fixed |
+| p95 latency (last hour) (`app_p95`) | ms | 1000 | 3000 | 10 min | 200–5000 | 500–10000 | 1 min–60 min |
+| 5xx share (last hour) (`app_5xx`) | % | 1 | 5 | 5 min | 0.1–10 | 0.5–50 | 1 min–60 min |
+| Unexpected exceptions (last hour) (`app_exceptions`) | count | 1 | 10 | — | 1–100 | 1–1000 | fixed |
+| Timeouts and cancelled (last hour) (`app_timeouts`) | count | 5 | 50 | — | 1–500 | 1–5000 | fixed |
+| Celery tasks failed (last hour) (`jobs_failed`) | count | 1 | 10 | — | 1–100 | 1–1000 | fixed |
+| Pending security updates (`security_updates`) | days | 7 | 30 | — | 1–30 | 7–90 | fixed |
+| Reboot required (`reboot`) | days | 7 | 30 | — | 1–30 | 7–90 | fixed |
+| Unexpected public port (`public_port`) | count | — | 1 | — | fixed | fixed | fixed |
+
+- **Sustained and clear.** A level opens its alert only when it has held for the sustained time (0: the first
+  report). Escalation to critical needs critical held for the same time. An open alert clears when the value has been
+  below the warning for `min(sustained, 5 min)` (0: the first good report), so a value hovering at the line does not
+  flap. A report with no value for a rule changes nothing.
+- **Duration rules** (`security_updates`, `reboot`): the limits are days the condition has held (updates pending > 0,
+  reboot required), counted from the first report that saw it.
+- **5xx share** = `app_5xx / (app_rpm × 60)` × 100: the hour's 5xx count over the hour's requests, with `rpm` the
+  hour's average per minute. The agent (O2b) reports both over the same last hour; a missing or zero `rpm` gives no
+  value.
+- **Public ports.** The expected set is a code constant, `{22, 80, 443}`; any other port the agent reports as open
+  to the world is critical at once. **Containers.** Until the platform names its expected set (PHASES.md, platform
+  A-rows), `containers_down` counts every reported container whose state is not `running`.
+- **Backups.** The newest run of a kind with `ok: false` opens `backup.failed` (critical, **never muted**) and clears
+  when the newest run of that kind is ok. No ok `nightly` run for 26 h opens `backup.stale`, no ok `offsite` run for
+  48 h opens `backup.offsite` (critical, muted in maintenance); both wait 26 h / 48 h after the server's first report.
+- **Drift.** The entered vCPU, RAM and root-disk size are compared with the reported cores, memory and `/` mount; a
+  difference above 10 % is marked on the server's page (`ServerHealth.drift`), never alerted.
+- **Muting.** In a maintenance window every rule here except `backup.failed` is muted: the level is still recorded
+  in `ServerHealth.rules` with `muted: true` and shown on the page.
+- **Limits** (`AlertRule`): a fleet row per rule (`server` null) and a per-server override; effective = override,
+  else fleet, else the default above. API: `GET /api/monitoring/limits/`, `POST /api/monitoring/limits/<key>/`,
+  `GET /api/servers/<id>/limits/`, `POST /api/servers/<id>/limits/<key>/` and `…/<key>/clear/`, each change on the
+  row's `version` (0 when there is none; `409 version_required` / `stale_version`), audited `alert_rule.updated` /
+  `alert_rule.cleared` with the values before and after. The editor is the "Alert limits" section of the server
+  sheet; O4 moves it into the status page.
+- **Deferred** (PHASES.md): version differs from the last deploy, image digest, unapplied migrations, the features
+  file (3d/3h), and muting during a deploy window (3f). The probe-down, agent-silent, TLS and renewal rules are O1's
+  and O2's and stay fixed in code.
+
 ## 7. The pages
 
 ### 7.1 Fleet overview (`/fleet/status`)

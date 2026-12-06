@@ -68,6 +68,10 @@ class ServerHealth(BaseModel):
     skew_in_row = models.PositiveIntegerField(default=0)  # live reports with a clock more than 2 min off
     skew_seconds = models.IntegerField(default=0)  # the last measured skew (agent minus panel)
     wrong_source_at = models.DateTimeField(null=True, blank=True)  # the last report refused for its source address
+    # O3: the rules on report data (monitoring.rules): per rule key, the level of the last live report and since when
+    first_report_at = models.DateTimeField(null=True, blank=True)  # the first live report ever (backup grace periods)
+    rules = models.JSONField(default=dict, blank=True)
+    drift = models.JSONField(default=dict, blank=True)  # entered vs reported inventory differing by more than 10 %
 
     objects = ScopedManager.from_queryset(_ServerScoped)()
 
@@ -355,3 +359,39 @@ class BackupRun(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kind} backup at {self.stamp:%Y-%m-%d %H:%M}: {'ok' if self.ok else 'failed'}"
+
+
+# --- alert limits (O3) -----------------------------------------------------------------------------------------------
+
+
+class _LimitScoped(ScopedQuerySet):
+    scope_permissions = frozenset([*SERVER_READERS, "monitoring.limits"])
+
+
+class AlertRule(BaseModel):
+    """A changed limit of one rule of ``monitoring.rules``: for the whole fleet (``server`` empty) or one server (an
+    override). A rule without a row uses its code default. Versioned: a change names the version it was made on
+    (design/observability.md §6.2); kept inside the rule's hard bounds by ``monitoring.limits_service``."""
+
+    rule = models.CharField(max_length=40)  # a key of monitoring.rules.RULES
+    server = models.ForeignKey(Server, on_delete=models.CASCADE, null=True, blank=True, related_name="alert_rules")
+    warning = models.FloatField(null=True, blank=True)
+    critical = models.FloatField(null=True, blank=True)
+    sustained = models.PositiveIntegerField(default=0)  # seconds
+    version = models.PositiveIntegerField(default=1)
+    updated_by = models.ForeignKey(StaffUser, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    objects = ScopedManager.from_queryset(_LimitScoped)()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["rule"], condition=Q(server__isnull=True), name="monitoring_rule_fleet_unique"
+            ),
+            models.UniqueConstraint(
+                fields=["rule", "server"], condition=Q(server__isnull=False), name="monitoring_rule_server_unique"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.rule} ({self.server_id or 'fleet'})"

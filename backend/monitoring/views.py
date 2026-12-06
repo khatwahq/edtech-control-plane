@@ -6,6 +6,11 @@
 | ``POST /api/servers/<id>/report-tokens/issue/`` | ``servers.secrets``, an Owner, a fresh step-up: the token, once |
 | ``POST /api/servers/<id>/report-tokens/rotate/`` | the same: the replacement token, once |
 | ``POST /api/servers/<id>/report-tokens/revoke/`` | ``servers.secrets`` and a fresh step-up |
+| ``GET /api/monitoring/limits/`` | ``monitoring.limits`` or a server reader: each rule, default, fleet value, bounds |
+| ``POST /api/monitoring/limits/<key>/`` | ``monitoring.limits``: the fleet value of a rule, on its version |
+| ``GET /api/servers/<id>/limits/`` | a server reader: the rules with this server's overrides, rule states and drift |
+| ``POST /api/servers/<id>/limits/<key>/`` | ``monitoring.limits`` and a server reader: this server's override |
+| ``POST /api/servers/<id>/limits/<key>/clear/`` | the same: remove the override |
 | ``POST /hooks/report/`` | unauthenticated in the session sense: the report token (``ingest``) |
 
 An answer that carries a new token is ``Cache-Control: no-store``; the token is in no log, audit event or alert.
@@ -24,8 +29,9 @@ from rest_framework.views import APIView
 from fleet.models import SERVER_READERS, Server
 from rbac import services as rbac
 
-from . import ingest, tokens
-from .models import ReportToken
+from . import ingest, limits, tokens
+from .exceptions import Invalid
+from .models import AlertRule, ReportToken, ServerHealth
 from .serializers import ReportTokenSerializer
 
 
@@ -94,6 +100,109 @@ class TokenRevokeView(_TokenView):
         server = self._server(request, pk)
         tokens.revoke(request.user, server, request=request._request)
         return Response({"results": self._tokens(request, server)})
+
+
+# --- alert limits (O3) -----------------------------------------------------------------------------------------------
+
+LIMIT_READERS = (*SERVER_READERS, limits.PERMISSION)
+
+
+def _number(data: dict, name: str, *, integer: bool = False):
+    if name not in data:
+        raise Invalid(f"{name} is required (null for none).", "invalid")
+    value = data[name]
+    if value is None and not integer:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or (integer and not isinstance(value, int)):
+        raise Invalid(f"{name} must be a number.", "invalid")
+    return value
+
+
+def _version(data: dict):
+    value = data.get("version")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+class FleetLimitsView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*LIMIT_READERS)]
+
+    def get(self, request):
+        held = rbac.effective_permissions(request.user)
+        key = next(k for k in LIMIT_READERS if k in held)
+        rows = list(AlertRule.objects.for_user(request.user, key).filter(server__isnull=True))
+        return Response({"results": limits.describe(rows)})
+
+
+class FleetLimitView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(limits.PERMISSION)]
+
+    def post(self, request, key):
+        data = request.data if isinstance(request.data, dict) else {}
+        limits.set_limit(
+            request.user,
+            key,
+            server=None,
+            warning=_number(data, "warning"),
+            critical=_number(data, "critical"),
+            sustained=_number(data, "sustained", integer=True),
+            version=_version(data),
+            request=request._request,
+        )
+        rows = list(AlertRule.objects.for_user(request.user, limits.PERMISSION).filter(server__isnull=True))
+        return Response({"results": limits.describe(rows)})
+
+
+class _ServerLimits(_TokenView):
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [IsAuthenticated(), _Holds(*SERVER_READERS)]
+        return [IsAuthenticated(), _Holds(*SERVER_READERS), _Holds(limits.PERMISSION)]
+
+    def _answer(self, request, server) -> Response:
+        key = _reader_key(request.user)
+        rows = AlertRule.objects.for_user(request.user, key).filter(server__isnull=True) | AlertRule.objects.for_user(
+            request.user, key
+        ).filter(server=server)
+        health = ServerHealth.objects.for_user(request.user, key).filter(server=server).first()
+        return Response(
+            {
+                "results": limits.describe(list(rows), server.pk),
+                "states": health.rules if health else {},
+                "drift": health.drift if health else {},
+            }
+        )
+
+
+class ServerLimitsView(_ServerLimits):
+    def get(self, request, pk):
+        return self._answer(request, self._server(request, pk))
+
+
+class ServerLimitView(_ServerLimits):
+    def post(self, request, pk, key):
+        server = self._server(request, pk)
+        data = request.data if isinstance(request.data, dict) else {}
+        limits.set_limit(
+            request.user,
+            key,
+            server=server,
+            warning=_number(data, "warning"),
+            critical=_number(data, "critical"),
+            sustained=_number(data, "sustained", integer=True),
+            version=_version(data),
+            request=request._request,
+        )
+        return self._answer(request, server)
+
+
+class ServerLimitClearView(_ServerLimits):
+    def post(self, request, pk, key):
+        server = self._server(request, pk)
+        data = request.data if isinstance(request.data, dict) else {}
+        limits.clear_override(request.user, key, server=server, version=_version(data), request=request._request)
+        return self._answer(request, server)
 
 
 @csrf_exempt  # no session, no cookie: the report token is the only credential (design/observability.md §5.1)

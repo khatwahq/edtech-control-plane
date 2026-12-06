@@ -746,6 +746,22 @@ edge and again in Django, `application/json` only, no compression; one live repo
 minute in total for requests without a valid token only, in Django; a strict schema refusing with one code; `seq`, stream, skew and late rules
 (design/observability.md §5). Nothing of a request is logged; the answer is `204` with no body or `{"code": ...}`.
 
+### 6.2h As built in observability O3 (alert rules and their limits)
+
+`monitoring/permission_catalog.py` adds `monitoring.limits` (catalog v0, §6.2), scope `all`, not dangerous: it moves
+a limit inside fixed bounds, it can never remove one or silence a rule (design/observability.md §6.3).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the fleet values (`GET /api/monitoring/limits/`) | `monitoring.limits` or a server reader | — |
+| set a fleet value (`POST /api/monitoring/limits/<key>/`) | `monitoring.limits` | a known (400 `unknown_rule`), editable rule (409 `rule_fixed`); the row's version (409 `version_required`, `stale_version`); every value inside its bounds (400 `out_of_bounds`), warning before critical (400 `warning_after_critical`) |
+| read a server's limits, rule states and drift (`GET /api/servers/<id>/limits/`) | a server reader | — |
+| set or remove a server's override (`POST …/limits/<key>/`, `…/<key>/clear/`) | `monitoring.limits` **and** a server reader (to find the server) | the same; removing needs an override (409 `no_override`) |
+
+Audit: `alert_rule.updated` and `alert_rule.cleared` (rule, `server_id` or null for the fleet, and the warning,
+critical and sustained values before and after, as text). Refusals are audited by the same actions. A failed backup
+is never muted; the probe-down, agent-silent, TLS, renewal, backup and public-port rules have no editable limits.
+
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
 | Action | Who | Server checks |

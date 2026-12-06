@@ -156,6 +156,18 @@ _register("servers.maintenance_ended", "Server maintenance ended (by hand, or ex
 _register("report_token.issued", "Report token issued (shown once to an Owner)", "public_id")
 _register("report_token.rotated", "Report token rotation started (the new token shown once)", "public_id", "replaces")
 _register("report_token.revoked", "Report token revoked (by a person, or by the system)", "public_ids", "reason")
+# alert limits (observability O3): the rule, the server for an override, and the limit values (numbers only)
+_LIMIT_FIELDS = [f"{name}_{when}" for name in ("warning", "critical", "sustained") for when in ("before", "after")]
+_register(
+    "alert_rule.updated",
+    "Alert limit changed (fleet value or a server's override)",
+    "rule",
+    "server_id",
+    *_LIMIT_FIELDS,
+)
+_register(
+    "alert_rule.cleared", "Alert limit override removed (the fleet value applies)", "rule", "server_id", *_LIMIT_FIELDS
+)
 # release links (phase 2 PR 2d): ids only, never a tag or a URL
 _register("clients.pin_set", "Client pinned to a release", "release_id", "previous_release_id")
 _register("clients.pin_cleared", "Client's release pin cleared", "previous_release_id")

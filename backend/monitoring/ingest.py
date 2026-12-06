@@ -43,10 +43,11 @@ from audit import services as audit
 from core.net import client_ip
 from core.security import constant_time_equals
 from fleet.models import Server
+from fleet.services import open_window
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
-from . import report_schema, tokens
+from . import limits, report_schema, tokens
 from .models import BackupRun, ReportSample, ReportStream, ReportToken, RouteStatHour, ServerHealth, State
 from .services import GUESS_LIMIT, GUESSING, ROTATION, SILENT, WRONG_SOURCE, _clear, _health, _label, _open
 
@@ -199,6 +200,11 @@ def _accept(token_id, server: Server, report: dict, now: datetime) -> Answer:
     token = next((row for row in live if row.pk == reporter), None)
     if token is None:
         return Answer(401)  # revoked meanwhile
+    # The status read again under the health lock: a server archived or taken out of service since the token was
+    # checked gets no report in (PR #31 note 6).
+    server = Server.objects.select_related("client").get(pk=server.pk)  # guard: unscoped-ok: the reporting server
+    if server.archived_at is not None or server.status not in ACCEPTED:
+        return Answer(401)
     late = report["late"]
     skew = int((report_schema.stamp(report["sent_at"]) - now).total_seconds())
     if not late and abs(skew) > SKEW_REFUSE:
@@ -258,8 +264,12 @@ def _accept(token_id, server: Server, report: dict, now: datetime) -> Answer:
         return NO_CONTENT
 
     health.last_report_at = now
+    health.first_report_at = health.first_report_at or now
     health.current = _current(report, now)
     _skew(health, server, skew)
+    window = open_window(server) if server.status == Server.Status.MAINTENANCE else None
+    muted = window is not None and window.planned_end > now
+    limits.evaluate(health, server, report, health.current["values"], health.current["detail"], now, muted)
     if health.state == State.SILENT:
         health.state, health.since = State.OK, now
     health.save()

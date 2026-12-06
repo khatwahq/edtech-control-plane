@@ -40,6 +40,7 @@ import { HostWarning } from "./HostWarning";
 import { SERVER_STATUS_LABELS, labelOf, options } from "./labels";
 import { InstalledSection } from "./ReleaseLinks";
 import { ServerEditor } from "./ServerForm";
+import { AlertLimits } from "./AlertLimits";
 import { ReportTokens } from "./ReportTokens";
 import { CostEditor, EndMaintenance, StartMaintenance } from "./ServerOps";
 
@@ -212,6 +213,7 @@ function ServerSheet({
   const canManage = hasPermission(me, "servers.manage");
   const seesCosts = hasPermission(me, "servers.costs");
   const holdsSecrets = hasPermission(me, "servers.secrets");
+  const editsLimits = hasPermission(me, "monitoring.limits");
   const { currentData: server, error, refetch } = useGetServerQuery(id);
   const [archive] = useArchiveServerMutation();
   const client = server?.client ? clients?.get(server.client) : undefined;
@@ -346,6 +348,7 @@ function ServerSheet({
             </section>
             <InstalledSection server={server} canManage={canManage} />
             <ReportTokens server={server} canChange={holdsSecrets} />
+            <AlertLimits server={server} canEdit={editsLimits} />
             {canManage && open && server.status !== "decommissioned" && (
               <Assignment server={server} clients={assignable} />
             )}

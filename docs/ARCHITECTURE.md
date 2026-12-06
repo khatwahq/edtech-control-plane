@@ -155,7 +155,7 @@ audit event**, whatever the result.
 | --- | --- |
 | Identity | a GitHub App on the platform repo only: `contents: read`, `metadata: read`; webhook event `release`. GHCR read for the mirror: see OPEN_QUESTIONS.md Q4 |
 | Webhook | `POST https://hooks.<domain>/hooks/github/`; verify `X-Hub-Signature-256` with `hmac.compare_digest` on the raw body **before** parsing; reject → 401 + audit; drop repeated `X-GitHub-Delivery`; body ≤ 1 MB; only enqueues `release.sync(tag)`, returns 202 |
-| Agent report (as built, O2) | `POST https://<HOOKS_DOMAIN>/hooks/report/` (the edge serves only this path on that host, bodies ≤ 64 KB, no IP allowlist); a per-server report token checked before the body, from the server's registered IP only; one live report per server per 50 s, and 600 a minute in total for requests without a valid token, in Django; a strict schema; `204` with no body (design/observability.md §5, SECURITY_AND_PERMISSIONS.md §6.2g) |
+| Agent report (as built, O2) | `POST https://<HOOKS_DOMAIN>/hooks/report/` (the edge serves only this path on that host, bodies ≤ 64 KB, no IP allowlist); a per-server report token checked before the body, from the server's registered IP only; one live report per server per 50 s, and 600 a minute in total for requests without a valid token, in Django; a strict schema; `204` with no body (design/observability.md §5, SECURITY_AND_PERMISSIONS.md §6.2g). O3: each live report is evaluated against the alert rules (design/observability.md §6.3) inside the same transaction |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
 ## 6. Notifications
@@ -190,7 +190,7 @@ and in `maintenance` arrives with the alerts that are muted (health in 3b, deplo
 | 5 min | detailed health (`X-Health-Token`); `audit.ship` |
 | 1 min (as built, 3a) | the notifications outbox sweep (`notifications.tasks.deliver_due`) |
 | 1 min (as built, O1, O2) | the outside probe cycle (`monitoring.tasks.probe_cycle`: three HTTPS probes per watched server, TLS once a day, the down, TLS and renewal rules; O2: the "agent silent" rule, the token sweeps, and the end of the wrong-source and guessing alerts); the end of expired maintenance windows (`fleet.tasks.end_expired_maintenance`) |
-| hourly at :05 (as built, O2) | the hourly and daily summaries of the agent's reports (`monitoring.tasks.rollup`: `MetricHour` for the last 3 hours, `MetricDay` for yesterday and today) |
+| hourly at :05 (as built, O2, O3) | the hourly and daily summaries of the agent's reports (`monitoring.tasks.rollup`: `MetricHour` for the last 3 hours, or back to the last hour written after an outage (at most 48 h), and `MetricDay` for every day touched) |
 | daily 04:30 (as built, O1, O2) | retention (`monitoring.tasks.prune`): probe samples 30 days, report samples 48 h, route statistics 30 days, hourly metrics and backup runs 13 months, revoked report tokens a year |
 | daily 05:00 (as built, 3a) | the audit anchor to Telegram (`notifications.tasks.send_audit_anchor`, once per day) |
 | 1 min | reminders due; job heartbeat reaper; bootstrap deadlines |

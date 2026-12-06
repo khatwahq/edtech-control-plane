@@ -397,6 +397,35 @@ PR named:
 - **Docs. Caddyfile formatting** (note 10). `caddy adapt` warns that `deploy/edge/Caddyfile.proxy` is not formatted
   (`caddy fmt`). Cosmetic.
 
+### Settled in observability O3 (2026-12-06)
+
+Built in O3 (design/observability.md §6.3), on the owner's answers of 2026-12-06:
+
+- **PR #30 note 1**: the probe queue starts one place further each minute, so the same servers are not always last.
+- **PR #30 note 2**: no change. The race opens at most one alert as a window begins; no rule needs the status exact.
+- **PR #30 note 3**: a `ready` server with no probe target opens a warning `probe.no_target` (the reason, never the
+  address); it clears when the target is back or the server leaves `ready`.
+- **PR #30 note 4**: `_sweep_others` closes every alert kind of a server that left the probe set: `maintenance.excess`,
+  `probe.no_target`, the agent kinds and every O3 rule, not only down, TLS and silent.
+- **PR #31 note 3**: `rollup` rebuilds back to the last `MetricHour` written (at most 48 h) and every day it touched.
+- **PR #31 note 6**: the ingest re-reads the server's status under the health lock; a server archived or out of
+  service in that moment is refused with 401.
+- **PR #31 notes 7 and 8**: the wrong-source sweep is one conditional `UPDATE` (no separate lock); a thread test on
+  Postgres holds the row in a report while the sweep waits and checks the alert stays open.
+- **PR #31 note 9**: `_sweep_others` is wrapped like the other sweeps.
+
+Deferred by the owner on 2026-12-06, for the PR named:
+
+- **3d / 3h. Rules that need deploy and release data**: version differs from the last deploy, image digest not the
+  release's, unapplied migrations after a deploy's verify window, the features file differs from the signed one
+  (never muted, decision 30). Whether the features check needs a second source stays with 3h.
+- **3f. Muting during a deploy window.** O3 mutes only in maintenance.
+- **Platform A-rows. The expected container set.** Until the platform names its set, `containers_down` counts every
+  reported container not `running`; then compare with the named set (a missing container is down too).
+- **O2b. The 5xx share needs `app_rpm`.** The agent reports `app_5xx` and `app_rpm` over the same last hour (rpm as
+  the hour's average per minute); the share is `app_5xx / (app_rpm × 60)`.
+- **O4. The limits editor** moves from the server sheet into the status page's "Alert limits" tab.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:

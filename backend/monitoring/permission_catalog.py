@@ -6,6 +6,10 @@ and rotating also need an Owner, who sees the new token once."""
 
 PERMISSIONS = [
     {
+        "key": "monitoring.limits",
+        "label": "Edit alert limits (fleet values and per-server overrides) inside their hard bounds",
+    },
+    {
         "key": "servers.secrets",
         "label": "Issue, rotate and revoke a server's report token (issue and rotate: Owners only until SSH delivery)",
         "dangerous": True,
