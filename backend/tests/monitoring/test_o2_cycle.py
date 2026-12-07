@@ -213,6 +213,27 @@ def test_the_day_is_weighted_by_samples(server):
     assert day.samples == 4 and day.stats["cpu_pct"] == [10.0, 40.0, 50.0]
 
 
+def test_the_rollup_catches_up_to_the_last_hour_written_after_an_outage(server):
+    """PR #31 note 3: hours the task missed are rebuilt from the kept samples, and every day they touch."""
+    sample(server, T0, cpu_pct=10.0)
+    services.rollup(T0 + timedelta(minutes=30))
+    for n in range(1, 30):
+        sample(server, T0 + timedelta(hours=n), cpu_pct=20.0)
+    assert services.rollup(T0 + timedelta(hours=29, minutes=5)) == 30  # the last hour written, onwards
+    hours = MetricHour.objects.filter(server=server)  # guard: unscoped-ok: test
+    assert hours.count() == 30
+    days = MetricDay.objects.filter(server=server).order_by("day")  # guard: unscoped-ok: test
+    assert [day.day for day in days] == [T0.date(), (T0 + timedelta(days=1)).date()]
+
+
+def test_the_rollup_catch_up_stops_at_the_48_hours_of_samples(server):
+    sample(server, T0, cpu_pct=10.0)
+    services.rollup(T0 + timedelta(minutes=30))
+    sample(server, T0 + timedelta(hours=99), cpu_pct=20.0)
+    assert services.rollup(T0 + timedelta(hours=99, minutes=5)) == 1
+    assert MetricHour.objects.filter(server=server).count() == 2  # guard: unscoped-ok: test
+
+
 def test_retention_deletes_each_table_past_its_age(server):
     now = T0
     sample(server, now - timedelta(hours=49))
@@ -240,19 +261,75 @@ def test_retention_deletes_each_table_past_its_age(server):
 
 
 def test_a_wrong_source_report_after_the_sweeps_read_keeps_the_alert_open(net, server, monkeypatch):
-    """The sweep reads the quiet servers without a lock; a wrong-source report committed before it takes the lock
-    moves wrong_source_at forward, and the critical alert must stay open."""
+    """The sweep reads the quiet servers without a lock; a wrong-source report committed before its conditional
+    update moves wrong_source_at forward, and the critical alert must stay open."""
     net.healthy()
     ServerHealth.objects.create(server=server, wrong_source_at=T0)  # guard: unscoped-ok: test
     alerts.open_alert(
         services.WRONG_SOURCE, Severity.CRITICAL, subject_type=Subject.SERVER, subject_id=server.pk, text="x"
     )
-    original = services.ServerHealth.objects.select_for_update
+    calls = []
+    original = ServerHealth.objects.filter
 
     def racing(*args, **kwargs):
-        ServerHealth.objects.filter(server=server).update(wrong_source_at=minute(60))  # guard: unscoped-ok: test
+        calls.append(kwargs)
+        if len(calls) == 2:  # the conditional update, after the unlocked read
+            ServerHealth._base_manager.filter(server=server).update(wrong_source_at=minute(60))
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(services.ServerHealth.objects, "select_for_update", racing)
+    monkeypatch.setattr(ServerHealth.objects, "filter", racing)
     services._sweep_ingest_alerts(minute(60))
+    monkeypatch.undo()
+    assert len(calls) == 2
+    assert open_alerts(services.WRONG_SOURCE) and health(server).wrong_source_at == minute(60)
+
+
+# transaction=True: the report and the sweep need real, separate transactions. serialized_rollback=True: the flush
+# afterwards restores the rows the migrations made, as the other race tests do.
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_a_wrong_source_report_holding_the_row_while_the_sweep_waits_keeps_the_alert_open(server):
+    """PR #31 note 7: the report holds the health row; the sweep's UPDATE waits, then re-checks the age against the
+    committed row (Postgres READ COMMITTED) and changes nothing."""
+    import threading
+
+    from django.db import connection, transaction
+
+    ServerHealth.objects.create(server=server, wrong_source_at=T0)  # guard: unscoped-ok: test
+    alerts.open_alert(
+        services.WRONG_SOURCE, Severity.CRITICAL, subject_type=Subject.SERVER, subject_id=server.pk, text="x"
+    )
+    locked, release, failures = threading.Event(), threading.Event(), []
+
+    def report():
+        try:
+            with transaction.atomic():
+                row = ServerHealth.objects.select_for_update().get(server=server)  # guard: unscoped-ok: test
+                row.wrong_source_at = minute(60)
+                row.save(update_fields=["wrong_source_at"])
+                locked.set()
+                release.wait(10)
+        except Exception as exc:  # pragma: no cover - reported below
+            failures.append(exc)
+        finally:
+            connection.close()
+
+    def sweep():
+        try:
+            services._sweep_ingest_alerts(minute(60))
+        except Exception as exc:  # pragma: no cover
+            failures.append(exc)
+        finally:
+            connection.close()
+
+    holder = threading.Thread(target=report)
+    holder.start()
+    assert locked.wait(10)
+    sweeper = threading.Thread(target=sweep)
+    sweeper.start()
+    sweeper.join(1)
+    assert sweeper.is_alive()  # waiting on the row lock
+    release.set()
+    holder.join(10)
+    sweeper.join(10)
+    assert not failures and not sweeper.is_alive()
     assert open_alerts(services.WRONG_SOURCE) and health(server).wrong_source_at == minute(60)

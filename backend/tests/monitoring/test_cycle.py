@@ -9,10 +9,11 @@ import pytest
 
 from audit import services as audit
 from fleet import services as fleet
-from fleet.models import MaintenanceWindow, Server
+from fleet.models import Client, MaintenanceWindow, Server
 from monitoring import services
 from monitoring.models import Outage, ProbeSample, ServerHealth, UptimeDay
-from notifications.models import Alert, Notification
+from notifications import services as alerts
+from notifications.models import Alert, Notification, Severity, Subject
 
 from .conftest import DOMAIN, IP, cert, http, make_client, make_server
 
@@ -234,7 +235,15 @@ def test_a_server_without_a_probe_target_is_unknown_and_never_contacted(net, db,
     services.run_cycle(minute(0))
     row = health(server)
     assert (row.state, row.target_error) == ("unknown", expected)
-    assert net.connections == [] and open_alerts() == []
+    assert net.connections == []
+    # a ready server the probe cannot watch is a warning, never a silence (PR #30 note 3)
+    (alert,) = open_alerts()
+    assert (alert.kind, alert.severity) == (services.NO_TARGET, "warning") and address not in alert.text
+    Server.objects.filter(pk=server.pk).update(address=IP)  # guard: unscoped-ok: test
+    Client.objects.filter(pk=client.pk).update(domain=DOMAIN)  # guard: unscoped-ok: test
+    net.healthy()
+    services.run_cycle(minute(1))
+    assert open_alerts() == []
 
 
 def test_a_server_that_leaves_the_probe_set_has_its_alerts_resolved(net, server):
@@ -247,6 +256,33 @@ def test_a_server_that_leaves_the_probe_set_has_its_alerts_resolved(net, server)
     services.run_cycle(minute(4))
     assert open_alerts() == []
     assert not Outage.objects.filter(ended_at__isnull=True).exists()  # guard: unscoped-ok: test
+
+
+def test_a_server_that_leaves_the_probe_set_has_every_kind_of_its_alerts_resolved(net, server):
+    """PR #30 note 4: maintenance.excess, the no-target warning, the agent kinds and the report rules too."""
+    kinds = [services.MAINTENANCE_EXCESS, services.NO_TARGET, "agent.refused", "clock.skew", "rule.cpu", "backup.stale"]
+    for kind in kinds:
+        alerts.open_alert(kind, Severity.WARNING, subject_type=Subject.SERVER, subject_id=server.pk, text="x")
+    Server.objects.filter(pk=server.pk).update(archived_at=T0)  # guard: unscoped-ok: test
+    services.run_cycle(minute(0))
+    assert open_alerts() == []
+
+
+def test_the_probe_queue_starts_one_place_further_each_minute(net, db, monkeypatch):
+    """PR #30 note 1: when the budget runs out, it is not always the same servers at the end of the queue."""
+    for n in range(3):
+        make_server(client=make_client(domain=f"c{n}.example.test"), status="ready", address=f"11.0.0.{n + 2}")
+    orders = []
+
+    def record(probed, due):
+        orders.append([target.server_id for target in probed])
+        return {}, {target.server_id for target in probed}
+
+    monkeypatch.setattr(services, "_probe_all", record)
+    services.run_cycle(minute(0))
+    services.run_cycle(minute(1))
+    first, second = orders
+    assert sorted(first) == sorted(second) and second == first[1:] + first[:1]
 
 
 def test_one_failing_server_does_not_stop_the_others(net, db, monkeypatch):

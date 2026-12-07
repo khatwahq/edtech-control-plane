@@ -369,6 +369,91 @@ The owner's decisions on the PR #29 notes above, built in O2:
   whose Host is `HOOKS_DOMAIN`, but host nginx has no server block (and no certificate) for that name yet. Add the
   template and its RUNBOOK-shared-server steps with the first agent.
 
+### From: Review notes on PR #31, observability O2 (recorded 2026-12-06)
+
+Decided by Moataz on 2026-12-06 and **done in the first commit of O3**: note 1, a request with a valid token is
+checked first and limited only per server (one live report per 50 s); the 600-a-minute total and the per-address
+block apply only to requests without a valid token. Note 2, the first report of a rotated token locks every live
+token of the server in `created_at` order, the order revoke and rotate use, so the two cannot deadlock. Open, for the
+PR named:
+
+- **O3. Summaries after a long rollup outage** (note 3). `rollup` rebuilds only the last 3 hours; if the hourly task
+  fails for longer, those hours never get a `MetricHour` row although the samples are kept 48 h. Rebuild back to the
+  last hour written, at most 48 h.
+- **O2b. Spool order** (note 4). `seq` must increase, so a live report accepted before spooled late reports makes all
+  of them ignored (and `agent.ignored` counts only live reports). The agent sends its spool first; say so in §5.5 and
+  in the agent's contract.
+- **Docs. 64 KB is two numbers** (note 5). Caddy's `64KB` is 64,000 bytes, Django's `MAX_BYTES` 65,536: the edge is
+  slightly stricter. Harmless; state it in §5.2 or align them.
+- **O3. A server archived during a report** (note 6). The status is read before the transaction, so one report can be
+  accepted from a server archived in that moment; the next cycle retires its tokens. Re-read the status under the
+  health lock.
+- **O3. Untested interleaving** (note 7). The wrong-source sweep is correct when a report holds the health row while
+  the sweep waits (Postgres re-checks the condition), but no test covers that case.
+- **O3. A misleading lock** (note 8). In `_sweep_ingest_alerts`, `select_for_update()` before `.update()` does
+  nothing (the UPDATE takes the row lock itself); drop it or fix the comment.
+- **O3. `_sweep_others` is not isolated** (note 9). If it raises, the token and ingest-alert sweeps wait a cycle.
+  Wrap it like the others.
+- **Docs. Caddyfile formatting** (note 10). `caddy adapt` warns that `deploy/edge/Caddyfile.proxy` is not formatted
+  (`caddy fmt`). Cosmetic.
+
+### Settled in observability O3 (2026-12-06)
+
+Built in O3 (design/observability.md §6.3), on the owner's answers of 2026-12-06:
+
+- **PR #30 note 1**: the probe queue starts one place further each minute, so the same servers are not always last.
+- **PR #30 note 2**: no change. The race opens at most one alert as a window begins; no rule needs the status exact.
+- **PR #30 note 3**: a `ready` server with no probe target opens a warning `probe.no_target` (the reason, never the
+  address); it clears when the target is back or the server leaves `ready`.
+- **PR #30 note 4**: `_sweep_others` closes every alert kind of a server that left the probe set: `maintenance.excess`,
+  `probe.no_target`, the agent kinds and every O3 rule, not only down, TLS and silent.
+- **PR #31 note 3**: `rollup` rebuilds back to the last `MetricHour` written (at most 48 h) and every day it touched.
+- **PR #31 note 6**: the ingest re-reads the server's status under the health lock; a server archived or out of
+  service in that moment is refused with 401.
+- **PR #31 notes 7 and 8**: the wrong-source sweep is one conditional `UPDATE` (no separate lock); a thread test on
+  Postgres holds the row in a report while the sweep waits and checks the alert stays open.
+- **PR #31 note 9**: `_sweep_others` is wrapped like the other sweeps.
+
+Deferred by the owner on 2026-12-06, for the PR named:
+
+- **3d / 3h. Rules that need deploy and release data**: version differs from the last deploy, image digest not the
+  release's, unapplied migrations after a deploy's verify window, the features file differs from the signed one
+  (never muted, decision 30). Whether the features check needs a second source stays with 3h.
+- **3f. Muting during a deploy window.** O3 mutes only in maintenance.
+- **Platform A-rows. The expected container set.** Until the platform names its set, `containers_down` counts every
+  reported container not `running`; then compare with the named set (a missing container is down too).
+- **O2b. The 5xx share needs `app_rpm`.** The agent reports `app_5xx` and `app_rpm` over the same last hour (rpm as
+  the hour's average per minute); the share is `app_5xx / (app_rpm × 60)`.
+- **O4. The limits editor** moves from the server sheet into the status page's "Alert limits" tab.
+
+### From: Review notes on the O3 PR (recorded 2026-12-06)
+
+The review's one blocker (a removed override's version reused, so a stale write passed) is fixed in the PR: a
+removed override keeps its row, inactive, and its version only grows. Notes taken in the same commit: a report that
+leaves out a failed backup kind no longer clears `backup.failed` (the newest stored run per kind decides); an empty
+container list is no value; the rotation and wrong-source alerts are left to their own sweeps (no flapping). Open:
+
+- **O4. A sweep racing a server's promotion** (note 2). `_sweep_others` closes a server's alerts without re-reading
+  its status under a lock; a server made `ready` in that second can lose an alert opened in the same moment (rule
+  alerts reopen at the next report). Re-check the status under the health lock.
+- **O4. Rule state after a long absence** (note 7). `ServerHealth.rules` is kept when the sweep closes a server's
+  alerts, so a server back after weeks can open critical at its first report. Reset the rule state in the sweep.
+- **O2b. An empty port list** (note 6). `[]` reads as "no unexpected port" and clears the alert; the agent must send
+  `null` when it cannot read the ports.
+- **Note 8.** An exception in `limits.evaluate` rolls back the report (500); agent-silent catches a repeat. No
+  trigger found; keep it in mind if a rule ever reads untyped data.
+- **O2b (platform agent PR). Backup sessions are excluded from three database numbers** (reviewer's question 2,
+  2026-12-07). `oldest_tx_s`, `long_queries` and `idle_in_tx` must leave out every session of the dedicated backup
+  database role, matched on `usename` (`application_name = 'pg_dump'` only as a second condition, never alone);
+  design/observability.md §2.2. The agent PR implements it and tests it (a long-running backup-role transaction is
+  not counted; an app-role session named `pg_dump` still is). **The platform also needs that dedicated backup
+  database role**: today's backup may run as the app user, and then nothing can tell the two apart. Without both,
+  a backup longer than 10 minutes opens a false `db_oldest_tx` warning every night.
+- **Settled (reviewer's question 1, 2026-12-07).** Warning and critical must be strictly ordered (equal is refused;
+  reversed for `db_cache_hit`); a save is judged on its final pair. The six rules whose warning and critical minimum
+  were both 1 (`db_long_queries`, `db_deadlocks`, `db_locks`, `app_exceptions`, `app_timeouts`, `jobs_failed`) now
+  have a critical minimum of 2; no default changed. `tests/guards/test_alert_bounds.py` checks every rule's edges.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:

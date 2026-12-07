@@ -1,0 +1,54 @@
+"""Guard: every alert rule's bounds allow a strictly ordered limit at each edge (observability O3).
+
+The limits API refuses equal or reversed levels (monitoring.limits.check). A bound whose edge has no valid partner
+would make that edge impossible to save, so this loops over every rule and fails CI on the next such bound.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from monitoring import limits, rules
+
+
+def _ordered(rule: rules.Rule, warning, critical) -> bool:
+    return warning > critical if rule.low else warning < critical
+
+
+def _edge_pairs(rule: rules.Rule):
+    """(warning, critical) pairs, one per bound edge: the edge with the partner most likely to be in order."""
+    default = rules.default(rule)
+    w_bounds, c_bounds = rule.bounds.warning, rule.bounds.critical
+    w_edges = w_bounds if w_bounds else (default.warning,)
+    c_edges = c_bounds if c_bounds else (default.critical,)
+    # the best partner: for a normal rule the highest critical / lowest warning, reversed when lower is worse
+    best_c = (c_bounds[0] if rule.low else c_bounds[1]) if c_bounds else default.critical
+    best_w = (w_bounds[1] if rule.low else w_bounds[0]) if w_bounds else default.warning
+    return [(w, best_c) for w in w_edges] + [(best_w, c) for c in c_edges]
+
+
+@pytest.mark.parametrize("rule", list(rules.RULES.values()), ids=list(rules.RULES))
+def test_every_bound_edge_has_a_strictly_ordered_partner(rule):
+    default = rules.default(rule)
+    if default.warning is None or default.critical is None:
+        return  # one level only: nothing to order
+    for warning, critical in _edge_pairs(rule):
+        assert _ordered(rule, warning, critical), (rule.key, warning, critical)
+        limits.check(rule, warning, critical, default.sustained)  # inside the bounds and accepted
+
+
+@pytest.mark.parametrize("rule", list(rules.RULES.values()), ids=list(rules.RULES))
+def test_every_default_is_strictly_ordered_and_accepted(rule):
+    default = rules.default(rule)
+    if default.warning is not None and default.critical is not None:
+        assert _ordered(rule, default.warning, default.critical), rule.key
+    limits.check(rule, default.warning, default.critical, default.sustained)
+
+
+def test_proof_the_guard_catches_an_impossible_bound():
+    bad = rules.Rule(
+        "x", "x", "count", rules.RULES["db_locks"].value, 1, 5, bounds=rules.Bounds((1, 50), (1, 200), None)
+    )
+    with pytest.raises(limits.Invalid):
+        for warning, critical in _edge_pairs(bad):
+            limits.check(bad, warning, critical, 0)

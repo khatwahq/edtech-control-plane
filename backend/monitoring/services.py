@@ -49,7 +49,7 @@ from fleet.services import maintenance_hours, open_window
 from notifications import services as alerts
 from notifications.models import RANK, Alert, Severity, Subject
 
-from . import probes
+from . import probes, rules
 from .models import (
     NUMBER_COLUMNS,
     BackupRun,
@@ -90,8 +90,32 @@ DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, MAINTENANCE_EXCESS = (
 )
 SILENT = "agent.silent"
 ROTATION, WRONG_SOURCE, GUESSING = "token.rotation", "report.source", "ingest.guessing"
+NO_TARGET = "probe.no_target"
+# every alert of this module about one server: closed by the sweep when the server leaves service. Not the
+# rotation and wrong-source alerts: their own sweeps (_sweep_tokens, _sweep_ingest_alerts) open and end them.
+SERVER_KINDS = (
+    DOWN,
+    TLS_EXPIRY,
+    TLS_NAMES,
+    RENEWAL,
+    MAINTENANCE_EXCESS,
+    SILENT,
+    NO_TARGET,
+    "agent.refused",
+    "agent.ignored",
+    "agent.reset",
+    "clock.skew",
+    *rules.KINDS,
+)
+TARGET_ERRORS = {
+    "no_client": "it has no client",
+    "no_ip": "its address is not an IP address",
+    "no_domain": "its client has no domain",
+    "not_public": "its address is not a public IP address",
+}
 GUESS_LIMIT = 100
-MUTED_IN_MAINTENANCE = frozenset({DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, SILENT})
+# O3: and every rule on report data except a failed backup (rules.MUTED_KINDS; §6.2)
+MUTED_IN_MAINTENANCE = frozenset({DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, SILENT}) | rules.MUTED_KINDS
 SILENT_STATE, SILENT_WARNING, SILENT_CRITICAL = timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60)
 ROTATION_WARNING, ROTATION_LIMIT = timedelta(hours=24), timedelta(days=7)
 WRONG_SOURCE_QUIET = timedelta(hours=1)
@@ -204,7 +228,10 @@ def _cycle(now: datetime) -> int:
     outcomes, skipped = {}, set()
     if probed:
         due = {pk for pk in ids if checked.get(pk) is None or now - checked[pk] >= TLS_EVERY}
-        outcomes, skipped = _probe_all(probed, due)
+        # The queue starts one place further each minute, so when the budget runs out it is not always the same
+        # servers at the end that are skipped or timed out (PR #30 note 1).
+        offset = int(now.timestamp() // 60) % len(probed)
+        outcomes, skipped = _probe_all(probed[offset:] + probed[:offset], due)
     if skipped:
         logger.warning("the probe cycle ran out of time before %d server(s); they are probed next cycle", len(skipped))
     for target in found:
@@ -217,7 +244,10 @@ def _cycle(now: datetime) -> int:
                 _record(target, outcomes.get(target.server_id), now)
         except Exception:
             logger.exception("the probe cycle failed for server %s; the next cycle tries again", target.server_id)
-    _sweep_others({target.server_id for target in found}, now)
+    try:
+        _sweep_others({target.server_id for target in found}, now)  # isolated like the others (PR #31 note 9)
+    except Exception:
+        logger.exception("the sweep of servers outside the probe set failed")
     for sweep in (_sweep_tokens, _sweep_ingest_alerts):
         try:
             sweep(now)
@@ -252,6 +282,7 @@ def _record(target: Target, outcome: Outcome | None, now: datetime) -> None:
         health.last_probe_at = now
     else:  # no target: nothing is known about the server from outside
         _reset_streaks(health)
+    _no_target(server, target.error)
     _down_rule(health, server, now)
     silent_for = _silent_for(health, server.pk, now)
     _state(health, server, now, silent=silent_for is not None and silent_for >= SILENT_STATE)
@@ -382,6 +413,16 @@ def _clear(kind: str, server_id) -> None:
     alerts.resolve_alert(dedupe(kind, server_id))
 
 
+def _no_target(server: Server, error: str) -> None:
+    """A ready server the probe cannot watch is a warning, not a silence (PR #30 note 3)."""
+    if error and server.status == Server.Status.READY:
+        reason = TARGET_ERRORS.get(error, error)
+        text = f"Server {_label(server)} is not probed from outside: {reason}. A down server would go unnoticed."
+        _open(NO_TARGET, Severity.WARNING, server, text, muted=False)
+    else:
+        _clear(NO_TARGET, server.pk)
+
+
 def _alerts(health: ServerHealth, server: Server, now: datetime) -> None:
     # muted only inside a window that has not run out: if the expiry sweep fails, muting still ends at the planned end
     window = open_window(server) if server.status == Server.Status.MAINTENANCE else None
@@ -454,7 +495,7 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
     for a server that left (archived, decommissioned, back to an earlier status)."""
     # guard: unscoped-ok: system sweep over servers outside the probe set
     others = Server.objects.select_related("client").exclude(pk__in=probed_ids)
-    kinds = [DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, SILENT]
+    kinds = list(SERVER_KINDS)
     # guard: unscoped-ok: system read: the servers that have an open alert of this module
     open_alerts = Alert.objects.filter(resolved_at__isnull=True, subject_type=Subject.SERVER, kind__in=kinds)
     with_alerts = set(open_alerts.values_list("subject_id", flat=True))
@@ -470,8 +511,9 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
                 if health.state != State.UNKNOWN:
                     health.state, health.since = State.UNKNOWN, now
                 health.save()
-                for kind in (DOWN, TLS_EXPIRY, TLS_NAMES, SILENT):
-                    _clear(kind, server.pk)
+                for kind in SERVER_KINDS:
+                    if kind != RENEWAL:
+                        _clear(kind, server.pk)  # maintenance.excess and the report rules too (PR #30 note 4)
                 _renewal_alert(server, now, muted=False)
         except Exception:
             logger.exception("the alert sweep failed for server %s", server.pk)
@@ -584,11 +626,12 @@ def _sweep_ingest_alerts(now: datetime) -> None:
     for server_id in list(quiet):
         try:
             with transaction.atomic(), audit.batch():
-                # Checked again under the lock: a wrong-source report that committed after the read above moves
-                # wrong_source_at forward, and then the alert stays open.
-                # guard: unscoped-ok: the health row, locked and re-checked
-                row = ServerHealth.objects.select_for_update().filter(server_id=server_id)
-                if row.filter(wrong_source_at__lte=now - WRONG_SOURCE_QUIET).update(wrong_source_at=None):
+                # The UPDATE takes the row lock itself and re-checks the age: a wrong-source report that committed
+                # after the read above (or holds the row while this waits) moves wrong_source_at forward, and then
+                # nothing is updated and the alert stays open (PR #31 notes 7 and 8).
+                # guard: unscoped-ok: the health row, updated only if still quiet
+                row = ServerHealth.objects.filter(server_id=server_id, wrong_source_at__lte=now - WRONG_SOURCE_QUIET)
+                if row.update(wrong_source_at=None):
                     _clear(WRONG_SOURCE, server_id)
         except Exception:
             logger.exception("closing the wrong-source alert of server %s failed", server_id)
@@ -603,13 +646,18 @@ def _sweep_ingest_alerts(now: datetime) -> None:
 
 def rollup(now: datetime | None = None, hours: int = 3) -> int:
     """Hourly: ``MetricHour`` for the last ``hours`` hours (the current one included), rebuilt from the samples so a
-    late report still counts; then ``MetricDay`` for yesterday and today from the hours. Returns the hour rows written.
-    """
+    late report still counts, and further back to the last hour written when the task did not run for a while (at most
+    the 48 h the samples are kept; PR #31 note 3); then ``MetricDay`` for every day touched. Returns the hour rows
+    written."""
     from django.db.models import Avg, Count, Max, Min
     from django.db.models.functions import TruncHour
 
     now = now or timezone.now()
     start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=hours - 1)
+    # guard: unscoped-ok: system read of the newest hour summarised
+    last = MetricHour.objects.order_by("-hour").values_list("hour", flat=True).first()
+    if last is not None and last < start:
+        start = max(last, now.replace(minute=0, second=0, microsecond=0) - REPORTS_KEPT)
     aggregates = {"n": Count("id")}
     for column in NUMBER_COLUMNS:
         aggregates |= {f"{column}__min": Min(column), f"{column}__avg": Avg(column), f"{column}__max": Max(column)}
@@ -628,8 +676,10 @@ def rollup(now: datetime | None = None, hours: int = 3) -> int:
             server_id=row["server_id"], hour=row["bucket"], defaults={"samples": row["n"], "stats": stats}
         )
         written += 1
-    for day in {(now - timedelta(days=1)).date(), now.date()}:
+    day = start.date()
+    while day <= now.date():
         _rollup_day(day)
+        day += timedelta(days=1)
     return written
 
 

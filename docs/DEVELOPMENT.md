@@ -315,6 +315,10 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    replaces), then its `ReportStream` rows, then writes samples, route, backup rows and alerts, inside
    `audit.batch()`. Token issue, rotate and revoke lock the actor (step 1), the `Server` row (step 2b), then the
    server's `ReportToken` rows, then the session (step 3). The cycle's token sweep locks one token at a time.
+   **O3:** a live report evaluates the rules under the same `ServerHealth` lock (reading `AlertRule` and `BackupRun`
+   without locks) and opens or clears their alerts (step 2d). A limit change locks the actor (step 1), the `Server`
+   row for a server's override (step 2b), then the one `AlertRule` row of that rule and scope, then the session
+   (step 3).
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

@@ -222,10 +222,39 @@ def test_a_request_without_a_length_is_411(server, bearer):
     assert ingest.receive(request) == ingest.Answer(411, "length_required")
 
 
-def test_more_than_600_requests_a_minute_are_429(client, server, bearer):
+def test_more_than_600_requests_a_minute_without_a_valid_token_are_429_but_a_valid_token_passes(client, server, bearer):
     cache.set(f"ingest:total:{int(T0.timestamp() // 60)}", 600, 120)
-    response = post(client, bearer, report(server))
+    response = post(client, None, None, raw=b"{}", ip=OTHER_IP)
     assert response.status_code == 429 and response.json() == {"code": "busy"}
+    assert post(client, bearer, report(server)).status_code == 204  # never counted against the total
+
+
+def test_a_rotations_first_report_locks_every_live_token_in_created_at_order(client, server, bearer, now):
+    """The same order revoke and rotate use (tokens.live_tokens), so the two cannot deadlock."""
+    post(client, bearer, report(server))
+    old = ReportToken.objects.get(server=server)  # guard: unscoped-ok: test
+    new = tokens._new(server, None, replaces=old)
+    seen = []
+    original = tokens.live_tokens
+
+    def recording(server_id, *, lock=False):
+        rows = original(server_id, lock=lock)
+        seen.append((lock, [row.pk for row in rows]))
+        return rows
+
+    import monitoring.ingest as module
+
+    module.tokens.live_tokens = recording
+    try:
+        now.now = T0 + timedelta(minutes=1)
+        stream = "stream-cccccccccccccccc"
+        assert post(client, new.bearer, report(server, 1, at=now.now, stream=stream)).status_code == 204
+    finally:
+        module.tokens.live_tokens = original
+    expected = [(True, [old.pk, new.token.pk])]
+    assert seen == expected
+    old.refresh_from_db()
+    assert old.ended == "rotated"
 
 
 def test_get_is_not_allowed(client):
