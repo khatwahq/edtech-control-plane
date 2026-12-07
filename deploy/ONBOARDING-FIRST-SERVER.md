@@ -1,7 +1,8 @@
 # Onboarding the first real server
 
 For the owner. It brings one client server that already runs the platform under the panel's watch: its record in the
-panel, the outside probe, the `edtech-ops` user, and (once the platform's agent exists) its reports on Fleet status.
+panel and the outside probe; later (steps 4 and 5, skipped for now) the `edtech-ops` user and the agent's reports on
+Fleet status.
 
 **Nothing here was run against a real host.** Claude Code and CI never run it. Only you run it, by hand, at the places
 named in each step. The panel's SSH channel (phase 3e) has no page or job yet, so the panel connects to nothing on the server: every
@@ -79,17 +80,20 @@ check has read the certificate's days left. If the server shows as down: its
 From `provisioned` on, the address and host key change only with `servers.set_host_key` and a fresh authenticator code
 (**Change address or host key**).
 
-## 4. Create the `edtech-ops` user on the server (your root shell on the server)
+## 4. Create the `edtech-ops` user on the server (SKIPPED until the panel's bootstrap flow ships)
 
 The panel will later reach the server as `edtech-ops`, a user whose key can only run `deploy.sh`
 (platform docs/EDTECH_OPS.md). The platform's `edtech-ops-setup.sh` creates it; it is idempotent (a second run reports
 `changed: 0`). It must come from the same release as the server's `deploy.sh`.
 
-**Decision needed before this step: whose key.** The panel's SSH channel (3e) generates the panel's own key for each
-server (`manage.py ssh_key generate`, in the ssh-worker), but nothing in the panel uses it yet (3f). Until then, the proposal is a key made for this purpose on the **panel VPS**, root-only,
-and never entered into the panel; when 3e ships, the setup script is run again with the panel's key, which replaces it
-(the script rewrites `authorized_keys` to one line). If you prefer to wait for 3e, skip this step: nothing else here
-needs it.
+**Decision (Supervisor for Moataz, 2026-12-07): skip this step until the panel's bootstrap flow ships.** The panel's
+SSH channel (3e) is merged and generates the panel's own key for each server (`manage.py ssh_key generate`, in the
+ssh-worker), but it has no page and no bootstrap flow yet, so nothing in the panel uses the `edtech-ops` user. No
+interim key is made on the panel VPS. Nothing else in this document needs this step; go on with step 6 (step 5 is
+skipped too).
+
+The procedure below is kept for reference only. **Do not run it now**: it will be rewritten for the panel's own key
+when the bootstrap flow ships.
 
 a) On the **panel VPS**, as root (the private key never leaves it; the public key is not a secret):
 
@@ -134,7 +138,10 @@ On the first connection, check the host-key fingerprint ssh asks you to accept a
 **You should see:** `exit 126` for `id` (refused by the dispatcher), and an exit code **other than 126** for the
 `deploy ... --dry-run` line (the dispatcher passed it to `deploy.sh`, which refuses the unknown version itself).
 
-## 5. The agent and its report token (BLOCKED: the platform's agent is not merged)
+## 5. The agent and its report token (SKIPPED until the platform's agent, A3 and A4, is released)
+
+**Decision (Supervisor for Moataz, 2026-12-07): no report token is issued before the platform's agent (A3 and A4) is
+released.** Skip this step today; the server shows on Fleet status from the outside probe alone.
 
 The reporting agent (platform A3) and its token install command `report-token install` (A4) are not on the platform's
 `main` yet (docs/design/observability.md §8.1). The panel side is ready: the ingest endpoint on

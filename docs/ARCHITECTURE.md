@@ -274,6 +274,9 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 **Own backups.** Every 6 h: `pg_dump -Fc` → encrypted with `age` to an offline public key → restic to off-site storage at
 another provider or region. Retention 7 daily, 4 weekly, 12 monthly. Zot storage is not backed up; it is re-mirrored from
 GHCR. KEKs are not in the backup; they are kept offline in two places. Monthly restore drill. DR: OPEN_QUESTIONS.md Q2.
+*As built (2026-12-07):* nightly, after `backup.sh`, with restic's own encryption only (no `age` layer yet), off by
+default until the storage target is chosen: `deploy/scripts/offsite.sh` and `offsite-drill.sh`, RUNBOOK step 16,
+PHASES.md "From: The panel's off-site backups".
 
 **VPS sizing** (15 clients, 10 staff): 4 vCPU / 8 GB, 160 GB SSD, fixed IPv4 (2 vCPU / 4 GB is enough for phases 1–2).
 Registry: the v1.0.0 `release.json` reports backend 263 MB, client frontend ≈ 35 MB and dashboard ≈ 29 MB (whether

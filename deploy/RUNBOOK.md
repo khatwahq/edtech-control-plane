@@ -402,8 +402,8 @@ and `deploy/.env` is your offline copy (step 10). `deploy/scripts/update.sh` (st
 update. A provider snapshot of the VPS is optional and no substitute: it sits with the same provider, and it holds
 `deploy/.env` next to the dumps.
 
-These backups are on the same server. Encrypted, automatic off-site copies come with a separate change (not built yet);
-until then, copy the newest one off the server at least weekly. On the server, as root:
+These backups are on the same server. Until the off-site copy below is set up, copy the newest one off the server at
+least weekly. On the server, as root:
 
 ```sh
 F=$(ls /var/backups/control-plane/control-plane-*.dump | tail -1)
@@ -416,6 +416,73 @@ file storage), and never in the same place as your offline copy of `deploy/.env`
 
 Restoring is `deploy/RESTORE.md`, and only with the owner's written approval. Do its "Drill" once now: **You should
 see** `exit 0` and the number of audit events.
+
+### Off-site copy (optional, off by default)
+
+**Storage target: a placeholder until Moataz chooses one** (Appendix A). Until then, skip this part and keep the weekly
+copy by hand above. Nothing runs while `/etc/restic/panel.env` does not exist: `deploy/scripts/offsite.sh` then exits
+1 (`offsite: NOT CONFIGURED`) and changes nothing.
+
+What it does: every night, after `backup.sh` succeeded, restic encrypts the dumps on this server and sends them to an
+S3-compatible bucket, keeps 7 daily, 4 weekly and 12 monthly snapshots, and checks the repository. Exit codes are in
+the script's header. **What leaves the server:** only `control-plane-*.dump` (vault ciphertext and the audit log,
+encrypted by restic). **What never does:** `deploy/.env` (the KEKs, step 10). A restore needs both, and they are kept
+apart: the dumps decrypt nothing without the offline `deploy/.env`.
+
+You need from the provider: a bucket (at another provider or region than this VPS), and an access key limited to that
+bucket. Then, as root on the server:
+
+1. **Install restic** (Ubuntu's package) and check it answers:
+   ```sh
+   apt-get install -y restic && restic version
+   ```
+   **You should see:** `restic 0.16.<n> ...` or later.
+
+2. **The settings and the password**, root-only. The password is made on the server and never shown:
+   ```sh
+   install -d -m 700 /etc/restic \
+   && install -m 600 /opt/control-plane/deploy/restic.env.example /etc/restic/panel.env \
+   && (umask 077; openssl rand -base64 48 > /etc/restic/panel.password) \
+   && ls -l /etc/restic/ && echo STEP-OK
+   ```
+   **You should see:** two files with `-rw-------  1 root root` and `STEP-OK`. Then `nano /etc/restic/panel.env` and
+   replace the three `<...>` values (the bucket address, the key id and its secret). The scripts refuse a file that
+   still holds a `<...>`, or one that group or others can read.
+
+3. **Keep the password off the server**, exactly like step 10 (copied, never shown), as its **own** secure note in your
+   password manager, with the bucket address and its key: **not** in the note that holds `deploy/.env`. Without this
+   password nobody can read the off-site copies, you included.
+   ```sh
+   install -m 600 -o <your-user> /etc/restic/panel.password /home/<your-user>/panel-restic.password && echo COPIED
+   ```
+   Then `scp` it to your computer as in step 10, attach it to the note, and on the server
+   `shred -u /home/<your-user>/panel-restic.password && echo REMOVED`.
+
+4. **Create the repository, copy once, and run the drill:**
+   ```sh
+   /opt/control-plane/deploy/scripts/offsite.sh --init; echo "exit $?"
+   /opt/control-plane/deploy/scripts/offsite.sh; echo "exit $?"
+   /opt/control-plane/deploy/scripts/offsite-drill.sh; echo "exit $?"
+   ```
+   **You should see:** `offsite: OK repository created ...`, then `offsite: OK <n> dump(s) copied, retention ...,
+   repository checked`, then `offsite-drill: OK ... restored into offsite_drill_<time> and dropped; <n> audit event(s);
+   chain verified`, each followed by `exit 0`. The drill only reads the bucket and writes only to a database it creates
+   and drops (deploy/RESTORE.md, "Restore from off-site").
+
+5. **Add it to the nightly cron line**, so it runs only when the backup succeeded:
+   ```sh
+   cat > /etc/cron.d/control-plane-backup <<'EOF'
+   # Daily database backup of the control plane, then its off-site copy only if the backup succeeded
+   # (deploy/scripts/backup.sh, deploy/scripts/offsite.sh). Exit codes are in each script's header.
+   30 2 * * * root /opt/control-plane/deploy/scripts/backup.sh >> /var/log/control-plane-backup.log 2>&1 && /opt/control-plane/deploy/scripts/offsite.sh >> /var/log/control-plane-backup.log 2>&1
+   EOF
+   chmod 644 /etc/cron.d/control-plane-backup
+   cat /etc/cron.d/control-plane-backup | tail -1
+   ```
+   **You should see:** the `30 2 * * * root ...` line with both scripts. The next morning,
+   `tail -2 /var/log/control-plane-backup.log` must end with `offsite: OK`. Run `offsite-drill.sh` again once a month,
+   and note the result in the deploy log. Nothing in the panel watches the off-site copy yet (docs/PHASES.md): read the
+   log.
 
 ## 17. After one week of working HTTPS: raise HSTS
 
@@ -637,7 +704,14 @@ The generated lines stay as they are. `deploy/scripts/check-env.sh` must say `OK
 **Order on the day:** DNS (both records answer) → steps 1 to 10 → 11 (build, migrate, up; the edge gets one certificate
 per name within a minute: check `certificate obtained successfully` twice in its logs, one for each name) → 12 → 13
 (the first Owner) → 14 (with the cookie check and the test messages) → 15 → 16 (backup and its cron) → after a week,
-17. Then the reports host:
+17.
+
+**Choose the off-site target** (Moataz; open until then, the storage target is a placeholder): an S3-compatible bucket
+at another provider or region than this VPS, with an access key limited to it. Once chosen, do step 16 "Off-site copy"
+(restic, `/etc/restic/panel.env`, the password in its own note, `offsite.sh`, `offsite-drill.sh`, the cron line).
+Until then, the weekly copy by hand of step 16.
+
+Then the reports host:
 
 ```sh
 curl -sS -o /dev/null -w '%{http_code}\n' https://hooks.panel.khatwahq.com/

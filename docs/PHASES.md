@@ -162,7 +162,8 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 - Run the restore drill of `deploy/RESTORE.md` on the server and record the result (the Phase 1 acceptance item "one
   control-plane restore drill").
 - Off-site copies of the database backups: by hand until then (RUNBOOK step 16); an automatic, encrypted copy off the
-  server, with its own freshness alert.
+  server, with its own freshness alert. **Built** (the copy and its drill, off by default): `deploy/scripts/offsite.sh`
+  and `offsite-drill.sh`; what remains is under "From: The panel's off-site backups" below.
 - Raise HSTS to one year after a week of working HTTPS (RUNBOOK step 17).
 - Review NOTEs on the last fix commit of the deployment-readiness PR (fresh-context subagent, read-only):
   - `backup.sh`: a run killed between `ln` and `rm` (or before `ln`) leaves a `.partial.XXXXXXXX` file in the backup
@@ -177,6 +178,26 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
     earlier server-side copy (the same file). Use a no-overwrite copy.
   - `RUNBOOK.md` step 10: `shred -u /home/<your-user>/control-plane-*.env` destroys every file in the home folder that
     matches the pattern, not only the copy just made. Shred the exact printed name instead.
+
+### From: The panel's off-site backups (recorded 2026-12-07)
+
+- **Choose the storage target** (Moataz): until then it is a placeholder (`deploy/restic.env.example`, RUNBOOK
+  Appendix A) and the weekly copy by hand of RUNBOOK step 16 stays. Then set it up (RUNBOOK step 16, "Off-site copy")
+  and run `offsite-drill.sh` on the server, with the result in the deploy log.
+- **Off-site freshness feeds a panel alert** (not built: not trivial). The panel runs in containers and does not read
+  the host's cron log; nothing in it knows whether last night's `offsite.sh` ran. Proposal: `offsite.sh` writes a small
+  status file (time, exit code, snapshot id; no secret) that a read-only mount gives the worker, and a rule opens an
+  alert when the last OK is older than 48 h (the same limit as a client server's off-site rule, WORKFLOWS.md §9).
+  Until then, read `/var/log/control-plane-backup.log` (its last line is `offsite: OK ...` or the failure).
+- **Deletion by an attacker who is root on the panel's server**: the server holds the bucket key, so it can delete the
+  snapshots (prune needs delete rights). A bucket with object lock, or a second, append-only repository, would prevent
+  it. Decide with the target.
+- **As designed vs as built** (docs/ARCHITECTURE.md "Own backups"): the design said every 6 h and an extra `age` layer
+  to an offline public key. Built: nightly (after `backup.sh`) and restic's own encryption only; the retention is the
+  designed 7 daily, 4 weekly, 12 monthly. Moving to 6 h means a cron line for `backup.sh && offsite.sh` every 6 h and a
+  local retention in hours.
+- `offsite-drill.sh` restores with `--no-lock` (it never writes to the repository). A prune running at the same moment
+  can remove data the restore is reading: the drill then fails with exit 3, and is run again. Not run at 02:30.
 
 ### From: Review notes on PR 2d (recorded 2026-12-04; moved here by the deployment-readiness PR)
 
