@@ -215,7 +215,7 @@ def test_the_current_commit_again_is_not_a_downgrade(update):
 
 
 @pytest.mark.parametrize(
-    ("fake", "code", "ran"),
+    ("fake", "status", "ran"),
     [
         ({"fake_checkout_rc": "1"}, 5, FULL_CHAIN[:3]),
         ({"fake_check_env_rc": "1"}, 6, FULL_CHAIN[:4]),
@@ -225,9 +225,9 @@ def test_the_current_commit_again_is_not_a_downgrade(update):
     ],
     ids=["checkout", "check-env", "build", "migrate", "up"],
 )
-def test_each_step_runs_only_after_the_one_before_succeeded(update, fake, code, ran):
+def test_each_step_runs_only_after_the_one_before_succeeded(update, fake, status, ran):
     result, calls = update(COMMIT, **fake)
-    assert result.returncode == code
+    assert result.returncode == status
     assert steps(calls) == ran
     assert last_line(result).startswith("update: STOPPED")
 

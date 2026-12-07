@@ -369,3 +369,34 @@ def test_every_variable_the_production_compose_file_reads_is_in_the_template():
         "TELEGRAM_CHAT_ID",
     ):
         assert f"  {name}: ${{{name}:-}}" in compose and name in listed, name
+
+
+def _backend_healthcheck() -> str:
+    """The backend's healthcheck program from compose.prod.yml (a folded `>-` block: lines joined with spaces)."""
+    lines = (REPO / "deploy" / "compose.prod.yml").read_text().splitlines()
+    start = lines.index("  backend:")
+    check = next(i for i in range(start, len(lines)) if lines[i].strip() == "healthcheck:")
+    at = next(i for i in range(check, len(lines)) if lines[i].strip() == "- >-") + 1
+    end = next(i for i in range(at, len(lines)) if lines[i].strip().startswith("interval:"))
+    return " ".join(line.strip() for line in lines[at:end])
+
+
+def test_the_backend_healthcheck_sends_the_panels_name_only(monkeypatch):
+    # DJANGO_ALLOWED_HOSTS is "<panel>,<hooks>": the whole value is not a valid Host header, and Django answers 400.
+    import urllib.request
+
+    seen = {}
+
+    class Answer:
+        status = 200
+
+    def urlopen(request, timeout):
+        seen["host"], seen["proto"] = request.get_header("Host"), request.get_header("X-forwarded-proto")
+        return Answer()
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "panel.example.test,hooks.panel.example.test")
+    with pytest.raises(SystemExit) as done:
+        exec(compile(_backend_healthcheck(), "healthcheck", "exec"), {})  # noqa: S102 (the repository's own file)
+    assert done.value.code == 0
+    assert seen == {"host": "panel.example.test", "proto": "https"}

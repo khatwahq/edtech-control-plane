@@ -143,6 +143,7 @@ services:
     networks: [web, data]
     healthcheck:
       # Through Django: the Host and X-Forwarded-Proto the edge would send, so ALLOWED_HOSTS and the HTTPS redirect pass.
+      # The Host is the panel's name only: DJANGO_ALLOWED_HOSTS also lists HOOKS_DOMAIN, after a comma.
       test:
         - CMD
         - python
@@ -150,7 +151,8 @@ services:
         - >-
           import os, urllib.request as u;
           r = u.urlopen(u.Request("http://127.0.0.1:8000/api/health/",
-          headers={"Host": os.environ["DJANGO_ALLOWED_HOSTS"], "X-Forwarded-Proto": "https"}), timeout=5);
+          headers={"Host": os.environ["DJANGO_ALLOWED_HOSTS"].split(",")[0], "X-Forwarded-Proto": "https"}),
+          timeout=5);
           raise SystemExit(0 if r.status == 200 else 1)
       interval: 30s
       timeout: 10s
