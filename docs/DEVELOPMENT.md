@@ -56,8 +56,13 @@ The status pages (`/fleet/status` and a server's "System status") need monitorin
 range), each in one state (healthy, warnings, down, maintenance, agent silent, a failed backup, planned), with 48 h of
 reports, 30 days of hourly rollups, a year of daily uptime, slowest routes, backups, a maintenance window and the
 open alerts that go with them. It refuses unless `DJANGO_DEBUG=true` and the settings are not `prod`. It creates no
-user and no password, so sign in with your own account (any role that holds `servers.view`). Running it again
-replaces the demo rows; other servers are never touched.
+user and no password, so sign in with your own account (any role that holds `servers.view`).
+
+Every demo client and server is marked: its notes hold the demo's fixed note (`monitoring.demo.MARK`). Running it
+again replaces only marked rows. Before it writes anything, it checks the demo's client slugs and domains and its
+server labels. If a row has one of them without the mark, the command exits with an error that names the row and
+writes nothing. Rename or remove that row first. Editing a demo row's notes removes the mark, and the demo then
+leaves that row alone.
 
 Start the stack **without the worker and beat**: their probe cycle would check the demo addresses, fail, and mark
 every demo server unknown within a minute.
@@ -330,8 +335,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    are one transaction.
 2e. **monitoring rows** (observability O1): a probe cycle's transaction per server takes that server's `ServerHealth`
    row first (`FOR UPDATE`), then writes its sample, outage and uptime rows, then opens or resolves alerts (step 2d),
-   all inside `audit.batch()` so the audit head stays last. A maintenance action locks the `Server` row (step 2b) and
-   then writes its `MaintenanceWindow`; the expiry sweep does the same per window. The network calls of a cycle run
+   all inside `audit.batch()` so the audit head stays last. A maintenance action locks the server's `Client` row and
+   then the `Server` row (step 2b; ending or starting maintenance can change the client's business source) and then
+   writes its `MaintenanceWindow`; the expiry sweep does the same per window. The network calls of a cycle run
    with no transaction open, and one cycle at a time holds a Postgres advisory lock. **O2:** a report takes the
    server's `ServerHealth` row first, then its `ReportToken` row (and, on a rotation's first report, the token it
    replaces), then its `ReportStream` rows, then writes samples, route, backup rows and alerts, inside
@@ -341,6 +347,12 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    without locks) and opens or clears their alerts (step 2d). A limit change locks the actor (step 1), the `Server`
    row for a server's override (step 2b), then the one `AlertRule` row of that rule and scope, then the session
    (step 3).
+   **O5:** a report of the client's business source takes that client's `BusinessDay` row of the report's day
+   (`FOR UPDATE`; a day's first row is inserted in a savepoint) after the samples, route and backup rows and before
+   the alerts (step 2d): `ServerHealth`, `ReportToken`, `ReportStream`, samples, `BusinessDay`, alerts. The ingest
+   reads the client row without a lock. The business-source sweep (`fleet.services.settle_business_sources`) locks
+   one `Client` row per transaction (step 2b) and reads its servers without a lock: every write that changes a
+   server's client, status or archive takes the client row first.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

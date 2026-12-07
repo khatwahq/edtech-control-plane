@@ -42,7 +42,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import CLIENT_READERS, SERVER_READERS, Client, ClientContact, MaintenanceWindow, Server
+from .models import CLIENT_READERS, READY_SERVERS, SERVER_READERS, Client, ClientContact, MaintenanceWindow, Server
 
 
 class Pages(PageNumberPagination):
@@ -138,9 +138,11 @@ class _ClientView(_MethodPermissions):
 class ClientListView(_ClientView):
     def get(self, request):
         params = request.query_params
-        clients = Client.objects.for_user(
-            request.user, _reader_key(request.user, self.read_permissions)
-        ).select_related("pinned_release")
+        clients = (
+            Client.objects.for_user(request.user, _reader_key(request.user, self.read_permissions))
+            .select_related("pinned_release")
+            .annotate(ready_servers=READY_SERVERS)  # the business-source warning flag, in the same query
+        )
         wanted = _choice(params, "status", Client.Status.values)
         if wanted:
             clients = clients.filter(status=wanted)

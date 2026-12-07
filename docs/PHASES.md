@@ -464,6 +464,38 @@ container list is no value; the rotation and wrong-source alerts are left to the
   were both 1 (`db_long_queries`, `db_deadlocks`, `db_locks`, `app_exceptions`, `app_timeouts`, `jobs_failed`) now
   have a critical minimum of 2; no default changed. `tests/guards/test_alert_bounds.py` checks every rule's edges.
 
+### Settled after the O4/O5 reviews (owner's decisions, 2026-12-07)
+
+Accepted as known behaviour:
+
+- **O4-a.** The status page shows the client's domain and the probe URLs to `servers.view` holders
+  (design/observability.md §7.2).
+- **O4-b.** Open alert texts (labels, dates and counts only) show on the status page to `servers.view` holders who do
+  not hold `alerts.view`.
+- **O4-d.** A server made ready during a sweep can have an alert closed. The alert reopens on the next cycle or
+  report: it arrives late but is never lost.
+- **O5-c.** A report in flight during a business-source change can write one day row for the old source. The next,
+  newer report replaces it.
+
+Fixed in the follow-up PR:
+
+- **O5-a. The business source never drops numbers silently.** A client with exactly one ready server (not archived)
+  and no source gets that server as its source, audited `client.business_source_changed` with actor `system`
+  (`automatic: true`). The rule runs wherever it can become true: a server made ready, assigned, moved, decommissioned,
+  archived or restored, and maintenance started, ended by hand or expired. A beat sweep
+  (`fleet.tasks.settle_business_sources`, every 5 minutes) runs it on every client as well, and it is the backfill for
+  rows written before the rule. With two or more ready servers and no source the panel does not guess: the client sheet
+  and the business page show a "no business source" warning (`business_source_missing`, `source_missing`; a flag,
+  never a number). With no ready server there is no warning: there is nothing to choose, and the first server to
+  become ready is set. A manual change keeps its version (409 `stale_version`) and audit rules.
+- **O5-b.** A decommissioned or archived source, or one taken off its client, stops being the source in the same
+  transaction; then the rule above runs again (one remaining ready server becomes the source, several show the
+  warning).
+- **O5-d.** The `BusinessDay` lock is in DEVELOPMENT.md's lock order (step 2e).
+- **O4-c.** `seed_status_demo` marks its clients and servers (a fixed note, `monitoring.demo.MARK`). It refuses, with
+  nothing written, when a client or server with one of its names exists without the mark. The `DEBUG` and not-`prod`
+  refusals stay.
+
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 
 Design gaps in design/observability.md, each for the PR named:
@@ -475,8 +507,9 @@ Design gaps in design/observability.md, each for the PR named:
   428; stale, 409 `stale_version`; audited `client.business_source_changed`.
 - **3f. The deploy engine switches the business source** (deferred by O5; decision 17, design/observability.md
   §7.3). When a replacement server takes over a client, the deploy engine sets `Client.business_source` to it. Until
-  then the source is set at the first `ready`, cleared when the server leaves the client, and changed by hand with
-  `servers.manage`.
+  then the source is set by the system when the client has exactly one ready server, cleared when the server leaves
+  the client or is decommissioned or archived, and changed by hand with `servers.manage` (the follow-up of 2026-12-07
+  above).
 - **Before O2. A rotation that is never confirmed** (note 3). Both tokens stay live with no end date; only a warning
   opens. Set an upper limit, for example revoke the unconfirmed new token after 7 days and alert.
 - **Before O2. What a stolen token can hide** (note 5). A forged "all healthy" cannot hide a dead server, but it can

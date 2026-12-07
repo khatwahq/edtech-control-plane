@@ -32,6 +32,7 @@ import { useUrlFilter } from "@/lib/useUrlFilters";
 import { BulkArchive } from "./BulkArchive";
 import { ClientEditor } from "./ClientForm";
 import { Contacts } from "./Contacts";
+import { NoBusinessSource } from "./NoBusinessSource";
 import { EligibilityBadge, PinSection } from "./ReleaseLinks";
 import {
   type Client,
@@ -282,6 +283,8 @@ function ClientSheet({
               <Spinner />
             </div>
           ) : (
+            <>
+            {client.business_source_missing && <NoBusinessSource />}
             <Tabs value={section} onValueChange={setSection} className="pt-2">
               <TabsList aria-label="Client sections">
                 <TabsTrigger value="details">Details</TabsTrigger>
@@ -357,6 +360,7 @@ function ClientSheet({
                 <PinSection client={client} canManage={canManage} />
               </TabsContent>
             </Tabs>
+            </>
           )}
         </div>
       </SheetContent>

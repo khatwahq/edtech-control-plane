@@ -233,6 +233,9 @@ CELERY_BEAT_SCHEDULE = {
     # maintenance windows, and the daily prune of probe samples past 30 days.
     "monitoring-probe-cycle": {"task": "monitoring.tasks.probe_cycle", "schedule": 60},
     "fleet-maintenance-expiry": {"task": "fleet.tasks.end_expired_maintenance", "schedule": 60},
+    # O5 follow-up: a client with exactly one ready server and no business source gets it (also the backfill of rows
+    # written before the rule), and a retired source is cleared; audited as the system
+    "fleet-business-sources": {"task": "fleet.tasks.settle_business_sources", "schedule": 5 * 60},
     "monitoring-prune": {"task": "monitoring.tasks.prune", "schedule": crontab(hour=4, minute=30)},
     # O2: the hourly and daily summaries of the agent's reports (the last hours are rebuilt, so late reports count)
     "monitoring-rollup": {"task": "monitoring.tasks.rollup", "schedule": crontab(minute=5)},

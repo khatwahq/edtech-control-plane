@@ -463,7 +463,7 @@ panel's language.
   It is a **client** page, not a server page: it needs `clients.business_metrics` only, so a business role sees
   business numbers without any server access, and a technical role with `servers.view` does not see them (decision 21).
 - **Which server counts.** `BusinessDay` takes a client's numbers from one server only, the client's **business source**
-  (`Client.business_source`, → Server): set automatically to the client's first server that reaches `ready`, changed
+  (`Client.business_source`, → Server): set automatically when the client has exactly one `ready` server, changed
   with `servers.manage` (audited `client.business_source_changed`), and switched by the deploy engine when a
   replacement server takes over (decision 17). Reports from any other server of the same client keep their business
   values out of `BusinessDay`, so nothing is counted twice.
@@ -481,9 +481,17 @@ counters and orders summed per month, the totals from the month's last day) and 
 `BusinessDay` row's day is the **Africa/Cairo** date (the panel's `TIME_ZONE`) of the report's sample time; the
 platform resets its per-day counters at Cairo midnight. The row is a rollup: a report replaces it, totals and per-day
 counters alike, only if its sample time is not older than the stored one, so a late report (at most 1 hour old, §5.5)
-fills a day without a row but never overwrites a newer one. The source is set at the first `ready` (also when a `ready`
-server is assigned to a client without one), cleared when that server leaves the client, and changed by hand on the
-client's version (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
+fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
+(SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
+
+**The source rule (owner's decision, 2026-12-07).** A client with no source and exactly one `ready` server (not
+archived) gets that server as its source, audited `client.business_source_changed` with actor `system`. The rule runs
+in every write that changes a server's client, status or archive, the maintenance actions and the expiry sweep
+included, and in a beat sweep every 5 minutes (which is also the backfill of older rows). A source that leaves its
+client, is decommissioned or is archived stops being the source, and the rule runs again. With two or more `ready`
+servers and no source the panel does not guess: the client's sheet (client readers) and its business page
+(`clients.business_metrics`) show a "no business source" warning, a flag with no number. With no `ready` server
+there is no warning, because there is nothing to choose yet.
 
 ## 8. The work, split by repository
 

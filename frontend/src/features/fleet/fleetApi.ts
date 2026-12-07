@@ -38,6 +38,8 @@ export interface Client {
   update_eligibility: { allowed: boolean; reason: EligibilityReason };
   /** The server whose reported business numbers count for this client (its id), or null. */
   business_source?: string | null;
+  /** The "no business source" warning: no source and two or more ready servers, so none is counted. A flag only. */
+  business_source_missing?: boolean;
   /** Optimistic concurrency: every write names the version it was made on (409 `stale_version` otherwise). */
   version: number;
   created_at: string;

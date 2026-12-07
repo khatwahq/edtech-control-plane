@@ -92,3 +92,76 @@ def test_follow_ticks_once_a_minute_after_seeding(settings, monkeypatch):
     monkeypatch.setattr("monitoring.management.commands.seed_status_demo.time.sleep", calls.append)
     out = run("--follow", "--minutes", "2")
     assert "Ctrl-C" in out and calls == ["seed", 0, "tick", 0, "tick"]
+
+
+# --- demo rows are marked; a row with a demo name but no mark is never overwritten (O4-c) ----------------------------
+
+
+def _dev(settings):
+    settings.DEBUG = True
+    settings.SETTINGS_MODULE = "config.settings.dev"
+
+
+def _snapshot() -> tuple:
+    servers = Server.objects.order_by("label").values_list("label", "notes", "status", "client_id", "version")
+    clients = Client.objects.order_by("slug").values_list("slug", "name", "notes", "domain", "version")
+    return counts(), list(servers), list(clients)  # guard: unscoped-ok: test
+
+
+def test_it_refuses_a_server_with_a_demo_label_that_is_not_marked_and_writes_nothing(settings):
+    from tests.fleet.conftest import make_server
+
+    _dev(settings)
+    make_server(label="demo-northwind-1", status="ready", notes="our real server")
+    before = _snapshot()
+    with pytest.raises(CommandError, match="server demo-northwind-1") as refused:
+        run()
+    assert "Nothing was written" in str(refused.value)
+    assert _snapshot() == before
+
+
+def test_it_refuses_a_client_with_a_demo_slug_or_domain_that_is_not_marked(settings):
+    from tests.fleet.conftest import make_client
+
+    _dev(settings)
+    make_client(slug="demo-cedar")
+    make_client(domain="orchid.demo.example.test")
+    before = _snapshot()
+    with pytest.raises(CommandError) as refused:
+        run()
+    assert "client demo-cedar" in str(refused.value) and "Nothing was written" in str(refused.value)
+    assert len(demo.unmarked()) == 2
+    assert _snapshot() == before
+
+
+def test_a_demo_row_whose_mark_was_removed_is_left_alone(settings):
+    _dev(settings)
+    run()
+    Server.objects.filter(label="demo-cedar-1").update(notes="taken over", client=None)  # guard: unscoped-ok: test
+    before = _snapshot()
+    with pytest.raises(CommandError, match="server demo-cedar-1"):
+        run()
+    assert _snapshot() == before
+    assert demo.remove() == 6  # the teardown also leaves the unmarked row
+    assert Server.objects.filter(label="demo-cedar-1").exists()  # guard: unscoped-ok: test
+
+
+def test_every_demo_row_is_marked_and_a_rerun_on_marked_rows_succeeds(settings):
+    _dev(settings)
+    run()
+    labels = [profile.label for profile in demo.PROFILES]
+    servers = Server.objects.filter(label__in=labels)  # guard: unscoped-ok: test
+    clients = Client.objects.filter(slug__startswith=demo.PREFIX)  # guard: unscoped-ok: test
+    assert servers.count() == 7 and set(servers.values_list("notes", flat=True)) == {demo.MARK}
+    assert clients.count() == 6 and set(clients.values_list("notes", flat=True)) == {demo.MARK}
+    assert demo.unmarked() == []
+    assert "Seeded 7 demo servers of 6 demo clients" in run()
+
+
+def test_the_mark_check_does_not_replace_the_debug_refusal(settings):
+    from tests.fleet.conftest import make_server
+
+    settings.DEBUG = False
+    make_server(label="demo-spare-1")
+    with pytest.raises(CommandError, match="runs only in development"):
+        run()

@@ -779,8 +779,13 @@ counts and sums, it changes nothing.
   `ServerHealth.current`; they go only to `BusinessDay`, whose queryset lists with `clients.business_metrics` only.
   A server answer carries only whether the server is its client's business source (`business_source`) and the client's
   version, never a number. Tests read every `servers.view` answer for business values.
-- **Audit:** `client.business_source_changed` with `server_id`, `previous_server_id` and `automatic` (flat values;
-  `automatic` when a server edit set or cleared it). A refusal (403, 409 `stale_version`) is recorded as refused.
+- **The "no business source" warning is a flag.** A client answer (client readers) carries `business_source_missing`
+  and the business answer carries `source_missing`: true when the client has no source and two or more ready
+  servers. Neither carries a number.
+- **Audit:** `client.business_source_changed` with `server_id`, `previous_server_id` and `automatic` (flat values).
+  An automatic change is recorded with actor `system`: the rule of design/observability.md §7.3 run by a server edit,
+  a maintenance action, the expiry sweep or the business-source sweep. A refusal (403, 409 `stale_version`) is
+  recorded as refused.
 - **The UI** shows the Business nav group's "Business" page and the link from a client's sheet only to holders of
   `clients.business_metrics`, and the "Count business numbers from this server" action only with `servers.manage`.
   Nothing on the business pages downloads, copies or exports (decision 22).

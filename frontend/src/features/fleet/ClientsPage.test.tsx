@@ -66,6 +66,30 @@ describe("Clients page: gating", () => {
   });
 });
 
+describe("Clients page: the business source warning", () => {
+  it("a client reader sees the warning on the sheet, with no business number and no business request", async () => {
+    const user = userEvent.setup();
+    const missing = { ...CLIENT, business_source: null, business_source_missing: true };
+    const { fetch } = renderApp("/clients", VIEW, serve((request, url) =>
+      url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json(missing) : undefined));
+    const panel = await openClient(user);
+    expect(await panel.findByText("No business source.")).toBeVisible();
+    expect(panel.getByRole("status")).toHaveTextContent(/more than one ready server/);
+    expect(panel.queryByRole("link", { name: "Business numbers" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("business"))).toEqual([]);
+  });
+
+  it("shows no warning when the flag is off", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", VIEW, serve((request, url) =>
+      url.pathname === "/api/clients/c1/" && request.method === "GET"
+        ? Response.json({ ...CLIENT, business_source_missing: false }) : undefined));
+    const panel = await openClient(user);
+    await panel.findByRole("tab", { name: "Details" });
+    expect(panel.queryByText("No business source.")).toBeNull();
+  });
+});
+
 describe("Clients page: filters", () => {
   it("applies the search, a status tab and a filter to the URL and to the request, and back to page 1", async () => {
     const user = userEvent.setup();

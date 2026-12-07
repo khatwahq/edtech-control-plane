@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from datetime import UTC, timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -35,7 +35,7 @@ from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import CLIENT_READERS, Client, ClientContact, MaintenanceWindow, Server
+from .models import CLIENT_READERS, Client, ClientContact, MaintenanceWindow, Server, ready_server_ids
 
 HOST_KEY_PURPOSE = "servers.set_host_key"
 CLIENT_FIELDS = (
@@ -116,6 +116,18 @@ def _lock_server(pk) -> Server:
     if server is None:
         raise NotFound("This server no longer exists.", "not_found")
     return server
+
+
+def _lock_with_client(pk) -> tuple[dict, Server]:
+    """Step 2b for a server write that may change its client's business source: the server's client row, then the
+    server row. A server moved between the read and the lock raises ``StaleVersion`` (its version changed too)."""
+    # guard: unscoped-ok: re-reads the client id of the server found through for_user, to lock clients first
+    client_id = Server.objects.filter(pk=pk).values_list("client_id", flat=True).first()
+    clients = _lock_clients([client_id])
+    server = _lock_server(pk)
+    if server.client_id != client_id:
+        raise StaleVersion()
+    return clients, server
 
 
 def _changed(row, changes: dict, fields: Iterable[str]) -> list[str]:
@@ -493,13 +505,12 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
                 server.save(update_fields=[*fields, *(["client"] if moving else []), "version", "updated_at"])
         except IntegrityError:
             raise Conflict("A server with this label exists.", "label_taken") from None
-        sources = _follow_business_source(server, clients, clients.get(old_client_id) if moving else None)
+        sources = _settle_sources(clients)
         if fields:
             _record(
                 "servers.updated", request, actor, target_type="server", target_id=server.pk, details={"fields": fields}
             )
-        for change in sources:
-            _record_source(actor, request, change, automatic=True)
+        _record_sources(request, sources)
         if moving and new_client is not None:
             _record(
                 "servers.assigned",
@@ -553,18 +564,83 @@ def _record_source(actor, request, change: tuple[Client, object, object], *, aut
     )
 
 
-def _follow_business_source(server: Server, clients: dict, left: Client | None) -> list[tuple]:
-    """After a server edit, with its clients locked (step 2b): a server taken off its client stops being that client's
-    business source; a ``ready`` server of a client without a source becomes it (the client's first server to reach
-    ``ready``, design/observability.md §7.3). Returns the changes, for the caller to audit (marked ``automatic``)."""
-    changes = []
-    if left is not None and left.business_source_id == server.pk:
-        changes.append(_point_source(left, None))
-    if server.client_id is not None and server.status == Server.Status.READY:
-        client = clients[server.client_id]  # the row update_server locked
-        if client.business_source_id is None:
-            changes.append(_point_source(client, server.pk))
-    return changes
+def _record_sources(request, changes: list[tuple]) -> None:
+    """The rule's own changes are the system's, not the person's whose edit triggered them (actor ``system``, as the
+    other automatic changes); the request id still ties them to that edit."""
+    for change in changes:
+        _record_source(audit.SYSTEM, request, change, automatic=True)
+
+
+def _usable_source(client: Client, server_id) -> bool:
+    """Whether ``server_id`` may stay ``client``'s business source: still the client's, not decommissioned, not
+    archived."""
+    # guard: unscoped-ok: the current business source of the client this transaction holds locked
+    row = Server.objects.filter(pk=server_id).values("client_id", "status", "archived_at").first()
+    return (
+        row is not None
+        and row["client_id"] == client.pk
+        and row["status"] != Server.Status.DECOMMISSIONED
+        and row["archived_at"] is None
+    )
+
+
+def _settle_source(client: Client) -> tuple | None:
+    """The business-source rule (design/observability.md §7.3) on a client the caller holds locked (step 2b), run after
+    its servers were written: a source that left the client, was decommissioned or was archived stops being it; then a
+    client without a source whose servers include exactly one ``ready`` one (not archived) gets that one. With two or
+    more the panel does not guess: the client shows the "no business source" warning (``business_source_missing``)
+    until someone with ``servers.manage`` chooses. With none there is nothing to choose and no warning. Returns the one
+    change (a clear and a new source in the same step are one change), or None."""
+    current = client.business_source_id
+    wanted = current if current is not None and _usable_source(client, current) else None
+    if wanted is None:
+        ready = ready_server_ids(client.pk)
+        if len(ready) == 1:
+            wanted = ready[0]
+    if wanted == current:
+        return None
+    return _point_source(client, wanted)
+
+
+def _settle_sources(clients: dict) -> list[tuple]:
+    """``_settle_source`` on every locked client of a write (a move touches two), by ascending id."""
+    changes = [_settle_source(clients[pk]) for pk in sorted(clients, key=str)]
+    return [change for change in changes if change is not None]
+
+
+def settle_business_sources() -> int:
+    """Beat, every 5 minutes, and the backfill of rows written before the rule (2026-12-07): runs ``_settle_source`` on
+    every client that may need it (no source and a ready server, or a source that is retired or no longer its), each in
+    its own transaction, audited as the system. Idempotent: a client the rule leaves alone is not written. Returns how
+    many clients changed."""
+    ready = Q(servers__status=Server.Status.READY, servers__archived_at__isnull=True)
+    retired = (
+        Q(business_source__status=Server.Status.DECOMMISSIONED)
+        | Q(business_source__archived_at__isnull=False)
+        | Q(business_source__client__isnull=True)
+        | ~Q(business_source__client=F("pk"))
+    )
+    # guard: unscoped-ok: system sweep over every client the business-source rule may change
+    candidates = Client.objects.filter(
+        Q(business_source__isnull=True) & ready | Q(business_source__isnull=False) & retired
+    )
+    changed = 0
+    for pk in sorted(set(candidates.values_list("pk", flat=True)), key=str):
+        try:
+            changed += _settle_one(pk)
+        except Exception:  # one client that fails must not stop the others
+            logger.exception("settling the business source of client %s failed; the next sweep tries again", pk)
+    return changed
+
+
+def _settle_one(pk) -> int:
+    with transaction.atomic():
+        clients = _lock_clients([pk])
+        if pk not in clients:
+            return 0
+        changes = _settle_sources(clients)
+        _record_sources(None, changes)
+    return len(changes)
 
 
 @audit.refusals("client.business_source_changed", target_type="client", target_arg="client")
@@ -615,10 +691,12 @@ def _set_server_archived(actor, server: Server, version, request, *, archive: bo
         server.archived_at = timezone.now() if archive else None
         server.version += 1
         server.save(update_fields=["archived_at", "version", "updated_at"])
+        sources = _settle_sources(clients)  # an archived source stops being it; a restored ready server may become it
         if archive:
             _record("servers.archived", request, actor, target_type="server", target_id=server.pk)
         else:
             _record("servers.restored", request, actor, target_type="server", target_id=server.pk)
+        _record_sources(request, sources)
     return server
 
 
@@ -762,7 +840,7 @@ def start_maintenance(actor, server: Server, *, reason: str, until, version: int
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.manage")
-        server = _lock_server(server.pk)
+        clients, server = _lock_with_client(server.pk)
         _check_version(version, server.version)
         if server.archived_at is not None:
             raise Conflict("Restore the server before editing it.", "archived")
@@ -787,6 +865,7 @@ def start_maintenance(actor, server: Server, *, reason: str, until, version: int
         server.status = Server.Status.MAINTENANCE
         server.version += 1
         server.save(update_fields=["status", "version", "updated_at"])
+        sources = _settle_sources(clients)  # the other server, now the client's only ready one, may become the source
         _record(
             "servers.maintenance_started",
             request,
@@ -799,6 +878,7 @@ def start_maintenance(actor, server: Server, *, reason: str, until, version: int
                 "owner_reentry": reentry,
             },
         )
+        _record_sources(request, sources)
     return server
 
 
@@ -808,13 +888,14 @@ def end_maintenance(actor, server: Server, *, version: int | None, request=None)
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.manage")
-        server = _lock_server(server.pk)
+        clients, server = _lock_with_client(server.pk)
         _check_version(version, server.version)
         window = open_window(server)
         if server.status != Server.Status.MAINTENANCE or window is None:
             raise Conflict("The server is not in maintenance.", "not_in_maintenance")
         rbac.require_session(actor, request)
         _close_window(server, window, timezone.now(), actor)
+        sources = _settle_sources(clients)  # maintenance -> ready: the client's only ready server becomes the source
         _record(
             "servers.maintenance_ended",
             request,
@@ -823,6 +904,7 @@ def end_maintenance(actor, server: Server, *, version: int | None, request=None)
             target_id=server.pk,
             details={"window_id": str(window.pk), "expired": False},
         )
+        _record_sources(request, sources)
     return server
 
 
@@ -844,12 +926,16 @@ def end_expired_maintenance(now=None) -> int:
 
 def _expire(window_pk, server_pk, now) -> int:
     with transaction.atomic():
-        server = _lock_server(server_pk)
+        try:
+            clients, server = _lock_with_client(server_pk)
+        except StaleVersion:
+            return 0  # moved between the read and the lock: the next sweep ends it
         # guard: unscoped-ok: the window of the server this transaction holds locked
         window = MaintenanceWindow.objects.filter(pk=window_pk, ended_at__isnull=True).first()
         if window is None or window.planned_end > now:
             return 0  # ended by hand meanwhile
         _close_window(server, window, now, None)
+        sources = _settle_sources(clients)  # maintenance -> ready, as when it is ended by hand
         audit.record(
             "servers.maintenance_ended",
             actor=audit.SYSTEM,
@@ -857,6 +943,7 @@ def _expire(window_pk, server_pk, now) -> int:
             target_id=server.pk,
             details={"window_id": str(window.pk), "expired": True},
         )
+        _record_sources(None, sources)
     return 1
 
 

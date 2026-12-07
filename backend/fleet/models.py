@@ -94,8 +94,9 @@ class Client(BaseModel):
         Release, on_delete=models.PROTECT, null=True, blank=True, related_name="pinned_clients"
     )
     # The one server whose reported business numbers count for this client (design/observability.md §7.3): set by the
-    # system to the client's first server that reaches 'ready', changed with servers.manage on the client's version,
-    # cleared when that server leaves the client. Reports of any other server keep their business values out.
+    # system when the client has exactly one 'ready' server and no source, changed with servers.manage on the client's
+    # version, cleared when that server leaves the client or is decommissioned or archived (then the rule runs again).
+    # Reports of any other server keep their business values out.
     business_source = models.ForeignKey("Server", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     version = models.PositiveIntegerField(default=1)
 
@@ -206,6 +207,30 @@ class Server(BaseModel):
 
     def __str__(self) -> str:
         return self.label
+
+
+def ready_server_ids(client_id, limit: int = 2) -> list:
+    """Up to ``limit`` ids of the client's ``ready`` servers that are not archived: the servers that may become its
+    business source on their own (design/observability.md §7.3). Two are enough to tell "exactly one" from "several"."""
+    # guard: unscoped-ok: a system read of one client's server ids, for the business-source rule and its warning flag
+    rows = Server.objects.filter(client_id=client_id, status=Server.Status.READY, archived_at__isnull=True)
+    return list(rows.order_by("pk").values_list("pk", flat=True)[:limit])
+
+
+READY_SERVERS = models.Count(
+    "servers", filter=Q(servers__status=Server.Status.READY, servers__archived_at__isnull=True), distinct=True
+)  # a list's annotation (``ready_servers``), so the warning flag costs no query per row
+
+
+def business_source_missing(client: Client) -> bool:
+    """The "no business source" warning: the client has no source and two or more ready servers, so the panel does
+    not guess and a person with ``servers.manage`` must choose. With one ready server the panel sets it itself; with
+    none there is nothing to choose (the first server to become ready is set). A flag only: never a business value.
+    Reads the ``ready_servers`` annotation (``READY_SERVERS``) when the queryset has it."""
+    if client.business_source_id is not None:
+        return False
+    ready = getattr(client, "ready_servers", None)
+    return (ready if ready is not None else len(ready_server_ids(client.pk))) >= 2
 
 
 class MaintenanceWindowQuerySet(ScopedQuerySet):
