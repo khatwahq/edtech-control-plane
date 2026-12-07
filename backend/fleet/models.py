@@ -333,3 +333,58 @@ class ServerCredential(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.fingerprint}"
+
+
+class SshEventQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(SERVER_READERS)
+
+
+class SshEvent(BaseModel):
+    """What the ssh-worker did or refused, waiting for the default ``worker`` to record it (ARCHITECTURE.md §9).
+
+    The ssh-worker holds ``SSH_KEK`` and the database only: no ``DATA_KEK`` (which keys the audit chain), no SMTP, no
+    Telegram. So it never writes an audit event, opens an alert or sends a notice itself. It writes one row here, in
+    the transaction of what it did, and ``chain_ssh_events`` (beat every minute, and a task sent at commit) turns each
+    row into exactly one audit event and, where the row says so, the critical alert and the notice to every Owner. A
+    row is marked ``chained_at`` in the same transaction as its audit event, so nothing is lost or chained twice: a
+    failed chaining leaves the row for the next run.
+
+    ``details`` holds the audit details already checked against the catalog (``audit.clean_details``): public values
+    only (fingerprints, command names, exit statuses), never a key, stdin, output or an address."""
+
+    class Action(models.TextChoices):
+        HOST_KEY_MISMATCH = "server.host_key_mismatch"
+        SSH_KEY_GENERATED = "server.ssh_key_generated"
+        SSH_KEY_ROTATED = "server.ssh_key_rotated"
+        SSH_KEY_DESTROYED = "server.ssh_key_destroyed"
+        COMMAND_RUN = "remote.command_run"
+        BOOTSTRAP_RUN = "remote.bootstrap_run"
+
+    class Actor(models.TextChoices):
+        HOST = "host"  # the Owner's host command (ssh_key)
+        SYSTEM = "system"
+
+    class Outcome(models.TextChoices):
+        SUCCESS = "success"
+        REFUSED = "refused"
+
+    action = models.CharField(max_length=32, choices=Action.choices)
+    actor = models.CharField(max_length=8, choices=Actor.choices)
+    server_ref = models.UUIDField()  # the server's id (no foreign key: an event about an unknown id is kept too)
+    outcome = models.CharField(max_length=8, choices=Outcome.choices, default=Outcome.SUCCESS)
+    details = models.JSONField(default=dict, blank=True)
+    alert_text = models.TextField(blank=True)  # non-empty: open the critical host-key alert with this text
+    owners_subject = models.CharField(max_length=200, blank=True)  # non-empty: tell every Owner (in-app and email)
+    owners_body = models.TextField(blank=True)
+    chained_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(SshEventQuerySet)()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["created_at"], condition=Q(chained_at__isnull=True), name="fleet_sshevent_pending")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.action} {self.server_ref}"

@@ -1,6 +1,7 @@
 """Production. Every value that matters must come from the environment; nothing falls back to a dev default."""
 
 import os
+import secrets
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -13,20 +14,34 @@ from .base import DATA_KEK, DATA_KEK_ID, DATA_KEK_RETIRED, DEBUG, REMOTE_ALLOW_P
 
 if DEBUG:
     raise ImproperlyConfigured("DJANGO_DEBUG must be off in production")
-if len(SECRET_KEY) < 50 or SECRET_KEY.lower().startswith(("change-me", "placeholder", "django-insecure")):
-    raise ImproperlyConfigured("DJANGO_SECRET_KEY is missing, too short or a placeholder")
 
-if any(key.startswith(b"dev-only") for key in parse_ring(DATA_KEK_ID, DATA_KEK, DATA_KEK_RETIRED).values()):
-    raise ImproperlyConfigured("DATA_KEK must not use a dev placeholder")
-
-# SSH_KEK (phase 3 PR 3e): only the ssh-worker's environment has it (deploy/compose.prod.yml). Where it is set it must
-# be a real key: not the dev placeholder, and never the same key as DATA_KEK (one KEK per purpose).
-if SSH_KEK:
+# The ssh-worker (phase 3 PR 3e; ARCHITECTURE.md §9) is the one process with SSH_KEK, and it holds SSH_KEK and the
+# database only: no DATA_KEK (the default worker records its events in the audit chain, fleet.models.SshEvent), no
+# Django secret key (it serves no request and signs nothing: it gets a random one per start), no SMTP password and no
+# Telegram bot. A process that has SSH_KEK and any of these is refused, so a compose edit cannot hand them over.
+SSH_WORKER = bool(SSH_KEK)
+SSH_WORKER_NEVER = (
+    "DATA_KEK",
+    "DATA_KEK_RETIRED",
+    "DJANGO_SECRET_KEY",
+    "EMAIL_HOST_PASSWORD",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_CHAT_ID",
+    "RELEASES_GITHUB_TOKEN",
+)
+if SSH_WORKER:
     _ssh_kek = parse_kek(SSH_KEK, "SSH_KEK")
     if _ssh_kek.startswith(b"dev-only"):
         raise ImproperlyConfigured("SSH_KEK must not use a dev placeholder")
-    if _ssh_kek in parse_ring(DATA_KEK_ID, DATA_KEK, DATA_KEK_RETIRED).values():
-        raise ImproperlyConfigured("SSH_KEK must not be one of the DATA_KEK keys")
+    _held = [name for name in SSH_WORKER_NEVER if os.environ.get(name)]
+    if _held:
+        raise ImproperlyConfigured(f"the ssh-worker (SSH_KEK set) must not have: {', '.join(_held)}")
+    SECRET_KEY = secrets.token_urlsafe(64)
+else:
+    if len(SECRET_KEY) < 50 or SECRET_KEY.lower().startswith(("change-me", "placeholder", "django-insecure")):
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY is missing, too short or a placeholder")
+    if any(key.startswith(b"dev-only") for key in parse_ring(DATA_KEK_ID, DATA_KEK, DATA_KEK_RETIRED).values()):
+        raise ImproperlyConfigured("DATA_KEK must not use a dev placeholder")
 if REMOTE_ALLOW_PRIVATE_ADDRESSES:
     raise ImproperlyConfigured("REMOTE_ALLOW_PRIVATE_ADDRESSES is for the throwaway-container test only")
 
@@ -55,7 +70,8 @@ SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
 # Critical alerts go to Telegram (decision 12, design/phase-3.md §6.1): without a usable bot token and chat, a critical
 # alert would reach only the panel and email. Read here only to refuse a bad start; notifications.telegram reads them
 # again when it sends. Neither value is ever printed.
-if not telegram.TOKEN_PATTERN.fullmatch(os.environ.get(telegram.TOKEN_ENV, "")):
+# The ssh-worker sends nothing (it has no bot): the default worker opens its alerts.
+if not SSH_WORKER and not telegram.TOKEN_PATTERN.fullmatch(os.environ.get(telegram.TOKEN_ENV, "")):
     raise ImproperlyConfigured(f"{telegram.TOKEN_ENV} is required in production (the bot token, <digits>:<secret>)")
-if not telegram.CHAT_PATTERN.fullmatch(os.environ.get(telegram.CHAT_ENV, "")):
+if not SSH_WORKER and not telegram.CHAT_PATTERN.fullmatch(os.environ.get(telegram.CHAT_ENV, "")):
     raise ImproperlyConfigured(f"{telegram.CHAT_ENV} is required in production (a chat id, or @channel)")

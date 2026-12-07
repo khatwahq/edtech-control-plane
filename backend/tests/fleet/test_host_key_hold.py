@@ -143,10 +143,23 @@ def test_a_revert_names_the_version(owner, server, clock):
     assert _values(server) == B
 
 
-def test_a_change_while_planned_through_servers_manage_starts_no_hold(clock):
-    """Before it is provisioned, a server's first address and pin are entered with servers.manage (the values pinned
-    at first contact): no SSH job can reach a planned server, so there is nothing to hold."""
-    manager = sign_in(clock, "planned@example.test", {"servers.manage": "all"})
+def test_the_first_pin_of_a_planned_server_is_a_held_change_told_to_every_owner(
+    clock, django_capture_on_commit_callbacks
+):
+    """design/phase-3.md §2.1: the pin is confirmed by an Owner. Entering it is servers.set_host_key with a fresh
+    step-up, like any later change: it starts the 1-hour hold, every Owner hears of it, and moving the server on to
+    provisioned does not end the hold."""
+    sign_in(clock, "first-pin-owner@example.test", owner=True)
+    holder = sign_in(clock, "first-pin@example.test", {"servers.set_host_key": "all", "servers.manage": "all"})
     server = make_server()
-    response = manager.send("patch", f"/api/servers/{server.pk}/", {"version": 1, "address": A[0]})
-    assert response.status_code == 200 and response.json()["host_hold_until"] is None
+    with django_capture_on_commit_callbacks(execute=True):
+        answer = _set(holder, clock, server, A)
+    assert answer["host_hold_until"] is not None
+    assert (answer["host_prior_address"], answer["host_prior_fingerprint"]) == ("", "")
+    assert [message.to for message in mail.outbox] == [["first-pin-owner@example.test"]]
+    assert "(none) -> " + A[1] in mail.outbox[0].body
+    moved = holder.send("patch", f"/api/servers/{server.pk}/", {"version": _version(server), "status": "provisioned"})
+    assert moved.status_code == 200 and moved.json()["host_hold_until"] == answer["host_hold_until"]
+    assert services.host_hold_active(Server.objects.get(pk=server.pk))
+    event = AuditEvent.objects.get(action="server.host_key_set")
+    assert event.details["old_fingerprint"] == "" and event.details["new_fingerprint"] == A[1]

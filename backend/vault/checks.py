@@ -19,6 +19,8 @@ GENERATE_HINT = (
 
 @checks.register()
 def check_data_kek(app_configs=None, **kwargs):
+    if getattr(settings, "SSH_KEK", "") and not settings.DATA_KEK:
+        return []  # the ssh-worker: it holds SSH_KEK and never DATA_KEK (ARCHITECTURE.md §9)
     try:
         parse_ring(settings.DATA_KEK_ID, settings.DATA_KEK, settings.DATA_KEK_RETIRED)
     except ImproperlyConfigured as exc:

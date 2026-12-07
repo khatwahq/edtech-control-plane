@@ -1,6 +1,7 @@
-"""Where SSH_KEK lives (ARCHITECTURE.md §9; design/phase-3.md §2.1): only in the ssh-worker. web, worker and beat run
-without it; production refuses a placeholder or a reused key; the install scripts generate it and check it; the compose
-files hand it to the ssh-worker alone, whose queue is the only one that runs SSH tasks."""
+"""Where SSH_KEK lives (ARCHITECTURE.md §9; design/phase-3.md §2.1): only in the ssh-worker, which holds SSH_KEK and
+the database only. web, worker and beat run without SSH_KEK; the ssh-worker runs without DATA_KEK, the Django secret
+key, SMTP, Telegram or GitHub credentials, and production refuses it any of them; the install scripts generate SSH_KEK
+and check it; the compose files hand it to the ssh-worker alone, whose queue is the only one that runs SSH tasks."""
 
 from __future__ import annotations
 
@@ -26,6 +27,11 @@ PROBE = (
     "import django; django.setup(); from django.conf import settings as s; "
     "from vault import services as v; print(repr(s.SSH_KEK), v.ssh_kek_configured())"
 )
+WORKER_PROBE = (
+    "import django; django.setup(); from django.conf import settings as s; from django.core import checks; "
+    "from vault import services as v; errors = [e.id for e in checks.run_checks() if e.id.startswith('vault.')]; "
+    "print(v.ssh_kek_configured(), repr(s.DATA_KEK), len(s.SECRET_KEY) >= 50, errors)"
+)
 SETS_SSH_KEK = re.compile(r"^\s+SSH_KEK:", re.M)  # an environment entry, not a comment that names it
 DEV_PLACEHOLDER = base64.urlsafe_b64encode(b"dev-only-placeholder-not-a-key!!").decode()
 
@@ -40,8 +46,8 @@ def _prod(**env):
         DATA_KEK=GOOD_KEK,
         TELEGRAM_BOT_TOKEN=GOOD_BOT,
         TELEGRAM_CHAT_ID=GOOD_CHAT,
-        **env,
     )
+    clean.update(env)
     return subprocess.run(
         [sys.executable, "-W", "ignore", "-c", PROBE],
         cwd=BACKEND,
@@ -59,28 +65,76 @@ def test_web_and_worker_settings_start_without_ssh_kek():
     assert result.stdout.strip() == "'' False"
 
 
-def test_the_ssh_worker_settings_accept_a_real_key_and_never_print_it():
-    key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
-    result = _prod(SSH_KEK=key)
+def _ssh_worker(probe: str = WORKER_PROBE, **env):
+    """The ssh-worker's environment in deploy/compose.prod.yml: SSH_KEK, the database, the broker, the hosts."""
+    drop = ("DJANGO_", "POSTGRES_", "DATA_KEK", "SSH_KEK", "TELEGRAM_", "EMAIL_", "RELEASES_GITHUB")
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
+    clean.update(
+        DJANGO_SETTINGS_MODULE="config.settings.prod",
+        DJANGO_ALLOWED_HOSTS="cp.example.test",
+        POSTGRES_PASSWORD="unused",
+        SSH_KEK=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+    )
+    clean.update({k: v for k, v in env.items() if v is not None})
+    for name in [k for k, v in env.items() if v is None]:
+        clean.pop(name, None)
+    return subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", probe],
+        cwd=BACKEND,
+        env=clean,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_the_ssh_worker_starts_with_ssh_kek_and_the_database_only():
+    result = _ssh_worker()
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip().endswith("True")
+    # SSH_KEK usable, no DATA_KEK, a random secret key of its own, and the vault checks pass (no vault.E001)
+    assert result.stdout.strip() == "True '' True []"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "DATA_KEK",
+        "DATA_KEK_RETIRED",
+        "DJANGO_SECRET_KEY",
+        "EMAIL_HOST_PASSWORD",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID",
+        "RELEASES_GITHUB_TOKEN",
+    ],
+)
+def test_production_refuses_an_ssh_worker_that_holds_anything_else(name):
+    values = {"DATA_KEK": GOOD_KEK, "DATA_KEK_RETIRED": f"1:{GOOD_KEK}", "DJANGO_SECRET_KEY": GOOD_KEY}
+    values |= {"TELEGRAM_BOT_TOKEN": GOOD_BOT, "TELEGRAM_CHAT_ID": GOOD_CHAT}
+    value = values.get(name, "x" * 24)
+    result = _ssh_worker(**{name: value})
+    assert result.returncode != 0 and f"the ssh-worker (SSH_KEK set) must not have: {name}" in result.stderr
+    assert value not in result.stderr
 
 
 @pytest.mark.parametrize(
     ("value", "message"),
     [
         (DEV_PLACEHOLDER, "SSH_KEK must not use a dev placeholder"),
-        (GOOD_KEK, "SSH_KEK must not be one of the DATA_KEK keys"),
         ("not-base64!", "SSH_KEK must be urlsafe base64"),
         (base64.urlsafe_b64encode(b"short").decode(), "SSH_KEK must decode to exactly 32 bytes"),
     ],
-    ids=["placeholder", "same-as-data-kek", "malformed", "short"],
+    ids=["placeholder", "malformed", "short"],
 )
 def test_production_refuses_a_bad_ssh_kek_without_printing_it(value, message):
-    result = _prod(SSH_KEK=value)
+    result = _ssh_worker(SSH_KEK=value)
     assert result.returncode != 0 and message in result.stderr
-    if value not in (GOOD_KEK,):
-        assert value not in result.stderr
+    assert value not in result.stderr
+
+
+def test_the_web_and_worker_settings_still_need_data_kek_and_telegram():
+    assert _prod(DATA_KEK="").returncode != 0
+    assert _prod(TELEGRAM_BOT_TOKEN="").returncode != 0
 
 
 def test_the_vault_check_reports_a_malformed_ssh_kek(settings):
@@ -111,7 +165,10 @@ def test_only_the_ssh_worker_gets_ssh_kek_in_production():
     anchors = compose.split("\nservices:\n", 1)[0]
     assert not SETS_SSH_KEK.search(anchors)  # not in x-backend-env: backend, worker, beat and migrate never get it
     worker = _service(compose, "ssh-worker")
-    assert "SSH_KEK: ${SSH_KEK:?" in worker and '"-Q", "ssh"' in worker and 'RELEASES_GITHUB_TOKEN: ""' in worker
+    assert "SSH_KEK: ${SSH_KEK:?" in worker and '"-Q", "ssh"' in worker
+    assert "*backend_env" not in worker  # its own list: SSH_KEK and the database only (ARCHITECTURE.md §9)
+    for name in ("DATA_KEK", "DJANGO_SECRET_KEY", "EMAIL_", "TELEGRAM_", "RELEASES_GITHUB_TOKEN"):
+        assert not re.search(rf"^\s+{name}", worker, re.M), name
     for name in ("backend", "worker", "beat", "migrate", "edge", "spa", "postgres", "redis"):
         assert not SETS_SSH_KEK.search(_service(compose, name)), name
     assert '"-Q", "celery"' in _service(compose, "worker")
@@ -121,7 +178,10 @@ def test_only_the_ssh_worker_gets_ssh_kek_in_development():
     compose = (REPO / "docker-compose.dev.yml").read_text()
     anchor = compose.split("\nservices:\n", 1)[0]
     assert 'SSH_KEK: ""' in anchor  # every backend service, even when .env sets it
-    assert "SSH_KEK: ${SSH_KEK:-}" in _service(compose, "ssh-worker")
+    worker = _service(compose, "ssh-worker")
+    assert "SSH_KEK: ${SSH_KEK:-}" in worker
+    for name in ("DATA_KEK", "DATA_KEK_RETIRED", "EMAIL_HOST_PASSWORD", "TELEGRAM_BOT_TOKEN", "RELEASES_GITHUB_TOKEN"):
+        assert f'{name}: ""' in worker, name  # emptied: .env must not reach it
     assert '"-Q", "ssh"' in _service(compose, "ssh-worker") and '"-Q", "celery"' in _service(compose, "worker")
 
 

@@ -248,14 +248,23 @@ the bootstrap key's fixed command and its 24 h destruction by beat; the argv cor
   bundle or check its sha256 list (WORKFLOWS.md §4): that comes with the onboarding flow, as do the +12 h and +20 h
   bootstrap-key alerts and the automatic `close` at +20 h. Today the key is destroyed after a successful
   `harden`/`close` (once root refuses it) or by beat at 24 h.
-- **UI follow-up (needs the owner's screenshot approval).** The server page shows nothing of the hold yet: the hold's
-  end, the values an Owner's revert would restore, the revert button (Owner, step-up), and the SSH key fingerprints.
-  The API already returns `host_hold_until`, `host_prior_address` and `host_prior_fingerprint`.
-- **Audit names.** `servers.host_key_changed` was replaced by `server.host_key_set` (with the hold's end and whether it
-  was a revert). The panel holds no real data yet, so no old event needed migrating.
-- **`DATA_KEK` in the ssh-worker.** It writes audit events, whose chain is keyed by `DATA_KEK`, so it holds it too
-  (ARCHITECTURE.md §9 corrected). Keeping the ring out of the ssh-worker would need the audit write to move to
-  another process.
+- **UI follow-up (needs the owner's screenshot approval; do it before the first real server).**
+  (a) The server form still shows the address and fingerprint fields to `servers.manage` on a planned server (and on
+  a new one), but the API now refuses them there (403 `host_key_permission_required`): the first pin goes through
+  "Change address or host key" like every change (`frontend/src/features/fleet/hostRules.ts`, `ServerForm.tsx`, the
+  read-only note in `ServersPage.tsx` and the `host_key_permission_required` message). (b) The server page shows
+  nothing of the hold yet: the hold's end, the values an Owner's revert would restore, the revert button (Owner,
+  step-up), and the SSH key fingerprints. The API already returns `host_hold_until`, `host_prior_address` and
+  `host_prior_fingerprint`.
+- **Audit names.** `server.host_key_set` (with the hold's end and whether it was a revert) is recorded instead of
+  `servers.host_key_changed`, which stays in the catalog as a legacy name (`legacy=True`: old events keep their label
+  and the log's filter finds them; `record` refuses it).
+- **The ssh-worker holds `SSH_KEK` and the database only** (ARCHITECTURE.md §9). It writes `fleet.SshEvent` rows; the
+  default worker records them, opens the alerts and tells the Owners (`fleet.tasks.chain_ssh_events`).
+- **3f. The registry password never travels through Celery.** The per-deploy pull password must never be a task
+  argument or a task result (both sit in Redis): the ssh-worker mints or fetches it itself, inside the task, and passes
+  it only to `remote.deploy`. A task's result never includes the command's stdout or stderr either (`remote` returns
+  them to the caller; the deploy engine stores only the parsed state and the exit status, never the raw lines).
 
 ### From: Re-verify notes on PR #26, phase 3 design follow-ups (recorded 2026-12-05)
 

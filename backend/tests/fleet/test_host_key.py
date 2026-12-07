@@ -1,4 +1,5 @@
-"""servers.set_host_key: the only way to change a provisioned server's address or SSH host-key fingerprint. It is a
+"""servers.set_host_key: the only way to set or change a server's address or SSH host-key fingerprint, in every status
+(the first pin of a planned server included: design/phase-3.md §2.1, PR 3e review). It is a
 dangerous permission: granting it needs a step-up and waits 24 h; losing it ends the holder's sessions; using it
 needs a fresh step-up."""
 
@@ -29,27 +30,36 @@ def test_the_catalog_marks_only_set_host_key_dangerous():
         assert not catalog.get(key).dangerous and catalog.get(key).scopes == ("all",)
 
 
-def test_manage_changes_address_and_fingerprint_only_while_planned(clock):
-    manager = sign_in(clock, "manage-only@example.test", {"servers.manage": "all"})
-    server = make_server(address="203.0.113.1")
+@pytest.mark.parametrize("status", ["planned", "provisioned", "ready"])
+def test_servers_manage_never_sets_an_address_or_a_host_key(clock, status):
+    manager = sign_in(clock, f"manage-only-{status}@example.test", {"servers.manage": "all"})
+    server = make_server(status=status, address="203.0.113.1")
     path = f"/api/servers/{server.pk}/"
-    planned = manager.send(
-        "patch", path, {"version": 1, "ssh_host_key_fingerprint": FINGERPRINT, "address": "203.0.113.2"}
-    )
-    assert planned.status_code == 200
-    assert manager.send("patch", path, {"version": 2, "status": "provisioned"}).status_code == 200
     for body in (
         {"address": "203.0.113.3"},
-        {"ssh_host_key_fingerprint": OTHER_FINGERPRINT},
-        {"ssh_host_key_fingerprint": ""},
+        {"ssh_host_key_fingerprint": FINGERPRINT},
+        {"ssh_host_key_fingerprint": FINGERPRINT, "address": "203.0.113.2"},
+        {"address": ""},
     ):
-        response = manager.send("patch", path, {"version": 3, **body})
+        response = manager.send("patch", path, {"version": 1, **body})
         assert response.status_code == 403 and response.json()["code"] == "host_key_permission_required", body
-    same = manager.send("patch", path, {"version": 3, "address": "203.0.113.2", "notes": "unchanged host"})
+    same = manager.send("patch", path, {"version": 1, "address": "203.0.113.1", "notes": "unchanged host"})
     assert same.status_code == 200  # sending the current value is not a change
-    assert manager.send("post", f"{path}host-key/", {"version": 4, "address": "203.0.113.9"}).status_code == 403
+    assert manager.send("post", f"{path}host-key/", {"version": 2, "address": "203.0.113.9"}).status_code == 403
     stored = Server.objects.get(pk=server.pk)
-    assert (stored.address, stored.ssh_host_key_fingerprint) == ("203.0.113.2", FINGERPRINT)
+    assert (stored.address, stored.ssh_host_key_fingerprint, stored.host_hold_until) == ("203.0.113.1", "", None)
+
+
+def test_a_new_server_gets_no_address_or_host_key_from_servers_manage(clock):
+    manager = sign_in(clock, "manage-create@example.test", {"servers.manage": "all"})
+    for body in ({"address": "203.0.113.20"}, {"ssh_host_key_fingerprint": FINGERPRINT}):
+        response = manager.send("post", "/api/servers/", {"label": "server-new", **body})
+        assert response.status_code == 403 and response.json()["code"] == "host_key_permission_required", body
+    empty = manager.send(
+        "post", "/api/servers/", {"label": "server-new", "address": "", "ssh_host_key_fingerprint": ""}
+    )
+    assert empty.status_code == 201 and empty.json()["address"] == ""
+    assert not Server.objects.filter(label="server-new").exclude(address="").exists()
 
 
 def test_set_host_key_needs_a_fresh_step_up_each_time(clock):

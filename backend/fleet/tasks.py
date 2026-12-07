@@ -22,3 +22,11 @@ def settle_business_sources() -> None:
 def destroy_expired_bootstrap_keys() -> None:
     """Beat, every 5 minutes: one-time bootstrap SSH keys past their 24 h are destroyed (WORKFLOWS.md §4)."""
     services.destroy_expired_bootstrap_keys()
+
+
+@shared_task(ignore_result=True)
+def chain_ssh_events() -> None:
+    """Beat, every minute, and sent by the ssh-worker at commit: what the ssh-worker did becomes audit events, the
+    critical host-key alert and the Owner notices (fleet.models.SshEvent). Runs in the default worker, never in the
+    ssh-worker (which has no DATA_KEK)."""
+    services.chain_ssh_events()

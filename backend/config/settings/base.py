@@ -13,7 +13,10 @@ from config.env import checked_hosts, env_bool, env_int, env_list, env_str
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-SECRET_KEY = env_str("DJANGO_SECRET_KEY")
+# The ssh-worker (the one process with SSH_KEK; ARCHITECTURE.md §9) runs without a Django secret key and without
+# DATA_KEK: prod.py refuses it either, and gives it a random secret key per start.
+_SSH_WORKER = bool(env_str("SSH_KEK", ""))
+SECRET_KEY = env_str("DJANGO_SECRET_KEY", "") if _SSH_WORKER else env_str("DJANGO_SECRET_KEY")
 DEBUG = env_bool("DJANGO_DEBUG", default=False)
 ALLOWED_HOSTS = checked_hosts(env_list("DJANGO_ALLOWED_HOSTS"))
 
@@ -86,7 +89,7 @@ AUTHENTICATION_BACKENDS: list[str] = []  # no Django login(): accounts.services 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]  # argon2id
 
 # Key-encryption key for TOTP seeds and the peppers derived from it (SECURITY_AND_PERMISSIONS.md §3).
-DATA_KEK = env_str("DATA_KEK")
+DATA_KEK = env_str("DATA_KEK", "")  # empty in the ssh-worker; vault.E001 and prod.py refuse it empty elsewhere
 try:
     DATA_KEK_ID = env_int("DATA_KEK_ID", 1)
 except ImproperlyConfigured:
@@ -249,6 +252,9 @@ CELERY_BEAT_SCHEDULE = {
     "monitoring-prune": {"task": "monitoring.tasks.prune", "schedule": crontab(hour=4, minute=30)},
     # O2: the hourly and daily summaries of the agent's reports (the last hours are rebuilt, so late reports count)
     "monitoring-rollup": {"task": "monitoring.tasks.rollup", "schedule": crontab(minute=5)},
+    # phase 3 PR 3e: what the ssh-worker did (fleet.models.SshEvent) becomes audit events, the critical host-key alert
+    # and the Owner notices here, in the default worker: the ssh-worker has no DATA_KEK, SMTP or Telegram.
+    "fleet-chain-ssh-events": {"task": "fleet.tasks.chain_ssh_events", "schedule": 60},
     # phase 3 PR 3e: a one-time bootstrap SSH key is destroyed 24 h after it was issued, whatever happened (WORKFLOWS.md
     # §4). On the default worker on purpose: destroying needs no SSH_KEK and must not wait for the ssh-worker.
     "fleet-bootstrap-key-expiry": {"task": "fleet.tasks.destroy_expired_bootstrap_keys", "schedule": 5 * 60},

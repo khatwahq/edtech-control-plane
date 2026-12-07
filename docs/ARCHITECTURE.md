@@ -247,13 +247,20 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 | Secret | `web` | `worker` | `ssh-worker` | `signer` (phase 3, PR 3d) |
 | --- | --- | --- | --- | --- |
-| `DATA_KEK` (TOTP seeds, the audit chain) | yes | yes | yes (it writes audit events; their chain is keyed by `DATA_KEK`) | **no** |
+| `DATA_KEK` (TOTP seeds, the audit chain) | yes | yes | **no** | **no** |
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no | no |
 | write access to Zot's htpasswd file (per-deploy pull passwords) | no | no | yes | no |
 | GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |
-| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB, SMTP, Telegram (Owner notices, alerts) | DB only |
+| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only | DB only |
+
+  The ssh-worker holds `SSH_KEK` and the database only (PR 3e; production settings refuse it `DATA_KEK`, the Django
+  secret key, SMTP, Telegram and GitHub credentials, and compose gives it its own short environment). So it writes no
+  audit event, opens no alert and sends no notice: what it did or refused is a `fleet.SshEvent` row, written in the
+  same transaction, and the default `worker` records it in the audit chain, opens the critical host-key alert and
+  tells the Owners (`fleet.tasks.chain_ssh_events`: beat every minute, and a task sent at commit). A connection is
+  refused at once either way; a row that fails to chain stays pending for the next run.
 
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.

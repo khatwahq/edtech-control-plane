@@ -10,7 +10,7 @@ import ast
 from audit import catalog
 from tests.guards import scanners
 
-RECORDERS = {"record", "_record"}
+RECORDERS = {"record", "_record", "ssh_event"}  # ssh_event: the ssh-worker's outbox, recorded later as is
 
 
 def _calls():
@@ -52,5 +52,6 @@ def test_every_call_site_names_a_catalog_action_with_declared_safe_fields():
                 if field is None or catalog.forbidden_field(field) or field not in declared:
                     problems.append(f"{where}: {action} detail {field!r}")
     assert problems == []
-    assert {a.key for a in catalog.actions()} - seen == set(), "catalog actions never recorded"
+    assert {a.key for a in catalog.actions() if not a.legacy} - seen == set(), "catalog actions never recorded"
+    assert {a.key for a in catalog.actions() if a.legacy} & seen == set(), "a legacy action recorded again"
     assert len(seen) >= 30

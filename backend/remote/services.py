@@ -19,9 +19,16 @@ pre-checks, approvals and the job lock arrive with the deploy engine, PR 3f):
 - the release (deploy and dry-run) is not withdrawn and has no integrity alert, and its tag fits the version pattern.
 
 During the connection the host key must match the pin before authentication; a changed key fails closed with the same
-event and alert. Every call, refused or run, writes exactly one audit event (``remote.command_run`` or
+event and alert. Every call, refused or run, leaves exactly one event (``remote.command_run`` or
 ``remote.bootstrap_run``: the command name, the version, the exit status and the duration, never stdin or output).
-Every bootstrap call also notifies all Owners, whatever its result. Nothing here retries: a lost session is reported
+Every bootstrap call also notifies all Owners, whatever its result.
+
+The ssh-worker holds ``SSH_KEK`` and the database only (ARCHITECTURE.md §9): no ``DATA_KEK``, SMTP or Telegram. So
+nothing here writes the audit chain, opens an alert or sends a notice: each event is a ``fleet.SshEvent`` row written
+with what it describes, and the default worker records it, opens the alert and tells the Owners
+(``fleet.services.chain_ssh_events``). The connection is refused either way: no alert ever waits for that.
+
+Nothing here retries: a lost session is reported
 as ``lost`` (the deploy engine maps it to ``unknown`` and the reconcile flow, WORKFLOWS.md §2.4).
 """
 
@@ -36,12 +43,9 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from accounts import services as accounts
 from audit import services as audit
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
-from notifications import services as alerts
-from notifications.models import Severity, Subject
 from releases.models import Release
 from vault import services as vault
 
@@ -57,7 +61,7 @@ TIMEOUTS = {RemoteAction.DEPLOY: 25 * 60, RemoteAction.DRY_RUN: 5 * 60, RemoteAc
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
 PASSWORD_MIN, PASSWORD_MAX = 16, 256
-MISMATCH = "server.host_key_mismatch"
+MISMATCH = fleet.HOST_KEY_ALERT
 
 
 class RemoteRefused(Exception):
@@ -96,28 +100,28 @@ def _public(address: str) -> bool:
 
 
 def _host_alarm(server_id, label: str, *, expected: str, presented: str, reason: str, command: str) -> None:
-    """Fail closed, loudly: the audit event and a critical alert (Telegram too). Fingerprints are public."""
-    with transaction.atomic(), audit.batch():
-        audit.record(
+    """Fail closed, loudly: the event and a critical alert (Telegram too), recorded and opened by the default worker.
+    The caller refuses the connection whatever happens here. Fingerprints are public."""
+    if reason == "unknown":
+        text = f"Server {label}: no SSH host key is pinned, so the panel refused to connect ({command})."
+    else:
+        text = (
+            f"Server {label}: its SSH host key is not the pinned one (pinned {expected}, presented "
+            f"{presented or 'none'}). The panel refused to connect ({command}). Check the server before anything."
+        )
+    with transaction.atomic():
+        fleet.ssh_event(
             "server.host_key_mismatch",
             actor=audit.SYSTEM,
-            target_type="server",
-            target_id=server_id,
+            server_id=server_id,
             details={
                 "expected_fingerprint": expected,
                 "presented_fingerprint": presented,
                 "reason": reason,
                 "command": command,
             },
+            alert_text=text,
         )
-        if reason == "unknown":
-            text = f"Server {label}: no SSH host key is pinned, so the panel refused to connect ({command})."
-        else:
-            text = (
-                f"Server {label}: its SSH host key is not the pinned one (pinned {expected}, presented "
-                f"{presented or 'none'}). The panel refused to connect ({command}). Check the server before anything."
-            )
-        alerts.open_alert(MISMATCH, Severity.CRITICAL, subject_type=Subject.SERVER, subject_id=server_id, text=text)
 
 
 def _target(server_id, action: str, kind: str, *, states, mode: str | None = None) -> _Target:
@@ -224,10 +228,7 @@ def _record_command(server_id, action: str, version: str, *, outcome=audit.SUCCE
     if refusal is not None:
         details["refusal"] = refusal
     with transaction.atomic():
-        audit.record(
-            "remote.command_run", actor=audit.SYSTEM, target_type="server", target_id=server_id, outcome=outcome,
-            details=details,
-        )  # fmt: skip
+        fleet.ssh_event("remote.command_run", actor=audit.SYSTEM, server_id=server_id, outcome=outcome, details=details)
 
 
 def _dispatch(server_id, release_id, action: str, stdin: bytes | None, password=None) -> transport.Outcome:
@@ -266,8 +267,8 @@ def dry_run(server_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
     return _dispatch(server_id, release_id, RemoteAction.DRY_RUN, b"")
 
 
-def _tell_owners_bootstrap(label: str, mode: str, outcome: str) -> None:
-    accounts.notify_owners(
+def _owners_bootstrap(label: str, mode: str, outcome: str) -> tuple[str, str]:
+    return (
         f"Server {label}: bootstrap {mode} {outcome}",
         f"The panel used the one-time root key of server {label} for the bootstrap step '{mode}': {outcome}. Every "
         "use of a bootstrap key is told to all Owners.",
@@ -307,22 +308,22 @@ def bootstrap(server_id: uuid.UUID, mode: BootstrapMode) -> transport.Outcome:
     except RemoteRefused as exc:
         code = exc.code
         with transaction.atomic():
-            audit.record(
-                "remote.bootstrap_run", actor=audit.SYSTEM, target_type="server", target_id=server_id,
-                outcome=audit.REFUSED, details={"mode": mode_value, "refusal": code},
+            fleet.ssh_event(
+                "remote.bootstrap_run", actor=audit.SYSTEM, server_id=server_id, outcome=audit.REFUSED,
+                details={"mode": mode_value, "refusal": code},
+                owners=_owners_bootstrap(label, mode_value, f"refused ({code})"),
             )  # fmt: skip
-            transaction.on_commit(lambda: _tell_owners_bootstrap(label, mode_value, f"refused ({code})"))
         raise
+    status = "lost (no exit status)" if result.lost else f"exit {result.exit_status}"
     with transaction.atomic():
-        audit.record(
-            "remote.bootstrap_run", actor=audit.SYSTEM, target_type="server", target_id=server_id,
+        fleet.ssh_event(
+            "remote.bootstrap_run", actor=audit.SYSTEM, server_id=server_id,
             details={
                 "mode": mode.value, "exit_status": result.exit_status, "lost": result.lost,
                 "duration_ms": result.duration_ms, "bootstrap_closed": bootstrap_closed,
             },
+            owners=_owners_bootstrap(label, mode.value, status),
         )  # fmt: skip
-        status = "lost (no exit status)" if result.lost else f"exit {result.exit_status}"
-        transaction.on_commit(lambda: _tell_owners_bootstrap(label, mode.value, status))
     return result
 
 

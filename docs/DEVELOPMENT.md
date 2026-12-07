@@ -543,13 +543,15 @@ value, the trusted proxies of every hop, and the tests that pin them (`tests/tes
   alerted. The server pages read client names from `/api/clients/choices/` and the server's `client_name`.
 - **Redux DevTools are off in every build**, development included: actions carry passwords, link tokens,
   authenticator codes and client contacts.
-- **Server address and host key**: editable in the server form by `servers.manage` only while the server is
-  `planned`; afterwards only through "Change address or host key" (`servers.set_host_key`), where the server's 403
-  `step_up_required` opens the step-up dialog for a fresh authenticator code each time and the request is sent once
-  more. Both places show why these fields decide where deployments go. The fingerprint is public and shown as is.
-  Since PR 3e a change past `planned` starts a 1-hour hold (SECURITY_AND_PERMISSIONS.md §4.1); the API returns
-  `host_hold_until`, `host_prior_address` and `host_prior_fingerprint`, and an Owner can revert. **No page shows the
-  hold or offers the revert yet** (a UI follow-up in PHASES.md; it needs the owner's screenshot approval).
+- **Server address and host key**: since PR 3e set and changed **only** through "Change address or host key"
+  (`servers.set_host_key`), in every status, where the server's 403 `step_up_required` opens the step-up dialog for a
+  fresh authenticator code each time and the request is sent once more. The page shows why these fields decide where
+  deployments go. The fingerprint is public and shown as is. Every change starts a 1-hour hold
+  (SECURITY_AND_PERMISSIONS.md §4.1); the API returns `host_hold_until`, `host_prior_address` and
+  `host_prior_fingerprint`, and an Owner can revert. **The UI is behind** (a follow-up in PHASES.md; it needs the
+  owner's screenshot approval): the edit form still offers the two fields for a planned server to `servers.manage`,
+  and the API now refuses them there (403 `host_key_permission_required`); no page shows the hold or offers the
+  revert yet.
 - **No data export** (the owner's rule): the panel offers no CSV, Excel or PDF, no download, print or "copy all", and
   builds no file in the browser. The company's records (client contacts above all) stay in the panel, where every
   read is permission-checked and every change audited; a file leaves that control for good. The guard "no data

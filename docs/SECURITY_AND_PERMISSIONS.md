@@ -146,8 +146,9 @@ v0: AES-256-GCM via `cryptography` with **one KEK per purpose**, each read from 
 phase 3 PR 3d, `SIGN_KEK` (the features signing key, decision 26) in the `signer` container only. Each value
 stores `key_version`, `nonce`, `ciphertext`, `fingerprint`; AAD = `table|row id|field|key_version`, so ciphertext
 cannot be moved between rows. Under `SSH_KEK` the AAD starts with `ssh|`, so a value cannot move between the two
-KEKs either; `web`, `worker` and `beat` start without `SSH_KEK` and refuse to encrypt or decrypt an SSH key, and
-production refuses an `SSH_KEK` that is a dev placeholder or equals a `DATA_KEK` key.
+KEKs either; `web`, `worker` and `beat` start without `SSH_KEK` and refuse to encrypt or decrypt an SSH key; the
+ssh-worker starts without `DATA_KEK`, and production refuses a process that holds both, or a dev-placeholder
+`SSH_KEK` (`check-env.sh` refuses an `SSH_KEK` equal to `DATA_KEK`).
 Peppers (recovery codes, link tokens, session secrets) and the fingerprint key are
 derived from `DATA_KEK` with HKDF-SHA256, one per purpose (`vault.services`). KEKs are generated at install and kept offline in two places, never in git or in the
 backup. The API exposes only `fingerprint` and dates. There is no endpoint that returns plaintext. Destroying =
@@ -174,10 +175,18 @@ its recovery codes are replaced, and its TOTP seeds are re-enrolled or re-wrappe
   successful `harden` or `close`, the ssh-worker checks that root now refuses the key and destroys it; the beat task
   `fleet.tasks.destroy_expired_bootstrap_keys` (every 5 minutes) destroys any bootstrap key past its deadline. Every
   bootstrap call writes `remote.bootstrap_run` and notifies all Owners, whatever the result.
-- Host key pinned at first contact (confirmed by the owner); a mismatch fails closed with a critical alert
-  (`server.host_key_mismatch`), before authentication. The ssh-worker re-reads the address and the pin at connect time.
-- **The 1-hour hold** (design/phase-3.md §2.1). A change of address or host key on a server past `planned`
-  (`servers.set_host_key`, step-up each time) notifies every Owner and starts a 1-hour hold, during which the
+- Destroying a key overwrites its row's nonce and ciphertext. Copies made before that remain: old row versions in
+  PostgreSQL until vacuum, the WAL, and every database backup taken while the key was live. They hold only the
+  ciphertext, which needs `SSH_KEK` (never in the backup), so the protection of a destroyed key in a backup is
+  `SSH_KEK` itself; a suspected `SSH_KEK` leak means replacing every server's key (rotation, BREAK_GLASS.md §5).
+- Host key pinned at first contact, and confirmed by the Owners: the first address and pin are entered like any later
+  change (below), with `servers.set_host_key` and a fresh step-up, never by `servers.manage` (in any status, at
+  creation too). A mismatch fails closed with a critical alert (`server.host_key_mismatch`, one per server, reason
+  and presented key: another presented key is a new alert), before authentication. The ssh-worker re-reads the
+  address and the pin at connect time.
+- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key, the first pin of
+  a planned server included (`servers.set_host_key`, step-up each time), notifies every Owner and starts a 1-hour
+  hold, during which the
   ssh-worker refuses every connection to that server (`host_hold`). The values before the change are kept. A change
   during a hold keeps those values and restarts the hour (A → B → C: still revertible to A, the hold ends an hour
   after C). Setting a value back is a change like any other (A → B → A starts a new hold). Only an Owner can end a hold

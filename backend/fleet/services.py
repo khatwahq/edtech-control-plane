@@ -31,6 +31,8 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from notifications import services as alerts
+from notifications.models import Severity, Subject
 from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 from vault import services as vault
@@ -44,6 +46,7 @@ from .models import (
     MaintenanceWindow,
     Server,
     ServerCredential,
+    SshEvent,
     in_service_server_ids,
 )
 
@@ -78,7 +81,13 @@ SERVER_FIELDS = (
     "ssh_host_key_fingerprint",
     "notes",
 )
-HOST_FIELDS = ("address", "ssh_host_key_fingerprint")  # after 'planned', only servers.set_host_key changes these
+# Only servers.set_host_key (with a fresh step-up, a 1-hour hold and a notice to every Owner) sets or changes these, in
+# every status, the first pin included (design/phase-3.md §2.1: the pin is confirmed by an Owner-notified, held change).
+HOST_FIELDS = ("address", "ssh_host_key_fingerprint")
+HOST_KEY_ONLY = (
+    "The address and the SSH host key are set and changed only through 'Change address or host key' "
+    "(servers.set_host_key and a fresh authenticator code)."
+)
 # Forward only; 'decommissioned' is terminal and may be reached from any other status.
 NEXT_STATUS = {
     Server.Status.PLANNED: {Server.Status.PROVISIONED, Server.Status.DECOMMISSIONED},
@@ -443,6 +452,10 @@ def create_server(actor, *, data: dict, request=None) -> Server:
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.manage")
+        if any(data.get(name) for name in HOST_FIELDS):
+            raise Forbidden(HOST_KEY_ONLY, "host_key_permission_required")
+        for name in HOST_FIELDS:
+            data.pop(name, None)
         clients = _lock_clients([client_id])
         client = _visible_client(permissions, clients, client_id) if client_id else None
         rbac.require_session(actor, request)
@@ -483,11 +496,8 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
         clients = _lock_clients([old_client_id, new_client_id if assigning else None])
         server = _lock_server(server.pk)
         host_fields = _changed(server, changes, HOST_FIELDS)
-        if host_fields and server.status != Server.Status.PLANNED:
-            raise Forbidden(
-                "Once a server is provisioned, only servers.set_host_key changes its address or host key.",
-                "host_key_permission_required",
-            )
+        if host_fields:
+            raise Forbidden(HOST_KEY_ONLY, "host_key_permission_required")
         _check_version(version, server.version)  # after every authorization check, before any other
         if server.client_id != old_client_id:  # moved between the read and the lock: the version changed too
             raise StaleVersion()
@@ -1113,7 +1123,7 @@ def add_ssh_key(
     Audited as the host: ``server.ssh_key_generated`` or ``server.ssh_key_rotated``, fingerprints only."""
     if kind not in ServerCredential.Kind.values:
         raise ValueError(f"unknown key kind {kind!r}")
-    with transaction.atomic(), audit.batch():
+    with transaction.atomic():
         server = _lock_server(server_id)
         if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
             raise Conflict("An archived or decommissioned server gets no SSH key.", "archived")
@@ -1149,19 +1159,17 @@ def add_ssh_key(
         # guard: unscoped-ok: the host command stores the key it generated for this server
         row.save(force_insert=True)
         if old is not None and kind in (ServerCredential.Kind.SSH_EDTECH_OPS,):
-            audit.record(
+            ssh_event(
                 "server.ssh_key_rotated",
                 actor=audit.HOST,
-                target_type="server",
-                target_id=row.server_id,
+                server_id=row.server_id,
                 details={**_key_details(row), "previous_fingerprint": old.fingerprint},
             )
         else:
-            audit.record(
+            ssh_event(
                 "server.ssh_key_generated",
                 actor=audit.HOST,
-                target_type="server",
-                target_id=row.server_id,
+                server_id=row.server_id,
                 details={**_key_details(row), "expires_at": row.expires_at},
             )
     return row
@@ -1171,11 +1179,10 @@ def _destroy(row: ServerCredential, now, *, reason: str, actor) -> None:
     row.private_nonce, row.private_ciphertext = b"", b""
     row.destroyed_at = now
     row.save(update_fields=["private_nonce", "private_ciphertext", "destroyed_at", "updated_at"])
-    audit.record(
+    ssh_event(
         "server.ssh_key_destroyed",
         actor=actor,
-        target_type="server",
-        target_id=row.server_id,
+        server_id=row.server_id,
         details={**_key_details(row), "reason": reason},
     )
 
@@ -1188,7 +1195,7 @@ def destroy_ssh_key(credential_id, *, reason: str, actor=audit.SYSTEM) -> bool:
     ``reason`` is one of ``DESTROY_REASONS``."""
     if reason not in DESTROY_REASONS:
         raise ValueError(f"unknown reason {reason!r}")
-    with transaction.atomic(), audit.batch():
+    with transaction.atomic():
         # guard: unscoped-ok: system write on one key row (host command, remote, the expiry sweep)
         row = ServerCredential.objects.select_for_update(no_key=True).filter(pk=credential_id).first()
         if row is None or row.destroyed_at is not None:
@@ -1218,3 +1225,120 @@ def destroy_expired_bootstrap_keys(now=None) -> int:
         kind=ServerCredential.Kind.SSH_BOOTSTRAP, destroyed_at__isnull=True, expires_at__lte=now
     ).values_list("pk", flat=True)
     return sum(destroy_ssh_key(pk, reason="expired") for pk in list(ids))
+
+
+# --- the ssh-worker's outbox: recorded by the default worker (ARCHITECTURE.md §9) ------------------------------------
+
+HOST_KEY_ALERT = "server.host_key_mismatch"
+
+
+def ssh_event(
+    action: str,
+    *,
+    actor: str,
+    server_id,
+    outcome: str = audit.SUCCESS,
+    details: dict | None = None,
+    alert_text: str = "",
+    owners: tuple[str, str] | None = None,
+) -> SshEvent:
+    """What the ssh-worker did or refused, for the default ``worker`` to record (``chain_ssh_events``): the ssh-worker
+    has no ``DATA_KEK``, so it never writes the audit chain, and no SMTP or Telegram. The details are checked against
+    the audit catalog here, at once, so a row that would be refused later is never written. ``alert_text`` opens the
+    critical host-key alert; ``owners`` (subject, body) is told to every Owner. Written in the caller's transaction;
+    a task is sent at commit, and beat chains whatever is left every minute."""
+    if action not in SshEvent.Action.values or actor not in SshEvent.Actor.values:
+        raise ValueError(f"unknown ssh event {action!r} by {actor!r}")
+    subject, body = owners or ("", "")
+    row = SshEvent.objects.create(  # guard: unscoped-ok: the ssh-worker's own outbox row (a system write)
+        action=action,
+        actor=actor,
+        server_ref=server_id,
+        outcome=outcome,
+        details=audit.clean_details(action, details, outcome),
+        alert_text=alert_text,
+        owners_subject=subject[:200],
+        owners_body=body,
+    )
+    transaction.on_commit(_send_chain_task)
+    return row
+
+
+def _send_chain_task() -> None:
+    from . import tasks
+
+    try:
+        tasks.chain_ssh_events.delay()
+    except Exception:  # the broker is down: beat chains the row within a minute
+        logger.warning("could not queue chain_ssh_events; beat will chain the SSH events")
+
+
+def host_key_alert_dedupe(server_id, details: dict) -> str:
+    """One open alert per server, reason and presented key: another key presented later is a new alert (and a new
+    Telegram message), not a repeat of the first."""
+    reason, presented = details.get("reason", ""), details.get("presented_fingerprint", "") or "none"
+    return f"{HOST_KEY_ALERT}:server:{server_id}:{reason}:{presented}"[:200]
+
+
+def _record_ssh_event(row: SshEvent) -> None:
+    """One audit event per row, with the action's name written out (the audit call-site scan reads literal names)."""
+    common = {
+        "actor": row.actor,
+        "target_type": "server",
+        "target_id": row.server_ref,
+        "outcome": row.outcome,
+        "details": row.details,
+    }
+    if row.action in (SshEvent.Action.HOST_KEY_MISMATCH,):
+        audit.record("server.host_key_mismatch", **common)
+    elif row.action in (SshEvent.Action.SSH_KEY_GENERATED,):
+        audit.record("server.ssh_key_generated", **common)
+    elif row.action in (SshEvent.Action.SSH_KEY_ROTATED,):
+        audit.record("server.ssh_key_rotated", **common)
+    elif row.action in (SshEvent.Action.SSH_KEY_DESTROYED,):
+        audit.record("server.ssh_key_destroyed", **common)
+    elif row.action in (SshEvent.Action.COMMAND_RUN,):
+        audit.record("remote.command_run", **common)
+    elif row.action in (SshEvent.Action.BOOTSTRAP_RUN,):
+        audit.record("remote.bootstrap_run", **common)
+    else:  # a value the model does not allow: never dropped silently
+        raise ValueError(f"unknown ssh event {row.action!r}")
+
+
+def chain_ssh_events(limit: int = 500) -> int:
+    """The default worker (beat every minute, and a task the ssh-worker sends at commit): each pending row becomes
+    its audit event, its alert and its Owner notice, in one transaction per row, oldest first. A row that fails stays
+    pending for the next run and does not hold up the others."""
+    # guard: unscoped-ok: system sweep over the ssh-worker's pending outbox rows
+    ids = list(SshEvent.objects.filter(chained_at__isnull=True).values_list("pk", flat=True)[:limit])
+    done = 0
+    for pk in ids:
+        try:
+            done += _chain_one(pk)
+        except Exception:
+            logger.exception("could not record SSH event %s; it stays pending", pk)
+    return done
+
+
+def _chain_one(pk) -> int:
+    with transaction.atomic(), audit.batch():
+        # guard: unscoped-ok: one pending outbox row, locked; another worker chaining it skips it
+        row = SshEvent.objects.select_for_update(skip_locked=True).filter(pk=pk, chained_at__isnull=True).first()
+        if row is None:
+            return 0
+        if row.alert_text:
+            alerts.open_alert(
+                HOST_KEY_ALERT,
+                Severity.CRITICAL,
+                subject_type=Subject.SERVER,
+                subject_id=row.server_ref,
+                text=row.alert_text,
+                dedupe=host_key_alert_dedupe(row.server_ref, row.details),
+            )
+        row.chained_at = timezone.now()
+        row.save(update_fields=["chained_at", "updated_at"])
+        _record_ssh_event(row)
+        if row.owners_subject:
+            subject, body = row.owners_subject, row.owners_body
+            transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+    return 1

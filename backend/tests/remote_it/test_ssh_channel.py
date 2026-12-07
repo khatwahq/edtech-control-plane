@@ -112,6 +112,7 @@ def test_dry_run_reaches_the_dispatcher_and_deploy_sh(channel):
     print("dry_run:", result.exit_status, result.lines)
     assert result.exit_status == 0 and not result.lost
     assert json.loads(result.lines[-1]) == {"status": "dry-run", "version": "v1.2.3", "exit_code": 0}
+    fleet.chain_ssh_events()  # the default worker records what the ssh-worker left
     event = AuditEvent.objects.get(action="remote.command_run")
     assert event.details["command"] == "dry_run" and event.details["exit_status"] == 0
 
@@ -123,6 +124,7 @@ def test_a_deploy_sends_the_password_on_stdin_only(channel):
     assert result.exit_status == 0
     assert json.loads(result.lines[0]) in ({"step": "stdin", "status": "ok", "bytes": len(password)},)
     assert password.decode() not in "\n".join(result.lines)
+    fleet.chain_ssh_events()  # the default worker records what the ssh-worker left
     assert password.decode() not in json.dumps(list(AuditEvent.objects.values_list("details", flat=True)))
 
 
@@ -154,6 +156,7 @@ def test_a_wrong_host_key_is_refused_before_authentication(channel, container):
     assert refused.value.code in ("host_key_mismatch",)
     time.sleep(0.5)
     assert _logs(container).count("publickey") == before  # no authentication was attempted
+    fleet.chain_ssh_events()  # the default worker records what the ssh-worker left
     event = AuditEvent.objects.get(action="server.host_key_mismatch")
     assert event.details["presented_fingerprint"] == container["pin"] and event.details["reason"] == "changed"
     assert Alert.objects.get(kind="server.host_key_mismatch").severity == "critical"
@@ -201,6 +204,7 @@ def test_bootstrap_harden_runs_as_root_and_the_key_is_then_destroyed(channel, co
     }
     row.refresh_from_db()
     assert row.destroyed_at is not None and bytes(row.private_ciphertext) == b""
+    fleet.chain_ssh_events()  # the default worker records what the ssh-worker left
     event = AuditEvent.objects.get(action="remote.bootstrap_run")
     assert event.details["bootstrap_closed"] is True and event.details["exit_status"] == 0
     with pytest.raises(remote.RemoteRefused) as again:

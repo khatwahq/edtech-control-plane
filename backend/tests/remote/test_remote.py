@@ -40,6 +40,9 @@ def target(ssh_kek):
 
 
 def _events(action):
+    """The audit events of ``action``, after the default worker has recorded what the ssh-worker left (the beat task's
+    body): the ssh-worker itself never writes the chain."""
+    fleet.chain_ssh_events()
     return list(AuditEvent.objects.filter(action=action).order_by("seq"))
 
 
@@ -293,6 +296,7 @@ def test_the_private_key_is_never_in_a_log_an_api_answer_an_audit_event_or_an_al
     assert repr(new) == f"NewKey({new.fingerprint})"
     fake.raises = transport.HostKeyRefused(OTHER_PIN)
     _refused(lambda: remote.dry_run(server.pk, make_release("v3.0.0").pk), "host_key_mismatch")
+    fleet.chain_ssh_events()
     reader = sign_in(clock, "reader@example.test", {"servers.view": "all", "audit.view": "all", "alerts.view": "all"})
     answers = "".join(
         reader.get(path).content.decode()

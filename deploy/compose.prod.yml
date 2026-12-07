@@ -181,16 +181,24 @@ services:
 
   # The SSH channel (phase 3 PR 3e; decision 25, design/phase-3.md §2): the ONLY service with SSH_KEK and the only one
   # that opens SSH (backend/remote), to the client servers' recorded addresses with the pinned host key. Its own Celery
-  # queue, `ssh`, one task at a time. It also gets DATA_KEK (it writes audit events, whose chain is keyed by DATA_KEK)
-  # and the SMTP and Telegram settings (Owner notices; production settings require Telegram), but not the GitHub token.
-  # Owners run the key host command here: docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py
-  # ssh_key ... (deploy/RUNBOOK.md).
+  # queue, `ssh`, one task at a time. It holds SSH_KEK and the database only (docs/ARCHITECTURE.md §9): NOT the shared
+  # x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram or GitHub credential (production settings
+  # refuse any of them next to SSH_KEK). What it does is written to the database as fleet.SshEvent rows; the worker
+  # records them in the audit chain, opens the alerts and tells the Owners. Owners run the key host command here:
+  # docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py ssh_key ... (deploy/RUNBOOK.md).
   ssh-worker:
     <<: *backend
     environment:
-      <<: *backend_env
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+      DJANGO_LOG_LEVEL: ${DJANGO_LOG_LEVEL:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-control_plane}
+      POSTGRES_USER: ${POSTGRES_APP_USER:-control_plane_app}
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
       SSH_KEK: ${SSH_KEK:?run deploy/scripts/generate-secrets.sh first}
-      RELEASES_GITHUB_TOKEN: ""
     command: ["celery", "-A", "config", "worker", "-Q", "ssh", "-n", "ssh@%h", "--loglevel=INFO", "--concurrency=1",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     # data for the database and the broker; egress for outbound SSH to the client servers.
