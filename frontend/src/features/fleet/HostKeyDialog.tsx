@@ -9,6 +9,7 @@ import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
 import { type Server, useSetHostKeyMutation } from "./fleetApi";
+import { holdActive } from "./hostRules";
 import { HostWarning } from "./HostWarning";
 import { type Draft, useVersionedDraft } from "./versionedDraft";
 
@@ -38,13 +39,14 @@ function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void })
       if (current) form.rebase(current);
       return;
     }
-    toast.success("Address and host key saved.");
+    toast.success("Saved. The 1-hour hold has started.");
     onDone();
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4">
       <HostWarning />
+      <HoldNotice server={server} />
       <Field label="Address"><Input required maxLength={253} dir="ltr" value={draft.address} onChange={set("address")} /></Field>
       <FormError message={fields.address?.join(" ")} />
       <Field label="SSH host-key fingerprint (public)" hint="As the server reports it, for example SHA256:…">
@@ -53,9 +55,25 @@ function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void })
       <FormError message={fields.ssh_host_key_fingerprint?.join(" ")} />
       <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !Object.keys(changes).length}>Confirm and save</Button>
+        <Button type="submit" disabled={saving.isLoading || !Object.keys(changes).length}>Confirm and start the hold</Button>
       </DialogFooter>
     </form>
+  );
+}
+
+/** What saving starts (fleet.services.set_host_key): said before the person confirms, not after. */
+function HoldNotice({ server }: { server: Server }) {
+  return (
+    <div role="note" className="space-y-1 rounded-md border border-border bg-gray-50 p-3 text-sm text-gray-900">
+      <p className="font-medium">Saving starts a 1-hour hold.</p>
+      <p>
+        For one hour no deployment or other SSH job reaches this server, every Owner is told at once, and any Owner can
+        revert to the values from before the hold.{" "}
+        {holdActive(server)
+          ? "A hold is already running: this change starts a new hour, and a revert still restores the values from before the first change."
+          : "After the hour the new values are in force."}
+      </p>
+    </div>
   );
 }
 
@@ -64,14 +82,15 @@ export function HostKeyDialog({ server }: { server: Server }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button type="button" variant="outline" size="sm">Change address or host key</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" variant="outline" size="sm">Set address and host key</Button></DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Change the address or host key of {server.label}</DialogTitle>
+            <DialogTitle>Set the address and host key of {server.label}</DialogTitle>
           </DialogHeader>
           <DialogDescription>
             Each change asks for a fresh code from your authenticator app, and is recorded in the audit log.
+            The fingerprint is public; no key is ever entered or shown here.
           </DialogDescription>
           <HostKeyForm server={server} onDone={() => setOpen(false)} />
         </DialogContent>
