@@ -64,6 +64,14 @@ describe("Clients page: gating", () => {
     expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull(); // nothing in it for this user
     expect(screen.queryByRole("button", { name: "Create client" })).toBeNull();
   });
+
+  it("has the large page banner with the building image", async () => {
+    renderApp("/clients", VIEW, serve());
+    const banner = (await screen.findByRole("heading", { name: "Clients", level: 2 })).closest("section");
+    expect(banner).not.toHaveAttribute("data-variant");
+    expect(banner).toHaveClass("h-32");
+    expect(banner!.querySelector("img")).not.toBeNull();
+  });
 });
 
 describe("Clients page: the business source warning", () => {

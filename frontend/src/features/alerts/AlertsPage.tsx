@@ -290,7 +290,7 @@ export function AlertsPage() {
   return (
     <section className="container min-w-0">
       <div ref={heading} tabIndex={-1}>
-        <PageHeader title="Alerts" compact />
+        <PageHeader title="Alerts" />
       </div>
       <div className="mt-4">
         <StatusPills

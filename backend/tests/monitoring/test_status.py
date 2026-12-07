@@ -1,6 +1,6 @@
 """The status pages' API (observability O4): the fleet overview and the per-server page, its charts and its slowest
 routes, read with a server reader's permission only, with the cost only for servers.costs, and built on the invented
-demo fleet (``monitoring.demo``): seven servers in seven different states with 30 days of history."""
+demo fleet (``monitoring.demo``): eight servers in seven different states with 30 days of history."""
 
 from __future__ import annotations
 
@@ -110,6 +110,7 @@ def test_the_fleet_is_one_row_per_server_worst_first(reader, fleet):
         "demo-foxglove-1",  # the agent is silent
         "demo-spare-1",  # planned, nothing known yet
         "demo-orchid-1",  # maintenance: its warning is muted
+        "demo-foxglove-2",  # healthy
         "demo-northwind-1",  # healthy
     ]
     cedar, staging = rows[0], rows[1]
@@ -124,9 +125,9 @@ def test_the_fleet_is_one_row_per_server_worst_first(reader, fleet):
 
 def test_the_stat_cards_count_states_critical_alerts_and_renewals(reader, fleet):
     summary = reader.get(FLEET).json()["summary"]
-    assert summary["servers"] == 7
+    assert summary["servers"] == 8
     assert summary["by_state"] == {
-        "unknown": 1, "ok": 3, "degraded": 0, "down": 1, "silent": 1, "maintenance": 1,
+        "unknown": 1, "ok": 4, "degraded": 0, "down": 1, "silent": 1, "maintenance": 1,
     }  # fmt: skip
     assert summary["critical_alerts"] == 2 and summary["warning_alerts"] == 6
     assert summary["renewing_soon"] == 1  # renews in 10 days
@@ -138,7 +139,7 @@ def test_the_fleet_filters_by_state_client_and_provider(reader, fleet):
     client = fleet.clients["orchid"].pk
     answer = reader.get(f"{FLEET}?client={client}").json()
     assert [r["label"] for r in answer["results"]] == ["demo-orchid-1"]
-    assert answer["summary"]["servers"] == 7  # the cards count the whole fleet
+    assert answer["summary"]["servers"] == 8  # the cards count the whole fleet
     assert "Hetzner" in answer["providers"] and {"id": str(client), "name": "Orchid Study Hub"} in answer["clients"]
     assert reader.get(f"{FLEET}?state=sleeping").status_code == 400
     assert reader.get(f"{FLEET}?client=not-an-id").status_code == 400
@@ -152,7 +153,7 @@ def test_archived_and_decommissioned_servers_are_left_out(reader, fleet):
         pk=fleet.servers["demo-orchid-1"].pk
     ).update(archived_at=timezone.now())
     labels = [r["label"] for r in reader.get(FLEET).json()["results"]]
-    assert "demo-spare-1" not in labels and "demo-orchid-1" not in labels and len(labels) == 5
+    assert "demo-spare-1" not in labels and "demo-orchid-1" not in labels and len(labels) == 6
 
 
 def test_the_monthly_cost_needs_servers_costs(reader, costs_reader, fleet):

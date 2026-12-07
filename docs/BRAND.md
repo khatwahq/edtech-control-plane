@@ -36,10 +36,12 @@ Declared once in `frontend/src/index.css` (`@theme static`, so the charts can re
 
 Page banner: `bg-gradient-to-r from-primary via-brand-light to-brand-soft`, the CRM's direction, size and radius.
 Like the CRM's, it has a picture set into its bottom right corner: a campus where the CRM shows a city skyline.
-The Operations pages (fleet status, a server's status, servers, clients, alerts) use the banner's **compact**
-variant (`<PageHeader compact />`, owner, 2026-12-07): the same gradient and white title at a title bar's height
-(48 px, `rounded-xl`, `text-lg`), without the picture, which would show as a sliver. Every other page keeps the full
-banner.
+Every page uses this one banner, 128 px tall (`h-32`, `rounded-[20px]`, `text-3xl` title) with the building image, the
+Operations pages included. A compact variant without the picture (#39) was rejected on review and removed (owner,
+2026-12-07: "the ORIGINAL large page header back"); `<PageHeader>` has no variants.
+
+Pages sit in the CRM's `container` (`container min-w-0`: full width, 1rem padding at the sides, no max width; see
+`index.css`), so no card runs to the screen edge.
 
 ## Severity
 

@@ -379,3 +379,63 @@ def test_no_business_day_is_written_by_the_rule(manager, client_a):
     server = make_server(client=client_a, status="provisioned")
     patch(manager, server, status="ready")
     assert BusinessDay.objects.count() == 0  # guard: unscoped-ok: test
+
+
+# --- the rule on one client now (settle_business_source: the status demo, which runs without the beat) --------------
+
+
+def test_settling_one_client_is_the_sweeps_step_for_that_client_only(client_a):
+    one = make_server(client=client_a, status="ready")
+    other_client = make_client()
+    make_server(client=other_client, status="ready")
+    assert services.settle_business_source(client_a.pk) == 1
+    assert source_of(client_a) == one.pk and source_of(other_client) is None  # no other client is touched
+    [event] = events()
+    assert_system(event, one, None)
+    assert services.settle_business_source(client_a.pk) == 0 and len(events()) == 1  # idempotent
+
+
+def test_settling_afresh_undoes_a_choice_when_the_rule_would_not_choose(client_a):
+    first = make_server(client=client_a, status="ready")
+    make_server(client=client_a, status="ready")
+    set_source(client_a, first)  # chosen by hand
+    assert services.settle_business_source(client_a.pk) == 0 and source_of(client_a) == first.pk  # the rule keeps it
+    before = version_of(client_a)
+    assert services.settle_business_source(client_a.pk, fresh=True) == 1
+    assert source_of(client_a) is None and version_of(client_a) == before + 1
+    [event] = events()
+    assert_system(event, None, first)
+    client_a.refresh_from_db()
+    assert business_source_missing(client_a) is True
+    assert services.settle_business_source(client_a.pk, fresh=True) == 0 and len(events()) == 1  # idempotent
+
+
+def test_settling_afresh_picks_the_only_server_in_service_over_an_older_choice(client_a):
+    old = make_server(client=client_a, status="ready")
+    set_source(client_a, old)
+    Server.objects.filter(pk=old.pk).update(status="provisioned")  # guard: unscoped-ok: test setup
+    only = make_server(client=client_a, status="maintenance")
+    assert services.settle_business_source(client_a.pk, fresh=True) == 1
+    assert source_of(client_a) == only.pk
+    [event] = events()
+    assert_system(event, only, old)
+
+
+def test_settling_afresh_without_a_server_in_service_leaves_no_source_and_records_nothing(client_a):
+    make_server(client=client_a, status="provisioned")
+    assert services.settle_business_source(client_a.pk, fresh=True) == 0
+    assert source_of(client_a) is None and events() == []
+
+
+def test_settling_leaves_an_archived_or_unknown_client_alone(client_a):
+    import uuid
+
+    first = make_server(client=client_a, status="ready")
+    make_server(client=client_a, status="ready")
+    set_source(client_a, first)
+    Client.objects.filter(pk=client_a.pk).update(status="archived")  # guard: unscoped-ok: test setup
+    for fresh in (False, True):
+        assert services.settle_business_source(client_a.pk, fresh=fresh) == 0
+    assert source_of(client_a) == first.pk and events() == []
+    assert services.settle_business_source(uuid.uuid4(), fresh=True) == 0
+    assert services.settle_business_source(uuid.uuid4()) == 0

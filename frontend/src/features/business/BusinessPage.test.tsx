@@ -99,11 +99,21 @@ describe("Business numbers", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("30 Mar 2027");
   });
 
-  it("keeps the full page banner (only the Operations pages are compact)", async () => {
+  it("has the large page banner with the building image, like every other page", async () => {
     renderApp("/business", meWith("clients.business_metrics"), serve());
     const banner = (await screen.findByRole("heading", { name: "Business numbers", level: 2 })).closest("section");
     expect(banner).not.toHaveAttribute("data-variant");
     expect(banner).toHaveClass("h-32");
+    expect(banner!.querySelector("img")).not.toBeNull();
+  });
+
+  it.each(["/business", "/clients/c1/business"])("%s sits in the page container of the other pages, not to the screen edge", async (path) => {
+    renderApp(path, meWith("clients.business_metrics"), serve());
+    const banner = (await screen.findByRole("heading", { name: /Business numbers|Client A: business/, level: 2 })).closest("section")!;
+    // the same container as the clients, servers and fleet status pages: full width with the CRM's 1rem side padding
+    expect(banner.parentElement).toHaveClass("container", "min-w-0");
+    expect(await screen.findByRole("link", { name: path === "/business" ? "Client A" : "All clients" })).toBeVisible();
+    expect(banner.parentElement!.querySelector(".container")).toBeNull();
   });
 
   it("says why there are no numbers yet", async () => {

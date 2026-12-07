@@ -4,8 +4,10 @@ shown before any real agent reports (docs/DEVELOPMENT.md, "Status pages demo").
 Refused unless ``DEBUG`` is on and the settings are not the production ones. Also refused, with nothing written, when
 a client or server with one of the demo's names exists without the demo's mark (``demo.MARK`` in its notes): it never
 overwrites a row it did not create. Running it again replaces the demo's own rows (nothing is duplicated).
-It creates no user and no password: sign in with your own account. ``--follow`` keeps adding one minute of data a
-minute, so the values stay fresh while the page is shown (stop it with Ctrl-C).
+It creates no user and no password: sign in with your own account. It sets each demo client's business source by the
+app's own rule (audited as the system) and writes 30 days of business numbers for every client that has one.
+``--follow`` keeps adding one minute of monitoring data a minute, so the values stay fresh while the page is shown
+(stop it with Ctrl-C); the business numbers stay as seeded.
 """
 
 import argparse
@@ -42,9 +44,10 @@ class Command(BaseCommand):
                 "seed_status_demo writes only rows it created, and these exist without its mark: "
                 f"{', '.join(exc.names)}. Rename or remove them first. Nothing was written."
             ) from None
+        days = sum(seeded.business.values())
         self.stdout.write(
-            f"Seeded {len(seeded.servers)} demo servers of {len(seeded.clients)} demo clients. "
-            "Open /fleet/status in the panel."
+            f"Seeded {len(seeded.servers)} demo servers of {len(seeded.clients)} demo clients, and {days} days of "
+            f"business numbers for {len(seeded.business)} of them. Open /fleet/status or /business in the panel."
         )
         if not follow:
             return

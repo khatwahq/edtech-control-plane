@@ -12,6 +12,7 @@ from fleet.models import Client, MaintenanceWindow, Server
 from monitoring import demo
 from monitoring.models import (
     BackupRun,
+    BusinessDay,
     MetricDay,
     MetricHour,
     Outage,
@@ -26,7 +27,7 @@ from notifications.models import Alert
 pytestmark = pytest.mark.django_db
 TABLES = (
     Client, Server, ServerHealth, ReportSample, ProbeSample, MetricHour, MetricDay, RouteStatHour, UptimeDay,
-    BackupRun, Outage, MaintenanceWindow, Alert, StaffUser,
+    BackupRun, Outage, MaintenanceWindow, Alert, StaffUser, BusinessDay,
 )  # fmt: skip
 
 
@@ -69,9 +70,10 @@ def test_it_seeds_the_demo_and_running_it_again_duplicates_nothing(settings, mon
     settings.SETTINGS_MODULE = "config.settings.dev"
     other = make_server(status="planned")
     users = StaffUser.objects.count()  # guard: unscoped-ok: test
-    assert "Seeded 7 demo servers of 6 demo clients" in run()
+    assert "Seeded 8 demo servers of 6 demo clients, and 150 days of business numbers for 5 of them" in run()
     first = counts()
-    assert first["Server"] == 8 and first["Client"] == 6 and first["ReportSample"] > 4 * 1700
+    assert first["Server"] == 9 and first["Client"] == 6 and first["ReportSample"] > 4 * 1700
+    assert first["BusinessDay"] == 150
     run()
     assert counts() == first
     assert first["StaffUser"] == users  # no user, no password
@@ -79,9 +81,12 @@ def test_it_seeds_the_demo_and_running_it_again_duplicates_nothing(settings, mon
     assert labels == {profile.label for profile in demo.PROFILES} | {other.label}  # other servers are left alone
     # one more minute for every reporting server (the down, silent and planned ones do not report)
     before = ReportSample.objects.count()  # guard: unscoped-ok: test
-    assert demo.tick() == 4
-    assert ReportSample.objects.count() == before + 4  # guard: unscoped-ok: test
-    assert demo.remove() == 7 and Server.objects.filter(pk=other.pk).exists()  # guard: unscoped-ok: test
+    business = list(BusinessDay.objects.order_by("pk").values())  # guard: unscoped-ok: test
+    assert demo.tick() == 5
+    assert ReportSample.objects.count() == before + 5  # guard: unscoped-ok: test
+    assert list(BusinessDay.objects.order_by("pk").values()) == business  # guard: unscoped-ok: test (tick: static)
+    assert demo.remove() == 8 and Server.objects.filter(pk=other.pk).exists()  # guard: unscoped-ok: test
+    assert BusinessDay.objects.count() == 0 and Client.objects.count() == 0  # guard: unscoped-ok: test
 
 
 def test_follow_ticks_once_a_minute_after_seeding(settings, monkeypatch):
@@ -142,7 +147,7 @@ def test_a_demo_row_whose_mark_was_removed_is_left_alone(settings):
     with pytest.raises(CommandError, match="server demo-cedar-1"):
         run()
     assert _snapshot() == before
-    assert demo.remove() == 6  # the teardown also leaves the unmarked row
+    assert demo.remove() == 7  # the teardown also leaves the unmarked row
     assert Server.objects.filter(label="demo-cedar-1").exists()  # guard: unscoped-ok: test
 
 
@@ -152,10 +157,10 @@ def test_every_demo_row_is_marked_and_a_rerun_on_marked_rows_succeeds(settings):
     labels = [profile.label for profile in demo.PROFILES]
     servers = Server.objects.filter(label__in=labels)  # guard: unscoped-ok: test
     clients = Client.objects.filter(slug__startswith=demo.PREFIX)  # guard: unscoped-ok: test
-    assert servers.count() == 7 and set(servers.values_list("notes", flat=True)) == {demo.MARK}
+    assert servers.count() == 8 and set(servers.values_list("notes", flat=True)) == {demo.MARK}
     assert clients.count() == 6 and set(clients.values_list("notes", flat=True)) == {demo.MARK}
     assert demo.unmarked() == []
-    assert "Seeded 7 demo servers of 6 demo clients" in run()
+    assert "Seeded 8 demo servers of 6 demo clients" in run()
 
 
 def test_the_mark_check_does_not_replace_the_debug_refusal(settings):

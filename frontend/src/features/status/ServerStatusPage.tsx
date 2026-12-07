@@ -53,7 +53,7 @@ export function ServerStatusPage() {
 
   return (
     <section className="container my-5 min-w-0 space-y-4">
-      <PageHeader title="Server status" compact />
+      <PageHeader title="Server status" />
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-gray-500">
         <Link to="/fleet/status" className="hover:text-primary hover:underline">Fleet status</Link>
         <ChevronRight aria-hidden="true" className="h-4 w-4" />
