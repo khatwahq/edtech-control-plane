@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { meWith } from "@/test/api";
@@ -157,6 +157,51 @@ describe("Fleet status page", () => {
     expect(banner).not.toHaveAttribute("data-variant");
     expect(banner).toHaveClass("h-32");
     expect(banner!.querySelector("img")).not.toBeNull();
+  });
+
+  it("never cuts a column: every column, the table alone scrolling sideways inside its card, the filters and cost line outside", async () => {
+    renderApp("/fleet/status", meWith("servers.view", "servers.costs"), serve(true));
+    const table = await screen.findByRole("table", { name: "Fleet status" });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Server", "Worst alert", "Reachability", "CPU", "Memory", "Disk", "p95", "Uptime 30 d", "Version", "Reported", "Monthly cost"]);
+    const scroller = screen.getByRole("region", { name: "Fleet status table, scrolls sideways" });
+    expect(scroller).toContainElement(table);
+    expect(scroller).toHaveClass("overflow-x-auto", "scroll-x-visible");
+    // reachable from the keyboard, so the hidden columns can be scrolled to without a mouse
+    expect(scroller).toHaveAttribute("tabIndex", "0");
+    // the table's own wrapper does not clip it a second time
+    expect(table.parentElement).not.toHaveClass("overflow-auto");
+    expect(scroller.parentElement).toHaveClass("scroll-x-frame");
+    expect(scroller).not.toContainElement(screen.getByLabelText("Monthly cost by currency"));
+    expect(scroller).not.toContainElement(screen.getByRole("combobox", { name: "Reachability" }));
+  });
+
+  it("marks the side of the table that hides columns, and follows the scroll", async () => {
+    renderApp("/fleet/status", meWith("servers.view"), serve());
+    await screen.findByRole("table", { name: "Fleet status" });
+    const scroller = screen.getByRole("region", { name: "Fleet status table, scrolls sideways" });
+    const frame = scroller.parentElement!;
+    // jsdom lays nothing out: everything fits, so no side is marked
+    expect(frame).not.toHaveAttribute("data-more-right");
+    expect(frame).not.toHaveAttribute("data-more-left");
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 1400 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 1150 });
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(frame).toHaveAttribute("data-more-right", "true"));
+    expect(frame).not.toHaveAttribute("data-more-left");
+    scroller.scrollLeft = 250;
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(frame).toHaveAttribute("data-more-left", "true"));
+    expect(frame).not.toHaveAttribute("data-more-right");
+  });
+
+  it("lets the long detail lines wrap rather than widen their columns", async () => {
+    const rows = [fleetRow({ features_days_left: 209, monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } })];
+    renderApp("/fleet/status", meWith("servers.view", "servers.costs"), serve(true, rows));
+    const table = within(await screen.findByRole("table", { name: "Fleet status" }));
+    expect(table.getByText("features: 209 days left")).toHaveClass("max-w-[5.5rem]");
+    expect(table.getByText("billed yearly: USD 540.00")).toHaveClass("max-w-[6rem]");
+    expect(table.getByText("billed yearly: USD 540.00")).not.toHaveClass("whitespace-nowrap");
   });
 
   it("says so when no server matches the filters", async () => {
