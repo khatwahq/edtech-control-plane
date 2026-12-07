@@ -13,5 +13,9 @@ urlpatterns = [
     path("monitoring/limits/<slug:key>/", views.FleetLimitView.as_view(), name="limit"),
     path("servers/<uuid:pk>/limits/", views.ServerLimitsView.as_view(), name="server-limits"),
     path("servers/<uuid:pk>/limits/<slug:key>/", views.ServerLimitView.as_view(), name="server-limit"),
+    path("monitoring/fleet/", views.FleetStatusView.as_view(), name="fleet-status"),
+    path("servers/<uuid:pk>/status/", views.ServerStatusView.as_view(), name="server-status"),
+    path("servers/<uuid:pk>/status/history/", views.ServerHistoryView.as_view(), name="server-status-history"),
+    path("servers/<uuid:pk>/status/routes/", views.ServerRoutesView.as_view(), name="server-status-routes"),
     path("servers/<uuid:pk>/limits/<slug:key>/clear/", views.ServerLimitClearView.as_view(), name="server-limit-clear"),
 ]

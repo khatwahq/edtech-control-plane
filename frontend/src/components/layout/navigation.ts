@@ -1,5 +1,6 @@
 import {
-  BarChart3, Bell, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users, type LucideIcon,
+  Activity, BarChart3, Bell, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users,
+  type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -43,6 +44,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
       { label: "Servers", to: "/servers", icon: Server, anyPermission: serverReaders },
+      { label: "Fleet status", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { label: "Releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
       { label: "Alerts", to: "/alerts", icon: Bell, anyPermission: alertReaders },
     ],

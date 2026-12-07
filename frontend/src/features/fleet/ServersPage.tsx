@@ -5,7 +5,9 @@ import { PageHeader } from "@/components/crm/PageHeader";
 import { StatusPills } from "@/components/crm/StatusPills";
 import { ViewButton } from "@/components/crm/ViewButton";
 import { SheetContent } from "@/components/ui/sheet";
+import { ArrowRight } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -40,7 +42,6 @@ import { HostWarning } from "./HostWarning";
 import { SERVER_STATUS_LABELS, labelOf, options } from "./labels";
 import { InstalledSection } from "./ReleaseLinks";
 import { ServerEditor } from "./ServerForm";
-import { AlertLimits } from "./AlertLimits";
 import { BusinessSource } from "./BusinessSource";
 import { ReportTokens } from "./ReportTokens";
 import { CostEditor, EndMaintenance, StartMaintenance } from "./ServerOps";
@@ -214,7 +215,6 @@ function ServerSheet({
   const canManage = hasPermission(me, "servers.manage");
   const seesCosts = hasPermission(me, "servers.costs");
   const holdsSecrets = hasPermission(me, "servers.secrets");
-  const editsLimits = hasPermission(me, "monitoring.limits");
   const { currentData: server, error, refetch } = useGetServerQuery(id);
   const [archive] = useArchiveServerMutation();
   const client = server?.client ? clients?.get(server.client) : undefined;
@@ -354,7 +354,14 @@ function ServerSheet({
             </section>
             <InstalledSection server={server} canManage={canManage} />
             <ReportTokens server={server} canChange={holdsSecrets} />
-            <AlertLimits server={server} canEdit={editsLimits} />
+            <section aria-labelledby="status-link-heading" className="space-y-2 border-t border-border pt-4">
+              <h3 id="status-link-heading" className="text-base font-semibold text-gray-900">System status</h3>
+              <p className="text-xs text-gray-500">Live values, history, slowest routes, backups and the alert limits.</p>
+              <Link to={`/fleet/servers/${encodeURIComponent(server.id)}/status`}
+                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+                Open the system status<ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </section>
             {canManage && open && server.status !== "decommissioned" && (
               <Assignment server={server} clients={assignable} />
             )}

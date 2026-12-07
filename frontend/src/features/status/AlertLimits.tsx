@@ -1,3 +1,4 @@
+import { SlidersHorizontal } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
@@ -5,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { describeApiError } from "@/lib/api/errorMessages";
 
-import type { Server } from "./fleetApi";
+import { Section, ValueBadge } from "./parts";
 import {
   type LimitRule,
   type LimitValues,
@@ -33,7 +35,7 @@ function toNumber(text: string): number | null {
   return text.trim() === "" ? null : Number(text);
 }
 
-function LimitDialog({ server, rule, onClose }: { server: Server; rule: LimitRule; onClose: () => void }) {
+function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: LimitRule; onClose: () => void }) {
   const start: LimitValues = rule.effective;
   const [warning, setWarning] = useState(start.warning === null ? "" : String(start.warning));
   const [critical, setCritical] = useState(start.critical === null ? "" : String(start.critical));
@@ -49,7 +51,7 @@ function LimitDialog({ server, rule, onClose }: { server: Server; rule: LimitRul
     event.preventDefault();
     setError(null);
     const result = scope === "server"
-      ? await setServer({ serverId: server.id, key: rule.key, ...values, version: rule.override_version ?? 0 })
+      ? await setServer({ serverId, key: rule.key, ...values, version: rule.override_version ?? 0 })
       : await setFleet({ key: rule.key, ...values, version: rule.fleet?.version ?? 0 });
     if (result.error) {
       setError(result.error);
@@ -62,7 +64,7 @@ function LimitDialog({ server, rule, onClose }: { server: Server; rule: LimitRul
   async function removeOverride() {
     if (!rule.override) return;
     setError(null);
-    const result = await clear({ serverId: server.id, key: rule.key, version: rule.override.version });
+    const result = await clear({ serverId, key: rule.key, version: rule.override.version });
     if (result.error) {
       setError(result.error);
       return;
@@ -100,60 +102,72 @@ function LimitDialog({ server, rule, onClose }: { server: Server; rule: LimitRul
 }
 
 /**
- * The alert limits of a server's rules on report data (observability O3): the values in force, where they come from,
- * the last level each rule saw (muted in maintenance), and the drift between the entered and reported inventory.
- * Holders of monitoring.limits change a rule for this server or for the fleet. O4 moves this into the status page.
+ * The alert limits of a server's rules on report data (observability O3), on the status page's "Alert limits" tab
+ * (O4): the values in force, where they come from, the last level each rule saw (muted in maintenance), and the drift
+ * between the entered and reported inventory. Read with a server reader's permission; holders of monitoring.limits
+ * change a rule for this server or for the fleet.
  */
-export function AlertLimits({ server, canEdit }: { server: Server; canEdit: boolean }) {
-  const { data, isLoading, isError } = useGetServerLimitsQuery(server.id);
+export function AlertLimits({ serverId, canEdit }: { serverId: string; canEdit: boolean }) {
+  const { data, isLoading, isError } = useGetServerLimitsQuery(serverId);
   const [editing, setEditing] = useState<LimitRule | null>(null);
   const drift = Object.entries(data?.drift ?? {});
 
   return (
-    <section aria-labelledby="limits-heading" className="space-y-3 border-t border-border pt-4">
-      <h3 id="limits-heading" className="text-base font-semibold text-gray-900">Alert limits</h3>
-      {isLoading && <p className="text-sm text-gray-500">Loading…</p>}
-      {isError && <p className="text-sm text-gray-500">The alert limits could not be loaded.</p>}
+    <Section id="limits-heading" icon={SlidersHorizontal} title="Alert limits"
+      subtitle={canEdit ? "Each limit moves only inside its hard bounds; changes are versioned and audited." : "Read only: changing a limit needs monitoring.limits."}>
+      {isLoading && <p className="px-5 py-4 text-sm text-gray-500">Loading…</p>}
+      {isError && <p className="px-5 py-4 text-sm text-gray-500">The alert limits could not be loaded.</p>}
       {drift.length > 0 && (
-        <p className="text-sm text-amber-700" aria-label="Inventory drift">
+        <p className="mx-5 mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" aria-label="Inventory drift">
           Reported inventory differs from the record: {drift.map(([name, mark]) => `${DRIFT_LABELS[name] ?? name} ${mark.entered} recorded, ${mark.reported} reported`).join("; ")}.
         </p>
       )}
       {data && (
-        <table className="w-full text-sm" aria-label="Alert limits">
-          <thead>
-            <tr className="text-left text-gray-500">
-              <th className="py-1 font-medium">Rule</th>
-              <th className="py-1 font-medium">Warning</th>
-              <th className="py-1 font-medium">Critical</th>
-              <th className="py-1 font-medium">Now</th>
-              <th className="py-1" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {data.results.map((rule) => {
-              const state = data.states[rule.key];
-              const source = rule.override ? "this server" : rule.fleet ? "fleet" : "default";
-              return (
-                <tr key={rule.key}>
-                  <td className="py-1">{rule.label} <span className="text-xs text-gray-500">({source})</span></td>
-                  <td className="py-1">{show(rule.effective.warning, rule.unit)}</td>
-                  <td className="py-1">{show(rule.effective.critical, rule.unit)}</td>
-                  <td className="py-1">{state?.level ?? "—"}{state?.muted ? " (muted)" : ""}</td>
-                  <td className="py-1 text-right">
-                    {canEdit && rule.editable && (
-                      <Button type="button" variant="outline" size="sm" onClick={() => setEditing(rule)} aria-label={`Change ${rule.label}`}>Change</Button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <Table aria-label="Alert limits">
+            <TableHeader className="bg-gray-50">
+              <TableRow>
+                <TableHead scope="col">Rule</TableHead>
+                <TableHead scope="col">Warning</TableHead>
+                <TableHead scope="col">Critical</TableHead>
+                <TableHead scope="col">Sustained</TableHead>
+                <TableHead scope="col">Now</TableHead>
+                <TableHead scope="col"><span className="sr-only">Actions</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.results.map((rule) => {
+                const state = data.states[rule.key];
+                const source = rule.override ? "this server" : rule.fleet ? "fleet" : "default";
+                const badge = !state?.level ? null : state.muted ? "muted" : state.level === "ok" ? "healthy" : state.level;
+                return (
+                  <TableRow key={rule.key}>
+                    <TableCell className="whitespace-normal">
+                      <span className="font-medium text-gray-900">{rule.label}</span>{" "}
+                      <span className="text-xs text-gray-500">({source}{rule.editable ? "" : ", fixed"})</span>
+                    </TableCell>
+                    <TableCell className="tabular-nums">{show(rule.effective.warning, rule.unit)}</TableCell>
+                    <TableCell className="tabular-nums">{show(rule.effective.critical, rule.unit)}</TableCell>
+                    <TableCell className="tabular-nums">{rule.effective.sustained ? `${rule.effective.sustained} s` : "—"}</TableCell>
+                    <TableCell>
+                      {badge ? <ValueBadge badge={badge} /> : "—"}
+                      <span className="sr-only">{state?.level ?? "no value"}{state?.muted ? " (muted)" : ""}</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {canEdit && rule.editable && (
+                        <Button type="button" variant="outline" size="sm" onClick={() => setEditing(rule)} aria-label={`Change ${rule.label}`}>Change</Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
       )}
       <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        {editing && <LimitDialog server={server} rule={editing} onClose={() => setEditing(null)} />}
+        {editing && <LimitDialog serverId={serverId} rule={editing} onClose={() => setEditing(null)} />}
       </Dialog>
-    </section>
+    </Section>
   );
 }

@@ -11,21 +11,29 @@
 | ``GET /api/servers/<id>/limits/`` | a server reader: the rules with this server's overrides, rule states and drift |
 | ``POST /api/servers/<id>/limits/<key>/`` | ``monitoring.limits`` and a server reader: this server's override |
 | ``POST /api/servers/<id>/limits/<key>/clear/`` | the same: remove the override |
+| ``GET /api/monitoring/fleet/`` | a server reader: one row per server, worst first, and the stat cards (O4) |
+| ``GET /api/servers/<id>/status/`` | a server reader: the system status page's values, tables and badges (O4) |
+| ``GET /api/servers/<id>/status/history/`` | a server reader: one tab's chart series for 24 h, 7 or 30 days (O4) |
+| ``GET /api/servers/<id>/status/routes/`` | a server reader: the slowest routes, sorted, 10 a page (O4) |
 | ``GET /api/business/clients/`` | ``clients.business_metrics``: the clients (id, name, status, last day with numbers) |
 | ``GET /api/clients/<id>/business/`` | ``clients.business_metrics`` only: the client's business numbers (O5) |
 | ``POST /hooks/report/`` | unauthenticated in the session sense: the report token (``ingest``) |
+
+The status answers (O4) are read-only and carry a server's cost only for a holder of ``servers.costs``.
 
 An answer that carries a new token is ``Cache-Control: no-store``; the token is in no log, audit event or alert.
 """
 
 from __future__ import annotations
 
+import uuid
+
 from django.db.models import Max
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -33,9 +41,9 @@ from rest_framework.views import APIView
 from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server
 from rbac import services as rbac
 
-from . import business, ingest, limits, tokens
+from . import business, ingest, limits, status, tokens
 from .exceptions import Invalid
-from .models import AlertRule, BusinessDay, ReportToken, ServerHealth
+from .models import AlertRule, BusinessDay, ReportToken, ServerHealth, State
 from .serializers import ReportTokenSerializer
 
 
@@ -256,6 +264,92 @@ class ServerLimitClearView(_ServerLimits):
         data = request.data if isinstance(request.data, dict) else {}
         limits.clear_override(request.user, key, server=server, version=_version(data), request=request._request)
         return self._answer(request, server)
+
+
+# --- the status pages (O4) -------------------------------------------------------------------------------------------
+
+
+def _costs(user) -> bool:
+    return "servers.costs" in rbac.effective_permissions(user)
+
+
+def _choice(params, name: str, choices, default: str | None = None) -> str | None:
+    value = params.get(name) or default
+    if value is not None and value not in choices:
+        raise ValidationError({name: [f"One of {', '.join(choices)}."]})
+    return value
+
+
+class FleetStatusView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*SERVER_READERS)]
+
+    def get(self, request):
+        params = request.query_params
+        key = _reader_key(request.user)
+        client = params.get("client") or None
+        if client is not None:
+            try:
+                client = str(uuid.UUID(client))
+            except ValueError:
+                raise ValidationError({"client": ["Not a valid id."]}) from None
+        filters = {
+            "state": _choice(params, "state", State.values),
+            "client": client,
+            "provider": params.get("provider", "").strip()[:100],
+        }
+        servers = Server.objects.for_user(request.user, key)
+        return Response(status.fleet(request.user, key, servers, costs=_costs(request.user), filters=filters))
+
+
+class _ServerStatus(_TokenView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*SERVER_READERS)]
+
+    def _server(self, request, pk) -> Server:
+        key = _reader_key(request.user)
+        server = (
+            Server.objects.for_user(request.user, key)
+            .select_related("client", "installed_release")
+            .filter(pk=pk)
+            .first()
+        )
+        if server is None:
+            raise NotFound
+        return server
+
+
+class ServerStatusView(_ServerStatus):
+    def get(self, request, pk):
+        server = self._server(request, pk)
+        key = _reader_key(request.user)
+        return Response(status.server_status(request.user, key, server, costs=_costs(request.user)))
+
+
+class ServerHistoryView(_ServerStatus):
+    def get(self, request, pk):
+        params = request.query_params
+        range_name = _choice(params, "range", tuple(status.RANGES), "24h")
+        group = _choice(params, "group", tuple(status.GROUPS), "infrastructure")
+        server = self._server(request, pk)
+        return Response(status.history(request.user, _reader_key(request.user), server, range_name, group))
+
+
+class ServerRoutesView(_ServerStatus):
+    def get(self, request, pk):
+        params = request.query_params
+        window = _choice(params, "window", status.WINDOWS, "hour")
+        sort = _choice(params, "sort", status.ROUTE_SORTS, "p95_ms")
+        order = _choice(params, "order", ("asc", "desc"), "desc")
+        page = params.get("page", "1")
+        if not page.isdigit() or not 1 <= int(page) <= 1000:
+            raise ValidationError({"page": ["A page number from 1."]})
+        server = self._server(request, pk)
+        return Response(
+            status.routes(
+                request.user, _reader_key(request.user), server, window=window, sort=sort, order=order, page=int(page)
+            )
+        )
 
 
 @csrf_exempt  # no session, no cookie: the report token is the only credential (design/observability.md §5.1)
