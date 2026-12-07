@@ -7,12 +7,14 @@ lists what the owner must decide first. It changes no code and decides nothing. 
 **Why now:** the panel's own server (panel.khatwahq.com) is being prepared. The SSH channel (3e) is merged. The deploy
 engine (3f) is the next consumer, and it needs the registry for the per-deploy pull password (§4.3) and the mirror.
 
-## 1. What is already decided (do not reopen here)
+## 1. What the existing design already says (do not reopen here)
 
 - Images live under `edtech/`, and each client pulls only its own three repositories (§4.3's table).
-- The per-deploy pull password:
+- The per-deploy pull password, **as designed** (§4.3 keeps a static fallback; which one is used depends on check V1
+  and on D3 below):
   - It is created at the start of a deploy, sent on stdin, and replaced by a discarded value at the end, whatever
-    the result. Between deploys the account has no usable password.
+    the result (`unknown` included), and at the latest by phase-3.md §5.2's deadline. Between deploys the account
+    has no usable password.
   - It is never a Celery argument or result (PHASES.md, 3f).
 - The mirror job re-fetches `release.json` from GitHub itself, accepts only refs in the platform's GHCR namespace and
   repositories, copies by digest, reads the digest back and refuses a tag overwrite (§4.3 "Mirror rules").
@@ -28,19 +30,22 @@ engine (3f) is the next consumer, and it needs the registry for the per-deploy p
 | Host name | **`registry.panel.khatwahq.com`**, its own Caddy site block with its own TLS certificate, never behind the panel's IP allowlist (client servers pull from changing addresses) | matches `hooks.panel.khatwahq.com`; one more A record on the same IP |
 | Storage | a named volume `zot-data` on the panel VPS. Retention: keep the last N tags per repository (N to choose; §5 D4), with garbage collection by Zot | images are large. A 2–4 GB RAM VPS usually has 40–80 GB of disk; to check on the bought VPS |
 | Accounts | htpasswd + `accessControl` exactly as §4.3. `defaultPolicy: []`, `anonymousPolicy: []` | no anonymous pulls, no default access |
-| Who writes htpasswd | **only the ssh-worker**, through one serialized writer (a lock on the file, PHASES.md "Zot htpasswd write locking"). The file is on a volume shared read-write with the ssh-worker and read-only with Zot | the per-deploy password must never leave the ssh-worker (3e: the ssh-worker holds `SSH_KEK` and the DB only; this adds one file, no new key) |
+| Who writes htpasswd | **only the ssh-worker**, through one serialized writer (a lock on the file, PHASES.md "Zot htpasswd write locking"). The file is on a volume shared read-write with the ssh-worker and read-only with Zot | the per-deploy password must never leave the ssh-worker. **What this grants (as ARCHITECTURE §9 already does):** the `mirror` account's hash is in the same file, so a compromised ssh-worker could replace it and push (T6) or lock the mirror out. P10 (§4.4) is what limits the damage: a pushed image is not in any signed `release.json`. Option: keep the mirror in a second htpasswd file the ssh-worker cannot write, if Zot supports more than one file (to check, V7) |
+| Account names | client accounts are the client slug; **`mirror` and any other service account name are reserved slugs** (a client named `mirror` must be refused at creation) | otherwise a client would share the mirror account |
 | Mirror | `worker` holds the `mirror` account password (env), and `skopeo` copies by digest (§4.3). `web` never holds it | as already designed |
-| Outbound | the mirror reads `release.json` from the GitHub API (already allowed by decision 18) and the images from **`ghcr.io`**. `ghcr.io` is a **new outbound destination** for the `worker`; it must be named in the Q1 decision entry (§5 D6). Client servers connect **in** to the registry | every outbound host is written down |
-| Backups | **not** backed up: the registry can be rebuilt from GHCR by re-mirroring the needed tags. Only `accessControl`'s config is in git, and htpasswd is regenerated (it holds no lasting passwords) | keeps the nightly dump and the off-site copy small |
+| Outbound | the mirror needs **new outbound destinations** for the `worker`: `ghcr.io` for the images, the host GHCR redirects image layers to (probably `pkg-containers.githubusercontent.com`; to confirm, V8), and the host GitHub redirects a release asset download (`release.json`) to; today's release poll fetches no assets. All of them must be named in the Q1 decision entry (§5 D6). The ssh-worker's login check uses Zot's **internal** service address, not the public name, so it adds no outbound call. Client servers connect **in** to the registry | every outbound host is written down |
+| Backups | **not** backed up (as ARCHITECTURE §9): the registry can be rebuilt from GHCR by re-mirroring the needed tags. The base Zot config is in git; the per-client `accessControl` entries are generated from the panel's clients (by whoever adds or removes a client, to define in the registry PR), and after a rebuild the mirror's hash is set again from its password in `worker`'s env. **Risk:** if GHCR deletes an image, a client pinned to that version cannot get it back; keep the platform's GHCR retention longer than any pin | keeps the nightly dump and the off-site copy small |
+| Exposure | open to the internet (not behind the allowlist), on the panel's host: Caddy rate limits on `/v2/` (bcrypt logins cost CPU the panel needs) and a body-size limit; in proxy mode (Caddyfile.proxy, host nginx) a registry block with the same limits | protects the panel from login floods |
 
 ## 3. How a deploy uses it (unchanged from §4.3, mapped to the services)
 
 1. 3f's job (worker) asks the ssh-worker to run `deploy` on a server.
 2. The ssh-worker generates the password, writes its bcrypt hash for `<slug>` under the htpasswd lock, waits until a
-   login to `https://registry…/v2/` with it succeeds, and sends it on stdin with the command.
+   login to Zot's internal `/v2/` with it succeeds, and sends it on stdin with the command.
 3. deploy.sh logs in and pulls (by digest once P10 is in).
 4. At the end, whatever the result, the ssh-worker replaces the hash with that of a discarded random value, and checks
-   that the old password now fails.
+   that the old password now fails. If the ssh-worker crashes mid-deploy, a sweep task **on the ssh-worker queue**
+   revokes any password older than phase-3.md §5.2's deadline.
 
 ## 4. What must be verified on a throwaway Zot before building (phase-2 items still open)
 
@@ -54,6 +59,9 @@ Each is a test in the registry PR, against a pinned Zot in a throwaway container
 | V4 | a client account cannot list or pull another client's repositories (`/v2/_catalog` included) | not acceptable: stop and re-plan (this is the phase-2 "registry ACL wrong" risk) |
 | V5 | `docker login` + pull works through the platform's deploy.sh with the password on stdin | platform change |
 | V6 | garbage collection after untagging frees disk, and never removes a tag still referenced | lower N or prune by hand |
+| V4b | a client cannot fetch another client's blob or manifest **by digest through its own repository path** (Zot shares identical layers between repositories); cannot push, delete or tag; anonymous `/v2/` and `_catalog` are refused; a revoked password fails even on a session already logged in; `mirror` cannot read outside `edtech/`; a client slug `mirror` is refused | as V4: stop and re-plan |
+| V7 | Zot can read more than one htpasswd file (so the mirror's hash can live where the ssh-worker cannot write) | accept the grant described in §2 |
+| V8 | the exact hosts GHCR and the release-asset download redirect to | name them in D6 |
 
 ## 5. Decisions for the owner (recommendation in brackets)
 
@@ -65,12 +73,13 @@ Each is a test in the registry PR, against a pinned Zot in a throwaway container
   still needs.]
 - **D5. Image integrity.** [Option B (P10), as SECURITY §4.4 recommends.] Decided separately, but it must be decided
   before the first live client.
-- **D6. `ghcr.io` as an outbound destination for the mirror.** [Yes, the `worker` only, written into the Q1 decision.]
+- **D6. The mirror's outbound destinations:** `ghcr.io`, its layer-redirect host, and the release-asset redirect host
+  (V8). [Yes, for the `worker` only, each named in the Q1 decision.]
 
 ## 6. Order of work once decided
 
 1. The registry PR: Zot in compose.prod.yml, the Caddy site block, the config in git, the htpasswd writer in the
-   ssh-worker, and tests V1–V6 on a throwaway Zot.
+   ssh-worker, and tests V1–V8 (with V4b) on a throwaway Zot, and the reserved-slug check.
 2. The mirror PR: `release.mirror` with skopeo, the mirror rules and their alerts.
 3. 3f (deploy engine) uses both.
 
