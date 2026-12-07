@@ -45,6 +45,27 @@ def test_every_default_is_strictly_ordered_and_accepted(rule):
     limits.check(rule, default.warning, default.critical, default.sustained)
 
 
+@pytest.mark.parametrize("rule", list(rules.RULES.values()), ids=list(rules.RULES))
+def test_a_one_level_rule_accepts_every_edge_of_its_editable_bounds_and_never_a_second_level(rule):
+    """A rule with one level (warning only, or critical only) can be saved at each bound edge of that level and of its
+    sustained time, and its missing level can never be set (it stays None)."""
+    default = rules.default(rule)
+    if (default.warning is None) == (default.critical is None):
+        return  # two levels: covered above
+    for warning in rule.bounds.warning or (default.warning,):
+        limits.check(rule, warning, default.critical, default.sustained)
+    for critical in rule.bounds.critical or (default.critical,):
+        limits.check(rule, default.warning, critical, default.sustained)
+    for sustained in rule.bounds.sustained or (default.sustained,):
+        limits.check(rule, default.warning, default.critical, sustained)
+    present = default.warning if default.warning is not None else default.critical
+    with pytest.raises(limits.Invalid):
+        if default.critical is None:
+            limits.check(rule, default.warning, present + 1, default.sustained)
+        else:
+            limits.check(rule, present - 1, default.critical, default.sustained)
+
+
 def test_proof_the_guard_catches_an_impossible_bound():
     """A critical minimum equal to the warning minimum (the pre-4f6ad33 bound) leaves the pair (1, 1): the guard's own
     order check fails on it, and the limits API refuses it for its order, not for its bounds."""

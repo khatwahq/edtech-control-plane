@@ -264,3 +264,155 @@ def test_a_server_override_wins_over_the_fleet_value_and_the_default(agent, serv
     AlertRule.objects.create(rule="cpu", server=server, warning=90, critical=99, sustained=0)  # guard: unscoped-ok
     agent.send(1, cpu(65))
     assert severity("rule.cpu") is None
+
+
+# --- edtech-report/2: backup-session rules and unknown ports ---------------------------------------------------------
+
+
+def v2(**database):
+    """The report as edtech-report/2: the three backup values (null unless given) and any other change."""
+
+    def change(body):
+        body["schema"] = "edtech-report/2"
+        body["database"].update(backup_role_dedicated=None, backup_session_s=None, backup_overdue=None)
+        body["database"].update(database)
+
+    return change
+
+
+def v2_ports(ports):
+    def change(body):
+        v2()(body)
+        body["security"]["public_ports"] = ports
+
+    return change
+
+
+BACKUP_RULES = [
+    ("backup_role", {"backup_role_dedicated": False}, {"backup_role_dedicated": True}),
+    ("backup_overdue", {"backup_role_dedicated": True, "backup_overdue": True}, {"backup_overdue": False}),
+    (
+        "backup_session",
+        {"backup_role_dedicated": True, "backup_session_s": 6 * 3600},
+        {"backup_role_dedicated": True, "backup_session_s": 600},
+    ),
+]
+
+
+@pytest.mark.parametrize(("key", "bad", "good"), BACKUP_RULES, ids=[row[0] for row in BACKUP_RULES])
+def test_a_backup_rule_warns_after_5_minutes_and_clears_after_5_good_minutes(agent, key, bad, good):
+    kind = f"rule.{key}"
+    for minute in range(5):
+        agent.send(minute, v2(**bad))
+    assert severity(kind) is None  # not yet sustained: a spike opens nothing
+    agent.send(5, v2(**bad))
+    assert severity(kind) == "warning"  # warning only: there is no critical level
+    agent.send(30, v2(**bad))
+    assert severity(kind) == "warning"
+    agent.send(31, v2(**good))
+    agent.send(35, v2(**good))
+    assert severity(kind) == "warning"  # good for 4 minutes: still open
+    agent.send(36, v2(**good))
+    assert severity(kind) is None
+
+
+@pytest.mark.parametrize(("key", "bad", "good"), BACKUP_RULES, ids=[row[0] for row in BACKUP_RULES])
+def test_a_null_backup_value_neither_clears_nor_raises(agent, server, key, bad, good):
+    kind = f"rule.{key}"
+    for minute in range(6):
+        agent.send(minute, v2(**bad))
+    assert severity(kind) == "warning"
+    for minute in range(6, 20):
+        agent.send(minute, v2())  # every backup value null: unknown
+    assert severity(kind) == "warning"
+    for minute in range(20, 30):
+        agent.send(minute)  # an edtech-report/1 report: the values are absent, read as null
+    assert severity(kind) == "warning"
+    assert state(server, key)["level"] == "warning"
+
+
+def test_a_null_backup_value_never_opens_a_backup_alert(agent):
+    for minute in range(10):
+        agent.send(minute, v2())
+    for minute in range(10, 20):
+        agent.send(minute)
+    assert [severity(f"rule.{key}") for key, _, _ in BACKUP_RULES] == [None, None, None]
+
+
+def test_a_backup_role_that_is_dedicated_is_fine(agent):
+    for minute in range(10):
+        agent.send(minute, v2(backup_role_dedicated=True, backup_session_s=None, backup_overdue=False))
+    assert [severity(f"rule.{key}") for key, _, _ in BACKUP_RULES] == [None, None, None]
+
+
+def test_a_backup_session_under_6_hours_is_fine_and_6_hours_is_the_line():
+    rule, limit = rules.RULES["backup_session"], rules.default(rules.RULES["backup_session"])
+    assert rules.level(rule, limit, 6 * 3600 - 1) == "ok"
+    assert rules.level(rule, limit, 6 * 3600) == "warning"
+    assert rules.level(rule, limit, 10**9) == "warning"  # no critical level
+
+
+def test_a_backup_session_alert_clears_when_the_session_ends(agent):
+    """The platform sends a null session when none is open; with the role known as dedicated that reads as 0."""
+    for minute in range(6):
+        agent.send(minute, v2(backup_role_dedicated=True, backup_session_s=7 * 3600))
+    assert severity("rule.backup_session") == "warning"
+    for minute in range(6, 12):
+        agent.send(minute, v2(backup_role_dedicated=True, backup_session_s=None, backup_overdue=False))
+    assert severity("rule.backup_session") is None
+
+
+def test_a_null_backup_session_is_unknown_unless_the_role_is_known_dedicated():
+    value = rules.RULES["backup_session"].value
+    assert value({}, {"backup_session_s": None, "backup_role_dedicated": True}) == 0
+    assert value({}, {"backup_session_s": None, "backup_role_dedicated": False}) is None
+    assert value({}, {"backup_session_s": None, "backup_role_dedicated": None}) is None
+    assert value({}, {}) is None
+    assert value({}, {"backup_session_s": 90, "backup_role_dedicated": None}) == 90
+
+
+def test_backup_session_sustained_time_follows_the_limits(agent, server):
+    AlertRule.objects.create(  # guard: unscoped-ok: test
+        rule="backup_session", server=server, warning=3600, critical=None, sustained=60
+    )
+    long = v2(backup_role_dedicated=True, backup_session_s=2 * 3600)
+    agent.send(0, long)
+    assert severity("rule.backup_session") is None
+    agent.send(1, long)
+    assert severity("rule.backup_session") == "warning"
+    assert "7200 s" in open_alerts("rule.backup_session")[0].text
+
+
+def test_backup_alerts_name_the_server_and_the_condition(agent):
+    for minute in range(6):
+        agent.send(minute, v2(backup_role_dedicated=False))
+    assert open_alerts("rule.backup_role")[0].text.startswith("Backup role not dedicated on server ")
+
+
+def test_backup_rules_are_muted_in_maintenance(agent, server):
+    Server.objects.filter(pk=server.pk).update(status="maintenance")  # guard: unscoped-ok: test
+    MaintenanceWindow.objects.create(  # guard: unscoped-ok: test
+        server=server, started_at=T0 - timedelta(minutes=5), planned_end=T0 + timedelta(hours=2), reason="x"
+    )
+    for minute in range(6):
+        agent.send(minute, v2(backup_role_dedicated=False))
+    assert severity("rule.backup_role") is None and state(server, "backup_role")["muted"] is True
+
+
+def test_null_ports_never_clear_an_open_port_alert(agent):
+    agent.send(0, v2_ports([22, 80, 443, 5432]))
+    assert severity("rule.public_port") == "critical"
+    for minute in range(1, 10):
+        agent.send(minute, v2_ports(None))
+    assert severity("rule.public_port") == "critical"
+    agent.send(10, v2_ports([22, 443]))
+    assert severity("rule.public_port") is None
+
+
+def test_null_ports_never_raise_the_port_alert(agent, server):
+    for minute in range(5):
+        agent.send(minute, v2_ports(None))
+    assert severity("rule.public_port") is None
+    assert "public_port" not in ServerHealth.objects.get(server=server).rules or (  # guard: unscoped-ok: test
+        state(server, "public_port").get("level") is None
+    )

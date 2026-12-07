@@ -695,6 +695,15 @@ def _errors(ctx: Context) -> list[Row]:
     ]
 
 
+def _ports(ports: list | None, reported: bool) -> str:
+    """The open ports; ``None`` in a report is "unknown" (the agent could not read them), no report at all "—"."""
+    if ports:
+        return ", ".join(str(p) for p in sorted(ports))
+    if ports == []:
+        return "none"
+    return "unknown" if reported else "—"
+
+
 def _security(ctx: Context) -> list[Row]:
     v, d = ctx.values, ctx.detail
     ports = d.get("public_ports")
@@ -721,7 +730,7 @@ def _security(ctx: Context) -> list[Row]:
             "public_port",
             "public_port",
             "Ports open to the world",
-            ", ".join(str(p) for p in sorted(ports)) if ports else ("none" if ports == [] else "—"),
+            _ports(ports, "public_ports" in d),
             "expected: " + ", ".join(str(p) for p in sorted(rules.ALLOWED_PORTS)),
         ),
         info_row(ctx, "ufw", "Firewall (ufw)", "—" if ufw is None else "active" if ufw else "inactive"),

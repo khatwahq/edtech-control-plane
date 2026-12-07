@@ -1,5 +1,5 @@
-"""The report schema (edtech-report/1): the shared test vector parses, and each kind of deviation refuses the whole
-report with its one code. No database."""
+"""The report schema (edtech-report/1 and /2): the shared test vectors parse, and each kind of deviation refuses the
+whole report with its one code. No database."""
 
 from __future__ import annotations
 
@@ -12,19 +12,22 @@ import pytest
 from monitoring import report_schema as schema
 from monitoring.models import FLAG_COLUMNS, NUMBER_COLUMNS
 
-VECTOR = json.loads((Path(__file__).parents[2] / "monitoring/schema/report-v1.json").read_text())
+SCHEMA_DIR = Path(__file__).parents[2] / "monitoring/schema"
+VECTOR = json.loads((SCHEMA_DIR / "report-v1.json").read_text())
+VECTOR_V2 = json.loads((SCHEMA_DIR / "report-v2.json").read_text())
+BACKUP_KEYS = ("backup_role_dedicated", "backup_session_s", "backup_overdue")
 
 
-def body(change=None) -> bytes:
-    data = copy.deepcopy(VECTOR)
+def body(change=None, vector=None) -> bytes:
+    data = copy.deepcopy(VECTOR if vector is None else vector)
     if change:
         change(data)
     return json.dumps(data).encode()
 
 
-def refusal_of(change) -> str:
+def refusal_of(change, vector=None) -> str:
     with pytest.raises(schema.ReportInvalid) as caught:
-        schema.parse(body(change))
+        schema.parse(body(change, vector))
     return caught.value.code
 
 
@@ -60,7 +63,10 @@ def _drop(path):
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
-        (_set(["schema"], "edtech-report/2"), "schema_version"),
+        (_set(["schema"], "edtech-report/3"), "schema_version"),
+        (_set(["schema"], ["edtech-report/1"]), "schema_version"),
+        (_set(["security", "public_ports"], None), "bad_list"),  # /1 has no unknown ports
+        (_set(["database", "backup_overdue"], False), "bad_shape"),  # a /2 key in a /1 report
         (_drop(["host"]), "bad_shape"),
         (_set(["host", "extra"], 1), "bad_shape"),
         (_set(["host", "cpu_pct"], "12"), "bad_number"),
@@ -102,3 +108,79 @@ def test_raw_bodies_that_are_not_a_report(raw, expected):
 def test_business_values_may_be_null():
     report = schema.parse(body(_set(["business"], None)))
     assert report["business"] is None
+
+
+# --- edtech-report/2 -------------------------------------------------------------------------------------------------
+
+
+def test_the_v2_vector_parses_and_its_backup_values_reach_the_detail():
+    report = schema.parse(body(vector=VECTOR_V2))
+    assert report["schema"] == schema.SCHEMA == "edtech-report/2"
+    detail = schema.detail(report)
+    assert [detail[key] for key in BACKUP_KEYS] == [True, 1260, False]
+    assert set(schema.columns(report)) == set(NUMBER_COLUMNS) | set(FLAG_COLUMNS)
+
+
+def test_a_v1_report_is_still_accepted_and_reads_the_backup_values_as_null():
+    report = schema.parse(body())
+    assert report["schema"] == schema.SCHEMA_V1
+    detail = schema.detail(report)
+    assert [detail[key] for key in BACKUP_KEYS] == [None, None, None]
+    assert detail["public_ports"] == [22, 80, 443]
+
+
+def test_v2_accepts_null_ports_and_null_backup_values():
+    def unknown(data):
+        data["security"]["public_ports"] = None
+        data["database"].update(dict.fromkeys(BACKUP_KEYS))
+
+    detail = schema.detail(schema.parse(body(unknown, VECTOR_V2)))
+    assert detail["public_ports"] is None
+    assert [detail[key] for key in BACKUP_KEYS] == [None, None, None]
+
+
+def test_v2_ports_may_be_empty_and_are_still_checked_when_a_list():
+    assert schema.detail(schema.parse(body(_set(["security", "public_ports"], []), VECTOR_V2)))["public_ports"] == []
+    assert refusal_of(_set(["security", "public_ports"], [0]), VECTOR_V2) in ("out_of_range",)
+    assert refusal_of(_set(["security", "public_ports"], [None]), VECTOR_V2) in ("bad_number",)
+    assert refusal_of(_set(["security", "public_ports"], list(range(1, 34))), VECTOR_V2) in ("bad_list",)
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (_set(["host", "extra"], 1), "bad_shape"),
+        (_set(["database", "extra"], 1), "bad_shape"),
+        (_drop(["database", "backup_session_s"]), "bad_shape"),  # /2 requires its keys
+        (_drop(["database", "backup_role_dedicated"]), "bad_shape"),
+        (_set(["database", "backup_role_dedicated"], "yes"), "bad_flag"),
+        (_set(["database", "backup_role_dedicated"], 1), "bad_flag"),
+        (_set(["database", "backup_overdue"], 0), "bad_flag"),
+        (_set(["database", "backup_session_s"], -1), "out_of_range"),
+        (_set(["database", "backup_session_s"], 12.5), "bad_number"),
+        (_set(["database", "backup_session_s"], "60"), "bad_number"),
+        (_set(["database", "backup_session_s"], True), "bad_number"),
+        (_set(["security", "public_ports"], "22"), "bad_list"),
+        (_set(["security", "public_ports"], {}), "bad_list"),
+    ],
+)
+def test_each_v2_deviation_refuses_the_whole_report(change, expected):
+    assert refusal_of(change, VECTOR_V2) in (expected,)
+
+
+@pytest.mark.parametrize("vector", [VECTOR, VECTOR_V2], ids=["v1", "v2"])
+def test_the_shared_vectors_round_trip(vector):
+    """Parsed, written back as JSON and parsed again: the same report (what the platform's agent checks)."""
+    first = schema.parse(body(vector=vector))
+    assert first == vector
+    again = schema.parse(json.dumps(first, separators=(",", ":")).encode())
+    assert again == first
+
+
+def test_the_v2_vector_is_the_v1_vector_plus_its_three_keys():
+    """The two shared files differ only in the version and the three database keys."""
+    v2 = copy.deepcopy(VECTOR_V2)
+    v2["schema"] = schema.SCHEMA_V1
+    for key in BACKUP_KEYS:
+        del v2["database"][key]
+    assert v2 == VECTOR
