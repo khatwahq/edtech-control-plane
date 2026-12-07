@@ -15,7 +15,8 @@
 # change deploy/.env, or print a value from it. The steps are those of RUNBOOK step 18:
 #   1 deploy/scripts/backup.sh                       (its own exit codes are in its header)
 #   2 git fetch origin; the commit must exist and be on origin/main, and not be older than the current one
-#   3 git checkout --detach <commit>
+#   3 git checkout --detach <commit>^{commit}; HEAD must then be exactly <commit> (a local branch or tag that happens
+#     to be named like the hash is never what gets built)
 #   4 deploy/scripts/check-env.sh                    (the NEW version, from the checked-out commit)
 #   5 docker compose build
 #   6 docker compose run --rm migrate                (forward only: no app or migration name is ever passed)
@@ -34,7 +35,8 @@
 #   3  the backup failed. Nothing else ran: the code and the database are unchanged.
 #   4  the fetch failed, or the commit is unknown, not on origin/main, or older than the current one. The backup exists;
 #      the code and the database are unchanged.
-#   5  the checkout failed. The code may be partly changed: run `git status` and ask for help.
+#   5  the checkout failed, or HEAD is not exactly <commit> after it. The code may be partly changed: run `git status`
+#      and ask for help. Nothing was built.
 #   6  check-env failed on the new commit: fix deploy/.env (the FIX lines say what), then run this again. The new code
 #      is checked out; the running services and the database are unchanged.
 #   7  the build failed. The old containers still run the old code; the database is unchanged.
@@ -118,14 +120,19 @@ main() {
     git -C "$repo" fetch origin || finish 4 "STOPPED: git fetch failed; the code and the database are unchanged"
     git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null \
         || finish 4 "STOPPED: commit $commit not found after the fetch; the code and the database are unchanged"
-    git -C "$repo" merge-base --is-ancestor "$commit" origin/main \
+    # The full name: a local branch or tag called "origin/main" would otherwise win over the remote-tracking branch.
+    git -C "$repo" merge-base --is-ancestor "$commit" refs/remotes/origin/main \
         || finish 4 "STOPPED: commit $commit is not on origin/main (not merged); the code and the database are unchanged"
     if [ "$commit" != "$current" ] && git -C "$repo" merge-base --is-ancestor "$commit" "$current"; then
         finish 4 "STOPPED: commit $commit is older than the current $current; going back is RUNBOOK step 18, 'To go back'"
     fi
 
     echo "== 3/8 checkout"
-    git -C "$repo" checkout --quiet --detach "$commit" || finish 5 "STOPPED at the checkout: run git status and ask for help"
+    # "$commit^{commit}" names the commit object itself: `git checkout <name>` would prefer a local branch called <name>.
+    git -C "$repo" checkout --quiet --detach "$commit^{commit}" \
+        || finish 5 "STOPPED at the checkout: run git status and ask for help"
+    [ "$(git -C "$repo" rev-parse HEAD)" = "$commit" ] \
+        || finish 5 "STOPPED at the checkout: HEAD is not $commit; nothing was built; run git status and ask for help"
     git -C "$repo" log -1 --format='%H %s'
 
     echo "== 4/8 check-env"

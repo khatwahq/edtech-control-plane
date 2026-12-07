@@ -17,6 +17,7 @@ server: they are archived and restored.
 | ``/api/servers/<id>/`` | servers.view, servers.manage or servers.set_host_key | | servers.manage |
 | ``/api/servers/<id>/archive/``, ``restore/`` | | servers.manage | |
 | ``/api/servers/<id>/host-key/`` | | servers.set_host_key (+ step-up) | |
+| ``/api/servers/<id>/host-key/revert/`` | | an Owner (+ step-up), during the 1-hour hold | |
 | ``/api/servers/<id>/installed/`` | | servers.manage (+ a release reader to set one) | |
 | ``/api/servers/<id>/cost/`` | | servers.costs (and a server reader, to find it) | |
 | ``/api/servers/<id>/maintenance/start/``, ``end/`` | | servers.manage | |
@@ -441,6 +442,24 @@ class ServerHostKeyView(_ServerView):
             pk,
             lambda server: services.set_host_key(
                 request.user, server, changes=data, version=version, request=request._request
+            ),
+            key="servers.set_host_key",
+        )
+        return Response(self._data(request, server.pk, "servers.set_host_key"))
+
+
+class ServerHostKeyRevertView(_ServerView):
+    """An Owner's instant revert of a held change of the address or host key (design/phase-3.md §2.1)."""
+
+    write_permission = "servers.set_host_key"
+
+    def post(self, request, pk):
+        data = _valid(s.VersionSerializer, request)
+        server = self._write(
+            request,
+            pk,
+            lambda server: services.revert_host_key(
+                request.user, server, version=data.get("version"), request=request._request
             ),
             key="servers.set_host_key",
         )

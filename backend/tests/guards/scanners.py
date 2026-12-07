@@ -522,6 +522,7 @@ APPS = {
     "releases",
     "notifications",
     "monitoring",
+    "remote",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
@@ -873,6 +874,10 @@ def scan_audit_writers(source: str, path: Path, owner: str | None = None) -> lis
 # exceptions: an audit row's ``key_id`` (which key of the ring made the hash, not a key), a server's
 # ``ssh_host_key_fingerprint`` (public: what ``ssh-keygen -lf`` prints), and a report token's ``key_id`` and
 # ``secret_sha256`` (a public id and a one-way hash of a random secret; observability O2).
+#
+# ONE named model exception (decision 25, design/phase-3.md §2.1; phase 3 PR 3e): ``fleet.ServerCredential``, the
+# per-server SSH keys, encrypted with SSH_KEK in the vault (the written exception to decisions 17 and 20). It covers
+# that model only, by exact (app, model) name; any other model of fleet is still checked field by field.
 
 CREDENTIAL_APPS = {"accounts"}
 ALLOWED_CREDENTIAL_LIKE_FIELDS = {
@@ -890,7 +895,12 @@ _CREDENTIAL_NAME = re.compile(
 )
 
 
-def credential_like_field(app: str, name: str) -> bool:
+ALLOWED_CREDENTIAL_MODELS = {("fleet", "ServerCredential")}
+
+
+def credential_like_field(app: str, name: str, model: str = "") -> bool:
+    if (app, model) in ALLOWED_CREDENTIAL_MODELS:
+        return False
     return (app, name) not in ALLOWED_CREDENTIAL_LIKE_FIELDS and bool(_CREDENTIAL_NAME.search(name))
 
 
@@ -917,7 +927,7 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
             if not (called.endswith("Field") or called in {"ForeignKey", "OneToOneField", "ManyToManyField"}):
                 continue
             for target in targets:
-                if isinstance(target, ast.Name) and credential_like_field(app, target.id):
+                if isinstance(target, ast.Name) and credential_like_field(app, target.id, node.name):
                     violations.append(
                         f"{_rel(path)}:{statement.lineno}: field {node.name}.{target.id} looks like a credential; "
                         "the panel stores none (decision 17)"
@@ -930,19 +940,22 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
 # DECISIONS.md decision 18: the modules that talk to a network service are ``releases.github`` (GitHub's API, one
 # fixed host), since phase 3 PR 3a ``notifications.telegram`` (Telegram's API, one fixed host; decision 12), and since
 # observability O1 ``monitoring.probes`` (the registered client servers: the IP on the record, HTTPS only, no
-# redirects, no credentials; ``scan_probe_targets`` below checks how it connects).
+# redirects, no credentials; ``scan_probe_targets`` below checks how it connects), and since phase 3 PR 3e
+# ``remote.transport`` (SSH to the registered client servers, the pinned host key only; decision 25).
 # Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded) importing a network
 # client fails. Email goes through Django's mail backend, which the guard does not see (an indirect import).
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
-NETWORK_MODULES_ALLOWED = frozenset({"releases/github.py", "notifications/telegram.py", "monitoring/probes.py"})
+NETWORK_MODULES_ALLOWED = frozenset(
+    {"releases/github.py", "notifications/telegram.py", "monitoring/probes.py", "remote/transport.py"}
+)
 _NETWORK_ROOTS = {"socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc",
                   "telnetlib", "asyncssh", "paramiko", "websocket", "websockets", "pycurl"}  # fmt: skip
 _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "urllib.robotparser"}
 
 
-_NETWORK_HOMES = "releases.github, notifications.telegram and monitoring.probes"
+_NETWORK_HOMES = "releases.github, notifications.telegram, monitoring.probes and remote.transport"
 
 
 def _network_module(name: str) -> bool:

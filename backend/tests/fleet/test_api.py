@@ -199,17 +199,16 @@ def test_server_status_moves_forward_only_and_decommissioned_is_terminal(manager
 def test_validation_of_label_address_and_fingerprint(manager):
     assert manager.send("post", "/api/servers/", {"label": "server-a"}).status_code == 201
     assert manager.send("post", "/api/servers/", {"label": "server-a"}).status_code == 409
-    for address in ("203.0.113.10", "2001:db8::1"):
-        assert (
-            manager.send("post", "/api/servers/", {"label": f"s-{len(address)}", "address": address}).status_code == 201
-        ), address
+    for address in ("203.0.113.10", "2001:db8::1"):  # well formed, but only servers.set_host_key sets one (PR 3e)
+        response = manager.send("post", "/api/servers/", {"label": f"s-{len(address)}", "address": address})
+        assert response.status_code == 403 and response.json()["code"] == "host_key_permission_required", address
     # an IP address only: the probe connects to it with no DNS lookup (design/observability.md §1)
     for address in ("not an address", "localhost", "host-1.example.test", "999.1.1.1", "a..example.test"):
         assert manager.send("post", "/api/servers/", {"label": "s-bad", "address": address}).status_code == 400
     for fingerprint in ("SHA256:short", "MD5:" + "a" * 43, "ssh-ed25519 AAAA", "SHA256:" + "!" * 43):
         response = manager.send("post", "/api/servers/", {"label": "s-fp", "ssh_host_key_fingerprint": fingerprint})
         assert response.status_code == 400, fingerprint
-    ok = manager.send("post", "/api/servers/", {"label": "s-fp", "ssh_host_key_fingerprint": FINGERPRINT})
+    ok = manager.send("post", "/api/servers/", {"label": "s-fp"})
     assert ok.status_code == 201 and ok.json()["status"] == "planned"
 
 
@@ -302,10 +301,10 @@ def test_every_write_is_audited_with_ids_and_field_names_only(manager):
     server = manager.send(
         "post",
         "/api/servers/",
-        {"label": "server-zed", "address": "198.51.100.26", "ssh_host_key_fingerprint": FINGERPRINT},
+        {"label": "server-zed", "provider": "a provider"},
     ).json()
     sid = server["id"]
-    manager.send("patch", f"/api/servers/{sid}/", {"version": 1, "address": "203.0.113.77", "client": cid})
+    manager.send("patch", f"/api/servers/{sid}/", {"version": 1, "region": "eu-zed", "client": cid})
     manager.send("patch", f"/api/servers/{sid}/", {"version": 2, "client": None})
     manager.send("post", f"/api/servers/{sid}/archive/", {"version": 3})
     manager.send("post", f"/api/servers/{sid}/restore/", {"version": 4})
@@ -330,7 +329,7 @@ def test_every_write_is_audited_with_ids_and_field_names_only(manager):
     ]
     details = {a: d for a, _, d in events}
     assert details["clients.updated"] == {"fields": ["notes"]}
-    assert details["servers.updated"] == {"fields": ["address"]}
+    assert details["servers.updated"] == {"fields": ["region"]}
     assert details["clients.contact_updated"] == {"contact_id": contact["id"], "fields": ["role_label"]}
     assert details["servers.assigned"] == {"client_id": cid, "previous_client_id": None}
     stored = str(list(AuditEvent.objects.values_list("details", "target_id", "actor_label", "target_type")))

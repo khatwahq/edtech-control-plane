@@ -264,8 +264,8 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
 | credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
 | audit writers | outside `audit/`, any name of `AuditEvent`/`AuditChainHead` or SQL on their tables (other apps call `audit.services.record`); inside `audit/`, a write (`save`, `create`, `update`, `delete`, `bulk_*`, a model constructor, SQL that writes the tables) anywhere but `audit.services._append`. At run time the model, its queryset and the database triggers refuse every change; the lock-order guard (step 5 below) refuses a lock after the head lock |
-| network code | an import of a network client (`socket`, `ssl`, `http`, `urllib.request`, `urllib3`, `requests`, `httpx`, `aiohttp`, `smtplib`, `ftplib`, `xmlrpc`, SSH clients, …, also through `__import__` or `importlib.import_module` with a literal) in any backend module but `releases/github.py`, since phase 3 PR 3a `notifications/telegram.py` (the Telegram channel, decision 12), and since observability O1 `monitoring/probes.py` (the client servers' outside probe; its own scan refuses name resolution, URL-level clients, weakened certificate checks and credential headers, and needs `target()` before any connection) (`manage.py`, `config`, every app and any package added later; tests excluded); `urllib.parse` is allowed. An import-linter contract enforces the same for the top-level packages. Email goes through Django's mail backend. Decision 18 |
-| no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash), `fleet.ssh_host_key_fingerprint` (public), and `monitoring.key_id` and `monitoring.secret_sha256` (a report token's public id and the one-way hash of its random secret, O2). Decision 17 |
+| network code | an import of a network client (`socket`, `ssl`, `http`, `urllib.request`, `urllib3`, `requests`, `httpx`, `aiohttp`, `smtplib`, `ftplib`, `xmlrpc`, SSH clients, …, also through `__import__` or `importlib.import_module` with a literal) in any backend module but `releases/github.py`, since phase 3 PR 3a `notifications/telegram.py` (the Telegram channel, decision 12), since observability O1 `monitoring/probes.py` (the client servers' outside probe; its own scan refuses name resolution, URL-level clients, weakened certificate checks and credential headers, and needs `target()` before any connection), and since phase 3 PR 3e `remote/transport.py` (the SSH client, `asyncssh`; reached only through `remote/services.py`) (`manage.py`, `config`, every app and any package added later; tests excluded); `urllib.parse` is allowed. An import-linter contract enforces the same for the top-level packages. Email goes through Django's mail backend. Decision 18 |
+| no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash), `fleet.ssh_host_key_fingerprint` (public), and `monitoring.key_id` and `monitoring.secret_sha256` (a report token's public id and the one-way hash of its random secret, O2). One named model exception, and only one (a test checks the list): `fleet.ServerCredential`, the per-server SSH keys encrypted with `SSH_KEK` (decision 25, PR 3e). Decision 17 |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
 **What the guards cannot see.** They are heuristics with known gaps, not proofs:
@@ -306,9 +306,29 @@ which the reviewer checks.
 `get_object_or_404`, related managers, `prefetch_related`); the list above is what remains.
 
 **import-linter** (`backend/pyproject.toml`) enforces only the contracts it really has: `core` and `vault` import no
-business app; apps never import `config`; nothing imports `subprocess`, `pty`, `asyncssh` or `paramiko` until the
-`remote` app exists. The services/models rule between apps is **not** an import-linter contract: the custom scanner
-above checks it. Extend both whenever an app is added.
+business app; apps never import `config`; nothing imports `subprocess`, `pty` or `paramiko`, and only
+`remote.transport` imports `asyncssh`; only `remote.services` imports `remote.transport`. The services/models rule
+between apps is **not** an import-linter contract: the custom scanner above checks it. Extend both whenever an app is
+added.
+
+## The throwaway SSH test (`tests/remote_it`)
+
+The SSH channel (`remote`, PR 3e) is tested in two layers. `tests/remote` runs everywhere, CI included, with the
+transport replaced by a fake: every rule, refusal and audit event. `tests/remote_it` drives the real `asyncssh` client
+against a **throwaway container** built from `backend/tests/remote/sshd/` (Ubuntu with sshd, the platform's own
+`edtech-ops-dispatch` copied from the platform repository, and stand-ins for `deploy.sh` and `bootstrap.sh` that print
+what they received). It is skipped unless `REMOTE_SSH_IT=1`, and needs Docker. It publishes the container's port 22 on
+`127.0.0.1` only, generates every key at run time, never connects to any other host, and removes the container and
+its image at the end, whatever happened. Run it from `backend/` with the usual test environment (see "Backend without
+Docker"), inside a heavy-job slot when several worktrees share the machine:
+
+```sh
+REMOTE_SSH_IT=1 pytest -q -p no:cacheprovider tests/remote_it -s
+docker ps -a --filter name=cp-remote-sshd; docker images cp-remote-sshd-test   # both empty afterwards
+```
+
+When the platform's `edtech-ops-dispatch` changes, copy it into `tests/remote/sshd/` again (the header says from
+which commit); `tests/remote/test_surface_and_argv.py` checks that `remote/actions.py` uses the same version pattern.
 
 ## Lock order and credential writers
 
@@ -523,10 +543,15 @@ value, the trusted proxies of every hop, and the tests that pin them (`tests/tes
   alerted. The server pages read client names from `/api/clients/choices/` and the server's `client_name`.
 - **Redux DevTools are off in every build**, development included: actions carry passwords, link tokens,
   authenticator codes and client contacts.
-- **Server address and host key**: editable in the server form by `servers.manage` only while the server is
-  `planned`; afterwards only through "Change address or host key" (`servers.set_host_key`), where the server's 403
-  `step_up_required` opens the step-up dialog for a fresh authenticator code each time and the request is sent once
-  more. Both places show why these fields decide where deployments go. The fingerprint is public and shown as is.
+- **Server address and host key**: since PR 3e set and changed **only** through "Change address or host key"
+  (`servers.set_host_key`), in every status, where the server's 403 `step_up_required` opens the step-up dialog for a
+  fresh authenticator code each time and the request is sent once more. The page shows why these fields decide where
+  deployments go. The fingerprint is public and shown as is. Every change starts a 1-hour hold
+  (SECURITY_AND_PERMISSIONS.md §4.1); the API returns `host_hold_until`, `host_prior_address` and
+  `host_prior_fingerprint`, and an Owner can revert. **The UI is behind** (a follow-up in PHASES.md; it needs the
+  owner's screenshot approval): the edit form still offers the two fields for a planned server to `servers.manage`,
+  and the API now refuses them there (403 `host_key_permission_required`); no page shows the hold or offers the
+  revert yet.
 - **No data export** (the owner's rule): the panel offers no CSV, Excel or PDF, no download, print or "copy all", and
   builds no file in the browser. The company's records (client contacts above all) stay in the panel, where every
   read is permission-checked and every change audited; a file leaves that control for good. The guard "no data

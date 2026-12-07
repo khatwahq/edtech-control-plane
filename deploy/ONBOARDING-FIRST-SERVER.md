@@ -4,7 +4,7 @@ For the owner. It brings one client server that already runs the platform under 
 panel, the outside probe, the `edtech-ops` user, and (once the platform's agent exists) its reports on Fleet status.
 
 **Nothing here was run against a real host.** Claude Code and CI never run it. Only you run it, by hand, at the places
-named in each step. The panel's SSH channel (phase 3e) is not built, so the panel connects to nothing on the server: every
+named in each step. The panel's SSH channel (phase 3e) has no page or job yet, so the panel connects to nothing on the server: every
 server-side command below is yours, in your own root shell.
 
 Words used below:
@@ -85,8 +85,8 @@ The panel will later reach the server as `edtech-ops`, a user whose key can only
 (platform docs/EDTECH_OPS.md). The platform's `edtech-ops-setup.sh` creates it; it is idempotent (a second run reports
 `changed: 0`). It must come from the same release as the server's `deploy.sh`.
 
-**Decision needed before this step: whose key.** The panel's SSH channel (3e), which will generate the panel's own key
-for each server, is not built. Until it is, the proposal is a key made for this purpose on the **panel VPS**, root-only,
+**Decision needed before this step: whose key.** The panel's SSH channel (3e) generates the panel's own key for each
+server (`manage.py ssh_key generate`, in the ssh-worker), but nothing in the panel uses it yet (3f). Until then, the proposal is a key made for this purpose on the **panel VPS**, root-only,
 and never entered into the panel; when 3e ships, the setup script is run again with the panel's key, which replaces it
 (the script rewrites `authorized_keys` to one line). If you prefer to wait for 3e, skip this step: nothing else here
 needs it.

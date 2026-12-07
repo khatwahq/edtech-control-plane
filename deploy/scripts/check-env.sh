@@ -45,7 +45,7 @@ unset name rc
 mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
-for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
+for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
     EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
     rc=0
     v="$(value_of "$name")" || rc=$?
@@ -63,7 +63,15 @@ data_kek="$(value_of DATA_KEK || true)"
 if [ -n "$data_kek" ] && ! [[ "$data_kek" =~ ^[A-Za-z0-9_-]{43}=$ ]]; then
     problem "DATA_KEK is not 32 bytes of urlsafe base64 (44 characters ending in '=')"
 fi
-unset secret_key data_kek
+# SSH_KEK (phase 3 PR 3e): the per-server SSH keys; given to the ssh-worker only. Same format, never DATA_KEK's value.
+ssh_kek="$(value_of SSH_KEK || true)"
+if [ -n "$ssh_kek" ] && ! [[ "$ssh_kek" =~ ^[A-Za-z0-9_-]{43}=$ ]]; then
+    problem "SSH_KEK is not 32 bytes of urlsafe base64 (44 characters ending in '=')"
+fi
+if [ -n "$ssh_kek" ] && [ "$ssh_kek" = "$data_kek" ]; then
+    problem "SSH_KEK must differ from DATA_KEK (one key per purpose)"
+fi
+unset secret_key data_kek ssh_kek
 if [ "$(value_of POSTGRES_PASSWORD || true)" = "$(value_of POSTGRES_APP_PASSWORD || true)" ]; then
     problem "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD"
 fi

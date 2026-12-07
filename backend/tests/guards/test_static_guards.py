@@ -419,9 +419,21 @@ def test_no_installed_model_outside_accounts_has_a_credential_like_field():
         for model in apps.get_models()
         if model._meta.app_label not in s.CREDENTIAL_APPS
         for field in model._meta.get_fields()
-        if hasattr(field, "attname") and s.credential_like_field(model._meta.app_label, field.name)
+        if hasattr(field, "attname")
+        and s.credential_like_field(model._meta.app_label, field.name, model._meta.object_name)
     ]
     assert found == []
+
+
+def test_the_credential_guard_has_exactly_one_named_model_exception():
+    """decision 25: fleet.ServerCredential and nothing else; a field of the same name on another fleet model fails."""
+    assert s.ALLOWED_CREDENTIAL_MODELS in ({("fleet", "ServerCredential")},)
+    assert not s.credential_like_field("fleet", "private_ciphertext", "ServerCredential")
+    assert s.credential_like_field("fleet", "private_ciphertext", "Server")
+    assert s.credential_like_field("fleet", "private_ciphertext")
+    assert s.credential_like_field("monitoring", "private_ciphertext", "ServerCredential")
+    source = "class Server(models.Model):\n    ssh_private_key = models.TextField()\n"
+    assert s.scan_credential_fields(source, FIX / "x.py", app="fleet")
 
 
 def test_proof_credential_field_guard_catches_bad_example():
@@ -430,17 +442,22 @@ def test_proof_credential_field_guard_catches_bad_example():
     assert s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="accounts") == []
 
 
-# 12. network code only in releases.github, notifications.telegram and monitoring.probes ----------------------------
+# 12. network code only in releases.github, notifications.telegram, monitoring.probes and remote.transport --------
 
 
-def test_no_module_but_the_three_network_modules_imports_a_network_client():
+def test_no_module_but_the_four_network_modules_imports_a_network_client():
     violations: list[str] = []
     for path in s.network_scan_files():
         violations += s.scan_network_imports(_read(path), path)
     assert violations == []
     scanned = {str(p.relative_to(s.BACKEND_ROOT)) for p in s.network_scan_files()}
     assert scanned >= s.NETWORK_MODULES_ALLOWED and "manage.py" in scanned  # every backend module but the tests
-    assert {"releases/github.py", "notifications/telegram.py", "monitoring/probes.py"} == s.NETWORK_MODULES_ALLOWED
+    assert {
+        "releases/github.py",
+        "notifications/telegram.py",
+        "monitoring/probes.py",
+        "remote/transport.py",
+    } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
 
@@ -450,7 +467,7 @@ def test_proof_network_import_guard_catches_bad_example():
     for rel in s.NETWORK_MODULES_ALLOWED:
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel) == []
     # the other modules of the same apps are not allowed
-    for rel in ("releases/services.py", "notifications/services.py", "monitoring/services.py"):
+    for rel in ("releases/services.py", "notifications/services.py", "monitoring/services.py", "remote/services.py"):
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel)
 
 

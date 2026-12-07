@@ -164,9 +164,10 @@ services:
 
   worker:
     <<: *backend
-    # Sends emails and polls GitHub releases: the only service with the `egress` network besides backend and edge.
-    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2", "--without-heartbeat",
-              "--without-gossip", "--without-mingle"]
+    # Sends emails and polls GitHub releases. Consumes the default queue only (`celery`): SSH tasks go to the
+    # ssh-worker's queue, and this container has no SSH_KEK.
+    command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO", "--concurrency=2",
+              "--without-heartbeat", "--without-gossip", "--without-mingle"]
     networks: [data, egress]
     healthcheck:
       test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
@@ -177,6 +178,40 @@ services:
     deploy:
       resources:
         limits: {cpus: "1.00", memory: 448m}
+
+  # The SSH channel (phase 3 PR 3e; decision 25, design/phase-3.md §2): the ONLY service with SSH_KEK and the only one
+  # that opens SSH (backend/remote), to the client servers' recorded addresses with the pinned host key. Its own Celery
+  # queue, `ssh`, one task at a time. It holds SSH_KEK and the database only (docs/ARCHITECTURE.md §9): NOT the shared
+  # x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram or GitHub credential (production settings
+  # refuse any of them next to SSH_KEK). What it does is written to the database as fleet.SshEvent rows; the worker
+  # records them in the audit chain, opens the alerts and tells the Owners. Owners run the key host command here:
+  # docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py ssh_key ... (deploy/RUNBOOK.md).
+  ssh-worker:
+    <<: *backend
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+      DJANGO_LOG_LEVEL: ${DJANGO_LOG_LEVEL:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-control_plane}
+      POSTGRES_USER: ${POSTGRES_APP_USER:-control_plane_app}
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
+      SSH_KEK: ${SSH_KEK:?run deploy/scripts/generate-secrets.sh first}
+    command: ["celery", "-A", "config", "worker", "-Q", "ssh", "-n", "ssh@%h", "--loglevel=INFO", "--concurrency=1",
+              "--without-heartbeat", "--without-gossip", "--without-mingle"]
+    # data for the database and the broker; egress for outbound SSH to the client servers.
+    networks: [data, egress]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d ssh@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits: {cpus: "0.50", memory: 320m}
 
   beat:
     <<: *backend
@@ -254,7 +289,7 @@ networks:
   # Database and broker. internal: no route to the internet, no published ports.
   data:
     internal: true
-  # Outbound only, for the worker (GitHub release poll, emails sent by tasks).
+  # Outbound only, for the worker (GitHub release poll, emails sent by tasks) and the ssh-worker (SSH to the servers).
   egress: {}
 
 volumes:
