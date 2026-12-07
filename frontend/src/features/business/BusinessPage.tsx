@@ -9,19 +9,18 @@ import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RelativeDay } from "@/components/ui/when";
 import { CLIENT_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
+import { formatDayShort, formatMonth } from "@/lib/datetime";
 
 import { type BusinessDay, type BusinessMonth, type Orders, businessPath, useGetBusinessClientsQuery, useGetClientBusinessQuery } from "./businessApi";
 
 const TrendChart = lazy(() => import("./TrendChart"));
 
-function dayLabel(day: string): string {
-  return new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
-
-function monthLabel(month: string): string {
-  return new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined, { month: "short", year: "numeric" });
-}
+/** A chart's day label, "7 Dec" (the day is already a Cairo day: no zone shift). */
+const dayLabel = formatDayShort;
+/** A chart's month label, "Dec 2026". */
+const monthLabel = formatMonth;
 
 function number(value: number | null | undefined): string {
   return value === null || value === undefined ? "—" : value.toLocaleString();
@@ -85,7 +84,7 @@ export function BusinessPage() {
                 <TableRow key={client.id}>
                   <TableCell><Link className="font-medium text-primary hover:underline" to={businessPath(client.id)}>{client.name}</Link></TableCell>
                   <TableCell><Badge variant={client.status === "active" ? "success" : "secondary"}>{labelOf(CLIENT_STATUS_LABELS, client.status)}</Badge></TableCell>
-                  <TableCell>{client.latest_day ? <time dateTime={client.latest_day}>{dayLabel(client.latest_day)}</time> : "No numbers yet"}</TableCell>
+                  <TableCell><RelativeDay value={client.latest_day} empty="No numbers yet" /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -143,7 +142,7 @@ export function ClientBusinessPage() {
         <>
           <section aria-labelledby="latest-heading" className="space-y-3">
             <h2 id="latest-heading" className="text-2xl font-medium">
-              Latest day: <time dateTime={latest.day}>{dayLabel(latest.day)}</time>
+              Latest day: <RelativeDay value={latest.day} today={data.today} />
             </h2>
             <p className="text-sm text-muted-foreground">
               Totals as last reported that day; the day's counters so far. Counts and sums only.

@@ -57,6 +57,14 @@ const PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
   ["blue-600", "white", "text", "edit icon and links"],
   ["emerald-600", "emerald-50", "text", "CRM activity card label (following)"],
   ["orange-600", "orange-50", "text", "CRM activity card label (no answer)"],
+  // Alert severity (BRAND.md, "Severity"): the badge text on its own fill, the fill or edge against the page, and the
+  // fills against ink, the stand-in for a future dark surface (dark mode is its own later PR).
+  ["severity-critical-foreground", "severity-critical", "text", "critical badge"],
+  ["severity-warning-foreground", "severity-warning", "text", "warning badge"],
+  ["severity-critical", "background", "ui", "critical badge edge on the page"],
+  ["severity-warning-edge", "background", "ui", "warning badge edge on the page"],
+  ["severity-critical", "ink", "ui", "critical badge on a dark surface"],
+  ["severity-warning", "ink", "ui", "warning badge on a dark surface"],
 ];
 
 /**

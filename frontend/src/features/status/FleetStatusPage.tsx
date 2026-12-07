@@ -9,43 +9,65 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { QueryError } from "@/components/ui/query-error";
 import { LabeledSelect, SelectField } from "@/components/ui/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SeverityBadge } from "@/components/ui/severity-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { RelativeTime } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { cn } from "@/lib/utils";
 
-import { ago, millis, percent, REFRESH_OPTIONS, STATE_LABELS } from "./format";
-import { StateBadge } from "./parts";
+import { millis, money, OUT_OF_TOUCH, percent, PERIOD_LABELS, REFRESH_OPTIONS, STATE_LABELS, totalsByCurrency, worstSeverity } from "./format";
+import { MaybeStale, StateBadge } from "./parts";
 import { type FleetRow, type HealthState, useGetFleetStatusQuery } from "./statusApi";
 
 const FILTERS = ["state", "client", "provider"] as const;
 const STATES: HealthState[] = ["down", "silent", "degraded", "unknown", "maintenance", "ok"];
 
-/** A usage number, red at or above its critical mark and amber at or above its warning mark (the default limits). */
-function usage(value: number | null, warning: number, critical: number, text: string) {
+/**
+ * A usage number, red at or above its critical mark and amber at or above its warning mark (the default limits). When
+ * the row's values are not current it is dimmed, without a level colour, and says when it was measured.
+ */
+function usage(row: FleetRow, stale: boolean, now: string, value: number | null, warning: number, critical: number, text: string) {
+  const level = value !== null && value >= critical ? "font-semibold text-red-600" : value !== null && value >= warning ? "font-semibold text-amber-800" : "";
   return (
-    <span className={cn("tabular-nums", value !== null && value >= critical ? "font-semibold text-red-600" : value !== null && value >= warning ? "font-semibold text-amber-800" : "")}>
+    <MaybeStale stale={stale && value !== null} at={row.last_report_at} now={now} className={cn("tabular-nums", level)}>
       {text}
-    </span>
+    </MaybeStale>
   );
 }
 
-function AlertsCell({ row }: { row: FleetRow }) {
+/** The worst open alert, as a severity badge, with the counts under it. */
+function WorstAlertCell({ row }: { row: FleetRow }) {
   const { critical, warning } = row.alerts;
-  if (!critical && !warning) return <span className="text-gray-500">None</span>;
+  const worst = worstSeverity(row.alerts);
+  if (!worst) return <span className="text-gray-500">None</span>;
   return (
-    <span className="flex flex-wrap gap-1.5">
-      {critical > 0 && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">{critical} critical</span>}
-      {warning > 0 && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">{warning} warning</span>}
-    </span>
+    <div className="space-y-1">
+      <SeverityBadge severity={worst} />
+      <p className="text-xs text-gray-600">{[critical && `${critical} critical`, warning && `${warning} warning`].filter(Boolean).join(" · ")}</p>
+    </div>
+  );
+}
+
+function CostCell({ cost }: { cost: FleetRow["monthly_cost"] }) {
+  if (!cost) return <span className="text-gray-500">—</span>;
+  return (
+    <>
+      <span className="tabular-nums whitespace-nowrap">{money(cost.amount, cost.currency)}</span>
+      {cost.period !== "month" && (
+        <p className="text-xs text-gray-500 whitespace-nowrap">billed {PERIOD_LABELS[cost.period] ?? cost.period}: {money(cost.billed, cost.currency)}</p>
+      )}
+    </>
   );
 }
 
 /**
  * The fleet's status at a glance (design/observability.md §7.1): one row per server, the worst first, with stat
- * cards and filters by state, client and provider. Monthly cost only for holders of servers.costs; nothing here
- * exports, and no business number appears.
+ * cards and filters by state, client and provider. The worst open alert and the reachability state (§4) are two
+ * columns, so a server that answers but has a critical alert never reads as fine. Values of a server that is down or
+ * silent are dimmed with their age. Monthly cost only for holders of servers.costs, one subtotal per currency (no
+ * conversion); nothing here exports, and no business number appears.
  */
 export function FleetStatusPage() {
   const me = useMe();
@@ -60,10 +82,10 @@ export function FleetStatusPage() {
 
   return (
     <section className="container my-5 min-w-0 space-y-5">
-      <PageHeader title="Fleet status" />
+      <PageHeader title="Fleet status" compact />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <InfoCard tone="primary" icon={<ServerIcon className="h-5 w-5" />} name="Servers watched" value={summary?.servers}
-          detail={summary ? `${summary.by_state.ok} healthy · ${summary.by_state.maintenance} in maintenance` : undefined} />
+          detail={summary ? `${summary.by_state.ok} up · ${summary.by_state.maintenance} in maintenance` : undefined} />
         <InfoCard tone="red" icon={<AlertOctagon className="h-5 w-5" />} name="Down or silent" value={problems}
           detail={summary ? `${summary.critical_alerts} critical alerts open` : undefined} />
         <InfoCard tone="yellow" icon={<AlertTriangle className="h-5 w-5" />} name="Warnings open" value={summary?.warning_alerts}
@@ -74,7 +96,7 @@ export function FleetStatusPage() {
 
       <div className="rounded-[8px] border bg-white shadow-md">
         <div className="flex flex-wrap items-end gap-4 border-b border-border p-4">
-          <LabeledSelect label="State" colon={false} wrapperClassName="flex w-44 flex-col gap-2" value={values.state}
+          <LabeledSelect label="Reachability" colon={false} wrapperClassName="flex w-44 flex-col gap-2" value={values.state}
             onValueChange={(state) => apply({ state })}
             options={[{ value: "", label: "Every state" }, ...STATES.map((state) => ({ value: state, label: STATE_LABELS[state] }))]} />
           <LabeledSelect label="Client" colon={false} wrapperClassName="flex w-56 flex-col gap-2" value={values.client}
@@ -108,44 +130,61 @@ export function FleetStatusPage() {
             <Table aria-label="Fleet status">
               <TableHeader className="bg-gray-50">
                 <TableRow>
-                  {["Server", "State", "Alerts", "CPU", "Memory", "Disk", "p95", "Uptime 30 d", "Version", "Last report",
+                  {["Server", "Worst alert", "Reachability", "CPU", "Memory", "Disk", "p95", "Uptime 30 d", "Version", "Last report",
                     ...(seesCosts ? ["Monthly cost"] : [])].map((heading) => <TableHead key={heading} scope="col">{heading}</TableHead>)}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.results.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell>
-                      <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary hover:underline">{row.label}</Link>
-                      <p className="text-xs text-gray-500">{[row.client_name ?? "No client", row.stage, row.provider].filter(Boolean).join(" · ")}</p>
-                    </TableCell>
-                    <TableCell><StateBadge state={row.state} /></TableCell>
-                    <TableCell><AlertsCell row={row} /></TableCell>
-                    <TableCell>{usage(row.cpu_pct, 80, 95, percent(row.cpu_pct, 0))}</TableCell>
-                    <TableCell>{usage(row.mem_pct, 85, 95, percent(row.mem_pct, 0))}</TableCell>
-                    <TableCell>{usage(row.disk_pct, 80, 90, percent(row.disk_pct, 0))}</TableCell>
-                    <TableCell>{usage(row.p95_ms, 800, 2000, millis(row.p95_ms))}</TableCell>
-                    <TableCell className="tabular-nums">{row.uptime_30d === null ? "—" : `${row.uptime_30d} %`}</TableCell>
-                    <TableCell>
-                      <span dir="ltr">{row.version ?? "—"}</span>
-                      {row.features_days_left !== null && (
-                        <p className={cn("text-xs", row.features_days_left <= 30 ? "text-amber-800" : "text-gray-500")}>features: {row.features_days_left} days left</p>
-                      )}
-                    </TableCell>
-                    <TableCell className={cn("text-sm", row.report_fresh ? "text-gray-600" : "text-gray-500")}>
-                      {row.last_report_at ? ago(row.last_report_at, data.now) : "never"}
-                      {!row.report_fresh && row.last_report_at && <span className="block text-xs">stale</span>}
-                    </TableCell>
-                    {seesCosts && (
-                      <TableCell className="tabular-nums">{row.monthly_cost ? `${row.monthly_cost.amount} ${row.monthly_cost.currency}` : "—"}</TableCell>
-                    )}
-                  </TableRow>
-                ))}
+                {data.results.map((row) => {
+                  const stale = OUT_OF_TOUCH.includes(row.state) || (!row.report_fresh && row.last_report_at !== null);
+                  return (
+                    <TableRow key={row.id} data-stale={stale || undefined}>
+                      <TableCell>
+                        <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary hover:underline">{row.label}</Link>
+                        <p className="text-xs text-gray-500">{[row.client_name ?? "No client", row.stage, row.provider].filter(Boolean).join(" · ")}</p>
+                      </TableCell>
+                      <TableCell><WorstAlertCell row={row} /></TableCell>
+                      <TableCell><StateBadge state={row.state} /></TableCell>
+                      <TableCell>{usage(row, stale, data.now, row.cpu_pct, 80, 95, percent(row.cpu_pct, 0))}</TableCell>
+                      <TableCell>{usage(row, stale, data.now, row.mem_pct, 85, 95, percent(row.mem_pct, 0))}</TableCell>
+                      <TableCell>{usage(row, stale, data.now, row.disk_pct, 80, 90, percent(row.disk_pct, 0))}</TableCell>
+                      <TableCell>{usage(row, stale, data.now, row.p95_ms, 800, 2000, millis(row.p95_ms))}</TableCell>
+                      <TableCell className="tabular-nums">{row.uptime_30d === null ? "—" : `${row.uptime_30d} %`}</TableCell>
+                      <TableCell>
+                        <span dir="ltr">{row.version ?? "—"}</span>
+                        {row.features_days_left !== null && (
+                          <p className={cn("text-xs", row.features_days_left <= 30 ? "text-amber-800" : "text-gray-500")}>features: {row.features_days_left} days left</p>
+                        )}
+                      </TableCell>
+                      <TableCell className={cn("text-sm", row.report_fresh ? "text-gray-600" : "text-gray-500")}>
+                        <RelativeTime value={row.last_report_at} now={data.now} />
+                        {!row.report_fresh && row.last_report_at && <span className="block text-xs">stale</span>}
+                      </TableCell>
+                      {seesCosts && <TableCell><CostCell cost={row.monthly_cost} /></TableCell>}
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
+            {seesCosts && <CostTotals rows={data.results} />}
           </div>
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * The monthly cost of the rows shown, one subtotal per currency ("USD 120.00 · EUR 45.00"). Never one converted total:
+ * that would need an exchange rate from outside the panel (decision 18).
+ */
+function CostTotals({ rows }: { rows: FleetRow[] }) {
+  const totals = totalsByCurrency(rows.flatMap((row) => (row.monthly_cost ? [row.monthly_cost] : [])));
+  if (!totals.length) return null;
+  return (
+    <p aria-label="Monthly cost by currency" className="flex flex-wrap items-baseline justify-end gap-x-2 border-t border-border px-4 py-3 text-sm text-gray-600">
+      <span>Monthly cost of these servers, by currency (not converted):</span>
+      <span className="font-semibold text-gray-900 tabular-nums">{totals.map((total) => money(total.amount, total.currency)).join(" · ")}</span>
+    </p>
   );
 }

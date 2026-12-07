@@ -8,11 +8,11 @@ import { SheetContent } from "@/components/ui/sheet";
 import { Info, TriangleAlert } from "lucide-react";
 import { useMemo, useRef } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { QueryError } from "@/components/ui/query-error";
+import { SeverityBadge } from "@/components/ui/severity-badge";
 import { Spinner } from "@/components/ui/spinner";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
@@ -23,7 +23,6 @@ import {
   type Alert,
   type AlertDetail,
   type DeliveryState,
-  type Severity,
   useAcknowledgeAlertMutation,
   useGetAlertQuery,
   useGetAlertsQuery,
@@ -67,12 +66,6 @@ function useTabCount(values: Record<FilterName, string>, state: TabValue) {
   return useGetAlertsQuery({ ...values, state: apiState(state), page: 1, page_size: 1 }).currentData?.count;
 }
 
-const SEVERITY_BADGE: Record<Severity, { label: string; variant: "destructive" | "orange" | "secondary" }> = {
-  critical: { label: "Critical", variant: "destructive" },
-  warning: { label: "Warning", variant: "orange" },
-  info: { label: "Info", variant: "secondary" },
-};
-
 const STATE_LABEL: Record<Alert["state"], string> = {
   open: "Not acknowledged",
   acknowledged: "Acknowledged",
@@ -91,11 +84,6 @@ function When({ value, empty = "—" }: { value: string | null; empty?: string }
   if (!value) return <>{empty}</>;
   const moment = new Date(value);
   return Number.isNaN(moment.getTime()) ? <>—</> : <time dateTime={value}>{moment.toLocaleString()}</time>;
-}
-
-function SeverityBadge({ severity }: { severity: Severity }) {
-  const { label, variant } = SEVERITY_BADGE[severity] ?? SEVERITY_BADGE.info;
-  return <Badge variant={variant}>{label}</Badge>;
 }
 
 function DeliveryFailed() {
@@ -302,7 +290,7 @@ export function AlertsPage() {
   return (
     <section className="container min-w-0">
       <div ref={heading} tabIndex={-1}>
-        <PageHeader title="Alerts" />
+        <PageHeader title="Alerts" compact />
       </div>
       <div className="mt-4">
         <StatusPills

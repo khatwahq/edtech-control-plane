@@ -506,7 +506,7 @@ export function ClientsPage() {
   return (
     <section className="container min-w-0">
       <div ref={heading} tabIndex={-1}>
-        <PageHeader title="Clients" />
+        <PageHeader title="Clients" compact />
       </div>
       <div className="mt-4">
         <StatusPills

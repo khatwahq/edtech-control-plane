@@ -117,6 +117,15 @@
   --color-badge-silver: #3B71CA;
   --color-tabs-surface: #F3F3F3;
   --color-selection-bar: #1F1F1F;
+  /*
+   * Alert severity (owner, 2026-12-07: warning amber, critical red, clearly distinct). Solid fills, so the badge text is
+   * measured against its own fill and the badges read the same on a dark surface (dark mode is a later PR, PHASES.md).
+   */
+  --color-severity-critical: #DC2626;
+  --color-severity-critical-foreground: #FFFFFF;
+  --color-severity-warning: #F59E0B;
+  --color-severity-warning-foreground: var(--color-ink);
+  --color-severity-warning-edge: #B45309;
   --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);

@@ -1340,7 +1340,17 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
         }
         if costs:
             cost = _cost(server)
-            row["monthly_cost"] = {"amount": cost["monthly"], "currency": cost["currency"]} if cost else None
+            # the cost a month, and the amount as billed each period, so the page can say "billed yearly: USD 540.00"
+            row["monthly_cost"] = (
+                {
+                    "amount": cost["monthly"],
+                    "currency": cost["currency"],
+                    "period": cost["period"],
+                    "billed": cost["amount"],
+                }
+                if cost
+                else None
+            )
         rows.append(row)
 
     summary = {

@@ -428,6 +428,17 @@ p95, 5xx %, uptime 30 days, last live report, open alerts (count by severity), f
 (with `servers.costs`) monthly cost. Filters by state, client, provider; a summary row of stat cards (servers by state,
 open critical alerts, servers renewing in 14 days). Sorted by the worst first. Needs `servers.view`.
 
+**Polished after O5 (owner's review of the demo, 2026-12-07).** The state measures whether the server answers the
+probe and its agent reports, not whether every value is fine, so a server could read "Healthy" with a critical alert
+open. The six states stay as they are (one list, here and on the server page), the column is named **Reachability**
+and `ok` reads **"Up"**; a **Worst alert** column next to it shows the worst open alert as a severity badge with the
+counts. The server page's header shows the same two facts as two badges. While a server is `down` or `silent` (or its
+last report is stale) its last CPU, memory, disk and p95 are dimmed with "as of 12 min ago"; on the server page an
+agent value is dimmed the same way, and any value whose source is stale. Every time is relative with the exact
+Africa/Cairo time ("7 Dec 2026, 14:55") on hover and focus. The monthly cost shows its currency, says "billed yearly:
+…" for a yearly cost (divided by 12 by the server), and the table ends with one subtotal per currency; there is no
+converted total, since an exchange rate would need a new outbound destination (decision 18).
+
 ### 7.2 System status per server (`/fleet/servers/<id>/status`)
 
 The layout of the reference screenshots:

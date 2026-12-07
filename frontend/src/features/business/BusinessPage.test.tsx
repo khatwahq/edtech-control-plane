@@ -69,6 +69,43 @@ describe("Business numbers", () => {
     expect(screen.getAllByText("No numbers in this period.").length).toBeGreaterThan(0);
   });
 
+  it("shows the days relative to Cairo's today with the exact day on focus, and charts with unambiguous day and month labels", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"),
+      serve({ ...BUSINESS, today: "2027-03-31" }));
+    const heading = await screen.findByRole("heading", { name: /Latest day/ });
+    expect(heading).toHaveTextContent("Latest day: yesterday");
+    const day = within(heading).getByText("yesterday");
+    expect(day).toHaveAttribute("datetime", "2027-03-30");
+    day.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("30 Mar 2027");
+    await user.keyboard("{Escape}");
+    const chart = await screen.findByRole("figure", { name: "New registrations" }, { timeout: 5000 });
+    const items = within(chart).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("1 Mar no data");
+    expect(items[29]).toHaveTextContent("30 Mar 7");
+    await user.click(screen.getByRole("tab", { name: "12 months" }));
+    const months = within(await screen.findByRole("figure", { name: "New registrations" }));
+    expect(months.getAllByRole("listitem")[11]).toHaveTextContent("Dec 2026 44");
+    expect(document.body.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{2,4}/);
+  });
+
+  it("lists each client's last day with numbers as an exact day on focus", async () => {
+    renderApp("/business", meWith("clients.business_metrics"), serve());
+    const cell = (await screen.findByRole("link", { name: "Client A" })).closest("tr")!;
+    const time = cell.querySelector("time")!;
+    expect(time).toHaveAttribute("datetime", "2027-03-30");
+    time.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("30 Mar 2027");
+  });
+
+  it("keeps the full page banner (only the Operations pages are compact)", async () => {
+    renderApp("/business", meWith("clients.business_metrics"), serve());
+    const banner = (await screen.findByRole("heading", { name: "Business numbers", level: 2 })).closest("section");
+    expect(banner).not.toHaveAttribute("data-variant");
+    expect(banner).toHaveClass("h-32");
+  });
+
   it("says why there are no numbers yet", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve(NOTHING));
     expect(await screen.findByText("No business numbers yet")).toBeVisible();

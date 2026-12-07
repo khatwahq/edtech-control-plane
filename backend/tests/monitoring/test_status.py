@@ -159,8 +159,19 @@ def test_the_monthly_cost_needs_servers_costs(reader, costs_reader, fleet):
     plain = reader.get(FLEET).json()["results"]
     assert all("monthly_cost" not in r for r in plain)
     with_costs = {r["label"]: r for r in costs_reader.get(FLEET).json()["results"]}
-    assert with_costs["demo-bluebird-1"]["monthly_cost"] == {"amount": "45.00", "currency": "USD"}  # 540 a year
-    assert with_costs["demo-northwind-1"]["monthly_cost"] == {"amount": "26.99", "currency": "EUR"}
+    # a yearly cost is divided by 12, and the row carries the period and the amount as billed so the page can say so
+    assert with_costs["demo-bluebird-1"]["monthly_cost"] == {
+        "amount": "45.00",
+        "currency": "USD",
+        "period": "year",
+        "billed": "540.00",
+    }
+    assert with_costs["demo-northwind-1"]["monthly_cost"] == {
+        "amount": "26.99",
+        "currency": "EUR",
+        "period": "month",
+        "billed": "26.99",
+    }
     assert with_costs["demo-spare-1"]["monthly_cost"] is None
 
 

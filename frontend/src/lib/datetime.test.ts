@@ -1,0 +1,83 @@
+import {
+  cairoToday, formatClock, formatDay, formatDayShort, formatExact, formatInstantDayShort, formatMonth, formatRelative,
+  formatRelativeDay,
+} from "./datetime";
+
+describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
+  it("shows an instant on Cairo's clock as '7 Dec 2026, 14:55'", () => {
+    // 12:55 UTC is 14:55 in Cairo in winter (UTC+2)
+    expect(formatExact("2026-12-07T12:55:00Z")).toBe("7 Dec 2026, 14:55");
+    // and 15:00 in summer, when Egypt keeps daylight saving time (UTC+3)
+    expect(formatExact("2026-07-01T12:00:00Z")).toBe("1 Jul 2026, 15:00");
+  });
+
+  it("crosses midnight into Cairo's next day", () => {
+    expect(formatExact("2026-12-31T22:30:00Z")).toBe("1 Jan 2027, 00:30");
+    expect(formatClock("2026-12-31T22:30:00Z")).toBe("00:30");
+    expect(formatInstantDayShort("2026-12-31T22:30:00Z")).toBe("1 Jan");
+  });
+
+  it("does not depend on the browser's own time zone", () => {
+    const before = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      expect(formatExact("2026-12-07T12:55:00Z")).toBe("7 Dec 2026, 14:55");
+      process.env.TZ = "Asia/Tokyo";
+      expect(formatExact("2026-12-07T12:55:00Z")).toBe("7 Dec 2026, 14:55");
+    } finally {
+      process.env.TZ = before;
+    }
+  });
+
+  it("never writes a numeric month/day/year date, and uses a 24-hour clock", () => {
+    for (const value of ["2026-12-07T00:05:00Z", "2026-03-04T11:00:00Z", "2026-09-09T21:59:00Z"]) {
+      const text = formatExact(value);
+      expect(text).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/);
+      expect(text).not.toMatch(/\d+\/\d+\/\d+|AM|PM/);
+    }
+    expect(formatExact("2026-12-07T22:00:00Z")).toBe("8 Dec 2026, 00:00");
+    expect(formatExact("2026-09-09T21:59:00Z")).toBe("10 Sep 2026, 00:59");
+  });
+
+  it("shows '—' for no value or one that is not a date", () => {
+    expect(formatExact(null)).toBe("—");
+    expect(formatExact("not a date")).toBe("—");
+    expect(formatClock("nope")).toBe("—");
+    expect(formatDay("2026-13-01")).toBe("—");
+    expect(formatDay("7/12/2026")).toBe("—");
+    expect(formatMonth("2026-00")).toBe("—");
+  });
+
+  it("shows calendar days and months without a zone shift", () => {
+    expect(formatDay("2026-12-07")).toBe("7 Dec 2026");
+    expect(formatDayShort("2026-01-31")).toBe("31 Jan");
+    expect(formatMonth("2026-12")).toBe("Dec 2026");
+  });
+
+  it("says how long ago, or how soon, against the given clock", () => {
+    const now = "2026-12-07T12:00:00Z";
+    expect(formatRelative(null, now)).toBe("never");
+    expect(formatRelative("2026-12-07T11:59:30Z", now)).toBe("just now");
+    expect(formatRelative("2026-12-07T11:55:00Z", now)).toBe("5 min ago");
+    expect(formatRelative("2026-12-07T09:00:00Z", now)).toBe("3 h ago");
+    expect(formatRelative("2026-12-04T12:00:00Z", now)).toBe("3 days ago");
+    expect(formatRelative("2026-12-07T14:00:00Z", now)).toBe("in 2 h");
+    expect(formatRelative("2026-12-07T12:10:00Z", now)).toBe("in 10 min");
+    expect(formatRelative("garbage", now)).toBe("—");
+  });
+
+  it("says how far a calendar day is from Cairo's today", () => {
+    expect(formatRelativeDay("2026-12-07", "2026-12-07")).toBe("today");
+    expect(formatRelativeDay("2026-12-06", "2026-12-07")).toBe("yesterday");
+    expect(formatRelativeDay("2026-12-08", "2026-12-07")).toBe("tomorrow");
+    expect(formatRelativeDay("2027-01-01", "2026-12-07")).toBe("in 25 days");
+    expect(formatRelativeDay("2026-11-27", "2026-12-07")).toBe("10 days ago");
+    expect(formatRelativeDay(null, "2026-12-07")).toBe("—");
+  });
+
+  it("takes today from Cairo's calendar, not the browser's", () => {
+    // 23:30 UTC on 7 Dec is already 8 Dec in Cairo
+    expect(cairoToday(new Date("2026-12-07T23:30:00Z"))).toBe("2026-12-08");
+    expect(cairoToday(new Date("2026-12-07T21:30:00Z"))).toBe("2026-12-07");
+  });
+});

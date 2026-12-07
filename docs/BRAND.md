@@ -36,6 +36,28 @@ Declared once in `frontend/src/index.css` (`@theme static`, so the charts can re
 
 Page banner: `bg-gradient-to-r from-primary via-brand-light to-brand-soft`, the CRM's direction, size and radius.
 Like the CRM's, it has a picture set into its bottom right corner: a campus where the CRM shows a city skyline.
+The Operations pages (fleet status, a server's status, servers, clients, alerts) use the banner's **compact**
+variant (`<PageHeader compact />`, owner, 2026-12-07): the same gradient and white title at a title bar's height
+(48 px, `rounded-xl`, `text-lg`), without the picture, which would show as a sliver. Every other page keeps the full
+banner.
+
+## Severity
+
+Alert severity has its own tokens (owner, 2026-12-07: "Warning = amber/yellow, Critical = red, clearly distinct"),
+used by `components/ui/severity-badge.tsx` on the alerts page, the fleet table's "Worst alert" column, the server
+page's header, its value badges and its tab dots. They are **solid fills**, so the text is measured against the badge's
+own fill and the badge reads the same on a dark surface (dark mode is a later PR, PHASES.md).
+
+| Token | Value | Usage | Checked pairs |
+| --- | --- | --- | --- |
+| `severity-critical` | #DC2626 | critical badge fill and edge, critical tab dot | white text on it 4.83:1; on white 4.83:1; on ink 3.67:1 |
+| `severity-critical-foreground` | #FFFFFF | critical badge text | (above) |
+| `severity-warning` | #F59E0B | warning badge fill, warning tab dot | ink text on it 8.26:1; on ink 8.26:1 |
+| `severity-warning-foreground` | `ink` | warning badge text | (above) |
+| `severity-warning-edge` | #B45309 | warning badge and dot edge, so the amber fill (2.15:1 on white) has a visible boundary | on white 5.02:1 |
+
+"Ink" (#111827) stands in for a dark surface in `styles/contrast.test.ts`. Healthy, stale and muted badges keep the
+CRM's soft notice colours.
 
 ## Contrast
 
