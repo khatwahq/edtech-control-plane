@@ -46,9 +46,14 @@ def test_every_default_is_strictly_ordered_and_accepted(rule):
 
 
 def test_proof_the_guard_catches_an_impossible_bound():
+    """A critical minimum equal to the warning minimum (the pre-4f6ad33 bound) leaves the pair (1, 1): the guard's own
+    order check fails on it, and the limits API refuses it for its order, not for its bounds."""
     bad = rules.Rule(
         "x", "x", "count", rules.RULES["db_locks"].value, 1, 5, bounds=rules.Bounds((1, 50), (1, 200), None)
     )
-    with pytest.raises(limits.Invalid):
-        for warning, critical in _edge_pairs(bad):
-            limits.check(bad, warning, critical, 0)
+    pairs = _edge_pairs(bad)
+    unordered = [pair for pair in pairs if not _ordered(bad, *pair)]
+    assert unordered == [(1, 1)]
+    with pytest.raises(limits.Invalid) as refused:
+        limits.check(bad, 1, 1, 0)
+    assert refused.value.code in ("warning_after_critical",)

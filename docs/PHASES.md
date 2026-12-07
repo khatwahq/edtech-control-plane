@@ -449,6 +449,12 @@ container list is no value; the rotation and wrong-source alerts are left to the
   not counted; an app-role session named `pg_dump` still is). **The platform also needs that dedicated backup
   database role**: today's backup may run as the app user, and then nothing can tell the two apart. Without both,
   a backup longer than 10 minutes opens a false `db_oldest_tx` warning every night.
+  Two more rules for the same agent PR (review of `4f6ad33`, owner's decision 2026-12-07):
+  - **Not a dedicated role, no exclusion.** If the backup role is the same database user as the app, the agent must
+    **not** exclude it (that would hide every app session); it reports "backup role not dedicated" instead.
+  - **A hung `pg_dump` stays visible.** The exclusion applies only while the backup session is younger than a
+    ceiling (proposed 6 h); past it the session counts again. A separate "backup running too long" signal is reported
+    as well, so a stuck backup is seen before `backup.stale` (26 h).
 - **Settled (reviewer's question 1, 2026-12-07).** Warning and critical must be strictly ordered (equal is refused;
   reversed for `db_cache_hit`); a save is judged on its final pair. The six rules whose warning and critical minimum
   were both 1 (`db_long_queries`, `db_deadlocks`, `db_locks`, `app_exceptions`, `app_timeouts`, `jobs_failed`) now
