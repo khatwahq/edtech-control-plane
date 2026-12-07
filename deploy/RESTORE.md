@@ -24,7 +24,10 @@ looks for a different compose project and finds no running container.
   authenticator, and `verify_audit_chain` fails. Keep the keys offline, never next to the dumps, and restore with the
   `deploy/.env` that was in use when the dump was taken (or a later one whose `DATA_KEK_RETIRED` still holds the old
   key).
-- A copy of the dumps on the same server is not an off-site backup (RUNBOOK step 16).
+- A copy of the dumps on the same server is not an off-site backup. The off-site copy (RUNBOOK step 16, "Off-site
+  copy", optional until the storage target is chosen) holds the same dumps, encrypted by restic, and nothing else:
+  never `deploy/.env`. A restore from it needs three things kept apart: the bucket and its key, the restic password
+  (its own note), and the offline `deploy/.env` (its own note, RUNBOOK step 10).
 
 ## Restore
 
@@ -162,3 +165,75 @@ docker rm -f restore-drill
 ```
 
 **You should see:** `exit 0`, then the number of audit events at the time of the dump.
+
+## Restore from off-site
+
+**The drill** (once after setting it up, then monthly, and after every change of the storage target or its key):
+`deploy/scripts/offsite-drill.sh` does the steps below by itself. It is safe on the live server: it only reads the
+restic repository (`--no-lock`), and it writes only into a throwaway database that it names itself
+(`offsite_drill_<UTC time>`), refuses to reuse (an existing name, the live database's name or a reserved one is
+refused before anything runs), and drops at the end, also when a step fails. Its exit codes are in its header.
+
+```sh
+cd /opt/control-plane
+deploy/scripts/offsite-drill.sh; echo "exit $?"
+```
+
+**You should see:** `== 1/5` to `== 5/5`, the dump's name, `audit events: <n>`, `audit chain OK: <n> events checked`,
+then `offsite-drill: OK control-plane-<time>.dump restored into offsite_drill_<time> and dropped; <n> audit event(s);
+chain verified` and `exit 0`. `exit 6` (the chain) means the keys in `deploy/.env` are not those of the dump: find the
+right `deploy/.env` copy now, not on the day you need it.
+
+**The same by hand**, step by step (as root, after `cd /opt/control-plane`; a shared server adds
+`-f deploy/compose.proxy.yml` as above). Step 1 reads the root-only settings file in a subshell (`.`), so nothing
+stays in your shell. Only the script reads it as text without sourcing it. Prefer `offsite-drill.sh`; use these
+steps only if the script cannot run. Run them in ONE shell session, in order:
+
+1. **Restore the latest snapshot into a new temporary folder** (only reads the repository):
+   ```sh
+   W=$(mktemp -d /root/offsite-restore.XXXXXXXX) && echo "W=$W" \
+   && ( set -a; . /etc/restic/panel.env; set +a; restic --no-lock restore latest --host control-plane --tag control-plane --target "$W" ) \
+   && F=$(find "$W" -type f -name 'control-plane-*.dump' | sort | tail -1) && echo "F=$F" && echo STEP-OK
+   ```
+   **You should see:** `W=...`, restic's `Summary: Restored ...`, `F=.../control-plane-<time>.dump` and `STEP-OK`.
+
+2. **List the dump**:
+   ```sh
+   docker compose -f deploy/compose.prod.yml exec -T postgres pg_restore --list < "$F" | grep -c 'TABLE DATA' && echo STEP-OK
+   ```
+   **You should see:** a number above 15 and `STEP-OK`.
+
+3. **Load it into a throwaway database**, never the live one (`createdb` refuses a name that exists):
+   ```sh
+   T="offsite_drill_$(date -u +%Y%m%d%H%M%S)" && echo "T=$T" \
+   && docker compose -f deploy/compose.prod.yml exec -T -e T="$T" postgres sh -c \
+     '[ "$T" != "$POSTGRES_DB" ] && createdb -U "$POSTGRES_USER" "$T"' \
+   && CREATED="$T" && echo "CREATED=$CREATED" \
+   && docker compose -f deploy/compose.prod.yml exec -T -e T="$T" postgres sh -c \
+     'pg_restore -U "$POSTGRES_USER" -d "$T" --no-owner --no-acl --exit-on-error' < "$F" \
+   && echo STEP-OK
+   ```
+   **You should see:** `T=offsite_drill_<time>`, `CREATED=offsite_drill_<time>` and `STEP-OK`. If `CREATED=` is
+   not printed, this step did not create the database: step 5 then drops nothing.
+
+4. **Check the audit chain of the throwaway database** with the keys of `deploy/.env` (reads only):
+   ```sh
+   docker compose -f deploy/compose.prod.yml run --rm --no-deps -T -e POSTGRES_DB="$T" migrate \
+     python manage.py verify_audit_chain && echo STEP-OK
+   ```
+   **You should see:** `audit chain OK: <n> events checked, last seq <n>` and `STEP-OK`.
+
+5. **Drop the throwaway database (only if step 3 created it) and the temporary folder**, whatever happened above:
+   ```sh
+   [ -n "${CREATED:-}" ] && [ "$CREATED" = "$T" ] \
+   && docker compose -f deploy/compose.prod.yml exec -T -e T="$CREATED" postgres sh -c '[ "$T" != "$POSTGRES_DB" ] && dropdb -U "$POSTGRES_USER" "$T"' \
+   ; rm -rf "$W" && echo CLEANED
+   ```
+   **You should see:** `CLEANED`.
+
+**A real restore from off-site** (the server is lost, or every local dump is bad), only with the owner's written
+approval: install a server with RUNBOOK steps 1 to 11, with the offline `deploy/.env` copied back as step 10 describes in
+reverse. Then restic and `/etc/restic/panel.env` as in RUNBOOK step 16, "Off-site copy", steps 1 and 2, with the same
+bucket and key, and with `/etc/restic/panel.password` copied back from its own note (mode 600) instead of the
+`openssl` line, which would make a new password that opens nothing. Never `--init`. Do step 1 above to get `$F`, then
+"Restore" above from its step 1 with `<file>` = `$F`.
