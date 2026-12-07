@@ -35,7 +35,7 @@ export interface ClientBusiness {
   client: { id: string; name: string; status: string };
   /** Whether the client has a server whose business numbers count (its business source). */
   source_set: boolean;
-  /** The "no business source" warning: no source and two or more ready servers (the panel does not guess). */
+  /** The "no business source" warning: no source and two or more servers in service, ready or in maintenance (the panel does not guess). */
   source_missing?: boolean;
   today: string;
   latest: (BusinessDay & { sampled_at: string }) | null;

@@ -463,7 +463,7 @@ panel's language.
   It is a **client** page, not a server page: it needs `clients.business_metrics` only, so a business role sees
   business numbers without any server access, and a technical role with `servers.view` does not see them (decision 21).
 - **Which server counts.** `BusinessDay` takes a client's numbers from one server only, the client's **business source**
-  (`Client.business_source`, → Server): set automatically when the client has exactly one `ready` server, changed
+  (`Client.business_source`, → Server): set automatically when the client has exactly one server in service, changed
   with `servers.manage` (audited `client.business_source_changed`), and switched by the deploy engine when a
   replacement server takes over (decision 17). Reports from any other server of the same client keep their business
   values out of `BusinessDay`, so nothing is counted twice.
@@ -484,14 +484,16 @@ counters alike, only if its sample time is not older than the stored one, so a l
 fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
 
-**The source rule (owner's decision, 2026-12-07).** A client with no source and exactly one `ready` server (not
-archived) gets that server as its source, audited `client.business_source_changed` with actor `system`. The rule runs
-in every write that changes a server's client, status or archive, the maintenance actions and the expiry sweep
-included, and in a beat sweep every 5 minutes (which is also the backfill of older rows). A source that leaves its
-client, is decommissioned or is archived stops being the source, and the rule runs again. With two or more `ready`
-servers and no source the panel does not guess: the client's sheet (client readers) and its business page
-(`clients.business_metrics`) show a "no business source" warning, a flag with no number. With no `ready` server
-there is no warning, because there is nothing to choose yet.
+**The source rule (owner's decision, 2026-12-07).** The candidates are the client's servers in service: `ready` or
+`maintenance` (a server in maintenance still reports), not archived. A client that is not archived, has no source and
+has exactly one candidate gets that server as its source, audited `client.business_source_changed` with actor
+`system`. The rule runs in every write that changes a server's client, status or archive, the maintenance actions and
+the expiry sweep included, and in a beat sweep every 5 minutes (which is also the backfill of older rows). A source
+that leaves its client, is decommissioned or is archived stops being the source, and the rule runs again; a source in
+maintenance stays. With two or more candidates and no source the panel does not guess: the client's sheet (client
+readers) and its business page (`clients.business_metrics`) show a "no business source" warning, a flag with no
+number. With no candidate there is no warning, because there is nothing to choose yet. An archived client is left
+alone (no change and no warning), as the manual change refuses it.
 
 ## 8. The work, split by repository
 

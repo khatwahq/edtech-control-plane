@@ -74,7 +74,7 @@ describe("Clients page: the business source warning", () => {
       url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json(missing) : undefined));
     const panel = await openClient(user);
     expect(await panel.findByText("No business source.")).toBeVisible();
-    expect(panel.getByRole("status")).toHaveTextContent(/more than one ready server/);
+    expect(panel.getByRole("status")).toHaveTextContent(/more than one server in service/);
     expect(panel.queryByRole("link", { name: "Business numbers" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("business"))).toEqual([]);
   });

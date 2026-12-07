@@ -1,11 +1,11 @@
 """The business-source rule (design/observability.md §7.3; owner's decisions after the O4/O5 reviews, 2026-12-07).
 
-A client with no source and exactly one ready server (not archived) gets that server, audited
-``client.business_source_changed`` with actor ``system``, wherever that can become true: a server made ready,
-assigned, moved, decommissioned, archived or restored, maintenance started or ended (by hand or expired), and the
-beat sweep that is also the backfill. A source that is retired stops being it, and the rule runs again. Two or more
-ready servers and no source: no guess, the "no business source" warning (a flag, never a number). None: no source and
-no warning."""
+A client (not archived) with no source and exactly one server in service (``ready`` or ``maintenance``, not archived)
+gets that server, audited ``client.business_source_changed`` with actor ``system``, wherever that can become true: a
+server made ready, assigned, moved, decommissioned, archived or restored, maintenance started or ended (by hand or
+expired), and the beat sweep that is also the backfill. A retired source stops being it, and the rule runs again. Two
+or more servers in service and no source: no guess, the "no business source" warning (a flag, never a number). None:
+no source and no warning."""
 
 from __future__ import annotations
 
@@ -215,43 +215,59 @@ def test_a_non_source_leaving_makes_the_remaining_server_the_source(manager, cli
     assert_system(events()[-1], first, None)
 
 
-# --- maintenance ----------------------------------------------------------------------------------------------------
+# --- maintenance: a server in maintenance is in service (it still reports) -------------------------------------------
 
 
-def _source_left_while_the_other_is_in_maintenance(manager, client_a):
+def test_starting_maintenance_with_two_servers_guesses_nothing_and_warns(manager, client_a, clock):
+    first = make_server(client=client_a, status="ready")
+    make_server(client=client_a, status="ready")
+    start(manager, first)  # one ready and one in maintenance: still two in service
+    assert source_of(client_a) is None and events() == []
+    assert services.settle_business_sources() == 0 and source_of(client_a) is None
+    reader = sign_in(clock, "reader@example.test", {"clients.view": "all"})
+    assert reader.send("get", f"/api/clients/{client_a.pk}/").json()["business_source_missing"] is True
+    listed = reader.send("get", "/api/clients/").json()["results"]
+    assert [row["business_source_missing"] for row in listed if row["id"] == str(client_a.pk)] == [True]
+    business = sign_in(clock, "numbers@example.test", {"clients.business_metrics": "all"})
+    assert business.send("get", f"/api/clients/{client_a.pk}/business/").json()["source_missing"] is True
+
+
+def test_a_source_retired_while_the_other_is_in_maintenance_hands_over_to_it(manager, client_a):
     source = make_server(client=client_a, status="ready")
     other = make_server(client=client_a, status="ready")
     set_source(client_a, source)
     start(manager, other)
-    patch(manager, source, status="decommissioned")  # no ready server left
-    assert source_of(client_a) is None
+    patch(manager, source, status="decommissioned")
+    assert source_of(client_a) == other.pk  # its numbers keep counting: no silent gap
+    [event] = events()
+    assert_system(event, other, source)
     client_a.refresh_from_db()
     assert business_source_missing(client_a) is False
-    return source, other
 
 
-def test_maintenance_ended_by_hand_makes_the_only_ready_server_the_source(manager, client_a):
-    _, other = _source_left_while_the_other_is_in_maintenance(manager, client_a)
-    post(manager, other, "maintenance/end")
-    assert source_of(client_a) == other.pk
-    assert_system(events()[-1], other, None)
+def _alone_in_maintenance_without_a_source(manager, client_a):
+    server = make_server(client=client_a, status="ready")
+    start(manager, server)
+    set_source(client_a, None)  # a row from before the rule
+    return server
 
 
-def test_an_expired_maintenance_window_makes_the_only_ready_server_the_source(manager, client_a):
-    _, other = _source_left_while_the_other_is_in_maintenance(manager, client_a)
-    window = MaintenanceWindow.objects.get(server=other, ended_at__isnull=True)  # guard: unscoped-ok: test
+def test_maintenance_ended_by_hand_runs_the_rule(manager, client_a):
+    server = _alone_in_maintenance_without_a_source(manager, client_a)
+    events_before = len(events())
+    post(manager, server, "maintenance/end")
+    assert source_of(client_a) == server.pk
+    assert len(events()) == events_before + 1
+    assert_system(events()[-1], server, None)
+
+
+def test_an_expired_maintenance_window_runs_the_rule(manager, client_a):
+    server = _alone_in_maintenance_without_a_source(manager, client_a)
+    window = MaintenanceWindow.objects.get(server=server, ended_at__isnull=True)  # guard: unscoped-ok: test
     assert services.end_expired_maintenance(now=window.planned_end) == 1
-    assert source_of(client_a) == other.pk
-    assert_system(events()[-1], other, None)
+    assert source_of(client_a) == server.pk
+    assert_system(events()[-1], server, None)
     assert events()[-1].request_id == ""  # the sweep has no request
-
-
-def test_starting_maintenance_leaves_one_ready_server_which_becomes_the_source(manager, client_a):
-    first = make_server(client=client_a, status="ready")
-    second = make_server(client=client_a, status="ready")
-    start(manager, first)
-    assert source_of(client_a) == second.pk
-    assert_system(events()[-1], second, None)
 
 
 def test_a_source_in_maintenance_stays_the_source(manager, client_a):
@@ -261,6 +277,28 @@ def test_a_source_in_maintenance_stays_the_source(manager, client_a):
     start(manager, source)
     post(manager, source, "maintenance/end")
     assert source_of(client_a) == source.pk and events() == []
+
+
+# --- an archived client is left alone, as the manual change refuses it ---------------------------------------------
+
+
+def test_an_archived_client_is_untouched_by_the_rule_and_the_sweep(manager):
+    archived = make_client(status=Client.Status.ARCHIVED)
+    lone = make_server(client=archived, status="ready")
+    assert services.settle_business_sources() == 0
+    assert source_of(archived) is None
+    source = make_server(client=archived, status="ready")
+    set_source(archived, source)
+    patch(manager, lone, status="decommissioned")  # a server edit on the archived client: the rule skips it
+    patch(manager, source, status="decommissioned")
+    assert source_of(archived) == source.pk  # not cleared either
+    assert services.settle_business_sources() == 0 and source_of(archived) == source.pk
+    assert events() == []
+    set_source(archived, None)
+    make_server(client=archived, status="ready")
+    make_server(client=archived, status="ready")
+    archived.refresh_from_db()
+    assert business_source_missing(archived) is False  # no warning on an archived client: nobody can choose
 
 
 # --- the backfill: the beat sweep -----------------------------------------------------------------------------------

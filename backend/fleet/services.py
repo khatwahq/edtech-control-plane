@@ -35,7 +35,7 @@ from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import CLIENT_READERS, Client, ClientContact, MaintenanceWindow, Server, ready_server_ids
+from .models import CLIENT_READERS, IN_SERVICE, Client, ClientContact, MaintenanceWindow, Server, in_service_server_ids
 
 HOST_KEY_PURPOSE = "servers.set_host_key"
 CLIENT_FIELDS = (
@@ -586,17 +586,20 @@ def _usable_source(client: Client, server_id) -> bool:
 
 def _settle_source(client: Client) -> tuple | None:
     """The business-source rule (design/observability.md §7.3) on a client the caller holds locked (step 2b), run after
-    its servers were written: a source that left the client, was decommissioned or was archived stops being it; then a
-    client without a source whose servers include exactly one ``ready`` one (not archived) gets that one. With two or
-    more the panel does not guess: the client shows the "no business source" warning (``business_source_missing``)
-    until someone with ``servers.manage`` chooses. With none there is nothing to choose and no warning. Returns the one
-    change (a clear and a new source in the same step are one change), or None."""
+    its servers were written: a source that left the client, was decommissioned or was archived stops being it (one in
+    maintenance stays: it still reports); then a client without a source whose servers in service (``ready`` or
+    ``maintenance``, not archived) are exactly one gets that one. With two or more the panel does not guess: the client
+    shows the "no business source" warning (``business_source_missing``) until someone with ``servers.manage``
+    chooses. With none there is nothing to choose and no warning. An archived client is left alone, as the manual
+    change refuses it. Returns the one change (a clear and a new source in the same step are one change), or None."""
+    if client.status == Client.Status.ARCHIVED:
+        return None
     current = client.business_source_id
     wanted = current if current is not None and _usable_source(client, current) else None
     if wanted is None:
-        ready = ready_server_ids(client.pk)
-        if len(ready) == 1:
-            wanted = ready[0]
+        candidates = in_service_server_ids(client.pk)
+        if len(candidates) == 1:
+            wanted = candidates[0]
     if wanted == current:
         return None
     return _point_source(client, wanted)
@@ -610,10 +613,10 @@ def _settle_sources(clients: dict) -> list[tuple]:
 
 def settle_business_sources() -> int:
     """Beat, every 5 minutes, and the backfill of rows written before the rule (2026-12-07): runs ``_settle_source`` on
-    every client that may need it (no source and a ready server, or a source that is retired or no longer its), each in
+    every client not archived that may need it (no source and a server in service, or a retired source), each in
     its own transaction, audited as the system. Idempotent: a client the rule leaves alone is not written. Returns how
     many clients changed."""
-    ready = Q(servers__status=Server.Status.READY, servers__archived_at__isnull=True)
+    in_service = Q(servers__status__in=IN_SERVICE, servers__archived_at__isnull=True)
     retired = (
         Q(business_source__status=Server.Status.DECOMMISSIONED)
         | Q(business_source__archived_at__isnull=False)
@@ -621,8 +624,8 @@ def settle_business_sources() -> int:
         | ~Q(business_source__client=F("pk"))
     )
     # guard: unscoped-ok: system sweep over every client the business-source rule may change
-    candidates = Client.objects.filter(
-        Q(business_source__isnull=True) & ready | Q(business_source__isnull=False) & retired
+    candidates = Client.objects.exclude(status=Client.Status.ARCHIVED).filter(
+        Q(business_source__isnull=True) & in_service | Q(business_source__isnull=False) & retired
     )
     changed = 0
     for pk in sorted(set(candidates.values_list("pk", flat=True)), key=str):
@@ -691,7 +694,7 @@ def _set_server_archived(actor, server: Server, version, request, *, archive: bo
         server.archived_at = timezone.now() if archive else None
         server.version += 1
         server.save(update_fields=["archived_at", "version", "updated_at"])
-        sources = _settle_sources(clients)  # an archived source stops being it; a restored ready server may become it
+        sources = _settle_sources(clients)  # an archived source stops being it; a restored server may become it
         if archive:
             _record("servers.archived", request, actor, target_type="server", target_id=server.pk)
         else:
@@ -865,7 +868,7 @@ def start_maintenance(actor, server: Server, *, reason: str, until, version: int
         server.status = Server.Status.MAINTENANCE
         server.version += 1
         server.save(update_fields=["status", "version", "updated_at"])
-        sources = _settle_sources(clients)  # the other server, now the client's only ready one, may become the source
+        sources = _settle_sources(clients)  # the rule runs; a server in maintenance stays a candidate
         _record(
             "servers.maintenance_started",
             request,
@@ -895,7 +898,7 @@ def end_maintenance(actor, server: Server, *, version: int | None, request=None)
             raise Conflict("The server is not in maintenance.", "not_in_maintenance")
         rbac.require_session(actor, request)
         _close_window(server, window, timezone.now(), actor)
-        sources = _settle_sources(clients)  # maintenance -> ready: the client's only ready server becomes the source
+        sources = _settle_sources(clients)  # maintenance -> ready: the rule runs again
         _record(
             "servers.maintenance_ended",
             request,

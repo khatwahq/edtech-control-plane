@@ -140,8 +140,8 @@ export function ClientBusinessPage() {
           description={data.source_set
             ? "The client's server has not reported business numbers yet. They appear after its first report."
             : data.source_missing
-              ? "No server counts for this client: it has more than one ready server and none is chosen yet."
-              : "No server counts for this client yet. When it has one ready server, that server is chosen; staff who manage servers can choose another."}
+              ? "No server counts for this client: it has more than one server in service and none is chosen yet."
+              : "No server counts for this client yet. When it has one server in service, that server is chosen; staff who manage servers can choose another."}
         />
       ) : (
         <>

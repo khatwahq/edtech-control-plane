@@ -780,8 +780,8 @@ counts and sums, it changes nothing.
   A server answer carries only whether the server is its client's business source (`business_source`) and the client's
   version, never a number. Tests read every `servers.view` answer for business values.
 - **The "no business source" warning is a flag.** A client answer (client readers) carries `business_source_missing`
-  and the business answer carries `source_missing`: true when the client has no source and two or more ready
-  servers. Neither carries a number.
+  and the business answer carries `source_missing`: true when the client (not archived) has no source and two or
+  more servers in service (`ready` or `maintenance`). Neither carries a number.
 - **Audit:** `client.business_source_changed` with `server_id`, `previous_server_id` and `automatic` (flat values).
   An automatic change is recorded with actor `system`: the rule of design/observability.md §7.3 run by a server edit,
   a maintenance action, the expiry sweep or the business-source sweep. A refusal (403, 409 `stale_version`) is

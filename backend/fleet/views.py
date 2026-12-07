@@ -42,7 +42,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import CLIENT_READERS, READY_SERVERS, SERVER_READERS, Client, ClientContact, MaintenanceWindow, Server
+from .models import CLIENT_READERS, IN_SERVICE_SERVERS, SERVER_READERS, Client, ClientContact, MaintenanceWindow, Server
 
 
 class Pages(PageNumberPagination):
@@ -141,7 +141,7 @@ class ClientListView(_ClientView):
         clients = (
             Client.objects.for_user(request.user, _reader_key(request.user, self.read_permissions))
             .select_related("pinned_release")
-            .annotate(ready_servers=READY_SERVERS)  # the business-source warning flag, in the same query
+            .annotate(in_service_servers=IN_SERVICE_SERVERS)  # the business-source warning flag, in the same query
             .order_by(*Client._meta.ordering)  # an aggregate drops the model's default ordering
         )
         wanted = _choice(params, "status", Client.Status.values)

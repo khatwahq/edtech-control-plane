@@ -80,10 +80,10 @@ describe("Business numbers", () => {
     expect(await screen.findByText(/No server counts for this client yet/)).toBeVisible();
   });
 
-  it("warns when the client has several ready servers and no business source, numbers or not", async () => {
+  it("warns when the client has several servers in service and no business source, numbers or not", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve({ ...NOTHING, source_set: false, source_missing: true }));
     expect(await screen.findByText("No business source.")).toBeVisible();
-    expect(screen.getByText(/more than one ready server and none is chosen yet/)).toBeVisible();
+    expect(screen.getByText(/more than one server in service and none is chosen yet/)).toBeVisible();
   });
 
   it("keeps the warning above the numbers already recorded", async () => {

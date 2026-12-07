@@ -479,18 +479,21 @@ Accepted as known behaviour:
 
 Fixed in the follow-up PR:
 
-- **O5-a. The business source never drops numbers silently.** A client with exactly one ready server (not archived)
+- **O5-a. The business source never drops numbers silently.** The candidates are the client's servers **in service**:
+  `ready` or `maintenance` (a server in maintenance still reports), not archived. A client with exactly one candidate
   and no source gets that server as its source, audited `client.business_source_changed` with actor `system`
   (`automatic: true`). The rule runs wherever it can become true: a server made ready, assigned, moved, decommissioned,
   archived or restored, and maintenance started, ended by hand or expired. A beat sweep
   (`fleet.tasks.settle_business_sources`, every 5 minutes) runs it on every client as well, and it is the backfill for
-  rows written before the rule. With two or more ready servers and no source the panel does not guess: the client sheet
-  and the business page show a "no business source" warning (`business_source_missing`, `source_missing`; a flag,
-  never a number). With no ready server there is no warning: there is nothing to choose, and the first server to
-  become ready is set. A manual change keeps its version (409 `stale_version`) and audit rules.
+  rows written before the rule. With two or more candidates and no source the panel does not guess (starting
+  maintenance on one of two servers picks neither): the client sheet and the business page show a "no business
+  source" warning (`business_source_missing`, `source_missing`; a flag, never a number). With no candidate there is no
+  warning: there is nothing to choose, and the first server to come into service is set. A source in maintenance stays
+  the source. **An archived client is left alone** by the rule and the sweep (no change, no warning), as the manual
+  change refuses it. A manual change keeps its version (409 `stale_version`) and audit rules.
 - **O5-b.** A decommissioned or archived source, or one taken off its client, stops being the source in the same
-  transaction; then the rule above runs again (one remaining ready server becomes the source, several show the
-  warning).
+  transaction; then the rule above runs again: one remaining candidate becomes the source (also one in maintenance, so
+  its numbers keep counting), several show the warning.
 - **O5-d.** The `BusinessDay` lock is in DEVELOPMENT.md's lock order (step 2e).
 - **O4-c.** `seed_status_demo` marks its clients and servers (a fixed note, `monitoring.demo.MARK`). It refuses, with
   nothing written, when a client or server with one of its names exists without the mark. The `DEBUG` and not-`prod`
@@ -507,7 +510,7 @@ Design gaps in design/observability.md, each for the PR named:
   428; stale, 409 `stale_version`; audited `client.business_source_changed`.
 - **3f. The deploy engine switches the business source** (deferred by O5; decision 17, design/observability.md
   §7.3). When a replacement server takes over a client, the deploy engine sets `Client.business_source` to it. Until
-  then the source is set by the system when the client has exactly one ready server, cleared when the server leaves
+  then the source is set by the system when the client has exactly one server in service, cleared when it leaves
   the client or is decommissioned or archived, and changed by hand with `servers.manage` (the follow-up of 2026-12-07
   above).
 - **Before O2. A rotation that is never confirmed** (note 3). Both tokens stay live with no end date; only a warning
