@@ -34,7 +34,8 @@ case "$1" in
   fetch) exit "${FAKE_FETCH_RC:-0}" ;;
   cat-file) exit "${FAKE_CATFILE_RC:-0}" ;;
   merge-base)
-    if [ "$4" = origin/main ]; then exit "${FAKE_ON_MAIN_RC:-0}"; fi
+    if [ "$4" = refs/remotes/origin/main ]; then exit "${FAKE_ON_MAIN_RC:-0}"; fi
+    if [ "$4" = origin/main ]; then exit 99; fi  # the short name: never used
     exit "${FAKE_OLDER_RC:-1}" ;;
   checkout)
     # where HEAD lands: the commit asked for, or FAKE_CHECKOUT_LANDS (what a same-named branch would give)
@@ -380,3 +381,35 @@ def test_bad_settings_are_refused_before_any_step(update, name, value):
     assert result.returncode == 2
     assert name in last_line(result)
     assert calls == []
+
+
+def test_merged_means_on_the_remote_tracking_branch_by_its_full_name(update):
+    result, calls = update(COMMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"git -C {update.deploy.parent} merge-base --is-ancestor {COMMIT} refs/remotes/origin/main" in calls
+    assert not [c for c in calls if c.endswith(" origin/main") and "refs/remotes/" not in c]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is needed")
+def test_git_itself_prefers_a_local_branch_called_origin_main(tmp_path):
+    """Why update.sh names refs/remotes/origin/main in full: with real git, a local branch called "origin/main" wins
+    over the remote-tracking branch, so a commit that was never merged would pass the "on origin/main" check."""
+    upstream, clone = tmp_path / "upstream", tmp_path / "clone"
+    env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.test"]
+
+    def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=env, check=check)
+
+    upstream.mkdir()
+    git(upstream, "init", "-q", "-b", "main")
+    git(upstream, *who, "commit", "-q", "--allow-empty", "-m", "merged")
+    subprocess.run(["git", "clone", "-q", str(upstream), str(clone)], env=env, check=True, capture_output=True)
+    git(clone, *who, "commit", "-q", "--allow-empty", "-m", "never merged")
+    planted = git(clone, "rev-parse", "HEAD").stdout.strip()
+    git(clone, "branch", "origin/main", planted)  # a local branch named like the remote-tracking one
+
+    short = git(clone, "merge-base", "--is-ancestor", planted, "origin/main", check=False)
+    full = git(clone, "merge-base", "--is-ancestor", planted, "refs/remotes/origin/main", check=False)
+    assert short.returncode in (0,)  # the trap: the unmerged commit looks merged
+    assert full.returncode in (1,)  # what update.sh asks: not on the remote's main

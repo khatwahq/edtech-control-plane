@@ -120,7 +120,8 @@ main() {
     git -C "$repo" fetch origin || finish 4 "STOPPED: git fetch failed; the code and the database are unchanged"
     git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null \
         || finish 4 "STOPPED: commit $commit not found after the fetch; the code and the database are unchanged"
-    git -C "$repo" merge-base --is-ancestor "$commit" origin/main \
+    # The full name: a local branch or tag called "origin/main" would otherwise win over the remote-tracking branch.
+    git -C "$repo" merge-base --is-ancestor "$commit" refs/remotes/origin/main \
         || finish 4 "STOPPED: commit $commit is not on origin/main (not merged); the code and the database are unchanged"
     if [ "$commit" != "$current" ] && git -C "$repo" merge-base --is-ancestor "$commit" "$current"; then
         finish 4 "STOPPED: commit $commit is older than the current $current; going back is RUNBOOK step 18, 'To go back'"
