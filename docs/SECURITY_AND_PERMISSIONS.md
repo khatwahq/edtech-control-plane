@@ -676,7 +676,8 @@ dangerous: reading an alert changes nothing, and acknowledging one records who h
 No route opens, resolves or deletes an alert: the code that watches a condition does. Locks: the actor's row (step 1),
 the alert (step 2d), the session, then the audit event. Audit: `alert.opened`, `alert.escalated`, `alert.resolved`
 (actor `system`), `alert.acknowledged` (the actor; a 403 or a stale version is recorded as refused), `notification.failed`,
-`audit.anchor_queued`; each carries the kind, severity and subject, or the channel and a fixed error code, never a text,
+`audit.anchor_queued`, `notification.test_queued` (the host command `send_test_messages`, actor `host`, the channels
+only); each carries the kind, severity and subject, or the channel and a fixed error code, never a text,
 a body, an address or the Telegram token.
 
 **The Telegram token** (`TELEGRAM_BOT_TOKEN`) and chat (`TELEGRAM_CHAT_ID`) come from the environment only, with no

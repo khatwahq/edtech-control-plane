@@ -202,3 +202,6 @@ _register(
     "notification.failed", "Alert message not delivered after every attempt", "channel", "event", "attempts", "error"
 )
 _register("audit.anchor_queued", "Audit chain head queued for Telegram (the daily anchor)", "seq")
+_register(
+    "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
+)
