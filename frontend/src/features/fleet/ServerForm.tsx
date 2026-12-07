@@ -9,18 +9,19 @@ import { Field, FormError } from "@/components/ui/field";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
 import { type ClientChoice, NEXT_STATUS, type Server, type ServerInput, useCreateServerMutation, useUpdateServerMutation } from "./fleetApi";
-import { hostAccess } from "./hostRules";
-import { HostWarning } from "./HostWarning";
+import { SelectableValue } from "./SelectableValue";
 import { SERVER_STATUS_LABELS } from "./labels";
 import { type Draft, toPayload, useVersionedDraft, withoutKeys } from "./versionedDraft";
 
 const NUMBERS = ["vcpu", "ram_mb", "disk_gb"];
 const DATES = ["renewal_date"];
+// Never sent from this form: the API refuses them here (403 host_key_permission_required), at any status and at create.
 const HOST_FIELDS = ["address", "ssh_host_key_fingerprint"];
 
 function toDraft(server?: Server): Draft {
@@ -29,7 +30,7 @@ function toDraft(server?: Server): Draft {
     label: text(server?.label), provider: text(server?.provider), provider_ref: text(server?.provider_ref), plan: text(server?.plan), region: text(server?.region), os: text(server?.os),
     vcpu: text(server?.vcpu), ram_mb: text(server?.ram_mb), disk_gb: text(server?.disk_gb),
     renewal_date: text(server?.renewal_date), notes: text(server?.notes), status: server?.status ?? "planned",
-    address: text(server?.address), ssh_host_key_fingerprint: text(server?.ssh_host_key_fingerprint), client: text(server?.client),
+    client: text(server?.client),
   };
 }
 
@@ -47,10 +48,10 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
   const [error, setError] = useState<unknown>(null);
   const saving = creating.isLoading || updating.isLoading;
   const fields = fieldErrors(error);
-  // The address and the fingerprint are in this form only while the server is planned (servers.manage); afterwards they
-  // change only through the host-key action, with servers.set_host_key and a fresh step-up.
-  const hostInForm = hostAccess(me, base) === "form";
-  const editable = withoutKeys(changes, ["client", ...(hostInForm ? [] : HOST_FIELDS)]);
+  // The address and the fingerprint are read only here, for everyone: they change only through "Set address and host
+  // key" (servers.set_host_key, a fresh step-up and a 1-hour hold).
+  const setsHostKey = hasPermission(me, "servers.set_host_key");
+  const editable = withoutKeys(changes, ["client", ...HOST_FIELDS]);
   const nextStatuses = base ? [base.status, ...NEXT_STATUS[base.status]] : [];
 
   async function submit(event: FormEvent) {
@@ -58,7 +59,7 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
     if (saving) return;
     setError(null);
     if (!base) {
-      const filled = Object.fromEntries(Object.entries(withoutKeys(draft, ["status"])).filter(([, value]) => value));
+      const filled = Object.fromEntries(Object.entries(withoutKeys(draft, ["status", ...HOST_FIELDS])).filter(([, value]) => value));
       const result = await create(toPayload(filled, { numbers: NUMBERS, dates: DATES }) as ServerInput & { label: string });
       if (result.error) setError(result.error);
       else { toast.success("Server created."); onDone(); }
@@ -118,20 +119,30 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
           value={draft.client ?? ""} onValueChange={(value) => set("client")({ target: { value } })}
           options={[{ value: "", label: "No client (inventory)" }, ...clients.map((client) => ({ value: client.id, label: client.name }))]} />
       )}
-      {hostInForm ? (
-        <fieldset className="space-y-3 rounded-lg border border-border p-3">
-          <legend className="px-1 text-sm font-medium text-gray-900">Address and SSH host key</legend>
-          <HostWarning />
-          {text("address", "Address", { maxLength: 253, dir: "ltr", placeholder: "IPv4 or IPv6 address", inputMode: "text" })}
-          {text("ssh_host_key_fingerprint", "SSH host-key fingerprint (public)", { maxLength: 50, dir: "ltr", placeholder: "SHA256:…" })}
-          <p className="text-xs text-gray-500">Editable here only while the server is planned.</p>
-        </fieldset>
-      ) : base && (
+      <section aria-labelledby="form-host-heading" className="space-y-2 rounded-lg border border-border p-3">
+        <h3 id="form-host-heading" className="text-sm font-medium text-gray-900">Address and SSH host key</h3>
+        {base && (
+          <dl className="space-y-1 text-sm">
+            <div className="grid grid-cols-3 gap-2">
+              <dt className="text-gray-500">Address</dt>
+              <dd className="col-span-2"><SelectableValue value={base.address} label="Address" /></dd>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <dt className="text-gray-500">Host-key fingerprint (public)</dt>
+              <dd className="col-span-2"><SelectableValue value={base.ssh_host_key_fingerprint} label="Fingerprint" /></dd>
+            </div>
+          </dl>
+        )}
         <p className="text-xs text-gray-500">
-          The address and the SSH host key are not in this form: once a server is provisioned they change only through
-          &quot;Change address or host key&quot;, which needs servers.set_host_key and a fresh authenticator code.
+          {setsHostKey
+            ? base
+              ? "Read only in this form. Change them with “Set address and host key” on the server's page: it asks for a fresh authenticator code and starts a 1-hour hold."
+              : "Not set here. Once the server is created, set them with “Set address and host key” on its page: it asks for a fresh authenticator code and starts a 1-hour hold."
+            : base
+              ? "Read only. Only someone with servers.set_host_key can change them, with a fresh authenticator code."
+              : "Not set here: someone with servers.set_host_key sets them once the server is created."}
         </p>
-      )}
+      </section>
       <Field label="Notes" hint="No passwords, keys or other secrets: they never belong in the panel.">
         <Textarea rows={3} maxLength={1000} value={draft.notes} onChange={set("notes")} />
       </Field>
