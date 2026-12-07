@@ -17,7 +17,7 @@ from Q5 are the setup-script comment and Q10 (ufw source restriction).
 | First-install role set | 4 roles (SECURITY_AND_PERMISSIONS.md §6.3); 3 more in the Later list |
 | deploy.sh and a dropped SSH session | platform PR #37 (head `44c8518`), **merged** into main as `12bec79` (P1); re-test against it in phase 2.5 |
 
-## Q1. Registry: Zot with static per-client pull accounts (decide in phase 2)
+## Q1. Registry: Zot with static per-client pull accounts (decide in phase 2; buildable plan and decisions in design/registry.md)
 
 Requirement: each client account may **pull only** `edtech/edtech-backend`, `edtech/edtech-frontend-<slug>` and
 `edtech/edtech-dashboard-<slug>`; pushing is done by a separate mirror account kept only in the worker, without tag overwrite;
