@@ -2,19 +2,22 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { meWith } from "@/test/api";
-import { fleetRow, fleetStatus } from "@/test/fixtures/status";
+import { fleetRow, fleetStatus, NOW } from "@/test/fixtures/status";
 import { renderApp } from "@/test/renderApp";
 
 const ROWS = [
-  fleetRow({ id: "s2", label: "web-2", state: "down", worst: 2, alerts: { critical: 1, warning: 2, info: 0 }, cpu_pct: 97, report_fresh: false }),
+  fleetRow({
+    id: "s2", label: "web-2", state: "down", worst: 2, alerts: { critical: 1, warning: 2, info: 0 }, cpu_pct: 97, report_fresh: false,
+    last_report_at: new Date(Date.parse(NOW) - 12 * 60_000).toISOString(),
+  }),
   fleetRow(),
 ];
 
-function serve(costs = false) {
+function serve(costs = false, rows = ROWS) {
   return (_request: Request, url: URL) => {
     if (url.pathname !== "/api/monitoring/fleet/") return undefined;
     const state = url.searchParams.get("state");
-    return Response.json(fleetStatus(state ? ROWS.filter((row) => row.state === state) : ROWS, costs));
+    return Response.json(fleetStatus(state ? rows.filter((row) => row.state === state) : rows, costs));
   };
 }
 
@@ -29,9 +32,11 @@ describe("Fleet status page", () => {
     const rows: [HTMLElement, HTMLElement] = [first, second];
     expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["web-2", "web-1"]);
     expect(within(rows[0]).getByText("Down")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("1 critical")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Critical")).toHaveAttribute("data-severity", "critical");
+    expect(within(rows[0]).getByText("1 critical · 2 warning")).toBeInTheDocument();
     expect(within(rows[0]).getByText("stale")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Healthy")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Up")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("None")).toBeInTheDocument();
     expect(within(rows[0]).getByRole("link")).toHaveAttribute("href", "/fleet/servers/s2/status");
     expect(screen.getByText("Servers watched")).toBeInTheDocument();
     expect(screen.getByText("Renewing within 14 days")).toBeInTheDocument();
@@ -41,7 +46,7 @@ describe("Fleet status page", () => {
     const user = userEvent.setup();
     const { fetch, router } = renderApp("/fleet/status", meWith("servers.view"), serve());
     await screen.findByRole("table", { name: "Fleet status" });
-    await user.click(screen.getByRole("combobox", { name: "State" }));
+    await user.click(screen.getByRole("combobox", { name: "Reachability" }));
     await user.click(await screen.findByRole("option", { name: "Down" }));
     await waitFor(() => expect(router.state.location.search).toBe("?state=down"));
     await waitFor(() => expect(fleetCalls(fetch).at(-1)!.searchParams.get("state")).toBe("down"));
@@ -63,13 +68,95 @@ describe("Fleet status page", () => {
     renderApp("/fleet/status", meWith("servers.view"), serve(true));
     await screen.findByRole("table", { name: "Fleet status" });
     expect(screen.queryByRole("columnheader", { name: "Monthly cost" })).toBeNull();
-    expect(screen.queryByText("26.99 EUR")).toBeNull();
+    expect(screen.queryByText("EUR 26.99")).toBeNull();
+    expect(screen.queryByLabelText("Monthly cost by currency")).toBeNull();
   });
 
   it("shows the monthly cost column to a holder of servers.costs", async () => {
     renderApp("/fleet/status", meWith("servers.view", "servers.costs"), serve(true));
     expect(await screen.findByRole("columnheader", { name: "Monthly cost" })).toBeInTheDocument();
-    expect(screen.getAllByText("26.99 EUR")).toHaveLength(2);
+    expect(screen.getAllByText("EUR 26.99")).toHaveLength(2);
+    expect(screen.getByLabelText("Monthly cost by currency")).toHaveTextContent("EUR 53.98");
+  });
+
+  it("shows each cost with its currency, the period it is billed in, and one subtotal per currency, never a converted total", async () => {
+    const rows = [
+      fleetRow({ id: "s1", label: "web-1", monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } }),
+      fleetRow({ id: "s2", label: "web-2", monthly_cost: { amount: "1075.10", currency: "USD", period: "month", billed: "1075.10" } }),
+      fleetRow({ id: "s3", label: "web-3", monthly_cost: { amount: "26.99", currency: "EUR", period: "month", billed: "26.99" } }),
+      fleetRow({ id: "s4", label: "web-4", monthly_cost: null }),
+    ];
+    renderApp("/fleet/status", meWith("servers.view", "servers.costs"), serve(true, rows));
+    const table = within(await screen.findByRole("table", { name: "Fleet status" }));
+    const [, yearly, monthly, euro, none] = table.getAllByRole("row") as HTMLElement[];
+    expect(within(yearly!).getByText("USD 45.00")).toBeInTheDocument();
+    expect(within(yearly!).getByText("billed yearly: USD 540.00")).toBeInTheDocument();
+    expect(within(monthly!).getByText("USD 1,075.10")).toBeInTheDocument();
+    expect(within(monthly!).queryByText(/billed/)).toBeNull();
+    expect(within(euro!).getByText("EUR 26.99")).toBeInTheDocument();
+    expect(within(none!).getAllByText("—").length).toBeGreaterThan(0);
+    // the subtotals add the decimal strings exactly, per currency, sorted by currency
+    expect(screen.getByLabelText("Monthly cost by currency")).toHaveTextContent(
+      "Monthly cost of these servers, by currency (not converted):EUR 26.99 · USD 1,120.10");
+  });
+
+  it("dims the last values of a server that is down or silent, and says how old they are", async () => {
+    const rows = [
+      ...ROWS,
+      fleetRow({ id: "s3", label: "web-3", state: "silent", last_report_at: new Date(Date.parse(NOW) - 30 * 60_000).toISOString(), report_fresh: false, p95_ms: null }),
+    ];
+    renderApp("/fleet/status", meWith("servers.view"), serve(false, rows));
+    const table = within(await screen.findByRole("table", { name: "Fleet status" }));
+    const [, down, up, silent] = table.getAllByRole("row") as HTMLElement[];
+    expect(down).toHaveAttribute("data-stale", "true");
+    // CPU, memory, disk and p95, each dimmed, without its level colour, and with its age
+    const old = down!.querySelectorAll("[data-stale]");
+    expect(old).toHaveLength(4);
+    for (const cell of old) {
+      expect(cell).toHaveTextContent(/as of 12 min ago$/);
+      expect(cell.firstElementChild).toHaveClass("text-gray-500");
+      expect(cell.firstElementChild).not.toHaveClass("text-red-600");
+    }
+    expect(within(down!).getByText("97 %")).toBeInTheDocument();
+    // a silent server's p95 was never measured: "—" needs no age
+    expect(silent!.querySelectorAll("[data-stale]")).toHaveLength(3);
+    expect(within(silent!).getAllByText("30 min ago")).toHaveLength(4);
+    expect(up).not.toHaveAttribute("data-stale");
+    expect(up!.querySelectorAll("[data-stale]")).toHaveLength(0);
+  });
+
+  it("shows a server that answers but has a critical alert as Up with a Critical worst alert, never as fine", async () => {
+    const rows = [fleetRow({ alerts: { critical: 1, warning: 0, info: 0 }, worst: 3 })];
+    renderApp("/fleet/status", meWith("servers.view"), serve(false, rows));
+    const table = within(await screen.findByRole("table", { name: "Fleet status" }));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent).slice(0, 3)).toEqual(["Server", "Worst alert", "Reachability"]);
+    const [, row] = table.getAllByRole("row") as HTMLElement[];
+    expect(within(row!).getByText("Up")).toBeInTheDocument();
+    expect(within(row!).getByText("Critical")).toHaveAttribute("data-severity", "critical");
+    expect(within(row!).getByText("1 critical")).toBeInTheDocument();
+    expect(within(row!).queryByText("Healthy")).toBeNull();
+  });
+
+  it("shows the last report relative, with the exact Cairo time on hover and on keyboard focus", async () => {
+    const user = userEvent.setup();
+    renderApp("/fleet/status", meWith("servers.view"), serve());
+    const table = within(await screen.findByRole("table", { name: "Fleet status" }));
+    const time = table.getByText("1 min ago");
+    expect(time.tagName).toBe("TIME");
+    expect(time).toHaveAttribute("dateTime", "2026-12-07T09:59:00.000Z");
+    time.focus();
+    expect(time).toHaveFocus();
+    // 09:59 UTC is 11:59 in Cairo (UTC+2 in December), whatever the browser's own zone
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("7 Dec 2026, 11:59 Cairo time");
+    await user.keyboard("{Escape}");
+  });
+
+  it("has the compact page banner of the Operations pages", async () => {
+    renderApp("/fleet/status", meWith("servers.view"), serve());
+    const banner = (await screen.findByRole("heading", { name: "Fleet status", level: 2 })).closest("section");
+    expect(banner).toHaveAttribute("data-variant", "compact");
+    expect(banner).toHaveClass("h-12");
+    expect(banner!.querySelector("img")).toBeNull();
   });
 
   it("says so when no server matches the filters", async () => {

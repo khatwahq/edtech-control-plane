@@ -7,12 +7,14 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryError } from "@/components/ui/query-error";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { RelativeDay, RelativeTime } from "@/components/ui/when";
+import { cairoToday } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
 import { AlertLimits } from "./AlertLimits";
 import type { Series } from "./LineChartCard";
-import { ago, bytes, percent, trim, when, worstBadge } from "./format";
-import { RangeSwitch, Section, ValueBadge, ValueRows } from "./parts";
+import { bytes, isStale, money, percent, PERIOD_LABELS, trim, worstBadge } from "./format";
+import { MaybeStale, RangeSwitch, Section, ValueBadge, ValueRows } from "./parts";
 import { RoutesTable } from "./RoutesTable";
 import {
   type ChartGroup, type ChartRange, type ServerStatus, type StatusTab, type ValueRow, useGetServerHistoryQuery,
@@ -56,8 +58,8 @@ function RowsCard({ data, tab, icon, title, subtitle, rows }: {
   const shown = rows ?? data.tabs[tab];
   return (
     <Section id={`${tab}-values`} icon={icon} title={title} badge={worstBadge(shown)}
-      subtitle={`${subtitle ? `${subtitle} · ` : ""}last check ${ago(data.last_check, data.now)}`}>
-      <ValueRows rows={shown} now={data.now} label={title} />
+      subtitle={<>{subtitle ? `${subtitle} · ` : ""}last check <RelativeTime value={data.last_check} now={data.now} /></>}>
+      <ValueRows rows={shown} now={data.now} label={title} state={data.state} />
     </Section>
   );
 }
@@ -148,11 +150,15 @@ function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boole
     ["Operating system", server.os || "—"],
     ["Installed release", server.installed_release_tag ?? "not recorded"],
     ["Host-key fingerprint", server.ssh_host_key_fingerprint ? <code dir="ltr" className="break-all text-xs">{server.ssh_host_key_fingerprint}</code> : "not recorded"],
-    ["Renewal", server.renewal_date ?? "—"],
+    ["Renewal", <RelativeDay value={server.renewal_date} today={cairoToday(new Date(data.now))} />],
   ];
   if (seesCosts) {
     const cost = server.cost;
-    facts.push(["Cost", cost ? `${cost.amount} ${cost.currency} per ${cost.period} (${cost.monthly} a month)` : "not recorded"]);
+    facts.push(["Cost", cost
+      ? cost.period === "month"
+        ? `${money(cost.amount, cost.currency)} a month`
+        : `${money(cost.amount, cost.currency)} billed ${PERIOD_LABELS[cost.period] ?? cost.period} (${money(cost.monthly, cost.currency)} a month)`
+      : "not recorded"]);
   }
   const uptime: [string, number | null][] = [["24 hours", data.uptime["24h"]], ["7 days", data.uptime["7d"]], ["30 days", data.uptime["30d"]], ["1 year", data.uptime["365d"]]];
   return (
@@ -187,7 +193,7 @@ function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boole
                 <li key={alert.kind} className="flex items-start justify-between gap-3 px-5 py-3">
                   <div className="min-w-0">
                     <p className="text-sm text-gray-900 break-words">{alert.text}</p>
-                    <p className="text-xs text-gray-500">{alert.kind} · opened {ago(alert.opened_at, data.now)}{alert.acknowledged ? " · acknowledged" : ""}</p>
+                    <p className="text-xs text-gray-500">{alert.kind} · opened <RelativeTime value={alert.opened_at} now={data.now} />{alert.acknowledged ? " · acknowledged" : ""}</p>
                   </div>
                   <ValueBadge badge={alert.severity === "critical" ? "critical" : alert.severity === "warning" ? "warning" : "muted"} />
                 </li>
@@ -199,8 +205,8 @@ function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boole
       <Section id="outages" icon={Timer} title="Outages" subtitle="Seen by the outside probe: three failures in a row">
         <DataTable label="Outages" headings={["Started", "Ended", "Lasted", "First failing check"]} empty="No outage recorded."
           rows={data.outages.map((outage) => [
-            when(outage.started_at),
-            outage.ended_at ? when(outage.ended_at) : <ValueBadge badge="critical" />,
+            <RelativeTime value={outage.started_at} now={data.now} />,
+            outage.ended_at ? <RelativeTime value={outage.ended_at} now={data.now} /> : <ValueBadge badge="critical" />,
             outage.seconds >= 3600 ? `${trim(outage.seconds / 3600, 1)} h` : `${Math.max(1, Math.round(outage.seconds / 60))} min`,
             outage.probe,
           ])} />
@@ -223,7 +229,7 @@ function InfrastructureTab({ data, poll }: { data: ServerStatus; poll: number })
             percent(c.cpu_pct),
             `${bytes(c.mem_used)} of ${bytes(c.mem_limit)}`,
             `${c.restarts_24h ?? "—"}`,
-            c.started_at ? ago(c.started_at, data.now) : "—",
+            <RelativeTime value={c.started_at} now={data.now} empty="—" />,
             <span className="text-xs text-gray-500" dir="ltr">{c.image}</span>,
           ])} />
       </Section>
@@ -269,20 +275,25 @@ function DatabaseTab({ data, poll }: { data: ServerStatus; poll: number }) {
 function AppTab({ data, poll }: { data: ServerStatus; poll: number }) {
   const values = Object.fromEntries(data.tabs.app.map((row) => [row.key, row]));
   const p95 = data.tabs.app.find((row) => row.key === "app_p95");
-  const tiles: [string, string][] = [
-    ["Requests / min", values.app_rpm?.value ?? "—"],
-    ["Mean", values.app_mean?.value ?? "—"],
-    ["p95", p95?.value ?? "—"],
-    ["Active sessions", values.app_sessions?.value ?? "—"],
+  const tiles: [string, ValueRow | undefined][] = [
+    ["Requests / min", values.app_rpm],
+    ["Mean", values.app_mean],
+    ["p95", p95],
+    ["Active sessions", values.app_sessions],
   ];
   return (
     <div className="space-y-4">
       <RowsCard data={data} tab="app" icon={Zap} title="App performance" subtitle="Request metrics of the last hour" />
       <section aria-label="Requests now" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {tiles.map(([label, value]) => (
+        {tiles.map(([label, row]) => (
           <div key={label} className="rounded-xl border border-border bg-white p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-            <p className="mt-1 text-xl font-semibold text-gray-900 tabular-nums" dir="ltr">{value}</p>
+            <div className="mt-1">
+              <MaybeStale stale={!!row && isStale(row, data.state)} at={row?.checked_at ?? null} now={data.now}
+                className="text-xl font-semibold text-gray-900 tabular-nums">
+                <span dir="ltr">{row?.value ?? "—"}</span>
+              </MaybeStale>
+            </div>
           </div>
         ))}
       </section>
@@ -329,7 +340,7 @@ function BackupsTab({ data }: { data: ServerStatus }) {
         <DataTable label="Backup runs" headings={["Kind", "When", "Result", "Size", "Dump entries"]} empty="No backup reported yet."
           rows={data.backups.map((run) => [
             <span className="capitalize">{run.kind === "predeploy" ? "pre-deploy" : run.kind === "offsite" ? "off-site" : run.kind}</span>,
-            when(run.stamp),
+            <RelativeTime value={run.stamp} now={data.now} />,
             <ValueBadge badge={run.ok ? "healthy" : "critical"} />,
             bytes(run.size),
             `${run.dump_entries ?? "—"}`,
@@ -374,9 +385,11 @@ function RuntimeTab({ data }: { data: ServerStatus }) {
       <Section id="maintenance-windows" icon={Wrench} title="Maintenance windows" subtitle="Alerts are muted inside a window (never a failed backup or the features file)">
         <DataTable label="Maintenance windows" headings={["Started", "Planned end", "Ended", "Reason"]} empty="No maintenance window recorded."
           rows={data.maintenance.map((window) => [
-            when(window.started_at),
-            when(window.planned_end),
-            window.ended_at ? `${when(window.ended_at)}${window.ended_by_system ? " (at its planned end)" : ""}` : <ValueBadge badge="muted" />,
+            <RelativeTime value={window.started_at} now={data.now} />,
+            <RelativeTime value={window.planned_end} now={data.now} />,
+            window.ended_at
+              ? <><RelativeTime value={window.ended_at} now={data.now} />{window.ended_by_system ? " (at its planned end)" : ""}</>
+              : <ValueBadge badge="muted" />,
             <span className="whitespace-normal">{window.reason}</span>,
           ])} />
       </Section>

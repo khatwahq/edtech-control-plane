@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Count, Q, Sum
@@ -136,6 +136,27 @@ def count(value: float | None) -> str:
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
+
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _day(value: date) -> str:
+    """A calendar day as the pages write it: "9 Feb 2027" (never 2/9/2027)."""
+    return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
+
+
+def _expiry(value: str) -> str:
+    """A reported expiry stamp as a Cairo calendar day ("27 Dec 2026"), or the stamp as sent if it does not parse."""
+    at = stamp(value)
+    return value if at is None else _day(timezone.localtime(at).date())
+
+
+def _at(value: datetime) -> str:
+    """An instant in the panel's zone (Africa/Cairo, settings.TIME_ZONE), as the pages write it:
+    "7 Dec 2026, 16:18 Cairo time"."""
+    local = timezone.localtime(value)
+    return f"{_day(local.date())}, {local:%H:%M} Cairo time"
 
 
 # --- rows ------------------------------------------------------------------------------------------------------------
@@ -342,7 +363,7 @@ def _tls_row(ctx: Context) -> Row:
         )
     days = (health.tls_not_after - ctx.now).total_seconds() / 86400
     level = CRITICAL if days < TLS_CRITICAL_DAYS else WARNING if days < TLS_WARNING_DAYS else HEALTHY
-    detail = f"expires {health.tls_not_after:%Y-%m-%d}"
+    detail = f"expires {_day(timezone.localtime(health.tls_not_after).date())}"
     if health.tls_missing:
         detail += " · not covered: " + ", ".join(health.tls_missing)
         level = level if level == CRITICAL else WARNING
@@ -373,7 +394,7 @@ def _agent_row(ctx: Context) -> Row:
         "agent",
         "Agent report",
         f"{duration(silent.total_seconds())} ago",
-        f"last live report {ctx.report_at:%Y-%m-%d %H:%M} UTC · the agent reports every 60 s",
+        f"last live report {_at(ctx.report_at)} · the agent reports every 60 s",
         AGENT,
         ctx.report_at,
         fresh=True,  # this row is the freshness itself
@@ -401,7 +422,7 @@ def _renewal_row(ctx: Context) -> Row:
         "renewal",
         "Provider renewal",
         value,
-        f"{day:%Y-%m-%d} · {ctx.server.provider or 'no provider'}",
+        f"{_day(day)} · {ctx.server.provider or 'no provider'}",
         PANEL,
         None,
         limits=limits,
@@ -729,11 +750,11 @@ def _backup_rows(ctx: Context, newest: dict) -> list[Row]:
             value, detail = "none reported", ""
         else:
             value = f"{duration((ctx.now - run.stamp).total_seconds())} ago" + ("" if run.ok else " (failed)")
-            detail = f"{run.stamp:%Y-%m-%d %H:%M} UTC · {size(run.size_bytes)}"
+            detail = f"{_at(run.stamp)} · {size(run.size_bytes)}"
             if run.dump_entries is not None:
                 detail += f" · {count(run.dump_entries)} dump entries"
             if not run.ok and ok_run is not None:
-                detail += f" · last good {ok_run.stamp:%Y-%m-%d %H:%M} UTC"
+                detail += f" · last good {_at(ok_run.stamp)}"
         level = HEALTHY
         if run is not None and not run.ok:
             level = CRITICAL
@@ -784,7 +805,7 @@ def _deploy(ctx: Context) -> list[Row]:
         "installed",
         "Installed version (panel record)",
         recorded or "not recorded",
-        f"recorded {ctx.server.installed_recorded_at:%Y-%m-%d}" if ctx.server.installed_recorded_at else "",
+        f"recorded {_at(ctx.server.installed_recorded_at)}" if ctx.server.installed_recorded_at else "",
         PANEL,
     )
     version = info_row(
@@ -806,7 +827,7 @@ def _deploy(ctx: Context) -> list[Row]:
             "Features file",
             features["state"] or "—",
             f"version {features['version']} · "
-            + (f"expires {features['expires_at'][:10]} ({days} days left)" if days is not None else "no expiry")
+            + (f"expires {_expiry(features['expires_at'])} ({days} days left)" if days is not None else "no expiry")
             + f" · {len(features['keys'])} features enabled",
             number=days,
         )
@@ -818,10 +839,11 @@ def _jobs(ctx: Context) -> list[Row]:
     v, d = ctx.values, ctx.detail
     queues = d.get("queues") or []
     beat = d.get("beat_last_run")
-    beat_ago = None
+    beat_ago = beat_text = None
     if beat:
         at = stamp(beat)
         beat_ago = None if at is None else (ctx.now - at).total_seconds()
+        beat_text = None if at is None else _at(at)
 
     def yes_no(name, yes="up", no="down"):
         flag = v.get(name)
@@ -837,7 +859,7 @@ def _jobs(ctx: Context) -> list[Row]:
         ),
         rule_row(ctx, "jobs_failed", "jobs_failed", "Tasks failed (last hour)", count(v.get("jobs_failed_1h"))),
         info_row(
-            ctx, "beat", "Scheduler last run", "—" if beat_ago is None else f"{duration(beat_ago)} ago", beat or ""
+            ctx, "beat", "Scheduler last run", "—" if beat_ago is None else f"{duration(beat_ago)} ago", beat_text or ""
         ),
         info_row(
             ctx,
@@ -876,7 +898,7 @@ def _runtime(ctx: Context) -> list[Row]:
             "maintenance",
             "Maintenance",
             "in maintenance" if window else "not in maintenance",
-            f"{window.reason} · until {window.planned_end:%Y-%m-%d %H:%M} UTC · alerts muted" if window else "",
+            f"{window.reason} · until {_at(window.planned_end)} · alerts muted" if window else "",
             PANEL,
             level=HEALTHY,
         ),
@@ -1340,7 +1362,17 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
         }
         if costs:
             cost = _cost(server)
-            row["monthly_cost"] = {"amount": cost["monthly"], "currency": cost["currency"]} if cost else None
+            # the cost a month, and the amount as billed each period, so the page can say "billed yearly: USD 540.00"
+            row["monthly_cost"] = (
+                {
+                    "amount": cost["monthly"],
+                    "currency": cost["currency"],
+                    "period": cost["period"],
+                    "billed": cost["amount"],
+                }
+                if cost
+                else None
+            )
         rows.append(row)
 
     summary = {

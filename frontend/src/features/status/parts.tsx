@@ -2,16 +2,21 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { SEVERITY_LOOK } from "@/components/ui/severity";
+import { RelativeTime } from "@/components/ui/when";
 import { cn } from "@/lib/utils";
 
-import { RANGE_LABELS, sourceLine, STATE_LABELS } from "./format";
+import { isStale, LIMITS_TEXT, RANGE_LABELS, SOURCES, STATE_LABELS } from "./format";
 import type { Badge, ChartRange, HealthState, ValueRow } from "./statusApi";
 
-/** A badge's look: the CRM's soft notice colours (text, surface, edge) and a dot of the same family. */
+/**
+ * A badge's look: warning and critical are the severity colours (solid amber, solid red: components/ui/severity-badge),
+ * the others the CRM's soft notice colours (text, surface, edge) with a dot of the same family.
+ */
 const BADGE_LOOK: Record<Badge, { label: string; pill: string; dot: string }> = {
   healthy: { label: "healthy", pill: "bg-green-50 text-green-700 border-green-200", dot: "bg-green-500" },
-  warning: { label: "warning", pill: "bg-amber-50 text-amber-800 border-amber-200", dot: "bg-amber-500" },
-  critical: { label: "critical", pill: "bg-red-50 text-red-700 border-red-200", dot: "bg-red-500" },
+  warning: { label: "warning", pill: SEVERITY_LOOK.warning.pill, dot: SEVERITY_LOOK.warning.dot },
+  critical: { label: "critical", pill: SEVERITY_LOOK.critical.pill, dot: SEVERITY_LOOK.critical.dot },
   stale: { label: "stale", pill: "bg-gray-50 text-gray-600 border-gray-200", dot: "bg-gray-400" },
   muted: { label: "muted", pill: "bg-blue-50 text-blue-700 border-blue-200", dot: "bg-blue-400" },
 };
@@ -45,8 +50,45 @@ export function StateBadge({ state, className }: { state: HealthState; className
   );
 }
 
-/** The rows of a section: name, detail line and source line on the left, value and badge on the right. */
-export function ValueRows({ rows, now, label }: { rows: ValueRow[]; now: string; label: string }) {
+/** "Source: server agent · last check 2 min ago · data fresh · limits: warning 80, critical 95", the time on hover. */
+export function SourceLine({ row, now }: { row: ValueRow; now: string }) {
+  const limits = row.limits ? LIMITS_TEXT(row.limits) : "";
+  return (
+    <p className="mt-0.5 text-xs text-gray-500">
+      Source: {SOURCES[row.source]}
+      {row.source !== "panel" && <> · last check <RelativeTime value={row.checked_at} now={now} /> · {row.fresh ? "data fresh" : "data stale"}</>}
+      {limits && ` · ${limits}`}
+    </p>
+  );
+}
+
+/**
+ * A value that may be old (owner, 2026-12-07): when the server is down or its agent silent, or the value's source is
+ * stale, it is dimmed and says when it was measured ("as of 12 min ago"), so it never reads as current.
+ */
+export function MaybeStale({ stale, at, now, children, className, align = "start" }: {
+  stale: boolean;
+  align?: "start" | "end";
+  at: string | null;
+  now: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  if (!stale) return <span className={className}>{children}</span>;
+  return (
+    <span data-stale="true" className={cn("inline-flex flex-col", align === "end" ? "items-end text-right" : "items-start")}>
+      <span className={cn(className, "font-normal text-gray-500")}>{children}</span>
+      <span className="text-xs font-normal text-gray-500">as of <RelativeTime value={at} now={now} empty="an unknown time" /></span>
+    </span>
+  );
+}
+
+/**
+ * The rows of a section: name, detail line and source line on the left, value and badge on the right. A value the
+ * agent or the probe measured is shown stale when its source is (`fresh` false), and an agent value is also stale
+ * while the server is down or its agent silent.
+ */
+export function ValueRows({ rows, now, label, state }: { rows: ValueRow[]; now: string; label: string; state: HealthState }) {
   return (
     <ul aria-label={label} className="divide-y divide-border">
       {rows.map((row) => (
@@ -54,10 +96,12 @@ export function ValueRows({ rows, now, label }: { rows: ValueRow[]; now: string;
           <div className="min-w-0">
             <p className="text-sm font-semibold text-gray-900">{row.name}</p>
             {row.detail && <p className="mt-0.5 text-sm text-gray-600 break-words">{row.detail}</p>}
-            <p className="mt-0.5 text-xs text-gray-500">{sourceLine(row, now)}</p>
+            <SourceLine row={row} now={now} />
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <span className="text-sm font-semibold text-gray-900 tabular-nums" dir="ltr">{row.value}</span>
+            <MaybeStale stale={isStale(row, state)} at={row.checked_at} now={now} align="end" className="text-sm font-semibold text-gray-900 tabular-nums">
+              <span dir="ltr">{row.value}</span>
+            </MaybeStale>
             <ValueBadge badge={row.badge} />
           </div>
         </li>
@@ -70,7 +114,7 @@ export function ValueRows({ rows, now, label }: { rows: ValueRow[]; now: string;
 export function Section({ icon: Icon, title, subtitle, badge, action, children, id, className }: {
   icon: LucideIcon;
   title: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   badge?: Badge;
   action?: ReactNode;
   children: ReactNode;

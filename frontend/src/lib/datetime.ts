@@ -1,0 +1,125 @@
+/**
+ * Dates and times as the panel shows them (owner, 2026-12-07): in Africa/Cairo, the panel's TIME_ZONE, whatever the
+ * browser's own zone, and unambiguous: "7 Dec 2026, 14:55", never "12/7/2026". Pages show the relative form
+ * ("5 min ago") with the exact one on hover and on keyboard focus (components/ui/when.tsx).
+ */
+
+export const PANEL_TIME_ZONE = "Africa/Cairo";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const CAIRO = new Intl.DateTimeFormat("en-US", {
+  timeZone: PANEL_TIME_ZONE,
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  hourCycle: "h23",
+});
+
+interface Parts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
+
+/** The wall-clock fields of an instant in Cairo, or null for a value that is not a date. */
+function cairoParts(value: string | Date): Parts | null {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = Object.fromEntries(CAIRO.formatToParts(date).map((part) => [part.type, part.value]));
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+  };
+}
+
+const two = (value: number) => String(value).padStart(2, "0");
+
+/** "7 Dec 2026, 14:55": an instant as Cairo's wall clock, 24-hour. "—" for none or a value that is not a date. */
+export function formatExact(value: string | null | undefined): string {
+  const parts = value ? cairoParts(value) : null;
+  if (!parts) return "—";
+  return `${parts.day} ${MONTHS[parts.month - 1]} ${parts.year}, ${two(parts.hour)}:${two(parts.minute)}`;
+}
+
+/** "14:55": the time of an instant on Cairo's clock (a 24-hour chart's axis). */
+export function formatClock(value: string): string {
+  const parts = cairoParts(value);
+  return parts ? `${two(parts.hour)}:${two(parts.minute)}` : "—";
+}
+
+/** "7 Dec": an instant's Cairo calendar day without the year (a chart's axis). */
+export function formatInstantDayShort(value: string): string {
+  const parts = cairoParts(value);
+  return parts ? `${parts.day} ${MONTHS[parts.month - 1]}` : "—";
+}
+
+function dayParts(day: string): [number, number, number] | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return null;
+  const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  return month >= 1 && month <= 12 && date >= 1 && date <= 31 ? [year, month, date] : null;
+}
+
+/** "7 Dec 2026": a calendar day the server sent as YYYY-MM-DD (already a Cairo day; no zone shift). */
+export function formatDay(day: string | null | undefined): string {
+  const parts = day ? dayParts(day) : null;
+  return parts ? `${parts[2]} ${MONTHS[parts[1] - 1]} ${parts[0]}` : "—";
+}
+
+/** "7 Dec": a calendar day without the year (a chart's axis). */
+export function formatDayShort(day: string): string {
+  const parts = dayParts(day);
+  return parts ? `${parts[2]} ${MONTHS[parts[1] - 1]}` : "—";
+}
+
+/** "Dec 2026": a month the server sent as YYYY-MM. */
+export function formatMonth(month: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  const index = match ? Number(match[2]) - 1 : -1;
+  return match && index >= 0 && index < 12 ? `${MONTHS[index]} ${match[1]}` : "—";
+}
+
+/** Today's Cairo calendar day as YYYY-MM-DD. */
+export function cairoToday(now: Date = new Date()): string {
+  const parts = cairoParts(now)!;
+  return `${parts.year}-${two(parts.month)}-${two(parts.day)}`;
+}
+
+/**
+ * "5 min ago" or "in 5 min", measured against `now` (the server's clock where the answer carries one, so a wrong
+ * browser clock cannot skew it). "never" for no value.
+ */
+export function formatRelative(value: string | null | undefined, now: string | Date): string {
+  if (!value) return "never";
+  const at = new Date(value).getTime();
+  const reference = (now instanceof Date ? now : new Date(now)).getTime();
+  if (Number.isNaN(at) || Number.isNaN(reference)) return "—";
+  const seconds = Math.abs(reference - at) / 1000;
+  const future = at > reference;
+  let text: string;
+  if (seconds < 60) return "just now";
+  if (seconds < 5400) text = `${Math.round(seconds / 60)} min`;
+  else if (seconds < 172_800) text = `${Math.round(seconds / 3600)} h`;
+  else text = `${Math.round(seconds / 86400)} days`;
+  return future ? `in ${text}` : `${text} ago`;
+}
+
+/** "today", "yesterday", "tomorrow", "3 days ago" or "in 3 days": a calendar day against Cairo's today. */
+export function formatRelativeDay(day: string | null | undefined, today: string = cairoToday()): string {
+  const a = day ? dayParts(day) : null;
+  const b = dayParts(today);
+  if (!a || !b) return "—";
+  const days = Math.round((Date.UTC(a[0], a[1] - 1, a[2]) - Date.UTC(b[0], b[1] - 1, b[2])) / 86_400_000);
+  if (days === 0) return "today";
+  if (days === -1) return "yesterday";
+  if (days === 1) return "tomorrow";
+  return days < 0 ? `${-days} days ago` : `in ${days} days`;
+}

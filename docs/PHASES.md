@@ -555,6 +555,18 @@ Not fixed in 3a or 3b; each for a later alerts change:
 
 ## Phase 4 and later
 
+### From: UI polish of the status pages (recorded 2026-12-07)
+
+- **Dark mode, its own later PR** (owner's decision, 2026-12-07: light mode only in the polish PR). The severity
+  tokens (`severity-critical`, `severity-warning`, BRAND.md "Severity") are solid fills already checked against ink
+  as a stand-in dark surface (3.67:1 and 8.26:1); the rest of the palette, the CRM status colours and the contrast
+  pairs need a dark set, and the `dark` variant in `index.css` stays unused until then.
+- **Dates on the other pages.** The polish PR shows every date of the status and business pages relative, with the
+  exact Africa/Cairo time on hover and focus (`lib/datetime.ts`, `components/ui/when.tsx`). The other pages still
+  format with the browser's locale and zone (`toLocaleString`: alerts, audit, releases, account, roles and staff,
+  report tokens, server ops, and `components/ui/day.tsx` on the servers and clients lists). Move them to the same
+  helpers.
+
 ### From: Phase 2 PR 2b, releases by polling (recorded 2026-12-03)
 
 - A release's first-seen fields are kept: a later change of `prerelease`, `published_at` or the URL on GitHub is not

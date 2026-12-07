@@ -159,8 +159,19 @@ def test_the_monthly_cost_needs_servers_costs(reader, costs_reader, fleet):
     plain = reader.get(FLEET).json()["results"]
     assert all("monthly_cost" not in r for r in plain)
     with_costs = {r["label"]: r for r in costs_reader.get(FLEET).json()["results"]}
-    assert with_costs["demo-bluebird-1"]["monthly_cost"] == {"amount": "45.00", "currency": "USD"}  # 540 a year
-    assert with_costs["demo-northwind-1"]["monthly_cost"] == {"amount": "26.99", "currency": "EUR"}
+    # a yearly cost is divided by 12, and the row carries the period and the amount as billed so the page can say so
+    assert with_costs["demo-bluebird-1"]["monthly_cost"] == {
+        "amount": "45.00",
+        "currency": "USD",
+        "period": "year",
+        "billed": "540.00",
+    }
+    assert with_costs["demo-northwind-1"]["monthly_cost"] == {
+        "amount": "26.99",
+        "currency": "EUR",
+        "period": "month",
+        "billed": "26.99",
+    }
     assert with_costs["demo-spare-1"]["monthly_cost"] is None
 
 
@@ -241,6 +252,30 @@ def test_a_failed_backup_is_critical_on_the_backups_tab(reader, fleet):
     assert page["dots"]["backups"] == "critical"
     kinds = {run["kind"] for run in page["backups"]}
     assert kinds == {"nightly", "offsite", "predeploy"} and len(page["backups"]) == 30
+
+
+def test_the_detail_lines_write_dates_in_cairo_time_unambiguously(reader, fleet):
+    """Owner, 2026-12-07: "7 Dec 2026, 14:55" in Africa/Cairo, never 12/7/2026 or a bare UTC time."""
+    page = page_of(reader, fleet, "demo-staging-1")
+    details = [item["detail"] for rows in page["tabs"].values() for item in rows]
+    text = " | ".join(details)
+    assert "UTC" not in text
+    assert not re.search(r"\d{1,4}[/-]\d{1,2}[/-]\d{2,4}", text), text
+    when = re.compile(r"\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} Cairo time")
+    agent = row(page, "overview", "agent")["detail"]
+    assert when.search(agent), agent
+    assert when.search(row(page, "backups", "backup_nightly")["detail"])
+    assert re.search(r"^\d{1,2} [A-Z][a-z]{2} \d{4} · ", row(page, "overview", "renewal")["detail"])
+    assert re.search(r"^expires \d{1,2} [A-Z][a-z]{2} \d{4}", row(page, "overview", "tls")["detail"])
+
+
+def test_an_instant_is_written_on_cairo_s_clock():
+    from datetime import UTC, date, datetime
+
+    assert status._at(datetime(2026, 12, 7, 12, 55, tzinfo=UTC)) == "7 Dec 2026, 14:55 Cairo time"  # UTC+2 in winter
+    assert status._at(datetime(2026, 7, 1, 12, 0, tzinfo=UTC)) == "1 Jul 2026, 15:00 Cairo time"  # UTC+3 in summer
+    assert status._at(datetime(2026, 12, 31, 22, 30, tzinfo=UTC)) == "1 Jan 2027, 00:30 Cairo time"
+    assert status._day(date(2027, 2, 9)) == "9 Feb 2027"
 
 
 def test_the_tables_and_the_deploy_tab(reader, fleet):

@@ -43,6 +43,19 @@ describe("Alerts page", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/alerts"))).toEqual([]);
   });
 
+  it("shows warning in amber and critical in red, clearly distinct, with the compact Operations banner", async () => {
+    renderApp("/alerts", meWith("alerts.view"), serve());
+    const down = await screen.findByRole("row", { name: /Server example-1 is down/ });
+    const tls = screen.getByRole("row", { name: /Certificate of example-2/ });
+    const critical = within(down).getByText("Critical");
+    const warning = within(tls).getByText("Warning");
+    expect(critical).toHaveAttribute("data-severity", "critical");
+    expect(critical).toHaveClass("bg-severity-critical", "text-severity-critical-foreground");
+    expect(warning).toHaveAttribute("data-severity", "warning");
+    expect(warning).toHaveClass("bg-severity-warning", "text-severity-warning-foreground", "border-severity-warning-edge");
+    expect(screen.getByRole("heading", { name: "Alerts", level: 2 }).closest("section")).toHaveAttribute("data-variant", "compact");
+  });
+
   it("lists the active alerts with their severity and flags an undelivered message", async () => {
     const { fetch } = renderApp("/alerts", meWith("alerts.view"), serve());
     const down = await screen.findByRole("row", { name: /Server example-1 is down/ });

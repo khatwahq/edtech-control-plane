@@ -4,6 +4,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Line } from "react-chartjs-2";
 
+import { formatClock, formatExact, formatInstantDayShort } from "@/lib/datetime";
 import { themeColor, withOpacity } from "@/lib/themeColor";
 
 import type { ChartRange } from "./statusApi";
@@ -17,11 +18,9 @@ export interface Series {
   colour: string;
 }
 
+/** The axis label, on Cairo's clock: "14:55" over 24 hours, "7 Dec" over 7 or 30 days. */
 function tick(at: string, range: ChartRange): string {
-  const date = new Date(at);
-  return range === "24h"
-    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleDateString([], { month: "short", day: "numeric" });
+  return range === "24h" ? formatClock(at) : formatInstantDayShort(at);
 }
 
 /**
@@ -60,7 +59,10 @@ export default function LineChartCard({ title, icon: Icon, at, series, range, fo
     interaction: { mode: "index" as const, intersect: false },
     plugins: {
       legend: { display: false },
-      tooltip: { callbacks: { label: (item: { dataset: { label?: string }; parsed: { y: number | null } }) =>
+      tooltip: { callbacks: {
+        // the hovered point's exact time ("7 Dec 2026, 14:55 Cairo time"), not the shortened axis label
+        title: (items: { dataIndex: number }[]) => (items[0] ? `${formatExact(at[items[0].dataIndex])} Cairo time` : ""),
+        label: (item: { dataset: { label?: string }; parsed: { y: number | null } }) =>
         `${item.dataset.label ?? ""}: ${item.parsed.y === null ? "—" : format(item.parsed.y)}` } },
     },
     scales: {
@@ -90,6 +92,7 @@ export default function LineChartCard({ title, icon: Icon, at, series, range, fo
       ) : (
         <>
           {hasCanvas && <div className="h-56"><Line data={data} options={options} aria-hidden="true" /></div>}
+          <p className="sr-only">From {formatExact(at[0])} to {formatExact(at[at.length - 1])}, Cairo time.</p>
           <ul className={hasCanvas ? "sr-only" : "text-sm text-gray-600"}>
             {series.map((line) => {
               const value = last(line.values);

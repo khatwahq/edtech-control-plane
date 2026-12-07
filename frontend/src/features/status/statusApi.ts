@@ -37,8 +37,11 @@ export interface FleetRow {
   features_days_left: number | null;
   renewal_date: string | null;
   worst: number;
-  /** Only for holders of servers.costs. */
-  monthly_cost?: { amount: string; currency: string } | null;
+  /**
+   * Only for holders of servers.costs: the cost a month (a yearly cost divided by 12, by the server) and, as entered,
+   * the amount billed each period.
+   */
+  monthly_cost?: { amount: string; currency: string; period: string; billed: string } | null;
 }
 
 export interface FleetStatus {

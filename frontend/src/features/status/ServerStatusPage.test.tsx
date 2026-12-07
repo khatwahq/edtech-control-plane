@@ -32,10 +32,14 @@ async function openTab(user: ReturnType<typeof userEvent.setup>, name: string | 
 }
 
 describe("Server status page", () => {
-  it("shows the state, last check and stage in the header, and the eleven tabs with a dot where something is wrong", async () => {
+  it("shows the reachability, the worst open alert, last check and stage in the header, and the eleven tabs with a dot where something is wrong", async () => {
     renderApp(PATH, meWith("servers.view"), serve());
     const heading = await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => expect(heading).toHaveTextContent("System status:Healthy"));
+    expect(heading).toHaveTextContent(/^System status$/);
+    const header = within(heading.closest("header")!);
+    await header.findByText("Up");
+    const facts = Object.fromEntries(header.getAllByRole("term").map((term) => [term.textContent, term.nextElementSibling?.textContent]));
+    expect(facts).toEqual({ Reachability: "Up", "Worst open alert": "Warning" });
     expect(screen.getByText(/stage:/)).toHaveTextContent("web-1 · Client A · last check 2 min ago · stage: production");
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
     expect(tabs).toEqual([
@@ -50,7 +54,7 @@ describe("Server status page", () => {
     const panel = await openTab(user, /Infrastructure/);
     const cpu = within(panel.getByRole("listitem", { name: "CPU" }));
     expect(cpu.getByText("4 cores")).toBeInTheDocument();
-    expect(cpu.getByText("Source: server agent · last check 2 min ago · data fresh · limits: warning 80, critical 95")).toBeInTheDocument();
+    expect(cpu.getByText(/^Source: server agent/)).toHaveTextContent("Source: server agent · last check 2 min ago · data fresh · limits: warning 80, critical 95");
     expect(cpu.getByText("healthy")).toBeInTheDocument();
     expect(within(panel.getByRole("listitem", { name: "Disk" })).getByText("warning")).toBeInTheDocument();
     const load = within(panel.getByRole("listitem", { name: "Load" }));
@@ -63,7 +67,7 @@ describe("Server status page", () => {
   it("names the external probe and the panel's records as sources", async () => {
     const user = userEvent.setup();
     renderApp(PATH, meWith("servers.view"), serve());
-    expect(await screen.findByText("Source: external probe · last check 2 min ago · data fresh")).toBeInTheDocument();
+    expect(await screen.findByText(/^Source: external probe/)).toHaveTextContent(/^Source: external probe · last check 2 min ago · data fresh$/);
     const deploy = await openTab(user, "Deploy");
     expect(deploy.getByText("Source: panel records")).toBeInTheDocument();
   });
@@ -164,7 +168,85 @@ describe("Server status page", () => {
     status.server.cost = { amount: "540.00", currency: "USD", period: "year", monthly: "45.00" };
     renderApp(PATH, meWith("servers.view", "servers.costs"), serve(status));
     const inventory = within(await screen.findByRole("region", { name: "Inventory" }));
-    expect(inventory.getByText("540.00 USD per year (45.00 a month)")).toBeInTheDocument();
+    expect(inventory.getByText("USD 540.00 billed yearly (USD 45.00 a month)")).toBeInTheDocument();
+  });
+
+  it("shows a monthly cost with its currency and no conversion", async () => {
+    const status = serverStatus();
+    status.server.cost = { amount: "1234.5", currency: "EUR", period: "month", monthly: "1234.50" };
+    renderApp(PATH, meWith("servers.view", "servers.costs"), serve(status));
+    const inventory = within(await screen.findByRole("region", { name: "Inventory" }));
+    expect(inventory.getByText("EUR 1,234.50 a month")).toBeInTheDocument();
+  });
+
+  it("shows a critical alert of a server that answers as Up with a Critical worst alert", async () => {
+    renderApp(PATH, meWith("servers.view"), serve(serverStatus({
+      alerts: [{ kind: "backup.failed", severity: "critical", text: "Backup failed", opened_at: NOW, last_seen_at: NOW, acknowledged: false }],
+    })));
+    const header = within((await screen.findByRole("heading", { level: 1 })).closest("header")!);
+    await waitFor(() => expect(header.getByText("Critical")).toHaveAttribute("data-severity", "critical"));
+    expect(header.getByText("Up")).toBeInTheDocument();
+  });
+
+  it("dims the agent's values of a server that is down, with their age, but not the probe's own result", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, meWith("servers.view"), serve(serverStatus({ state: "down" })));
+    const overview = within(await screen.findByRole("list", { name: "Health checks" }));
+    expect(overview.getByRole("listitem", { name: "Site responds" }).querySelector("[data-stale]")).toBeNull();
+    const panel = await openTab(user, /Infrastructure/);
+    const cpu = panel.getByRole("listitem", { name: "CPU" });
+    const stale = cpu.querySelector("[data-stale]");
+    expect(stale).toHaveTextContent("42 %as of 2 min ago");
+    expect(stale!.firstElementChild).toHaveClass("text-gray-500");
+    expect(stale!.firstElementChild).not.toHaveClass("text-gray-900");
+  });
+
+  it("dims a value whose source is stale even while the server is up, and leaves fresh values as they are", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, meWith("servers.view"), serve());
+    const panel = await openTab(user, /Infrastructure/);
+    expect(panel.getByRole("listitem", { name: "Load" }).querySelector("[data-stale]")).toHaveTextContent("1.2as of 9 min ago");
+    expect(panel.getByRole("listitem", { name: "CPU" }).querySelector("[data-stale]")).toBeNull();
+    const deploy = await openTab(user, "Deploy");
+    expect(deploy.getByRole("listitem", { name: "Installed version" }).querySelector("[data-stale]")).toBeNull();
+  });
+
+  it("dims the request tiles of a silent server", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, meWith("servers.view"), serve(serverStatus({ state: "silent" })));
+    const panel = await openTab(user, /App performance/);
+    const tiles = within(panel.getByRole("region", { name: "Requests now" }));
+    expect(tiles.getByText("1450 ms").closest("[data-stale]")).toHaveTextContent("as of 2 min ago");
+  });
+
+  it("shows every time relative with the exact Cairo time on focus, and the renewal day relative with the exact day", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, meWith("servers.view"), serve());
+    const alerts = within(await screen.findByRole("list", { name: "Open alerts" }));
+    const opened = alerts.getByText("30 min ago");
+    expect(opened.tagName).toBe("TIME");
+    opened.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("7 Dec 2026, 11:30 Cairo time");
+    await user.keyboard("{Escape}");
+    const outages = within(screen.getByRole("table", { name: "Outages" }));
+    expect(outages.getByText("2 days ago", { selector: "time[datetime='2026-12-05T08:00:00.000Z']" })).toBeInTheDocument();
+    const renewal = within(screen.getByRole("region", { name: "Inventory" })).getByText("in 25 days");
+    renewal.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("1 Jan 2027");
+    expect(document.body.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{4}/);
+  });
+
+  it("labels the chart's time range in Cairo time, with unambiguous dates", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, meWith("servers.view"), serve());
+    const panel = await openTab(user, /Infrastructure/);
+    expect((await panel.findAllByText("From 7 Dec 2026, 11:58 to 7 Dec 2026, 11:59, Cairo time."))[0]).toBeInTheDocument();
+  });
+
+  it("has the compact page banner of the Operations pages", async () => {
+    renderApp(PATH, meWith("servers.view"), serve());
+    const banner = (await screen.findByRole("heading", { name: "Server status", level: 2 })).closest("section");
+    expect(banner).toHaveAttribute("data-variant", "compact");
   });
 
   it("shows the containers, disks, network and the deploy facts", async () => {

@@ -23,7 +23,7 @@ export function fleetRow(overrides: Partial<FleetRow> = {}): FleetRow {
 
 export function fleetStatus(results: FleetRow[], costs = false): FleetStatus {
   return {
-    results: costs ? results.map((row) => ({ monthly_cost: { amount: "26.99", currency: "EUR" }, ...row })) : results,
+    results: costs ? results.map((row) => ({ monthly_cost: { amount: "26.99", currency: "EUR", period: "month", billed: "26.99" }, ...row })) : results,
     summary: {
       servers: results.length,
       by_state: { ok: 1, down: 1, silent: 0, degraded: 0, maintenance: 0, unknown: 0 },
