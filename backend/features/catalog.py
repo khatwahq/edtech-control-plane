@@ -1,0 +1,181 @@
+"""The feature catalog, as the panel knows it (design/phase-3.md §3.5): a copy of the platform's catalog.
+
+**Updated by a PR until P10** puts the catalog of each release in its signed ``release.json`` (§3.5, "until then, a
+catalog table in the panel updated by a PR"). Copied from the platform repository's ``backend/core/features.py``
+(``_FEATURES``) at commit ``61475cbb2b9e7607335a4d0fa795a57932ec1d22`` (the last change to that file; platform
+``main`` was at ``0054961b3270e36bb636dfe8ef6649dc8c9dd9f4`` when it was copied). When the platform adds, removes or
+changes a key, a panel PR changes this table and the two commits above.
+
+Each entry keeps the platform's fields:
+
+- ``key``: the catalog key, as it appears in a features file's ``enabled`` list;
+- ``label`` (the panel's short name) and ``description`` (the platform's text);
+- ``requires``: the keys this one needs (a package that enables it without them is refused);
+- ``released``: shipped and ready to sell; ``gated_since``: the first platform release whose code checks the key
+  (empty while nothing reads it: the "released in" of the key);
+- ``control``: a control switch, not a product feature (``suspended_mode``). It is never in a package or a custom set:
+  ``suspended_mode`` follows ``Client.status`` only, through the suspension of §4 (§3.5);
+- ``core``: a key that every package must include. The design keeps the core **outside** the catalog (§3.8 item 2:
+  sign-in, accounts, the suspended pages, health, ``/api/features/`` are never behind a flag), so no key is core
+  today; the rule is enforced for any key marked core later.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+PLATFORM_SOURCE = "backend/core/features.py"
+PLATFORM_COMMIT = "61475cbb2b9e7607335a4d0fa795a57932ec1d22"
+_KEY = re.compile(r"^[a-z][a-z0-9_]*$")
+_VERSION = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+
+
+@dataclass(frozen=True)
+class Feature:
+    key: str
+    label: str
+    description: str
+    requires: tuple[str, ...] = ()
+    released: bool = False
+    control: bool = False
+    core: bool = False
+    gated_since: str = ""
+
+
+FEATURES: tuple[Feature, ...] = (
+    Feature(
+        "interactive_questions",
+        "Interactive questions",
+        "Questions that pause a lecture video until the student answers.",
+        released=True,
+    ),
+    Feature(
+        "lecture_chapters",
+        "Lecture chapters",
+        "Chapter markers and a chapter list on lecture videos.",
+        released=True,
+    ),
+    Feature(
+        "ai_speaking",
+        "AI speaking review",
+        "AI review of a student's recorded speaking answer.",
+        requires=("exams",),
+    ),
+    Feature(
+        "payment_gateway",
+        "Payment gateway",
+        "Online card / wallet payment at checkout through a payment gateway.",
+        requires=("online_sales",),
+    ),
+    Feature(
+        "suspended_mode",
+        "Suspended mode",
+        "The platform is suspended: students see a notice instead of their content.",
+        control=True,
+    ),
+    Feature(
+        "lecture_studio",
+        "Lecture studio",
+        "Lecture studio in the staff dashboard: upload with progress, processing status, preview, chapter and "
+        "in-video question editors.",
+        released=True,
+    ),
+    Feature(
+        "exams",
+        "Exams and quizzes",
+        "Exams and quizzes: assessments, question bank, topics, attempts, grading and exam results.",
+        released=True,
+    ),
+    Feature(
+        "online_sales",
+        "Online sales",
+        "Online sales: cart, checkout, orders, payment proofs and the staff Orders page.",
+        released=True,
+    ),
+    Feature(
+        "parent_portal",
+        "Parent portal",
+        "Parent portal: parent sign-in and the parent dashboard.",
+        released=True,
+    ),
+    Feature(
+        "student_tracking",
+        "Student tracking",
+        "Student behaviour tracking: sessions and events, the staff Behaviour page.",
+        released=True,
+    ),
+    Feature(
+        "student_notes",
+        "Student notes",
+        "Staff notes on students, note categories and the student's notes card.",
+        released=True,
+    ),
+    Feature(
+        "reports",
+        "Reports",
+        "The staff Reports page; each report leaves out the data of modules that are off.",
+        released=True,
+    ),
+)
+
+
+def problems(features: tuple[Feature, ...]) -> list[str]:
+    """Why ``features`` is not a consistent catalog (empty when it is): keys well formed and unique, every requirement
+    a known key that is not itself or a control switch, no cycle, a control switch neither released nor core nor with
+    requirements, a released key needing only released keys, ``gated_since`` empty or ``vX.Y.Z``."""
+    found: list[str] = []
+    catalog = {feature.key: feature for feature in features}
+    if len(catalog) != len(features):
+        found.append("duplicate keys")
+    for feature in features:
+        if not _KEY.match(feature.key):
+            found.append(f"{feature.key!r}: not a lower_snake_case key")
+        if not feature.label.strip() or not feature.description.strip():
+            found.append(f"{feature.key}: needs a label and a description")
+        if feature.gated_since and not _VERSION.match(feature.gated_since):
+            found.append(f"{feature.key}: gated_since must be empty or vX.Y.Z")
+        if feature.control and (feature.released or feature.core or feature.requires):
+            found.append(f"{feature.key}: a control switch is never released, core, or dependent")
+        for need in feature.requires:
+            if need == feature.key:
+                found.append(f"{feature.key}: requires itself")
+            elif need not in catalog:
+                found.append(f"{feature.key}: requires unknown {need!r}")
+            elif catalog[need].control:
+                found.append(f"{feature.key}: requires a control switch")
+            elif feature.released and not catalog[need].released:
+                found.append(f"{feature.key}: released but requires unreleased {need!r}")
+            elif feature.core and not catalog[need].core:
+                found.append(f"{feature.key}: core but requires {need!r}, which is not core")
+
+    def visit(key: str, path: tuple[str, ...]) -> None:
+        if key in path:
+            found.append("cycle: " + " -> ".join((*path, key)))
+            return
+        for need in catalog[key].requires if key in catalog else ():
+            visit(need, (*path, key))
+
+    for feature in features:
+        visit(feature.key, ())
+    return found
+
+
+def by_key() -> dict[str, Feature]:
+    return {feature.key: feature for feature in FEATURES}
+
+
+def ordered(keys) -> list[str]:
+    """``keys`` in catalog order, without duplicates (unknown keys dropped: callers validate first)."""
+    wanted = set(keys)
+    return [feature.key for feature in FEATURES if feature.key in wanted]
+
+
+def choosable() -> list[Feature]:
+    """The keys a package or a custom set may name: released product features (never a control switch)."""
+    return [feature for feature in FEATURES if feature.released and not feature.control]
+
+
+_problems = problems(FEATURES)
+if _problems:  # fail at import: a broken copy never reaches a request
+    raise ValueError("features catalog: " + "; ".join(_problems))

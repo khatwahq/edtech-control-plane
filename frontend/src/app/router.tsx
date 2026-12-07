@@ -1,7 +1,8 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertReaders, auditReaders, businessReaders, clientReaders, releaseReaders, roleReaders, serverReaders, staffReaders,
+  alertReaders, auditReaders, businessReaders, clientReaders, packageManagers, releaseReaders, roleReaders, serverReaders,
+  staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { SettingsLayout } from "@/components/crm/SettingsLayout";
@@ -17,6 +18,7 @@ import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
+import { PackagesPage } from "@/features/packages/PackagesPage";
 import { FleetStatusPage } from "@/features/status/FleetStatusPage";
 import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
@@ -54,6 +56,7 @@ export const routes: RouteObject[] = [
               { path: "alerts", element: <RequirePermission anyOf={alertReaders}><AlertsPage /></RequirePermission> },
               // Business (decision 21): clients.business_metrics only, no server or client permission needed
               { path: "business", element: <RequirePermission anyOf={businessReaders}><BusinessPage /></RequirePermission> },
+              { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               {
                 path: "clients/:clientId/business",
                 element: <RequirePermission anyOf={businessReaders}><ClientBusinessPage /></RequirePermission>,
