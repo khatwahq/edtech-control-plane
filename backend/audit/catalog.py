@@ -151,6 +151,14 @@ _register("servers.restored", "Server restored from the archive")
 _register("servers.host_key_changed", "Server address or SSH host-key fingerprint changed", "fields")
 _register("servers.cost_updated", "Server cost edited", "fields")
 _register("servers.maintenance_started", "Server put in maintenance", "window_id", "planned_end", "owner_reentry")
+# the business source (observability O5): ids only; ``automatic`` when a server edit set or cleared it
+_register(
+    "client.business_source_changed",
+    "Client's business source server changed (by hand, or with a server edit)",
+    "server_id",
+    "previous_server_id",
+    "automatic",
+)
 _register("servers.maintenance_ended", "Server maintenance ended (by hand, or expired)", "window_id", "expired")
 # report tokens (observability O2): the server and the tokens' public ids (their key ids) only, never a token
 _register("report_token.issued", "Report token issued (shown once to an Owner)", "public_id")

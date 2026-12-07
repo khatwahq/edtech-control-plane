@@ -15,6 +15,8 @@
 | ``GET /api/servers/<id>/status/`` | a server reader: the system status page's values, tables and badges (O4) |
 | ``GET /api/servers/<id>/status/history/`` | a server reader: one tab's chart series for 24 h, 7 or 30 days (O4) |
 | ``GET /api/servers/<id>/status/routes/`` | a server reader: the slowest routes, sorted, 10 a page (O4) |
+| ``GET /api/business/clients/`` | ``clients.business_metrics``: the clients (id, name, status, last day with numbers) |
+| ``GET /api/clients/<id>/business/`` | ``clients.business_metrics`` only: the client's business numbers (O5) |
 | ``POST /hooks/report/`` | unauthenticated in the session sense: the report token (``ingest``) |
 
 The status answers (O4) are read-only and carry a server's cost only for a holder of ``servers.costs``.
@@ -26,7 +28,9 @@ from __future__ import annotations
 
 import uuid
 
+from django.db.models import Max
 from django.http import HttpResponse, JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from rest_framework.exceptions import NotFound, ValidationError
@@ -34,12 +38,12 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthentic
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from fleet.models import SERVER_READERS, Server
+from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server
 from rbac import services as rbac
 
-from . import ingest, limits, status, tokens
+from . import business, ingest, limits, status, tokens
 from .exceptions import Invalid
-from .models import AlertRule, ReportToken, ServerHealth, State
+from .models import AlertRule, BusinessDay, ReportToken, ServerHealth, State
 from .serializers import ReportTokenSerializer
 
 
@@ -108,6 +112,55 @@ class TokenRevokeView(_TokenView):
         server = self._server(request, pk)
         tokens.revoke(request.user, server, request=request._request)
         return Response({"results": self._tokens(request, server)})
+
+
+# --- business numbers (O5) ------------------------------------------------------------------------------------------
+
+BUSINESS = BUSINESS_READERS[0]
+BUSINESS_CAP = 500
+
+
+class _BusinessView(APIView):
+    """``clients.business_metrics`` and nothing else (decision 21): a server or client permission alone gets 403, and
+    holding one adds nothing here. Read only; nothing is exported (decision 22)."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(BUSINESS)]
+
+
+class BusinessClientsView(_BusinessView):
+    def get(self, request):
+        clients = Client.business.for_user(request.user, BUSINESS)
+        rows = list(clients.order_by("name", "id").values("id", "name", "status")[: BUSINESS_CAP + 1])
+        latest = dict(
+            BusinessDay.objects.for_user(request.user, BUSINESS)
+            .filter(client_id__in=[row["id"] for row in rows[:BUSINESS_CAP]])
+            .values("client_id")
+            .annotate(last=Max("day"))
+            .values_list("client_id", "last")
+        )
+        results = [
+            {
+                "id": str(row["id"]),
+                "name": row["name"],
+                "status": row["status"],
+                "latest_day": latest[row["id"]].isoformat() if row["id"] in latest else None,
+            }
+            for row in rows[:BUSINESS_CAP]
+        ]
+        return Response({"results": results, "truncated": len(rows) > BUSINESS_CAP})
+
+
+class ClientBusinessView(_BusinessView):
+    def get(self, request, pk):
+        client = Client.business.for_user(request.user, BUSINESS).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        days = BusinessDay.objects.for_user(request.user, BUSINESS).filter(client=client)
+        data = business.overview(days, timezone.localdate())
+        data["client"] = {"id": str(client.pk), "name": client.name, "status": client.status}
+        data["source_set"] = client.business_source_id is not None
+        return Response(data)
 
 
 # --- alert limits (O3) -----------------------------------------------------------------------------------------------

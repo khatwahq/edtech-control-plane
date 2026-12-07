@@ -12,6 +12,7 @@ server: they are archived and restored.
 | ``/api/clients/<id>/contacts/<cid>/remove/`` | | clients.manage | |
 | ``/api/clients/<id>/pin/`` | | clients.manage (+ a release reader to set one) | |
 | ``/api/clients/choices/`` | any client or server reader | | |
+| ``/api/clients/<id>/business-source/`` | | servers.manage | |
 | ``/api/servers/`` | servers.view, servers.manage or servers.set_host_key | servers.manage (create) | |
 | ``/api/servers/<id>/`` | servers.view, servers.manage or servers.set_host_key | | servers.manage |
 | ``/api/servers/<id>/archive/``, ``restore/`` | | servers.manage | |
@@ -250,6 +251,38 @@ class ClientPinView(_ClientView):
             ),
         )
         return Response(self._detail(request, pk, "clients.manage"))
+
+
+class ClientBusinessSourceView(APIView):
+    """Changes which of the client's servers counts for its business numbers (design/observability.md §7.3), on the
+    client's version. ``servers.manage`` finds the client through ``Client.choices`` (server writers see client
+    names); the answer is the client's id, version and business source only."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny("servers.manage")]
+
+    def _client(self, request, pk) -> Client:
+        client = Client.choices.for_user(request.user, "servers.manage").filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        return client
+
+    @staticmethod
+    def _state(client: Client) -> dict:
+        source = str(client.business_source_id) if client.business_source_id else None
+        return {"id": str(client.pk), "version": client.version, "business_source": source}
+
+    def post(self, request, pk):
+        data = _valid(s.BusinessSourceSerializer, request)
+        client = self._client(request, pk)
+        try:
+            client = services.set_business_source(
+                request.user, client, server_id=data["server"], version=data.get("version"), request=request._request
+            )
+        except StaleVersion as exc:
+            _stale_current(exc, self._state(self._client(request, pk)))
+            raise
+        return Response(self._state(client))
 
 
 CHOICES_CAP = 500

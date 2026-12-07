@@ -568,6 +568,7 @@ Added after review:
 | `contracts.view` / `contracts.manage`, `subscriptions.view` / `subscriptions.manage`, `payments.view` / `payments.record` | all, own | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
+| `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
 | `servers.manage` (metadata, maintenance, downloading the server-file bundle) | all | |
@@ -761,6 +762,28 @@ a limit inside fixed bounds, it can never remove one or silence a rule (design/o
 Audit: `alert_rule.updated` and `alert_rule.cleared` (rule, `server_id` or null for the fleet, and the warning,
 critical and sustained values before and after, as text). Refusals are audited by the same actions. A failed backup
 is never muted; the probe-down, agent-silent, TLS, renewal, backup and public-port rules have no editable limits.
+
+### 6.2i As built in observability O5 (business numbers)
+
+`fleet/permission_catalog.py` adds `clients.business_metrics`, scope **`all` only** (the `own` scope waits for a
+client's account-manager field, like the other client and server permissions: PHASES.md), not dangerous: it reads
+counts and sums, it changes nothing.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list the clients with a business page (`GET /api/business/clients/`: id, name, status, last day) | `clients.business_metrics` | — |
+| read a client's business numbers (`GET /api/clients/<id>/business/`: the latest day, 30 days, 12 months) | `clients.business_metrics` **only**: a server or client permission neither grants nor is needed (decision 21) | 403 without it, 404 for an unknown client |
+| change a client's business source (`POST /api/clients/<id>/business-source/`) | `servers.manage` (finds the client through the client choices server writers already read) | the client's version (428 `version_required`, 409 `stale_version`); not archived (409 `archived`); a server of this client (404 `server_not_found`), not archived or decommissioned (409 `server_retired`) |
+
+- **Business values never reach a server reader.** The ingest keeps them out of `ReportSample` and
+  `ServerHealth.current`; they go only to `BusinessDay`, whose queryset lists with `clients.business_metrics` only.
+  A server answer carries only whether the server is its client's business source (`business_source`) and the client's
+  version, never a number. Tests read every `servers.view` answer for business values.
+- **Audit:** `client.business_source_changed` with `server_id`, `previous_server_id` and `automatic` (flat values;
+  `automatic` when a server edit set or cleared it). A refusal (403, 409 `stale_version`) is recorded as refused.
+- **The UI** shows the Business nav group's "Business" page and the link from a client's sheet only to holders of
+  `clients.business_metrics`, and the "Count business numbers from this server" action only with `servers.manage`.
+  Nothing on the business pages downloads, copies or exports (decision 22).
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 

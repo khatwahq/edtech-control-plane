@@ -36,6 +36,8 @@ export interface Client {
   pin_attention: Attention;
   /** Computed by the server on every read from status, policy and support date; display only until Phase 3. */
   update_eligibility: { allowed: boolean; reason: EligibilityReason };
+  /** The server whose reported business numbers count for this client (its id), or null. */
+  business_source?: string | null;
   /** Optimistic concurrency: every write names the version it was made on (409 `stale_version` otherwise). */
   version: number;
   created_at: string;
@@ -112,6 +114,9 @@ export interface Server {
   installed_attention: Attention;
   /** Set while the server is in maintenance. */
   maintenance: MaintenanceWindow | null;
+  /** Whether this server is its client's business source (its business numbers count), and the client's version. */
+  business_source?: boolean;
+  client_version?: number | null;
   /** Sent only to someone with servers.costs: absent otherwise. All three are set, or none. */
   cost_amount?: string | null;
   cost_currency?: string;
@@ -254,6 +259,14 @@ export const fleetApi = api.injectEndpoints({
       query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}cost/`, method: "POST", body }),
       ...write("Servers"),
     }),
+    /** servers.manage: count this client's business numbers from one of its servers, on the client's version. */
+    setBusinessSource: build.mutation<{ id: string; version: number; business_source: string | null }, { client: string; server: string; version: number }>({
+      query: ({ client, server, version }) => ({
+        url: `clients/${encodeURIComponent(client)}/business-source/`, method: "POST", body: { server, version },
+      }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["Servers", "Clients"]),
+    }),
     /** servers.manage: a ready server into maintenance until `until` (5 minutes to 24 hours away), with a reason. */
     startMaintenance: build.mutation<Server, { id: string; version: number; reason: string; until: string }>({
       query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}maintenance/start/`, method: "POST", body }),
@@ -355,5 +368,5 @@ export const {
   useAddContactMutation, useUpdateContactMutation, useRemoveContactMutation,
   useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
   useSetHostKeyMutation, useGetClientChoicesQuery, useSetPinMutation, useSetInstalledMutation,
-  useSetCostMutation, useStartMaintenanceMutation, useEndMaintenanceMutation,
+  useSetCostMutation, useStartMaintenanceMutation, useEndMaintenanceMutation, useSetBusinessSourceMutation,
 } = fleetApi;

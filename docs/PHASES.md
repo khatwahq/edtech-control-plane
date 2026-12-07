@@ -468,11 +468,15 @@ container list is no value; the rotation and wrong-source alerts are left to the
 
 Design gaps in design/observability.md, each for the PR named:
 
-- **Before O5. Business values stay out of `ServerHealth`** (note 1). `ServerHealth` holds "the current values the
-  pages show", and the server API answers `servers.view`. Business numbers go only to `BusinessDay`, read with
-  `clients.business_metrics` (decision 21).
-- **Before O5. `Client.business_source` is versioned** (note 2). A change names the client's version: a stale write
-  answers 409, as every fleet edit does.
+- **Settled in O5. Business values stay out of `ServerHealth`** (note 1). Business numbers go only to `BusinessDay`,
+  read with `clients.business_metrics`; the ingest keeps them out of `ReportSample` and `ServerHealth.current`, and a
+  test reads every `servers.view` answer for them (SECURITY_AND_PERMISSIONS.md §6.2i).
+- **Settled in O5. `Client.business_source` is versioned** (note 2). A change names the client's version: missing,
+  428; stale, 409 `stale_version`; audited `client.business_source_changed`.
+- **3f. The deploy engine switches the business source** (deferred by O5; decision 17, design/observability.md
+  §7.3). When a replacement server takes over a client, the deploy engine sets `Client.business_source` to it. Until
+  then the source is set at the first `ready`, cleared when the server leaves the client, and changed by hand with
+  `servers.manage`.
 - **Before O2. A rotation that is never confirmed** (note 3). Both tokens stay live with no end date; only a warning
   opens. Set an upper limit, for example revoke the unconfirmed new token after 7 days and alert.
 - **Before O2. What a stolen token can hide** (note 5). A forged "all healthy" cannot hide a dead server, but it can
@@ -525,6 +529,8 @@ Not fixed in 3a or 3b; each for a later alerts change:
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
 - `own` scope for the fleet permissions (an account-manager field on `Client`); PR 2a offers `all` only.
+- `own` scope for `clients.business_metrics` too (owner's decision, 2026-12-07): O5 ships it with `all` only; `own`
+  comes with the same account-manager field.
 - The catalog v0's finer client keys (`clients.create`/`edit`/`archive`, `contacts.*`, `servers.decommission`) are
   covered by `clients.manage` and `servers.manage` for now; split them if a role needs less.
 
@@ -629,6 +635,13 @@ Not fixed in 3a or 3b; each for a later alerts change:
   PR was suppressed, do the update by hand.
 - Dependabot and the uv-compiled, hashed requirements files: confirm on the first pip PR that it rewrites both files with
   hashes; if it cannot, replace it for pip with a scheduled job that recompiles them (an item from the review of PR #2).
+
+### From: Observability O5, business numbers (recorded 2026-12-07)
+
+- **Platform A1. Per-day counters reset at Cairo midnight** (owner's decision, 2026-12-07). The panel files a report's
+  business values under the Africa/Cairo date of its sample time, so the stats endpoint's per-day counters
+  (`registrations_day`, `orders`, `watch_hours_day`, `exam_attempts_day`, `interactive_answers_day`,
+  `daily_actions`) must count from 00:00 Africa/Cairo, not UTC or the server's own zone.
 
 ## Open decisions
 

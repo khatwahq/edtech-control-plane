@@ -12,7 +12,7 @@ from django.db.models import Q
 from accounts.models import StaffUser
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
-from fleet.models import SERVER_READERS, Server
+from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server
 
 
 class _ServerScoped(ScopedQuerySet):
@@ -359,6 +359,53 @@ class BackupRun(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kind} backup at {self.stamp:%Y-%m-%d %H:%M}: {'ok' if self.ok else 'failed'}"
+
+
+# --- business numbers (O5) ------------------------------------------------------------------------------------------
+
+
+class _BusinessScoped(ScopedQuerySet):
+    """Business numbers are read with ``clients.business_metrics`` only: never with a server permission (decision 21;
+    design/observability.md §7.3). Scope ``all`` only until a client has an account-manager field (PHASES.md)."""
+
+    scope_permissions = frozenset(BUSINESS_READERS)
+
+
+class BusinessDay(models.Model):
+    """One client's business numbers on one day (design/observability.md §2.2, §4, §7.3): counts and sums only, never
+    a per-person row, a name, a phone or an email. Written by the ingest from the client's business source server
+    only (``Client.business_source``), so nothing is counted twice.
+
+    ``day`` is the Africa/Cairo date (the panel's ``TIME_ZONE``) of the report's sample time; the platform resets its
+    per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the whole row
+    (totals and per-day counters alike) only if its sample time is not older than the stored one, so a late report
+    (at most 1 hour old, §5.5) can fill a day without a row but never overwrite a newer one. A ``null`` is "not
+    measured". Kept for the life of the client."""
+
+    id = models.BigAutoField(primary_key=True)
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    day = models.DateField()
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")  # the source that reported it
+    sampled_at = models.DateTimeField()  # the sample time of the report the row holds
+    students_total = models.BigIntegerField(null=True, blank=True)
+    active_7d = models.BigIntegerField(null=True, blank=True)
+    active_30d = models.BigIntegerField(null=True, blank=True)
+    registrations = models.BigIntegerField(null=True, blank=True)
+    # [{"currency": "EUR", "count": 3, "amount": 147.0}], at most 10 currencies (the schema's cap)
+    orders = models.JSONField(default=list, blank=True)
+    watch_hours = models.FloatField(null=True, blank=True)
+    exam_attempts = models.BigIntegerField(null=True, blank=True)
+    interactive_answers = models.BigIntegerField(null=True, blank=True)
+    daily_actions = models.BigIntegerField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(_BusinessScoped)()
+
+    class Meta:
+        ordering = ["day", "id"]
+        constraints = [models.UniqueConstraint(fields=["client", "day"], name="monitoring_business_day_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.client_id} on {self.day}"
 
 
 # --- alert limits (O3) -----------------------------------------------------------------------------------------------
