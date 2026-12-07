@@ -362,11 +362,11 @@ describe("Servers page: the host-key hold", () => {
     const banner = within(panel.getByRole("region", { name: "Address or host key change on hold" }));
     expect(banner.getByText("7 Jan 2030, 15:55")).toBeVisible(); // 13:55 UTC is 15:55 in Cairo
     expect(banner.getByText(/An Owner can revert/)).toBeVisible();
-    const address = banner.getByRole("row", { name: /^Address/ });
-    expect(within(address).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["198.51.100.8", "198.51.100.7"]);
-    const fingerprint = banner.getByRole("row", { name: /^Host-key fingerprint/ });
-    expect(within(fingerprint).getAllByRole("cell").map((cell) => cell.textContent))
-      .toEqual([HELD.ssh_host_key_fingerprint, SERVER.ssh_host_key_fingerprint]);
+    const values = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("definition").map((value) => value.textContent);
+    const labels = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("term").map((term) => term.textContent);
+    expect(labels("Address")).toEqual(["New (on hold)", "Before the hold (a revert restores)"]);
+    expect(values("Address")).toEqual(["198.51.100.8", "198.51.100.7"]);
+    expect(values("Host-key fingerprint")).toEqual([HELD.ssh_host_key_fingerprint, SERVER.ssh_host_key_fingerprint]);
     expect(banner.queryByRole("button", { name: "Revert" })).toBeNull();
   });
 

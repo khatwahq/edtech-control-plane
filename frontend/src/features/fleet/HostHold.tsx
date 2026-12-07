@@ -53,24 +53,17 @@ export function HostHold({ server }: { server: Server }) {
           </p>
         </div>
       </div>
-      <table className="w-full table-fixed text-start">
-        <thead>
-          <tr className="text-xs text-gray-600">
-            <th scope="col" className="w-1/4 pb-1 text-start font-medium"><span className="sr-only">Field</span></th>
-            <th scope="col" className="pb-1 text-start font-medium">New (on hold)</th>
-            <th scope="col" className="pb-1 text-start font-medium">Before the hold (a revert restores)</th>
-          </tr>
-        </thead>
-        <tbody className="align-top">
-          {rows.map((row) => (
-            <tr key={row.name} className="border-t border-amber-200">
-              <th scope="row" className="py-1.5 pe-2 text-start font-medium">{row.name}</th>
-              <td className="py-1.5 pe-2"><SelectableValue value={row.now} label={`New ${row.label.toLowerCase()}`} /></td>
-              <td className="py-1.5"><SelectableValue value={row.prior} label={`Prior ${row.label.toLowerCase()}`} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {rows.map((row) => (
+        <div key={row.name} role="group" aria-label={row.name} className="space-y-1 rounded-md border border-amber-200 bg-white p-2">
+          <p className="font-medium">{row.name}</p>
+          <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
+            <dt className="text-gray-600">New (on hold)</dt>
+            <dd className="min-w-0"><SelectableValue value={row.now} label={`New ${row.label.toLowerCase()}`} /></dd>
+            <dt className="text-gray-600">Before the hold (a revert restores)</dt>
+            <dd className="min-w-0"><SelectableValue value={row.prior} label={`Prior ${row.label.toLowerCase()}`} /></dd>
+          </dl>
+        </div>
+      ))}
       {owner && (
         <ConfirmAction
           trigger="Revert"
