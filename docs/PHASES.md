@@ -482,6 +482,8 @@ container list is no value; the rotation and wrong-source alerts are left to the
   **Settled in O4**: the sweep empties `ServerHealth.rules` when it closes the server's alerts.
 - **O2b. An empty port list** (note 6). `[]` reads as "no unexpected port" and clears the alert; the agent must send
   `null` when it cannot read the ports.
+  **Done for the panel side in `edtech-report/2`** (2026-12-07): `security.public_ports` may be `null` (unknown);
+  `null` neither clears nor raises the port alert, and the status page shows "unknown".
 - **Note 8.** An exception in `limits.evaluate` rolls back the report (500); agent-silent catches a repeat. No
   trigger found; keep it in mind if a rule ever reads untyped data.
 - **O2b (platform agent PR). Backup sessions are excluded from three database numbers** (reviewer's question 2,
@@ -497,6 +499,11 @@ container list is no value; the rotation and wrong-source alerts are left to the
   - **A hung `pg_dump` stays visible.** The exclusion applies only while the backup session is younger than a
     ceiling (proposed 6 h); past it the session counts again. A separate "backup running too long" signal is reported
     as well, so a stuck backup is seen before `backup.stale` (26 h).
+  **Done for the panel side in `edtech-report/2`** (Supervisor's approval for Moataz, platform QUESTIONS §20 option A,
+  2026-12-07): the report's `database` carries `backup_role_dedicated`, `backup_session_s` and `backup_overdue`,
+  each nullable, with three warning rules (`backup_role`, `backup_session` at 6 h, `backup_overdue`; design/
+  observability.md §6.3). The panel accepts `/1` and `/2`; the agent moves to `/2` by copying the panel's
+  `report_schema.py` and `schema/report-v2.json` whole (its VENDORED.md rule). The platform side is still open.
 - **Settled (reviewer's question 1, 2026-12-07).** Warning and critical must be strictly ordered (equal is refused;
   reversed for `db_cache_hit`); a save is judged on its final pair. The six rules whose warning and critical minimum
   were both 1 (`db_long_queries`, `db_deadlocks`, `db_locks`, `app_exceptions`, `app_timeouts`, `jobs_failed`) now

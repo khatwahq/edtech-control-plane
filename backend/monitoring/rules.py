@@ -13,6 +13,9 @@ the level of the last report and since when it has held:
   at most 5 minutes (0: at the first good report). A spike neither opens nor closes anything;
 - a report without the value (``null``) changes nothing.
 
+**Backup-session rules** (``edtech-report/2``; a ``/1`` report has no value for them): the backup database role not
+dedicated, a backup session running 6 h or more, and the platform's own "past its ceiling" flag; each a warning.
+
 **Duration rules** (pending security updates, reboot required) count days the condition has held; their limits are in
 days. **Fixed rules** (backups, unexpected public port) cannot be changed. In ``maintenance`` every rule is muted except
 a failed backup (§6.2: never muted); a muted condition is still recorded, with ``muted`` set, for the pages.
@@ -147,8 +150,31 @@ def _updates_pending(values, _detail):
 
 
 def _unexpected_ports(_values, detail):
-    ports = detail.get("public_ports")
+    ports = detail.get("public_ports")  # None: unknown (a /2 null, or no report): never raises or clears
     return None if ports is None else float(len(set(ports) - ALLOWED_PORTS))
+
+
+def _detail_flag(name: str) -> Value:
+    def value(_values, detail):
+        flag = detail.get(name)
+        return None if flag is None else float(bool(flag))
+
+    return value
+
+
+def _backup_role(_values, detail):
+    """1 when the platform's backup database role is the app's own user (no exclusion possible), 0 when dedicated."""
+    dedicated = detail.get("backup_role_dedicated")
+    return None if dedicated is None else float(not dedicated)
+
+
+def _backup_session(_values, detail):
+    """Seconds the oldest backup session has run. The platform sends ``null`` when no backup session is open; that is
+    a known 0 only while it also says the role is dedicated (it measures sessions only then), else unknown."""
+    seconds = detail.get("backup_session_s")
+    if seconds is None:
+        return 0.0 if detail.get("backup_role_dedicated") is True else None
+    return float(seconds)
 
 
 def _pct(warning: tuple, critical: tuple, sustained: tuple | None = None) -> Bounds:
@@ -286,6 +312,36 @@ RULES: dict[str, Rule] = {
             600,
             3600,
             bounds=_pct((60, 7200), (300, 86400)),
+        ),
+        Rule(
+            "backup_role",
+            "Backup role not dedicated",
+            "flag",
+            _backup_role,
+            1,
+            None,
+            5 * MIN,
+            bounds=Bounds(sustained=(60, 3600)),
+        ),
+        Rule(
+            "backup_session",
+            "Backup session running",
+            "s",
+            _backup_session,
+            6 * 3600,
+            None,
+            5 * MIN,
+            bounds=Bounds(warning=(3600, 43200), sustained=(60, 3600)),
+        ),
+        Rule(
+            "backup_overdue",
+            "Backup session past its ceiling",
+            "flag",
+            _detail_flag("backup_overdue"),
+            1,
+            None,
+            5 * MIN,
+            bounds=Bounds(sustained=(60, 3600)),
         ),
         Rule(
             "app_p95",

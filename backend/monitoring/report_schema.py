@@ -1,4 +1,4 @@
-"""The agent's report, schema ``edtech-report/1`` (design/observability.md §2.2, §3, §5.3).
+"""The agent's report, schema ``edtech-report/2`` (design/observability.md §2.2, §3, §5.3).
 
 Strict: an unknown key, a missing key, a wrong type, a number out of its bounds, a string that is not an enum value or
 does not match its pattern, or a list over its cap refuses the whole report, with one fixed error code and never an
@@ -6,18 +6,27 @@ echo of the input. Every object key is required; a number may be ``null`` (not m
 only strings are enums, names with strict patterns, route templates, exception class names, image references and
 timestamps. Business values are counts and sums only (§3).
 
-The shared test vector is ``monitoring/schema/report-v1.json`` (the platform's agent tests against the same file).
+Versions (§5.3): ``edtech-report/2`` is the current one, what the agent sends. It is ``/1`` plus three nullable
+database values (``backup_role_dedicated``, ``backup_session_s``, ``backup_overdue``) and a ``security.public_ports``
+that may be ``null`` (unknown: the agent could not read the ports). The panel accepts both during the transition; a
+``/1`` report has the three values absent, read as ``null``. Each version is strict on its own keys: ``/1`` with a
+``/2`` key, or ``/2`` without one, is refused.
+
+The shared test vectors are ``monitoring/schema/report-v2.json`` (current) and ``report-v1.json`` (the platform's agent
+tests against the same files).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
-SCHEMA = "edtech-report/1"
+SCHEMA_V1 = "edtech-report/1"
+SCHEMA = "edtech-report/2"  # the current version: what the agent sends
+BACKUP_SESSION = ("backup_role_dedicated", "backup_session_s", "backup_overdue")  # added in /2
 MAX_BYTES = 64 * 1024
 
 BIG = 2**53  # counts and byte sizes fit a JSON number exactly
@@ -57,6 +66,7 @@ class Stamp:
 class Seq:
     cap: int
     item: Any
+    nullable: bool = False  # null: unknown (never read as an empty list)
 
 
 @dataclass(frozen=True)
@@ -174,6 +184,9 @@ REPORT = Obj(
                 "oldest_tx_s": count(),
                 "locks_waiting": count(),
                 "unapplied_migrations": count(),
+                "backup_role_dedicated": Flag(),
+                "backup_session_s": count(),
+                "backup_overdue": Flag(),
             }
         ),
         "app": Obj(
@@ -234,7 +247,7 @@ REPORT = Obj(
                 "security_updates": count(),
                 "reboot_required": Flag(),
                 "ufw_active": Flag(),
-                "public_ports": Seq(32, Num(1, 65_535, integer=True, nullable=False)),
+                "public_ports": Seq(32, Num(1, 65_535, integer=True, nullable=False), nullable=True),
                 "app_failed_signins_1h": count(),
                 "app_locked_accounts_1h": count(),
             }
@@ -287,6 +300,22 @@ REPORT = Obj(
 )
 
 
+def _v1(report: Obj) -> Obj:
+    """``edtech-report/1``: the current report without the backup-session values and with a port list never null."""
+    fields = dict(report.fields, schema=Enum((SCHEMA_V1,)))
+    database, security = fields["database"], fields["security"]
+    fields["database"] = replace(
+        database, fields={key: spec for key, spec in database.fields.items() if key not in BACKUP_SESSION}
+    )
+    ports = replace(security.fields["public_ports"], nullable=False)
+    fields["security"] = replace(security, fields={**security.fields, "public_ports": ports})
+    return replace(report, fields=fields)
+
+
+REPORT_V1 = _v1(REPORT)
+SPECS = {SCHEMA_V1: REPORT_V1, SCHEMA: REPORT}
+
+
 class ReportInvalid(Exception):
     """The report is refused whole. ``code`` is fixed; the input is never echoed."""
 
@@ -307,9 +336,11 @@ def parse(body: bytes) -> dict:
         data = json.loads(body.decode("utf-8"), parse_constant=_no_constant)
     except (ValueError, UnicodeError, RecursionError):
         raise ReportInvalid("not_json") from None
-    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
+    version = data.get("schema") if isinstance(data, dict) else None
+    spec = SPECS.get(version) if isinstance(version, str) else None
+    if spec is None:
         raise ReportInvalid("schema_version")
-    _check(REPORT, data)
+    _check(spec, data)
     return data
 
 
@@ -323,6 +354,8 @@ def _check(spec, value) -> None:
             _check(child, value[key])
         return
     if isinstance(spec, Seq):
+        if value is None and spec.nullable:
+            return
         if not isinstance(value, list) or len(value) > spec.cap:
             raise ReportInvalid("bad_list")
         for item in value:
@@ -449,7 +482,9 @@ def columns(report: dict) -> dict:
 
 
 def detail(report: dict) -> dict:
-    """The lists a sample keeps as JSON (no business values, no route statistics: those go to their own tables)."""
+    """The lists a sample keeps as JSON (no business values, no route statistics: those go to their own tables), and
+    the backup-session values of ``/2`` (``None`` when absent: a ``/1`` report). ``public_ports`` ``None`` = unknown."""
+    database = report["database"]
     return {
         "os": report["host"]["os"],
         "kernel": report["host"]["kernel"],
@@ -461,4 +496,5 @@ def detail(report: dict) -> dict:
         "public_ports": report["security"]["public_ports"],
         "errors": report["app"]["errors"],
         "release": report["release"],
+        **{key: database.get(key) for key in BACKUP_SESSION},
     }

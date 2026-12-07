@@ -87,7 +87,7 @@ What the agent reports (all aggregates; §3):
 | --- | --- |
 | host | CPU %, cores, load 1/5/15, memory used/total, swap, disk used/total per mount, inodes used/total, disk busy % and read/write bytes/s (top disk), network rx/tx bytes/s, errors and drops (active interfaces), uptime, OS and kernel, reboot required |
 | containers | per container of the platform's compose project: name, image (repository, tag, digest), state, health, started at, restarts (total and last 24 h), CPU %, memory used/limit; Docker disk use (images, volumes, build cache) |
-| database | connected, response time of a fixed `SELECT 1`, connections used/max, active/idle/idle-in-transaction counts, long-running queries (> 30 s) count, cache hit ratio, deadlocks (24 h), database size, oldest open transaction age, locks waiting, unapplied migrations count (backup sessions excluded from three of them: see below) |
+| database | connected, response time of a fixed `SELECT 1`, connections used/max, active/idle/idle-in-transaction counts, long-running queries (> 30 s) count, cache hit ratio, deadlocks (24 h), database size, oldest open transaction age, locks waiting, unapplied migrations count (backup sessions excluded from three of them: see below); from `edtech-report/2`, the backup session: role dedicated, oldest backup session age, past its ceiling |
 | app | requests per minute, p50/p95/p99 and mean latency, 4xx and 5xx counts, unexpected exceptions, timeouts and client-cancelled requests, active sessions count; per **route template** (top 50 by p95, last hour): requests, p95, mean, max, 4xx, 5xx |
 | jobs and services | Celery queue lengths, tasks failed in the last hour, beat last run, Redis connected and memory, nginx up, certbot timer enabled |
 | security | SSH auth failures (last hour), fail2ban banned count, pending security updates, reboot required, ufw active, listening public ports vs the contract's list (22, 80, 443), app failed sign-ins and locked accounts (last hour) |
@@ -233,11 +233,18 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 ### 5.3 Schema validation
 
-- A versioned schema (`edtech-report/1`), strict: unknown keys refused, every number typed and bounded (percentages
+- A versioned schema (`edtech-report/2`; `/1` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
   0–100, counts ≥ 0 and capped), every string an enum or a strict pattern (route templates
   `^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$`, image refs, version `^v\d+\.\d+\.\d+$`, exception class
   names `^[A-Za-z_][A-Za-z0-9_.]{0,80}$`), lists capped (containers 30, routes 50, mounts 10, interfaces 8).
 - The schema lives in **both** repositories with one shared test vector (as the features file does).
+- **Versions.** `edtech-report/2` (current) is `/1` plus three nullable `database` values, `backup_role_dedicated`
+  (flag), `backup_session_s` (count, seconds; `null` = no backup session open, or not measured) and `backup_overdue`
+  (flag), and `security.public_ports` may be `null` (unknown: never clears or raises the port alert; the status page
+  shows "unknown"). The panel accepts both versions during the transition: a `/1` report has the three values absent,
+  read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
+  shared vectors are `backend/monitoring/schema/report-v1.json` and `report-v2.json`; the two differ only in the
+  version and the three keys. The new values are kept in the sample's `detail` (no new column, not charted).
 - A refused report answers `422` with one error code (never an echo of the input) and is counted; 10 refused in a row
   from one server opens a warning "agent reports are refused" (usually a version skew between agent and panel).
 
@@ -387,6 +394,9 @@ a strictly ordered partner (so a critical minimum is one step above an equal war
 | Pending security updates (`security_updates`) | days | 7 | 30 | — | 1–30 | 7–90 | fixed |
 | Reboot required (`reboot`) | days | 7 | 30 | — | 1–30 | 7–90 | fixed |
 | Unexpected public port (`public_port`) | count | — | 1 | — | fixed | fixed | fixed |
+| Backup role not dedicated (`backup_role`) | flag | 1 | — | 5 min | fixed | fixed | 1 min–60 min |
+| Backup session running (`backup_session`) | s | 21600 (6 h) | — | 5 min | 3600–43200 | fixed | 1 min–60 min |
+| Backup session past its ceiling (`backup_overdue`) | flag | 1 | — | 5 min | fixed | fixed | 1 min–60 min |
 
 - **Sustained and clear.** A level opens its alert only when it has held for the sustained time (0: the first
   report). Escalation to critical needs critical held for the same time. An open alert clears when the value has been
@@ -398,13 +408,21 @@ a strictly ordered partner (so a critical minimum is one step above an equal war
   hour's average per minute. The agent (O2b) reports both over the same last hour; a missing or zero `rpm` gives no
   value.
 - **Public ports.** The expected set is a code constant, `{22, 80, 443}`; any other port the agent reports as open
-  to the world is critical at once. **Containers.** Until the platform names its expected set (PHASES.md, platform
+  to the world is critical at once. A `null` list (`/2`: the agent could not read them) is no value: it never clears
+  or raises the alert; an empty list is "none open" and does clear it. **Containers.** Until the platform names its expected set (PHASES.md, platform
   A-rows), `containers_down` counts every reported container whose state is not `running`; an empty list is no value (it never clears the alert).
 - **Backups.** The newest stored run of a kind with `ok: false` opens `backup.failed` (critical, **never muted**) and clears
   when the newest run of that kind is ok. No ok `nightly` run for 26 h opens `backup.stale`, no ok `offsite` run for
   48 h opens `backup.offsite` (critical, muted in maintenance); both wait 26 h / 48 h after the server's first report.
 - **Backup sessions.** `db_oldest_tx`, `db_long_queries` and the idle-in-transaction count are measured without
   the dedicated backup role's sessions (§2.2), so a nightly `pg_dump` longer than the warning never alerts.
+  From `edtech-report/2` three warning-only rules watch that exclusion: `backup_role` (`backup_role_dedicated` is
+  `false`: the backup runs as the app's user and nothing is excluded), `backup_session` (the oldest backup session
+  has run 6 h or more; the warning is editable, 1 h to 12 h) and `backup_overdue` (the platform's own flag that the
+  session passed its ceiling). Each opens after 5 minutes and clears after 5 good minutes, like the others; a `null`
+  value changes nothing (a `/1` report has none). A `null` `backup_session_s` while `backup_role_dedicated` is `true`
+  is read as 0 (the platform measures sessions only then, and `null` means none is open), so the alert clears when the
+  backup ends.
 - **Drift.** The entered vCPU, RAM and root-disk size are compared with the reported cores, memory and `/` mount; a
   difference above 10 % is marked on the server's page (`ServerHealth.drift`), never alerted.
 - **Muting.** In a maintenance window every rule here except `backup.failed` is muted: the level is still recorded
