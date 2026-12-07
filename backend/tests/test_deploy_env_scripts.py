@@ -292,3 +292,80 @@ def test_backup_refuses_a_panel_mode_it_could_misread(backup, line, reason):
     assert result.stdout.strip().splitlines()[-1].startswith("backup: FAILED: PANEL_MODE")
     assert reason in result.stdout
     assert calls == ""
+
+
+# --- SMTP and Telegram: what production reads is in the template and checked ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "bad", "reason"),
+    [
+        ("EMAIL_PORT", "sentinel", "EMAIL_PORT must be a port number"),
+        ("EMAIL_PORT", "70000", "EMAIL_PORT must be a port number"),
+        ("EMAIL_PORT", "0587", "EMAIL_PORT must be a port number"),
+        ("EMAIL_USE_TLS", "starttls", "EMAIL_USE_TLS must be true or false"),
+        ("DEFAULT_FROM_EMAIL", "sentinel-from", "DEFAULT_FROM_EMAIL must be an address"),
+        ("DEFAULT_FROM_EMAIL", "sentinel@localhost", "DEFAULT_FROM_EMAIL must be an address"),
+        ("DEFAULT_FROM_EMAIL", "'Sentinel <sentinel@example.test'", "DEFAULT_FROM_EMAIL must be an address"),
+    ],
+)
+def test_check_env_reports_an_smtp_setting_django_would_refuse_without_printing_it(deploy, name, bad, reason):
+    values = valid_env()
+    values[name] = bad
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 1 and f"FIX: {reason}" in result.stdout
+    assert bad.strip("'") not in result.stdout.replace(reason, "")
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMAIL_PORT", "465"),
+        ("EMAIL_PORT", ""),
+        ("EMAIL_USE_TLS", "True"),
+        ("EMAIL_USE_TLS", ""),
+        ("DEFAULT_FROM_EMAIL", "'Control plane <panel@mail.example.test>'"),
+    ],
+)
+def test_check_env_accepts_well_formed_smtp_settings(deploy, name, value):
+    values = valid_env()
+    values[name] = value
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 0, result.stdout
+
+
+def test_check_env_notes_smtp_without_tls(deploy):
+    values = valid_env()
+    values["EMAIL_USE_TLS"] = "false"
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 0 and "NOTE: EMAIL_USE_TLS is off" in result.stdout
+
+
+@pytest.mark.parametrize("name", ["EMAIL_HOST", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "DEFAULT_FROM_EMAIL"])
+def test_check_env_requires_the_smtp_settings(deploy, name):
+    values = valid_env()
+    values[name] = ""
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 1 and f"FIX: {name} is empty" in result.stdout
+
+
+def test_every_variable_the_production_compose_file_reads_is_in_the_template():
+    import re
+
+    compose = (REPO / "deploy" / "compose.prod.yml").read_text()
+    template = (REPO / "deploy" / "env.example").read_text()
+    read = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", compose))
+    listed = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", template, flags=re.M))
+    assert read - listed == set()
+    # the SMTP and Telegram settings production needs reach the backend services
+    for name in (
+        "EMAIL_HOST",
+        "EMAIL_PORT",
+        "EMAIL_HOST_USER",
+        "EMAIL_HOST_PASSWORD",
+        "EMAIL_USE_TLS",
+        "DEFAULT_FROM_EMAIL",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID",
+    ):
+        assert f"  {name}: ${{{name}:-}}" in compose and name in listed, name

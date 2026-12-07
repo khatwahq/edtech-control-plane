@@ -108,6 +108,28 @@ if [ -n "$chat_id" ] && ! [[ "$chat_id" =~ ^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]
 fi
 unset bot_token chat_id
 
+# SMTP: the shapes Django reads at startup (config/settings/base.py: EMAIL_PORT an integer, EMAIL_USE_TLS a boolean; it
+# refuses to start otherwise), and a sender that is an address. The values are never printed.
+email_port="$(value_of EMAIL_PORT || true)"
+if [ -n "$email_port" ] && ! { [[ "$email_port" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$email_port" -le 65535 ]; }; then
+    problem "EMAIL_PORT must be a port number (empty = 587, STARTTLS)"
+fi
+email_tls="$(value_of EMAIL_USE_TLS || true)"
+email_tls="$(printf '%s' "$email_tls" | tr '[:upper:]' '[:lower:]')"
+case "$email_tls" in
+    "" | true | 1 | yes | on) ;;
+    false | 0 | no | off) echo "NOTE: EMAIL_USE_TLS is off: the SMTP login would cross the network unencrypted. Keep it on." ;;
+    *) problem "EMAIL_USE_TLS must be true or false (empty = true)" ;;
+esac
+from_email="$(value_of DEFAULT_FROM_EMAIL || true)"
+address='[^[:space:]@<>]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
+bare="^$address\$"
+named="^[^<>]*<$address>\$"
+if [ -n "$from_email" ] && ! [[ "$from_email" =~ $bare || "$from_email" =~ $named ]]; then
+    problem "DEFAULT_FROM_EMAIL must be an address, like panel@example.com or Control plane <panel@example.com>"
+fi
+unset email_port email_tls from_email address bare named
+
 repo="$(value_of RELEASES_GITHUB_REPO || true)"
 if [ -z "$repo" ]; then
     echo "NOTE: RELEASES_GITHUB_REPO is empty: the daily release poll will record 'not_configured'."
