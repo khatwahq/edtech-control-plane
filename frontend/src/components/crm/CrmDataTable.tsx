@@ -1,5 +1,6 @@
 import { useGrabScroll } from "@/lib/useGrabScroll";
 import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
+import { cn } from "@/lib/utils";
 import {
   closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors,
 } from "@dnd-kit/core";
@@ -29,7 +30,10 @@ const ROW_CHECKBOX = "h-4 w-4 rounded border border-gray-300 bg-white shadow-non
 
 export type { ColumnDef } from "@tanstack/react-table";
 
-/** Column metadata: the name shown in the Columns menu, whether the column can be hidden, cell classes. */
+/**
+ * Column metadata: the name shown in the Columns menu, whether the column can be hidden, and classes for the column's
+ * body cells (e.g. `text-center` for a number, so it sits under its header, which is centred).
+ */
 declare module "@tanstack/react-table" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface ColumnMeta<TData, TValue> {
@@ -213,9 +217,10 @@ export function CrmDataTable<T>({
                   {table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => (
                     <TableRow key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}>
                       {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id} className={cell.column.id === "select"
+                        <TableCell key={cell.id} className={cn(cell.column.id === "select"
                           ? "sticky left-0 z-10 bg-white shadow-sticky"
-                          : cell.column.id === stickyColumn ? "sticky left-[41px] z-10 bg-white shadow-sticky" : undefined}>
+                          : cell.column.id === stickyColumn ? "sticky left-[41px] z-10 bg-white shadow-sticky" : undefined,
+                        cell.column.columnDef.meta?.className)}>
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </TableCell>
                       ))}

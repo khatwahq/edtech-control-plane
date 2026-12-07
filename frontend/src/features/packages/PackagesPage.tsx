@@ -52,6 +52,11 @@ const draftOf = (item?: Package): Draft => ({
   features: item?.features ?? [],
 });
 
+// The list's headers are centred (the CRM's sort buttons): a short value sits centred under its header, never at the
+// column's left edge, where it would read as part of the column before.
+const CENTRED = "text-center";
+const CENTRED_NUMBER = "text-center tabular-nums";
+
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((key, index) => key === b[index]);
 
 /**
@@ -312,14 +317,14 @@ export function PackagesPage() {
     {
       id: "clients",
       accessorFn: (item) => item.clients,
-      meta: { label: "Clients", hideable: true },
+      meta: { label: "Clients", hideable: true, className: CENTRED_NUMBER },
       header: "Clients",
       cell: ({ row: { original: item } }) => item.clients,
     },
     {
       id: "outdated",
       accessorFn: (item) => item.outdated,
-      meta: { label: "On an older version", hideable: true },
+      meta: { label: "On an older version", hideable: true, className: CENTRED },
       header: "On an older version",
       cell: ({ row: { original: item } }) =>
         item.outdated ? <Badge variant="gold">{item.outdated} client(s)</Badge> : <span className="text-muted-foreground">None</span>,
@@ -327,19 +332,20 @@ export function PackagesPage() {
     {
       id: "version",
       accessorFn: (item) => item.version,
-      meta: { label: "Version", hideable: true },
+      meta: { label: "Version", hideable: true, className: CENTRED_NUMBER },
       header: "Version",
       cell: ({ row: { original: item } }) => item.version,
     },
     {
       id: "updated",
       accessorFn: (item) => item.updated_at,
-      meta: { label: "Last change", hideable: true },
+      meta: { label: "Last change", hideable: true, className: CENTRED },
       header: "Last change",
       cell: ({ row: { original: item } }) => <RelativeTime value={item.updated_at} now={new Date()} />,
     },
     {
       id: "actions",
+      meta: { label: "Actions", className: CENTRED },
       header: "Actions",
       enableSorting: false,
       cell: ({ row }) => (

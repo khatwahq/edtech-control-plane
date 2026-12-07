@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, requestsOf } from "@/test/api";
@@ -61,6 +61,42 @@ describe("Feature packages page", () => {
     expect(screen.getByText(/Packages are records only/)).toHaveTextContent("nothing is signed or sent to its server yet");
     // no export of any kind (decision 22)
     expect(screen.queryByRole("button", { name: /export|download|copy|print/i })).toBeNull();
+  });
+
+  it("puts each value in its own column, the short ones centred under their centred headers", async () => {
+    renderApp("/packages", MANAGER, serve());
+    const row = await screen.findByRole("row", { name: /Courses only/ });
+    const headers = within(screen.getByRole("table")).getAllByRole("columnheader");
+    const cells = within(row).getAllByRole("cell");
+    expect(headers.map((header) => header.textContent?.trim())).toEqual(
+      ["Name", "Features", "Clients", "On an older version", "Version", "Last change", "Actions"]);
+    expect(cells).toHaveLength(headers.length);
+    const byHeader = Object.fromEntries(headers.map((header, index) => [header.textContent?.trim(), cells[index]]));
+    expect(byHeader.Clients).toHaveTextContent(/^2$/);
+    expect(byHeader["On an older version"]).toHaveTextContent("1 client(s)");
+    expect(byHeader.Version).toHaveTextContent(/^2$/);
+    for (const name of ["Clients", "Version"]) expect(byHeader[name]).toHaveClass("text-center", "tabular-nums");
+    for (const name of ["On an older version", "Last change", "Actions"]) expect(byHeader[name]).toHaveClass("text-center");
+    // the long text columns read from the left
+    for (const name of ["Name", "Features"]) expect(byHeader[name]).not.toHaveClass("text-center");
+  });
+
+  it("scrolls the table sideways inside its card with a drawn scrollbar, and marks the side that hides columns", async () => {
+    renderApp("/packages", MANAGER, serve());
+    await screen.findByRole("row", { name: /Courses only/ });
+    const scroller = screen.getByRole("table").closest(".scroll-x-visible") as HTMLElement;
+    expect(scroller).toHaveClass("overflow-auto");
+    const frame = scroller.parentElement!;
+    expect(frame).toHaveClass("scroll-x-frame");
+    expect(frame).not.toHaveAttribute("data-more-right");
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 1300 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 1150 });
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(frame).toHaveAttribute("data-more-right", "true"));
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, value: 150 });
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(frame).toHaveAttribute("data-more-left", "true"));
+    expect(frame).not.toHaveAttribute("data-more-right");
   });
 
   it("creates a package with a fresh code, which stays nowhere in the browser", async () => {
