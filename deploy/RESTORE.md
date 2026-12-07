@@ -185,7 +185,9 @@ chain verified` and `exit 0`. `exit 6` (the chain) means the keys in `deploy/.en
 right `deploy/.env` copy now, not on the day you need it.
 
 **The same by hand**, step by step (as root, after `cd /opt/control-plane`; a shared server adds
-`-f deploy/compose.proxy.yml` as above). The settings are read in a subshell, so nothing stays in your shell:
+`-f deploy/compose.proxy.yml` as above). Step 1 reads the root-only settings file in a subshell (`.`), so nothing
+stays in your shell. Only the script reads it as text without sourcing it. Prefer `offsite-drill.sh`; use these
+steps only if the script cannot run. Run them in ONE shell session, in order:
 
 1. **Restore the latest snapshot into a new temporary folder** (only reads the repository):
    ```sh
@@ -206,11 +208,13 @@ right `deploy/.env` copy now, not on the day you need it.
    T="offsite_drill_$(date -u +%Y%m%d%H%M%S)" && echo "T=$T" \
    && docker compose -f deploy/compose.prod.yml exec -T -e T="$T" postgres sh -c \
      '[ "$T" != "$POSTGRES_DB" ] && createdb -U "$POSTGRES_USER" "$T"' \
+   && CREATED="$T" && echo "CREATED=$CREATED" \
    && docker compose -f deploy/compose.prod.yml exec -T -e T="$T" postgres sh -c \
      'pg_restore -U "$POSTGRES_USER" -d "$T" --no-owner --no-acl --exit-on-error' < "$F" \
    && echo STEP-OK
    ```
-   **You should see:** `T=offsite_drill_<time>` and `STEP-OK`.
+   **You should see:** `T=offsite_drill_<time>`, `CREATED=offsite_drill_<time>` and `STEP-OK`. If `CREATED=` is
+   not printed, this step did not create the database: step 5 then drops nothing.
 
 4. **Check the audit chain of the throwaway database** with the keys of `deploy/.env` (reads only):
    ```sh
@@ -219,9 +223,10 @@ right `deploy/.env` copy now, not on the day you need it.
    ```
    **You should see:** `audit chain OK: <n> events checked, last seq <n>` and `STEP-OK`.
 
-5. **Drop the throwaway database and the temporary folder**, whatever happened above:
+5. **Drop the throwaway database (only if step 3 created it) and the temporary folder**, whatever happened above:
    ```sh
-   docker compose -f deploy/compose.prod.yml exec -T -e T="$T" postgres sh -c '[ "$T" != "$POSTGRES_DB" ] && dropdb -U "$POSTGRES_USER" "$T"' \
+   [ -n "${CREATED:-}" ] && [ "$CREATED" = "$T" ] \
+   && docker compose -f deploy/compose.prod.yml exec -T -e T="$CREATED" postgres sh -c '[ "$T" != "$POSTGRES_DB" ] && dropdb -U "$POSTGRES_USER" "$T"' \
    ; rm -rf "$W" && echo CLEANED
    ```
    **You should see:** `CLEANED`.

@@ -26,7 +26,8 @@
 # (host and tag "control-plane"). Then `restic check` reads the repository's structure (not every data blob).
 #
 # Exit codes (for cron, and later the panel). The last line printed is always "offsite: <result> ...", without any
-# secret: no key, no password, and not the repository address.
+# secret: no key and no password. The scripts' own lines never name the repository address; restic's own
+# messages (init, some errors) do, and they go to the cron log.
 #   0  copied, retention done, repository checked (with --init: repository created)
 #   1  not configured: OFFSITE_ENV_FILE does not exist. Nothing ran, nothing changed.
 #   2  configuration problem: a missing tool, an unsafe or malformed settings or password file, no backup folder or no
