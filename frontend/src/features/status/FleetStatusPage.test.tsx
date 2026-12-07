@@ -151,12 +151,12 @@ describe("Fleet status page", () => {
     await user.keyboard("{Escape}");
   });
 
-  it("has the compact page banner of the Operations pages", async () => {
+  it("has the large page banner with the building image, like every other page", async () => {
     renderApp("/fleet/status", meWith("servers.view"), serve());
     const banner = (await screen.findByRole("heading", { name: "Fleet status", level: 2 })).closest("section");
-    expect(banner).toHaveAttribute("data-variant", "compact");
-    expect(banner).toHaveClass("h-12");
-    expect(banner!.querySelector("img")).toBeNull();
+    expect(banner).not.toHaveAttribute("data-variant");
+    expect(banner).toHaveClass("h-32");
+    expect(banner!.querySelector("img")).not.toBeNull();
   });
 
   it("says so when no server matches the filters", async () => {

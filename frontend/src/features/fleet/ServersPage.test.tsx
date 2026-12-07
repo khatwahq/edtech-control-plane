@@ -51,6 +51,14 @@ describe("Servers page: gating", () => {
     await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/choices/"));
     expect(requestsOf(fetch).filter((line) => line.startsWith("GET /api/clients/?") || line === "GET /api/clients/")).toEqual([]);
   });
+
+  it("has the large page banner with the building image", async () => {
+    renderApp("/servers", meWith("servers.view"), serve(SERVER));
+    const banner = (await screen.findByRole("heading", { name: "Servers", level: 2 })).closest("section");
+    expect(banner).not.toHaveAttribute("data-variant");
+    expect(banner).toHaveClass("h-32");
+    expect(banner!.querySelector("img")).not.toBeNull();
+  });
 });
 
 describe("Servers page: filters", () => {

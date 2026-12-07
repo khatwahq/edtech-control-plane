@@ -1,10 +1,16 @@
 """A realistic, invented fleet for the status pages (PR O4): the picture the tests check and the dev fixture
 ``seed_status_demo`` shows before any real agent reports.
 
-Seven servers of six invented clients, each in a different state: healthy, warnings, down, in maintenance with a muted
+Eight servers of six invented clients, in these states: healthy, warnings, down, in maintenance with a muted
 warning, an agent gone silent, a failed backup, and a planned server with no data yet. Every server that reports has
 48 h of samples (one a minute), 30 days of hourly and daily summaries, two days of route statistics, 48 h of probe
 samples, a year of daily uptime, its outages, backups and maintenance windows, and open alerts that match its state.
+
+**Business numbers** (O5, owner's review 2026-12-07): each demo client's business source is set as the app sets it, by
+the business-source rule of ``fleet.services`` (audited as the system; the beat that runs the rule is not running in
+the demo), and every client with a source gets 30 Africa/Cairo days of ``BusinessDay`` rows from that server. One
+client, Foxglove, has two servers in service and so no source: its page shows the "no business source" warning and
+no numbers. The business rows are written once per seed; ``tick`` leaves them as they are.
 
 Everything is computed from the time ``now`` with fixed formulas (no randomness), so the same call gives the same
 rows; a second call replaces the first's. Names are invented and the addresses are documentation addresses
@@ -29,14 +35,18 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from audit import services as audit
+from fleet import services as fleet_services
 from fleet.models import Client, MaintenanceWindow, Server
 from notifications.models import Alert, Notification, Severity, Subject
 from notifications.services import default_dedupe
 
 from . import limits, rules
+from .business import day_of
 from .models import (
     NUMBER_COLUMNS,
     BackupRun,
+    BusinessDay,
     MetricDay,
     MetricHour,
     Outage,
@@ -179,6 +189,24 @@ PROFILES = (
         silent_minutes=27,
     ),
     Profile(
+        # Foxglove's second server in service: with two and none chosen, the client has no business source and its
+        # business page shows the "no business source" warning (owner's review, 2026-12-07)
+        "demo-foxglove-2",
+        "foxglove",
+        plan="VPS S",
+        address="203.0.113.17",
+        vcpu=3,
+        ram_gb=4,
+        disk_gb=80,
+        cost=(Decimal("9.49"), "EUR", "month"),
+        age_days=60,
+        cpu=11,
+        mem=0.52,
+        disk=0.31,
+        rpm=70,
+        p95=260,
+    ),
+    Profile(
         "demo-staging-1",
         "staging",
         provider="Contabo",
@@ -208,6 +236,8 @@ PROFILES = (
         scenario="planned",
     ),
 )
+
+PROFILE_BY_LABEL = {profile.label: profile for profile in PROFILES}
 
 ROUTES = (
     # (route template, share of requests, p95 factor, 4xx share)
@@ -428,6 +458,7 @@ def detail_at(profile: Profile, values: dict, now: datetime) -> dict:
 class Seeded:
     servers: dict = field(default_factory=dict)  # label -> Server
     clients: dict = field(default_factory=dict)  # key -> Client
+    business: dict = field(default_factory=dict)  # key -> business days written (clients with a source only)
 
 
 class Unmarked(Exception):
@@ -879,6 +910,115 @@ def _health(server: Server, profile: Profile, now: datetime) -> None:
         )
 
 
+# --- business numbers (O5): 30 Cairo days for every demo client with a business source --------------------------------
+
+
+@dataclass(frozen=True)
+class Business:
+    """The shape of one demo client's business numbers."""
+
+    students: int  # the total 30 days before the newest day
+    registrations: float  # new students on an ordinary weekday
+    active_30d: float  # share of all students active in the last 30 days
+    active_7d: float  # share of the 30-day actives also active in the last 7 days
+    orders: tuple  # (currency, orders on an ordinary weekday, mean amount)
+
+
+BUSINESS = {
+    "northwind": Business(4800, 14, 0.61, 0.64, (("EGP", 9, 450.0), ("EUR", 1.5, 24.0))),
+    "bluebird": Business(2100, 7, 0.55, 0.58, (("EGP", 5, 380.0), ("USD", 1.2, 19.0))),
+    "cedar": Business(640, 3, 0.48, 0.52, (("EGP", 2, 300.0),)),
+    "orchid": Business(3300, 10, 0.58, 0.61, (("EGP", 7, 420.0),)),
+    "foxglove": Business(1500, 5, 0.5, 0.6, (("EGP", 4, 350.0),)),  # no source: never written
+    "staging": Business(40, 0.6, 0.7, 0.7, (("EGP", 0.4, 10.0),)),
+}
+BUSINESS_DAYS = 30
+
+
+def _weekday(day) -> float:
+    """Cairo's weekend is Friday and Saturday: fewer lessons and orders."""
+    return {4: 0.55, 5: 0.8}.get(day.weekday(), 1.0)
+
+
+def business_rows(key: str, client: Client, server: Server, now: datetime) -> list[BusinessDay]:
+    """The client's 30 newest Cairo days, oldest first, ending on the Cairo day of the source's last report (as the
+    ingest stores them, ``business.day_of``). Every day carries its last report of the day; the newest is the day so
+    far, its counters in proportion to the hours gone. Consistent as a real platform's: the total grows by each day's
+    registrations, the 7-day actives are at most the 30-day ones and those at most the total, every order line has a
+    count and an amount, and the day's actions are at least its answers and exam attempts."""
+    shape = BUSINESS[key]
+    last = _last_report(PROFILE_BY_LABEL[server.label], now)
+    newest = day_of(last)
+    zone = timezone.get_current_timezone()
+    salt = sum(key.encode())
+    total = shape.students
+    rows = []
+    for back in range(BUSINESS_DAYS - 1, -1, -1):
+        day = newest - timedelta(days=back)
+        sampled = last if back == 0 else datetime.combine(day, time(23, 58), tzinfo=zone)
+        midnight = datetime.combine(day, time(0), tzinfo=zone)
+        share = 1.0 if back else max(0.02, min(1.0, (sampled - midnight).total_seconds() / 86400))
+        n = day.toordinal()
+        r1, r2, r3, r4 = (_ripple(n, salt + k) for k in range(4))
+        week = _weekday(day) * share
+        registrations = round(shape.registrations * week * (0.6 + 0.8 * r1))
+        total += registrations
+        active_30d = min(total, round(total * (shape.active_30d + 0.04 * (r2 - 0.5))))
+        active_7d = min(active_30d, round(active_30d * (shape.active_7d + 0.06 * (r3 - 0.5))))
+        orders = []
+        for index, (currency, count, mean) in enumerate(shape.orders):
+            placed = round(count * week * (0.5 + _ripple(n, salt + 10 + index)))
+            if placed:
+                amount = placed * mean * (0.85 + 0.3 * _ripple(n, salt + 20 + index))
+                orders.append({"currency": currency, "count": placed, "amount": round(amount, 2)})
+        watch_hours = round(active_7d * 0.21 * week * (0.8 + 0.4 * r4), 1)
+        exam_attempts = round(active_7d * 0.08 * week * (0.7 + 0.6 * r1))
+        interactive_answers = round(exam_attempts * (9 + 4 * r2) + active_7d * 0.3 * week)
+        daily_actions = (
+            interactive_answers
+            + exam_attempts
+            + registrations
+            + sum(order["count"] for order in orders)
+            + round(watch_hours * (5 + 2 * r3))
+            + round(active_7d * 1.4 * week)
+        )
+        rows.append(
+            BusinessDay(
+                client=client,
+                day=day,
+                server=server,
+                sampled_at=sampled,
+                students_total=total,
+                active_7d=active_7d,
+                active_30d=active_30d,
+                registrations=registrations,
+                orders=orders,
+                watch_hours=watch_hours,
+                exam_attempts=exam_attempts,
+                interactive_answers=interactive_answers,
+                daily_actions=daily_actions,
+            )
+        )
+    return rows
+
+
+def _business(seeded: Seeded, now: datetime) -> None:
+    """Sets each demo client's business source by the rule (``fleet.services.settle_business_source``, audited as the
+    system, chosen afresh so a choice made in an earlier demo is undone) and replaces its business numbers: 30 days
+    from the source, or none without one."""
+    by_server = {server.pk: label for label, server in seeded.servers.items()}
+    for key, client in seeded.clients.items():
+        fleet_services.settle_business_source(client.pk, fresh=True)
+        client.refresh_from_db(fields=["business_source", "version"])
+        BusinessDay.objects.filter(client=client).delete()  # guard: unscoped-ok: the demo fixture's own rows
+        label = by_server.get(client.business_source_id)
+        if label is None:
+            continue
+        rows = business_rows(key, client, seeded.servers[label], now)
+        BusinessDay.objects.bulk_create(rows)  # guard: unscoped-ok: dev and test data only
+        seeded.business[key] = len(rows)
+
+
 @transaction.atomic
 def seed(now: datetime | None = None) -> Seeded:
     """Writes the demo fleet as of ``now`` (to the minute); a second call replaces the first's rows. Raises
@@ -888,25 +1028,24 @@ def seed(now: datetime | None = None) -> Seeded:
         raise Unmarked(names)
     now = (now or timezone.now()).replace(second=0, microsecond=0)
     seeded = Seeded()
-    for key in CLIENTS:
-        seeded.clients[key] = _client(key)
-    for profile in PROFILES:
-        client = seeded.clients.get(profile.client) if profile.client else None
-        server = _server(profile, client, now)
-        _clear(server)
-        seeded.servers[profile.label] = server
-        if profile.scenario != "planned":
-            _samples(server, profile, now)
-            _hours(server, profile, now)
-            _routes(server, profile, now)
-            _probes(server, profile, now)
-            _backups(server, profile, now)
-        _windows(server, profile, now)
-        _health(server, profile, now)
+    with audit.batch():  # the business-source events are appended last, after every demo row (the lock order)
+        for key in CLIENTS:
+            seeded.clients[key] = _client(key)
+        for profile in PROFILES:
+            client = seeded.clients.get(profile.client) if profile.client else None
+            server = _server(profile, client, now)
+            _clear(server)
+            seeded.servers[profile.label] = server
+            if profile.scenario != "planned":
+                _samples(server, profile, now)
+                _hours(server, profile, now)
+                _routes(server, profile, now)
+                _probes(server, profile, now)
+                _backups(server, profile, now)
+            _windows(server, profile, now)
+            _health(server, profile, now)
+        _business(seeded, now)
     return seeded
-
-
-PROFILE_BY_LABEL = {profile.label: profile for profile in PROFILES}
 
 
 @transaction.atomic
@@ -914,11 +1053,14 @@ def remove() -> int:
     """Every row of the demo fleet, its servers and clients included (the tests' teardown). Returns servers removed."""
     # guard: unscoped-ok: the demo fixture's own servers, by label and mark
     servers = list(Server.objects.filter(label__in=list(PROFILE_BY_LABEL), notes=MARK))
+    # guard: unscoped-ok: the demo fixture's own clients, by slug and mark
+    clients = Client.objects.filter(slug__in=[f"{PREFIX}{key}" for key in CLIENTS], notes=MARK)
+    BusinessDay.objects.filter(client__in=clients).delete()  # guard: unscoped-ok: the demo fixture's own rows
+    clients.update(business_source=None)  # the teardown: the clients go next, so the change is not recorded
     for server in servers:
         _clear(server)
         server.delete()
-    # guard: unscoped-ok: the demo fixture's own clients, by slug and mark
-    Client.objects.filter(slug__in=[f"{PREFIX}{key}" for key in CLIENTS], notes=MARK).delete()
+    clients.delete()
     return len(servers)
 
 

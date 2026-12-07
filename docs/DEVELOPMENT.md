@@ -52,11 +52,22 @@ start with DEBUG on, a missing or placeholder secret key, no hosts or a wildcard
 ### Status pages demo (`seed_status_demo`)
 
 The status pages (`/fleet/status` and a server's "System status") need monitoring data. In development,
-`seed_status_demo` writes a demo fleet: six invented clients and seven servers (`demo-*`, addresses in the TEST-NET
-range), each in one state (healthy, warnings, down, maintenance, agent silent, a failed backup, planned), with 48 h of
-reports, 30 days of hourly rollups, a year of daily uptime, slowest routes, backups, a maintenance window and the
-open alerts that go with them. It refuses unless `DJANGO_DEBUG=true` and the settings are not `prod`. It creates no
-user and no password, so sign in with your own account (any role that holds `servers.view`).
+`seed_status_demo` writes a demo fleet: six invented clients and eight servers (`demo-*`, addresses in the TEST-NET
+range), in these states: healthy, warnings, down, maintenance, agent silent, a failed backup and planned. They come with
+48 h of reports, 30 days of hourly rollups, a year of daily uptime, slowest routes, backups, a maintenance window and
+the open alerts that go with them.
+
+It also fills the business pages (`/business` and a client's business page). Each demo client's business source is set
+by the app's own rule (`fleet.services.settle_business_source`, audited as `client.business_source_changed` by the
+system), since the beat that runs the rule is not started for the demo. Every client with a source then gets 30
+Africa/Cairo days of business numbers from it: student totals that grow by each day's registrations, active students,
+orders per currency, watch hours, exam attempts, answers and actions, with fewer on the Friday and Saturday weekend and
+the newest day counted so far. One client, Foxglove Classes, has two servers in service and none chosen, so its
+business page shows the "no business source" warning and no numbers. A source chosen by hand during a demo is undone
+by the next run.
+
+It refuses unless `DJANGO_DEBUG=true` and the settings are not `prod`. It creates no user and no password, so sign in
+with your own account (any role that holds `servers.view`, and `clients.business_metrics` for the business pages).
 
 Every demo client and server is marked: its notes hold the demo's fixed note (`monitoring.demo.MARK`). Running it
 again replaces only marked rows. Before it writes anything, it checks the demo's client slugs and domains and its
@@ -74,7 +85,8 @@ docker compose -f docker-compose.dev.yml exec backend python manage.py seed_stat
 ```
 
 `--follow` adds one report a minute to the reporting servers until Ctrl-C, so "last check" and the 24-hour charts stay
-current. Without it the values go stale after three minutes, which also shows the stale badges.
+current. Without it the values go stale after three minutes, which also shows the stale badges. The business numbers
+stay as seeded either way: run the command again (on a later day, say) to move them on.
 
 ## Production compose versus development compose
 

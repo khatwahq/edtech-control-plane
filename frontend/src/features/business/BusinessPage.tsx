@@ -65,7 +65,7 @@ export function BusinessPage() {
   const { currentData, error, refetch } = useGetBusinessClientsQuery();
   const clients = currentData?.results;
   return (
-    <div className="space-y-6">
+    <div className="container min-w-0 space-y-6">
       <PageHeader title="Business numbers" />
       {error ? (
         <QueryError title="Could not load the clients" error={error} retry={refetch} />
@@ -122,7 +122,7 @@ export function ClientBusinessPage() {
   const points: Point[] = data ? (range === "days" ? data.days : data.months) : [];
   const label = (point: Point) => ("day" in point ? dayLabel(point.day) : monthLabel(point.month));
   return (
-    <div className="space-y-6">
+    <div className="container min-w-0 space-y-6">
       <PageHeader title={data ? `${data.client.name}: business` : "Business numbers"} />
       <Link to="/business" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />All clients

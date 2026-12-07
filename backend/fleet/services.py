@@ -668,6 +668,27 @@ def _settle_one(pk) -> int:
     return len(changes)
 
 
+def settle_business_source(pk, *, fresh: bool = False) -> int:
+    """The business-source rule on one client now, in its own transaction (a savepoint inside the caller's), audited
+    as the system: the sweep's step for a caller that cannot wait for the beat (``seed_status_demo``, which runs
+    without it). With ``fresh`` the rule chooses as if nobody had chosen yet: exactly one server in service becomes the
+    source, and with none or several the client has none (several: the "no business source" warning), whatever was
+    chosen before. A client already as the rule wants it is not written and records nothing. An archived client is left
+    alone. Returns how many clients changed (0 or 1)."""
+    if not fresh:
+        return _settle_one(pk)
+    with transaction.atomic():
+        client = _lock_clients([pk]).get(pk)
+        if client is None or client.status == Client.Status.ARCHIVED:
+            return 0
+        candidates = in_service_server_ids(client.pk)
+        wanted = candidates[0] if len(candidates) == 1 else None
+        if wanted == client.business_source_id:
+            return 0
+        _record_sources(None, [_point_source(client, wanted)])
+    return 1
+
+
 @audit.refusals("client.business_source_changed", target_type="client", target_arg="client")
 def set_business_source(actor, client: Client, *, server_id, version: int | None, request=None) -> Client:
     """Makes ``server_id`` (one of the client's servers, not archived or decommissioned) the client's business

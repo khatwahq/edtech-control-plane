@@ -243,10 +243,12 @@ describe("Server status page", () => {
     expect((await panel.findAllByText("From 7 Dec 2026, 11:58 to 7 Dec 2026, 11:59, Cairo time."))[0]).toBeInTheDocument();
   });
 
-  it("has the compact page banner of the Operations pages", async () => {
+  it("has the large page banner with the building image, like every other page", async () => {
     renderApp(PATH, meWith("servers.view"), serve());
     const banner = (await screen.findByRole("heading", { name: "Server status", level: 2 })).closest("section");
-    expect(banner).toHaveAttribute("data-variant", "compact");
+    expect(banner).not.toHaveAttribute("data-variant");
+    expect(banner).toHaveClass("h-32");
+    expect(banner!.querySelector("img")).not.toBeNull();
   });
 
   it("shows the containers, disks, network and the deploy facts", async () => {
