@@ -1,9 +1,11 @@
 """Development only: fill the database with the invented demo fleet of ``monitoring.demo`` so the status pages can be
 shown before any real agent reports (docs/DEVELOPMENT.md, "Status pages demo").
 
-Refused unless ``DEBUG`` is on and the settings are not the production ones. Running it again replaces the demo's
-rows (nothing is duplicated). It creates no user and no password: sign in with your own account. ``--follow`` keeps
-adding one minute of data a minute, so the values stay fresh while the page is shown (stop it with Ctrl-C).
+Refused unless ``DEBUG`` is on and the settings are not the production ones. Also refused, with nothing written, when
+a client or server with one of the demo's names exists without the demo's mark (``demo.MARK`` in its notes): it never
+overwrites a row it did not create. Running it again replaces the demo's own rows (nothing is duplicated).
+It creates no user and no password: sign in with your own account. ``--follow`` keeps adding one minute of data a
+minute, so the values stay fresh while the page is shown (stop it with Ctrl-C).
 """
 
 import argparse
@@ -33,7 +35,13 @@ class Command(BaseCommand):
                 "seed_status_demo runs only in development: DJANGO_DEBUG must be on and the settings must not be "
                 "the production ones. Nothing was written."
             )
-        seeded = demo.seed()
+        try:
+            seeded = demo.seed()
+        except demo.Unmarked as exc:
+            raise CommandError(
+                "seed_status_demo writes only rows it created, and these exist without its mark: "
+                f"{', '.join(exc.names)}. Rename or remove them first. Nothing was written."
+            ) from None
         self.stdout.write(
             f"Seeded {len(seeded.servers)} demo servers of {len(seeded.clients)} demo clients. "
             "Open /fleet/status in the panel."

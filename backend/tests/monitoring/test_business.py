@@ -1,7 +1,7 @@
 """The business numbers (observability O5): ``BusinessDay`` from the business source's reports only, the day as a
-rollup of its reports, ``Client.business_source`` (set at the first ``ready``, changed with ``servers.manage`` on the
-client's version, audited flat), ``clients.business_metrics`` (scope ``all``), the read API, and no business value in
-anything a server permission reads."""
+rollup of its reports, ``Client.business_source`` (set when a client has one ``ready`` server, changed with
+``servers.manage`` on the client's version, audited flat), ``clients.business_metrics`` (scope ``all``), the read API,
+and no business value in anything a server permission reads."""
 
 from __future__ import annotations
 
@@ -378,7 +378,8 @@ def test_the_first_server_to_reach_ready_becomes_the_source(manager, owner_clien
     assert owner_client.business_source_id == first.pk  # only the first
     [event] = events("client.business_source_changed")
     assert event.details == {"server_id": str(first.pk), "previous_server_id": None, "automatic": True}
-    assert event.target_id == str(owner_client.pk) and event.actor_id == manager.user.pk
+    assert event.target_id == str(owner_client.pk)
+    assert (event.actor_id, event.actor_label) == (None, "system")  # the rule's change, not the person's
     assert all(isinstance(value, (str, int, bool, type(None))) for value in event.details.values())  # flat
 
 

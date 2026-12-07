@@ -80,6 +80,24 @@ describe("Business numbers", () => {
     expect(await screen.findByText(/No server counts for this client yet/)).toBeVisible();
   });
 
+  it("warns when the client has several servers in service and no business source, numbers or not", async () => {
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve({ ...NOTHING, source_set: false, source_missing: true }));
+    expect(await screen.findByText("No business source.")).toBeVisible();
+    expect(screen.getByText(/more than one server in service and none is chosen yet/)).toBeVisible();
+  });
+
+  it("keeps the warning above the numbers already recorded", async () => {
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve({ ...BUSINESS, source_set: false, source_missing: true }));
+    expect(await screen.findByText("No business source.")).toBeVisible();
+    expect(screen.getByRole("group", { name: "Total students: 1,200" })).toBeVisible();
+  });
+
+  it("shows no warning when a source is set", async () => {
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve());
+    await screen.findByRole("group", { name: "Total students: 1,200" });
+    expect(screen.queryByText("No business source.")).toBeNull();
+  });
+
   it("is closed to a server and client reader without the permission, and requests nothing", async () => {
     const me = meWith("servers.view", "servers.manage", "clients.view", "clients.manage");
     const { fetch } = renderApp("/clients/c1/business", me, serve());

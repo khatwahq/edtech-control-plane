@@ -4,8 +4,9 @@ import { type Server, useSetBusinessSourceMutation } from "./fleetApi";
 
 /**
  * Whether this server's reported business numbers count for its client (design/observability.md §7.3): only the
- * client's business source does, so nothing is counted twice. The panel sets it to the client's first server that
- * reaches ready; with servers.manage another usable server of the client can take over, on the client's version.
+ * client's business source does, so nothing is counted twice. The panel sets it when the client has exactly one ready
+ * server (and clears it when that server is retired); with servers.manage another usable server of the client can
+ * take over, on the client's version.
  * The numbers themselves are never shown here: they need clients.business_metrics (decision 21).
  */
 export function BusinessSource({ server, canManage }: { server: Server; canManage: boolean }) {

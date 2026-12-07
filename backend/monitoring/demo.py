@@ -10,6 +10,11 @@ Everything is computed from the time ``now`` with fixed formulas (no randomness)
 rows; a second call replaces the first's. Names are invented and the addresses are documentation addresses
 (203.0.113.0/24), which the probe refuses as targets: nothing here is contacted. No user and no credential is created.
 Rows are written directly: this is test and dev data, never a path for real reports (they come through ``ingest``).
+
+**Demo rows are marked** (O4 review, c): every demo client and server carries ``MARK`` in its ``notes``. Before writing,
+``seed`` refuses (``Unmarked``, nothing written) if a client or server with one of the demo's slugs, domains or labels
+exists without the mark, so a real row that happens to share a name is never overwritten. ``tick`` and ``remove``
+touch marked rows only.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from fleet.models import Client, MaintenanceWindow, Server
@@ -43,6 +49,8 @@ from .models import (
 )
 
 PREFIX = "demo-"
+# In ``notes`` of every demo client and server: what makes a row the demo's own (an existing field, no migration).
+MARK = "seed_status_demo: an invented demo row for development. Remove this note and the demo leaves the row alone."
 GIB, MIB = 2**30, 2**20
 STREAM = "demo-stream-0000000000"
 VERSION = "v1.8.2"
@@ -422,6 +430,31 @@ class Seeded:
     clients: dict = field(default_factory=dict)  # key -> Client
 
 
+class Unmarked(Exception):
+    """A client or server the demo would write exists without the demo's mark: the seed writes nothing."""
+
+    def __init__(self, names: list[str]):
+        super().__init__(", ".join(names))
+        self.names = names
+
+
+def _domain(key: str) -> str:
+    return f"{key}.demo.example.test"
+
+
+def unmarked() -> list[str]:
+    """The demo's slugs, domains and labels held by rows without ``MARK`` (sorted): rows the demo must not touch."""
+    slugs = [f"{PREFIX}{key}" for key in CLIENTS]
+    domains = [_domain(key) for key in CLIENTS]
+    # guard: unscoped-ok: the demo's own names, checked before the seed writes anything
+    clients = Client.objects.filter(Q(slug__in=slugs) | Q(domain__in=domains)).exclude(notes=MARK)
+    # guard: unscoped-ok: the demo's own labels, checked before the seed writes anything
+    servers = Server.objects.filter(label__in=[profile.label for profile in PROFILES]).exclude(notes=MARK)
+    names = [f"client {slug}" for slug in clients.values_list("slug", flat=True)]
+    names += [f"server {label}" for label in servers.values_list("label", flat=True)]
+    return sorted(names)
+
+
 def _client(key: str) -> Client:
     data = CLIENTS[key]
     client, _ = Client.objects.update_or_create(  # guard: unscoped-ok: the demo fixture's own rows, by slug
@@ -430,8 +463,9 @@ def _client(key: str) -> Client:
             "name": data["name"],
             "stage": data["stage"],
             "kind": data["kind"],
-            "domain": f"{key}.demo.example.test",
+            "domain": _domain(key),
             "status": Client.Status.ACTIVE,
+            "notes": MARK,
         },
     )
     return client
@@ -459,6 +493,7 @@ def _server(profile: Profile, client: Client | None, now: datetime) -> Server:
             "cost_currency": currency,
             "cost_period": period,
             "archived_at": None,
+            "notes": MARK,
         },
     )
     return server
@@ -846,7 +881,11 @@ def _health(server: Server, profile: Profile, now: datetime) -> None:
 
 @transaction.atomic
 def seed(now: datetime | None = None) -> Seeded:
-    """Writes the demo fleet as of ``now`` (to the minute); a second call replaces the first's rows."""
+    """Writes the demo fleet as of ``now`` (to the minute); a second call replaces the first's rows. Raises
+    ``Unmarked`` before writing anything if a row with a demo name is not the demo's own."""
+    names = unmarked()
+    if names:
+        raise Unmarked(names)
     now = (now or timezone.now()).replace(second=0, microsecond=0)
     seeded = Seeded()
     for key in CLIENTS:
@@ -873,12 +912,13 @@ PROFILE_BY_LABEL = {profile.label: profile for profile in PROFILES}
 @transaction.atomic
 def remove() -> int:
     """Every row of the demo fleet, its servers and clients included (the tests' teardown). Returns servers removed."""
-    # guard: unscoped-ok: the demo fixture's own servers, by label
-    servers = list(Server.objects.filter(label__in=list(PROFILE_BY_LABEL)))
+    # guard: unscoped-ok: the demo fixture's own servers, by label and mark
+    servers = list(Server.objects.filter(label__in=list(PROFILE_BY_LABEL), notes=MARK))
     for server in servers:
         _clear(server)
         server.delete()
-    Client.objects.filter(slug__in=[f"{PREFIX}{key}" for key in CLIENTS]).delete()  # guard: unscoped-ok: demo rows
+    # guard: unscoped-ok: the demo fixture's own clients, by slug and mark
+    Client.objects.filter(slug__in=[f"{PREFIX}{key}" for key in CLIENTS], notes=MARK).delete()
     return len(servers)
 
 
@@ -888,8 +928,9 @@ def tick(now: datetime | None = None) -> int:
     and probe answer, so its values stay fresh while the page is shown. Returns how many servers moved on."""
     now = (now or timezone.now()).replace(microsecond=0)
     moved = 0
-    # guard: unscoped-ok: the demo fixture's own servers, by label
-    for server in Server.objects.filter(label__in=list(PROFILE_BY_LABEL)).select_related("client"):
+    # guard: unscoped-ok: the demo fixture's own servers, by label and mark
+    marked = Server.objects.filter(label__in=list(PROFILE_BY_LABEL), notes=MARK)
+    for server in marked.select_related("client"):
         profile = PROFILE_BY_LABEL[server.label]
         if profile.scenario in ("planned", "down", "silent"):
             continue
