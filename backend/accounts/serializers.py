@@ -88,7 +88,8 @@ class MeSerializer(StrictModelSerializer):
         ]
 
     def get_roles(self, obj) -> list[dict]:
-        return [{"id": str(role.pk), "name": role.name} for role in rbac.roles_of(obj)]
+        # is_system marks the Owner role: it only shapes the SPA (an Owner's revert button); the server decides again.
+        return [{"id": str(role.pk), "name": role.name, "is_system": role.is_system} for role in rbac.roles_of(obj)]
 
 
 class SessionSerializer(StrictModelSerializer):

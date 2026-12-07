@@ -104,6 +104,13 @@ export interface Server {
   renewal_date: string | null;
   /** Public: the SSH host key's fingerprint, never a secret (decision 17). */
   ssh_host_key_fingerprint: string;
+  /**
+   * The 1-hour hold after a change of the address or fingerprint (design/phase-3.md §2.1): until then SSH jobs wait and
+   * an Owner may revert to the prior values. Null, or a time in the past, when no hold runs.
+   */
+  host_hold_until?: string | null;
+  host_prior_address?: string;
+  host_prior_fingerprint?: string;
   notes: string;
   /** The client's id, or null for a server in inventory. */
   client: string | null;
@@ -256,6 +263,11 @@ export const fleetApi = api.injectEndpoints({
       query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}host-key/`, method: "POST", body }),
       ...write("Servers"),
     }),
+    /** An Owner, during a hold, with a fresh step-up (purpose servers.set_host_key): back to the prior values. */
+    revertHostKey: build.mutation<Server, { id: string; version: number }>({
+      query: ({ id: serverId, version }) => ({ url: `${serverPath(serverId)}host-key/revert/`, method: "POST", body: { version } }),
+      ...write("Servers"),
+    }),
     /** servers.costs: all three fields, or none (`cost_amount: null` and the other two empty) to clear. */
     setCost: build.mutation<Server, { id: string; version: number; cost_amount: string | null; cost_currency: string; cost_period: CostPeriod | "" }>({
       query: ({ id: serverId, ...body }) => ({ url: `${serverPath(serverId)}cost/`, method: "POST", body }),
@@ -362,6 +374,11 @@ fleetApi.enhanceEndpoints({
         await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
       },
     },
+    revertHostKey: {
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        await storeCurrent<Server>(queryFulfilled, (current) => dispatch(fleetApi.util.upsertQueryData("getServer", current.id, current)));
+      },
+    },
   },
 });
 
@@ -369,6 +386,6 @@ export const {
   useGetClientsQuery, useGetClientQuery, useCreateClientMutation, useUpdateClientMutation, useArchiveClientMutation,
   useAddContactMutation, useUpdateContactMutation, useRemoveContactMutation,
   useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
-  useSetHostKeyMutation, useGetClientChoicesQuery, useSetPinMutation, useSetInstalledMutation,
+  useSetHostKeyMutation, useRevertHostKeyMutation, useGetClientChoicesQuery, useSetPinMutation, useSetInstalledMutation,
   useSetCostMutation, useStartMaintenanceMutation, useEndMaintenanceMutation, useSetBusinessSourceMutation,
 } = fleetApi;

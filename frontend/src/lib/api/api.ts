@@ -12,7 +12,8 @@ export interface Me {
   id: string;
   email: string;
   name: string;
-  roles?: { id: string; name: string }[];
+  /** `is_system` marks the Owner role (it only shapes the UI; the server decides again). */
+  roles?: { id: string; name: string; is_system?: boolean }[];
   pending_permissions?: { key: string; scope: PermissionScope; effective_at: string }[];
   permissions: Record<string, PermissionScope>;
   /** Dangerous permissions are suspended until then (after a recovery code or a TOTP reset); null when not. */

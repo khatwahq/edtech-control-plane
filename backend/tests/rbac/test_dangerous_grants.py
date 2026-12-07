@@ -344,7 +344,7 @@ def test_beat_records_grant_became_effective_once(caplog):
 def test_me_reports_role_and_effective_permissions(clock):
     actor = sign_in(clock, "viewer@example.test", {"users.view": "all"})
     body = actor.get("/api/me/").json()
-    assert body["roles"] == [{"id": str(actor.role.pk), "name": actor.role.name}]
+    assert body["roles"] == [{"id": str(actor.role.pk), "name": actor.role.name, "is_system": False}]
     assert body["permissions"] == {"users.view": "all"} and body["pending_permissions"] == []
     assert set(body) == {
         "id",

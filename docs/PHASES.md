@@ -297,14 +297,12 @@ the bootstrap key's fixed command and its 24 h destruction by beat; the argv cor
   bundle or check its sha256 list (WORKFLOWS.md §4): that comes with the onboarding flow, as do the +12 h and +20 h
   bootstrap-key alerts and the automatic `close` at +20 h. Today the key is destroyed after a successful
   `harden`/`close` (once root refuses it) or by beat at 24 h.
-- **UI follow-up (needs the owner's screenshot approval; do it before the first real server).**
-  (a) The server form still shows the address and fingerprint fields to `servers.manage` on a planned server (and on
-  a new one), but the API now refuses them there (403 `host_key_permission_required`): the first pin goes through
-  "Change address or host key" like every change (`frontend/src/features/fleet/hostRules.ts`, `ServerForm.tsx`, the
-  read-only note in `ServersPage.tsx` and the `host_key_permission_required` message). (b) The server page shows
-  nothing of the hold yet: the hold's end, the values an Owner's revert would restore, the revert button (Owner,
-  step-up), and the SSH key fingerprints. The API already returns `host_hold_until`, `host_prior_address` and
-  `host_prior_fingerprint`.
+- **UI follow-up: built in the host-key UI PR (awaiting the owner's screenshot approval).** The create and edit forms
+  show the address and fingerprint read only, for everyone, and never send them; holders of `servers.set_host_key`
+  use "Set address and host key" (step-up, explains the 1-hour hold). During a hold the server panel shows a banner
+  with its end in Cairo time and the new values against the prior ones; an Owner gets "Revert" (step-up). `/api/me/`
+  marks the Owner role with `is_system` in `roles` (UI only). **Still open:** the per-server SSH key fingerprints
+  (`fleet.ServerCredential.fingerprint`) are not in any API answer yet, so the panel cannot show them.
 - **Audit names.** `server.host_key_set` (with the hold's end and whether it was a revert) is recorded instead of
   `servers.host_key_changed`, which stays in the catalog as a legacy name (`legacy=True`: old events keep their label
   and the log's filter finds them; `record` refuses it).

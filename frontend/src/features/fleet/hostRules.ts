@@ -4,19 +4,29 @@ import type { Me } from "@/lib/api/api";
 import type { Server } from "./fleetApi";
 
 /**
- * Who may change a server's address and SSH host-key fingerprint, and how (fleet.services; SECURITY_AND_PERMISSIONS.md
- * §6.2a). UI only: the server decides again on every request.
- * - "form": in the ordinary edit form. servers.manage, only while the server is still `planned`.
- * - "step_up": through the host-key action: servers.set_host_key, and a fresh authenticator code every time
- *   (purpose servers.set_host_key), asked by the step-up dialog. Nothing of that proof is kept in the browser.
- * - "read_only": shown, not editable (an archived or decommissioned server, or no permission).
+ * Who may change a server's address and SSH host-key fingerprint, and how (fleet.services; design/phase-3.md §2.1).
+ * UI only: the server decides again on every request.
+ * - "step_up": through "Set address and host key": servers.set_host_key, and a fresh authenticator code every time
+ *   (purpose servers.set_host_key), asked by the step-up dialog. Nothing of that proof is kept in the browser. This is
+ *   the only way, at any status and for a new server too: the create and edit forms never send these two fields
+ *   (the API refuses them there with 403 host_key_permission_required).
+ * - "read_only": shown, not editable (an archived or decommissioned server, or no servers.set_host_key).
  */
-export type HostAccess = "form" | "step_up" | "read_only";
+export type HostAccess = "step_up" | "read_only";
 
-export function hostAccess(me: Me, server?: Server): HostAccess {
-  if (!server) return hasPermission(me, "servers.manage") ? "form" : "read_only"; // a new server is planned
+export function hostAccess(me: Me, server: Server): HostAccess {
   if (server.archived_at || server.status === "decommissioned") return "read_only";
-  if (server.status === "planned" && hasPermission(me, "servers.manage")) return "form";
-  if (hasPermission(me, "servers.set_host_key")) return "step_up";
-  return "read_only";
+  return hasPermission(me, "servers.set_host_key") ? "step_up" : "read_only";
+}
+
+/** Whether the signed-in person holds the Owner role (the only one who may revert a held change). UI only. */
+export function isOwner(me: Me | undefined): boolean {
+  return Boolean(me?.roles?.some((role) => role.is_system));
+}
+
+/** Whether a change of the address or fingerprint is on hold at `now`: `host_hold_until` is still ahead. */
+export function holdActive(server: Server, now: number = Date.now()): boolean {
+  if (!server.host_hold_until) return false;
+  const until = new Date(server.host_hold_until).getTime();
+  return !Number.isNaN(until) && until > now;
 }

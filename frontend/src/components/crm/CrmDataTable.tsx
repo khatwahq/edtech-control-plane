@@ -1,4 +1,5 @@
 import { useGrabScroll } from "@/lib/useGrabScroll";
+import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import {
   closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors,
 } from "@dnd-kit/core";
@@ -11,7 +12,7 @@ import {
   type RowSelectionState, type SortingState, useReactTable, type VisibilityState,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronUp, GripVertical } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
 import { Skeleton } from "../ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
@@ -154,6 +155,13 @@ export function CrmDataTable<T>({
   const pageSize = 50;
   const busy = loading || fetching;
   const grabScroll = useGrabScroll<HTMLDivElement>();
+  // A table wider than its card scrolls sideways inside it, never cut: an always-drawn scrollbar, and a fade on the
+  // side that hides columns.
+  const [followEdges, edges] = useScrollEdges<HTMLDivElement>();
+  const scroller = useCallback((element: HTMLDivElement | null) => {
+    grabScroll(element);
+    followEdges(element);
+  }, [grabScroll, followEdges]);
   // As in the CRM's leads table: with a selection column, the first data column stays in view beside it.
   const leaves = table.getVisibleLeafColumns();
   const stickyColumn = leaves[0]?.id === "select" ? leaves[1]?.id : undefined;
@@ -180,45 +188,47 @@ export function CrmDataTable<T>({
             </div>
           </div>
         ) : (
-          <div ref={grabScroll} className="flex-1 overflow-auto max-h-[70vh]">
-            <Table aria-label={label} className="relative" overflow={false}>
-              <TableHeader className="sticky top-0 bg-gray-50 z-20 shadow-sm border-b border-border">
-                <DndContext sensors={sensors} collisionDetection={closestCenter}
-                  onDragStart={({ active }) => setDragging(String(active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-                  <SortableContext items={movable} strategy={horizontalListSortingStrategy}>
-                    {table.getHeaderGroups().map((group) => (
-                      <TableRow key={group.id}>
-                        {group.headers.map((header) => header.column.id === "select" || header.column.id === stickyColumn ? (
-                          <TableHead key={header.id} scope="col" aria-sort={ariaSort(header as Header<unknown, unknown>)}
-                            className={header.column.id === "select" ? "sticky left-0 z-20 bg-gray-50 shadow-sticky"
-                              : "sticky left-[41px] z-10 bg-gray-50 shadow-sticky"}>
-                            <HeaderContent header={header} />
-                          </TableHead>
-                        ) : <SortableHeader key={header.id} header={header} dragging={dragging === header.column.id} />)}
-                      </TableRow>
-                    ))}
-                  </SortableContext>
-                </DndContext>
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}>
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id} className={cell.column.id === "select"
-                        ? "sticky left-0 z-10 bg-white shadow-sticky"
-                        : cell.column.id === stickyColumn ? "sticky left-[41px] z-10 bg-white shadow-sticky" : undefined}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                )) : (
-                  <TableRow><TableCell colSpan={table.getVisibleLeafColumns().length} className="h-24 text-center bg-white">
-                    No results.
-                  </TableCell></TableRow>
-                )}
-              </TableBody>
-            </Table>
-            {fetching && <div className="absolute inset-0 bg-white/30 backdrop-blur-sm z-20" />}
+          <div className="scroll-x-frame flex-1 flex flex-col min-h-0" {...edgeAttributes(edges)}>
+            <div ref={scroller} className="scroll-x-visible flex-1 overflow-auto max-h-[70vh]">
+              <Table aria-label={label} className="relative" overflow={false}>
+                <TableHeader className="sticky top-0 bg-gray-50 z-20 shadow-sm border-b border-border">
+                  <DndContext sensors={sensors} collisionDetection={closestCenter}
+                    onDragStart={({ active }) => setDragging(String(active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+                    <SortableContext items={movable} strategy={horizontalListSortingStrategy}>
+                      {table.getHeaderGroups().map((group) => (
+                        <TableRow key={group.id}>
+                          {group.headers.map((header) => header.column.id === "select" || header.column.id === stickyColumn ? (
+                            <TableHead key={header.id} scope="col" aria-sort={ariaSort(header as Header<unknown, unknown>)}
+                              className={header.column.id === "select" ? "sticky left-0 z-20 bg-gray-50 shadow-sticky"
+                                : "sticky left-[41px] z-10 bg-gray-50 shadow-sticky"}>
+                              <HeaderContent header={header} />
+                            </TableHead>
+                          ) : <SortableHeader key={header.id} header={header} dragging={dragging === header.column.id} />)}
+                        </TableRow>
+                      ))}
+                    </SortableContext>
+                  </DndContext>
+                </TableHeader>
+                <TableBody>
+                  {table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} className={cell.column.id === "select"
+                          ? "sticky left-0 z-10 bg-white shadow-sticky"
+                          : cell.column.id === stickyColumn ? "sticky left-[41px] z-10 bg-white shadow-sticky" : undefined}>
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  )) : (
+                    <TableRow><TableCell colSpan={table.getVisibleLeafColumns().length} className="h-24 text-center bg-white">
+                      No results.
+                    </TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+              {fetching && <div className="absolute inset-0 bg-white/30 backdrop-blur-sm z-20" />}
+            </div>
           </div>
         )}
       </div>
