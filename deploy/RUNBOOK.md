@@ -316,6 +316,7 @@ curl -sSI "https://$D/" | grep -iE '^(strict-transport-security|content-security
 docker build -q --target build -t control-plane-spa-build frontend >/dev/null && \
   docker run --rm control-plane-spa-build node scripts/verify-spa.mjs --url "https://$D/" --edge | cut -c1-70
 docker compose -f deploy/compose.prod.yml exec backend python manage.py verify_audit_chain
+deploy/smoke/check-cookies.sh "https://$D"
 ```
 
 **You should see**, line by line:
@@ -325,6 +326,23 @@ docker compose -f deploy/compose.prod.yml exec backend python manage.py verify_a
 - `strict-transport-security: max-age=300` and `content-security-policy: default-src 'self'; script-src 'self'; ...`
 - `SPA check passed (static and live through the edge).`
 - `audit chain OK: <n> events checked, last seq <n>`
+- from the cookie check: one `OK   <path> (HTTP ...): Strict-Transport-Security max-age=300` line per path, then
+  `OK   /api/auth/csrf/: cookie __Host-cp_csrftoken (Path=/; SameSite=Strict; Secure)` and
+  `cookie check: PASSED (1 cookie(s), HSTS on every response)`. It sends three plain GET requests with no credential and
+  fails (exit 1, a `FAIL` line each) if any cookie has a `Domain=` attribute, another path than `/`, no `Secure` or no
+  `__Host-` prefix, or if a response has no HSTS.
+
+Then send one test message on each channel, Telegram and email (to your own Owner address from step 13):
+
+```sh
+docker compose -f deploy/compose.prod.yml exec backend python manage.py send_test_messages --email <your-email>
+```
+
+**You should see:** `telegram: sent (<date> <time> UTC)` and `email: sent (<date> <time> UTC)`, the message in the
+Telegram group and the email in your inbox (subject `[Control Plane] Test message`). Running it again the same day
+says `already sent for label <date>; nothing sent again`: add `--label <a-new-word>` to send another (after changing
+the SMTP or Telegram settings, for example). It never prints the bot token, the chat or an SMTP setting, and it is
+recorded in the audit log (`notification.test_queued`). A `NOT sent (<code>)` line exits 1: see step 21.
 
 Then **from your computer** (not the server), check that nothing else answers:
 
@@ -375,7 +393,14 @@ cat /etc/cron.d/control-plane-backup | tail -1
 must show `backup: OK`. Backups older than 14 days are deleted after each successful backup (set
 `BACKUP_RETENTION_DAYS=<n>` before the command in the cron line to change it).
 
-These backups are on the same server. Copy the newest one off the server at least weekly. On the server, as root:
+On the panel's own VPS (standalone, `PANEL_MODE` empty) this is the whole backup of the panel: the database. Nothing
+else on the server needs one: the code is in git, the images are rebuilt from it, the certificates are fetched again,
+and `deploy/.env` is your offline copy (step 10). `deploy/scripts/update.sh` (step 18) also takes one before every
+update. A provider snapshot of the VPS is optional and no substitute: it sits with the same provider, and it holds
+`deploy/.env` next to the dumps.
+
+These backups are on the same server. Encrypted, automatic off-site copies come with a separate change (not built yet);
+until then, copy the newest one off the server at least weekly. On the server, as root:
 
 ```sh
 F=$(ls /var/backups/control-plane/control-plane-*.dump | tail -1)
@@ -407,8 +432,54 @@ for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transpor
 
 ## 18. Updating to a new commit
 
-You are given a new `<commit>` (merged, CI green). One command: each part runs only if the one before succeeded, so a
-failed backup stops everything before the code or the database changes.
+You are given a new `<commit>` (merged, CI green). First the dry run, which changes nothing (no backup, no fetch, no
+checkout, no build): it checks the hash, the tools, that the checkout has no local changes, and `deploy/.env`.
+
+```sh
+cd /opt/control-plane
+deploy/scripts/update.sh --dry-run <commit>; echo "exit $?"
+```
+
+**You should see:** `OK: ... is complete.`, `update: plan: backup, fetch, checkout <old> -> <commit>, ...`, then
+`update: DRY RUN OK: nothing was changed` and `exit 0`. Then the update itself (5 to 15 minutes):
+
+```sh
+deploy/scripts/update.sh <commit>; echo "exit $?"
+```
+
+It runs the chain below, each step only after the one before succeeded, so a failed backup stops everything before
+the code or the database changes: backup (`backup.sh`), `git fetch`, a check that `<commit>` is on `origin/main` and not
+older than the current commit, `git checkout --detach <commit>`, `check-env.sh` (the new version), `build`,
+`run --rm migrate` (forward only), `up -d`, then a wait of up to 5 minutes until every service is running and healthy.
+It refuses anything that is not a full 40-character hash, never runs `migrate` backwards and never touches a volume.
+
+**You should see:** `== 1/8 backup` ... `backup: OK ...`, the new hash and title after `== 3/8 checkout`, `OK` from
+check-env, the build, the migrations, the services table, then
+`update: DONE: <commit> is running; every service is up and healthy` and `exit 0`. Run step 14 again.
+
+If it ends with `update: STOPPED ...` or `update: FAILED ...`, the last line says where, and nothing after that point
+ran. The exit code says the same (the full list is in the header of `deploy/scripts/update.sh`):
+
+| exit | where | what to do |
+| --- | --- | --- |
+| 2 | before anything (bad hash, local changes, a tool, another update running) | nothing changed: fix what the line names |
+| 3 | the backup | nothing else ran; the code and the database are unchanged. Fix the backup (step 21), then run it again |
+| 4 | the fetch, or the commit is unknown, not merged, or older | the backup exists; the code and the database are unchanged. Check the hash you were given |
+| 5 | the checkout | `git status`, then ask for help |
+| 6 | check-env on the new commit | fix the `FIX:` lines (below), then run the same command again |
+| 7, 8 | the build, or migrate | the old services still run; ask for help before trying again |
+| 9, 10 | `up -d`, or not healthy within 5 minutes | `docker compose -f deploy/compose.prod.yml ps` and the logs (step 19); ask for help |
+
+If check-env reports a new empty variable, the commit added one to `deploy/env.example`: copy that line from
+`deploy/env.example` into `deploy/.env` and fill it.
+
+If it stopped at **check-env** (`FIX: ...` lines), the new code is already checked out, including the new
+`deploy/scripts/backup.sh`, which refuses a `PANEL_MODE` line it could misread (exit 2). Fix each named line
+(`nano deploy/.env`) and run `deploy/scripts/check-env.sh` until it says `OK` **before the next nightly backup runs**
+(step 16's cron), then run the update again. After the first update past PR #24, run `deploy/scripts/check-env.sh`
+once even if the update finished: a hand-edited line it used to accept may now be reported.
+
+**Fallback (only if `deploy/scripts/update.sh` is missing or itself broken):** the same chain by hand, one command:
 
 ```sh
 cd /opt/control-plane && deploy/scripts/backup.sh \
@@ -422,23 +493,11 @@ sleep 60; docker compose -f deploy/compose.prod.yml ps --format 'table {{.Servic
 ```
 
 **You should see:** `backup: OK ...`, the new hash, `OK` from check-env, the build, migrations, then `UPDATE DONE`, and
-all services `Up` and healthy as in step 11. Run step 14 again.
+all services `Up` and healthy as in step 11. `UPDATE STOPPED` means the same as above: nothing after that point ran.
 
-If you see `UPDATE STOPPED`: the line above it says where. Nothing after that point ran. If it stopped at the backup,
-the code and the database are unchanged (fix the backup, step 21). If it stopped later, the backup exists: ask for
-help before trying again.
-
-If check-env reports a new empty variable, the commit added one to `deploy/env.example`: copy that line from
-`deploy/env.example` into `deploy/.env` and fill it.
-
-If it stopped at **check-env** (`FIX: ...` lines), the new code is already checked out, including the new
-`deploy/scripts/backup.sh`, which refuses a `PANEL_MODE` line it could misread (exit 2). Fix each named line
-(`nano deploy/.env`) and run `deploy/scripts/check-env.sh` until it says `OK` **before the next nightly backup runs**
-(step 16's cron), then run the update block again. After the first update past PR #24, run `deploy/scripts/check-env.sh`
-once even if the update finished: a hand-edited line it used to accept may now be reported.
-
-**To go back** to the previous commit: `git checkout --detach <previous commit>`, then the build and `up -d` lines. Do not
-run `migrate` backwards without asking: a migration that changed data may need the backup (RESTORE.md).
+**To go back** to the previous commit (`update.sh` refuses an older commit on purpose):
+`git checkout --detach <previous commit>`, then the build and `up -d` lines of the fallback. Do not run `migrate`
+backwards without asking: a migration that changed data may need the backup (RESTORE.md).
 
 ## 19. Reading logs
 
@@ -486,6 +545,9 @@ If your home address changes, you are locked out of the panel (not of SSH): log 
 | step 13 | no email arrives later (invitations, resets) | check `EMAIL_*` in `deploy/.env`, then `docker compose -f deploy/compose.prod.yml up -d`; look for `SMTP` in the backend and worker logs |
 | step 14 | not `308` / not `{"status":"ok"}` | `docker compose -f deploy/compose.prod.yml ps`, then the logs of `edge` and `backend` |
 | step 14 | `SPA check failed` | send the printed lines to the developer; do not change the headers by hand |
+| step 14 | cookie check `FAIL` lines | do not change cookie settings by hand: send the printed lines to the developer. `no answer` (exit 2): the stack or the certificate, as for the lines above |
+| step 14 | `telegram: NOT sent (unauthorized)` / `(bad_request)` | the bot token is wrong or revoked / the chat id is wrong or the bot is not in the group: fix `TELEGRAM_*` in `deploy/.env`, `docker compose -f deploy/compose.prod.yml up -d`, run it again with a new `--label` |
+| step 14 | `telegram: NOT sent (network)` / `email: NOT sent (smtp)` | the server cannot reach Telegram, or the SMTP login, host or port is wrong: check `EMAIL_*`, then `up -d` and a new `--label`; the worker keeps retrying the old one, and after three failures a "messages are failing" alert opens in the panel |
 | step 14 | `verify_audit_chain` reports a break | do not change anything; take a backup; compare with your stored anchors (step 15); tell the developer (docs/SECURITY_AND_PERMISSIONS.md §7) |
 | step 16 | `exit 2` | a setting or another backup running: read the `backup:` line |
 | step 16 | `exit 3` | postgres is not running: `docker compose -f deploy/compose.prod.yml ps postgres`, then its logs |
@@ -505,3 +567,100 @@ rm deploy/.env
 ```
 
 Then continue at step 8. Never do this on a panel that is in use: restore a backup instead (RESTORE.md).
+
+---
+
+## Appendix A. panel.khatwahq.com (the panel on its own VPS)
+
+The values for this install, filled in. The procedure is steps 0 to 17 above, in that order; nothing else changes. The
+panel's VPS runs nothing else: the edge (Caddy) in `deploy/compose.prod.yml` owns ports 80 and 443 and gets the
+certificates itself. There is no shared proxy: `PANEL_MODE` stays empty, `deploy/compose.proxy.yml` and
+RUNBOOK-shared-server.md are not used. `<server-ip>` is the VPS's public IPv4 address.
+
+**DNS** (step 0), at the DNS provider of `khatwahq.com`, before anything else:
+
+| Name | Type | Value | Why |
+| --- | --- | --- | --- |
+| `panel.khatwahq.com` | A | `<server-ip>` | the panel (`PANEL_DOMAIN`) |
+| `hooks.panel.khatwahq.com` | A | `<server-ip>` | the agents' reports (`HOOKS_DOMAIN`), never behind the IP allowlist |
+
+No AAAA record for either name. If the zone has a CAA record, it must allow `letsencrypt.org`. Wait until both answer
+before step 11 (the certificates need them):
+
+```sh
+for n in panel.khatwahq.com hooks.panel.khatwahq.com; do echo "$n A=$(dig +short A $n) AAAA=$(dig +short AAAA $n)"; done
+```
+
+**You should see:** `A=<server-ip> AAAA=` on both lines.
+
+**Ports.** In: 22 (SSH), 80 (the certificate challenge and the redirect to HTTPS) and 443, TCP, in ufw (step 5) **and**
+in the provider's own firewall if it has one. Nothing else: postgres, redis and gunicorn publish nothing. Out: 443 (the
+certificates, Telegram, the GitHub release poll) and the SMTP port (`EMAIL_PORT`, 587 by default).
+
+**deploy/.env** (step 9), after `generate-secrets.sh`:
+
+| Line | Value |
+| --- | --- |
+| `PANEL_DOMAIN=` | `panel.khatwahq.com` |
+| `HOOKS_DOMAIN=` | `hooks.panel.khatwahq.com` |
+| `PANEL_MODE=` | empty (standalone) |
+| `PANEL_ALLOWED_IPS=` | empty at first; step 20 when you want it |
+| `DJANGO_HSTS_SECONDS=` | empty (300) until step 17 |
+| `EMAIL_HOST=`, `EMAIL_PORT=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=` | your SMTP provider's values; `EMAIL_USE_TLS=` empty (on) |
+| `TELEGRAM_BOT_TOKEN=`, `TELEGRAM_CHAT_ID=` | the alert bot and its private group (step 9) |
+| `RELEASES_GITHUB_REPO=` | the platform repository as `<github-owner>/<repository>`; `RELEASES_GITHUB_TOKEN=` read-only, if it is private |
+
+The generated lines stay as they are. `deploy/scripts/check-env.sh` must say `OK` before step 11.
+
+**Order on the day:** DNS (both records answer) → steps 1 to 10 → 11 (build, migrate, up; the edge gets one certificate
+per name within a minute: check `certificate obtained successfully` twice in its logs, one for each name) → 12 → 13
+(the first Owner) → 14 (with the cookie check and the test messages) → 15 → 16 (backup and its cron) → after a week,
+17. Then the reports host:
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' https://hooks.panel.khatwahq.com/
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://hooks.panel.khatwahq.com/hooks/report/
+```
+
+**You should see:** `404` (nothing but the report path is served there), then `401` (no token). The first real server
+is then onboarded with deploy/ONBOARDING-FIRST-SERVER.md.
+
+## Appendix B. Testing the cookie check locally (a developer machine, never the server)
+
+How `deploy/smoke/check-cookies.sh` was run against a throwaway copy of the production stack. Everything stays on the
+machine: the names are `localhost` and `hooks.localhost`, which Caddy serves with certificates from its own internal CA
+(no ACME, no outside call).
+
+1. Pick free loopback ports (`lsof -nP -iTCP:<port> -sTCP:LISTEN` prints nothing), here 18443 and 18080.
+2. A throwaway env file outside the repository: `deploy/scripts/generate-secrets.sh /tmp/<dir>/.env`, then fill
+   `PANEL_DOMAIN=localhost`, `HOOKS_DOMAIN=hooks.localhost`, dummy SMTP values (`EMAIL_HOST=smtp.invalid`) and a dummy
+   Telegram token of the right shape (`<9 digits>:<40 random characters>`) and chat (`-100123`), made on the spot.
+   `deploy/scripts/check-env.sh /tmp/<dir>/.env` says `OK`.
+3. An override file outside the repository that publishes the edge on loopback only and cuts every outbound path:
+   ```yaml
+   services:
+     edge:
+       ports: !override ["127.0.0.1:18443:443", "127.0.0.1:18080:80"]
+       extra_hosts: ["acme-v02.api.letsencrypt.org:127.0.0.1", "acme.zerossl.com:127.0.0.1"]
+     backend:
+       extra_hosts: ["api.telegram.org:127.0.0.1", "api.github.com:127.0.0.1"]
+     worker:
+       networks: !override [data]
+       extra_hosts: ["api.telegram.org:127.0.0.1", "api.github.com:127.0.0.1"]
+   ```
+4. With a project name of its own (never `control-plane`), and
+   `dc() { docker compose -p <name> --env-file /tmp/<dir>/.env -f deploy/compose.prod.yml -f <override> "$@"; }`:
+   `dc build`, `dc run --rm migrate`, `dc up -d --wait`.
+5. The internal CA's root certificate (public) from the edge, then the check:
+   ```sh
+   dc cp edge:/data/caddy/pki/authorities/local/root.crt /tmp/<dir>/root.crt
+   deploy/smoke/check-cookies.sh https://localhost:18443 --cacert /tmp/<dir>/root.crt
+   ```
+   **You should see** the same lines as in step 14 and `cookie check: PASSED`.
+6. Remove it: `dc --profile tools down -v --rmi local` (that project only) and `rm -rf /tmp/<dir>`.
+
+Run on 2026-12-07 (project `cp-prd`, ports 18443/18080): the stack came up with every service healthy, the cookie check
+printed the step 14 lines and `PASSED`, `http://localhost:18080/` answered `308 https://localhost/`,
+`update.sh --dry-run` ended `DRY RUN OK`, `https://hooks.localhost/` answered `404` and `POST .../hooks/report/` `401`,
+and `send_test_messages` (run in the worker, which had no outbound path) reported both channels `NOT sent` with
+`network` and `smtp` and exited 1, as it must when nothing can be reached.
