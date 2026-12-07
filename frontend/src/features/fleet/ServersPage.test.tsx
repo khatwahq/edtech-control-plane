@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
@@ -58,6 +58,23 @@ describe("Servers page: gating", () => {
     expect(banner).not.toHaveAttribute("data-variant");
     expect(banner).toHaveClass("h-32");
     expect(banner!.querySelector("img")).not.toBeNull();
+  });
+});
+
+describe("Servers page: wide table", () => {
+  it("scrolls the table sideways inside its card with a drawn scrollbar, and marks the side that hides columns", async () => {
+    renderApp("/servers", meWith("servers.view"), serve(SERVER));
+    await screen.findByRole("button", { name: "web-1" });
+    const table = screen.getByRole("table");
+    const scroller = table.closest(".scroll-x-visible") as HTMLElement;
+    expect(scroller).toHaveClass("overflow-auto");
+    const frame = scroller.parentElement!;
+    expect(frame).toHaveClass("scroll-x-frame");
+    expect(frame).not.toHaveAttribute("data-more-right");
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 1176 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 1150 });
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(frame).toHaveAttribute("data-more-right", "true"));
   });
 });
 
