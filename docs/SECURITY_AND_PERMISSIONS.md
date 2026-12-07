@@ -160,6 +160,24 @@ and add the previous `id:key` to `DATA_KEK_RETIRED` on every web and worker proc
 digests and decrypt old ciphertext. Remove one only after all its sessions and links expire or are replaced,
 its recovery codes are replaced, and its TOTP seeds are re-enrolled or re-wrapped. Automated re-wrap is a Later job.
 
+**The panel's own backups: what leaves the server (deploy/scripts/offsite.sh, RUNBOOK step 16).** Off by default; the
+storage target is a placeholder until the owner chooses one.
+
+| | Where it is kept | Why |
+| --- | --- | --- |
+| the database dumps (`control-plane-*.dump`: vault ciphertext, password hashes, digests, the audit log) | on the server (14 days) and, once configured, off-site in a restic repository on an S3-compatible bucket | restic encrypts them on the server before upload (AES-256, keyed from the restic password). The ciphertext inside them needs the KEKs, which are not there |
+| `deploy/.env` (`DATA_KEK`, its ring, `SSH_KEK`, the database and Django secrets) | on the server and **offline only** (the owner's password manager, RUNBOOK step 10). **Never off-site** | with it, a dump decrypts TOTP seeds and SSH keys and verifies the audit chain. Kept apart, a leak of one side alone opens nothing |
+| the restic password (`/etc/restic/panel.password`) | on the server (root, 600) and offline in its **own** note, not with `deploy/.env` | without it the off-site copies cannot be read, by anyone |
+| the bucket key (in `/etc/restic/panel.env`) | on the server (root, 600; the scripts refuse group or other access) and offline with the restic password | scoped to the one bucket path. Never printed by the scripts: their own output names neither the key nor the repository address. restic's own messages (for example `restic init`, or a "no repository at" error) do name the repository address, never a key or the password, and go to the cron log |
+
+So a stolen bucket gives restic ciphertext; a stolen bucket plus the restic password gives dumps whose secrets are still
+encrypted under the KEKs; only all three together (bucket and key, restic password, offline `deploy/.env`) restore the
+panel. `offsite.sh` names only `control-plane-*.dump` files to restic, never a folder, so nothing else on the server
+(`deploy/.env` included) can enter a snapshot. The restore drill (`offsite-drill.sh`) only reads the repository and
+writes only to a throwaway database it creates and drops. Accepted for now: the server holds the bucket key and the
+restic password, so an attacker who is root on the panel's server can read and delete the off-site copies (a bucket
+with object lock or an append-only key would prevent the deletion; PHASES.md).
+
 ## 4. Server access
 
 ### 4.1 SSH keys (one key per server)
