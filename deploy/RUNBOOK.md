@@ -469,7 +469,8 @@ deploy/scripts/update.sh <commit>; echo "exit $?"
 
 It runs the chain below, each step only after the one before succeeded, so a failed backup stops everything before
 the code or the database changes: backup (`backup.sh`), `git fetch`, a check that `<commit>` is on `origin/main` and not
-older than the current commit, `git checkout --detach <commit>`, `check-env.sh` (the new version), `build`,
+older than the current commit, `git checkout --detach <commit>^{commit}` (then a check that the checked-out commit is
+exactly `<commit>`: a branch or tag named like the hash is refused), `check-env.sh` (the new version), `build`,
 `run --rm migrate` (forward only), `up -d`, then a wait of up to 5 minutes until every service is running and healthy.
 It refuses anything that is not a full 40-character hash, never runs `migrate` backwards and never touches a volume.
 

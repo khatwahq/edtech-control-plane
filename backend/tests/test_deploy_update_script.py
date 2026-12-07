@@ -25,14 +25,23 @@ FAKE_GIT = r"""#!/bin/sh
 echo "git $*" >> "$CALLS"
 [ "$1" = "-C" ] && shift 2
 case "$1" in
-  rev-parse) [ "$2" = HEAD ] && echo "$FAKE_HEAD"; exit 0 ;;
+  rev-parse)
+    if [ "$2" = HEAD ]; then
+      if [ -f "$CALLS.head" ]; then cat "$CALLS.head"; else echo "$FAKE_HEAD"; fi
+    fi
+    exit 0 ;;
   status) printf '%s' "${FAKE_DIRTY:-}"; exit 0 ;;
   fetch) exit "${FAKE_FETCH_RC:-0}" ;;
   cat-file) exit "${FAKE_CATFILE_RC:-0}" ;;
   merge-base)
     if [ "$4" = origin/main ]; then exit "${FAKE_ON_MAIN_RC:-0}"; fi
     exit "${FAKE_OLDER_RC:-1}" ;;
-  checkout) exit "${FAKE_CHECKOUT_RC:-0}" ;;
+  checkout)
+    # where HEAD lands: the commit asked for, or FAKE_CHECKOUT_LANDS (what a same-named branch would give)
+    for last; do :; done
+    target="${last%^\{commit\}}"
+    echo "${FAKE_CHECKOUT_LANDS:-$target}" > "$CALLS.head"
+    exit "${FAKE_CHECKOUT_RC:-0}" ;;
   log) echo "$FAKE_TARGET a title"; exit 0 ;;
 esac
 exit 0
@@ -96,8 +105,9 @@ def update(tmp_path):
             UPDATE_HEALTH_TIMEOUT="3",
         )
         env.update({key.upper(): value for key, value in fake.items()})
-        if calls.exists():
-            calls.unlink()
+        for leftover in (calls, Path(f"{calls}.head")):
+            if leftover.exists():
+                leftover.unlink()
         result = subprocess.run(
             [BASH, str(deploy / "scripts" / "update.sh"), *args],
             capture_output=True,
@@ -139,7 +149,43 @@ def test_a_good_update_runs_every_step_in_order_and_waits_until_healthy(update):
     assert result.returncode == 0, result.stdout + result.stderr
     assert steps(calls) == FULL_CHAIN
     assert last_line(result) == f"update: DONE: {COMMIT} is running; every service is up and healthy"
-    assert f"git -C {update.deploy.parent} checkout --quiet --detach {COMMIT}" in calls
+    assert f"git -C {update.deploy.parent} checkout --quiet --detach {COMMIT}^{{commit}}" in calls
+
+
+def test_a_local_branch_named_like_the_hash_is_refused_before_the_build(update):
+    """If `checkout` lands anywhere but the commit asked for (a branch or tag named like the hash, say), the script
+    stops at the checkout: nothing is built, migrated or started."""
+    other = "c" * 40
+    result, calls = update(COMMIT, fake_checkout_lands=other)
+    assert result.returncode == 5
+    assert steps(calls) == FULL_CHAIN[:3]
+    assert f"HEAD is not {COMMIT}" in last_line(result) and "nothing was built" in last_line(result)
+    assert not [c for c in calls if c.startswith("docker compose") and (" build" in c or " up" in c or " run" in c)]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is needed")
+def test_git_itself_prefers_a_same_named_branch_unless_the_name_says_commit(tmp_path):
+    """Why the script checks out "<hash>^{commit}" and then compares HEAD: with real git, a local branch named like the
+    hash wins over the commit of that hash in a plain `git checkout --detach <hash>`."""
+    repo = tmp_path / "r"
+    env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=env, check=True)
+        return done.stdout.strip()
+
+    repo.mkdir()
+    git("init", "-q", "-b", "main")
+    git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "wanted")
+    wanted = git("rev-parse", "HEAD")
+    git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "planted")
+    planted = git("rev-parse", "HEAD")
+    git("branch", wanted, planted)  # a branch called <wanted hash>, pointing at another commit
+
+    git("checkout", "-q", "--detach", wanted)
+    assert git("rev-parse", "HEAD") in (planted,)  # the trap
+    git("checkout", "-q", "--detach", f"{wanted}^{{commit}}")
+    assert git("rev-parse", "HEAD") in (wanted,)  # what update.sh asks for
 
 
 @pytest.mark.parametrize(
