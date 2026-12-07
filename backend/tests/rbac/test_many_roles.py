@@ -27,6 +27,14 @@ def test_union_uses_widest_scope_regardless_of_grant_order(clock):
     assert services._union(grants) == services._union(reversed(grants)) == me["permissions"]
 
 
+def test_me_marks_only_the_owner_role_as_system(owner, clock):
+    """The SPA shows an Owner's controls (the host-key revert) from ``is_system``; it is a read field only."""
+    staff = sign_in(clock, "staff@example.test", {"servers.set_host_key": "all"})
+    assert [r["is_system"] for r in owner.get("/api/me/").json()["roles"]] == [True]
+    roles = staff.get("/api/me/").json()["roles"]
+    assert [(r["name"], r["is_system"]) for r in roles] == [(staff.role.name, False)]
+
+
 def test_combined_request_cannot_escalate(clock):
     manager = sign_in(clock, "manager@example.test", {"users.manage": "all"})
     give(manager.user, make_role({KEY: "own"}))

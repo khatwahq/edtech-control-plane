@@ -37,6 +37,8 @@ import {
   useUpdateServerMutation,
   useArchiveServerMutation,
 } from "./fleetApi";
+import { SelectableValue } from "./SelectableValue";
+import { HostHold } from "./HostHold";
 import { HostKeyDialog } from "./HostKeyDialog";
 import { hostAccess } from "./hostRules";
 import { HostWarning } from "./HostWarning";
@@ -255,6 +257,7 @@ function ServerSheet({
           <Spinner />
         ) : (
           <div className="mt-4 space-y-4">
+            <HostHold server={server} />
             <dl className="divide-y divide-border text-sm">
               <Detail label="Status">
                 <Badge variant={statusTone(server.status)}>
@@ -326,12 +329,13 @@ function ServerSheet({
               </h3>
               <dl className="divide-y divide-border text-sm">
                 <Detail label="Address">
-                  <span dir="ltr">{server.address || "—"}</span>
+                  <SelectableValue value={server.address} label="Address" />
                 </Detail>
                 <Detail label="Host-key fingerprint (public)">
-                  <code dir="ltr" className="break-all">
-                    {server.ssh_host_key_fingerprint || "—"}
-                  </code>
+                  <SelectableValue
+                    value={server.ssh_host_key_fingerprint}
+                    label="Fingerprint"
+                  />
                 </Detail>
               </dl>
               {access === "step_up" && (
@@ -340,16 +344,11 @@ function ServerSheet({
                   <HostKeyDialog server={server} />
                 </>
               )}
-              {access === "form" && (
-                <p className="text-xs text-gray-500">
-                  While the server is planned, change them with Edit.
-                </p>
-              )}
               {access === "read_only" && (
                 <p className="text-xs text-gray-500">
                   {server.archived_at || server.status === "decommissioned"
                     ? "An archived or decommissioned server's address and host key cannot change."
-                    : "Read only: once a server is provisioned, only someone with servers.set_host_key can change these, with a fresh authenticator code."}
+                    : "Read only: only someone with servers.set_host_key can change these, with a fresh authenticator code."}
                 </p>
               )}
             </section>
