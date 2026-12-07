@@ -142,6 +142,7 @@ class ClientListView(_ClientView):
             Client.objects.for_user(request.user, _reader_key(request.user, self.read_permissions))
             .select_related("pinned_release")
             .annotate(ready_servers=READY_SERVERS)  # the business-source warning flag, in the same query
+            .order_by(*Client._meta.ordering)  # an aggregate drops the model's default ordering
         )
         wanted = _choice(params, "status", Client.Status.values)
         if wanted:
