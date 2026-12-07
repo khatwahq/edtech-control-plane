@@ -36,7 +36,10 @@ export function useScrollEdges<T extends HTMLElement>() {
     element.addEventListener("scroll", update, { passive: true });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     observer?.observe(element);
-    if (element.firstElementChild) observer?.observe(element.firstElementChild);
+    // The content's own width: the <table> (its wrapper div always matches the box), so hiding, showing or
+    // reordering columns re-reads the edges without a scroll or a resize.
+    const content = element.querySelector("table") ?? element.firstElementChild;
+    if (content) observer?.observe(content);
     cleanup.current = () => {
       element.removeEventListener("scroll", update);
       observer?.disconnect();

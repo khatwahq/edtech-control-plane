@@ -38,6 +38,17 @@ function Probe() {
   return <div ref={ref} data-testid="box" {...edgeAttributes(edges)} />;
 }
 
+function TableProbe() {
+  const [ref] = useScrollEdges<HTMLDivElement>();
+  return (
+    <div ref={ref} data-testid="scroller">
+      <div className="relative w-full">
+        <table data-testid="table"><tbody><tr><td>cell</td></tr></tbody></table>
+      </div>
+    </div>
+  );
+}
+
 describe("useScrollEdges", () => {
   it("re-reads on scroll and when the box is resized, and stops listening once unmounted", () => {
     const observed: Element[] = [];
@@ -65,6 +76,22 @@ describe("useScrollEdges", () => {
       expect(element).not.toHaveAttribute("data-more-right");
       unmount();
       expect(disconnected).toBe(true);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
+  it("watches the table itself, not its full-width wrapper, so column changes re-read the edges", () => {
+    const observed: Element[] = [];
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe(element: Element) { observed.push(element); }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      render(<TableProbe />);
+      expect(observed).toEqual([screen.getByTestId("scroller"), screen.getByTestId("table")]);
     } finally {
       globalThis.ResizeObserver = original;
     }
