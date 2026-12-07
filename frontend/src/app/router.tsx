@@ -16,6 +16,8 @@ import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
+import { FleetStatusPage } from "@/features/status/FleetStatusPage";
+import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
@@ -45,6 +47,8 @@ export const routes: RouteObject[] = [
               // Operations
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
               { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
+              { path: "fleet/status", element: <RequirePermission anyOf={serverReaders}><FleetStatusPage /></RequirePermission> },
+              { path: "fleet/servers/:id/status", element: <RequirePermission anyOf={serverReaders}><ServerStatusPage /></RequirePermission> },
               { path: "releases", element: <RequirePermission anyOf={releaseReaders}><ReleasesPage /></RequirePermission> },
               { path: "alerts", element: <RequirePermission anyOf={alertReaders}><AlertsPage /></RequirePermission> },
               // Admin, in the Settings area

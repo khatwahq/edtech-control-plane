@@ -424,7 +424,9 @@ Deferred by the owner on 2026-12-06, for the PR named:
   reported container not `running`; then compare with the named set (a missing container is down too).
 - **O2b. The 5xx share needs `app_rpm`.** The agent reports `app_5xx` and `app_rpm` over the same last hour (rpm as
   the hour's average per minute); the share is `app_5xx / (app_rpm × 60)`.
-- **O4. The limits editor** moves from the server sheet into the status page's "Alert limits" tab.
+- **O4. The limits editor** moves from the server sheet into the status page's "Alert limits" tab. **Settled in O4**:
+  the tab reads with a server reader's permission and edits with `monitoring.limits`; the server sheet links to the
+  status page instead.
 
 ### From: Review notes on the O3 PR (recorded 2026-12-06)
 
@@ -435,9 +437,11 @@ container list is no value; the rotation and wrong-source alerts are left to the
 
 - **O4. A sweep racing a server's promotion** (note 2). `_sweep_others` closes a server's alerts without re-reading
   its status under a lock; a server made `ready` in that second can lose an alert opened in the same moment (rule
-  alerts reopen at the next report). Re-check the status under the health lock.
+  alerts reopen at the next report). Re-check the status under the health lock. **Settled in O4**: the sweep reads
+  the server again after taking its health lock and leaves it alone if it is back in the probe set.
 - **O4. Rule state after a long absence** (note 7). `ServerHealth.rules` is kept when the sweep closes a server's
   alerts, so a server back after weeks can open critical at its first report. Reset the rule state in the sweep.
+  **Settled in O4**: the sweep empties `ServerHealth.rules` when it closes the server's alerts.
 - **O2b. An empty port list** (note 6). `[]` reads as "no unexpected port" and clears the alert; the agent must send
   `null` when it cannot read the ports.
 - **Note 8.** An exception in `limits.evaluate` rolls back the report (500); agent-silent catches a repeat. No

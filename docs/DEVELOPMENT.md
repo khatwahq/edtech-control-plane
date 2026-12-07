@@ -49,6 +49,28 @@ sees one origin and there is no CORS (SECURITY_AND_PERMISSIONS.md §2). Session 
 `DJANGO_DEBUG` is off unless `.env` sets it to `true`. Settings: `config/settings/{base,dev,test,prod}.py`; `prod.py` refuses to
 start with DEBUG on, a missing or placeholder secret key, no hosts or a wildcard host.
 
+### Status pages demo (`seed_status_demo`)
+
+The status pages (`/fleet/status` and a server's "System status") need monitoring data. In development,
+`seed_status_demo` writes a demo fleet: six invented clients and seven servers (`demo-*`, addresses in the TEST-NET
+range), each in one state (healthy, warnings, down, maintenance, agent silent, a failed backup, planned), with 48 h of
+reports, 30 days of hourly rollups, a year of daily uptime, slowest routes, backups, a maintenance window and the
+open alerts that go with them. It refuses unless `DJANGO_DEBUG=true` and the settings are not `prod`. It creates no
+user and no password, so sign in with your own account (any role that holds `servers.view`). Running it again
+replaces the demo rows; other servers are never touched.
+
+Start the stack **without the worker and beat**: their probe cycle would check the demo addresses, fail, and mark
+every demo server unknown within a minute.
+
+```sh
+docker compose -f docker-compose.dev.yml up -d postgres redis backend frontend
+docker compose -f docker-compose.dev.yml exec backend python manage.py seed_status_demo            # once
+docker compose -f docker-compose.dev.yml exec backend python manage.py seed_status_demo --follow   # or: keep it live
+```
+
+`--follow` adds one report a minute to the reporting servers until Ctrl-C, so "last check" and the 24-hour charts stay
+current. Without it the values go stale after three minutes, which also shows the stale badges.
+
 ## Production compose versus development compose
 
 | | `docker-compose.dev.yml` (your machine) | `deploy/compose.prod.yml` (the server, deploy/RUNBOOK.md) |

@@ -505,16 +505,25 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
         try:
             with transaction.atomic(), audit.batch():
                 health = _health(server.pk)
+                # The status read again under the health lock (PR #32 note 2): a server made ready (or put in
+                # maintenance) since the list above is in the probe set now, and its alerts are the next cycle's.
+                # guard: unscoped-ok: the server whose health row is locked
+                current = Server.objects.select_related("client").get(pk=server.pk)
+                if current.status in PROBED and current.archived_at is None:
+                    continue
                 if health.down:
-                    _end_outage(server.pk, now)
+                    _end_outage(current.pk, now)
                     health.down = False
                 if health.state != State.UNKNOWN:
                     health.state, health.since = State.UNKNOWN, now
+                # The rule state goes with the alerts (PR #32 note 7): a server back after weeks starts every rule
+                # afresh, so its first report cannot open critical on a level it held before it left.
+                health.rules = {}
                 health.save()
                 for kind in SERVER_KINDS:
                     if kind != RENEWAL:
-                        _clear(kind, server.pk)  # maintenance.excess and the report rules too (PR #30 note 4)
-                _renewal_alert(server, now, muted=False)
+                        _clear(kind, current.pk)  # maintenance.excess and the report rules too (PR #30 note 4)
+                _renewal_alert(current, now, muted=False)
         except Exception:
             logger.exception("the alert sweep failed for server %s", server.pk)
 
