@@ -117,6 +117,7 @@ def test_catalog_is_exactly_what_is_built():
         "audit.view",
         "clients.view",
         "clients.manage",
+        "clients.business_metrics",
         "servers.view",
         "servers.manage",
         "monitoring.limits",

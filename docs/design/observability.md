@@ -473,7 +473,17 @@ panel's language.
 | --- | --- | --- | --- |
 | `monitoring.limits` | all | no | edit alert thresholds and per-server overrides inside the hard bounds of §6.2 |
 | `servers.costs` | all | no | see and edit server cost fields; the server itself is found through a server read permission (`servers.view` or another reader), so `servers.costs` alone reads nothing (decided 2026-12-06, PR #30 note 5) |
-| `clients.business_metrics` | all, own | no | see a client's business page |
+| `clients.business_metrics` | all (own deferred until a client has an account manager, PHASES.md) | no | see a client's business page |
+
+**As built in O5.** The page is `/clients/<id>/business` (reached from the Business nav group's "Business" list and
+from the client's sheet); the API is `GET /api/clients/<id>/business/` (the latest day, 30 days, 12 months: per-day
+counters and orders summed per month, the totals from the month's last day) and `GET /api/business/clients/`. A
+`BusinessDay` row's day is the **Africa/Cairo** date (the panel's `TIME_ZONE`) of the report's sample time; the
+platform resets its per-day counters at Cairo midnight. The row is a rollup: a report replaces it, totals and per-day
+counters alike, only if its sample time is not older than the stored one, so a late report (at most 1 hour old, §5.5)
+fills a day without a row but never overwrites a newer one. The source is set at the first `ready` (also when a `ready`
+server is assigned to a client without one), cleared when that server leaves the client, and changed by hand on the
+client's version (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
 
 ## 8. The work, split by repository
 

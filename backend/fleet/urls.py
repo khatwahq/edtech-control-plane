@@ -8,6 +8,11 @@ urlpatterns = [
     path("clients/choices/", views.ClientChoicesView.as_view(), name="fleet-client-choices"),
     path("clients/<uuid:pk>/", views.ClientDetailView.as_view(), name="fleet-client"),
     path("clients/<uuid:pk>/pin/", views.ClientPinView.as_view(), name="fleet-client-pin"),
+    path(
+        "clients/<uuid:pk>/business-source/",
+        views.ClientBusinessSourceView.as_view(),
+        name="fleet-client-business-source",
+    ),
     path("clients/<uuid:pk>/archive/", views.ClientArchiveView.as_view(), name="fleet-client-archive"),
     path("clients/<uuid:pk>/restore/", views.ClientRestoreView.as_view(), name="fleet-client-restore"),
     path("clients/<uuid:pk>/contacts/", views.ClientContactListView.as_view(), name="fleet-client-contacts"),

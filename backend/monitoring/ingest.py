@@ -19,14 +19,16 @@
    (``clock_skew``); a stream already retired is refused; a ``seq`` not above the stream's last is ignored (``204``);
    a new stream retires the old one (an info alert unless it is the token's first). One live report per 50 s
    (``429``); late reports at most 10 a minute, and stored only up to 1 hour old.
-7. **Storage**: the sample, the hour's route statistics, the reported backup runs. Live reports alone update
-   ``ServerHealth`` (the last report time, the values the pages show) and the ingest alerts; a late report never does.
+7. **Storage**: the sample, the hour's route statistics, the reported backup runs, and, from the client's business
+   source server only, the day's business numbers (``business.record``, O5; never in the sample or ``ServerHealth``).
+   Live reports alone update ``ServerHealth`` (the last report time, the values the pages show) and the ingest alerts;
+   a late report never does.
 
 The answer is ``204`` with no body, or an error status with ``{"code": ...}`` (``401`` has no body at all). Nothing of a
 request is logged or audited: the token is never written anywhere.
 
 Lock order (DEVELOPMENT.md, step 2e): the ``ServerHealth`` row, then the ``ReportToken`` row, its ``ReportStream``
-rows, then samples, then alerts (step 2d) inside ``audit.batch()``.
+rows, then samples, then the client's ``BusinessDay`` row, then alerts (step 2d) inside ``audit.batch()``.
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ from fleet.services import open_window
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
-from . import limits, report_schema, tokens
+from . import business, limits, report_schema, tokens
 from .models import BackupRun, ReportSample, ReportStream, ReportToken, RouteStatHour, ServerHealth, State
 from .services import GUESS_LIMIT, GUESSING, ROTATION, SILENT, WRONG_SOURCE, _clear, _health, _label, _open
 
@@ -347,6 +349,7 @@ def _store(server: Server, report: dict, sampled_at: datetime, now: datetime) ->
                 "reported_at": now,
             },
         )
+    business.record(server, report, sampled_at)  # the business source's values only, last (its own row lock)
 
 
 def _current(report: dict, now: datetime) -> dict:

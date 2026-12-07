@@ -8,6 +8,7 @@ import { SelectionBar } from "@/components/crm/SelectionBar";
 import { StatusPills } from "@/components/crm/StatusPills";
 import { ViewButton } from "@/components/crm/ViewButton";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 
 import { Badge } from "@/components/ui/badge";
 import { Day } from "@/components/ui/day";
@@ -24,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { businessPath } from "@/features/business/businessApi";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 
@@ -173,6 +175,7 @@ function ClientSheet({
 }) {
   const { currentData: client, error, refetch } = useGetClientQuery(id);
   const [archive] = useArchiveClientMutation();
+  const readsBusiness = hasPermission(useMe(), "clients.business_metrics");
   // Every section stays mounted (the inactive ones hidden), so a choice or a form in progress survives a tab switch.
   const [section, setSection] = useState("details");
   return (
@@ -206,6 +209,14 @@ function ClientSheet({
               <Badge variant={statusVariant(client.status)}>
                 {labelOf(CLIENT_STATUS_LABELS, client.status)}
               </Badge>
+              {readsBusiness && (
+                <Link
+                  to={businessPath(client.id)}
+                  className="text-sm font-medium text-primary hover:underline"
+                >
+                  Business numbers
+                </Link>
+              )}
               {canManage && (
                 <div className="ms-auto flex flex-wrap gap-2">
                   {client.status !== "archived" && (

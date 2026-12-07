@@ -41,6 +41,7 @@ import { SERVER_STATUS_LABELS, labelOf, options } from "./labels";
 import { InstalledSection } from "./ReleaseLinks";
 import { ServerEditor } from "./ServerForm";
 import { AlertLimits } from "./AlertLimits";
+import { BusinessSource } from "./BusinessSource";
 import { ReportTokens } from "./ReportTokens";
 import { CostEditor, EndMaintenance, StartMaintenance } from "./ServerOps";
 
@@ -268,6 +269,11 @@ function ServerSheet({
               <Detail label="Client">
                 {server.client ? server.client_name : "None (inventory)"}
               </Detail>
+              {server.client && (
+                <Detail label="Business numbers">
+                  <BusinessSource server={server} canManage={canManage} />
+                </Detail>
+              )}
               {server.maintenance && (
                 <Detail label="Maintenance">
                   {server.maintenance.reason} · until{" "}

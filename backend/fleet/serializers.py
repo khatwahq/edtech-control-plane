@@ -54,6 +54,7 @@ class ClientSerializer(StrictModelSerializer):
     computed on every read (the queryset must ``select_related("pinned_release")``)."""
 
     pinned_release = serializers.UUIDField(source="pinned_release_id", read_only=True, allow_null=True)
+    business_source = serializers.UUIDField(source="business_source_id", read_only=True, allow_null=True)
     pinned_release_tag = serializers.SerializerMethodField()
     pin_attention = serializers.SerializerMethodField()
     update_eligibility = serializers.SerializerMethodField()
@@ -86,6 +87,7 @@ class ClientSerializer(StrictModelSerializer):
             "pinned_release_tag",
             "pin_attention",
             "update_eligibility",
+            "business_source",
             "version",
             "created_at",
             "updated_at",
@@ -154,6 +156,17 @@ class ServerSerializer(StrictModelSerializer):
     def get_client_name(self, obj) -> str | None:
         return obj.client.name if obj.client_id else None
 
+    # Whether this server is its client's business source, and the client's version (a change of the source names
+    # it). Never a business value: those are read with clients.business_metrics only (decision 21).
+    business_source = serializers.SerializerMethodField()
+    client_version = serializers.SerializerMethodField()
+
+    def get_business_source(self, obj) -> bool:
+        return bool(obj.client_id) and obj.client.business_source_id == obj.pk
+
+    def get_client_version(self, obj) -> int | None:
+        return obj.client.version if obj.client_id else None
+
     def get_installed_release_tag(self, obj) -> str | None:
         return obj.installed_release.tag if obj.installed_release_id else None
 
@@ -184,6 +197,8 @@ class ServerSerializer(StrictModelSerializer):
             "notes",
             "client",
             "client_name",
+            "business_source",
+            "client_version",
             "installed_release",
             "installed_release_tag",
             "installed_recorded_at",
@@ -200,6 +215,13 @@ class ServerSerializer(StrictModelSerializer):
 
 
 class VersionSerializer(ClosedSerializer):
+    version = _version()
+
+
+class BusinessSourceSerializer(ClosedSerializer):
+    """The client's business source: one of its servers, and the client's version."""
+
+    server = serializers.UUIDField()
     version = _version()
 
 

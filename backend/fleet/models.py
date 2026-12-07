@@ -18,6 +18,7 @@ from releases.models import Release
 from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
 
 CLIENT_READERS = ("clients.view", "clients.manage")
+BUSINESS_READERS = ("clients.business_metrics",)  # a client's business numbers (decision 21; observability §7.3)
 SERVER_READERS = ("servers.view", "servers.manage", "servers.set_host_key")
 
 
@@ -35,6 +36,13 @@ class ClientChoiceQuerySet(ScopedQuerySet):
     the view serializes five fields (id, name, kind, stage, status)."""
 
     scope_permissions = frozenset(CLIENT_READERS + SERVER_READERS)
+
+
+class ClientBusinessQuerySet(ScopedQuerySet):
+    """``Client.business``: the clients whose business page a holder of ``clients.business_metrics`` may open (only
+    their id and name are shown there). Scope ``all`` only: a client has no account-manager field yet (PHASES.md)."""
+
+    scope_permissions = frozenset(BUSINESS_READERS)
 
 
 def attention(release: Release | None) -> str | None:
@@ -85,10 +93,15 @@ class Client(BaseModel):
     pinned_release = models.ForeignKey(
         Release, on_delete=models.PROTECT, null=True, blank=True, related_name="pinned_clients"
     )
+    # The one server whose reported business numbers count for this client (design/observability.md §7.3): set by the
+    # system to the client's first server that reaches 'ready', changed with servers.manage on the client's version,
+    # cleared when that server leaves the client. Reports of any other server keep their business values out.
+    business_source = models.ForeignKey("Server", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(ClientQuerySet)()
     choices = ScopedManager.from_queryset(ClientChoiceQuerySet)()
+    business = ScopedManager.from_queryset(ClientBusinessQuerySet)()
 
     class Meta:
         ordering = ["name", "id"]

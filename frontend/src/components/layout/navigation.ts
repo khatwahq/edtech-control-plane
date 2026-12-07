@@ -1,5 +1,5 @@
 import {
-  Bell, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users, type LucideIcon,
+  BarChart3, Bell, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -29,12 +29,13 @@ export const clientReaders = ["clients.view", "clients.manage"];
 export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
 export const releaseReaders = ["releases.view", "releases.manage"];
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
+export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_READERS: no server or client key opens it
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
 
 /**
  * The panel's sections (DECISIONS.md decision 21): Operations, Business, Admin. Feature PRs add their pages to a group with the
- * permissions that open them; Business has no page yet, so it is never shown.
+ * permissions that open them. Business holds the clients' business numbers (clients.business_metrics only).
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -46,7 +47,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Alerts", to: "/alerts", icon: Bell, anyPermission: alertReaders },
     ],
   },
-  { label: "Business", items: [] },
+  {
+    label: "Business",
+    items: [{ label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders }],
+  },
   {
     label: "Admin",
     items: [

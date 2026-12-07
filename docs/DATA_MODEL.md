@@ -172,6 +172,13 @@ O1 adds entered inventory facts to fleet and the outside probe. Reported facts a
 | `MetricDay` | → Server, day, samples, stats (the hours, weighted by samples) | unique (server, day); kept for the life of the client |
 | `BackupRun` | → Server, kind (`nightly`/`predeploy`/`offsite`), stamp, ok, size_bytes, dump_entries, reported_at | unique (server, kind, stamp): a run reported again is one row. 13 months |
 
+### Business numbers as built (observability O5; design/observability.md §2.2, §4, §7.3)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Client` (added) | business_source (→ Server, `PROTECT`, null) | the one server whose reported business numbers count for the client. Set by the system to the client's first server that reaches `ready` (a status change to `ready`, or a `ready` server assigned to a client without one); cleared when that server is taken off the client; changed by hand with `servers.manage` on the client's version (`POST /api/clients/<id>/business-source/`: a server of the client, not archived or decommissioned). Every change raises the client's version and is audited `client.business_source_changed` (`server_id`, `previous_server_id`, `automatic`). The switch by the deploy engine when a replacement server takes over (decision 17) is deferred (PHASES.md) |
+| `BusinessDay` | → Client (`PROTECT`), day, → Server (`PROTECT`: the source that reported it), sampled_at, students_total, active_7d, active_30d, registrations, orders (`[{currency, count, amount}]`, at most 10), watch_hours, exam_attempts, interactive_answers, daily_actions (numbers null when not measured) | unique (client, day). Counts and sums only, never a per-person row. Written by the ingest from the business source's reports only (any other server of the client keeps its business values out). **The day** is the Africa/Cairo date (the panel's `TIME_ZONE`) of the report's sample time; the platform resets its per-day counters at Cairo midnight. **A rollup of the day's reports**: a report replaces the whole row (totals and per-day counters alike) only if its sample time is not older than the stored one; a late report (at most 1 hour old, §5.5) can fill a day without a row, never overwrite a newer one; a report with `business: null` changes nothing. Read with `clients.business_metrics` only. Kept for the life of the client |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3

@@ -493,10 +493,13 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
                 server.save(update_fields=[*fields, *(["client"] if moving else []), "version", "updated_at"])
         except IntegrityError:
             raise Conflict("A server with this label exists.", "label_taken") from None
+        sources = _follow_business_source(server, clients, clients.get(old_client_id) if moving else None)
         if fields:
             _record(
                 "servers.updated", request, actor, target_type="server", target_id=server.pk, details={"fields": fields}
             )
+        for change in sources:
+            _record_source(actor, request, change, automatic=True)
         if moving and new_client is not None:
             _record(
                 "servers.assigned",
@@ -519,6 +522,73 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
                 details={"previous_client_id": str(old_client_id)},
             )
     return server
+
+
+# --- the business source: the one server whose business numbers count for its client (observability §7.3) ---------
+
+
+def _point_source(client: Client, server_id) -> tuple[Client, object, object]:
+    """Points ``client`` (locked by the caller) at ``server_id`` (or none) and raises its version; returns what the
+    audit event needs, recorded by ``_record_source`` once every row is written (the audit head is the last lock)."""
+    previous = client.business_source_id
+    client.business_source_id = server_id
+    client.version += 1
+    client.save(update_fields=["business_source", "version", "updated_at"])
+    return client, server_id, previous
+
+
+def _record_source(actor, request, change: tuple[Client, object, object], *, automatic: bool) -> None:
+    client, server_id, previous = change
+    _record(
+        "client.business_source_changed",
+        request,
+        actor,
+        target_type="client",
+        target_id=client.pk,
+        details={
+            "server_id": str(server_id) if server_id else None,
+            "previous_server_id": str(previous) if previous else None,
+            "automatic": automatic,
+        },
+    )
+
+
+def _follow_business_source(server: Server, clients: dict, left: Client | None) -> list[tuple]:
+    """After a server edit, with its clients locked (step 2b): a server taken off its client stops being that client's
+    business source; a ``ready`` server of a client without a source becomes it (the client's first server to reach
+    ``ready``, design/observability.md §7.3). Returns the changes, for the caller to audit (marked ``automatic``)."""
+    changes = []
+    if left is not None and left.business_source_id == server.pk:
+        changes.append(_point_source(left, None))
+    if server.client_id is not None and server.status == Server.Status.READY:
+        client = clients[server.client_id]  # the row update_server locked
+        if client.business_source_id is None:
+            changes.append(_point_source(client, server.pk))
+    return changes
+
+
+@audit.refusals("client.business_source_changed", target_type="client", target_arg="client")
+def set_business_source(actor, client: Client, *, server_id, version: int | None, request=None) -> Client:
+    """Makes ``server_id`` (one of the client's servers, not archived or decommissioned) the client's business
+    source, on the client's version. Needs ``servers.manage`` (which also reads the client through
+    ``Client.choices``)."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, "servers.manage")
+        client = _lock_clients([client.pk])[client.pk]
+        _check_version(version, client.version)
+        if client.status == Client.Status.ARCHIVED:
+            raise Conflict("Restore the client before changing it.", "archived")
+        # guard: unscoped-ok: a server of the client this transaction holds locked
+        server = Server.objects.filter(pk=server_id, client=client).first()
+        if server is None:
+            raise NotFound("No such server on this client.", "server_not_found")
+        if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
+            raise Conflict("An archived or decommissioned server cannot be the business source.", "server_retired")
+        rbac.require_session(actor, request)
+        if client.business_source_id != server.pk:
+            _record_source(actor, request, _point_source(client, server.pk), automatic=False)
+    return client
 
 
 def _set_server_archived(actor, server: Server, version, request, *, archive: bool) -> Server:

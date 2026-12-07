@@ -6,6 +6,10 @@ after a step-up, and losing it ends the holder's sessions, like every dangerous 
 PERMISSIONS = [
     {"key": "clients.view", "label": "View clients and their contacts"},
     {"key": "clients.manage", "label": "Create, edit, archive and restore clients and their contacts"},
+    {
+        "key": "clients.business_metrics",
+        "label": "See a client's business numbers (counts and sums only), without any server access",
+    },
     {"key": "servers.view", "label": "View servers"},
     {
         "key": "servers.manage",
