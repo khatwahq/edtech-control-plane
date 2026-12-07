@@ -9,7 +9,7 @@ from rest_framework import serializers
 from core.serializers import StrictModelSerializer
 
 from .eligibility import update_eligibility
-from .models import Client, ClientContact, MaintenanceWindow, Server, attention
+from .models import Client, ClientContact, MaintenanceWindow, Server, attention, business_source_missing
 from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
 
 
@@ -55,9 +55,14 @@ class ClientSerializer(StrictModelSerializer):
 
     pinned_release = serializers.UUIDField(source="pinned_release_id", read_only=True, allow_null=True)
     business_source = serializers.UUIDField(source="business_source_id", read_only=True, allow_null=True)
+    # The "no business source" warning (design/observability.md §7.3): a flag, never a business value.
+    business_source_missing = serializers.SerializerMethodField()
     pinned_release_tag = serializers.SerializerMethodField()
     pin_attention = serializers.SerializerMethodField()
     update_eligibility = serializers.SerializerMethodField()
+
+    def get_business_source_missing(self, obj) -> bool:
+        return business_source_missing(obj)
 
     def get_pinned_release_tag(self, obj) -> str | None:
         return obj.pinned_release.tag if obj.pinned_release_id else None
@@ -88,6 +93,7 @@ class ClientSerializer(StrictModelSerializer):
             "pin_attention",
             "update_eligibility",
             "business_source",
+            "business_source_missing",
             "version",
             "created_at",
             "updated_at",

@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RelativeDay } from "@/components/ui/when";
 import { CLIENT_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
+import { NoBusinessSource } from "@/features/fleet/NoBusinessSource";
 import { formatDayShort, formatMonth } from "@/lib/datetime";
 
 import { type BusinessDay, type BusinessMonth, type Orders, businessPath, useGetBusinessClientsQuery, useGetClientBusinessQuery } from "./businessApi";
@@ -126,6 +127,7 @@ export function ClientBusinessPage() {
       <Link to="/business" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />All clients
       </Link>
+      {data?.source_missing && <NoBusinessSource />}
       {error ? (
         <QueryError title="Could not load this client's business numbers" error={error} retry={refetch} />
       ) : !data ? (
@@ -136,7 +138,9 @@ export function ClientBusinessPage() {
           title="No business numbers yet"
           description={data.source_set
             ? "The client's server has not reported business numbers yet. They appear after its first report."
-            : "No server counts for this client yet. Its first server to become ready is chosen; staff who manage servers can choose another."}
+            : data.source_missing
+              ? "No server counts for this client: it has more than one server in service and none is chosen yet."
+              : "No server counts for this client yet. When it has one server in service, that server is chosen; staff who manage servers can choose another."}
         />
       ) : (
         <>

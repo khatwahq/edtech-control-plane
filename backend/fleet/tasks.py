@@ -9,3 +9,10 @@ from . import services
 def end_expired_maintenance() -> None:
     """Beat, every minute: maintenance windows past their planned end close, and their servers are ready again."""
     services.end_expired_maintenance()
+
+
+@shared_task(ignore_result=True)
+def settle_business_sources() -> None:
+    """Beat, every 5 minutes: the business-source rule on every client that may need it (design/observability.md §7.3):
+    a retired source is cleared, and a client without one gets its only server in service; also the backfill."""
+    services.settle_business_sources()

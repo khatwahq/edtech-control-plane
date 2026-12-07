@@ -38,7 +38,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthentic
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server
+from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server, business_source_missing
 from rbac import services as rbac
 
 from . import business, ingest, limits, status, tokens
@@ -160,6 +160,7 @@ class ClientBusinessView(_BusinessView):
         data = business.overview(days, timezone.localdate())
         data["client"] = {"id": str(client.pk), "name": client.name, "status": client.status}
         data["source_set"] = client.business_source_id is not None
+        data["source_missing"] = business_source_missing(client)  # the "no business source" warning
         return Response(data)
 
 
