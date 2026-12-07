@@ -34,15 +34,11 @@ WITH_SOURCE = {
 }
 
 
-@pytest.fixture(scope="module")
-def fleet(django_db_setup, django_db_blocker):
-    """The demo fleet, written once for this module (committed; every test's own changes roll back) and removed at
-    its end."""
-    with django_db_blocker.unblock():
-        seeded = demo.seed(NOW)
-    yield seeded
-    with django_db_blocker.unblock():
-        demo.remove()
+@pytest.fixture
+def fleet(db):
+    """The demo fleet, written inside each test's transaction: the seed records audit events (the business sources),
+    and a committed event would outlive the module, since the audit log is append-only."""
+    return demo.seed(NOW)
 
 
 def rows_of(client: Client) -> list[BusinessDay]:

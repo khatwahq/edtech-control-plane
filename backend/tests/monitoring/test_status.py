@@ -8,6 +8,7 @@ import json
 import re
 import uuid
 from datetime import timedelta
+from unittest import mock
 
 import pytest
 from django.utils import timezone
@@ -28,8 +29,10 @@ NOW = timezone.now().replace(second=0, microsecond=0)  # the seed works to the m
 @pytest.fixture(scope="module")
 def fleet(django_db_setup, django_db_blocker):
     """The demo fleet, written once for this module (committed; every test's own changes roll back) and removed at
-    its end. The answers are computed for a pinned time 30 s after the seed, so a slow run cannot make values stale."""
-    with django_db_blocker.unblock():
+    its end. The answers are computed for a pinned time 30 s after the seed, so a slow run cannot make values stale.
+    Without the business numbers: setting the business sources records audit events, and a committed event would
+    outlive the module (the audit log is append-only; test_demo_business.py covers them inside each test)."""
+    with django_db_blocker.unblock(), mock.patch.object(demo, "_business", lambda seeded, now: None):
         seeded = demo.seed(NOW)
     yield seeded
     with django_db_blocker.unblock():
