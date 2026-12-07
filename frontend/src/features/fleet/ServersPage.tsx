@@ -26,6 +26,7 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
+import { formatExact } from "@/lib/datetime";
 
 import {
   type ClientChoice,
@@ -278,7 +279,7 @@ function ServerSheet({
                 <Detail label="Maintenance">
                   {server.maintenance.reason} · until{" "}
                   <time dateTime={server.maintenance.planned_end}>
-                    {new Date(server.maintenance.planned_end).toLocaleString()}
+                    {formatExact(server.maintenance.planned_end)}
                   </time>
                 </Detail>
               )}

@@ -16,6 +16,7 @@ import { type ClientFilters, type ServerFilters, useGetClientsQuery, useGetServe
 import { ATTENTION_TEXT, ELIGIBILITY_TEXT } from "@/features/fleet/labels";
 import { type ReleaseFilters, useGetReleasesQuery } from "@/features/releases/releasesApi";
 import type { Me } from "@/lib/api/api";
+import { formatExact } from "@/lib/datetime";
 
 const BarChartCard = lazy(() => import("@/components/crm/BarChartCard"));
 const DoughnutChartCard = lazy(() => import("@/components/crm/DoughnutChartCard"));
@@ -31,7 +32,7 @@ const NO_RELEASE_FILTER: ReleaseFilters = { search: "", prerelease: "", withdraw
 const any = (me: Me, keys: string[]) => keys.some((key) => hasPermission(me, key));
 
 function when(value: string): string {
-  return new Date(value).toLocaleString();
+  return formatExact(value);
 }
 
 /** How many rows the server counts for these filters: one request of one row; undefined until it answers. */

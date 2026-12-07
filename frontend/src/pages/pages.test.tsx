@@ -32,7 +32,7 @@ describe("home page", () => {
     expect(screen.queryByRole("region", { name: "Your pages" })).toBeNull(); // the sidebar does that job
     expect(await offeredPages()).toEqual(["/roles", "/staff", "/audit", "/account"]);
     expect(screen.queryByRole("list", { name: "Effective permissions" })).toBeNull(); // on My account now
-    expect(screen.getByText(/users.manage/).closest("li")).toHaveTextContent("takes effect");
+    expect(screen.getByText(/users.manage/).closest("li")).toHaveTextContent("takes effect 4 Dec 2026, 12:00."); // Cairo time
     expect(screen.getByRole("main").textContent).not.toMatch(/\b\d+ (clients|servers|deploys|releases|events)\b/i);
   });
 

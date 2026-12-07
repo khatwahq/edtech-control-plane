@@ -57,7 +57,7 @@ describe("RolesPage", () => {
     const { updates, detailReads } = renderRoles();
     const role = within(await screen.findByRole("row", { name: /Reader/ }));
     expect(role.getByText("Waiting")).toBeVisible();
-    expect(role.getByText(/Waiting until/)).toHaveTextContent(new Date("2099-01-01T00:00:00Z").toLocaleString());
+    expect(role.getByText(/Waiting until/)).toHaveTextContent("Waiting until 1 Jan 2099, 02:00");
     await user.click(role.getByRole("button", { name: "Edit" }));
     const dialog = within(screen.getByRole("dialog", { name: "Edit Role: Reader" }));
     const viewStaff = await dialog.findByRole("switch", { name: /View staff/ });

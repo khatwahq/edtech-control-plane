@@ -31,13 +31,12 @@ const STATES: HealthState[] = ["down", "silent", "degraded", "unknown", "mainten
  */
 function usage(row: FleetRow, stale: boolean, now: string, value: number | null, warning: number, critical: number, text: string) {
   const level = value !== null && value >= critical ? "font-semibold text-red-600" : value !== null && value >= warning ? "font-semibold text-amber-800" : "";
-  // narrow, so the "as of 20 min ago" line under a stale value wraps instead of widening four columns
+  // The "as of 20 min ago" line under a stale value stays on one line (MaybeStale): the table scrolls sideways inside
+  // its card when the columns are wider than the page, so a stale row is two lines tall, not three.
   return (
-    <span className="block max-w-[4.5rem]">
-      <MaybeStale stale={stale && value !== null} at={row.last_report_at} now={now} className={cn("tabular-nums", level)}>
-        {text}
-      </MaybeStale>
-    </span>
+    <MaybeStale stale={stale && value !== null} at={row.last_report_at} now={now} className={cn("tabular-nums", level)}>
+      {text}
+    </MaybeStale>
   );
 }
 
@@ -163,7 +162,7 @@ export function FleetStatusPage() {
                           <TableCell className="px-3">
                             <span dir="ltr">{row.version ?? "—"}</span>
                             {row.features_days_left !== null && (
-                              <p className={cn("max-w-[5.5rem] text-xs", row.features_days_left <= 30 ? "text-amber-800" : "text-gray-500")}>features: {row.features_days_left} days left</p>
+                              <p className={cn("whitespace-nowrap text-xs", row.features_days_left <= 30 ? "text-amber-800" : "text-gray-500")}>features: {row.features_days_left} days left</p>
                             )}
                           </TableCell>
                           <TableCell className={cn("px-3 text-sm", row.report_fresh ? "text-gray-600" : "text-gray-500")}>

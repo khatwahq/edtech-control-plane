@@ -64,6 +64,7 @@ describe("Alerts page", () => {
     const down = await screen.findByRole("row", { name: /Server example-1 is down/ });
     expect(down).toHaveTextContent("Critical");
     expect(down).toHaveTextContent("Not acknowledged");
+    expect(down).toHaveTextContent("5 Dec 2026, 12:00"); // opened, Cairo time, never "12/5/2026"
     const tls = screen.getByRole("row", { name: /Certificate of example-2/ });
     expect(tls).toHaveTextContent("Warning");
     expect(tls).toHaveTextContent("A message was not delivered");

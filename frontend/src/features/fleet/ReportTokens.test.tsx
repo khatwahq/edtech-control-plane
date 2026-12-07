@@ -44,6 +44,7 @@ describe("Report tokens", () => {
     renderApp("/servers", meWith("servers.view"), serve([LIVE]));
     const panel = await openServer(user);
     expect(await panel.findByText("AbCdEf123456")).toBeInTheDocument();
+    expect(panel.getByText(/Issued 2 Jan 2026, 02:00 · last report never/)).toBeInTheDocument(); // Cairo time
     expect(panel.queryByRole("button", { name: "Issue token" })).toBeNull();
     expect(panel.queryByRole("button", { name: "Revoke" })).toBeNull();
   });

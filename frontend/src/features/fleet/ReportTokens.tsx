@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/field";
 import { describeApiError } from "@/lib/api/errorMessages";
+import { formatExact } from "@/lib/datetime";
 
 import type { Server } from "./fleetApi";
 import { type ReportToken, useGetReportTokensQuery, useIssueReportTokenMutation, useRevokeReportTokensMutation } from "./reportTokensApi";
@@ -18,7 +19,7 @@ const ENDED: Record<ReportToken["ended"], string> = {
 };
 
 function when(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : "never";
+  return value ? formatExact(value) : "never";
 }
 
 const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
