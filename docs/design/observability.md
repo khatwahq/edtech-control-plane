@@ -87,13 +87,20 @@ What the agent reports (all aggregates; §3):
 | --- | --- |
 | host | CPU %, cores, load 1/5/15, memory used/total, swap, disk used/total per mount, inodes used/total, disk busy % and read/write bytes/s (top disk), network rx/tx bytes/s, errors and drops (active interfaces), uptime, OS and kernel, reboot required |
 | containers | per container of the platform's compose project: name, image (repository, tag, digest), state, health, started at, restarts (total and last 24 h), CPU %, memory used/limit; Docker disk use (images, volumes, build cache) |
-| database | connected, response time of a fixed `SELECT 1`, connections used/max, active/idle/idle-in-transaction counts, long-running queries (> 30 s) count, cache hit ratio, deadlocks (24 h), database size, oldest open transaction age, locks waiting, unapplied migrations count |
+| database | connected, response time of a fixed `SELECT 1`, connections used/max, active/idle/idle-in-transaction counts, long-running queries (> 30 s) count, cache hit ratio, deadlocks (24 h), database size, oldest open transaction age, locks waiting, unapplied migrations count (backup sessions excluded from three of them: see below) |
 | app | requests per minute, p50/p95/p99 and mean latency, 4xx and 5xx counts, unexpected exceptions, timeouts and client-cancelled requests, active sessions count; per **route template** (top 50 by p95, last hour): requests, p95, mean, max, 4xx, 5xx |
 | jobs and services | Celery queue lengths, tasks failed in the last hour, beat last run, Redis connected and memory, nginx up, certbot timer enabled |
 | security | SSH auth failures (last hour), fail2ban banned count, pending security updates, reboot required, ufw active, listening public ports vs the contract's list (22, 80, 443), app failed sign-ins and locked accounts (last hour) |
 | backups | the last nightly, pre-deploy and off-site runs: stamp, ok, size, dump entries (WORKFLOWS.md §9). **This replaces the separate signed backup heartbeat** (decision 33): the backup scripts write a status file, the checker reads it (§8.1 A2), and a failed backup reaches the panel within about 5 minutes |
 | release | installed version, image digests, features file (version, expiry, enabled keys, state) |
 | business (decision 33) | total students; active students (7 days, 30 days); new registrations (per day); orders (count and amount per currency, per day); watch hours (per day); exam attempts (per day); interactive answers (per day); daily actions (per day) |
+
+**Backup sessions are not load.** The nightly `pg_dump` holds one transaction, and runs long `COPY` reads, for its
+whole run. So `oldest_tx_s`, `long_queries` and `idle_in_tx` **exclude every session of the dedicated backup database
+role**, matched on `pg_stat_activity.usename`. `application_name = 'pg_dump'` may narrow the match further but is never
+used alone: any connection can set it and would hide itself. Without this, a backup longer than 10 minutes would open
+a false `db_oldest_tx` warning every night. The platform agent implements and tests it (PHASES.md); the panel only
+receives the numbers and cannot filter them.
 
 ### 2.3 Push or pull: why push (decided)
 
@@ -346,8 +353,12 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
 `backend/monitoring/rules.py` holds every rule that report data allows today; `backend/monitoring/limits.py` evaluates
 them on each live report (never on a late one), under the `ServerHealth` lock of the ingest (DEVELOPMENT.md 2e). The
 table below is generated from `rules.RULES` and is the one set of hard bounds: a value outside it is refused with
-`400 out_of_bounds`, warning after critical with `400 warning_after_critical`, a rule marked fixed with
-`409 rule_fixed`. A limit can be moved, never removed (a `null` critical is out of bounds).
+`400 out_of_bounds`, a warning that is not strictly before the critical (equal, or past it; for `db_cache_hit`,
+where lower is worse, not strictly above it) with `400 warning_after_critical`, a rule marked fixed with
+`409 rule_fixed`. A save carries all three values and is judged on that final pair, so one save may move the warning
+past the old critical. A limit can be moved, never removed (a `null` critical is out of bounds). Every bound edge has
+a strictly ordered partner (so a critical minimum is one step above an equal warning minimum); the guard test
+`tests/guards/test_alert_bounds.py` loops over every rule and fails CI on a bound that could not be saved.
 
 | Rule (`key`) | Unit | Warning | Critical | Sustained | Warning bounds | Critical bounds | Sustained bounds |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -363,16 +374,16 @@ table below is generated from `rules.RULES` and is the one set of hard bounds: a
 | Database not connected (`db_down`) | flag | — | 1 | 2 min | fixed | fixed | 1 min–15 min |
 | Database response (`db_ms`) | ms | 200 | 1000 | 5 min | 50–2000 | 200–10000 | 1 min–60 min |
 | Database connections of max (`db_connections`) | % | 70 | 90 | 5 min | 50–95 | 70–100 | 1 min–60 min |
-| Long-running queries (`db_long_queries`) | count | 1 | 3 | 5 min | 1–20 | 1–50 | 1 min–60 min |
+| Long-running queries (`db_long_queries`) | count | 1 | 3 | 5 min | 1–20 | 2–50 | 1 min–60 min |
 | Database cache hit ratio (`db_cache_hit`) (lower is worse) | % | 95 | 90 | 30 min | 80–99.9 | 70–99 | 5 min–120 min |
-| Deadlocks (24 h) (`db_deadlocks`) | count | 1 | 10 | — | 1–50 | 1–200 | fixed |
-| Locks waiting (`db_locks`) | count | 1 | 5 | 5 min | 1–50 | 1–200 | 1 min–60 min |
+| Deadlocks (24 h) (`db_deadlocks`) | count | 1 | 10 | — | 1–50 | 2–200 | fixed |
+| Locks waiting (`db_locks`) | count | 1 | 5 | 5 min | 1–50 | 2–200 | 1 min–60 min |
 | Oldest open transaction (`db_oldest_tx`) | s | 600 | 3600 | — | 60–7200 | 300–86400 | fixed |
 | p95 latency (last hour) (`app_p95`) | ms | 1000 | 3000 | 10 min | 200–5000 | 500–10000 | 1 min–60 min |
 | 5xx share (last hour) (`app_5xx`) | % | 1 | 5 | 5 min | 0.1–10 | 0.5–50 | 1 min–60 min |
-| Unexpected exceptions (last hour) (`app_exceptions`) | count | 1 | 10 | — | 1–100 | 1–1000 | fixed |
-| Timeouts and cancelled (last hour) (`app_timeouts`) | count | 5 | 50 | — | 1–500 | 1–5000 | fixed |
-| Celery tasks failed (last hour) (`jobs_failed`) | count | 1 | 10 | — | 1–100 | 1–1000 | fixed |
+| Unexpected exceptions (last hour) (`app_exceptions`) | count | 1 | 10 | — | 1–100 | 2–1000 | fixed |
+| Timeouts and cancelled (last hour) (`app_timeouts`) | count | 5 | 50 | — | 1–500 | 2–5000 | fixed |
+| Celery tasks failed (last hour) (`jobs_failed`) | count | 1 | 10 | — | 1–100 | 2–1000 | fixed |
 | Pending security updates (`security_updates`) | days | 7 | 30 | — | 1–30 | 7–90 | fixed |
 | Reboot required (`reboot`) | days | 7 | 30 | — | 1–30 | 7–90 | fixed |
 | Unexpected public port (`public_port`) | count | — | 1 | — | fixed | fixed | fixed |
@@ -392,6 +403,8 @@ table below is generated from `rules.RULES` and is the one set of hard bounds: a
 - **Backups.** The newest stored run of a kind with `ok: false` opens `backup.failed` (critical, **never muted**) and clears
   when the newest run of that kind is ok. No ok `nightly` run for 26 h opens `backup.stale`, no ok `offsite` run for
   48 h opens `backup.offsite` (critical, muted in maintenance); both wait 26 h / 48 h after the server's first report.
+- **Backup sessions.** `db_oldest_tx`, `db_long_queries` and the idle-in-transaction count are measured without
+  the dedicated backup role's sessions (§2.2), so a nightly `pg_dump` longer than the warning never alerts.
 - **Drift.** The entered vCPU, RAM and root-disk size are compared with the reported cores, memory and `/` mount; a
   difference above 10 % is marked on the server's page (`ServerHealth.drift`), never alerted.
 - **Muting.** In a maintenance window every rule here except `backup.failed` is muted: the level is still recorded

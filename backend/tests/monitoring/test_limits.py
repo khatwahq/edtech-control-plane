@@ -79,12 +79,27 @@ def test_setting_a_fleet_value_is_versioned_and_audited(editor):
         ({"sustained": 30}, "out_of_bounds"),
         ({"critical": None}, "out_of_bounds"),  # a limit can be moved, never removed
         ({"warning": 95, "critical": 80}, "warning_after_critical"),
+        ({"warning": 90, "critical": 90}, "warning_after_critical"),  # equal levels: strictly ordered only
     ],
 )
 def test_a_limit_outside_its_hard_bounds_is_refused(editor, values, refusal):
     response = editor.send("post", f"{FLEET}cpu/", {**body(), **values})
     assert response.status_code == 400 and response.json()["code"] in (refusal,)
     assert not AlertRule.objects.exists()  # guard: unscoped-ok: test
+
+
+@pytest.mark.parametrize(("warning", "critical"), [(90, 95), (95, 95)])
+def test_lower_is_worse_needs_the_warning_above_the_critical(editor, warning, critical):
+    response = editor.send("post", f"{FLEET}db_cache_hit/", body(warning, critical, 1800))
+    assert response.status_code == 400 and response.json()["code"] == "warning_after_critical"
+    assert editor.send("post", f"{FLEET}db_cache_hit/", body(96, 95, 1800)).status_code == 200
+
+
+def test_one_save_moves_the_warning_past_the_old_critical(editor):
+    """The pair is judged as saved: disk 80/90 becomes 92/95 in one request."""
+    response = editor.send("post", f"{FLEET}disk/", body(92, 95, 0))
+    assert response.status_code == 200
+    assert rule_of(response, "disk")["fleet"] == {"warning": 92, "critical": 95, "sustained": 0, "version": 1}
 
 
 def test_disk_critical_moves_only_between_85_and_98(editor):

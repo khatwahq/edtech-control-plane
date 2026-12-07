@@ -252,7 +252,7 @@ RULES: dict[str, Rule] = {
             1,
             3,
             5 * MIN,
-            bounds=_pct((1, 20), (1, 50), (60, 3600)),
+            bounds=_pct((1, 20), (2, 50), (60, 3600)),
         ),
         Rule(
             "db_cache_hit",
@@ -266,7 +266,7 @@ RULES: dict[str, Rule] = {
             bounds=_pct((80, 99.9), (70, 99), (300, 7200)),
         ),
         Rule(
-            "db_deadlocks", "Deadlocks (24 h)", "count", _col("db_deadlocks_24h"), 1, 10, bounds=_pct((1, 50), (1, 200))
+            "db_deadlocks", "Deadlocks (24 h)", "count", _col("db_deadlocks_24h"), 1, 10, bounds=_pct((1, 50), (2, 200))
         ),
         Rule(
             "db_locks",
@@ -276,7 +276,7 @@ RULES: dict[str, Rule] = {
             1,
             5,
             5 * MIN,
-            bounds=_pct((1, 50), (1, 200), (60, 3600)),
+            bounds=_pct((1, 50), (2, 200), (60, 3600)),
         ),
         Rule(
             "db_oldest_tx",
@@ -314,7 +314,7 @@ RULES: dict[str, Rule] = {
             _col("app_exceptions"),
             1,
             10,
-            bounds=_pct((1, 100), (1, 1000)),
+            bounds=_pct((1, 100), (2, 1000)),
         ),
         Rule(
             "app_timeouts",
@@ -323,7 +323,7 @@ RULES: dict[str, Rule] = {
             _timeouts,
             5,
             50,
-            bounds=_pct((1, 500), (1, 5000)),
+            bounds=_pct((1, 500), (2, 5000)),
         ),
         Rule(
             "jobs_failed",
@@ -332,7 +332,7 @@ RULES: dict[str, Rule] = {
             _col("jobs_failed_1h"),
             1,
             10,
-            bounds=_pct((1, 100), (1, 1000)),
+            bounds=_pct((1, 100), (2, 1000)),
         ),
         Rule(
             "security_updates",

@@ -442,6 +442,17 @@ container list is no value; the rotation and wrong-source alerts are left to the
   `null` when it cannot read the ports.
 - **Note 8.** An exception in `limits.evaluate` rolls back the report (500); agent-silent catches a repeat. No
   trigger found; keep it in mind if a rule ever reads untyped data.
+- **O2b (platform agent PR). Backup sessions are excluded from three database numbers** (reviewer's question 2,
+  2026-12-07). `oldest_tx_s`, `long_queries` and `idle_in_tx` must leave out every session of the dedicated backup
+  database role, matched on `usename` (`application_name = 'pg_dump'` only as a second condition, never alone);
+  design/observability.md §2.2. The agent PR implements it and tests it (a long-running backup-role transaction is
+  not counted; an app-role session named `pg_dump` still is). **The platform also needs that dedicated backup
+  database role**: today's backup may run as the app user, and then nothing can tell the two apart. Without both,
+  a backup longer than 10 minutes opens a false `db_oldest_tx` warning every night.
+- **Settled (reviewer's question 1, 2026-12-07).** Warning and critical must be strictly ordered (equal is refused;
+  reversed for `db_cache_hit`); a save is judged on its final pair. The six rules whose warning and critical minimum
+  were both 1 (`db_long_queries`, `db_deadlocks`, `db_locks`, `app_exceptions`, `app_timeouts`, `jobs_failed`) now
+  have a critical minimum of 2; no default changed. `tests/guards/test_alert_bounds.py` checks every rule's edges.
 
 ### From: Re-verify notes on PR #29, fleet observability (recorded 2026-12-06)
 

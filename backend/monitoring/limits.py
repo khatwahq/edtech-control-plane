@@ -137,7 +137,7 @@ def check(rule: rules.Rule, warning, critical, sustained) -> None:
     _inside("critical", critical, rule.bounds.critical, default.critical)
     _inside("sustained time", sustained, rule.bounds.sustained, default.sustained)
     if warning is not None and critical is not None:
-        wrong = warning < critical if rule.low else warning > critical
+        wrong = warning <= critical if rule.low else warning >= critical  # strictly ordered: equal levels are refused
         if wrong:
             raise Invalid("The warning level must come before the critical level.", "warning_after_critical")
 
