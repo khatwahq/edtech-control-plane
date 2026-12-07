@@ -1,0 +1,44 @@
+#!/bin/bash
+# COPIED for the panel's throwaway-container SSH test (backend/tests/remote/sshd/), from the platform repository's
+# scripts/server/edtech-ops-dispatch at main d85bbc3, unchanged below this block. The platform's file is the
+# original; tests/remote/test_surface_and_argv.py checks that remote's pattern equals the one here.
+# edtech-ops-dispatch: the only program the edtech-ops user can run (docs/EDTECH_OPS.md).
+#
+# Installed root-owned as /usr/local/lib/edtech/edtech-ops-dispatch by scripts/server/edtech-ops-setup.sh, and
+# used three ways at once, so whatever SSH asks for, this is what runs:
+#   * the forced command of the control plane's key in authorized_keys (command="...",restrict);
+#   * the ForceCommand of the sshd `Match User edtech-ops` block;
+#   * the user's login shell (sshd and su run "<shell> -c <command>"; the arguments are ignored).
+# It reads SSH_ORIGINAL_COMMAND and accepts exactly:  deploy <vX.Y.Z> [--dry-run]
+# and then runs the root-owned deploy.sh through sudo (a sudoers rule allows that one file and nothing else).
+# stdin (the registry token, when deploy.sh needs one) is passed straight through, never read here.
+# Everything else (a shell, scp/sftp, other commands, `deploy v1.0.0; id`, extra spaces) is rejected with
+# exit 126 and logged to syslog (tag edtech-ops) with the request's length and a sanitized prefix.
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+readonly DEPLOY=/usr/local/lib/edtech/deploy.sh
+readonly RE='^deploy (v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))( --dry-run)?$'
+
+request=${SSH_ORIGINAL_COMMAND-}
+client=${SSH_CLIENT:-}; client=${client%% *}
+
+if [[ $request =~ $RE ]] && [ ${#request} -le 64 ]; then
+  version=${BASH_REMATCH[1]}
+  if [ -n "${BASH_REMATCH[5]}" ]; then
+    logger -t edtech-ops -p auth.notice -- "accepted: deploy $version --dry-run from ${client:-local}"
+    exec sudo -n "$DEPLOY" "$version" --dry-run
+  fi
+  logger -t edtech-ops -p auth.notice -- "accepted: deploy $version from ${client:-local}"
+  exec sudo -n "$DEPLOY" "$version"
+fi
+
+# Log what was refused without echoing it raw: printable ASCII only, first 80 characters.
+shown=$(printf '%s' "$request" | tr -c '[:alnum:] ._/:=-' '?' | cut -c1-80)
+if [ -z "${SSH_ORIGINAL_COMMAND+x}" ]; then
+  why="interactive session or subsystem without a command"
+else
+  why="not 'deploy <vX.Y.Z> [--dry-run]'"
+fi
+logger -t edtech-ops -p auth.warning -- "rejected from ${client:-local}: $why (length ${#request}): $shown"
+printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run]"}\n'
+exit 126

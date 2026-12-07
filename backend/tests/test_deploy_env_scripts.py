@@ -127,6 +127,7 @@ def valid_env() -> dict[str, str]:
         "DJANGO_SECRET_KEY": secrets.token_urlsafe(48),
         "DATA_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "DATA_KEK_ID": "1",
+        "SSH_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "POSTGRES_PASSWORD": secrets.token_hex(16),
         "POSTGRES_APP_PASSWORD": secrets.token_hex(16),
         "PANEL_DOMAIN": "panel.example.test",

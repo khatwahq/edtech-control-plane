@@ -52,7 +52,7 @@ so code review stays mandatory.
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
 | `deployments` | `Deployment`, `DeploymentStep`, `Approval`, pre-checks, the deploy state machine, exit-code map | opening SSH |
-| `remote` | **the only code that opens SSH**. Exactly three functions: `deploy`, `dry_run`, `bootstrap`; a fourth, `install_features`, from phase 3 PR 3e (decision 25). Runs only in `ssh-worker` | anything else |
+| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly three functions: `deploy`, `dry_run`, `bootstrap`; a fourth, `install_features` (decision 25), is **TODO(3h)**, not built (PHASES.md). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
@@ -119,10 +119,16 @@ plane has its own whitelist too, so a bug on one side alone is not enough.
   (reconcile, WORKFLOWS.md §2.4), and reads each run's output. Reading the files by
   hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile uses only `dry_run` and `deploy`, so the surface below stays
   `{deploy, dry_run, bootstrap}`. Decision 25 adds one function, `install_features` (`features install`, the signed
-  file on stdin, design/phase-3.md §3.6), in PR 3e; the tests below then cover it too.
-- SSH library: `asyncssh` (choice **unverified**, confirm in phase 1). Host key pinned per server; unknown or changed →
-  fail closed + critical alert. No agent forwarding, no pty, no port forwarding, **one connection per deploy**
-  (platform:SERVER_CONTRACT.md §3: `ufw limit` + fail2ban).
+  file on stdin, design/phase-3.md §3.6). **TODO(3h): `install_features` is not built** (PR 3e left it out, with no
+  stub): when it is added, the tests below cover it too.
+- SSH library: `asyncssh` 2.24.2, pinned with hashes (PR 3e), imported only by `remote/transport.py` (an
+  import-linter contract and the network guard). Host key pinned per server, Ed25519 only; the address and pin are
+  re-read from the database at connect time. No pin, a running 1-hour hold (SECURITY_AND_PERMISSIONS.md §4.1) or a
+  key that differs → fail closed, before authentication; an unknown or changed key also writes
+  `server.host_key_mismatch` and opens the critical alert of the same name. No agent forwarding, no pty, no port
+  forwarding, no environment, no `~/.ssh/config`, public-key authentication only, **one connection per call**
+  (platform:SERVER_CONTRACT.md §3: `ufw limit` + fail2ban). The version must match the dispatcher's own pattern
+  (`remote/actions.py` holds a copy, compared with the platform's file by a test).
 - Health is polled over HTTPS, never over SSH (platform:SERVER_CONTRACT.md §10).
 
 **`remote.bootstrap` is a run-command path, and is treated as one.** It connects as root with a one-time key,
@@ -241,13 +247,13 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 | Secret | `web` | `worker` | `ssh-worker` | `signer` (phase 3, PR 3d) |
 | --- | --- | --- | --- | --- |
-| `DATA_KEK` (TOTP seeds) | yes | yes | no | **no** |
+| `DATA_KEK` (TOTP seeds, the audit chain) | yes | yes | yes (it writes audit events; their chain is keyed by `DATA_KEK`) | **no** |
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no | no |
 | write access to Zot's htpasswd file (per-deploy pull passwords) | no | no | yes | no |
 | GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |
-| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only | DB only |
+| webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB, SMTP, Telegram (Owner notices, alerts) | DB only |
 
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.

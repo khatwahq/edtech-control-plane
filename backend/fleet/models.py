@@ -1,5 +1,6 @@
 """Clients and servers, as data (DATA_MODEL.md, "fleet"). No field holds a credential: no password, private key, API
-token or provider key (DECISIONS.md, decision 17; a guard test checks the field names). The SSH host-key
+token or provider key (DECISIONS.md, decision 17; a guard test checks the field names), with ONE written exception:
+``ServerCredential``, the per-server SSH keys encrypted with SSH_KEK (decision 25, phase 3 PR 3e). The SSH host-key
 *fingerprint* is public information and is allowed.
 
 Rows are archived, never deleted through the application. Every edit names the ``version`` it was made on
@@ -178,6 +179,12 @@ class Server(BaseModel):
         max_length=50, blank=True, default="", validators=[validate_fingerprint]
     )  # "" = not recorded yet
     notes = models.CharField(max_length=1000, blank=True, default="")
+    # The 1-hour hold after a change of the address or host-key pin (design/phase-3.md §2.1): SSH jobs for this server
+    # wait until ``host_hold_until``. ``host_prior_*`` are the address and pin in force before the current hold began
+    # (the last values whose hold completed, or the first values): the only values an Owner's revert restores at once.
+    host_hold_until = models.DateTimeField(null=True, blank=True)
+    host_prior_address = models.CharField(max_length=253, blank=True, default="")
+    host_prior_fingerprint = models.CharField(max_length=50, blank=True, default="")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, blank=True, related_name="servers")
     # What staff recorded as running there (a manual record of reality, any recorded release, even a withdrawn one),
     # and when the panel recorded it (server time). The panel does not check it on the server.
@@ -269,3 +276,60 @@ class MaintenanceWindow(BaseModel):
             ),
             models.CheckConstraint(condition=Q(planned_end__gt=models.F("started_at")), name="fleet_maintenance_ends"),
         ]
+
+
+class ServerCredentialQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(SERVER_READERS)
+
+
+class ServerCredential(BaseModel):
+    """A per-server SSH key of the panel (decision 25, design/phase-3.md §2.1; DATA_MODEL.md): the written exception to
+    decisions 17 and 20, and the ONE model outside ``accounts`` the credential guard allows (by name).
+
+    The private key is generated in the ssh-worker and stored only encrypted with ``SSH_KEK`` (``vault.encrypt_ssh``,
+    AAD bound to this row and field): ``private_nonce`` and ``private_ciphertext``. It is never logged, never in an API
+    answer, an audit event or an alert; only ``public_key`` and ``fingerprint`` are ever shown. Rows are written only by
+    ``fleet.services`` (generation through the Owner's host command ``ssh_key``, in the ssh-worker).
+
+    - ``ssh_edtech_ops``: the key the server's dispatcher accepts (``deploy vX.Y.Z [--dry-run]`` only).
+    - ``ssh_bootstrap``: the one-time root key of the bootstrap; ``expires_at`` = issue + 24 h. It is destroyed at the
+      end of the bootstrap or at ``expires_at``, whatever happened (``fleet.tasks.destroy_expired_bootstrap_keys``).
+
+    One active row (not rotated, not destroyed) per (server, kind). A rotation marks the old row ``rotated_at`` and
+    keeps its ciphertext until the new key has passed a dry-run (SECURITY_AND_PERMISSIONS.md §4.1); destroying
+    overwrites the ciphertext and nonce with empty bytes and sets ``destroyed_at``."""
+
+    class Kind(models.TextChoices):
+        SSH_EDTECH_OPS = "ssh_edtech_ops"
+        SSH_BOOTSTRAP = "ssh_bootstrap"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    public_key = models.CharField(max_length=200)  # the OpenSSH line, "ssh-ed25519 AAAA... <comment>": public
+    fingerprint = models.CharField(max_length=50, validators=[validate_fingerprint])  # SHA256 of public_key
+    private_key_version = models.PositiveSmallIntegerField()  # which SSH_KEK encrypted it (vault.SSH_KEY_VERSION)
+    private_nonce = models.BinaryField(max_length=12)
+    private_ciphertext = models.BinaryField(max_length=1024)
+    expires_at = models.DateTimeField(null=True, blank=True)  # ssh_bootstrap only: issue + 24 h
+    rotated_at = models.DateTimeField(null=True, blank=True)
+    destroyed_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(ServerCredentialQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server", "kind"],
+                condition=Q(rotated_at__isnull=True, destroyed_at__isnull=True),
+                name="fleet_credential_one_active",
+            ),
+            models.CheckConstraint(
+                condition=Q(kind="ssh_edtech_ops", expires_at__isnull=True)
+                | Q(kind="ssh_bootstrap", expires_at__isnull=False),
+                name="fleet_credential_bootstrap_expires",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.fingerprint}"

@@ -1,0 +1,162 @@
+"""The SSH client: the ONLY module of the panel that opens an SSH connection (ARCHITECTURE.md §4; the network and
+import guards allow ``asyncssh`` here and nowhere else). Only ``remote.services`` calls it, with a command it built
+from ``remote.actions``; nothing here builds or changes a command.
+
+Every connection:
+
+- **pins the host key** before authentication: the server's Ed25519 host key must have exactly the pinned SHA256
+  fingerprint (``validate_host_public_key``), else ``HostKeyRefused`` with the fingerprint it presented. No
+  ``known_hosts`` file and no SSH config file is read, no host certificate is trusted;
+- authenticates with the one private key it is given, nothing else: no agent, no password, no keyboard-interactive,
+  no GSSAPI, no host-based login, no default key files;
+- runs one command in one session with **no pty, no agent or X11 forwarding, no port forwarding, no environment**;
+- writes ``stdin`` (empty for everything but a deploy's registry password) and closes it;
+- returns the exit status and the output lines (bounded), or ``lost`` when the session ended without an exit status.
+
+Nothing here logs a command's stdin, the private key or the output.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import warnings
+from dataclasses import dataclass, field
+
+from core.security import constant_time_equals
+
+with warnings.catch_warnings():  # asyncssh still names DSA types, which cryptography marks deprecated
+    warnings.simplefilter("ignore")
+    import asyncssh
+
+HOST_KEY_ALGORITHMS = ["ssh-ed25519"]  # the pin is the server's Ed25519 host key (ssh_host_ed25519_key.pub)
+CONNECT_TIMEOUT = 20
+MAX_LINES = 5000
+MAX_LINE = 4000
+
+
+class HostKeyRefused(Exception):
+    """The server's host key is not the pinned one. Refused during the key exchange, before authentication."""
+
+    def __init__(self, presented: str):
+        super().__init__("host key refused")
+        self.presented = presented
+
+
+class ConnectFailed(Exception):
+    """No session: ``unreachable``, ``timeout``, ``auth_refused`` or ``bad_key``. Never carries the library's text."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class Outcome:
+    exit_status: int | None  # None: the session ended without one (lost)
+    lines: list[str] = field(default_factory=list)  # stdout, one entry per line, bounded
+    lost: bool = False
+    duration_ms: int = 0
+
+
+class _PinnedClient(asyncssh.SSHClient):
+    def __init__(self, pinned: str):
+        self.pinned = pinned
+        self.presented = ""
+
+    def validate_host_public_key(self, host, addr, port, key) -> bool:
+        self.presented = key.get_fingerprint("sha256")
+        return bool(self.pinned) and constant_time_equals(self.presented, self.pinned)
+
+
+def _lines(data: bytes | None) -> list[str]:
+    text = (data or b"").decode("utf-8", errors="replace")
+    return [line[:MAX_LINE] for line in text.splitlines()[:MAX_LINES]]
+
+
+def _options(client: _PinnedClient, username: str, key) -> dict:
+    return {
+        "username": username,
+        "client_factory": lambda: client,
+        "known_hosts": ([], [], []),  # trust nothing by default: validate_host_public_key decides (and is not None)
+        "server_host_key_algs": HOST_KEY_ALGORITHMS,
+        "config": [],  # no ~/.ssh/config
+        "client_keys": [key],
+        "agent_path": None,
+        "agent_forwarding": False,
+        "x11_forwarding": False,
+        "password": None,
+        "password_auth": False,
+        "kbdint_auth": False,
+        "gss_auth": False,
+        "gss_kex": False,
+        "host_based_auth": False,
+        "public_key_auth": True,
+        "connect_timeout": CONNECT_TIMEOUT,
+        "login_timeout": CONNECT_TIMEOUT,
+        "keepalive_interval": 30,
+    }
+
+
+def _key(private_key: bytes):
+    try:
+        return asyncssh.import_private_key(private_key)
+    except Exception:  # never let the library's message (or the key) travel further
+        raise ConnectFailed("bad_key") from None
+
+
+async def _connect(address, port, username, key, pinned):
+    client = _PinnedClient(pinned)
+    try:
+        return await asyncssh.connect(address, port, **_options(client, username, key))
+    except asyncssh.HostKeyNotVerifiable:
+        raise HostKeyRefused(client.presented) from None
+    except asyncssh.PermissionDenied:
+        raise ConnectFailed("auth_refused") from None
+    except TimeoutError:
+        raise ConnectFailed("timeout") from None
+    except (OSError, asyncssh.Error):
+        if client.presented and not constant_time_equals(client.presented, pinned or "-"):
+            raise HostKeyRefused(client.presented) from None
+        raise ConnectFailed("unreachable") from None
+
+
+async def _run(address, port, username, key, pinned, command, stdin, timeout) -> Outcome:
+    started = time.monotonic()
+    conn = await _connect(address, port, username, key, pinned)
+    try:
+        async with conn:
+            result = await conn.run(
+                command, input=stdin, check=False, timeout=timeout, request_pty=False, encoding=None, env={}
+            )
+    except (asyncssh.Error, OSError, TimeoutError):
+        return Outcome(None, [], True, int((time.monotonic() - started) * 1000))
+    status = result.exit_status
+    lost = status is None or status < 0  # -1: ended by a signal or without a status
+    return Outcome(None if lost else status, _lines(result.stdout), lost, int((time.monotonic() - started) * 1000))
+
+
+def run(
+    *, address: str, port: int, username: str, private_key: bytes, pinned: str, command: str, stdin: bytes, timeout
+) -> Outcome:
+    """Runs ``command`` (built by remote.actions) once over one connection. Raises ``HostKeyRefused`` or
+    ``ConnectFailed`` when no session opened; a session that breaks off is ``Outcome(lost=True)``."""
+    return asyncio.run(_run(address, port, username, _key(private_key), pinned, command, stdin, timeout))
+
+
+async def _login(address, port, username, key, pinned) -> bool:
+    try:
+        conn = await _connect(address, port, username, key, pinned)
+    except ConnectFailed as exc:
+        if exc.reason == "auth_refused":
+            return True
+        raise
+    conn.close()
+    await conn.wait_closed()
+    return False
+
+
+def login_refused(*, address: str, port: int, username: str, private_key: bytes, pinned: str) -> bool:
+    """True when the pinned server refuses a login with this key (after ``harden`` or ``close`` removed the bootstrap
+    key line). Opens no session and runs nothing: authentication only."""
+    return asyncio.run(_login(address, port, username, _key(private_key), pinned))

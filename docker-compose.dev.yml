@@ -8,6 +8,8 @@ x-backend: &backend
     DJANGO_SETTINGS_MODULE: config.settings.dev
     POSTGRES_HOST: postgres
     REDIS_URL: redis://redis:6379/0
+    # Only the ssh-worker below gets SSH_KEK, even if .env sets it (environment wins over env_file).
+    SSH_KEK: ""
   volumes:
     - ./backend:/app
   depends_on:
@@ -50,7 +52,18 @@ services:
 
   worker:
     <<: *backend
-    command: ["celery", "-A", "config", "worker", "--loglevel=INFO"]
+    command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO"]
+
+  # The SSH channel (phase 3 PR 3e): the only service with SSH_KEK, on its own queue. Without SSH_KEK in .env it
+  # starts, and refuses every SSH task. Locally it reaches only a throwaway test container (docs/DEVELOPMENT.md).
+  ssh-worker:
+    <<: *backend
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.dev
+      POSTGRES_HOST: postgres
+      REDIS_URL: redis://redis:6379/0
+      SSH_KEK: ${SSH_KEK:-}
+    command: ["celery", "-A", "config", "worker", "-Q", "ssh", "-n", "ssh@%h", "--loglevel=INFO", "--concurrency=1"]
 
   beat:
     <<: *backend

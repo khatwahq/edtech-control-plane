@@ -228,6 +228,35 @@ work; PRs 3a to 3d need no server and start first. The platform-side prerequisit
 repository's own PRs: the module inventory and gating, the deploy.sh features guard, the verifying `features install`
 command, fail-closed suspension.
 
+### From: Phase 3 PR 3e, the SSH channel (recorded 2026-12-07)
+
+**3e is done except `install_features`.** Built: `remote` with exactly `deploy`, `dry_run` and `bootstrap`; the
+`ssh-worker` (own container and Celery queue `ssh`, the only holder of `SSH_KEK`); `fleet.ServerCredential` with the
+credential guard's one named exception; per-server Ed25519 keys (`manage.py ssh_key`, in the ssh-worker); host-key
+pinning that fails closed with the critical alert `server.host_key_mismatch`; the 1-hour hold and the Owner's revert;
+the bootstrap key's fixed command and its 24 h destruction by beat; the argv corpus; a throwaway-container SSH test
+(docs/DEVELOPMENT.md).
+
+- **TODO(3h): `remote.install_features`** (decision 25; design/phase-3.md §3.6, `features install` with the signed
+  file on stdin). Not built and not stubbed: add it with 3h's delivery, with its own argv-corpus cases, and change
+  `tests/remote/test_surface_and_argv.py`, which today asserts the surface is exactly the three functions.
+- **3f. The deploy engine wraps `remote`.** `remote.deploy`/`dry_run` re-read the server, release, address, pin, key and
+  hold, but not the person, the approval, the job or the `server:<id>` lock (ARCHITECTURE.md §3 re-validation): the
+  Celery tasks (`remote/tasks.py`, not created yet) and those checks come with jobs and deployments. Only the route
+  (`remote.tasks.*` → `ssh`) exists now.
+- **3f / phase 5. The bootstrap bundle upload.** `remote.bootstrap` runs the fixed command but does not upload the
+  bundle or check its sha256 list (WORKFLOWS.md §4): that comes with the onboarding flow, as do the +12 h and +20 h
+  bootstrap-key alerts and the automatic `close` at +20 h. Today the key is destroyed after a successful
+  `harden`/`close` (once root refuses it) or by beat at 24 h.
+- **UI follow-up (needs the owner's screenshot approval).** The server page shows nothing of the hold yet: the hold's
+  end, the values an Owner's revert would restore, the revert button (Owner, step-up), and the SSH key fingerprints.
+  The API already returns `host_hold_until`, `host_prior_address` and `host_prior_fingerprint`.
+- **Audit names.** `servers.host_key_changed` was replaced by `server.host_key_set` (with the hold's end and whether it
+  was a revert). The panel holds no real data yet, so no old event needed migrating.
+- **`DATA_KEK` in the ssh-worker.** It writes audit events, whose chain is keyed by `DATA_KEK`, so it holds it too
+  (ARCHITECTURE.md §9 corrected). Keeping the ring out of the ssh-worker would need the audit write to move to
+  another process.
+
 ### From: Re-verify notes on PR #26, phase 3 design follow-ups (recorded 2026-12-05)
 
 - `docs/design/phase-3.md` §3.5: the bullet that names `features_hold --all` wraps the RESTORE link onto its own
@@ -524,8 +553,7 @@ Design gaps in design/observability.md, each for the PR named:
 - **O2. T7 wording** (note 6). SECURITY_AND_PERMISSIONS.md T7 says "No path from a server to the panel" next to a
   server that posts to `/hooks/report/`. Reword it to "no path beyond the ingest endpoint, bounded by
   observability.md §5".
-- **3e. A stale `ServerCredential` clause** (note 7). DATA_MODEL.md says "the others with `DATA_KEK`", but no other
-  kinds are left. Drop it when `ServerCredential` is built.
+- **3e. A stale `ServerCredential` clause** (note 7). Done in PR 3e: DATA_MODEL.md now describes the built model.
 - **Next alerts or accounts change. Personal data in logs** (note 8). The PR #28 note 7 above (`telegram()` logs staff
   email addresses at WARNING) is existing code; fix it soon.
 - **A3 and A4. How the token reaches the agent** (note 9). The agent container runs as non-root and its token file is

@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "releases",
     "notifications",
     "monitoring",
+    "remote",
 ]
 
 MIDDLEWARE = [
@@ -91,6 +92,15 @@ try:
 except ImproperlyConfigured:
     DATA_KEK_ID = None  # vault.E001 reports malformed IDs without exposing the input.
 DATA_KEK_RETIRED = env_str("DATA_KEK_RETIRED", "")
+# Key-encryption key for the per-server SSH private keys (fleet.ServerCredential; decision 25, design/phase-3.md §2).
+# Only the ssh-worker gets it (deploy/compose.prod.yml); in web, worker and beat it is empty, and every use of an SSH
+# key there fails (vault.SshKekMissing). vault.E002 checks its form where it is set; prod.py refuses a placeholder.
+SSH_KEK = env_str("SSH_KEK", "")
+
+# remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
+# a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
+# Never set in production (prod.py refuses it).
+REMOTE_ALLOW_PRIVATE_ADDRESSES = False
 
 ACCOUNTS = {
     "SESSION_IDLE_SECONDS": 30 * 60,
@@ -239,7 +249,14 @@ CELERY_BEAT_SCHEDULE = {
     "monitoring-prune": {"task": "monitoring.tasks.prune", "schedule": crontab(hour=4, minute=30)},
     # O2: the hourly and daily summaries of the agent's reports (the last hours are rebuilt, so late reports count)
     "monitoring-rollup": {"task": "monitoring.tasks.rollup", "schedule": crontab(minute=5)},
+    # phase 3 PR 3e: a one-time bootstrap SSH key is destroyed 24 h after it was issued, whatever happened (WORKFLOWS.md
+    # §4). On the default worker on purpose: destroying needs no SSH_KEK and must not wait for the ssh-worker.
+    "fleet-bootstrap-key-expiry": {"task": "fleet.tasks.destroy_expired_bootstrap_keys", "schedule": 5 * 60},
 }
+# The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
+# workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.
+SSH_QUEUE = "ssh"
+CELERY_TASK_ROUTES = {"remote.tasks.*": {"queue": SSH_QUEUE}}
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 

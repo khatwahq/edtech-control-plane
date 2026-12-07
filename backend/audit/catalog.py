@@ -148,7 +148,55 @@ _register("servers.assigned", "Server assigned to a client", "client_id", "previ
 _register("servers.unassigned", "Server taken off its client", "previous_client_id")
 _register("servers.archived", "Server archived")
 _register("servers.restored", "Server restored from the archive")
-_register("servers.host_key_changed", "Server address or SSH host-key fingerprint changed", "fields")
+# phase 3 PR 3e, the SSH channel (design/phase-3.md §2.4): fingerprints are public; never an address, a private key,
+# stdin or a password. ``hold_until``: the end of the 1-hour hold (null after a revert).
+_register(
+    "server.host_key_set",
+    "Server address or SSH host key changed (a 1-hour hold), or reverted by an Owner",
+    "fields",
+    "old_fingerprint",
+    "new_fingerprint",
+    "hold_until",
+    "reverted",
+)
+_register(
+    "server.host_key_mismatch",
+    "SSH refused: the server's host key is unknown or not the pinned one (critical alert)",
+    "expected_fingerprint",
+    "presented_fingerprint",
+    "reason",
+    "command",
+)
+_register(
+    "server.ssh_key_generated", "Server SSH key generated (host)", "credential_id", "kind", "fingerprint", "expires_at"
+)
+_register(
+    "server.ssh_key_rotated",
+    "Server SSH key rotated (host)",
+    "credential_id",
+    "kind",
+    "fingerprint",
+    "previous_fingerprint",
+)
+_register("server.ssh_key_destroyed", "Server SSH key destroyed", "credential_id", "kind", "fingerprint", "reason")
+_register(
+    "remote.command_run",
+    "Fixed command run on a server over SSH (deploy or dry-run)",
+    "command",
+    "version",
+    "exit_status",
+    "lost",
+    "duration_ms",
+)
+_register(
+    "remote.bootstrap_run",
+    "Bootstrap step run on a server as root with the one-time key (all Owners told)",
+    "mode",
+    "exit_status",
+    "lost",
+    "duration_ms",
+    "bootstrap_closed",
+)
 _register("servers.cost_updated", "Server cost edited", "fields")
 _register("servers.maintenance_started", "Server put in maintenance", "window_id", "planned_end", "owner_reentry")
 # the business source (observability O5): ids only; ``automatic`` when a server edit set or cleared it

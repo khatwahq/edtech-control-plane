@@ -208,8 +208,9 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
   numeric id (it starts with `-100` for a channel or a supergroup). The backend does not start without both. Keep the
   token in your password manager too; never paste it into a chat or a ticket.
 
-Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `POSTGRES_PASSWORD`,
-`POSTGRES_APP_PASSWORD`) as they are.
+Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `SSH_KEK`, `POSTGRES_PASSWORD`,
+`POSTGRES_APP_PASSWORD`) as they are. `SSH_KEK` encrypts the panel's per-server SSH keys; only the `ssh-worker`
+container gets it.
 Save with `Ctrl+O`, `Enter`, `Ctrl+X`. Then:
 
 ```sh
@@ -221,8 +222,10 @@ fix it in `nano deploy/.env` and run the check again.
 
 ## 10. Keep an offline copy of deploy/.env (do not skip)
 
-The key ring in this file (`DATA_KEK`, `DATA_KEK_ID`, `DATA_KEK_RETIRED`) is **not in the database backups**. Without it,
-a backup cannot decrypt any TOTP secret: nobody could sign in after a restore. Store the whole file in your password
+The key ring in this file (`DATA_KEK`, `DATA_KEK_ID`, `DATA_KEK_RETIRED`) and `SSH_KEK` are **not in the database
+backups**. Without the ring, a backup cannot decrypt any TOTP secret: nobody could sign in after a restore. Without
+`SSH_KEK`, the panel's per-server SSH keys cannot be decrypted: every server's key would have to be replaced as root
+(docs/BREAK_GLASS.md §5). Store the whole file in your password
 manager, now, and again every time you change it. The file is copied, never shown on the screen (a terminal keeps what
 it showed). On the server, as root:
 
@@ -432,6 +435,23 @@ for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transpor
 
 ## 18. Updating to a new commit
 
+**Once, for the first update that contains phase 3 PR 3e (the SSH channel).** That version adds `SSH_KEK` to
+`deploy/.env` (`generate-secrets.sh` makes it on a new install). On an existing install, add it before the update;
+the value is never shown:
+
+```sh
+cd /opt/control-plane
+if grep -q '^SSH_KEK=.' deploy/.env; then echo "SSH_KEK is already set"; else
+  sed -i '/^SSH_KEK=$/d' deploy/.env
+  printf 'SSH_KEK=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -d '\n' | tr '+/' '-_')" >> deploy/.env
+  echo "SSH_KEK added"
+fi
+```
+
+**You should see:** `SSH_KEK added` (or `already set`). Then make a new offline copy of `deploy/.env` (step 10)
+**before** the update: without `SSH_KEK` the panel's SSH keys cannot be read after a restore. If you skip this, the
+update stops at check-env (exit 6) with `FIX: SSH_KEK is missing from the file`, and nothing is built.
+
 You are given a new `<commit>` (merged, CI green). First the dry run, which changes nothing (no backup, no fetch, no
 checkout, no build): it checks the hash, the tools, that the checkout has no local changes, and `deploy/.env`.
 
@@ -595,7 +615,8 @@ for n in panel.khatwahq.com hooks.panel.khatwahq.com; do echo "$n A=$(dig +short
 
 **Ports.** In: 22 (SSH), 80 (the certificate challenge and the redirect to HTTPS) and 443, TCP, in ufw (step 5) **and**
 in the provider's own firewall if it has one. Nothing else: postgres, redis and gunicorn publish nothing. Out: 443 (the
-certificates, Telegram, the GitHub release poll) and the SMTP port (`EMAIL_PORT`, 587 by default).
+certificates, Telegram, the GitHub release poll), the SMTP port (`EMAIL_PORT`, 587 by default) and, from phase 3 PR 3e,
+22 (the `ssh-worker` to the client servers).
 
 **deploy/.env** (step 9), after `generate-secrets.sh`:
 

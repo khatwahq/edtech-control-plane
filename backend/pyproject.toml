@@ -30,25 +30,25 @@ addopts = "-ra --strict-markers --ds=config.settings.test"
 # run by tests/guards/test_static_guards.py::test_apps_use_each_other_only_through_services_and_models).
 # ---------------------------------------------------------------------------------------------------------------
 [tool.importlinter]
-root_packages = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring"]
+root_packages = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "core is the base layer: it imports no other app"
 type = "forbidden"
 source_modules = ["core"]
-forbidden_modules = ["accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring"]
+forbidden_modules = ["accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote"]
 
 [[tool.importlinter.contracts]]
 name = "vault depends on no business app"
 type = "forbidden"
 source_modules = ["vault"]
-forbidden_modules = ["accounts", "rbac", "audit", "fleet", "releases", "notifications", "monitoring"]
+forbidden_modules = ["accounts", "rbac", "audit", "fleet", "releases", "notifications", "monitoring", "remote"]
 
 [[tool.importlinter.contracts]]
 name = "apps never import the project package (settings come from django.conf)"
 type = "forbidden"
-source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring"]
+source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote"]
 forbidden_modules = ["config"]
 
 [[tool.importlinter.contracts]]
@@ -65,15 +65,22 @@ source_modules = ["fleet", "notifications", "releases"]
 forbidden_modules = ["monitoring"]
 
 [[tool.importlinter.contracts]]
-name = "no process or SSH execution outside the future remote app (ARCHITECTURE.md §4)"
+name = "no process execution anywhere, and SSH only in remote.transport (ARCHITECTURE.md §4, phase 3 PR 3e)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote"]
 forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]
+ignore_imports = ["remote.transport -> asyncssh"]
 
 [[tool.importlinter.contracts]]
-name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram) and monitoring.probes (client servers; decision 18)"
+name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management"]
+forbidden_modules = ["remote.transport"]
+
+[[tool.importlinter.contracts]]
+name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18) and remote.transport (SSH, decision 25)"
+type = "forbidden"
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote"]
 forbidden_modules = ["socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc"]
 ignore_imports = [
     "releases.github -> http",

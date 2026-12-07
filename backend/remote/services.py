@@ -1,0 +1,356 @@
+"""``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run`` and ``bootstrap`` (ARCHITECTURE.md §4,
+design/phase-3.md §2). Runs only in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is
+refused before it reads a key.
+
+Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
+else). No function takes a command, a host or a version string: the version is the ``Release`` row's tag, the address
+and the host-key pin are read from the ``Server`` row **at connect time** (review note 14), and the command is built
+by ``remote.actions`` from an enum and checked values, then checked again against the dispatcher's own pattern.
+
+Before any connection, every call re-reads and checks (ARCHITECTURE.md §3, "ssh-worker re-validation"; the deploy
+pre-checks, approvals and the job lock arrive with the deploy engine, PR 3f):
+
+- the server exists, is not archived or decommissioned, and is in a state that allows the action;
+- its address is a public IP (``REMOTE_ALLOW_PRIVATE_ADDRESSES``: the throwaway-container test only);
+- its host key is pinned: an unknown pin fails closed with ``server.host_key_mismatch`` and a critical alert;
+- **no hold is running**: after a change of the address or the pin, SSH jobs wait 1 hour (§2.1);
+- the server's key of the right kind is active (for a bootstrap: not destroyed and, for ``run`` and ``harden``, not
+  past its 24 h);
+- the release (deploy and dry-run) is not withdrawn and has no integrity alert, and its tag fits the version pattern.
+
+During the connection the host key must match the pin before authentication; a changed key fails closed with the same
+event and alert. Every call, refused or run, writes exactly one audit event (``remote.command_run`` or
+``remote.bootstrap_run``: the command name, the version, the exit status and the duration, never stdin or output).
+Every bootstrap call also notifies all Owners, whatever its result. Nothing here retries: a lost session is reported
+as ``lost`` (the deploy engine maps it to ``unknown`` and the reconcile flow, WORKFLOWS.md §2.4).
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import logging
+import uuid
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from accounts import services as accounts
+from audit import services as audit
+from fleet import services as fleet
+from fleet.models import Server, ServerCredential
+from notifications import services as alerts
+from notifications.models import Severity, Subject
+from releases.models import Release
+from vault import services as vault
+
+from . import actions, transport
+from .actions import BootstrapMode, RemoteAction
+
+__all__ = ["bootstrap", "deploy", "dry_run"]
+
+logger = logging.getLogger(__name__)
+
+SSH_PORT = 22  # the servers' sshd port (platform:SERVER_CONTRACT.md §3); the throwaway-container test changes it
+TIMEOUTS = {RemoteAction.DEPLOY: 25 * 60, RemoteAction.DRY_RUN: 5 * 60, RemoteAction.BOOTSTRAP: 25 * 60}
+DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
+BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
+PASSWORD_MIN, PASSWORD_MAX = 16, 256
+MISMATCH = "server.host_key_mismatch"
+
+
+class RemoteRefused(Exception):
+    """Refused before or during the connection, with a stable ``code``. Nothing ran on the server."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class _Target:
+    server_id: uuid.UUID
+    label: str
+    address: str
+    pinned: str
+    credential: ServerCredential
+    slug: str
+    domain: str
+
+
+# --- the checks before any connection --------------------------------------------------------------------------------
+
+
+def _require_ssh_worker() -> None:
+    if not vault.ssh_kek_configured():
+        raise RemoteRefused("not_ssh_worker")
+
+
+def _public(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_global or bool(getattr(settings, "REMOTE_ALLOW_PRIVATE_ADDRESSES", False))
+
+
+def _host_alarm(server_id, label: str, *, expected: str, presented: str, reason: str, command: str) -> None:
+    """Fail closed, loudly: the audit event and a critical alert (Telegram too). Fingerprints are public."""
+    with transaction.atomic(), audit.batch():
+        audit.record(
+            "server.host_key_mismatch",
+            actor=audit.SYSTEM,
+            target_type="server",
+            target_id=server_id,
+            details={
+                "expected_fingerprint": expected,
+                "presented_fingerprint": presented,
+                "reason": reason,
+                "command": command,
+            },
+        )
+        if reason == "unknown":
+            text = f"Server {label}: no SSH host key is pinned, so the panel refused to connect ({command})."
+        else:
+            text = (
+                f"Server {label}: its SSH host key is not the pinned one (pinned {expected}, presented "
+                f"{presented or 'none'}). The panel refused to connect ({command}). Check the server before anything."
+            )
+        alerts.open_alert(MISMATCH, Severity.CRITICAL, subject_type=Subject.SERVER, subject_id=server_id, text=text)
+
+
+def _target(server_id, action: str, kind: str, *, states, mode: str | None = None) -> _Target:
+    """Re-reads the server, its pin, its hold and its key in one short transaction, and checks them."""
+    with transaction.atomic():
+        # guard: unscoped-ok: the ssh-worker re-reads the server it was asked to reach (a system action)
+        server = Server.objects.select_related("client").filter(pk=server_id).first()
+        if server is None:
+            raise RemoteRefused("server_not_found")
+        if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
+            raise RemoteRefused("server_archived")
+        if states is not None and server.status not in states:
+            raise RemoteRefused("server_state")
+        if not server.address or not _public(server.address):
+            raise RemoteRefused("address_not_public")
+        if fleet.host_hold_active(server):
+            raise RemoteRefused("host_hold")
+        credential = fleet.active_ssh_key(server.pk, kind)
+        if credential is None:
+            raise RemoteRefused("no_key")
+        expired = credential.expires_at is None or credential.expires_at <= timezone.now()
+        if kind in (ServerCredential.Kind.SSH_BOOTSTRAP,) and mode != BootstrapMode.CLOSE and expired:
+            raise RemoteRefused("bootstrap_key_expired")
+        client = server.client
+        target = _Target(
+            server.pk,
+            server.label,
+            server.address,
+            server.ssh_host_key_fingerprint,
+            credential,
+            client.slug if client is not None else "",
+            client.domain if client is not None else "",
+        )
+    if not target.pinned:
+        _host_alarm(target.server_id, target.label, expected="", presented="", reason="unknown", command=action)
+        raise RemoteRefused("host_key_unknown")
+    return target
+
+
+def _release_version(release_id) -> str:
+    # guard: unscoped-ok: the ssh-worker re-reads the release it was asked to deploy (a system action)
+    release = Release.objects.filter(pk=release_id).first()
+    if release is None:
+        raise RemoteRefused("release_not_found")
+    if release.withdrawn or release.integrity_alert:
+        raise RemoteRefused("release_not_deployable")
+    try:
+        return actions.check_version(release.tag)
+    except actions.InvalidArgument:
+        raise RemoteRefused("invalid_version") from None
+
+
+def _stdin_password(password) -> bytes:
+    """The per-deploy registry password: printable ASCII, no space or newline, 16 to 256 bytes; sent with one newline
+    on stdin (deploy.sh reads one line) and kept nowhere."""
+    if (
+        not isinstance(password, bytes)
+        or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX
+        or not all(0x21 <= byte <= 0x7E for byte in password)
+    ):
+        raise RemoteRefused("invalid_password")
+    return password + b"\n"
+
+
+# --- one connection --------------------------------------------------------------------------------------------------
+
+
+def _private_key(target: _Target) -> bytes:
+    try:
+        return fleet.ssh_private_key(target.credential)
+    except Exception:  # destroyed meanwhile, or does not decrypt: never say more
+        raise RemoteRefused("key_unreadable") from None
+
+
+def _connect_and_run(target: _Target, *, action: str, username: str, command: str, stdin: bytes):
+    private_key = _private_key(target)
+    try:
+        return transport.run(
+            address=target.address,
+            port=SSH_PORT,
+            username=username,
+            private_key=private_key,
+            pinned=target.pinned,
+            command=command,
+            stdin=stdin,
+            timeout=TIMEOUTS[action],
+        )
+    except transport.HostKeyRefused as exc:
+        _host_alarm(
+            target.server_id, target.label, expected=target.pinned, presented=exc.presented, reason="changed",
+            command=action,
+        )  # fmt: skip
+        raise RemoteRefused("host_key_mismatch") from None
+    except transport.ConnectFailed as exc:
+        raise RemoteRefused(exc.reason) from None
+    finally:
+        del private_key
+
+
+def _record_command(server_id, action: str, version: str, *, outcome=audit.SUCCESS, result=None, refusal=None):
+    details = {"command": action, "version": version}
+    if result is not None:
+        details.update(exit_status=result.exit_status, lost=result.lost, duration_ms=result.duration_ms)
+    if refusal is not None:
+        details["refusal"] = refusal
+    with transaction.atomic():
+        audit.record(
+            "remote.command_run", actor=audit.SYSTEM, target_type="server", target_id=server_id, outcome=outcome,
+            details=details,
+        )  # fmt: skip
+
+
+def _dispatch(server_id, release_id, action: str, stdin: bytes | None, password=None) -> transport.Outcome:
+    version = ""
+    try:
+        _require_ssh_worker()
+        if action == RemoteAction.DEPLOY:
+            stdin = _stdin_password(password)
+        version = _release_version(release_id)
+        builder = actions.deploy_command if action == RemoteAction.DEPLOY else actions.dry_run_command
+        command = builder(version)
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin or b""
+        )
+    except RemoteRefused as exc:
+        _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, version, result=result)
+    if action == RemoteAction.DRY_RUN and result.exit_status == 0:
+        fleet.destroy_rotated_keys(server_id)  # the new key works: the rotated one goes (SECURITY §4.1)
+    return result
+
+
+# --- the surface: exactly these three ------------------------------------------------------------------------------
+
+
+def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
+    """``ssh edtech-ops@<server> deploy <release tag>``, the registry password on stdin, then stdin closed."""
+    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, None, registry_password)
+
+
+def dry_run(server_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> deploy <release tag> --dry-run``, stdin closed. After an exit 0 with a server's new
+    (rotated) key, the key it replaced is destroyed."""
+    return _dispatch(server_id, release_id, RemoteAction.DRY_RUN, b"")
+
+
+def _tell_owners_bootstrap(label: str, mode: str, outcome: str) -> None:
+    accounts.notify_owners(
+        f"Server {label}: bootstrap {mode} {outcome}",
+        f"The panel used the one-time root key of server {label} for the bootstrap step '{mode}': {outcome}. Every "
+        "use of a bootstrap key is told to all Owners.",
+    )
+
+
+def bootstrap(server_id: uuid.UUID, mode: BootstrapMode) -> transport.Outcome:
+    """``ssh root@<server> bash /root/edtech-bootstrap/bootstrap.sh <mode> <slug> <domain>`` with the one-time
+    bootstrap key, stdin closed (WORKFLOWS.md §4). ``run`` and ``harden`` only while the server is ``provisioned``
+    and the key is within its 24 h; ``close`` in any state while the key exists. After ``harden`` or ``close`` exits 0
+    the panel checks that root now refuses the key and only then destroys it (close first, destroy second). Every call
+    writes ``remote.bootstrap_run`` and notifies all Owners, whatever happened.
+
+    The bundle upload (the sha256-checked platform files and this repository's ``bootstrap.sh``) is not built yet: the
+    script must already be in place (PHASES.md, "3e")."""
+    label, mode_value = str(server_id), str(mode)
+    bootstrap_closed = False
+    try:
+        _require_ssh_worker()
+        if mode not in BootstrapMode.values:
+            raise RemoteRefused("invalid_mode")
+        mode = BootstrapMode(mode)
+        states = None if mode == BootstrapMode.CLOSE else BOOTSTRAP_STATES
+        target = _target(
+            server_id, RemoteAction.BOOTSTRAP, ServerCredential.Kind.SSH_BOOTSTRAP, states=states, mode=mode
+        )
+        label = target.label
+        try:
+            command = actions.bootstrap_command(mode, target.slug, target.domain)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what}") from None
+        result = _connect_and_run(
+            target, action=RemoteAction.BOOTSTRAP, username=actions.BOOTSTRAP_USER, command=command, stdin=b""
+        )
+        if mode in (BootstrapMode.HARDEN, BootstrapMode.CLOSE) and result.exit_status == 0:
+            bootstrap_closed = _destroy_if_refused(target)
+    except RemoteRefused as exc:
+        code = exc.code
+        with transaction.atomic():
+            audit.record(
+                "remote.bootstrap_run", actor=audit.SYSTEM, target_type="server", target_id=server_id,
+                outcome=audit.REFUSED, details={"mode": mode_value, "refusal": code},
+            )  # fmt: skip
+            transaction.on_commit(lambda: _tell_owners_bootstrap(label, mode_value, f"refused ({code})"))
+        raise
+    with transaction.atomic():
+        audit.record(
+            "remote.bootstrap_run", actor=audit.SYSTEM, target_type="server", target_id=server_id,
+            details={
+                "mode": mode.value, "exit_status": result.exit_status, "lost": result.lost,
+                "duration_ms": result.duration_ms, "bootstrap_closed": bootstrap_closed,
+            },
+        )  # fmt: skip
+        status = "lost (no exit status)" if result.lost else f"exit {result.exit_status}"
+        transaction.on_commit(lambda: _tell_owners_bootstrap(label, mode.value, status))
+    return result
+
+
+def _destroy_if_refused(target: _Target) -> bool:
+    """Close first, destroy second (WORKFLOWS.md §4): the key is destroyed only once root refuses it."""
+    try:
+        private_key = _private_key(target)
+    except RemoteRefused:
+        return False
+    try:
+        refused = transport.login_refused(
+            address=target.address,
+            port=SSH_PORT,
+            username=actions.BOOTSTRAP_USER,
+            private_key=private_key,
+            pinned=target.pinned,
+        )
+    except transport.HostKeyRefused as exc:
+        _host_alarm(
+            target.server_id, target.label, expected=target.pinned, presented=exc.presented, reason="changed",
+            command=RemoteAction.BOOTSTRAP,
+        )  # fmt: skip
+        return False
+    except transport.ConnectFailed:
+        return False
+    finally:
+        del private_key
+    if not refused:
+        logger.warning("bootstrap key of server %s still accepted after the step; kept", target.server_id)
+        return False
+    return fleet.destroy_ssh_key(target.credential.pk, reason="bootstrap_done")

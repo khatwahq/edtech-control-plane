@@ -145,7 +145,10 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 v0: AES-256-GCM via `cryptography` with **one KEK per purpose**, each read from env: `DATA_KEK` (TOTP seeds) in `web`/`worker`, `SSH_KEK` (SSH private keys) in `ssh-worker` only, and, from
 phase 3 PR 3d, `SIGN_KEK` (the features signing key, decision 26) in the `signer` container only. Each value
 stores `key_version`, `nonce`, `ciphertext`, `fingerprint`; AAD = `table|row id|field|key_version`, so ciphertext
-cannot be moved between rows. Peppers (recovery codes, link tokens, session secrets) and the fingerprint key are
+cannot be moved between rows. Under `SSH_KEK` the AAD starts with `ssh|`, so a value cannot move between the two
+KEKs either; `web`, `worker` and `beat` start without `SSH_KEK` and refuse to encrypt or decrypt an SSH key, and
+production refuses an `SSH_KEK` that is a dev placeholder or equals a `DATA_KEK` key.
+Peppers (recovery codes, link tokens, session secrets) and the fingerprint key are
 derived from `DATA_KEK` with HKDF-SHA256, one per purpose (`vault.services`). KEKs are generated at install and kept offline in two places, never in git or in the
 backup. The API exposes only `fingerprint` and dates. There is no endpoint that returns plaintext. Destroying =
 overwrite the ciphertext and set `destroyed_at`. Per-row DEKs and a re-wrap rotation job are in the Later list.
@@ -160,12 +163,29 @@ its recovery codes are replaced, and its TOTP seeds are re-enrolled or re-wrappe
 
 ### 4.1 SSH keys (one key per server)
 
-- Ed25519, generated **in the ssh-worker**, encrypted at once; the public key and its fingerprint are shown.
+- Ed25519, generated **in the ssh-worker** (`manage.py ssh_key generate|rotate|destroy|show`, run there: the command
+  refuses to run without `SSH_KEK`), encrypted at once; the public key and its fingerprint are shown. The private key
+  is never logged, printed, returned by the API, put in an audit event or an alert (tests capture the logs). Every
+  generation, rotation and destruction writes `server.ssh_key_generated`, `server.ssh_key_rotated` or
+  `server.ssh_key_destroyed` (public fingerprints only).
 - A separate one-time **bootstrap key** per server, for root during bootstrap only (WORKFLOWS.md §4). It has a **24 h deadline
   from the moment it is issued**, in every state; at the end of the bootstrap or at the deadline it is destroyed (WORKFLOWS.md §4).
-- Host key pinned at first contact (confirmed by the owner); a mismatch fails closed with a critical alert.
+  The key runs only `bash /root/edtech-bootstrap/bootstrap.sh <run|harden|close> <slug> <domain>`. After a
+  successful `harden` or `close`, the ssh-worker checks that root now refuses the key and destroys it; the beat task
+  `fleet.tasks.destroy_expired_bootstrap_keys` (every 5 minutes) destroys any bootstrap key past its deadline. Every
+  bootstrap call writes `remote.bootstrap_run` and notifies all Owners, whatever the result.
+- Host key pinned at first contact (confirmed by the owner); a mismatch fails closed with a critical alert
+  (`server.host_key_mismatch`), before authentication. The ssh-worker re-reads the address and the pin at connect time.
+- **The 1-hour hold** (design/phase-3.md §2.1). A change of address or host key on a server past `planned`
+  (`servers.set_host_key`, step-up each time) notifies every Owner and starts a 1-hour hold, during which the
+  ssh-worker refuses every connection to that server (`host_hold`). The values before the change are kept. A change
+  during a hold keeps those values and restarts the hour (A → B → C: still revertible to A, the hold ends an hour
+  after C). Setting a value back is a change like any other (A → B → A starts a new hold). Only an Owner can end a hold
+  early, by reverting (`POST /api/servers/<id>/host-key/revert/`, `servers.set_host_key` + Owner + step-up): the kept
+  values come back at once and the hold ends. Every change and revert writes `server.host_key_set`.
 - Rotation: yearly, on the departure of anyone with dangerous rights, or on suspicion. Needs root
-  (edtech-ops cannot change its own key): [BREAK_GLASS.md](BREAK_GLASS.md) §5. The old key is destroyed after the new one passes a dry-run.
+  (edtech-ops cannot change its own key): [BREAK_GLASS.md](BREAK_GLASS.md) §5. The old key is destroyed after the new
+  one passes a dry-run (the ssh-worker does this on the first successful dry-run with the new key).
 
 ### 4.2 The pinned IP (`from=`)
 

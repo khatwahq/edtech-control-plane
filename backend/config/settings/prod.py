@@ -6,10 +6,10 @@ from django.core.exceptions import ImproperlyConfigured
 
 from config.env import checked_hosts, env_int, env_list
 from notifications import telegram
-from vault.services import parse_ring
+from vault.services import parse_kek, parse_ring
 
 from .base import *  # noqa: F403
-from .base import DATA_KEK, DATA_KEK_ID, DATA_KEK_RETIRED, DEBUG, SECRET_KEY
+from .base import DATA_KEK, DATA_KEK_ID, DATA_KEK_RETIRED, DEBUG, REMOTE_ALLOW_PRIVATE_ADDRESSES, SECRET_KEY, SSH_KEK
 
 if DEBUG:
     raise ImproperlyConfigured("DJANGO_DEBUG must be off in production")
@@ -18,6 +18,17 @@ if len(SECRET_KEY) < 50 or SECRET_KEY.lower().startswith(("change-me", "placehol
 
 if any(key.startswith(b"dev-only") for key in parse_ring(DATA_KEK_ID, DATA_KEK, DATA_KEK_RETIRED).values()):
     raise ImproperlyConfigured("DATA_KEK must not use a dev placeholder")
+
+# SSH_KEK (phase 3 PR 3e): only the ssh-worker's environment has it (deploy/compose.prod.yml). Where it is set it must
+# be a real key: not the dev placeholder, and never the same key as DATA_KEK (one KEK per purpose).
+if SSH_KEK:
+    _ssh_kek = parse_kek(SSH_KEK, "SSH_KEK")
+    if _ssh_kek.startswith(b"dev-only"):
+        raise ImproperlyConfigured("SSH_KEK must not use a dev placeholder")
+    if _ssh_kek in parse_ring(DATA_KEK_ID, DATA_KEK, DATA_KEK_RETIRED).values():
+        raise ImproperlyConfigured("SSH_KEK must not be one of the DATA_KEK keys")
+if REMOTE_ALLOW_PRIVATE_ADDRESSES:
+    raise ImproperlyConfigured("REMOTE_ALLOW_PRIVATE_ADDRESSES is for the throwaway-container test only")
 
 ALLOWED_HOSTS = checked_hosts(env_list("DJANGO_ALLOWED_HOSTS"))
 if not ALLOWED_HOSTS:

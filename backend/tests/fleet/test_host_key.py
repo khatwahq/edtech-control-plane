@@ -4,7 +4,7 @@ needs a fresh step-up."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import pytest
 from django.utils import timezone
@@ -65,9 +65,16 @@ def test_set_host_key_needs_a_fresh_step_up_each_time(clock):
     assert done.status_code == 200 and done.json()["ssh_host_key_fingerprint"] == OTHER_FINGERPRINT
     again = holder.send("post", path, {"version": 2, "address": "203.0.113.5"})
     assert again.status_code == 403 and again.json()["code"] == "step_up_required"  # the proof was spent
-    event = AuditEvent.objects.get(action="servers.host_key_changed", outcome="success")
-    assert event.details == {"fields": ["ssh_host_key_fingerprint"]}
-    assert OTHER_FINGERPRINT not in str(event.details) and "203.0.113" not in str(event.details)
+    event = AuditEvent.objects.get(action="server.host_key_set", outcome="success")
+    hold_until = Server.objects.get(pk=server.pk).host_hold_until
+    assert event.details == {
+        "fields": ["ssh_host_key_fingerprint"],
+        "old_fingerprint": FINGERPRINT,  # public (design/phase-3.md §2.4: old and new fingerprint)
+        "new_fingerprint": OTHER_FINGERPRINT,
+        "hold_until": hold_until.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        "reverted": False,
+    }
+    assert "203.0.113" not in str(event.details)  # never an address
 
 
 def test_holding_set_host_key_alone_cannot_edit_anything_else(clock):
