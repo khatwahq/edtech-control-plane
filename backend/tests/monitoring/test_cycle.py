@@ -268,6 +268,44 @@ def test_a_server_that_leaves_the_probe_set_has_every_kind_of_its_alerts_resolve
     assert open_alerts() == []
 
 
+def test_the_sweep_rereads_the_status_under_the_lock_and_spares_a_server_just_made_ready(net, server, monkeypatch):
+    """PR #32 note 2: the sweep listed the server while it was provisioned; it was made ready before the sweep took
+    its health lock. Its alert (opened in that moment) stays open and its health is left to the next cycle."""
+    Server.objects.filter(pk=server.pk).update(status="provisioned")  # guard: unscoped-ok: test
+    alerts.open_alert("rule.cpu", Severity.WARNING, subject_type=Subject.SERVER, subject_id=server.pk, text="x")
+    ServerHealth.objects.create(server=server, state="ok", rules={"cpu": {"level": "warning"}})  # guard: unscoped-ok
+    real = services._health
+
+    def promoted_meanwhile(server_id):
+        Server.objects.filter(pk=server_id).update(status="ready")  # guard: unscoped-ok: test (another request)
+        return real(server_id)
+
+    monkeypatch.setattr(services, "_health", promoted_meanwhile)
+    services._sweep_others(set(), minute(0))
+    assert [alert.kind for alert in open_alerts()] == ["rule.cpu"]
+    row = health(server)
+    assert row.state == "ok" and row.rules == {"cpu": {"level": "warning"}}
+
+
+def test_the_sweep_still_closes_a_server_that_stays_out_of_the_probe_set(net, server):
+    Server.objects.filter(pk=server.pk).update(status="provisioned")  # guard: unscoped-ok: test
+    alerts.open_alert("rule.cpu", Severity.WARNING, subject_type=Subject.SERVER, subject_id=server.pk, text="x")
+    services._sweep_others(set(), minute(0))
+    assert open_alerts() == []
+
+
+def test_the_sweep_resets_the_rule_state_with_the_alerts(net, server):
+    """PR #32 note 7: a server back after a long absence starts every rule afresh: its first report cannot open
+    critical on a level (and a 'since') it held before it left."""
+    held = {"level": "critical", "value": 99.0, "warn_since": "2027-01-01T00:00:00+00:00"}
+    ServerHealth.objects.create(server=server, state="ok", rules={"cpu": held})  # guard: unscoped-ok: test
+    alerts.open_alert("rule.cpu", Severity.CRITICAL, subject_type=Subject.SERVER, subject_id=server.pk, text="x")
+    Server.objects.filter(pk=server.pk).update(status="provisioned")  # guard: unscoped-ok: test
+    services.run_cycle(minute(0))
+    row = health(server)
+    assert open_alerts() == [] and row.rules == {} and row.state == "unknown"
+
+
 def test_the_probe_queue_starts_one_place_further_each_minute(net, db, monkeypatch):
     """PR #30 note 1: when the budget runs out, it is not always the same servers at the end of the queue."""
     for n in range(3):
