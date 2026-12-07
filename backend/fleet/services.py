@@ -31,13 +31,28 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from notifications import services as alerts
+from notifications.models import Severity, Subject
 from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
+from vault import services as vault
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import CLIENT_READERS, IN_SERVICE, Client, ClientContact, MaintenanceWindow, Server, in_service_server_ids
+from .models import (
+    CLIENT_READERS,
+    IN_SERVICE,
+    Client,
+    ClientContact,
+    MaintenanceWindow,
+    Server,
+    ServerCredential,
+    SshEvent,
+    in_service_server_ids,
+)
 
 HOST_KEY_PURPOSE = "servers.set_host_key"
+HOST_HOLD = timedelta(hours=1)  # SSH jobs wait this long after a change of a server's address or pin (§2.1)
+BOOTSTRAP_KEY_LIFETIME = timedelta(hours=24)  # a one-time bootstrap key lives at most this long (WORKFLOWS.md §4)
 CLIENT_FIELDS = (
     "name",
     "kind",
@@ -66,7 +81,13 @@ SERVER_FIELDS = (
     "ssh_host_key_fingerprint",
     "notes",
 )
-HOST_FIELDS = ("address", "ssh_host_key_fingerprint")  # after 'planned', only servers.set_host_key changes these
+# Only servers.set_host_key (with a fresh step-up, a 1-hour hold and a notice to every Owner) sets or changes these, in
+# every status, the first pin included (design/phase-3.md §2.1: the pin is confirmed by an Owner-notified, held change).
+HOST_FIELDS = ("address", "ssh_host_key_fingerprint")
+HOST_KEY_ONLY = (
+    "The address and the SSH host key are set and changed only through 'Change address or host key' "
+    "(servers.set_host_key and a fresh authenticator code)."
+)
 # Forward only; 'decommissioned' is terminal and may be reached from any other status.
 NEXT_STATUS = {
     Server.Status.PLANNED: {Server.Status.PROVISIONED, Server.Status.DECOMMISSIONED},
@@ -431,6 +452,10 @@ def create_server(actor, *, data: dict, request=None) -> Server:
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.manage")
+        if any(data.get(name) for name in HOST_FIELDS):
+            raise Forbidden(HOST_KEY_ONLY, "host_key_permission_required")
+        for name in HOST_FIELDS:
+            data.pop(name, None)
         clients = _lock_clients([client_id])
         client = _visible_client(permissions, clients, client_id) if client_id else None
         rbac.require_session(actor, request)
@@ -471,11 +496,8 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
         clients = _lock_clients([old_client_id, new_client_id if assigning else None])
         server = _lock_server(server.pk)
         host_fields = _changed(server, changes, HOST_FIELDS)
-        if host_fields and server.status != Server.Status.PLANNED:
-            raise Forbidden(
-                "Once a server is provisioned, only servers.set_host_key changes its address or host key.",
-                "host_key_permission_required",
-            )
+        if host_fields:
+            raise Forbidden(HOST_KEY_ONLY, "host_key_permission_required")
         _check_version(version, server.version)  # after every authorization check, before any other
         if server.client_id != old_client_id:  # moved between the read and the lock: the version changed too
             raise StaleVersion()
@@ -734,10 +756,59 @@ def restore_server(actor, server: Server, *, version: int | None, request=None) 
     return _set_server_archived(actor, server, version, request, archive=False)
 
 
-@audit.refusals("servers.host_key_changed", target_type="server", target_arg="server")
+def host_hold_active(server: Server, now=None) -> bool:
+    """Whether SSH jobs for ``server`` must still wait after a change of its address or host-key pin (§2.1)."""
+    return server.host_hold_until is not None and server.host_hold_until > (now or timezone.now())
+
+
+def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, reverted: bool) -> None:
+    """Every change of a server's address or pin, and every revert, is told to all Owners at once (§2.1). Public
+    values only: the label, the fingerprints and the end of the hold; never an address in the subject."""
+    label, who = server.label, getattr(actor, "email", "") or "the system"
+    new_fingerprint, until = server.ssh_host_key_fingerprint, server.host_hold_until
+    if reverted:
+        subject = f"Server {label}: address and host key reverted"
+        body = (
+            f"{who} reverted the address and SSH host key of server {label} to the values in force before the hold. "
+            f"The hold has ended. Host key now: {new_fingerprint or '(none)'}."
+        )
+    else:
+        local = timezone.localtime(until).strftime("%Y-%m-%d %H:%M %Z")
+        subject = f"Server {label}: address or host key changed"
+        body = (
+            f"{who} changed the address or SSH host key of server {label}. Host key: {old_fingerprint or '(none)'} -> "
+            f"{new_fingerprint or '(none)'}. SSH jobs for this server wait until {local}. If you did not expect this, "
+            "revert it in the panel now: any Owner can, during the hold."
+        )
+    transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+
+
+def _record_host_key_set(request, actor, server: Server, fields: list[str], old_fingerprint: str, *, reverted: bool):
+    _record(
+        "server.host_key_set",
+        request,
+        actor,
+        target_type="server",
+        target_id=server.pk,
+        details={
+            "fields": fields,
+            "old_fingerprint": old_fingerprint,
+            "new_fingerprint": server.ssh_host_key_fingerprint,
+            "hold_until": server.host_hold_until,
+            "reverted": reverted,
+        },
+    )
+
+
+@audit.refusals("server.host_key_set", target_type="server", target_arg="server")
 def set_host_key(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
     """Changes a server's address and/or SSH host-key fingerprint: ``servers.set_host_key`` (dangerous) and a fresh
-    step-up, spent only on a change that would happen."""
+    step-up, spent only on a change that would happen.
+
+    Every change starts a **1-hour hold** (design/phase-3.md §2.1): SSH jobs for the server wait until it ends, all
+    Owners are told at once, and any Owner can revert during it (``revert_host_key``). When no hold is running, the
+    values before this change become the revert target; a change during a hold (a chained change) keeps the target it
+    had and starts a new hour. Changing back to an earlier value by this path is a change like any other."""
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.set_host_key")
@@ -750,18 +821,57 @@ def set_host_key(actor, server: Server, *, changes: dict, version: int | None, r
             raise ValidationError({"non_field_errors": ["Nothing to change."]})
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), HOST_KEY_PURPOSE)
+        now = timezone.now()
+        old_fingerprint = server.ssh_host_key_fingerprint
+        if not host_hold_active(server, now):
+            server.host_prior_address, server.host_prior_fingerprint = server.address, old_fingerprint
         for name in fields:
             setattr(server, name, changes[name])
+        server.host_hold_until = now + HOST_HOLD
         server.version += 1
-        server.save(update_fields=[*fields, "version", "updated_at"])
-        _record(
-            "servers.host_key_changed",
-            request,
-            actor,
-            target_type="server",
-            target_id=server.pk,
-            details={"fields": fields},
+        server.save(
+            update_fields=[
+                *fields,
+                "host_hold_until",
+                "host_prior_address",
+                "host_prior_fingerprint",
+                "version",
+                "updated_at",
+            ]
         )
+        _record_host_key_set(request, actor, server, fields, old_fingerprint, reverted=False)
+        _tell_owners_host_change(server, actor, old_fingerprint=old_fingerprint, reverted=False)
+    return server
+
+
+@audit.refusals("server.host_key_set", target_type="server", target_arg="server")
+def revert_host_key(actor, server: Server, *, version: int | None, request=None) -> Server:
+    """An Owner's instant revert during a hold (design/phase-3.md §2.1): restores the address and pin in force before
+    the current hold began (``host_prior_*``) and ends the hold at once. It takes no values: restoring anything else
+    (an intermediate pin of a chained change included) is a new change through ``set_host_key``, with a new hold.
+    Owner only, with a fresh step-up; told to all Owners and audited like a change (``reverted``: true)."""
+    with transaction.atomic():
+        actor, _permissions = rbac.lock_actor(actor)
+        if not rbac.is_owner(actor):
+            raise Forbidden("Only an Owner can revert a change of a server's address or host key.", "owner_required")
+        server = _lock_server(server.pk)
+        _check_version(version, server.version)
+        if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
+            raise Conflict("An archived or decommissioned server's host cannot change.", "archived")
+        if not host_hold_active(server):
+            raise Conflict("No change of this server's address or host key is on hold.", "no_host_hold")
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), HOST_KEY_PURPOSE)
+        old_fingerprint = server.ssh_host_key_fingerprint
+        target = {"address": server.host_prior_address, "ssh_host_key_fingerprint": server.host_prior_fingerprint}
+        fields = _changed(server, target, HOST_FIELDS)
+        for name in fields:
+            setattr(server, name, target[name])
+        server.host_hold_until = None
+        server.version += 1
+        server.save(update_fields=[*fields, "host_hold_until", "version", "updated_at"])
+        _record_host_key_set(request, actor, server, fields, old_fingerprint, reverted=True)
+        _tell_owners_host_change(server, actor, old_fingerprint=old_fingerprint, reverted=True)
     return server
 
 
@@ -984,3 +1094,272 @@ def maintenance_hours(server_id, now=None, days: int = 7) -> float:
         end = ended or planned
         total += max(timedelta(), end - max(started, since))
     return total.total_seconds() / 3600
+
+
+# --- per-server SSH keys (ServerCredential, decision 25) --------------------------------------------------------------
+#
+# Written only by the Owner's host command ``ssh_key`` (run in the ssh-worker, the one process with SSH_KEK), by remote
+# after a bootstrap or a first dry-run with a rotated key, and by the expiry sweep. Never by an API. The private key is
+# encrypted here at once and decrypted only for remote; no function returns it to anything else, and no audit event,
+# log line or alert carries it (fingerprints only).
+
+_CREDENTIAL_FIELD = ("fleet_servercredential", "private_ciphertext")
+
+
+def _encrypted(row: ServerCredential) -> vault.EncryptedValue:
+    return vault.EncryptedValue(row.private_key_version, bytes(row.private_nonce), bytes(row.private_ciphertext), "")
+
+
+def _key_details(row: ServerCredential) -> dict:
+    return {"credential_id": str(row.pk), "kind": row.kind, "fingerprint": row.fingerprint}
+
+
+def active_ssh_key(server_id, kind: str) -> ServerCredential | None:
+    """The server's usable key of ``kind`` (not rotated, not destroyed), or None. A system read for remote."""
+    # guard: unscoped-ok: system read of one server's active key, for the ssh-worker and the host command
+    return ServerCredential.objects.filter(
+        server_id=server_id, kind=kind, rotated_at__isnull=True, destroyed_at__isnull=True
+    ).first()
+
+
+def ssh_private_key(row: ServerCredential) -> bytes:
+    """The private key of ``row``, decrypted with SSH_KEK: for remote, in the ssh-worker only (elsewhere this raises
+    ``vault.SshKekMissing``). A destroyed key has nothing left to decrypt."""
+    if row.destroyed_at is not None:
+        raise Conflict("This SSH key was destroyed.", "ssh_key_destroyed")
+    return vault.decrypt_ssh(
+        _encrypted(row), table=_CREDENTIAL_FIELD[0], row_id=str(row.pk), field=_CREDENTIAL_FIELD[1]
+    )
+
+
+def add_ssh_key(
+    server_id, kind: str, *, public_key: str, fingerprint: str, private_key: bytes, replace: bool = False
+) -> ServerCredential:
+    """Stores a newly generated key of ``kind`` for the server, encrypted with SSH_KEK (host command ``ssh_key``).
+
+    - ``ssh_edtech_ops``: refused while one is active unless ``replace`` (a rotation): the old row is then marked
+      ``rotated_at`` and keeps its ciphertext until the new key passes a dry-run (``destroy_rotated_keys``) or the
+      Owner destroys it.
+    - ``ssh_bootstrap``: expires 24 h after issue. ``replace`` destroys an active one first (a retry needs a new key).
+    Audited as the host: ``server.ssh_key_generated`` or ``server.ssh_key_rotated``, fingerprints only."""
+    if kind not in ServerCredential.Kind.values:
+        raise ValueError(f"unknown key kind {kind!r}")
+    with transaction.atomic():
+        server = _lock_server(server_id)
+        if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
+            raise Conflict("An archived or decommissioned server gets no SSH key.", "archived")
+        now = timezone.now()
+        old = active_ssh_key(server.pk, kind)
+        if old is not None and not replace:
+            raise Conflict("This server already has an active key of this kind: rotate it instead.", "key_exists")
+        if old is not None and kind in (ServerCredential.Kind.SSH_BOOTSTRAP,):
+            _destroy(old, now, reason="replaced", actor=audit.HOST)
+        elif old is not None:
+            old.rotated_at = now
+            old.save(update_fields=["rotated_at", "updated_at"])
+        row = ServerCredential(
+            server=server,
+            kind=kind,
+            public_key=public_key,
+            fingerprint=fingerprint,
+            expires_at=now + BOOTSTRAP_KEY_LIFETIME if kind in (ServerCredential.Kind.SSH_BOOTSTRAP,) else None,
+        )
+        row.full_clean(exclude=["private_key_version", "private_nonce", "private_ciphertext", "server"])
+        value = vault.encrypt_ssh(
+            private_key,
+            table=_CREDENTIAL_FIELD[0],
+            row_id=str(row.pk),
+            field=_CREDENTIAL_FIELD[1],
+            fingerprint=fingerprint,
+        )
+        row.private_key_version, row.private_nonce, row.private_ciphertext = (
+            value.key_version,
+            value.nonce,
+            value.ciphertext,
+        )
+        # guard: unscoped-ok: the host command stores the key it generated for this server
+        row.save(force_insert=True)
+        if old is not None and kind in (ServerCredential.Kind.SSH_EDTECH_OPS,):
+            ssh_event(
+                "server.ssh_key_rotated",
+                actor=audit.HOST,
+                server_id=row.server_id,
+                details={**_key_details(row), "previous_fingerprint": old.fingerprint},
+            )
+        else:
+            ssh_event(
+                "server.ssh_key_generated",
+                actor=audit.HOST,
+                server_id=row.server_id,
+                details={**_key_details(row), "expires_at": row.expires_at},
+            )
+    return row
+
+
+def _destroy(row: ServerCredential, now, *, reason: str, actor) -> None:
+    row.private_nonce, row.private_ciphertext = b"", b""
+    row.destroyed_at = now
+    row.save(update_fields=["private_nonce", "private_ciphertext", "destroyed_at", "updated_at"])
+    ssh_event(
+        "server.ssh_key_destroyed",
+        actor=actor,
+        server_id=row.server_id,
+        details={**_key_details(row), "reason": reason},
+    )
+
+
+DESTROY_REASONS = ("bootstrap_done", "expired", "replaced", "rotated", "owner")
+
+
+def destroy_ssh_key(credential_id, *, reason: str, actor=audit.SYSTEM) -> bool:
+    """Overwrites a key's ciphertext and marks it destroyed (SECURITY_AND_PERMISSIONS.md §3). False if it already was.
+    ``reason`` is one of ``DESTROY_REASONS``."""
+    if reason not in DESTROY_REASONS:
+        raise ValueError(f"unknown reason {reason!r}")
+    with transaction.atomic():
+        # guard: unscoped-ok: system write on one key row (host command, remote, the expiry sweep)
+        row = ServerCredential.objects.select_for_update(no_key=True).filter(pk=credential_id).first()
+        if row is None or row.destroyed_at is not None:
+            return False
+        _destroy(row, timezone.now(), reason=reason, actor=actor)
+    return True
+
+
+def destroy_rotated_keys(server_id) -> int:
+    """After a dry-run succeeded with a server's new edtech-ops key, its rotated predecessors are destroyed."""
+    # guard: unscoped-ok: system read of one server's superseded keys
+    ids = ServerCredential.objects.filter(
+        server_id=server_id,
+        kind=ServerCredential.Kind.SSH_EDTECH_OPS,
+        rotated_at__isnull=False,
+        destroyed_at__isnull=True,
+    ).values_list("pk", flat=True)
+    return sum(destroy_ssh_key(pk, reason="rotated") for pk in list(ids))
+
+
+def destroy_expired_bootstrap_keys(now=None) -> int:
+    """Beat, every 5 minutes: a bootstrap key past its 24 h is destroyed, whatever happened (WORKFLOWS.md §4). Needs no
+    SSH_KEK: it only overwrites."""
+    now = now or timezone.now()
+    # guard: unscoped-ok: system sweep over bootstrap keys past their deadline
+    ids = ServerCredential.objects.filter(
+        kind=ServerCredential.Kind.SSH_BOOTSTRAP, destroyed_at__isnull=True, expires_at__lte=now
+    ).values_list("pk", flat=True)
+    return sum(destroy_ssh_key(pk, reason="expired") for pk in list(ids))
+
+
+# --- the ssh-worker's outbox: recorded by the default worker (ARCHITECTURE.md §9) ------------------------------------
+
+HOST_KEY_ALERT = "server.host_key_mismatch"
+
+
+def ssh_event(
+    action: str,
+    *,
+    actor: str,
+    server_id,
+    outcome: str = audit.SUCCESS,
+    details: dict | None = None,
+    alert_text: str = "",
+    owners: tuple[str, str] | None = None,
+) -> SshEvent:
+    """What the ssh-worker did or refused, for the default ``worker`` to record (``chain_ssh_events``): the ssh-worker
+    has no ``DATA_KEK``, so it never writes the audit chain, and no SMTP or Telegram. The details are checked against
+    the audit catalog here, at once, so a row that would be refused later is never written. ``alert_text`` opens the
+    critical host-key alert; ``owners`` (subject, body) is told to every Owner. Written in the caller's transaction;
+    a task is sent at commit, and beat chains whatever is left every minute."""
+    if action not in SshEvent.Action.values or actor not in SshEvent.Actor.values:
+        raise ValueError(f"unknown ssh event {action!r} by {actor!r}")
+    subject, body = owners or ("", "")
+    row = SshEvent.objects.create(  # guard: unscoped-ok: the ssh-worker's own outbox row (a system write)
+        action=action,
+        actor=actor,
+        server_ref=server_id,
+        outcome=outcome,
+        details=audit.clean_details(action, details, outcome),
+        alert_text=alert_text,
+        owners_subject=subject[:200],
+        owners_body=body,
+    )
+    transaction.on_commit(_send_chain_task)
+    return row
+
+
+def _send_chain_task() -> None:
+    from . import tasks
+
+    try:
+        tasks.chain_ssh_events.delay()
+    except Exception:  # the broker is down: beat chains the row within a minute
+        logger.warning("could not queue chain_ssh_events; beat will chain the SSH events")
+
+
+def host_key_alert_dedupe(server_id, details: dict) -> str:
+    """One open alert per server, reason and presented key: another key presented later is a new alert (and a new
+    Telegram message), not a repeat of the first."""
+    reason, presented = details.get("reason", ""), details.get("presented_fingerprint", "") or "none"
+    return f"{HOST_KEY_ALERT}:server:{server_id}:{reason}:{presented}"[:200]
+
+
+def _record_ssh_event(row: SshEvent) -> None:
+    """One audit event per row, with the action's name written out (the audit call-site scan reads literal names)."""
+    common = {
+        "actor": row.actor,
+        "target_type": "server",
+        "target_id": row.server_ref,
+        "outcome": row.outcome,
+        "details": row.details,
+    }
+    if row.action in (SshEvent.Action.HOST_KEY_MISMATCH,):
+        audit.record("server.host_key_mismatch", **common)
+    elif row.action in (SshEvent.Action.SSH_KEY_GENERATED,):
+        audit.record("server.ssh_key_generated", **common)
+    elif row.action in (SshEvent.Action.SSH_KEY_ROTATED,):
+        audit.record("server.ssh_key_rotated", **common)
+    elif row.action in (SshEvent.Action.SSH_KEY_DESTROYED,):
+        audit.record("server.ssh_key_destroyed", **common)
+    elif row.action in (SshEvent.Action.COMMAND_RUN,):
+        audit.record("remote.command_run", **common)
+    elif row.action in (SshEvent.Action.BOOTSTRAP_RUN,):
+        audit.record("remote.bootstrap_run", **common)
+    else:  # a value the model does not allow: never dropped silently
+        raise ValueError(f"unknown ssh event {row.action!r}")
+
+
+def chain_ssh_events(limit: int = 500) -> int:
+    """The default worker (beat every minute, and a task the ssh-worker sends at commit): each pending row becomes
+    its audit event, its alert and its Owner notice, in one transaction per row, oldest first. A row that fails stays
+    pending for the next run and does not hold up the others."""
+    # guard: unscoped-ok: system sweep over the ssh-worker's pending outbox rows
+    ids = list(SshEvent.objects.filter(chained_at__isnull=True).values_list("pk", flat=True)[:limit])
+    done = 0
+    for pk in ids:
+        try:
+            done += _chain_one(pk)
+        except Exception:
+            logger.exception("could not record SSH event %s; it stays pending", pk)
+    return done
+
+
+def _chain_one(pk) -> int:
+    with transaction.atomic(), audit.batch():
+        # guard: unscoped-ok: one pending outbox row, locked; another worker chaining it skips it
+        row = SshEvent.objects.select_for_update(skip_locked=True).filter(pk=pk, chained_at__isnull=True).first()
+        if row is None:
+            return 0
+        if row.alert_text:
+            alerts.open_alert(
+                HOST_KEY_ALERT,
+                Severity.CRITICAL,
+                subject_type=Subject.SERVER,
+                subject_id=row.server_ref,
+                text=row.alert_text,
+                dedupe=host_key_alert_dedupe(row.server_ref, row.details),
+            )
+        row.chained_at = timezone.now()
+        row.save(update_fields=["chained_at", "updated_at"])
+        _record_ssh_event(row)
+        if row.owners_subject:
+            subject, body = row.owners_subject, row.owners_body
+            transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+    return 1

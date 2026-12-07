@@ -145,7 +145,11 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 v0: AES-256-GCM via `cryptography` with **one KEK per purpose**, each read from env: `DATA_KEK` (TOTP seeds) in `web`/`worker`, `SSH_KEK` (SSH private keys) in `ssh-worker` only, and, from
 phase 3 PR 3d, `SIGN_KEK` (the features signing key, decision 26) in the `signer` container only. Each value
 stores `key_version`, `nonce`, `ciphertext`, `fingerprint`; AAD = `table|row id|field|key_version`, so ciphertext
-cannot be moved between rows. Peppers (recovery codes, link tokens, session secrets) and the fingerprint key are
+cannot be moved between rows. Under `SSH_KEK` the AAD starts with `ssh|`, so a value cannot move between the two
+KEKs either; `web`, `worker` and `beat` start without `SSH_KEK` and refuse to encrypt or decrypt an SSH key; the
+ssh-worker starts without `DATA_KEK`, and production refuses a process that holds both, or a dev-placeholder
+`SSH_KEK` (`check-env.sh` refuses an `SSH_KEK` equal to `DATA_KEK`).
+Peppers (recovery codes, link tokens, session secrets) and the fingerprint key are
 derived from `DATA_KEK` with HKDF-SHA256, one per purpose (`vault.services`). KEKs are generated at install and kept offline in two places, never in git or in the
 backup. The API exposes only `fingerprint` and dates. There is no endpoint that returns plaintext. Destroying =
 overwrite the ciphertext and set `destroyed_at`. Per-row DEKs and a re-wrap rotation job are in the Later list.
@@ -160,12 +164,37 @@ its recovery codes are replaced, and its TOTP seeds are re-enrolled or re-wrappe
 
 ### 4.1 SSH keys (one key per server)
 
-- Ed25519, generated **in the ssh-worker**, encrypted at once; the public key and its fingerprint are shown.
+- Ed25519, generated **in the ssh-worker** (`manage.py ssh_key generate|rotate|destroy|show`, run there: the command
+  refuses to run without `SSH_KEK`), encrypted at once; the public key and its fingerprint are shown. The private key
+  is never logged, printed, returned by the API, put in an audit event or an alert (tests capture the logs). Every
+  generation, rotation and destruction writes `server.ssh_key_generated`, `server.ssh_key_rotated` or
+  `server.ssh_key_destroyed` (public fingerprints only).
 - A separate one-time **bootstrap key** per server, for root during bootstrap only (WORKFLOWS.md §4). It has a **24 h deadline
   from the moment it is issued**, in every state; at the end of the bootstrap or at the deadline it is destroyed (WORKFLOWS.md §4).
-- Host key pinned at first contact (confirmed by the owner); a mismatch fails closed with a critical alert.
+  The key runs only `bash /root/edtech-bootstrap/bootstrap.sh <run|harden|close> <slug> <domain>`. After a
+  successful `harden` or `close`, the ssh-worker checks that root now refuses the key and destroys it; the beat task
+  `fleet.tasks.destroy_expired_bootstrap_keys` (every 5 minutes) destroys any bootstrap key past its deadline. Every
+  bootstrap call writes `remote.bootstrap_run` and notifies all Owners, whatever the result.
+- Destroying a key overwrites its row's nonce and ciphertext. Copies made before that remain: old row versions in
+  PostgreSQL until vacuum, the WAL, and every database backup taken while the key was live. They hold only the
+  ciphertext, which needs `SSH_KEK` (never in the backup), so the protection of a destroyed key in a backup is
+  `SSH_KEK` itself; a suspected `SSH_KEK` leak means replacing every server's key (rotation, BREAK_GLASS.md §5).
+- Host key pinned at first contact, and confirmed by the Owners: the first address and pin are entered like any later
+  change (below), with `servers.set_host_key` and a fresh step-up, never by `servers.manage` (in any status, at
+  creation too). A mismatch fails closed with a critical alert (`server.host_key_mismatch`, one per server, reason
+  and presented key: another presented key is a new alert), before authentication. The ssh-worker re-reads the
+  address and the pin at connect time.
+- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key, the first pin of
+  a planned server included (`servers.set_host_key`, step-up each time), notifies every Owner and starts a 1-hour
+  hold, during which the
+  ssh-worker refuses every connection to that server (`host_hold`). The values before the change are kept. A change
+  during a hold keeps those values and restarts the hour (A → B → C: still revertible to A, the hold ends an hour
+  after C). Setting a value back is a change like any other (A → B → A starts a new hold). Only an Owner can end a hold
+  early, by reverting (`POST /api/servers/<id>/host-key/revert/`, `servers.set_host_key` + Owner + step-up): the kept
+  values come back at once and the hold ends. Every change and revert writes `server.host_key_set`.
 - Rotation: yearly, on the departure of anyone with dangerous rights, or on suspicion. Needs root
-  (edtech-ops cannot change its own key): [BREAK_GLASS.md](BREAK_GLASS.md) §5. The old key is destroyed after the new one passes a dry-run.
+  (edtech-ops cannot change its own key): [BREAK_GLASS.md](BREAK_GLASS.md) §5. The old key is destroyed after the new
+  one passes a dry-run (the ssh-worker does this on the first successful dry-run with the new key).
 
 ### 4.2 The pinned IP (`from=`)
 
@@ -676,7 +705,8 @@ dangerous: reading an alert changes nothing, and acknowledging one records who h
 No route opens, resolves or deletes an alert: the code that watches a condition does. Locks: the actor's row (step 1),
 the alert (step 2d), the session, then the audit event. Audit: `alert.opened`, `alert.escalated`, `alert.resolved`
 (actor `system`), `alert.acknowledged` (the actor; a 403 or a stale version is recorded as refused), `notification.failed`,
-`audit.anchor_queued`; each carries the kind, severity and subject, or the channel and a fixed error code, never a text,
+`audit.anchor_queued`, `notification.test_queued` (the host command `send_test_messages`, actor `host`, the channels
+only); each carries the kind, severity and subject, or the channel and a fixed error code, never a text,
 a body, an address or the Telegram token.
 
 **The Telegram token** (`TELEGRAM_BOT_TOKEN`) and chat (`TELEGRAM_CHAT_ID`) come from the environment only, with no

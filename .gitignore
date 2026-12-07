@@ -24,3 +24,6 @@ frontend/coverage/
 
 # celery beat (the settings put it in the temp directory; this catches an old run)
 celerybeat-schedule*
+
+# deploy/scripts/update.sh: one update at a time
+deploy/.update.lock

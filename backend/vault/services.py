@@ -1,10 +1,13 @@
 """Encryption of secret fields and keys derived from a KEK (SECURITY_AND_PERMISSIONS.md §3).
 
-AES-256-GCM with one KEK per purpose, read from the environment through settings. Phase 1 has ``DATA_KEK`` only (TOTP
-seeds only: decision 33 retired HEALTH_TOKENs and heartbeat keys); ``SSH_KEK`` arrives with the ssh-worker. Every
-encrypted value stores ``key_version``, ``nonce``, ``ciphertext`` and ``fingerprint``; the AAD is
-``table|row id|field|key_version``, so a ciphertext copied to another row or field does not decrypt. Plaintext never
-leaves this module except to the caller that asked for it; nothing here logs.
+AES-256-GCM with one KEK per purpose, read from the environment through settings: ``DATA_KEK`` (TOTP seeds, the
+peppers, the audit chain; decision 33 retired HEALTH_TOKENs and heartbeat keys) and, since phase 3 PR 3e, ``SSH_KEK``
+(the per-server SSH private keys, ``fleet.ServerCredential``; decision 25), which only the ssh-worker holds: ``web``
+and ``worker`` run without it, and ``encrypt_ssh``/``decrypt_ssh`` then raise ``SshKekMissing``. Every encrypted value
+stores ``key_version``, ``nonce``, ``ciphertext`` and ``fingerprint``; the AAD is ``table|row id|field|key_version``
+(with an ``ssh|`` prefix under ``SSH_KEK``), so a ciphertext copied to another row or field, or from one KEK to the
+other, does not decrypt. Plaintext never leaves this module except to the caller that asked for it; nothing here
+logs.
 """
 
 from __future__ import annotations
@@ -139,6 +142,51 @@ def decrypt(value: EncryptedValue, *, table: str, row_id: str, field: str) -> by
     try:
         return AESGCM(key).decrypt(
             bytes(value.nonce), bytes(value.ciphertext), _aad(table, str(row_id), field, value.key_version)
+        )
+    except Exception as exc:  # InvalidTag and friends: never say more
+        raise DecryptionError("value does not decrypt") from exc
+
+
+# --- SSH_KEK: the per-server SSH private keys (decision 25), in the ssh-worker only ---------------------------------
+
+SSH_KEY_VERSION = 1  # one SSH_KEK for now; its rotation (a re-wrap job) is in the Later list (PHASES.md)
+
+
+class SshKekMissing(ImproperlyConfigured):
+    """This process has no SSH_KEK: only the ssh-worker holds it (ARCHITECTURE.md §9)."""
+
+
+def ssh_kek_configured() -> bool:
+    return bool(getattr(settings, "SSH_KEK", ""))
+
+
+def _ssh_kek() -> bytes:
+    value = getattr(settings, "SSH_KEK", "")
+    if not value:
+        raise SshKekMissing("SSH_KEK is not set: SSH keys are used only in the ssh-worker")
+    return parse_kek(value, "SSH_KEK")
+
+
+def _ssh_aad(table: str, row_id: str, field: str, key_version: int) -> bytes:
+    return b"ssh|" + _aad(table, row_id, field, key_version)
+
+
+def encrypt_ssh(plaintext: bytes, *, table: str, row_id: str, field: str, fingerprint: str) -> EncryptedValue:
+    """Encrypts an SSH private key with SSH_KEK. ``fingerprint`` is the key's public SHA256 fingerprint (what
+    ``ssh-keygen -lf`` prints), stored beside it: public, and the only part of it ever shown."""
+    key = _ssh_kek()
+    nonce = os.urandom(_NONCE_BYTES)
+    ciphertext = AESGCM(key).encrypt(nonce, plaintext, _ssh_aad(table, str(row_id), field, SSH_KEY_VERSION))
+    return EncryptedValue(SSH_KEY_VERSION, nonce, ciphertext, fingerprint)
+
+
+def decrypt_ssh(value: EncryptedValue, *, table: str, row_id: str, field: str) -> bytes:
+    key = _ssh_kek()
+    if value.key_version != SSH_KEY_VERSION:
+        raise DecryptionError("unknown key version")
+    try:
+        return AESGCM(key).decrypt(
+            bytes(value.nonce), bytes(value.ciphertext), _ssh_aad(table, str(row_id), field, value.key_version)
         )
     except Exception as exc:  # InvalidTag and friends: never say more
         raise DecryptionError("value does not decrypt") from exc

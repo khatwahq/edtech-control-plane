@@ -45,7 +45,7 @@ unset name rc
 mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
-for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
+for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
     EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
     rc=0
     v="$(value_of "$name")" || rc=$?
@@ -63,7 +63,15 @@ data_kek="$(value_of DATA_KEK || true)"
 if [ -n "$data_kek" ] && ! [[ "$data_kek" =~ ^[A-Za-z0-9_-]{43}=$ ]]; then
     problem "DATA_KEK is not 32 bytes of urlsafe base64 (44 characters ending in '=')"
 fi
-unset secret_key data_kek
+# SSH_KEK (phase 3 PR 3e): the per-server SSH keys; given to the ssh-worker only. Same format, never DATA_KEK's value.
+ssh_kek="$(value_of SSH_KEK || true)"
+if [ -n "$ssh_kek" ] && ! [[ "$ssh_kek" =~ ^[A-Za-z0-9_-]{43}=$ ]]; then
+    problem "SSH_KEK is not 32 bytes of urlsafe base64 (44 characters ending in '=')"
+fi
+if [ -n "$ssh_kek" ] && [ "$ssh_kek" = "$data_kek" ]; then
+    problem "SSH_KEK must differ from DATA_KEK (one key per purpose)"
+fi
+unset secret_key data_kek ssh_kek
 if [ "$(value_of POSTGRES_PASSWORD || true)" = "$(value_of POSTGRES_APP_PASSWORD || true)" ]; then
     problem "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD"
 fi
@@ -107,6 +115,28 @@ if [ -n "$chat_id" ] && ! [[ "$chat_id" =~ ^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]
     problem "TELEGRAM_CHAT_ID must be a numeric chat id (like -1001234567890) or @channelname"
 fi
 unset bot_token chat_id
+
+# SMTP: the shapes Django reads at startup (config/settings/base.py: EMAIL_PORT an integer, EMAIL_USE_TLS a boolean; it
+# refuses to start otherwise), and a sender that is an address. The values are never printed.
+email_port="$(value_of EMAIL_PORT || true)"
+if [ -n "$email_port" ] && ! { [[ "$email_port" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$email_port" -le 65535 ]; }; then
+    problem "EMAIL_PORT must be a port number (empty = 587, STARTTLS)"
+fi
+email_tls="$(value_of EMAIL_USE_TLS || true)"
+email_tls="$(printf '%s' "$email_tls" | tr '[:upper:]' '[:lower:]')"
+case "$email_tls" in
+    "" | true | 1 | yes | on) ;;
+    false | 0 | no | off) echo "NOTE: EMAIL_USE_TLS is off: the SMTP login would cross the network unencrypted. Keep it on." ;;
+    *) problem "EMAIL_USE_TLS must be true or false (empty = true)" ;;
+esac
+from_email="$(value_of DEFAULT_FROM_EMAIL || true)"
+address='[^[:space:]@<>]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
+bare="^$address\$"
+named="^[^<>]*<$address>\$"
+if [ -n "$from_email" ] && ! [[ "$from_email" =~ $bare || "$from_email" =~ $named ]]; then
+    problem "DEFAULT_FROM_EMAIL must be an address, like panel@example.com or Control plane <panel@example.com>"
+fi
+unset email_port email_tls from_email address bare named
 
 repo="$(value_of RELEASES_GITHUB_REPO || true)"
 if [ -z "$repo" ]; then

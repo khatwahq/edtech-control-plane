@@ -284,6 +284,60 @@ def queue_audit_anchor(now=None) -> Notification | None:
     return row
 
 
+TEST_DEDUPE = "notifications.test"
+TEST_LABEL = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+def queue_test_messages(recipient: StaffUser, label: str) -> list[tuple[Notification, bool]]:
+    """One test message on each channel (deploy/RUNBOOK.md step 14, the ``send_test_messages`` host command):
+    Telegram to the configured chat, email to ``recipient`` (an active, activated staff user). Idempotent per
+    ``label``: a second call with the same label queues nothing new and returns the rows of the first, so running the
+    command again never sends twice. Returns (row, queued now) per channel, Telegram first. The rows go through the
+    outbox like any message (retries, failure reporting); the caller may deliver them at once with ``deliver``.
+    Audited once, when something is queued (actor ``host``): the channels only, never an address or a text."""
+    if not isinstance(label, str) or not TEST_LABEL.fullmatch(label):
+        raise ValueError("a test label is 1-32 lower-case letters, digits or dashes")
+    if not recipient.is_active or recipient.activated_at is None:
+        raise ValueError("the recipient must be an active, activated staff user")
+    body = (
+        f"Test message from the control plane at {settings.PUBLIC_BASE_URL} ({label}).\n"
+        "If you can read this, this channel works. Nothing else to do."
+    )
+    wanted = [
+        (Notification.Channel.TELEGRAM, None, f"{TEST_DEDUPE}:{label}:telegram"),
+        (Notification.Channel.EMAIL, recipient, f"{TEST_DEDUPE}:{label}:email:{recipient.pk}"),
+    ]
+    rows: list[tuple[Notification, bool]] = []
+    with transaction.atomic(), audit.batch():
+        for channel, user, dedupe in wanted:
+            # guard: unscoped-ok: host command; the one outbox row of this test label and channel
+            existing = Notification.objects.filter(dedupe=dedupe).first()
+            if existing is not None:
+                rows.append((existing, False))
+                continue
+            try:
+                with transaction.atomic():
+                    # guard: unscoped-ok: host command; a system write of an outbox row
+                    row = Notification.objects.create(
+                        event=Notification.Event.MESSAGE,
+                        severity=Severity.INFO,
+                        channel=channel,
+                        recipient=user,
+                        dedupe=dedupe,
+                        subject="Test message",
+                        body=body,
+                    )
+            except IntegrityError:  # the same label queued at the same moment by another run
+                # guard: unscoped-ok: host command; the row the other run wrote
+                rows.append((Notification.objects.get(dedupe=dedupe), False))
+            else:
+                rows.append((row, True))
+        queued = [str(row.channel) for row, new in rows if new]
+        if queued:
+            audit.record("notification.test_queued", actor=audit.HOST, details={"channels": queued})
+    return rows
+
+
 # --- acknowledging --------------------------------------------------------------------------------------------------
 
 

@@ -301,6 +301,19 @@ def test_server_errors_are_listed_by_count(reader, fleet):
     assert errors == sorted(errors, key=lambda e: -e["count"])
 
 
+def test_ports_reported_as_null_read_unknown_and_no_report_reads_a_dash(reader, fleet):
+    server = fleet.servers["demo-northwind-1"]
+    health = ServerHealth.objects.get(server=server)  # guard: unscoped-ok: test
+    assert row(page_of(reader, fleet, "demo-northwind-1"), "security", "public_port")["value"] == "22, 80, 443"
+    health.current = {**health.current, "detail": {**health.current["detail"], "public_ports": None}}
+    health.save()
+    assert row(page_of(reader, fleet, "demo-northwind-1"), "security", "public_port")["value"] == "unknown"
+    health.current = {**health.current, "detail": {**health.current["detail"], "public_ports": []}}
+    health.save()
+    assert row(page_of(reader, fleet, "demo-northwind-1"), "security", "public_port")["value"] == "none"
+    assert row(page_of(reader, fleet, "demo-spare-1"), "security", "public_port")["value"] == "—"
+
+
 def test_a_server_with_no_data_yet_shows_empty_values(reader, fleet):
     page = page_of(reader, fleet, "demo-spare-1")
     assert page["state"] == "unknown" and page["last_check"] is None

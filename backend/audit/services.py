@@ -123,6 +123,13 @@ def clean_details(action: str, details: dict | None, outcome: str) -> dict:
     return cleaned
 
 
+def _current(action: str) -> str:
+    entry = catalog.get(action)
+    if entry.legacy:
+        raise ValueError(f"{action!r} is a legacy audit action: old events only")
+    return entry.key
+
+
 def _actor(actor) -> tuple[Any, str]:
     if actor is None:
         return None, ANONYMOUS
@@ -156,7 +163,7 @@ def record(
     event = {
         "actor_id": actor_id,
         "actor_label": label,
-        "action": catalog.get(action).key,
+        "action": _current(action),
         "target_type": (target_type or "")[:32],
         "target_id": str(target_id)[:64] if target_id is not None else "",
         "outcome": outcome,

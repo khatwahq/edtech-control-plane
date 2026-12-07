@@ -23,7 +23,11 @@ PROBE = (
 
 
 def _run(settings_module: str, probe: str = PROBE, **env: str) -> subprocess.CompletedProcess:
-    clean = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "POSTGRES_", "DATA_KEK", "TELEGRAM_"))}
+    clean = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("DJANGO_", "POSTGRES_", "DATA_KEK", "SSH_KEK", "TELEGRAM_"))
+    }
     clean.update({"DJANGO_SETTINGS_MODULE": settings_module, **env})
     return subprocess.run(
         [sys.executable, "-c", probe], cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=60, check=False

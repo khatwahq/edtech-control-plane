@@ -228,6 +228,44 @@ work; PRs 3a to 3d need no server and start first. The platform-side prerequisit
 repository's own PRs: the module inventory and gating, the deploy.sh features guard, the verifying `features install`
 command, fail-closed suspension.
 
+### From: Phase 3 PR 3e, the SSH channel (recorded 2026-12-07)
+
+**3e is done except `install_features`.** Built: `remote` with exactly `deploy`, `dry_run` and `bootstrap`; the
+`ssh-worker` (own container and Celery queue `ssh`, the only holder of `SSH_KEK`); `fleet.ServerCredential` with the
+credential guard's one named exception; per-server Ed25519 keys (`manage.py ssh_key`, in the ssh-worker); host-key
+pinning that fails closed with the critical alert `server.host_key_mismatch`; the 1-hour hold and the Owner's revert;
+the bootstrap key's fixed command and its 24 h destruction by beat; the argv corpus; a throwaway-container SSH test
+(docs/DEVELOPMENT.md).
+
+- **TODO(3h): `remote.install_features`** (decision 25; design/phase-3.md §3.6, `features install` with the signed
+  file on stdin). Not built and not stubbed: add it with 3h's delivery, with its own argv-corpus cases, and change
+  `tests/remote/test_surface_and_argv.py`, which today asserts the surface is exactly the three functions.
+- **3f. The deploy engine wraps `remote`.** `remote.deploy`/`dry_run` re-read the server, release, address, pin, key and
+  hold, but not the person, the approval, the job or the `server:<id>` lock (ARCHITECTURE.md §3 re-validation): the
+  Celery tasks (`remote/tasks.py`, not created yet) and those checks come with jobs and deployments. Only the route
+  (`remote.tasks.*` → `ssh`) exists now.
+- **3f / phase 5. The bootstrap bundle upload.** `remote.bootstrap` runs the fixed command but does not upload the
+  bundle or check its sha256 list (WORKFLOWS.md §4): that comes with the onboarding flow, as do the +12 h and +20 h
+  bootstrap-key alerts and the automatic `close` at +20 h. Today the key is destroyed after a successful
+  `harden`/`close` (once root refuses it) or by beat at 24 h.
+- **UI follow-up (needs the owner's screenshot approval; do it before the first real server).**
+  (a) The server form still shows the address and fingerprint fields to `servers.manage` on a planned server (and on
+  a new one), but the API now refuses them there (403 `host_key_permission_required`): the first pin goes through
+  "Change address or host key" like every change (`frontend/src/features/fleet/hostRules.ts`, `ServerForm.tsx`, the
+  read-only note in `ServersPage.tsx` and the `host_key_permission_required` message). (b) The server page shows
+  nothing of the hold yet: the hold's end, the values an Owner's revert would restore, the revert button (Owner,
+  step-up), and the SSH key fingerprints. The API already returns `host_hold_until`, `host_prior_address` and
+  `host_prior_fingerprint`.
+- **Audit names.** `server.host_key_set` (with the hold's end and whether it was a revert) is recorded instead of
+  `servers.host_key_changed`, which stays in the catalog as a legacy name (`legacy=True`: old events keep their label
+  and the log's filter finds them; `record` refuses it).
+- **The ssh-worker holds `SSH_KEK` and the database only** (ARCHITECTURE.md §9). It writes `fleet.SshEvent` rows; the
+  default worker records them, opens the alerts and tells the Owners (`fleet.tasks.chain_ssh_events`).
+- **3f. The registry password never travels through Celery.** The per-deploy pull password must never be a task
+  argument or a task result (both sit in Redis): the ssh-worker mints or fetches it itself, inside the task, and passes
+  it only to `remote.deploy`. A task's result never includes the command's stdout or stderr either (`remote` returns
+  them to the caller; the deploy engine stores only the parsed state and the exit status, never the raw lines).
+
 ### From: Re-verify notes on PR #26, phase 3 design follow-ups (recorded 2026-12-05)
 
 - `docs/design/phase-3.md` §3.5: the bullet that names `features_hold --all` wraps the RESTORE link onto its own
@@ -444,6 +482,8 @@ container list is no value; the rotation and wrong-source alerts are left to the
   **Settled in O4**: the sweep empties `ServerHealth.rules` when it closes the server's alerts.
 - **O2b. An empty port list** (note 6). `[]` reads as "no unexpected port" and clears the alert; the agent must send
   `null` when it cannot read the ports.
+  **Done for the panel side in `edtech-report/2`** (2026-12-07): `security.public_ports` may be `null` (unknown);
+  `null` neither clears nor raises the port alert, and the status page shows "unknown".
 - **Note 8.** An exception in `limits.evaluate` rolls back the report (500); agent-silent catches a repeat. No
   trigger found; keep it in mind if a rule ever reads untyped data.
 - **O2b (platform agent PR). Backup sessions are excluded from three database numbers** (reviewer's question 2,
@@ -459,6 +499,11 @@ container list is no value; the rotation and wrong-source alerts are left to the
   - **A hung `pg_dump` stays visible.** The exclusion applies only while the backup session is younger than a
     ceiling (proposed 6 h); past it the session counts again. A separate "backup running too long" signal is reported
     as well, so a stuck backup is seen before `backup.stale` (26 h).
+  **Done for the panel side in `edtech-report/2`** (Supervisor's approval for Moataz, platform QUESTIONS §20 option A,
+  2026-12-07): the report's `database` carries `backup_role_dedicated`, `backup_session_s` and `backup_overdue`,
+  each nullable, with three warning rules (`backup_role`, `backup_session` at 6 h, `backup_overdue`; design/
+  observability.md §6.3). The panel accepts `/1` and `/2`; the agent moves to `/2` by copying the panel's
+  `report_schema.py` and `schema/report-v2.json` whole (its VENDORED.md rule). The platform side is still open.
 - **Settled (reviewer's question 1, 2026-12-07).** Warning and critical must be strictly ordered (equal is refused;
   reversed for `db_cache_hit`); a save is judged on its final pair. The six rules whose warning and critical minimum
   were both 1 (`db_long_queries`, `db_deadlocks`, `db_locks`, `app_exceptions`, `app_timeouts`, `jobs_failed`) now
@@ -524,8 +569,7 @@ Design gaps in design/observability.md, each for the PR named:
 - **O2. T7 wording** (note 6). SECURITY_AND_PERMISSIONS.md T7 says "No path from a server to the panel" next to a
   server that posts to `/hooks/report/`. Reword it to "no path beyond the ingest endpoint, bounded by
   observability.md §5".
-- **3e. A stale `ServerCredential` clause** (note 7). DATA_MODEL.md says "the others with `DATA_KEK`", but no other
-  kinds are left. Drop it when `ServerCredential` is built.
+- **3e. A stale `ServerCredential` clause** (note 7). Done in PR 3e: DATA_MODEL.md now describes the built model.
 - **Next alerts or accounts change. Personal data in logs** (note 8). The PR #28 note 7 above (`telegram()` logs staff
   email addresses at WARNING) is existing code; fix it soon.
 - **A3 and A4. How the token reaches the agent** (note 9). The agent container runs as non-root and its token file is

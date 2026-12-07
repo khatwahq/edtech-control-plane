@@ -1,0 +1,69 @@
+{
+  "schema": "edtech-report/2",
+  "server": "00000000-0000-4000-8000-000000000001",
+  "stream": "stream-aaaaaaaaaaaaaaaa",
+  "seq": 1,
+  "sent_at": "2027-03-01T10:00:00Z",
+  "age_s": 0,
+  "late": false,
+  "host": {
+    "cpu_pct": 12.5, "cores": 4, "load1": 0.4, "load5": 0.3, "load15": 0.2,
+    "mem_used": 2147483648, "mem_total": 8589934592, "swap_used": 0, "swap_total": 1073741824,
+    "mounts": [
+      {"path": "/", "used": 21474836480, "total": 85899345920, "inodes_used": 120000, "inodes_total": 5000000}
+    ],
+    "disk_busy_pct": 3.0, "disk_read_bps": 1024, "disk_write_bps": 40960,
+    "net_rx_bps": 120000, "net_tx_bps": 340000, "net_errors": 0, "net_drops": 0,
+    "uptime_s": 864000, "os": "Ubuntu 24.04.1 LTS", "kernel": "6.8.0-45-generic", "reboot_required": false
+  },
+  "containers": [
+    {
+      "name": "backend", "image": "ghcr.io/example-owner/lms-backend:v1.4.0",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "state": "running", "health": "healthy", "started_at": "2027-02-20T08:00:00Z",
+      "restarts": 0, "restarts_24h": 0, "cpu_pct": 8.0, "mem_used": 536870912, "mem_limit": 2147483648
+    }
+  ],
+  "docker": {"images": 4294967296, "volumes": 10737418240, "build_cache": 0},
+  "database": {
+    "connected": true, "select1_ms": 1.2, "connections_used": 12, "connections_max": 100, "active": 2, "idle": 10,
+    "idle_in_tx": 0, "long_queries": 0, "cache_hit_pct": 99.6, "deadlocks_24h": 0, "size": 5368709120,
+    "oldest_tx_s": 3, "locks_waiting": 0, "unapplied_migrations": 0,
+    "backup_role_dedicated": true, "backup_session_s": 1260, "backup_overdue": false
+  },
+  "app": {
+    "rpm": 240, "p50_ms": 35.0, "p95_ms": 180.0, "p99_ms": 420.0, "mean_ms": 52.0,
+    "http_4xx": 6, "http_5xx": 0, "exceptions": 0, "timeouts": 0, "cancelled": 1, "active_sessions": 87,
+    "routes": [
+      {"route": "GET /api/courses/<id>/lessons/", "requests": 900, "p95_ms": 210.0, "mean_ms": 60.0, "max_ms": 900.0,
+       "http_4xx": 2, "http_5xx": 0}
+    ],
+    "errors": [
+      {"route": "POST /api/exams/<id>/submit/", "status": 500, "exception": "IntegrityError", "count": 1}
+    ]
+  },
+  "jobs": {
+    "queues": [{"name": "celery", "length": 0}], "tasks_failed_1h": 0, "beat_last_run": "2027-03-01T09:59:00Z",
+    "redis_connected": true, "redis_mem": 52428800, "nginx_up": true, "certbot_timer": true
+  },
+  "security": {
+    "ssh_auth_failures_1h": 14, "fail2ban_banned": 3, "security_updates": 0, "reboot_required": false,
+    "ufw_active": true, "public_ports": [22, 80, 443], "app_failed_signins_1h": 2, "app_locked_accounts_1h": 0
+  },
+  "backups": [
+    {"kind": "nightly", "stamp": "2027-03-01T02:00:00Z", "ok": true, "size": 734003200, "dump_entries": 212}
+  ],
+  "release": {
+    "version": "v1.4.0",
+    "images": [
+      {"name": "ghcr.io/example-owner/lms-backend:v1.4.0",
+       "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+    ],
+    "features": {"version": 3, "expires_at": "2027-12-31T00:00:00Z", "keys": ["exams", "live_classes"], "state": "valid"}
+  },
+  "business": {
+    "students_total": 1200, "active_7d": 640, "active_30d": 980, "registrations_day": 7,
+    "orders": [{"currency": "EUR", "count": 3, "amount": 147.0}],
+    "watch_hours_day": 310.5, "exam_attempts_day": 85, "interactive_answers_day": 1900, "daily_actions": 12000
+  }
+}
