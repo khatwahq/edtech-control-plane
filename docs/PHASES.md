@@ -447,7 +447,7 @@ the signer re-checks `clients.suspend` for them; "Suspension pending" / "Un-susp
 service installed the file and none reports the other state (`deployments.suspension`, `GET
 /api/clients/<id>/suspension/`), with the file sent again every hour (`suspension_retry`); `client.suspended`,
 `client.unsuspended`, `client.suspension_confirmed`; the status is no longer a plain edit (409 `use_suspend_action`);
-the client sheet's badge, note and dialogs. design/phase-3.md §4; SECURITY_AND_PERMISSIONS.md §6.2q.
+the client sheet's badge, note and dialogs. design/phase-3.md §4; SECURITY_AND_PERMISSIONS.md §6.2o.
 
 - **Not built (out of scope):** the platform's suspended mode, latch and marker (P2, §4.3); the support link's delivery
   to the platform (Q12); any platform change; automatic suspension from finance (later, with FINANCE, as a proposal

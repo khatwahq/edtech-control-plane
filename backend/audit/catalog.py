@@ -527,3 +527,5 @@ _register(
     "finance.report_key_revoked", "Monthly report key revoked (its reports marked)", "server_id", "fingerprint",
     "reports_marked",
 )  # fmt: skip
+# server cost per month (PR F3): the month and how many rows were written, never an amount
+_register("finance.cost_months_computed", "Server cost per month computed (beat or host command)", "month", "rows")

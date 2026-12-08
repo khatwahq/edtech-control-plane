@@ -5,7 +5,8 @@ at install (FQ8 is the owner's).
 
 - ``finance.view``: read a client's contracts, their versions and commission terms (F1); the monthly reports' marks
   and the report keys, and the finance alerts (report missing, report conflict), which only its holders and Owners
-  receive (F2); invoices, credit notes and payments later. Never a client's sales: a report's totals and mismatch
+  receive (F2); every server's cost history and cost per month (F3, as ``servers.costs`` does for the servers its
+  holder sees); invoices, credit notes and payments later. Never a client's sales: a report's totals and mismatch
   days, and later the commission base and amount, also need ``clients.business_metrics`` (decision 33).
 - ``finance.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write): contracts,
   contract versions and their commission terms (F1); drafts, issue, void, credit notes, adjustments, rates later.
@@ -14,7 +15,10 @@ at install (FQ8 is the owner's).
 """
 
 PERMISSIONS = [
-    {"key": "finance.view", "label": "See a client's contract, plan and commission terms (never its sales figures)"},
+    {
+        "key": "finance.view",
+        "label": "See a client's contract, plan and commission terms, and what servers cost (never its sales figures)",
+    },
     {
         "key": "finance.manage",
         "label": "Record a client's contracts, contract versions and commission terms",

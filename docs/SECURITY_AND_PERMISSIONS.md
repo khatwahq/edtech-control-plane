@@ -707,7 +707,7 @@ Added after review:
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
-never registered in code (design/finance.md §7.1; as built §6.2o).
+never registered in code (design/finance.md §7.1; as built §6.2p).
 
 **Built in PR 3f (the deploy engine).** `deploy.uat`, `deploy.live` and `deploy.approve` are registered, dangerous,
 with the scope `all` only (`own` waits for a meaning of "own" for deployments). Requesting needs the stage's
@@ -1086,7 +1086,7 @@ purpose: **`features.deliver`**. No new permission: delivering needs **`features
 - **Alerts** (critical, Telegram): a delivery that failed, a mismatch, a renewal not confirmed 1 h after the 10-days
   point, again at 3 days left, and an expired file; each deduplicated per client and cause, resolved on confirmation.
 
-### 6.2q Suspending a client (phase 3 PR 3i; design/phase-3.md §4)
+### 6.2o Suspending a client (phase 3 PR 3i; design/phase-3.md §4)
 
 `fleet/permission_catalog.py` adds **`clients.suspend`**, scope **`all` only**, **dangerous** (the 24 h grant wait,
 decision 32 B; losing it ends the holder's sessions). Owners hold it through the system role. The catalog gives it to
@@ -1110,7 +1110,7 @@ waits 24 h. One new step-up purpose: **`clients.suspend`**.
 - **Deploys** to a suspended client are refused (`client_suspended`, decision 23), at the request, the confirm, the
   run and again in the ssh-worker before it connects.
 
-### 6.2o As built in PR F1 (finance: contracts, no screen; design/finance.md §7)
+### 6.2p As built in PR F1 (finance: contracts, no screen; design/finance.md §7)
 
 `finance/permission_catalog.py` registers four permissions, scope **`all` only** (a client has no account-manager field
 yet). No role holds them at install except the Owner (who holds everything); who else gets them is FQ8.
@@ -1141,7 +1141,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **Suspension stays a person's act.** An import-linter contract forbids `finance` importing `features`, `remote`,
   `deployments` or a network client.
 
-### 6.2p As built in PR F2 (finance: the signed monthly report, no screen; design/finance.md §2, §7)
+### 6.2q As built in PR F2 (finance: the signed monthly report, no screen; design/finance.md §2, §7)
 
 | Action | Who | Server checks |
 | --- | --- | --- |
@@ -1168,6 +1168,23 @@ yet). No role holds them at install except the Owner (who holds everything); who
   `finance.report_key_revoked` (server, fingerprint, the number of reports marked).
 - **F1's write views** check `finance.manage` before reading the request or looking a contract up: a caller without
   it gets 403 (audited as refused), never a 400 or a 404 that would say whether a contract exists.
+
+### 6.2r As built in PR F3 (server cost history, no screen; design/finance.md §1.6)
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| set or clear a server's cost (`POST /api/servers/<id>/cost/`, unchanged) | `servers.costs` (and a server reader, to find it) | as before; the change is also appended to the server's cost history in the same transaction |
+| read a server's cost history (`GET /api/finance/servers/<id>/cost-history/`) | `finance.view` (every server), or `servers.costs` for the servers its holder reads with a server permission (`servers.costs` alone: 404) | — |
+| read a month's cost rows (`GET /api/finance/cost-months/?month=YYYY-MM`, `&server=`, `&client=`) | the same | a closed month written `YYYY-MM` (400 otherwise) |
+| compute a closed month (`manage.py finance_cost_months --month YYYY-MM`; beat on the 2nd, Cairo) | the host, or the system | the month has ended in Cairo |
+
+- **Append-only.** `fleet.ServerCostChange` is never updated or deleted (model, queryset and database triggers); an
+  insert must be the server's next sequence and not in force before its newest change.
+- **Costs, not sales.** These answers carry what the servers cost Khatwa, never a client's business numbers.
+- **No float** in the cost history or in `finance` (guard tests); one rounding per month row, `ROUND_HALF_UP`.
+- **Audit**: the cost endpoint keeps `servers.cost_updated` (field names only); the computation records
+  `finance.cost_months_computed` (the month and the number of rows, never an amount).
+- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4).
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
@@ -1196,7 +1213,7 @@ client's pin change needs a second approval like a live deploy (decision 15), an
 at deploy time. The installed release must then come from the server itself (signed manifest and health checks), not
 from a manual record.
 
-### 6.2n As built in phase 4 PR C1 (crm: prospects, backend only)
+### 6.2s As built in phase 4 PR C1 (crm: prospects, backend only)
 
 docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.py`; none is dangerous.
 
@@ -1235,7 +1252,7 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   `crm.prospect_lost`, `crm.prospect_reopened`, `crm.contact_revealed`): ids, slugs and field names only; never a
   name, a contact, notes or a description.
 
-### 6.2o As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
+### 6.2t As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
 
 docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, notes and follow-ups follow their prospect.
 
