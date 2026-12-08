@@ -422,7 +422,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
         if (servers.length === 0) return <span className="text-xs text-muted-foreground">No server in service.</span>;
         const old = file.state === "superseded" || file.state === "failed";
         return (
-          <ul className="w-[13rem] space-y-2 whitespace-normal break-words text-sm">
+          <ul className="w-[13rem] space-y-2 whitespace-normal break-words pe-3 text-sm">
             {servers.map((server) => {
               const newest = deliveriesOf(deliveries, file.id, server.id)[0];
               return (
