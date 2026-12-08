@@ -307,6 +307,36 @@ _register("features.client_hold_set", "Client put on features hold (host)", "rea
 _register("features.key_generated", "Features signing key generated (host)", "fingerprint", "state")
 _register("features.key_retired", "Features signing key retired (host)", "fingerprint", "previous_state")
 _register("features.key_external_added", "Verify-only features key added (host)", "fingerprint")
+# P-ROT: the signed key-rotation file (design/signer.md §6.1, §6.2). Fingerprints and ids; never a key or a file.
+_register(
+    "features.rotation_requested",
+    "Features key rotation requested for a client (host)",
+    "request_id",
+    "new_fingerprint",
+)
+_register(
+    "features.rotation_signed",
+    "Features key rotation file signed (active key), with its paired file (next key)",
+    "request_id",
+    "rotation_id",
+    "file_id",
+    "old_fingerprint",
+    "new_fingerprint",
+    "expires_at",
+    "sha256",
+)
+_register("features.rotation_delivered", "Features key rotation file delivered", "rotation_id")
+_register(
+    "features.rotation_confirmed", "Features key rotation confirmed by the server", "rotation_id", "new_fingerprint"
+)
+_register("features.rotation_failed", "Features key rotation failed", "rotation_id", "file_id")
+_register(
+    "features.rotation_finished",
+    "Features key rotation finished: the next key is active, the old one retired",
+    "old_fingerprint",
+    "new_fingerprint",
+    "clients",
+)
 
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.

@@ -17,6 +17,14 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
    (``web`` cannot write a hold that the signer accepts); there is no early release;
 4. signs with the one ``active`` key: version ``max(last + 1, now)``, ``issued_at`` now, ``expires_at`` + 30 days;
 5. writes the ``FeatureFile`` and a ``SignEvent`` in one transaction (the default worker chains it into the audit log).
+
+A ``rotation`` request (P-ROT, design/signer.md §6.1, §6.2; created by the host command ``features_key rotate``) is
+always held, and then produces **two** artifacts in that one transaction: the rotation file
+(``edtech-features-rotation/1``) signed by the ``active`` key, and the paired features file, the client's current set
+re-signed by the ``next`` key (only version, issued_at and expires_at change), delivered together in one install (Q7).
+``_unlock`` is the one door to a private key: the ``next`` key opens only for that paired file of a rotation request;
+everything else opens the ``active`` key only. The state changes after delivery (``mark_rotation_delivered``,
+``confirm_rotation``, ``fail_rotation``, ``finish_rotation``) are built here for 3h to call; nothing delivers yet.
 """
 
 from __future__ import annotations
@@ -52,7 +60,7 @@ from vault import services as vault
 
 from . import catalog
 from .exceptions import Invalid
-from .models import SIGN, FeatureFile, FeaturesHold, SignEvent, SigningKey, SigningRequest
+from .models import SIGN, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
 
 logger = logging.getLogger("features.signer")
 
@@ -62,6 +70,11 @@ SIGNING_PREFIX = b"edtech-features/1\n"
 MAX_FILE_BYTES = 64 * 1024
 MAX_INT = 2**63 - 1
 LIFETIME = timedelta(days=30)
+# --- P-ROT: the rotation file (agreed with the platform, Supervisor 16:40; P-ROT.md §4.1) ----------------------------
+ROTATION_FORMAT = "edtech-features-rotation/1"
+ROTATION_PREFIX = b"edtech-features-rotation/1\n"  # its own domain: a features signature never verifies as a rotation
+MAX_ROTATION_LIFETIME = timedelta(days=7)  # the most the platform accepts: expires_at - issued_at <= 7 days
+ROTATION_LIFETIME = MAX_ROTATION_LIFETIME  # what the signer gives a rotation file (never more than the cap)
 RENEW_AT = timedelta(days=10)  # design/phase-3.md §3.6: renewed when 10 days are left
 SUSPENDED_MODE = "suspended_mode"
 KEY_PURPOSE = "features-signing-key"  # with the row id, the associated data of the private key's encryption
@@ -109,8 +122,10 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
     request, its client, kind and requester, the file it would sign, what it removes, and the base it was judged
     against. ``web`` has no SIGN_KEK, so it can neither forge a start (T5) nor keep a valid seal while it rewrites the
     request (another client, kind or set) or revives an old one against a changed base: any difference fails the check
-    and the signer starts the hold again from its own clock, with a new notice."""
+    and the signer starts the hold again from its own clock, with a new notice. A rotation's seal also covers the old
+    and the new key's fingerprints, so a different next key (or active key) after the hold starts it again."""
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-seal").derive(_kek())
+    rotation = [the_plan.old_fingerprint, the_plan.new_fingerprint] if req.kind in (Kind.ROTATION,) else []
     message = json.dumps(
         [
             "features-hold-seal/2",
@@ -123,6 +138,7 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
             the_plan.base.source,
             the_plan.base.version,
             started_at.astimezone(UTC).isoformat(),
+            *rotation,
         ],
         separators=(",", ":"),
     ).encode()
@@ -159,18 +175,22 @@ def load_public_key(text: str) -> bytes:
     return raw
 
 
-def read_signed_payload(raw: bytes, public_raw: bytes) -> dict | None:
+def read_signed_payload(
+    raw: bytes, public_raw: bytes, *, fmt: str = FORMAT, prefix: bytes = SIGNING_PREFIX
+) -> dict | None:
     """The signed payload when ``raw`` is a well-formed file signed by ``public_raw``, else None (the platform's
-    envelope and signature checks, in its order: nothing in the payload is read before the signature is checked)."""
+    envelope and signature checks, in its order: nothing in the payload is read before the signature is checked).
+    ``fmt`` and ``prefix`` are the features file's by default; a rotation file passes ``ROTATION_FORMAT`` and
+    ``ROTATION_PREFIX``."""
     if not isinstance(raw, bytes | bytearray | memoryview) or len(raw) > MAX_FILE_BYTES:
         return None
     try:
         envelope = json.loads(bytes(raw).decode("utf-8"))
-        if not isinstance(envelope, dict) or envelope.get("format") != FORMAT:
+        if not isinstance(envelope, dict) or envelope.get("format") != fmt:
             return None
         payload_bytes = b64url_decode(envelope["payload"])
         signature = b64url_decode(envelope["signature"])
-        Ed25519PublicKey.from_public_bytes(public_raw).verify(signature, SIGNING_PREFIX + payload_bytes)
+        Ed25519PublicKey.from_public_bytes(public_raw).verify(signature, prefix + payload_bytes)
         data = json.loads(payload_bytes.decode("utf-8"))
     except (KeyError, TypeError, ValueError, RecursionError, InvalidSignature, binascii.Error):
         return None
@@ -212,9 +232,59 @@ def build_file(private: Ed25519PrivateKey, *, client: str, version: int, issued_
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
-    signature = private.sign(SIGNING_PREFIX + payload)
-    envelope = {"format": FORMAT, "payload": b64url_encode(payload), "signature": b64url_encode(signature)}
+    return _envelope(FORMAT, private.sign(SIGNING_PREFIX + payload), payload)
+
+
+def _envelope(fmt: str, signature: bytes, payload: bytes) -> bytes:
+    envelope = {"format": fmt, "payload": b64url_encode(payload), "signature": b64url_encode(signature)}
     return (json.dumps(envelope, indent=2) + "\n").encode("utf-8")
+
+
+def build_rotation_file(
+    private: Ed25519PrivateKey,
+    *,
+    client: str,
+    new_public_raw: bytes,
+    issued_at: int,
+    expires_at: int,
+    not_before: int | None = None,
+) -> bytes:
+    """The rotation envelope (``edtech-features-rotation/1``, P-ROT.md §4.1), in the same shape and serialization as
+    ``build_file``: the payload is compact sorted JSON, the signature covers ``ROTATION_PREFIX`` and those bytes.
+    ``private`` is the key the server trusts now; both fingerprints are computed here from the keys, never taken from a
+    caller. Refuses the same key as old and new, a key that is not 32 bytes, times out of order and a lifetime over 7
+    days, so the signer can never write a rotation the platform would refuse for its shape."""
+    old_public_raw = private.public_key().public_bytes_raw()
+    if not isinstance(new_public_raw, bytes) or len(new_public_raw) != 32:
+        raise Refusal("bad_new_key")
+    try:
+        Ed25519PublicKey.from_public_bytes(new_public_raw)
+    except ValueError:
+        raise Refusal("bad_new_key") from None
+    if hmac.compare_digest(old_public_raw, new_public_raw):
+        raise Refusal("same_key", alert=True)
+    not_before = issued_at if not_before is None else not_before
+    times = (issued_at, not_before, expires_at)
+    if any(type(value) is not int or not 0 <= value <= MAX_INT for value in times):
+        raise Refusal("bad_times")
+    if not issued_at <= not_before < expires_at:
+        raise Refusal("bad_times")
+    if expires_at - issued_at > MAX_ROTATION_LIFETIME.total_seconds():
+        raise Refusal("lifetime_too_long", alert=True)
+    payload = json.dumps(
+        {
+            "client": client,
+            "old_fingerprint": fingerprint_of(old_public_raw),
+            "new_public_key": b64url_encode(new_public_raw),
+            "new_fingerprint": fingerprint_of(new_public_raw),
+            "issued_at": issued_at,
+            "not_before": not_before,
+            "expires_at": expires_at,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return _envelope(ROTATION_FORMAT, private.sign(ROTATION_PREFIX + payload), payload)
 
 
 # --- keys (the host command features_key, in the signer container) ------------------------------------------------
@@ -358,6 +428,7 @@ class Base:
     enabled: tuple[str, ...] | None = None
     version: int = 0
     expires_at: int = 0
+    fingerprint: str = ""  # the key whose signature on the base verified: the key the server trusts
 
     @property
     def suspended(self) -> bool:
@@ -373,8 +444,8 @@ def base_of(client: Client) -> Base:
     if reported is not None:
         verified = verify_genuine(reported, client.slug)
         if verified is not None:
-            data = verified[0]
-            return Base("installed", tuple(data["enabled"]), data["version"], data["expires_at"])
+            data, key = verified
+            return Base("installed", tuple(data["enabled"]), data["version"], data["expires_at"], key.fingerprint)
     confirmed_files = FeatureFile.State.CONFIRMED
     # guard: unscoped-ok: the signer reads the client's newest confirmed file, under the client's lock
     confirmed = FeatureFile.objects.filter(client=client, state=confirmed_files).order_by("-version").first()
@@ -383,8 +454,8 @@ def base_of(client: Client) -> Base:
     verified = verify_genuine(bytes(confirmed.content), client.slug)
     if verified is None:
         raise Refusal("base_not_genuine", alert=True)
-    data = verified[0]
-    return Base("confirmed", tuple(data["enabled"]), data["version"], data["expires_at"])
+    data, key = verified
+    return Base("confirmed", tuple(data["enabled"]), data["version"], data["expires_at"], key.fingerprint)
 
 
 # --- the re-checks (design/phase-3.md §3.5; design/signer.md §4, §5) --------------------------------------------------
@@ -396,6 +467,8 @@ class Plan:
     risky: bool
     base: Base
     removed: list[str]
+    old_fingerprint: str = ""  # a rotation: the active key, which signs the rotation file
+    new_fingerprint: str = ""  # a rotation: the next key, which signs the paired features file
 
 
 def _check_requester(req: SigningRequest) -> None:
@@ -430,9 +503,48 @@ def _product(keys) -> list[str]:
         raise Refusal(f"set_{exc.code}") from None
 
 
+def _rotation_keys() -> tuple[SigningKey, SigningKey]:
+    """The active key (it signs the rotation file) and the next key (it signs the paired file). A retired, revoked or
+    external key is never either."""
+    # guard: unscoped-ok: the signer's key rows (public parts), read to plan a rotation
+    rows = {row.state: row for row in SigningKey.objects.filter(state__in=(SigningKey.State.ACTIVE, "next"))}
+    if SigningKey.State.ACTIVE not in rows:
+        raise Refusal("no_active_key", alert=True)
+    if SigningKey.State.NEXT not in rows:
+        raise Refusal("no_next_key", alert=True)
+    return rows[SigningKey.State.ACTIVE], rows[SigningKey.State.NEXT]
+
+
+ROTATING = (RotationFile.State.SIGNED, RotationFile.State.DELIVERED, RotationFile.State.CONFIRMED)
+
+
+def _rotation_under_way(client: Client) -> bool:
+    """A rotation to the current ``next`` key is signed (or delivered, or confirmed) for this client: its server trusts,
+    or is about to trust, the next key, so a file the active key signs would be refused there, and the next key signs
+    nothing but the paired file. Every other signing waits until ``finish_rotation`` (or ``fail_rotation``)."""
+    # guard: unscoped-ok: the next key's fingerprint, for the rotation rule under the client's lock
+    upcoming = SigningKey.objects.filter(state=SigningKey.State.NEXT).values_list("fingerprint", flat=True).first()
+    if upcoming is None:
+        return False
+    # guard: unscoped-ok: the client's rotation files, under its lock
+    return RotationFile.objects.filter(client=client, new_fingerprint=upcoming, state__in=ROTATING).exists()
+
+
+def _plan_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
+    """A rotation re-signs exactly the client's current base set with the next key (as a renewal does), and the
+    server must trust the active key now: its base was verified with it."""
+    active, upcoming = _rotation_keys()
+    if base.enabled is None:
+        raise Refusal("nothing_to_rotate")
+    if base.fingerprint not in (active.fingerprint,):
+        raise Refusal("server_trusts_another_key", alert=True)
+    if base.suspended != (client.status == Client.Status.SUSPENDED):
+        raise Refusal("suspended_mode_mismatch", alert=True)
+    _product(base.enabled)
+    return Plan(list(base.enabled), True, base, [], active.fingerprint, upcoming.fingerprint)
+
+
 def plan(req: SigningRequest, client: Client) -> Plan:
-    if req.kind in (Kind.ROTATION,):
-        raise Refusal("rotation_not_built")  # TODO(P-ROT): rotation files need the platform's rotation format
     if client.status == Client.Status.ARCHIVED:
         raise Refusal("client_archived")
     if req.kind in PERSON_KINDS:
@@ -440,11 +552,16 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     # guard: unscoped-ok: whether the client is on hold, under its lock
     if req.kind not in (Kind.SUSPEND, Kind.UNSUSPEND) and FeaturesHold.objects.filter(client=client).exists():
         raise Refusal("client_on_hold")
+    if _rotation_under_way(client):
+        raise Refusal("rotation_in_progress", alert=True)
     base = base_of(client)
     pending = FeatureFile.State.SIGNED, FeatureFile.State.DELIVERED
     # guard: unscoped-ok: the pending rule, under the client's lock
-    if req.kind in (Kind.SIGN, Kind.RENEWAL) and FeatureFile.objects.filter(client=client, state__in=pending).exists():
+    has_pending = FeatureFile.objects.filter(client=client, state__in=pending).exists()
+    if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION) and has_pending:
         raise Refusal("file_pending")
+    if req.kind in (Kind.ROTATION,):
+        return _plan_rotation(req, client, base)
     suspended = client.status == Client.Status.SUSPENDED
     if req.kind in (Kind.SIGN, Kind.RENEWAL) and base.enabled is not None and base.suspended != suspended:
         raise Refusal("suspended_mode_mismatch", alert=True)  # only a suspend or un-suspend may change it
@@ -485,7 +602,9 @@ def _hold_ended(req: SigningRequest, the_plan: Plan, now: datetime) -> bool | No
 
 
 def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
-    if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND):
+    if req.kind in (Kind.ROTATION,):
+        change = f"key rotation from {the_plan.old_fingerprint} to {the_plan.new_fingerprint}"
+    elif req.kind in (Kind.SUSPEND, Kind.UNSUSPEND):
         change = "suspend" if req.kind in (Kind.SUSPEND,) else "un-suspend"
     else:
         change = "remove " + ", ".join(the_plan.removed) if the_plan.removed else "change suspended mode"
@@ -553,12 +672,47 @@ def next_version(client: Client, now_s: int) -> int:
     return max(last + 1, now_s)
 
 
-def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> FeatureFile:
-    # guard: unscoped-ok: the one active key
-    key = SigningKey.objects.filter(state=SigningKey.State.ACTIVE).first()
+# --- the one door to a private key ------------------------------------------------------------------------------------
+
+FEATURES, ROTATION, PAIRED = "features", "rotation", "paired"  # what a key is unlocked to sign
+
+
+def _key_for(purpose: str, req: SigningRequest) -> SigningKey:
+    """The key row for ``purpose``, locked (``finish_rotation`` takes the same rows): the ``next`` key for the paired
+    file of a rotation request, the one ``active`` key for anything else. Never a retired, revoked or external key."""
+    if purpose in (PAIRED,) and req.kind not in (Kind.ROTATION,):
+        raise Refusal("next_key_outside_rotation", alert=True)
+    state = SigningKey.State.NEXT if purpose in (PAIRED,) else SigningKey.State.ACTIVE
+    # guard: unscoped-ok: the one key of this state, locked
+    key = SigningKey.objects.select_for_update().filter(state=state).first()
     if key is None:
-        raise Refusal("no_active_key", alert=True)
-    private = _private_key(key)
+        raise Refusal(f"no_{state.value}_key", alert=True)
+    return key
+
+
+def _unlock(key: SigningKey, *, purpose: str, req: SigningRequest) -> Ed25519PrivateKey:
+    """The only way the signer decrypts a key to sign. ``FEATURES`` (any features file) and ``ROTATION`` (a rotation
+    file) open the ``active`` key only; ``PAIRED`` opens the ``next`` key only, and only for the features file paired
+    with a rotation file in a ``rotation`` request. A rotation file signed with ``next``, a features file signed with
+    ``next`` outside a rotation, and any ``retired``, ``revoked`` or ``external`` key are refused before decryption."""
+    if purpose not in (FEATURES, ROTATION, PAIRED):
+        raise Refusal("unknown_purpose", alert=True)
+    if purpose in (PAIRED,) and req.kind not in (Kind.ROTATION,):
+        raise Refusal("next_key_outside_rotation", alert=True)
+    wanted = SigningKey.State.NEXT if purpose in (PAIRED,) else SigningKey.State.ACTIVE
+    if key.state not in (wanted,):
+        raise Refusal(f"key_not_{wanted.value}", alert=True)
+    return _private_key(key)
+
+
+def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> FeatureFile:
+    key = _key_for(FEATURES, req)
+    return _write_file(req, client, the_plan, now, key, _unlock(key, purpose=FEATURES, req=req))
+
+
+def _write_file(
+    req: SigningRequest, client: Client, the_plan: Plan, now: datetime, key: SigningKey, private: Ed25519PrivateKey
+) -> FeatureFile:
     now_s = int(now.timestamp())
     version = next_version(client, now_s)
     expires_s = now_s + int(LIFETIME.total_seconds())
@@ -568,6 +722,8 @@ def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) ->
     del private
     if len(content) > MAX_FILE_BYTES:
         raise Refusal("too_large")
+    if read_signed_payload(content, b64url_decode(key.public_key)) is None:
+        raise Refusal("file_does_not_verify", alert=True)  # its own output, checked before it is kept
     row = FeatureFile.objects.create(  # guard: unscoped-ok: the signer's write, under the client's lock
         client=client,
         version=version,
@@ -607,6 +763,62 @@ def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) ->
     return row
 
 
+def _sign_rotation(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> RotationFile:
+    """The two artifacts of a rotation request, after its one hold, in the caller's transaction (Q7): the rotation
+    file signed by the ``active`` key, and the paired features file (the base set; only version, issued_at and
+    expires_at change) signed by the ``next`` key. Both are checked against their keys before they are kept."""
+    active, upcoming = _key_for(ROTATION, req), _key_for(PAIRED, req)
+    if (active.fingerprint, upcoming.fingerprint) != (the_plan.old_fingerprint, the_plan.new_fingerprint):
+        raise Refusal("rotation_keys_changed", alert=True)  # the seal covers them, so this is belt and braces
+    now_s = int(now.timestamp())
+    expires_s = now_s + int(ROTATION_LIFETIME.total_seconds())
+    private = _unlock(active, purpose=ROTATION, req=req)
+    new_public_raw = b64url_decode(upcoming.public_key)
+    content = build_rotation_file(
+        private, client=client.slug, new_public_raw=new_public_raw, issued_at=now_s, expires_at=expires_s
+    )
+    del private
+    if len(content) > MAX_FILE_BYTES:
+        raise Refusal("too_large")
+    checked = read_signed_payload(
+        content, b64url_decode(active.public_key), fmt=ROTATION_FORMAT, prefix=ROTATION_PREFIX
+    )
+    if checked is None or [checked.get("old_fingerprint"), checked.get("new_fingerprint")] != [
+        active.fingerprint,
+        upcoming.fingerprint,
+    ]:
+        raise Refusal("rotation_does_not_verify", alert=True)
+    paired = _write_file(req, client, the_plan, now, upcoming, _unlock(upcoming, purpose=PAIRED, req=req))
+    row = RotationFile.objects.create(  # guard: unscoped-ok: the signer's write, under the client's lock
+        client=client,
+        request=req,
+        paired_file=paired,
+        old_fingerprint=active.fingerprint,
+        new_fingerprint=upcoming.fingerprint,
+        issued_at=datetime.fromtimestamp(now_s, tz=UTC),
+        not_before=datetime.fromtimestamp(now_s, tz=UTC),
+        expires_at=datetime.fromtimestamp(expires_s, tz=UTC),
+        content=content,
+        sha256=hashlib.sha256(content).hexdigest(),
+    )
+    _event(
+        "features.rotation_signed",
+        actor="system",
+        target_type="client",
+        target_ref=client.pk,
+        details={
+            "request_id": req.pk,
+            "rotation_id": row.pk,
+            "file_id": paired.pk,
+            "old_fingerprint": row.old_fingerprint,
+            "new_fingerprint": row.new_fingerprint,
+            "expires_at": row.expires_at,
+            "sha256": row.sha256,
+        },
+    )
+    return row
+
+
 def sign(request_id) -> str:
     """The task ``features.sign(request_id)``: decides one request. Returns the request's state (never a file or a
     key). Safe to call again: a decided request is left alone, a held one is signed only once its hold has ended."""
@@ -634,7 +846,11 @@ def sign(request_id) -> str:
                     return State.HELD
                 if not ended:
                     return State.HELD
-            _sign(req, client, the_plan, now)
+            with transaction.atomic():  # a savepoint: a refusal while signing leaves no half-written pair
+                if req.kind in (Kind.ROTATION,):
+                    _sign_rotation(req, client, the_plan, now)
+                else:
+                    _sign(req, client, the_plan, now)
         except Refusal as refusal:
             _refuse(req, client, refusal, now)
             return State.REFUSED
@@ -687,3 +903,206 @@ def renew_due(now: datetime | None = None) -> int:
         sign(req.pk)
         due += 1
     return due
+
+
+# --- P-ROT: rotation requests (host) and what happens after delivery (3h calls these) --------------------------------
+
+UNDECIDED = (State.PENDING, State.HELD)
+
+
+def _trusting_clients():
+    """The clients whose server installed a panel file (one was confirmed): the servers that trust a panel key, so
+    the ones a rotation must reach. Archived clients are left out."""
+    files = (FeatureFile.State.CONFIRMED, FeatureFile.State.SUPERSEDED)
+    # guard: unscoped-ok: the signer's host command and finish_rotation look at every client that has a file
+    with_file = FeatureFile.objects.filter(state__in=files).values("client_id")
+    # guard: unscoped-ok: the same system read
+    return Client.objects.exclude(status=Client.Status.ARCHIVED).filter(pk__in=with_file)
+
+
+class RotationRefused(Refusal):
+    """``request_rotation`` refused for one client (``slug``); nothing was created for any client."""
+
+    def __init__(self, code: str, slug: str):
+        super().__init__(code)
+        self.slug = slug
+
+
+def request_rotation(*, slug: str | None = None) -> list[SigningRequest]:
+    """The host command ``features_key rotate --client <slug>`` (one client) or ``--all`` (``slug`` None: every
+    client whose server installed a panel file). One ``rotation`` request per client, all or nothing: refused with no
+    ``next`` key, for an unknown or archived client, a client with no confirmed file, or a client with a request
+    waiting (pending or held, of any kind). Never an API (design/signer.md §6.2; phase-3.md §3.3). The requests are
+    queued for the signer at commit, which holds each one for ``FEATURES_HOLD_MINUTES`` and re-checks everything."""
+    created = []
+    with transaction.atomic():
+        # guard: unscoped-ok: the next key, locked while the requests are written
+        upcoming = SigningKey.objects.select_for_update().filter(state=SigningKey.State.NEXT).first()
+        if upcoming is None:
+            raise Refusal("no_next_key")
+        if slug is None:
+            ids = list(_trusting_clients().order_by("slug").values_list("pk", flat=True))
+        else:
+            # guard: unscoped-ok: the client the Owner named on the host
+            row = Client.objects.filter(slug=slug).first()
+            if row is None:
+                raise RotationRefused("unknown_client", slug)
+            if row.status == Client.Status.ARCHIVED:
+                raise RotationRefused("client_archived", slug)
+            if not _trusting_clients().filter(pk=row.pk).exists():
+                raise RotationRefused("nothing_to_rotate", slug)
+            ids = [row.pk]
+        for client_id in ids:
+            # guard: unscoped-ok: the client's row lock (the signer's lock order)
+            client = Client.objects.select_for_update(no_key=True).get(pk=client_id)
+            # guard: unscoped-ok: a request of this client that waits, under its lock
+            if SigningRequest.objects.filter(client=client, state__in=UNDECIDED).exists():
+                raise RotationRefused("request_pending", client.slug)
+            # guard: unscoped-ok: the host command's rotation request (no person: design/signer.md §6.2)
+            req = SigningRequest.objects.create(
+                client=client, kind=Kind.ROTATION, features=[], reason="Planned key rotation (features_key rotate)"
+            )
+            _event(
+                "features.rotation_requested",
+                actor="host",
+                target_type="client",
+                target_ref=client.pk,
+                details={"request_id": req.pk, "new_fingerprint": upcoming.fingerprint},
+            )
+            created.append(req)
+        transaction.on_commit(lambda: [_queue_sign(req.pk) for req in created])
+    return created
+
+
+def _queue_sign(request_id) -> None:
+    from . import tasks
+
+    try:
+        tasks.sign.delay(str(request_id))
+    except Exception:  # the broker is down: the signer's sweep (sign_due) takes it within minutes
+        logger.warning("could not queue features.sign for %s; the signer's sweep will take it", request_id)
+
+
+def _lock_rotation(rotation_id) -> RotationFile:
+    # guard: unscoped-ok: the rotation 3h names, its client locked first (the signer's lock order)
+    client_id = RotationFile.objects.filter(pk=rotation_id).values_list("client_id", flat=True).first()
+    if client_id is None:
+        raise Refusal("unknown_rotation")
+    # guard: unscoped-ok: the client's row lock
+    Client.objects.select_for_update(no_key=True).get(pk=client_id)
+    # guard: unscoped-ok: the rotation row, locked
+    return RotationFile.objects.select_for_update().select_related("paired_file").get(pk=rotation_id)
+
+
+def _rotation_event(action: str, row: RotationFile, **details) -> None:
+    _event(action, actor="system", target_type="client", target_ref=row.client_id, details=details)
+
+
+def mark_rotation_delivered(rotation_id) -> RotationFile:
+    """TODO(3h): called when ``features install`` took the pair (the rotation file and its paired features file, in
+    one install). ``signed`` becomes ``delivered``, for both."""
+    with transaction.atomic():
+        row = _lock_rotation(rotation_id)
+        if row.state not in (RotationFile.State.SIGNED,):
+            raise Refusal("not_deliverable")
+        row.state = RotationFile.State.DELIVERED
+        row.save(update_fields=["state", "updated_at"])
+        paired = row.paired_file
+        if paired.state in (FeatureFile.State.SIGNED,):
+            paired.state = FeatureFile.State.DELIVERED
+            paired.save(update_fields=["state", "updated_at"])
+        _rotation_event("features.rotation_delivered", row, rotation_id=row.pk)
+    return row
+
+
+def confirm_rotation(rotation_id, *, trusted_fingerprint: str) -> RotationFile:
+    """TODO(3h): called with the trusted fingerprint the server's detailed health answer reports (design/signer.md
+    §6.2 step 3). Confirmed only when it is this rotation's new key; any other fingerprint is refused, audited with a
+    critical alert, and changes nothing else. The paired features file is confirmed by 3h's own file confirmation
+    (its version)."""
+    with transaction.atomic():
+        row = _lock_rotation(rotation_id)
+        if row.state not in (RotationFile.State.SIGNED, RotationFile.State.DELIVERED):
+            raise Refusal("not_confirmable")
+        matches = isinstance(trusted_fingerprint, str) and trusted_fingerprint in (row.new_fingerprint,)
+        if matches:
+            row.state, row.confirmed_at = RotationFile.State.CONFIRMED, timezone.now()
+            row.save(update_fields=["state", "confirmed_at", "updated_at"])
+            _rotation_event("features.rotation_confirmed", row, rotation_id=row.pk, new_fingerprint=row.new_fingerprint)
+        else:
+            _event(
+                "features.rotation_confirmed",
+                actor="system",
+                target_type="client",
+                target_ref=row.client_id,
+                outcome=audit.REFUSED,
+                details={
+                    "rotation_id": row.pk,
+                    "new_fingerprint": row.new_fingerprint,
+                    "refusal": "fingerprint_mismatch",
+                },
+                alert_kind=REFUSAL_ALERT,
+                alert_text=f"Key rotation {row.pk} not confirmed: the server reports another trusted key.",
+                alert_dedupe=f"{REFUSAL_ALERT}:rotation:{row.pk}:fingerprint_mismatch",
+            )
+    if not matches:  # raised after the commit, so the refusal's audit event and alert are kept
+        raise Refusal("fingerprint_mismatch", alert=True)
+    return row
+
+
+def fail_rotation(rotation_id) -> RotationFile:
+    """TODO(3h): called when the install of the pair was refused or never happened. The rotation and its paired file
+    become ``failed``, so the client is free for its next signing (with the active key) or a new rotation request."""
+    with transaction.atomic():
+        row = _lock_rotation(rotation_id)
+        if row.state not in (RotationFile.State.SIGNED, RotationFile.State.DELIVERED):
+            raise Refusal("not_failable")
+        row.state = RotationFile.State.FAILED
+        row.save(update_fields=["state", "updated_at"])
+        paired = row.paired_file
+        if paired.state in (FeatureFile.State.SIGNED, FeatureFile.State.DELIVERED):
+            paired.state = FeatureFile.State.FAILED
+            paired.save(update_fields=["state", "updated_at"])
+        _rotation_event("features.rotation_failed", row, rotation_id=row.pk, file_id=paired.pk)
+    return row
+
+
+def finish_rotation() -> SigningKey:
+    """TODO(3h): design/signer.md §6.2 steps 4 and 5, once every server confirms. The ``next`` key becomes
+    ``active`` and the old ``active`` key ``retired`` (kept encrypted; it still verifies old files, never signs), in
+    one transaction. Refused (``rotation_unconfirmed``) while any client whose server installed a panel file has no
+    confirmed rotation from the active key to the next key; nothing changes then."""
+    with transaction.atomic():
+        # guard: unscoped-ok: the signer's two key rows, locked (signings lock the same rows)
+        rows = {r.state: r for r in SigningKey.objects.select_for_update().filter(state__in=("active", "next"))}
+        active, upcoming = rows.get(SigningKey.State.ACTIVE), rows.get(SigningKey.State.NEXT)
+        if active is None:
+            raise Refusal("no_active_key")
+        if upcoming is None:
+            raise Refusal("no_next_key")
+        # guard: unscoped-ok: the confirmed rotations from the active key to the next key
+        confirmed = RotationFile.objects.filter(
+            state=RotationFile.State.CONFIRMED,
+            old_fingerprint=active.fingerprint,
+            new_fingerprint=upcoming.fingerprint,
+        ).values("client_id")
+        clients = _trusting_clients()
+        if clients.exclude(pk__in=confirmed).exists():
+            raise Refusal("rotation_unconfirmed")
+        now = timezone.now()
+        active.state, active.retired_at = SigningKey.State.RETIRED, now
+        active.save(update_fields=["state", "retired_at", "updated_at"])
+        upcoming.state = SigningKey.State.ACTIVE
+        upcoming.save(update_fields=["state", "updated_at"])
+        _event(
+            "features.rotation_finished",
+            actor="system",
+            target_type="signing_key",
+            target_ref=upcoming.pk,
+            details={
+                "old_fingerprint": active.fingerprint,
+                "new_fingerprint": upcoming.fingerprint,
+                "clients": clients.count(),
+            },
+        )
+    return upcoming

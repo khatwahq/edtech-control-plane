@@ -345,8 +345,17 @@ older version of a package and the per-client re-apply; the Packages page and th
   - **TODO(3h). Releasing a hold** (`FeaturesHold`): needs the server's features version from the health answer
     (design/signer.md §5). Until then a held client stays held.
   - **TODO(3h). Delivery and confirmation** (`FeatureFile.state` `delivered`/`confirmed`/`superseded`).
-  - **TODO(P-ROT). Rotation.** `features_key generate --next` exists; signing a rotation (kind `rotation`) is refused
-    `rotation_not_built` until the platform ships its rotation file (design/signer.md §6.4).
+  - **Done (P-ROT, panel side; backend only).** `features_key rotate --client <slug> | --all` writes `rotation`
+    requests. The signer holds each one for 1 h, then signs, in one transaction, the rotation file
+    (`edtech-features-rotation/1`, by the `active` key; `features.RotationFile`) and the paired features file (the
+    client's current set, by the `next` key), linked to the request. The `next` key signs nothing else. The state
+    changes after delivery are built as service functions: `mark_rotation_delivered`, `confirm_rotation`,
+    `fail_rotation`, and `finish_rotation` (`next` becomes `active`, the old key `retired`). design/signer.md §6.5.
+  - **TODO(3h). Delivering a rotation.** Install the pair in one `features install` call, rotation first. Call
+    `mark_rotation_delivered` and `confirm_rotation` with the health answer's trusted fingerprint, then the paired
+    file's own confirmation; call `fail_rotation` when the install is refused. Call `finish_rotation` once every server
+    confirmed. Until 3h, a rotation request ends as a signed pair that nothing delivers, and the client gets no other
+    file meanwhile (`rotation_in_progress`): use `fail_rotation` from a Django shell in the signer to free it.
   - **TODO(3i). Suspend and un-suspend** are signer kinds already (held, re-checked), but no API creates them yet, and
     the signer checks `features.sign` for them; 3i gives them `clients.suspend`.
 - **Platform item (decision 36, S-V1). The shared test vector.** The platform must add the same vector to its own
@@ -354,6 +363,18 @@ older version of a package and the per-client re-apply; the Packages page and th
   `backend/tests/features/vector/`, signed by the Ed25519 key whose seed is `sha256(b"edtech-features test vector
   v1")` (re-derived in the test, never committed). Its `verify` must accept the first and refuse the second
   (`bad_signature`). This repo never edits the platform.
+- **Platform item (P-ROT, S-V7). The shared rotation vector.** The platform commits **the same bytes** in its own
+  tests: the five files of this repo's `backend/tests/features/rotation_vector/`:
+  - `old_public_key.txt` (S-V1's key) and `new_public_key.txt`, whose seed is `sha256(b"edtech-features rotation
+    vector v1")`, re-derived in the test and never committed;
+  - `rotation.json` (signed by the old key, for `vector-client`, issued 1764800000, expires 7 days later);
+  - `features-new-key.json` (S-V1's set, re-signed by the new key, version 1764800001);
+  - `rotation-one-byte-changed.json`.
+
+  Its `verify_rotation` must accept `rotation.json` and refuse the changed copy (`bad_signature`). With the new key,
+  it must accept `features-new-key.json` and refuse S-V1's `features.json`. A features signature must never verify as
+  a rotation, nor the reverse. The panel's port of its rules (`tests/features/platform_verifier.py`) follows P-ROT.md
+  §4.1's order; when the platform's `verify_rotation` lands, the port is changed to match it exactly.
 - **TODO(3d/3h). Days left, confirmation and the file version are not built** (§3.4, decision 30(d)): they need
   signed files, delivery and the server's features state (§3.6). The client sheet and the clients list show none of
   them yet; the clients list's sort by days left comes with them.

@@ -133,12 +133,16 @@ Today a server trusts exactly one key, its `FEATURES_PUBLIC_KEY`, and changing i
 
 ### 6.2 Planned rotation (the panel's key)
 
-1. An Owner runs the host command `features_key rotate --next` on the panel's server. It creates the next key (state
-   `next`) and one rotation `SigningRequest` per client. Rotation is never an API or a screen (phase-3.md §3.3), and
-   the host command needs no step-up because it runs as root on the panel's server.
+1. An Owner runs the host commands `features_key generate --next` (the next key, state `next`) and then `features_key
+   rotate --all` (or `--client <slug>`) on the panel's server: one rotation `SigningRequest` per client. Rotation is
+   never an API or a screen (phase-3.md §3.3), and the host command needs no step-up because it runs as root on the
+   panel's server. *(As built: §6.5.)*
 2. The signer signs each rotation file with the active key, after the §5 hold and its notices. So a planned rotation
-   takes at least one hour per batch; that is the cost of S2, accepted for a rare, planned step.
-3. Each file is delivered and confirmed through the health answer (§3.6 (2): the trusted fingerprint).
+   takes at least one hour per batch; that is the cost of S2, accepted for a rare, planned step. **In the same
+   transaction it signs the paired features file with the `next` key** (Q7, Supervisor 16:40): the client's current
+   set, with only version, issued_at and expires_at changed. Both are installed in one call, so there is no all-OFF
+   window between the new trust and the first new-key file (P-ROT.md C1).
+3. Each pair is delivered and confirmed through the health answer (§3.6 (2): the trusted fingerprint).
 4. When every server confirms, the new key becomes `active`.
 5. The old key is `retired`, kept encrypted for audit only. **The signer refuses to sign with a `retired` or
    `revoked` key.** Renewal verification (§3.5) still accepts a `retired` key's signature on an installed payload, but
@@ -176,6 +180,56 @@ The existing client servers trust the Mac key today, and keep trusting it until 
 **If P-ROT is not built first,** step 2 becomes a root update of `FEATURES_PUBLIC_KEY` on each server: the
 revocation path of §6.3, without any leak. Either way, the Mac key is never imported into the panel.
 
+### 6.5 As built on the panel (P-ROT, panel side; backend only, no delivery)
+
+**The format** is the one agreed with the platform (Supervisor 16:40; the platform's design check P-ROT.md §4.1):
+
+- **Envelope:** `{"format": "edtech-features-rotation/1", "payload": "<b64url>", "signature": "<b64url>"}`, at most
+  65 536 bytes, in the same shape and serialization as the features file (indent 2, final newline).
+- **Signed bytes:** `b"edtech-features-rotation/1\n" + payload`, Ed25519. This is its own domain prefix, so a
+  features signature never verifies as a rotation, and the reverse.
+- **Payload:** compact UTF-8 JSON with sorted keys: `client`, `old_fingerprint`, `new_public_key` (the 32 raw bytes,
+  base64url with no padding, 43 characters), `new_fingerprint`, and `issued_at`, `not_before`, `expires_at` (integer
+  Unix seconds).
+  - `not_before` = `issued_at`, and `expires_at` = `issued_at` + 7 days, the most the platform accepts.
+  - A fingerprint is `sha256:` + the lowercase hex SHA-256 of the 32 raw public key bytes (`SigningKey.fingerprint`).
+- **The order of the platform's checks:** P-ROT.md §4.1, ported in `backend/tests/features/platform_verifier.py`
+  (`verify_rotation`).
+
+**The panel side:**
+
+- **The request.** `features_key rotate --client <slug> | --all` (in the signer container) writes one `rotation`
+  request per client. `--all` means every client that is not archived and whose server installed a panel file. It is
+  all or nothing. It is refused with no `next` key, for an unknown or archived client, for a client with no installed
+  panel file, or for a client with a request waiting (pending or held, of any kind).
+- **The signer's checks.** It holds the request for the §5 hour, and the seal covers the old and new fingerprints. It
+  then re-checks everything:
+  - the client is not archived and not on hold;
+  - there is no pending file;
+  - there is a base, and its signature verified with the `active` key (`server_trusts_another_key` otherwise, for
+    example a server still on the Mac key);
+  - `suspended_mode` agrees with the client's status;
+  - both keys exist.
+- **The two artifacts, in one transaction.** It writes a `RotationFile` (signed by `active`) and its paired
+  `FeatureFile` (signed by `next`), linked to the one request. Each is verified against its key before it is kept,
+  and a refusal part way through leaves neither. Audit: `features.rotation_requested`, `features.file_signed` (kind
+  `rotation`, the next key's fingerprint) and `features.rotation_signed`.
+- **The one door to a private key** (`features.signer._unlock`):
+  - `next` opens only for the paired file of a `rotation` request;
+  - every other file, the rotation file included, opens `active` only;
+  - `retired`, `revoked` and `external` keys never open.
+- **While a client's rotation is signed or confirmed** (and the `next` key is not yet active), every other signing
+  for that client is refused (`rotation_in_progress`, critical alert). Its server trusts, or is about to trust, the new
+  key, and the new key signs nothing but the paired file.
+- **After delivery (3h calls these; nothing delivers yet):**
+  - `mark_rotation_delivered`;
+  - `confirm_rotation(trusted_fingerprint=…)`: refused with a critical alert unless the fingerprint is the new key's;
+  - `fail_rotation`: the pair becomes `failed`, and the client is free again;
+  - `finish_rotation`: `next` becomes `active` and the old key `retired`, once every client whose server installed a
+    panel file has a confirmed rotation from the active key to the next key.
+- **Shared vector:** `backend/tests/features/rotation_vector/` (S-V7). The platform commits the same bytes
+  (PHASES.md).
+
 ## 7. Threat model: what a panel compromise can do
 
 | Who or what is compromised | What they can do | What limits it |
@@ -199,7 +253,7 @@ revocation path of §6.3, without any leak. Either way, the Mac key is never imp
 | S-V4 | every §3.5 refusal and every §5 hold case has a test: removal held, addition not held, suspension held, a migrated server's removal held (not a "first file"), cancel, a sign attempt before the signer's own hold end refused even when a row says otherwise, and a re-check that fails after the hold |
 | S-V5 | the restore drill (#44) restores a panel that can sign again with the offline `SIGN_KEK` alone |
 | S-V6 | two requests for one client at once give two increasing versions, never the same version twice |
-| S-V7 | a rotation file (once P-ROT exists): accepted when signed by the trusted key; refused when signed by another key or naming another client; a later file signed by the old key is refused |
+| S-V7 | a rotation file: accepted when signed by the trusted key; refused when signed by another key or naming another client; a later file signed by the old key is refused. **Built (P-ROT, panel side):** `tests/features/test_rotation_vector.py` (the shared vector and the ported rules) and `tests/features/test_signer_rotation.py` |
 
 ## 9. Decisions for the owner (recommendation in brackets)
 
