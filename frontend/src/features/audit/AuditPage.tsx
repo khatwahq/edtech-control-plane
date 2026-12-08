@@ -15,6 +15,7 @@ import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { cn } from "@/lib/utils";
+import { formatExact } from "@/lib/datetime";
 
 import { cursorOf, useAuditEventsQuery } from "./auditApi";
 import { dayBoundary, toRow, type AuditRow } from "./details";
@@ -47,7 +48,7 @@ function Time({ value }: { value: string }) {
   if (!value || Number.isNaN(moment.getTime())) return <>—</>;
   return (
     <time dateTime={value} title={`${moment.toISOString().replace("T", " ").slice(0, 19)} UTC`}>
-      {moment.toLocaleString()}
+      {formatExact(value)}
     </time>
   );
 }

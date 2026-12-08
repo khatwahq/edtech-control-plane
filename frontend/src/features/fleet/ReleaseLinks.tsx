@@ -12,6 +12,7 @@ import { useMe } from "@/features/auth/useMe";
 import { useGetReleasesQuery } from "@/features/releases/releasesApi";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { formatExact } from "@/lib/datetime";
 
 import { type Attention, type Client, type Server, useSetInstalledMutation, useSetPinMutation } from "./fleetApi";
 import { ATTENTION_TEXT, ELIGIBILITY_TEXT } from "./labels";
@@ -140,7 +141,7 @@ export function InstalledSection({ server, canManage }: { server: Server; canMan
       </p>
       <p className="text-sm text-gray-900">
         {server.installed_release_tag
-          ? <><code dir="ltr">{server.installed_release_tag}</code>{server.installed_recorded_at && <span className="text-gray-500"> · recorded {new Date(server.installed_recorded_at).toLocaleString()}</span>}</>
+          ? <><code dir="ltr">{server.installed_release_tag}</code>{server.installed_recorded_at && <span className="text-gray-500"> · recorded {formatExact(server.installed_recorded_at)}</span>}</>
           : "Not recorded."}
       </p>
       <AttentionNote attention={server.installed_attention} />

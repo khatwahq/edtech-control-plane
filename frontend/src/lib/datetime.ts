@@ -55,6 +55,12 @@ export function formatClock(value: string): string {
   return parts ? `${two(parts.hour)}:${two(parts.minute)}` : "—";
 }
 
+/** "7 Dec 2026": an instant's Cairo calendar day (a list that shows the day only). "—" for none or not a date. */
+export function formatInstantDay(value: string | null | undefined): string {
+  const parts = value ? cairoParts(value) : null;
+  return parts ? `${parts.day} ${MONTHS[parts.month - 1]} ${parts.year}` : "—";
+}
+
 /** "7 Dec": an instant's Cairo calendar day without the year (a chart's axis). */
 export function formatInstantDayShort(value: string): string {
   const parts = cairoParts(value);

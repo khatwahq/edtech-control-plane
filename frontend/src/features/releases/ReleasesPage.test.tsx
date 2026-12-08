@@ -43,6 +43,9 @@ describe("Releases page", () => {
     const banner = within(await screen.findByRole("region", { name: "Release checks" }));
     expect(banner.getByText("GitHub refused the panel's read token. Someone with access to the host has to replace it.")).toBeVisible();
     expect(banner.getByText("3")).toBeVisible();
+    // the last success and the last attempt, Cairo time
+    expect(banner.getByText("30 Nov 2026, 11:00")).toBeVisible();
+    expect(banner.getByText("1 Dec 2026, 11:00")).toBeVisible();
     expect(banner.queryByRole("button", { name: /Check/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
   });

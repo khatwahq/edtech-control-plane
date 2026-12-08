@@ -6,6 +6,7 @@ import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { formatExact } from "@/lib/datetime";
 
 import type { Grant, Permission, Scope } from "./rbacApi";
 
@@ -82,7 +83,7 @@ function PermissionCard({ permission, value, onChange, actorPermissions, grant }
         )}
         {restricted && <p id={`${id}-restricted`} className="text-xs text-gray-600">You can only grant what you hold at this scope.</p>}
         {waitingUntil && Date.parse(waitingUntil) > Date.now() && (
-          <p className="text-xs text-amber-800">Waiting until <time dateTime={waitingUntil}>{new Date(waitingUntil).toLocaleString()}</time></p>
+          <p className="text-xs text-amber-800">Waiting until <time dateTime={waitingUntil}>{formatExact(waitingUntil)}</time></p>
         )}
       </div>
       <Switch checked={Boolean(selected)} disabled={disabled} onCheckedChange={toggle}

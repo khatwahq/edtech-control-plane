@@ -142,6 +142,8 @@ describe("Staff", () => {
     renderStaff("/staff?user=ann", { ...ann, roles: [{ ...roles[0]!, assigned_at: "2025-01-02", effective_at: "2025-01-02" }] });
     const panel = within(await screen.findByRole("dialog"));
     expect(await panel.findByText("Owners are managed with the host commands.")).toBeInTheDocument();
+    // an instant shown as its Cairo day, never "1/2/25"
+    expect(panel.getByText("Invited", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^2 Jan 2025$/);
     expect(panel.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(panel.queryByRole("button", { name: /invitation|deactivate|save roles/i })).not.toBeInTheDocument();
   });

@@ -53,6 +53,7 @@ describe("Audit page", () => {
     expect(within(row).getByText("abc123def456")).toBeInTheDocument();
     expect(within(row).getByText("users.view:all, roles.manage:all")).toBeInTheDocument();
     expect(row.querySelector("time")).toHaveAttribute("title", "2026-12-03 10:15:30 UTC");
+    expect(row.querySelector("time")).toHaveTextContent(/^3 Dec 2026, 12:15$/); // Cairo time
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/audit");
     expect(screen.getByText(/verified on the host/)).toBeInTheDocument();
   });

@@ -1,0 +1,8 @@
+// Dates in the browser's locale and time zone: the guard in lib/noLocaleDates.test.ts must report lines 2 to 6 and 8.
+export const a = new Date(value).toLocaleString();
+export const b = moment.toLocaleString();
+export const c = day.toLocaleDateString(undefined, { dateStyle: "short" });
+export const d = at.toLocaleTimeString("en-GB");
+export const e = new Intl.DateTimeFormat("en-US").format(now);
+export const f = count.toLocaleString(); // a number: allowed
+export const g = row.created_at.toLocaleString();

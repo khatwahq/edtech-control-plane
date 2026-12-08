@@ -82,6 +82,7 @@ describe("Maintenance", () => {
     }));
     const panel = await openServer(user);
     expect(panel.getByText(/disk resize/)).toBeVisible();
+    expect(panel.getByText(/disk resize/)).toHaveTextContent(/until 6 Dec 2026, 14:00$/); // Cairo time
     expect(panel.queryByRole("button", { name: "Start maintenance" })).toBeNull();
     await user.click(panel.getByRole("button", { name: "End maintenance" }));
     const confirm = within(await screen.findByRole("alertdialog"));

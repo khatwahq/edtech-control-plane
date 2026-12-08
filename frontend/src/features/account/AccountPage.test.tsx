@@ -52,6 +52,7 @@ describe("Account page", () => {
     expect(screen.queryByLabelText(/password/i)).toBeNull();
     const list = await screen.findByRole("list", { name: "Signed-in sessions" });
     expect(within(list).getAllByRole("button", { name: "Sign out" })).toHaveLength(1); // not the current session
+    expect(within(list).getByText(/Signed in 3 Dec 2026, 11:00 · last seen 3 Dec 2026, 12:00/)).toBeInTheDocument(); // Cairo time
   });
 
   it("signs out another session", async () => {

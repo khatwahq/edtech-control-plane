@@ -22,6 +22,7 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
+import { formatExact } from "@/lib/datetime";
 
 import {
   type Release,
@@ -125,7 +126,7 @@ function When({
   return Number.isNaN(moment.getTime()) ? (
     <>—</>
   ) : (
-    <time dateTime={value}>{moment.toLocaleString()}</time>
+    <time dateTime={value}>{formatExact(value)}</time>
   );
 }
 

@@ -192,6 +192,7 @@ describe("Server panel: installed release and client names", () => {
     const panel = await openServer(user);
     const installed = within(panel.getByRole("region", { name: "Installed release" }));
     expect(installed.getByText("v1.4.0")).toBeVisible();
+    expect(installed.getByText(/· recorded/)).toHaveTextContent("· recorded 1 Dec 2026, 10:00"); // Cairo time
     expect(installed.getByRole("alert")).toHaveTextContent("tag moved to a different commit");
     expect(installed.queryByLabelText("Record the installed release")).toBeNull();
     expect(panel.getByText("Client A")).toBeVisible();

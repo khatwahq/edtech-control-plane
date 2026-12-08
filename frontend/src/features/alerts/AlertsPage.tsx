@@ -18,6 +18,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
+import { formatExact } from "@/lib/datetime";
 
 import {
   type Alert,
@@ -83,7 +84,7 @@ const DELIVERY_LABEL: Record<DeliveryState, string> = {
 function When({ value, empty = "—" }: { value: string | null; empty?: string }) {
   if (!value) return <>{empty}</>;
   const moment = new Date(value);
-  return Number.isNaN(moment.getTime()) ? <>—</> : <time dateTime={value}>{moment.toLocaleString()}</time>;
+  return Number.isNaN(moment.getTime()) ? <>—</> : <time dateTime={value}>{formatExact(value)}</time>;
 }
 
 function DeliveryFailed() {

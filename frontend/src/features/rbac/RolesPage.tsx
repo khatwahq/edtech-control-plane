@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { formatExact } from "@/lib/datetime";
 
 import { replayMapEdits } from "./merge";
 import { PermissionPicker } from "./PermissionPicker";
@@ -243,7 +244,7 @@ export function RolesPage() {
                       </div>
                       {waiting.map(({ key, effective_at }) => effective_at && (
                         <p key={key} className="text-xs text-gray-500">
-                          {key} · Waiting until <time dateTime={effective_at}>{new Date(effective_at).toLocaleString()}</time>
+                          {key} · Waiting until <time dateTime={effective_at}>{formatExact(effective_at)}</time>
                         </p>
                       ))}
                     </TableCell>

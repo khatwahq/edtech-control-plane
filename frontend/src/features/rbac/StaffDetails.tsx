@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { formatInstantDay } from "@/lib/datetime";
 
 import { replayListEdits, sameMembers } from "./merge";
 import { type StaffUser, staleCurrent, useCancelInvitationMutation, useDeactivateUserMutation, useReinviteUserMutation, useResendInvitationMutation, useSetUserRolesMutation } from "./rbacApi";
@@ -20,7 +21,7 @@ export function StatusBadge({ status }: { status: StaffUser["status"] }) {
 }
 
 export function StaffDate({ value }: { value: string | null }) {
-  return value ? <time dateTime={value}>{new Date(value).toLocaleDateString(undefined, { dateStyle: "short" })}</time> : <>—</>;
+  return value ? <time dateTime={value}>{formatInstantDay(value)}</time> : <>—</>;
 }
 
 export function RoleNames({ roles }: Pick<StaffUser, "roles">) {

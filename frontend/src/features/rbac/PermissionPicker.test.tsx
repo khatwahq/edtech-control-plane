@@ -29,7 +29,7 @@ describe("PermissionPicker", () => {
     const roles = within(screen.getByRole("group", { name: "roles" }));
     expect(roles.getByText("Dangerous")).toBeVisible();
     expect(roles.getByText("Granting it needs a fresh authenticator code, and holders get it only after a 24-hour wait. All Owners are notified.")).toBeVisible();
-    expect(roles.getByText(/Waiting until/)).toHaveTextContent(new Date("2099-01-01T00:00:00Z").toLocaleString());
+    expect(roles.getByText(/Waiting until/)).toHaveTextContent("Waiting until 1 Jan 2099, 02:00");
   });
 
   it("adds a permission, updates its scope, and removes it without losing other grants", async () => {

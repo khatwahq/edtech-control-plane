@@ -15,9 +15,10 @@ import {
 import { RecoveryCodes } from "@/features/auth/RecoveryCodes";
 import { useMe } from "@/features/auth/useMe";
 import { describeApiError } from "@/lib/api/errorMessages";
+import { formatExact } from "@/lib/datetime";
 
 function when(value: string): string {
-  return new Date(value).toLocaleString();
+  return formatExact(value);
 }
 
 /**

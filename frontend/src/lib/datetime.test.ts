@@ -1,6 +1,6 @@
 import {
-  cairoToday, formatClock, formatDay, formatDayShort, formatExact, formatInstantDayShort, formatMonth, formatRelative,
-  formatRelativeDay,
+  cairoToday, formatClock, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
+  formatRelative, formatRelativeDay,
 } from "./datetime";
 
 describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
@@ -15,6 +15,7 @@ describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
     expect(formatExact("2026-12-31T22:30:00Z")).toBe("1 Jan 2027, 00:30");
     expect(formatClock("2026-12-31T22:30:00Z")).toBe("00:30");
     expect(formatInstantDayShort("2026-12-31T22:30:00Z")).toBe("1 Jan");
+    expect(formatInstantDay("2026-12-31T22:30:00Z")).toBe("1 Jan 2027");
   });
 
   it("does not depend on the browser's own time zone", () => {
@@ -46,6 +47,8 @@ describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
     expect(formatDay("2026-13-01")).toBe("—");
     expect(formatDay("7/12/2026")).toBe("—");
     expect(formatMonth("2026-00")).toBe("—");
+    expect(formatInstantDay(null)).toBe("—");
+    expect(formatInstantDay("not a date")).toBe("—");
   });
 
   it("shows calendar days and months without a zone shift", () => {
