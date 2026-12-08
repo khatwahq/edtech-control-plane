@@ -271,9 +271,9 @@ def test_a_lead_assigns_reassigns_and_unassigns_and_each_is_recorded(clock, team
     prospect = fresh(prospect)
     assert _assign(lead, ONE, prospect, None).json()["assignee"] is None
     assert [e.details for e in _assigned_events()] == [
-        {"assignee_id": str(seller.pk), "previous_assignee_id": str(lead.user.pk), "bulk": False},
-        {"assignee_id": str(other.pk), "previous_assignee_id": str(seller.pk), "bulk": True},
-        {"assignee_id": None, "previous_assignee_id": str(other.pk), "bulk": False},
+        {"assignee_id": str(seller.pk), "previous_assignee_id": str(lead.user.pk), "bulk": False, "followups_moved": 0},
+        {"assignee_id": str(other.pk), "previous_assignee_id": str(seller.pk), "bulk": True, "followups_moved": 0},
+        {"assignee_id": None, "previous_assignee_id": str(other.pk), "bulk": False, "followups_moved": 0},
     ]
     assert fresh(prospect).version == 4
 

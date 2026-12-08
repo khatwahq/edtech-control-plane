@@ -352,9 +352,11 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    invitation inserts its own row. Host commands may then take a stronger lock on a row they already hold.
 2. **rbac rows**: `UserRole` rows (the Owner role's rows on host paths, then the target's own), then `Role` rows, by id.
    `update_role` locks the permanent Owner `Role` first to serialize shared-role edits.
-2a. **crm rows** (phase 4 PR C1): `Prospect` rows by ascending id (`FOR NO KEY UPDATE`). A crm path takes no rbac
-   row. An assignment locks the assignee's account row with the actor's at step 1 (so a role change of the assignee
-   waits for it, or is seen by it), then the prospects. The conversion (PR C6) takes the prospect here and then
+2a. **crm rows** (phase 4 PR C1): `Prospect` rows by ascending id (`FOR NO KEY UPDATE`), then (PR C2) `FollowUp`
+   rows by ascending id, only of prospects already locked. A crm path takes no rbac row. An assignment locks the
+   assignee's account row with the actor's at step 1 (so a role change of the assignee waits for it, or is seen by
+   it), then the prospects, then their open follow-ups that move with them; a follow-up naming an assignee locks that
+   account row at step 1 too. Activities are only inserted (append-only), never locked. The conversion (PR C6) takes the prospect here and then
    fleet's `Client` (step 2b), never the other way round.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
    the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.

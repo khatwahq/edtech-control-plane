@@ -1182,6 +1182,43 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   `crm.prospect_lost`, `crm.prospect_reopened`, `crm.contact_revealed`): ids, slugs and field names only; never a
   name, a contact, notes or a description.
 
+### 6.2o As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
+
+docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, notes and follow-ups follow their prospect.
+
+| Permission | Scopes | What it opens |
+| --- | --- | --- |
+| `crm.view` | all, own | `GET /api/crm/prospects/<id>/timeline/` (activities and the stage history), `GET /<id>/follow-ups/`, "My follow-ups" `GET /api/crm/follow-ups/` |
+| `crm.manage` | all, own | also: log an activity (`POST /<id>/activities/`, which may move the stage, complete one follow-up and set the next), a note (`POST /<id>/notes/`), set a follow-up (`POST /<id>/follow-ups/`), and `POST /api/crm/follow-ups/<id>/complete/`, `reschedule/`, `cancel/` |
+| `crm.assign` | all | also: a follow-up assigned to anyone but the prospect's assignee |
+
+- **Scope.** `ProspectActivity` and `FollowUp` are listed through `for_user` with the owner field
+  `prospect__assignee`: under `own`, the activities and follow-ups of the prospects assigned to me, whoever a
+  follow-up's own assignee is. One of a prospect the caller may not see answers 404, as the prospect does. "My
+  follow-ups" is that queryset narrowed to the follow-ups assigned to the caller, so a follow-up assigned to me on a
+  prospect I may not see is not listed and cannot be acted on. Its assignee filter (`anyone` or a person) is accepted
+  only at scope `all`. A write needs `crm.manage` covering the prospect, decided on the locked row (403
+  `permission_denied`, recorded as refused).
+- **A follow-up's assignee is a grant** (§4.1 of the note): the prospect's assignee needs no check; anyone else passes
+  the three checks of an assignment: (1) `crm.assign` (403 `permission_denied`); (2) the assignee holds `crm.view` at
+  scope `all`, since `own` would not show them someone else's prospect (400 `assignee_cannot_see`, also for an unknown
+  or deactivated account); (3) rule 3 (403 `assign_exceeds_actor`). The default assignee is the prospect's, or the
+  actor for an unassigned prospect (then the checks apply).
+- **Reassignment** moves the prospect's open follow-ups assigned to the previous assignee to the new one, in the same
+  transaction (so the previous assignee loses the prospect and its follow-ups together). Unassigning moves none.
+  **Marking lost** cancels every open follow-up of the prospect (`crm.followup_cancelled`, `automatic: true`).
+- **Append-only timeline.** An activity is never edited or deleted: the model, its queryset and database triggers
+  (crm migration 0004) refuse UPDATE, DELETE and TRUNCATE whatever the client; no route edits one. Erasure (PR C8)
+  will narrow the trigger to emptying the text. Activity text, notes and follow-up titles are plain text, shown as
+  text.
+- **Versions.** Complete, reschedule and cancel name the follow-up's `version` (428 `version_required`, 409
+  `stale_version` with the current follow-up). Logging an activity or a note and setting a follow-up are appends and
+  name none, unless the same request moves the stage (the prospect's `version`) or completes a follow-up (its
+  `version`).
+- **Audit** (`crm.activity_logged`, `crm.followup_set`, `crm.followup_done`, `crm.followup_rescheduled`,
+  `crm.followup_cancelled`; `crm.prospect_assigned` gains `followups_moved`): the prospect as the target, ids, kinds
+  and flags only; never an activity's text, a follow-up's title or a contact.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
