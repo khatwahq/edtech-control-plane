@@ -6,7 +6,7 @@ import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail, Server } from "@/features/fleet/fleetApi";
 import type { ClientDeployments, Deployment, DeploymentStep } from "./deploymentsApi";
-import { POLL_MS } from "./logic";
+import { POLL_MS, UNCLEAR_POLL_MS } from "./logic";
 
 const NOW = Date.parse("2026-12-08T10:00:00Z");
 
@@ -455,6 +455,19 @@ describe("The deployment page", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 4); });
     expect(served.gets()).toBe(seen);
     expect(screen.queryByText("Updating every 5 seconds")).toBeNull();
+  });
+
+  it("an unclear end is refreshed slowly, so a forgotten tab does not keep the session alive", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const unclear = { state: "needs_human", result: "unknown", confirm_until: null, started_at: "2026-12-08T09:58:00Z" } as const;
+    const served = servePage([deployment(unclear), deployment(unclear), deployment(unclear)]);
+    renderApp("/deployments/d1", meWith(...DEPLOYER), served.handler);
+    expect(await screen.findByText("Updating every 30 seconds while this tab is open in front")).toBeInTheDocument();
+    const seen = served.gets();
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 3); });
+    expect(served.gets()).toBe(seen);
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNCLEAR_POLL_MS); });
+    await waitFor(() => expect(served.gets()).toBe(seen + 1));
   });
 
   it("shows parsed steps only: no output text reaches the page", async () => {

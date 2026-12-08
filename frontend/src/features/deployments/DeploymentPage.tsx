@@ -29,7 +29,7 @@ import {
   useReconcileDeploymentMutation,
   useRunDeploymentMutation,
 } from "./deploymentsApi";
-import { POLL_MS, deployErrorText, permissionFor, raisedAlert, timeLeft, useNow } from "./logic";
+import { POLL_MS, UNCLEAR_POLL_MS, deployErrorText, permissionFor, raisedAlert, timeLeft, useNow } from "./logic";
 import { DeploymentStateBadge, StepList } from "./parts";
 
 /** The waiting states in which the requester's session must stay live until the ssh-worker claims the run (#60). */
@@ -305,7 +305,10 @@ function Body({ row }: { row: Deployment }) {
           )}
         </div>
         {!final && (
-          <p className="flex items-center gap-2 text-sm text-gray-500"><CircleDashed aria-hidden="true" className="h-4 w-4 animate-spin" />Updating every 5 seconds</p>
+          <p className="flex items-center gap-2 text-sm text-gray-500">
+            <CircleDashed aria-hidden="true" className="h-4 w-4 animate-spin" />
+            {RECONCILABLE_STATES.has(row.state) ? "Updating every 30 seconds while this tab is open in front" : "Updating every 5 seconds"}
+          </p>
         )}
       </header>
 
@@ -381,10 +384,19 @@ function Body({ row }: { row: Deployment }) {
 export function DeploymentPage() {
   const { id = "" } = useParams();
   const [final, setFinal] = useState(false);
-  const query = useGetDeploymentQuery(id, { pollingInterval: final ? 0 : POLL_MS, skipPollingIfUnfocused: false });
+  const [unclear, setUnclear] = useState(false);
+  // Waiting and running states poll every 5 s even in a background tab (the requester's session must stay live until
+  // the run is claimed). An unclear end (unknown, needs human) may never move by itself: poll slowly, and only while
+  // the tab is in front, so a forgotten tab does not keep a session alive for ever.
+  const query = useGetDeploymentQuery(id, {
+    pollingInterval: final ? 0 : unclear ? UNCLEAR_POLL_MS : POLL_MS,
+    skipPollingIfUnfocused: unclear,
+  });
   const row = query.currentData;
   const isFinal = Boolean(row && FINAL_STATES.has(row.state));
   if (isFinal !== final) setFinal(isFinal);
+  const isUnclear = Boolean(row && RECONCILABLE_STATES.has(row.state));
+  if (isUnclear !== unclear) setUnclear(isUnclear);
 
   return (
     <section className="container my-5 min-w-0 space-y-4">

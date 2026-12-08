@@ -9,6 +9,8 @@ import type { Deployment } from "./deploymentsApi";
 
 /** How often the page asks again while something can still change (WORKFLOWS.md §2.4). */
 export const POLL_MS = 5000;
+/** An unclear end (unknown, needs human) may never move by itself: refreshed slowly, and only while the tab is in front. */
+export const UNCLEAR_POLL_MS = 30000;
 
 /** The permission a client's stage needs (deployments.prechecks.permission_for). */
 export function permissionFor(stage: string): string {
