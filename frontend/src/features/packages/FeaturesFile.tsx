@@ -22,6 +22,7 @@ import { formatExact } from "@/lib/datetime";
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
 import { deliveryText, refusalText } from "./refusals";
+import { fileStateLabel } from "./fileStateLabel";
 import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
 import {
   type Deliveries,
@@ -55,13 +56,6 @@ const STATE_VARIANTS: Record<RequestState, "secondary" | "orange" | "success" | 
   cancelled: "silver",
 };
 
-const FILE_STATE_LABELS: Record<string, string> = {
-  signed: "Signed, not delivered",
-  delivered: "Delivered",
-  confirmed: "Confirmed by the server",
-  superseded: "Superseded",
-  failed: "Failed",
-};
 
 /** A request still undecided: the lists are re-read every few seconds until the signer decides it. */
 const UNDECIDED: RequestState[] = ["pending", "held"];
@@ -400,7 +394,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
         return (
           <div className="min-w-[10rem] max-w-[13rem] space-y-1">
             <p className="font-medium">Version <span className="tabular-nums">{file.version}</span></p>
-            <p className="text-xs">{FILE_STATE_LABELS[file.state] ?? file.state}</p>
+            <p className="text-xs">{fileStateLabel(file, deliveries)}</p>
             <p className="text-xs text-muted-foreground">
               {file.package_name ? `${file.package_name}, version ${file.package_version}` : "A custom set"}
               {" · "}<span className="tabular-nums">{count}</span> {count === 1 ? "feature" : "features"}
