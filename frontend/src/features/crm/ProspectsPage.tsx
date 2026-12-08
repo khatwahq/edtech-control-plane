@@ -25,7 +25,7 @@ import {
   type Prospect, type ProspectFilters, useGetAssigneesQuery, useGetCrmOptionsQuery, useGetProspectCountsQuery,
   useGetProspectsQuery, useLookupProspectsMutation,
 } from "./crmApi";
-import { looksLikeContact, shortTime } from "./format";
+import { looksLikeContact, maySearchAsYouType, shortTime } from "./format";
 import { FollowUpStatusPill, StageBadge } from "./look";
 import { AssignDialog } from "./PipelineDialogs";
 import { ProspectEditor } from "./ProspectForm";
@@ -233,7 +233,7 @@ export function ProspectsPage() {
       <div className="flex flex-col h-full">
         <ListToolbar aria-label="Search prospects" placeholder="Name or brand; a phone or email: press Enter"
           value={lookup ?? values.search} onSearch={(text) => void search(text)}
-          searchAsYouType={(text) => !looksLikeContact(text)}
+          searchAsYouType={maySearchAsYouType}
           actions={canManage && <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} />}
           filter={<FilterDrawer groups={filterGroups} values={drawerValues} onApply={apply} count={prospects.currentData?.count} />} />
         {lookup !== null && (

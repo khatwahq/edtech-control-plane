@@ -171,6 +171,19 @@ describe("Prospects list: search and the contact lookup", () => {
     expect(await screen.findByRole("link", { name: "Sample Prospect 1" })).toBeVisible();
   });
 
+  it("a number or an email typed slowly never reaches the URL or a request URL while typing", async () => {
+    const user = userEvent.setup();
+    const { fetch, router } = renderApp("/crm", LEAD, crmServer());
+    const box = await screen.findByRole("searchbox", { name: "Search prospects" });
+    for (const part of ["010", "00", "john.smith"]) {
+      await user.clear(box);
+      await user.type(box, part);
+      await new Promise((resolve) => setTimeout(resolve, 400)); // past the search-as-you-type delay
+      expect(router.state.location.search).toBe("");
+    }
+    expect(urlsOf(fetch)).not.toContain("search=");
+  });
+
   it("an email address is looked up too, and the lookup's 429 is said in words", async () => {
     const user = userEvent.setup();
     renderApp("/crm", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/lookup/" ? apiError(429, "throttled") : undefined)));
