@@ -1,9 +1,9 @@
-# The features signer: design note (status: proposal, for review)
+# The features signer: design note (status: approved, decision 36, 2026-12-08)
 
 This note designs the panel's server-side signer from the owner's principle and requirements of 2026-12-08. It adds
-no code and no key material. The Supervisor reviews it (the owner delegated the technical review). The answers to §9
-become a DECISIONS.md entry that amends decisions 26, 27 and 32 and phase-3.md §3.2, §3.3 and §3.5 where this note
-changes them; until then phase-3.md keeps its text, with a pointer here. The screens come later, with screenshots.
+no code and no key material. The Supervisor approved it under the owner's delegation, with §9's S1–S5 as recommended
+(DECISIONS.md decision 36). Where it changes phase-3.md §3.2, §3.3 and §3.5 and decisions 26, 27 and 32, this note and
+decision 36 win; phase-3.md points here. The screens come later, with screenshots.
 
 ## 1. The principle (owner, 2026-12-08)
 
