@@ -116,8 +116,14 @@ class Deployment(BaseModel):
     mute_until = models.DateTimeField(null=True, blank=True)  # the server's probe down alert is muted until then
     verify_until = models.DateTimeField(null=True, blank=True)
     settled_at = models.DateTimeField(null=True, blank=True)
-    # null: no pull password was made; true: revoked and confirmed; false: not confirmed (a critical alert)
+    # null: no pull password was made; true: revoked and confirmed; false: not confirmed (a critical alert). A run
+    # with no result (hard-killed: ``finally`` skipped) is false too: whether a password was made is not known.
     pull_access_revoked = models.BooleanField(null=True, blank=True)
+    # the requester's session that confirmed it, then the one that asked for the run: the ssh-worker's claim needs it
+    # still live (not revoked, within its absolute and idle timeouts), else ``requester_session_ended``
+    requester_session = models.ForeignKey(
+        "accounts.UserSession", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()

@@ -364,6 +364,24 @@ def require_live_session(session: UserSession | None, user: StaffUser, *, stage:
         raise SessionEnded
 
 
+def session_is_live(session_id, user_id, now=None) -> bool:
+    """Whether ``session_id`` is still a live full session of ``user_id`` by the server-side rules
+    :func:`resolve_session` applies to a request: not revoked, within its absolute and idle timeouts. A read only, for
+    a background task with no request (the deploy engine's ssh-worker claim re-checks the session the person acted in);
+    nothing is revoked here."""
+    if session_id is None:
+        return False
+    # guard: unscoped-ok: a system read of one session row, named by the deployment that recorded it
+    session = UserSession.objects.filter(pk=session_id, user_id=user_id, stage=Stage.FULL).first()
+    now = now or timezone.now()
+    return bool(
+        session is not None
+        and session.revoked_at is None
+        and now < session.expires_at()
+        and now - session.last_seen_at < timedelta(seconds=_conf("SESSION_IDLE_SECONDS"))
+    )
+
+
 def _network(request) -> str:
     return lockout_network(client_ip(request) if request is not None else None)
 

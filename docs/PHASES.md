@@ -296,6 +296,26 @@ Left:
   `reconcile/` on a deployment. Step-up purposes: `deploy.request`, `deploy.confirm`, `deploy.reconcile`.
 - **Scope `own`** for `deploy.uat`/`deploy.live` is not offered (scope `all` only) until "own" is defined.
 
+### From: The follow-ups to PR 3f (#58 review notes; recorded 2026-12-08)
+
+Built: a run with no result (hard-killed, its `finally` skipped) is recorded `pull_access_revoked = false` by the tick
+with the critical `deploy.pull_password_not_revoked` alert (one per deployment); a confirmed revoke of the client's
+account (a late result of that run, or the client's next run) records it confirmed and resolves the alert, and so
+does it for an earlier revoke that was not confirmed. The ssh-worker's claim needs the requester's session (the one
+that confirmed, then asked for the run) still live (`requester_session_ended`). Cancel locks the client first. A
+reconcile re-run checks the release again (withdrawn, integrity alert, mirrored and built for the client, the pin).
+The leak test (tests/deployments/test_leak.py) covers every way a run ends and a server that echoes the password.
+Left:
+
+- **The registry sweep cannot confirm a revoke.** `registry.sweep` replaces a stale password's hash but has no
+  password to try against Zot, and records nothing in the database. So a not-revoked alert stays open after the sweep
+  until a confirmed revoke of the client's account (its next deploy) or a person resolves it after checking the
+  registry. To close it from the sweep, the sweep would need a confirmation it can make without the password (for
+  example, Zot reporting that it reloaded htpasswd) and an outbox row for the default worker.
+- **The session check uses the idle timeout too** (30 minutes): a run that waits longer in the ssh queue behind
+  other deploys is refused unless the person's session stayed in use (the 3g screen should keep polling the
+  deployment while it waits).
+
 ### From: The registry PR, decision 34 (recorded 2026-12-08)
 
 Built: Zot in `deploy/compose.prod.yml`, `deploy/zot/config.json`, the edge's registry host (both modes, and the host
@@ -422,7 +442,7 @@ the bootstrap key's fixed command and its 24 h destruction by beat; the argv cor
   and the log's filter finds them; `record` refuses it).
 - **The ssh-worker holds `SSH_KEK` and the database only** (ARCHITECTURE.md §9). It writes `fleet.SshEvent` rows; the
   default worker records them, opens the alerts and tells the Owners (`fleet.tasks.chain_ssh_events`).
-- **Done in PR 3f (the leak test in tests/deployments/test_flow.py). The registry password never travels through
+- **Done in PR 3f (the leak test in tests/deployments/test_leak.py). The registry password never travels through
   Celery.** The per-deploy pull password must never be a task
   argument or a task result (both sit in Redis): the ssh-worker mints or fetches it itself, inside the task, and passes
   it only to `remote.deploy`. A task's result never includes the command's stdout or stderr either (`remote` returns
