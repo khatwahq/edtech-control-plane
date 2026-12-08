@@ -798,7 +798,7 @@ per name within a minute: check `certificate obtained successfully` three times 
 17.
 
 **Choose the off-site target** (Moataz; open until then, the storage target is a placeholder): an S3-compatible bucket
-at another provider or region than this VPS, with an access key limited to it. Once chosen, do step 16 "Off-site copy"
+at another provider than this VPS and **not at Contabo**, where the client servers are (decision 37), with an access key limited to it. Once chosen, do step 16 "Off-site copy"
 (restic, `/etc/restic/panel.env`, the password in its own note, `offsite.sh`, `offsite-drill.sh`, the cron line).
 Until then, the weekly copy by hand of step 16.
 
