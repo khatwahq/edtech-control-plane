@@ -231,7 +231,7 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 ## 9. Deployment of the control plane itself
 
 - One VPS, Docker Compose: `edge` (Caddy), `spa`, `backend` (gunicorn; `web` above), `worker`, `beat`, `postgres`,
-  `redis`; later `ssh-worker` and `zot`. Ubuntu 22.04 or 24.04 with the same baseline as a client server
+  `redis`, `ssh-worker` (PR 3e) and `zot`, the image registry (decision 34, the registry PR; design/registry.md). Ubuntu 22.04 or 24.04 with the same baseline as a client server
   (platform:SERVER_CONTRACT.md §1, §3).
 - **Until Phase 3** (first deployment, `deploy/RUNBOOK.md`): the owner checks out a merged commit on the server and
   builds the images there from digest-pinned bases (`deploy/compose.prod.yml`); backups are `deploy/scripts/backup.sh`
@@ -251,7 +251,7 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no | no |
-| write access to Zot's htpasswd file (per-deploy pull passwords) | no | no | yes | no |
+| write access to Zot's htpasswd file and its generated config (per-deploy pull passwords, access rules; the `zot-auth` volume) | no | no | yes | no |
 | GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |
 | webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only | DB only |
 
@@ -262,6 +262,16 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   tells the Owners (`fleet.tasks.chain_ssh_events`: beat every minute, and a task sent at commit). A connection is
   refused at once either way; a row that fails to chain stays pending for the next run.
 
+  **The registry, as built** (decision 34; the registry PR). `zot` holds the images (`zot-data`, not backed up) and
+  reads `zot-auth` read-only: htpasswd and its `config.json`. It holds no credential of its own and has one network,
+  `registry` (internal: no route out); the edge serves it at `REGISTRY_DOMAIN` and the ssh-worker reaches it as
+  `http://zot:5000`. The **ssh-worker** is the one writer of `zot-auth` (`remote.registry`, under a file lock): it
+  makes and revokes the per-deploy pull passwords (held in its memory only, never in Celery, a log, an `SshEvent` or
+  the database), and generates Zot's `config.json` from `deploy/zot/config.json` (git) and the clients, at start, when
+  a client is added, archived or restored, and every 10 minutes. Zot reads one htpasswd file only (check V7), so the
+  `mirror` account's hash sits in the file the ssh-worker writes, and the ssh-worker also writes Zot's whole config: a
+  compromised ssh-worker can give itself push rights (T6). Option B (P10) is what limits that. The `worker` gets the
+  `mirror` password and the `registry` network with the mirror PR; today it holds neither.
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.
 - **Fixed egress IP.** It goes into the `from="<cp IP>"` option of each server's edtech-ops (and bootstrap) key line.

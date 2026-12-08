@@ -49,6 +49,7 @@ from .models import (
     SshEvent,
     in_service_server_ids,
 )
+from .validators import RESERVED_SLUGS
 
 HOST_KEY_PURPOSE = "servers.set_host_key"
 HOST_HOLD = timedelta(hours=1)  # SSH jobs wait this long after a change of a server's address or pin (§2.1)
@@ -200,6 +201,8 @@ def _check_domain(domain: str | None, client_pk=None) -> None:
 
 @audit.refusals("clients.created", target_type="client")
 def create_client(actor, *, data: dict, request=None) -> Client:
+    if data.get("slug") in RESERVED_SLUGS:  # the serializer refuses it too; this holds for every caller
+        raise ValidationError({"slug": ["This name is reserved for a service account."]})
     if not data.get(SUPPORT_LINK):
         data = {name: value for name, value in data.items() if name != SUPPORT_LINK}  # none: null, not a field set
     _check_dates(data)
@@ -221,6 +224,7 @@ def create_client(actor, *, data: dict, request=None) -> Client:
             target_id=client.pk,
             details=_client_details(sorted(data), data),
         )
+        transaction.on_commit(_send_registry_sync)
     return client
 
 
@@ -285,7 +289,23 @@ def _set_client_status(actor, client: Client, version, request, *, archive: bool
             _record("clients.archived", request, actor, target_type="client", target_id=client.pk)
         else:
             _record("clients.restored", request, actor, target_type="client", target_id=client.pk)
+        transaction.on_commit(_send_registry_sync)
     return client
+
+
+REGISTRY_SYNC_TASK = "remote.tasks.registry_sync"
+
+
+def _send_registry_sync() -> None:
+    """A client was added, archived or restored: the ssh-worker rewrites the registry's access rules from the clients
+    (remote.registry.sync_access; design/registry.md §2). Sent by name, with no argument: the task reads the clients
+    itself, so whoever sends it can only ask for a resync. Beat runs the same task every 10 minutes."""
+    from celery import current_app
+
+    try:
+        current_app.tasks[REGISTRY_SYNC_TASK].delay()  # by name: fleet does not import remote
+    except Exception:  # the broker is down: beat resyncs within 10 minutes
+        logger.warning("could not queue the registry sync; beat will run it")
 
 
 @audit.refusals("clients.archived", target_type="client", target_arg="client")

@@ -13,6 +13,7 @@ from .models import Client, ClientContact, MaintenanceWindow, Server, attention,
 from .validators import (
     SUPPORT_WHATSAPP_MAX_LENGTH,
     validate_address,
+    validate_client_slug,
     validate_domain,
     validate_fingerprint,
     validate_slug,
@@ -277,7 +278,7 @@ class _ClientFields(ClosedSerializer):
 
 
 class ClientCreateSerializer(_ClientFields):
-    slug = serializers.CharField(max_length=63, validators=[_django(validate_slug)])
+    slug = serializers.CharField(max_length=63, validators=[_django(validate_client_slug)])
 
 
 class ClientUpdateSerializer(_ClientFields):

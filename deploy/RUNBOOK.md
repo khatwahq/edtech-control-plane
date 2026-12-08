@@ -16,8 +16,9 @@ Words used below:
 
 ## 0. Before you start (on your computer)
 
-1. **DNS**: at your DNS provider, create an **A record** for `<domain>`, and one for `hooks.<domain>` (the agents'
-   report host, `HOOKS_DOMAIN`), pointing at the server's IPv4 address. Do **not**
+1. **DNS**: at your DNS provider, create an **A record** for `<domain>`, one for `hooks.<domain>` (the agents'
+   report host, `HOOKS_DOMAIN`) and one for `registry.<domain>` (the image registry, `REGISTRY_DOMAIN`), all pointing
+   at the server's IPv4 address. Do **not**
    create an AAAA (IPv6) record: the panel listens on IPv4 only, and the allowlist (step 20) sees real addresses only on
    IPv4. Check it:
    ```sh
@@ -200,6 +201,8 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
 - `PANEL_DOMAIN=` your `<domain>`, without `https://`.
 - `HOOKS_DOMAIN=` the agents' report host, for example `hooks.<domain>`: give it an A record to this server as well
   (step 0). The edge gets its certificate itself; nothing listens there but the report path.
+- `REGISTRY_DOMAIN=` the image registry's host, for example `registry.<domain>`, with its own A record (step 0). The
+  edge gets its certificate and serves only the registry API there, with no IP allowlist (client servers pull from it).
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`; and `EMAIL_PORT=` if it is not 587.
   If the SMTP password contains `$`, `#`, a space or `"`, write it in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` the platform repository as `owner/name`. Optionally `RELEASES_GITHUB_TOKEN=` (read-only).
@@ -266,8 +269,24 @@ sleep 60; docker compose -f deploy/compose.prod.yml ps --format 'table {{.Servic
 connect as a role that can read and write rows but cannot change tables or the audit log's protections.
 
 **You should see:** the build ends with `Built` lines; migrate ends with `OK` lines (or `No migrations to apply.`); then
-seven services `Up`, `(healthy)` on all except `beat`, and ports **only** on `edge`:
-`0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp`.
+nine services `Up` (with `ssh-worker` and `zot`), `(healthy)` on all except `beat`, and ports **only** on `edge`:
+`0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp`. `docker compose up` also pulls the Zot image (`ghcr.io/project-zot/zot`,
+pinned by digest) the first time.
+
+**The image registry, first start** (decision 34). `zot` waits until the `ssh-worker` is healthy: the ssh-worker writes
+Zot's configuration (`config.json`, generated from `deploy/zot/config.json` and the clients) and an empty `htpasswd`
+into the `zot-auth` volume when it starts. Zot's images go in the `zot-data` volume. Neither volume is backed up
+(deploy/RESTORE.md): the images are copies of GHCR's and are mirrored again; the ssh-worker rewrites `zot-auth` from
+the database. Until the mirror PR there is no image and no `mirror` password, so nothing can pull yet. Check:
+
+```sh
+docker compose -f deploy/compose.prod.yml logs ssh-worker | grep 'registry:' | tail -2
+curl -sS -o /dev/null -w '%{http_code}\n' https://<REGISTRY_DOMAIN>/v2/
+curl -sS -o /dev/null -w '%{http_code}\n' https://<REGISTRY_DOMAIN>/
+```
+
+**You should see:** `registry: access rules written for N client(s)`, then `401` (Zot asks for a password), then `404`
+(nothing but `/v2/` is served there).
 
 The edge gets its certificate from Let's Encrypt within a minute of starting. Check:
 
@@ -671,15 +690,16 @@ RUNBOOK-shared-server.md are not used. `<server-ip>` is the VPS's public IPv4 ad
 | --- | --- | --- | --- |
 | `panel.khatwahq.com` | A | `<server-ip>` | the panel (`PANEL_DOMAIN`) |
 | `hooks.panel.khatwahq.com` | A | `<server-ip>` | the agents' reports (`HOOKS_DOMAIN`), never behind the IP allowlist |
+| `registry.panel.khatwahq.com` | A | `<server-ip>` | the image registry (`REGISTRY_DOMAIN`, decision 34), never behind the IP allowlist |
 
-No AAAA record for either name. If the zone has a CAA record, it must allow `letsencrypt.org`. Wait until both answer
+No AAAA record for any of them. If the zone has a CAA record, it must allow `letsencrypt.org`. Wait until both answer
 before step 11 (the certificates need them):
 
 ```sh
-for n in panel.khatwahq.com hooks.panel.khatwahq.com; do echo "$n A=$(dig +short A $n) AAAA=$(dig +short AAAA $n)"; done
+for n in panel.khatwahq.com hooks.panel.khatwahq.com registry.panel.khatwahq.com; do echo "$n A=$(dig +short A $n) AAAA=$(dig +short AAAA $n)"; done
 ```
 
-**You should see:** `A=<server-ip> AAAA=` on both lines.
+**You should see:** `A=<server-ip> AAAA=` on every line.
 
 **Ports.** In: 22 (SSH), 80 (the certificate challenge and the redirect to HTTPS) and 443, TCP, in ufw (step 5) **and**
 in the provider's own firewall if it has one. Nothing else: postgres, redis and gunicorn publish nothing. Out: 443 (the
@@ -692,6 +712,7 @@ certificates, Telegram, the GitHub release poll), the SMTP port (`EMAIL_PORT`, 5
 | --- | --- |
 | `PANEL_DOMAIN=` | `panel.khatwahq.com` |
 | `HOOKS_DOMAIN=` | `hooks.panel.khatwahq.com` |
+| `REGISTRY_DOMAIN=` | `registry.panel.khatwahq.com` |
 | `PANEL_MODE=` | empty (standalone) |
 | `PANEL_ALLOWED_IPS=` | empty at first; step 20 when you want it |
 | `DJANGO_HSTS_SECONDS=` | empty (300) until step 17 |
@@ -702,7 +723,7 @@ certificates, Telegram, the GitHub release poll), the SMTP port (`EMAIL_PORT`, 5
 The generated lines stay as they are. `deploy/scripts/check-env.sh` must say `OK` before step 11.
 
 **Order on the day:** DNS (both records answer) → steps 1 to 10 → 11 (build, migrate, up; the edge gets one certificate
-per name within a minute: check `certificate obtained successfully` twice in its logs, one for each name) → 12 → 13
+per name within a minute: check `certificate obtained successfully` three times in its logs, one for each name) → 12 → 13
 (the first Owner) → 14 (with the cookie check and the test messages) → 15 → 16 (backup and its cron) → after a week,
 17.
 

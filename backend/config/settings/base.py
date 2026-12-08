@@ -106,6 +106,17 @@ SSH_KEK = env_str("SSH_KEK", "")
 # Never set in production (prod.py refuses it).
 REMOTE_ALLOW_PRIVATE_ADDRESSES = False
 
+# The image registry (decision 34; design/registry.md; remote.registry). Set for the ssh-worker only, by
+# deploy/compose.prod.yml; empty everywhere else, and then every registry call is refused:
+#   REGISTRY_INTERNAL_URL  Zot's address on the deployment's internal network (http://zot:5000), for the login check
+#                          after a password is set or revoked: a compose service name or loopback only, never public.
+#   REGISTRY_AUTH_DIR      the zot-auth volume: htpasswd, Zot's generated config.json, the password ages, the lock.
+#   REGISTRY_BASE_CONFIG   deploy/zot/config.json from git (mounted read-only): Zot's whole configuration but the
+#                          generated access rules and tag retention.
+REGISTRY_INTERNAL_URL = env_str("REGISTRY_INTERNAL_URL", "")
+REGISTRY_AUTH_DIR = env_str("REGISTRY_AUTH_DIR", "")
+REGISTRY_BASE_CONFIG = env_str("REGISTRY_BASE_CONFIG", "")
+
 ACCOUNTS = {
     "SESSION_IDLE_SECONDS": 30 * 60,
     "SESSION_ABSOLUTE_SECONDS": 12 * 60 * 60,
@@ -259,6 +270,11 @@ CELERY_BEAT_SCHEDULE = {
     # phase 3 PR 3e: a one-time bootstrap SSH key is destroyed 24 h after it was issued, whatever happened (WORKFLOWS.md
     # §4). On the default worker on purpose: destroying needs no SSH_KEK and must not wait for the ssh-worker.
     "fleet-bootstrap-key-expiry": {"task": "fleet.tasks.destroy_expired_bootstrap_keys", "schedule": 5 * 60},
+    # the registry (decision 34), on the ssh-worker's queue: a per-deploy pull password left behind by a crash is
+    # revoked once past design/phase-3.md §5.2's deadline; the access rules and tag retention follow the clients (also
+    # sent at once when a client is added, archived or restored). Both do nothing where the registry is not configured.
+    "remote-registry-sweep": {"task": "remote.tasks.registry_sweep", "schedule": 60},
+    "remote-registry-sync": {"task": "remote.tasks.registry_sync", "schedule": 10 * 60},
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
 # workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.

@@ -1,8 +1,7 @@
-# The image registry: design proposal for Q1 (status: proposal, waiting for the owner)
+# The image registry: design for Q1 (status: approved as recommended, decision 34, 2026-12-08)
 
-This note turns OPEN_QUESTIONS.md Q1 and SECURITY_AND_PERMISSIONS.md §4.3 and §4.4 into a plan that can be built, and
-lists what the owner must decide first. It changes no code and decides nothing. Q1 stays open until the owner answers
-§5 below, and the answer becomes a DECISIONS.md entry.
+This note turns OPEN_QUESTIONS.md Q1 and SECURITY_AND_PERMISSIONS.md §4.3 and §4.4 into a plan that can be built. The
+owner approved every decision of §5 as recommended on 2026-12-08 (DECISIONS.md decision 34); Q1 is closed.
 
 **Why now:** the panel's own server (panel.khatwahq.com) is being prepared. The SSH channel (3e) is merged. The deploy
 engine (3f) is the next consumer, and it needs the registry for the per-deploy pull password (§4.3) and the mirror.
@@ -63,6 +62,41 @@ Each is a test in the registry PR, against a pinned Zot in a throwaway container
 | V7 | Zot can read more than one htpasswd file (so the mirror's hash can live where the ssh-worker cannot write) | accept the grant described in §2 |
 | V8 | the exact hosts GHCR and the release-asset download redirect to | name them in D6 |
 
+### 4.1 Results (the registry PR, 2026-12-08)
+
+Run by `deploy/zot/check.sh` (backend/tests/registry_it) against a throwaway Zot v2.1.24 on 127.0.0.1, with
+`deploy/zot/config.json` (GC every 5 s for the test) and the panel's real writer, `remote.registry`. The machine
+could not pull from `ghcr.io` (no registry on the internet was contacted), so the checks ran the **same release's
+binary** (`zot-linux-arm64`, sha256 checked against the release's `checksums.sha256.txt`) in a local container; the
+image in compose.prod.yml is that release's non-root image, pinned by the digest GitHub lists for it.
+
+| # | Result |
+| --- | --- |
+| V1 | **pass.** A new password was accepted 1.3 s after the write, and refused 1.4 to 1.6 s after the revoke, without a restart (Zot polls the file every second). D3 stands: per-deploy passwords. |
+| V2 | **pass.** A client's rules applied 1.6 to 1.7 s after `config.json` was rewritten; archiving removed its rules and its account in 1.6 s. No restart. |
+| V3 | **pass.** `mirror` (`read`+`create`) got 403 on pushing an existing tag with another digest and on every delete; a new tag was 201, and the old tag kept its digest. |
+| V4 | **pass.** A client's `_catalog` lists `edtech/edtech-backend` and its own two repositories only; every path of another client's repositories (tags, manifest by tag and digest, blob) is 403. |
+| V4b | **pass**, with one finding. Another client's layer and manifest digests answer 404 through every own path (frontend, dashboard and the shared backend), with `dedupe` on. A client's push, re-tag and delete are 403, on its own repositories too. Anonymous `/v2/`, `_catalog` and `tags/list` are 401. `mirror` gets 403 on pushing or reading outside `edtech/`, and its catalog lists `edtech/` only. `mirror` and every reserved name are refused by the writer and at client creation. **Finding:** a request with Zot's UI header (`X-ZOT-API-CLIENT: zot-ui`) gets a session cookie that **still works after the password is revoked** (up to its 2 h). The edge therefore drops that header and every cookie on the registry host; through the edge, a revoked password fails, with or without the header, and a cookie alone is 401 (checked). |
+| V5 | **not testable here.** deploy.sh is the platform's; the check's `docker login --password-stdin` + pull part (`ZOT_TEST_DOCKER=1`) could not run: Docker Desktop's daemon cannot reach the host's loopback port, and pointing it elsewhere needs an insecure-registry change to the daemon. To run on the staging server before the first deploy (PHASES.md). |
+| V6 | **pass.** Seven tags pushed to one repository with a client pinned to the oldest: retention removed the second oldest only, kept the pinned tag and the last 5, and GC removed that tag's own layer from the volume while the layer every tag shares stayed. Note: Zot's GC visits one repository per round (about 20 s apart in the test), so with many repositories a removal can take minutes; with `gcInterval` 1h that is fine. N = 5 stands. |
+| V7 | **fail** (expected from Zot's source: `http.auth.htpasswd.path` is one string). `zot verify` refuses a config with two files. So the grant of §2 stands: the `mirror` hash is in the file the ssh-worker writes. Also, since the ssh-worker writes Zot's generated `config.json`, it could change the access rules: the same T6 grant, limited by P10. |
+| V8 | **from docs, unverified until the mirror PR:** GHCR layers from `pkg-containers.githubusercontent.com` (with `ghcr.io`), release assets from `release-assets.githubusercontent.com` ([GitHub: self-hosted runner hosts](https://docs.github.com/en/actions/reference/runners/self-hosted-runners), "packages or containers" and "release assets"). No request was sent to `ghcr.io`. Recorded in decision 34. |
+
+**Who writes `accessControl`:** the ssh-worker, under the same file lock as htpasswd (`remote.registry.sync_access`).
+It generates Zot's whole `config.json` from `deploy/zot/config.json` (git) and the clients that are not archived, and
+writes it only when it changed: when the ssh-worker starts (before Zot, which waits for it), when a client is added,
+archived or restored (a task sent at commit by `fleet`, with no argument), and every 10 minutes (beat, which also
+picks up pins). Consistent with V2: Zot reloads it without a restart. An archived client's htpasswd line goes with it.
+
+**Retention (D4)** is expressed in full: the base policy keeps the 5 most recently pushed tags of every `edtech/`
+repository, and the generated config puts in front of it, per repository, a policy that keeps by name every tag a
+client is pinned to or one of its servers runs (Zot takes the first policy that matches a repository, and within it
+the first tag rule that matches a tag).
+
+**Rate limit:** stock Caddy has no rate limiter (it is a plugin), so on a standalone server the limit is Zot's own (20
+requests a second over all clients) plus a CPU cap of half a core on the zot container; on a shared server host nginx
+also limits per address. A per-address Caddy limit needs a custom Caddy build (PHASES.md).
+
 ## 5. Decisions for the owner (recommendation in brackets)
 
 - **D1. Where the registry runs.** [On the panel's VPS, as in §2.] Alternative: a separate small VPS, which isolates the
@@ -79,7 +113,7 @@ Each is a test in the registry PR, against a pinned Zot in a throwaway container
 ## 6. Order of work once decided
 
 1. The registry PR: Zot in compose.prod.yml, the Caddy site block, the config in git, the htpasswd writer in the
-   ssh-worker, and tests V1–V8 (with V4b) on a throwaway Zot, and the reserved-slug check.
+   ssh-worker, and tests V1–V8 (with V4b) on a throwaway Zot, and the reserved-slug check. **Built** (§4.1).
 2. The mirror PR: `release.mirror` with skopeo, the mirror rules and their alerts.
 3. 3f (deploy engine) uses both.
 

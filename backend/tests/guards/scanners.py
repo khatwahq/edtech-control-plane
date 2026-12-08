@@ -936,27 +936,29 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
     return violations
 
 
-# --- 12. network code only in releases.github, notifications.telegram and monitoring.probes ---------------------------
+# --- 12. network code only in releases.github, notifications.telegram, monitoring.probes, remote.transport, remote.zot
 #
 # DECISIONS.md decision 18: the modules that talk to a network service are ``releases.github`` (GitHub's API, one
 # fixed host), since phase 3 PR 3a ``notifications.telegram`` (Telegram's API, one fixed host; decision 12), and since
 # observability O1 ``monitoring.probes`` (the registered client servers: the IP on the record, HTTPS only, no
-# redirects, no credentials; ``scan_probe_targets`` below checks how it connects), and since phase 3 PR 3e
-# ``remote.transport`` (SSH to the registered client servers, the pinned host key only; decision 25).
+# redirects, no credentials; ``scan_probe_targets`` below checks how it connects), since phase 3 PR 3e
+# ``remote.transport`` (SSH to the registered client servers, the pinned host key only; decision 25), and since the
+# registry PR ``remote.zot`` (the login check against Zot's INTERNAL address, a compose service name or loopback;
+# an internal service of the deployment, not an outbound destination; decision 34).
 # Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded) importing a network
 # client fails. Email goes through Django's mail backend, which the guard does not see (an indirect import).
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
 NETWORK_MODULES_ALLOWED = frozenset(
-    {"releases/github.py", "notifications/telegram.py", "monitoring/probes.py", "remote/transport.py"}
+    {"releases/github.py", "notifications/telegram.py", "monitoring/probes.py", "remote/transport.py", "remote/zot.py"}
 )
 _NETWORK_ROOTS = {"socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc",
                   "telnetlib", "asyncssh", "paramiko", "websocket", "websockets", "pycurl"}  # fmt: skip
 _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "urllib.robotparser"}
 
 
-_NETWORK_HOMES = "releases.github, notifications.telegram, monitoring.probes and remote.transport"
+_NETWORK_HOMES = "releases.github, notifications.telegram, monitoring.probes, remote.transport and remote.zot"
 
 
 def _network_module(name: str) -> bool:

@@ -17,6 +17,7 @@ from core.querysets import ScopedManager, ScopedQuerySet
 from releases.models import Release
 
 from .validators import (
+    RESERVED_SLUGS,  # noqa: F401  (re-exported: the registry's reserved account names, remote)
     SUPPORT_WHATSAPP_MAX_LENGTH,
     validate_address,
     validate_domain,

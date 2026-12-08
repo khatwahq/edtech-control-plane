@@ -18,6 +18,20 @@ def validate_slug(value: str) -> None:
         raise ValidationError("Lower-case letters, digits and single hyphens only.", code="invalid_slug")
 
 
+# A client's slug is also its account name in the image registry (SECURITY_AND_PERMISSIONS.md §4.3; decision 34), so
+# the registry's service account (`mirror`) and the names Zot or a later service could use are never a client's
+# slug: otherwise that client would share the service's account. The registry writer (remote.registry) refuses them
+# too, whatever the database holds.
+RESERVED_SLUGS = frozenset({"mirror", "admin", "administrator", "anonymous", "root", "zot", "registry", "edtech"})
+
+
+def validate_client_slug(value: str) -> None:
+    """A client's slug: :func:`validate_slug`, and never a reserved registry account name."""
+    validate_slug(value)
+    if value in RESERVED_SLUGS:
+        raise ValidationError("This name is reserved for a service account.", code="reserved_slug")
+
+
 def validate_fingerprint(value: str) -> None:
     if not FINGERPRINT.match(value or ""):
         raise ValidationError(

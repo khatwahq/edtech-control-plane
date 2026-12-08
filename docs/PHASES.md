@@ -143,6 +143,17 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 ## Before first real use
 
+### From: Owner decisions (recorded 2026-12-08)
+
+- **The client lock is one epic** (decision 35): (P1) **3h**, delivery of signed features files over the 3e channel,
+  using the panel's server-side signer (design note: PR #50); (P2) the platform's suspended mode (the
+  platform builds it); (MAIN) **3i**, "suspend client" in the panel, wiring P1 and P2. Each client's Support WhatsApp
+  group link travels with the delivered file, for the staff dashboard's "contact Khatwa Support" alert.
+- **Order of the panel's work** (decision 35): the registry PR (decision 34, checks V1–V8 on a throwaway Zot), the
+  signer design note (reviewed by the Supervisor, delegated by the owner), the WhatsApp link, the mirror PR, then 3h.
+- **Registry outbound hosts** (decision 34, D6): the registry PR confirms the exact redirect hosts behind `ghcr.io` and
+  the release-asset download (V8) and writes them into decision 34.
+
 ### From: Proxy mode on a shared server, PR #22 (recorded 2026-12-04)
 
 - Proxy mode trusts every local process: anything on the server that can reach `127.0.0.1:PANEL_LOCAL_PORT` can set
@@ -259,6 +270,31 @@ any server and nothing calls WhatsApp.
   "contact Khatwa Support" in its alert. It needs the platform's part (OPEN_QUESTIONS.md Q12): the field in the
   delivered payload, and the alert UI that shows it. Delivery keeps it out of the audit log, log lines and task
   arguments, as today.
+
+### From: The registry PR, decision 34 (recorded 2026-12-08)
+
+Built: Zot in `deploy/compose.prod.yml`, `deploy/zot/config.json`, the edge's registry host (both modes, and the host
+nginx template), the htpasswd writer and the generated access rules in the ssh-worker (`remote.registry`), the reserved
+slugs, and checks V1-V7 on a throwaway Zot (`deploy/zot/check.sh`; results in design/registry.md §4). Left:
+
+- **The mirror PR restores the mirror's hash.** After a rebuild or a restore, `zot-auth` has no `mirror` line. The
+  mirror PR writes it from the mirror password in the `worker`'s env (a bcrypt hash, through a path the ssh-worker
+  owns, or a one-shot command run by an Owner; to design there), gives the `worker` the `registry` network and pushes
+  on the internal address (`http://zot:5000`), never through the edge (1 MB body limit there).
+- **The mirror PR re-mirrors after a loss** (deploy/RESTORE.md): every tag a client is pinned to or a server runs.
+- **3f calls the writer.** `remote.registry.set_password(slug)` before `remote.services.deploy`, and
+  `remote.registry.revoke(slug, password)` after it, whatever the result, in the same ssh-worker task; record
+  `deployment.pull_password_revoked` (no password) from the result. Nothing is wired today.
+- **V5 on a real server.** deploy.sh's `docker login --password-stdin` and pull against the registry, on the staging
+  server, before the first client deploy. The local check could not run docker against the throwaway Zot.
+- **V8 hosts into decision 34 and the guards.** The mirror PR confirms `pkg-containers.githubusercontent.com` (GHCR
+  layers) and `release-assets.githubusercontent.com` (release assets), both from GitHub's docs, and adds them with
+  `ghcr.io` to the import-linter contract and the network guard for the `worker` only.
+- **A Caddy rate limit, if wanted.** Stock Caddy has none; Zot's limit (20 requests a second over all clients) and its
+  CPU cap stand in on a standalone server. A per-address limit needs a Caddy build with the rate-limit plugin (a new
+  supply-chain item: owner's call).
+- **Zot updates.** The image is pinned by digest (v2.1.24-nonroot); a new Zot release is a PR that re-runs
+  `deploy/zot/check.sh` against the new image.
 
 ### From: Phase 3 PR 3d, the package part without signing (recorded 2026-12-08)
 
@@ -398,7 +434,7 @@ Nothing to do:
 
 ### From: Later (not scheduled)
 
-- Zot htpasswd write locking: deploys on different servers may write the file at once; one lock or one writer task is enough.
+- ~~Zot htpasswd write locking~~: done in the registry PR (one writer, `remote.registry`, under a file lock).
 - A holder count lowered by a recent suspension or TOTP reset keeps "approval still required": closes the 2-person suspension
   route; needs a rule for how long.
 
