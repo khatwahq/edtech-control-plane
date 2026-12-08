@@ -248,6 +248,11 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
             }
         )
         fields = _changed(client, changes, CLIENT_FIELDS)
+        if set(fields) & set(CONTRACT_DATES) and _has_finance_contract(client):
+            raise Conflict(
+                "The contract dates follow the client's contract in Finance: change the contract there.",
+                "contract_managed_by_finance",
+            )
         rbac.require_session(actor, request)
         if "domain" in fields:
             _check_domain(changes["domain"], client.pk)
@@ -318,6 +323,38 @@ def archive_client(actor, client: Client, *, version: int | None, request=None) 
 @audit.refusals("clients.restored", target_type="client", target_arg="client")
 def restore_client(actor, client: Client, *, version: int | None, request=None) -> Client:
     return _set_client_status(actor, client, version, request, archive=False)
+
+
+# --- the contract dates, mirrored from finance (design/finance.md §1.1) -----------------------------------------------
+
+CONTRACT_DATES = ("contract_start", "contract_end")
+
+
+def _has_finance_contract(client: Client) -> bool:
+    """True once the client has a contract in finance: from then on its contract dates are finance's read-only mirror
+    (409 ``contract_managed_by_finance`` on a direct edit). Read through the relation's name: fleet imports no finance
+    code."""
+    # guard: unscoped-ok: asks only whether the locked client has a contract row; nothing is shown
+    return Client.objects.filter(pk=client.pk, finance_contracts__isnull=False).exists()
+
+
+def mirror_contract_dates(client: Client, *, start, end) -> bool:
+    """Writes the client's ``contract_start`` and ``contract_end`` from its contract in finance. Only finance calls it,
+    inside its own write's transaction and with ``client`` locked (step 2b) by it; the caller's audit event covers the
+    change. Raises the version when a date changes, so an edit made on the old dates is stale. ``Conflict
+    support_before_contract`` when the client's support end would precede the new start (the database refuses it
+    too). Returns True when a date changed."""
+    if start is not None and client.support_until is not None and client.support_until < start:
+        raise Conflict(
+            "The client's support end is before this contract's start: change the support end first.",
+            "support_before_contract",
+        )
+    if (client.contract_start, client.contract_end) == (start, end):
+        return False
+    client.contract_start, client.contract_end = start, end
+    client.version += 1
+    client.save(update_fields=[*CONTRACT_DATES, "version", "updated_at"])
+    return True
 
 
 # --- contacts: personal data, written only under their client's row, which they version -------------------------------

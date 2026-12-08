@@ -70,10 +70,10 @@ every account that existed before. No Invitation table: SECURITY_AND_PERMISSIONS
 | *transitions* | code in v0: the allowed moves and their checks (§2.1) | editable transitions are in the Later list |
 | `Client` | slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`, = platform `clients/<slug>`), name, legal_name, kind (`customer`/`internal`), → pipeline_stage, stage (`uat`/`live`, null before the first deploy), live_approval (`auto`/`always_two`/`single`, default `auto`), live_approval_pending, live_approval_effective_at, live_approval_requested_by → StaffUser, account_manager → StaffUser, assignees (M2M), domain, archived_at | `kind=internal` = our staging server (decision 3). `live_approval`: decision 15; set only with `clients.live_approval` (Owner), any change effective 24 h later (rule 11) |
 | `Contact` | → Client, name, role, phone, email, is_primary | personal data, scoped like the client |
-| `Contract` | → Client, number, signed_at, starts_on, ends_on, amount, currency, document, status | |
+| `Contract` | replaced by finance's `Contract` and `ContractVersion` (design/finance.md §1.1; as built: "Finance as built" below) | |
 | `SupportPeriod` | → Client, → Contract (nullable), starts_on, ends_on, after_end (`stop_updates`/`keep_updating`), pinned_version (nullable) | decision 7; built in phase 2 because deploys need it |
-| `Subscription` | → Client, plan, amount, currency, period, starts_on, renews_on, status | |
-| `Payment` | → Client, → Subscription/Contract (nullable), kind (`payment`/`refund`/`adjustment`), amount, currency, paid_on, method, reference, recorded_by, receipt | manual (decision 5); immutable after 24 h |
+| `Subscription` | replaced by the plan on a `ContractVersion` (design/finance.md §1.1) | |
+| `Payment` | replaced by finance's `Payment` (design/finance.md §1.3; PR F4): immutable from creation, a reversal row instead of an edit (FQ10 confirms), no receipt file | manual (decision 5) |
 | `Note`, `Todo`, `Reminder` | as named; Reminder → target (generic), remind_at, → StaffUser, sent_at | |
 | `Activity` | → Client, at, actor, verb, object (generic), summary | the per-client timeline. **Separate from the audit log**: see below |
 
@@ -118,7 +118,7 @@ The rows above are the design. PR 2a builds clients and servers as data only (no
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Client` | name, slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`), kind (`customer`/`internal`), stage (`uat`/`live`, default `uat`; read-only in the API), status (`active`/`suspended`/`archived`), support_policy (`stop`/`continue`, default `stop`), support_until, contract_start, contract_end (dates, optional), notes (1000 characters), version | `support_until` and `contract_end` may not precede `contract_start` (validation and database checks). Archived, never deleted; archived clients are hidden from lists unless asked for. The pinned release: see "Clients and servers linked to releases" below |
+| `Client` | name, slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`), kind (`customer`/`internal`), stage (`uat`/`live`, default `uat`; read-only in the API), status (`active`/`suspended`/`archived`), support_policy (`stop`/`continue`, default `stop`), support_until, contract_start, contract_end (dates, optional), notes (1000 characters), version | `support_until` and `contract_end` may not precede `contract_start` (validation and database checks). Once the client has a contract in finance (PR F1), `contract_start` and `contract_end` are finance's read-only mirror: a direct edit answers 409 `contract_managed_by_finance` ("Finance as built" below). Archived, never deleted; archived clients are hidden from lists unless asked for. The pinned release: see "Clients and servers linked to releases" below |
 | `ClientContact` | → Client, name, email, phone, role_label | personal data: shown with the client's permissions, never in the audit log. Written only under the client's row lock; a contact change raises the client's version. Removing a contact deletes it |
 | `Server` | label (unique, slug form), provider, region, address (an IP address or a fully qualified host name), os, vcpu, ram_mb, disk_gb, status (`planned` → `provisioned` → `ready` → `decommissioned`, forward only, `decommissioned` reachable from any status and terminal), renewal_date, ssh_host_key_fingerprint (public, OpenSSH `SHA256:` form), notes, → Client (nullable: inventory), archived_at, version | a server belongs to at most one client; a client may have several. Assignable only to a client that is not archived. The server of a `live` client that is `active` cannot be taken off it, decommissioned or archived (409 `client_live`) until the client is suspended or archived. After `planned`, only `servers.set_host_key` changes the address or the fingerprint |
 
@@ -196,6 +196,22 @@ O1 adds entered inventory facts to fleet and the outside probe. Reported facts a
 | `LostReason` | slug, name, order, requires_description, is_active | seeded: `not_interested`, `price`, `chose_other_provider`, `no_response`, `not_a_fit`, `timing`, `other` (requires a description) |
 | `Source` | slug, name, order, is_active | seeded: `referral`, `facebook`, `instagram`, `whatsapp`, `website`, `event`, `outreach`, `other` |
 | `Prospect` | name, brand_name, subject, → Source (by slug), notes, → Stage (by slug), → assignee (StaffUser, nullable: the `own` owner field), → created_by, → LostReason (by slug), lost_description, lost_at, → converted_client (`fleet.Client`, unique), converted_at, → converted_by, phone / whatsapp / email (each `*_key_version`, `*_nonce`, `*_ciphertext` under DATA_KEK and a keyed `*_digest`), version | check constraints: the lost reason and time exactly on the `lost` stage (and no description elsewhere); the converted client and time exactly on `converted` (so nothing reaches `converted` before the conversion, PR C6); each contact stored whole or not at all. `PROTECT` everywhere: never deleted. `fleet` keeps no field pointing back |
+### Finance as built (PR F1, app `finance`; design/finance.md §1.1)
+
+F1 builds the contract part only: no invoice, payment, monthly report, server cost or dashboard yet (PRs F2 to F8).
+Every amount is an integer of minor units with an ISO 4217 code; rates are integer basis points; no float exists in
+the app (a guard test).
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Contract` | → Client (`PROTECT`), number (40 characters, the reference on the signed paper, unique per client), ends_on (null: open-ended), end_reason (500 characters), ended_by, ended_at, created_by, version | one per signed agreement; its terms live in its versions. Created with its first version. `ends_on` is set once, with a reason and a step-up, on or after its newest version's start. A client's contracts never overlap (a new one starts after every earlier one has ended). Never deleted; a database trigger keeps its client, its number and its end once set |
+| `ContractVersion` | → Contract, version (1, 2, …), starts_on, plan (100 characters), → features `Package` (nullable, display only), base_fee_minor (≥ 0, null: none), currency, billing_period (`month`), payment_terms_days (null: no code sets it until FQ7 is answered), signed_on, supersedes (→ the previous version), created_by | **append-only**: no update or delete through the model, its queryset or any database client (triggers refuse UPDATE, DELETE and TRUNCATE). Unique (contract, version) and (contract, starts_on); an insert trigger accepts only the next number starting strictly after the newest version, so one version is in force on any day. A version's end is derived, never stored: the day before its successor's start, else the contract's `ends_on` |
+| `CommissionTerms` | → ContractVersion (one-to-one; absent: no commission), model (`percent`/`flat`/`tiered`/`hybrid`), rate_bp (0–10 000, null), tiers (≤ 10 `{from_minor, rate_bp}`, strictly increasing, tiered only), minimum_minor, cap_minor (≥ 0, null; cap ≥ minimum), base (`paid_orders`), currency, created_by | written with its version and append-only like it. **No default**: no rate, minimum, cap or tier in code, settings, fixtures or migrations (guard tests). Terms without a rate (no `rate_bp` and no tier) mean no commission line (`finance.models.commission_terms_in_force`) |
+
+**The client's dates.** `Client.contract_start` and `contract_end` mirror the client's newest contract (its first
+version's start and its end), written by the finance service through `fleet.services.mirror_contract_dates` in the
+same transaction, raising the client's version. A contract that would start after the client's `support_until` is
+refused (409 `support_before_contract`).
 
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
@@ -227,7 +243,7 @@ decides how the two combine when a deployment is requested.
 unless `include_archived=true`, searched by name; `truncated` is true when more matched. Open to client and server
 readers (the server pages need names); it never carries contacts, notes, dates or the slug.
 
-Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Subscription/Payment/Note/Todo/Activity`,
+Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Payment/Note/Todo/Activity`,
 `Release 1─* ReleaseImage/ReleaseMigration`, `Server 1─* ServerCredential/Deployment`, `Deployment 1─* DeploymentStep`, `Deployment 1─2 Job`,
 `Deployment 0─* Approval`, `StaffUser *─* Role` via `UserRole`.
 

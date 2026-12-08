@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "features",
     "deployments",
     "crm",
+    "finance",
 ]
 
 MIDDLEWARE = [

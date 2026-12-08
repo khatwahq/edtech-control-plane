@@ -2,6 +2,7 @@
 
 import ast
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -139,6 +140,10 @@ def test_catalog_is_exactly_what_is_built():
         "crm.assign",
         "crm.erase",
         "pipeline.configure",
+        "finance.view",
+        "finance.manage",
+        "finance.record_payment",
+        "finance.revenue",
     }
 
 
@@ -622,3 +627,64 @@ def test_proof_sign_kek_and_ed25519_guards_catch_bad_examples():
     assert s.imports_ed25519("from cryptography.hazmat.primitives.asymmetric import ed25519\n")
     assert s.imports_ed25519("import cryptography.hazmat.primitives.asymmetric.ed25519 as e\n")
     assert not s.imports_ed25519("from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n")
+
+
+# finance: integers of minor units, and no rate the contract does not carry (design/finance.md §3.3, §9.5) --------
+
+
+def test_finance_has_no_float():
+    files = list(s.finance_python_files())
+    assert any(p.name == "models.py" for p in files) and any("migrations" in p.parts for p in files)
+    assert [v for path in files for v in s.scan_finance_floats(_read(path), path)] == []
+
+
+def test_finance_writes_no_rate_and_settings_hold_none():
+    from django.conf import settings
+
+    files = list(s.finance_python_files())
+    assert [v for path in files for v in s.scan_finance_literal_rates(_read(path), path)] == []
+    assert [name for name in dir(settings) if re.search(r"COMMISSION|FINANCE|RATE_BP", name)] == []
+
+
+def test_proof_finance_float_guard_catches_bad_examples():
+    bad = (
+        "x = 0.5\n"
+        "y = float(amount)\n"
+        "class M(models.Model):\n"
+        "    a = models.FloatField()\n"
+        "from django.db.models import FloatField\n"
+        "b = FloatField()\n"
+    )
+    lines = sorted(int(v.split(":")[1]) for v in s.scan_finance_floats(bad, Path("finance/bad.py")))
+    assert lines == [1, 2, 4, 6], lines
+    assert s.scan_finance_floats("x = 5\ny = Decimal(amount)\nz = int(v)\n", Path("finance/ok.py")) == []
+
+
+def test_proof_finance_rate_guard_catches_bad_examples():
+    bad = (
+        "rate_bp = 500\n"  # 1
+        "DEFAULT_COMMISSION_RATE: int = 250\n"  # 2
+        "rate_bp = models.PositiveIntegerField(default=500, null=True)\n"  # 3
+        "fields = [('rate_bp', models.PositiveIntegerField(default=500))]\n"  # 4
+        "CommissionTerms.objects.create(rate_bp=500)\n"  # 5
+        "terms = {'rate_bp': 500}\n"  # 6
+        "rate = data.get('rate_bp', 500)\n"  # 7
+        "rate = terms.rate_bp or 500\n"  # 8
+        "rate = 500 if terms.rate_bp is None else terms.rate_bp\n"  # 9
+        "minimum_minor = 100000\n"  # 10
+        "tiers = [{'from_minor': 0, 'rate_bp': 300}]\n"  # 11
+        "rate = getattr(terms, 'rate_bp', 500)\n"  # 12
+    )
+    lines = sorted({int(v.split(":")[1]) for v in s.scan_finance_literal_rates(bad, Path("finance/bad.py"))})
+    assert lines == list(range(1, 13)), lines
+    ok = (
+        "MAX_BASIS_POINTS = 10_000\n"
+        "rate_bp = WholeNumber(min_value=0, max_value=MAX_BASIS_POINTS, required=False, allow_null=True)\n"
+        "version = models.PositiveIntegerField(default=1)\n"
+        "MAX_TIERS = 10\n"
+        "c = models.CheckConstraint(condition=Q(rate_bp__lte=MAX_BASIS_POINTS) | Q(cap_minor__gte=0), name='n')\n"
+        "q = models.Q(('minimum_minor__gte', 0), ('rate_bp__lte', 10000), _connector='OR')\n"
+        "rate = terms.rate_bp\n"
+        "if terms.rate_bp is None:\n    pass\n"
+    )
+    assert s.scan_finance_literal_rates(ok, Path("finance/ok.py")) == []
