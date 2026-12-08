@@ -181,3 +181,14 @@ def fetch() -> Fetched:
             continue
         entries[tag] = Entry(tag, shas[tag], published, release["prerelease"], url)
     return Fetched(sorted(entries.values(), key=lambda entry: entry.tag), ignored)
+
+
+def repository() -> str:
+    """The configured repository (``owner/name``), checked; ``FetchError(not_configured)`` otherwise. For the mirror
+    (releases.mirror), which reads one release and its ``release.json`` from the same repository with the same token."""
+    return _repository()
+
+
+def request_headers() -> dict[str, str]:
+    """The headers of a request to ``api.github.com``: the token, if set, in Authorization (checked first)."""
+    return _headers()

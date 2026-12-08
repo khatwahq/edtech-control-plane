@@ -16,8 +16,9 @@ Words used below:
 
 ## 0. Before you start (on your computer)
 
-1. **DNS**: at your DNS provider, create an **A record** for `<domain>`, and one for `hooks.<domain>` (the agents'
-   report host, `HOOKS_DOMAIN`), pointing at the server's IPv4 address. Do **not**
+1. **DNS**: at your DNS provider, create an **A record** for `<domain>`, one for `hooks.<domain>` (the agents'
+   report host, `HOOKS_DOMAIN`) and one for `registry.<domain>` (the image registry, `REGISTRY_DOMAIN`), all pointing
+   at the server's IPv4 address. Do **not**
    create an AAAA (IPv6) record: the panel listens on IPv4 only, and the allowlist (step 20) sees real addresses only on
    IPv4. Check it:
    ```sh
@@ -179,13 +180,17 @@ git log -1 --format='%H %s'
 
 ## 8. Generate the secrets
 
+The registry's `mirror` password is stored with its bcrypt hash, which `htpasswd` makes (Ubuntu's `apache2-utils`):
+
 ```sh
+apt-get install -y apache2-utils
 cd /opt/control-plane
 deploy/scripts/generate-secrets.sh
 ```
 
 **You should see:** `Created /opt/control-plane/deploy/.env (mode 600).`, then the list of generated names (values are
-never printed) and the list you fill in next.
+never printed) and the list you fill in next. `no bcrypt tool` means the first line did not run: run it, then the
+script again.
 
 If it says `already exists`: the secrets were made before. That is fine, do **not** delete the file; go to step 9.
 
@@ -200,6 +205,8 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
 - `PANEL_DOMAIN=` your `<domain>`, without `https://`.
 - `HOOKS_DOMAIN=` the agents' report host, for example `hooks.<domain>`: give it an A record to this server as well
   (step 0). The edge gets its certificate itself; nothing listens there but the report path.
+- `REGISTRY_DOMAIN=` the image registry's host, for example `registry.<domain>`, with its own A record (step 0). The
+  edge gets its certificate and serves only the registry API there, with no IP allowlist (client servers pull from it).
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`; and `EMAIL_PORT=` if it is not 587.
   If the SMTP password contains `$`, `#`, a space or `"`, write it in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` the platform repository as `owner/name`. Optionally `RELEASES_GITHUB_TOKEN=` (read-only).
@@ -208,9 +215,13 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
   numeric id (it starts with `-100` for a channel or a supergroup). The backend does not start without both. Keep the
   token in your password manager too; never paste it into a chat or a ticket.
 
+- `GHCR_USERNAME=` and `GHCR_TOKEN=`, only if the platform's images on GHCR are private: see "The GHCR mirror" below
+  (step 18b). Leave both empty for public images.
+
 Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `SSH_KEK`, `POSTGRES_PASSWORD`,
-`POSTGRES_APP_PASSWORD`) as they are. `SSH_KEK` encrypts the panel's per-server SSH keys; only the `ssh-worker`
-container gets it.
+`POSTGRES_APP_PASSWORD`, `REGISTRY_MIRROR_PASSWORD`, `REGISTRY_MIRROR_HTPASSWD_HASH`) as they are. `SSH_KEK` encrypts
+the panel's per-server SSH keys; only the `ssh-worker` container gets it. The mirror password goes to the `worker`
+only, and its hash (in single quotes: it contains `$`) to the `ssh-worker` only.
 Save with `Ctrl+O`, `Enter`, `Ctrl+X`. Then:
 
 ```sh
@@ -266,8 +277,24 @@ sleep 60; docker compose -f deploy/compose.prod.yml ps --format 'table {{.Servic
 connect as a role that can read and write rows but cannot change tables or the audit log's protections.
 
 **You should see:** the build ends with `Built` lines; migrate ends with `OK` lines (or `No migrations to apply.`); then
-seven services `Up`, `(healthy)` on all except `beat`, and ports **only** on `edge`:
-`0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp`.
+nine services `Up` (with `ssh-worker` and `zot`), `(healthy)` on all except `beat`, and ports **only** on `edge`:
+`0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp`. `docker compose up` also pulls the Zot image (`ghcr.io/project-zot/zot`,
+pinned by digest) the first time.
+
+**The image registry, first start** (decision 34). `zot` waits until the `ssh-worker` is healthy: the ssh-worker writes
+Zot's configuration (`config.json`, generated from `deploy/zot/config.json` and the clients) and an empty `htpasswd`
+into the `zot-auth` volume when it starts. Zot's images go in the `zot-data` volume. Neither volume is backed up
+(deploy/RESTORE.md): the images are copies of GHCR's and are mirrored again; the ssh-worker rewrites `zot-auth` from
+the database. Until the mirror PR there is no image and no `mirror` password, so nothing can pull yet. Check:
+
+```sh
+docker compose -f deploy/compose.prod.yml logs ssh-worker | grep 'registry:' | tail -2
+curl -sS -o /dev/null -w '%{http_code}\n' https://<REGISTRY_DOMAIN>/v2/
+curl -sS -o /dev/null -w '%{http_code}\n' https://<REGISTRY_DOMAIN>/
+```
+
+**You should see:** `registry: access rules written for N client(s)`, then `401` (Zot asks for a password), then `404`
+(nothing but `/v2/` is served there).
 
 The edge gets its certificate from Let's Encrypt within a minute of starting. Check:
 
@@ -519,6 +546,20 @@ fi
 **before** the update: without `SSH_KEK` the panel's SSH keys cannot be read after a restore. If you skip this, the
 update stops at check-env (exit 6) with `FIX: SSH_KEK is missing from the file`, and nothing is built.
 
+**Once, for the first update that contains the GHCR mirror (decision 34).** That version adds the registry's
+`mirror` password and its hash to `deploy/.env` (a new install gets them from step 8). On an existing install, add them
+before the update; the values are never shown:
+
+```sh
+cd /opt/control-plane
+apt-get install -y apache2-utils
+deploy/scripts/add-mirror-secret.sh
+```
+
+**You should see:** `Added (values not shown): REGISTRY_MIRROR_PASSWORD REGISTRY_MIRROR_HTPASSWD_HASH` (or `already
+set`). Then make a new offline copy of `deploy/.env` (step 10). If you skip this, the update stops at check-env with
+`FIX: REGISTRY_MIRROR_PASSWORD is missing from the file`, and nothing is built.
+
 You are given a new `<commit>` (merged, CI green). First the dry run, which changes nothing (no backup, no fetch, no
 checkout, no build): it checks the hash, the tools, that the checkout has no local changes, and `deploy/.env`.
 
@@ -586,6 +627,54 @@ all services `Up` and healthy as in step 11. `UPDATE STOPPED` means the same as 
 **To go back** to the previous commit (`update.sh` refuses an older commit on purpose):
 `git checkout --detach <previous commit>`, then the build and `up -d` lines of the fallback. Do not run `migrate`
 backwards without asking: a migration that changed data may need the backup (RESTORE.md).
+
+## 18b. The GHCR mirror (copying a release's images into the panel's registry)
+
+The panel's registry (`REGISTRY_DOMAIN`) holds copies of the platform's images; client servers pull from it at deploy
+time. The `worker` copies a release's images from GHCR into it **by digest** (docs/SECURITY_AND_PERMISSIONS.md §4.3).
+Nothing here touches a client server.
+
+**The GHCR token** (only if the platform's GHCR packages are private; docs/OPEN_QUESTIONS.md Q4). On GitHub, as an
+account that can read the platform's packages, make a token that can only **read packages**: a fine-grained token, if
+GitHub lets it read the packages; otherwise a classic token with only the `read:packages` scope, expiring in 90 days.
+Put it in `deploy/.env` with the account's name (`nano deploy/.env`), keep it in your password manager, never in a
+chat or a ticket:
+
+```
+GHCR_USERNAME=<the GitHub account>
+GHCR_TOKEN=<the token>
+```
+
+Then `deploy/scripts/check-env.sh` (`OK`) and `docker compose -f deploy/compose.prod.yml up -d worker`. Write the expiry
+date in your calendar: rotate it every 90 days the same way (a new token, the line replaced, `up -d worker`, the old
+token deleted on GitHub).
+
+**The first mirror.** Poll first, so the panel knows the tag, then mirror it:
+
+```sh
+cd /opt/control-plane
+docker compose -f deploy/compose.prod.yml exec worker python manage.py poll_releases
+docker compose -f deploy/compose.prod.yml exec worker python manage.py mirror_release <tag>; echo "exit $?"
+```
+
+**You should see:** `mirrored <tag>: images=<n> copied=<n> present=0 skipped_clients=<n>` and `exit 0`. `images` is the
+backend plus two per client of the panel that the release was built for; `skipped_clients` counts clients of the
+release the panel does not have (nothing of theirs is copied). Run it again: `copied=0 present=<n>` (a tag is never
+copied twice). Staff with `releases.manage` can ask for the same from the panel's API; every run is in the audit log
+(`release.mirrored`, `release.mirror_refused`).
+
+If it ends with `CommandError`:
+
+| Line | Meaning | What to do |
+| --- | --- | --- |
+| `failed: not_configured` | `REGISTRY_MIRROR_PASSWORD`, `RELEASES_GITHUB_REPO` or the GHCR pair is missing or malformed in the worker | `deploy/scripts/check-env.sh`, fix, `up -d worker` |
+| `failed: network`, `unauthorized`, `not_found` | GitHub's API did not answer, refused the token, or has no such release | check `RELEASES_GITHUB_REPO`/`RELEASES_GITHUB_TOKEN`; run it again later |
+| `failed: no_release_json`, `redirect` | the release has no single `release.json`, or GitHub sent the download to a host the panel does not allow | tell the developer (the allowed host is decision 34's) |
+| `failed: registry_unreadable`, `copy_failed` | skopeo could not read or write: GHCR refused the token (private packages need the GHCR pair), or zot refused the `mirror` login | `docker compose -f deploy/compose.prod.yml logs --tail 50 zot ssh-worker`; if the mirror's login fails, check that the two `REGISTRY_MIRROR_*` lines were made together (`add-mirror-secret.sh`) and `up -d ssh-worker worker` |
+| `refused: withdrawn`, `tag_moved` | the release is withdrawn, or its tag moved on GitHub | a release like this is not mirrored; look at it in the panel first |
+| `REFUSED by a mirror rule (critical alert opened): <code>` | `foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`, `release_json_changed`, `not_this_release`, `invalid_release_json`: GitHub's `release.json` names an image outside the platform's namespace, the registry already holds that tag with another image, or the file changed since the last mirror | **do not deploy this release.** Nothing was overwritten. Tell the developer; the alert and the audit event name the repository |
+
+**After a lost registry** (a new server, the `zot-data` volume gone): deploy/RESTORE.md, step 9, `mirror_needed`.
 
 ## 19. Reading logs
 
@@ -671,15 +760,16 @@ RUNBOOK-shared-server.md are not used. `<server-ip>` is the VPS's public IPv4 ad
 | --- | --- | --- | --- |
 | `panel.khatwahq.com` | A | `<server-ip>` | the panel (`PANEL_DOMAIN`) |
 | `hooks.panel.khatwahq.com` | A | `<server-ip>` | the agents' reports (`HOOKS_DOMAIN`), never behind the IP allowlist |
+| `registry.panel.khatwahq.com` | A | `<server-ip>` | the image registry (`REGISTRY_DOMAIN`, decision 34), never behind the IP allowlist |
 
-No AAAA record for either name. If the zone has a CAA record, it must allow `letsencrypt.org`. Wait until both answer
+No AAAA record for any of them. If the zone has a CAA record, it must allow `letsencrypt.org`. Wait until both answer
 before step 11 (the certificates need them):
 
 ```sh
-for n in panel.khatwahq.com hooks.panel.khatwahq.com; do echo "$n A=$(dig +short A $n) AAAA=$(dig +short AAAA $n)"; done
+for n in panel.khatwahq.com hooks.panel.khatwahq.com registry.panel.khatwahq.com; do echo "$n A=$(dig +short A $n) AAAA=$(dig +short AAAA $n)"; done
 ```
 
-**You should see:** `A=<server-ip> AAAA=` on both lines.
+**You should see:** `A=<server-ip> AAAA=` on every line.
 
 **Ports.** In: 22 (SSH), 80 (the certificate challenge and the redirect to HTTPS) and 443, TCP, in ufw (step 5) **and**
 in the provider's own firewall if it has one. Nothing else: postgres, redis and gunicorn publish nothing. Out: 443 (the
@@ -692,6 +782,7 @@ certificates, Telegram, the GitHub release poll), the SMTP port (`EMAIL_PORT`, 5
 | --- | --- |
 | `PANEL_DOMAIN=` | `panel.khatwahq.com` |
 | `HOOKS_DOMAIN=` | `hooks.panel.khatwahq.com` |
+| `REGISTRY_DOMAIN=` | `registry.panel.khatwahq.com` |
 | `PANEL_MODE=` | empty (standalone) |
 | `PANEL_ALLOWED_IPS=` | empty at first; step 20 when you want it |
 | `DJANGO_HSTS_SECONDS=` | empty (300) until step 17 |
@@ -702,7 +793,7 @@ certificates, Telegram, the GitHub release poll), the SMTP port (`EMAIL_PORT`, 5
 The generated lines stay as they are. `deploy/scripts/check-env.sh` must say `OK` before step 11.
 
 **Order on the day:** DNS (both records answer) → steps 1 to 10 → 11 (build, migrate, up; the edge gets one certificate
-per name within a minute: check `certificate obtained successfully` twice in its logs, one for each name) → 12 → 13
+per name within a minute: check `certificate obtained successfully` three times in its logs, one for each name) → 12 → 13
 (the first Owner) → 14 (with the cookie check and the test messages) → 15 → 16 (backup and its cron) → after a week,
 17.
 

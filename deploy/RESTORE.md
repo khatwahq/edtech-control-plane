@@ -28,6 +28,15 @@ looks for a different compose project and finds no running container.
   copy", optional until the storage target is chosen) holds the same dumps, encrypted by restic, and nothing else:
   never `deploy/.env`. A restore from it needs three things kept apart: the bucket and its key, the restic password
   (its own note), and the offline `deploy/.env` (its own note, RUNBOOK step 10).
+- **The image registry is NOT backed up and is NOT restored** (decision 34; docs/design/registry.md §2). `zot-data`
+  holds copies of images GHCR already holds; `zot-auth` holds htpasswd and Zot's generated configuration. After a
+  restore or a rebuild: start the stack (the ssh-worker writes Zot's configuration again from the restored database
+  when it starts, and the `mirror` account's htpasswd line from `REGISTRY_MIRROR_HTPASSWD_HASH` in its env), then
+  **re-mirror** the tags the clients need (their pins and what their servers run), in the worker container:
+  `docker compose -f deploy/compose.prod.yml exec worker python manage.py mirror_needed` (`--list` first shows the
+  tags; one line per release, exit 1 if any was not mirrored: read its code in deploy/RUNBOOK.md, "The GHCR mirror").
+  No pull password survives a restore, and none is needed: each deploy makes its own.
+  **Risk:** an image GHCR has deleted cannot be re-mirrored; keep the platform's GHCR retention longer than any pin.
 
 ## Restore
 
@@ -145,6 +154,17 @@ that point has run.
    **You should see:** `OK`, the services starting, `STEP-OK`. Sign in, redo each change from step 7 (deactivations and
    role removals first), check the audit page. Then restore `PANEL_ALLOWED_IPS` to what it was and run
    `docker compose -f deploy/compose.prod.yml up -d edge`. Run RUNBOOK step 14 (verify) and step 15 (new anchor).
+
+   **If the registry's images were lost too** (a new server, or the `zot-data` volume is gone), mirror again what the
+   clients need, before any deploy:
+   ```sh
+   cd /opt/control-plane
+   docker compose -f deploy/compose.prod.yml exec worker python manage.py mirror_needed --list
+   docker compose -f deploy/compose.prod.yml exec worker python manage.py mirror_needed && echo STEP-OK
+   ```
+   **You should see:** the tags the clients are pinned to or their servers run, then one `<tag>: mirrored (...)` line
+   per tag and `STEP-OK`. A `NOT mirrored (<code>)` line: RUNBOOK "The GHCR mirror" says what each code means; run the
+   command again once it is fixed (tags already in the registry are left as they are).
 
 10. **Later** (after at least two weeks without problems, with the owner's approval), remove the kept copies:
     `docker compose -f deploy/compose.prod.yml exec -T -e OLD="$OLD" postgres sh -c 'dropdb -U "$POSTGRES_USER" "$OLD"'`

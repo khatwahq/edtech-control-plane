@@ -138,8 +138,9 @@ _register("host.remove_owner", "Owner moved to another role on the host", "role_
 
 # --- fleet: clients, contacts and servers (data only) ----------------------------------------------------------------
 # Only ids and the NAMES of changed fields: never a value, a name, contact details, a host name, an address or notes.
-_register("clients.created", "Client created", "fields")
-_register("clients.updated", "Client edited", "fields")
+# support_whatsapp: "set" or "cleared" only. The link itself is a join credential and never in the audit log.
+_register("clients.created", "Client created", "fields", "support_whatsapp")
+_register("clients.updated", "Client edited", "fields", "support_whatsapp")
 _register("clients.archived", "Client archived")
 _register("clients.restored", "Client restored from the archive")
 _register("clients.contact_added", "Client contact added", "contact_id")
@@ -271,6 +272,29 @@ _register(
 )
 _register("release.withdraw", "Release withdrawn", "release_id")
 _register("release.restore", "Release restored", "release_id")
+# The GHCR mirror (decision 34; releases.mirroring). The tag, the panel's registry paths and the digests are public
+# facts of the release; never a credential, a URL, a response or skopeo's output.
+_register("release.mirror_requested", "Mirror of a release into the registry requested", "release_id", "tag")
+_register(
+    "release.mirrored",
+    "Release images mirrored into the registry by digest",
+    "release_id",
+    "tag",
+    "repositories",
+    "digests",
+    "copied",
+    "present",
+    "skipped_clients",
+)
+_register(
+    "release.mirror_refused",
+    "Mirror of a release refused or failed (integrity: refused by a mirror rule; critical alert)",
+    "release_id",
+    "tag",
+    "integrity",
+    "repository",
+    "digest",
+)
 
 # --- alerts and their messages (notifications, phase 3 PR 3a) --------------------------------------------------------
 # The kind, severity and subject of an alert, and the channel, event and fixed error code of a message: never a text,

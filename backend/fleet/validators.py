@@ -18,6 +18,20 @@ def validate_slug(value: str) -> None:
         raise ValidationError("Lower-case letters, digits and single hyphens only.", code="invalid_slug")
 
 
+# A client's slug is also its account name in the image registry (SECURITY_AND_PERMISSIONS.md §4.3; decision 34), so
+# the registry's service account (`mirror`) and the names Zot or a later service could use are never a client's
+# slug: otherwise that client would share the service's account. The registry writer (remote.registry) refuses them
+# too, whatever the database holds.
+RESERVED_SLUGS = frozenset({"mirror", "admin", "administrator", "anonymous", "root", "zot", "registry", "edtech"})
+
+
+def validate_client_slug(value: str) -> None:
+    """A client's slug: :func:`validate_slug`, and never a reserved registry account name."""
+    validate_slug(value)
+    if value in RESERVED_SLUGS:
+        raise ValidationError("This name is reserved for a service account.", code="reserved_slug")
+
+
 def validate_fingerprint(value: str) -> None:
     if not FINGERPRINT.match(value or ""):
         raise ValidationError(
@@ -50,3 +64,20 @@ def validate_domain(value: str) -> None:
         or labels[-1].isdigit()
     ):
         raise ValidationError("A domain like example.com: lower case, no scheme or path.", code="invalid_domain")
+
+
+# A WhatsApp group invite link: https://chat.whatsapp.com/ and the invite code, nothing else. WhatsApp's invite codes
+# are 22 letters and digits; 20 to 24 are accepted. Anchored with \A and \Z (``$`` would accept a trailing newline).
+SUPPORT_WHATSAPP = re.compile(r"\Ahttps://chat\.whatsapp\.com/[A-Za-z0-9]{20,24}\Z")
+SUPPORT_WHATSAPP_MAX_LENGTH = 64  # the column; a valid link is at most 50 characters
+
+
+def validate_support_whatsapp_url(value: str) -> None:
+    """A client's support WhatsApp group link (design/phase-3.md §3.6): scheme exactly https, host exactly
+    chat.whatsapp.com, no user, port, query or fragment, and one invite code as the whole path. The message never
+    repeats the value: an invite link lets anyone join the group, so it is kept out of errors and logs."""
+    if not SUPPORT_WHATSAPP.match(value or ""):
+        raise ValidationError(
+            "A WhatsApp group invite link: https://chat.whatsapp.com/ followed by the invite code, nothing else.",
+            code="invalid_support_whatsapp_url",
+        )

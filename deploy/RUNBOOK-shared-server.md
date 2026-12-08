@@ -159,7 +159,10 @@ git log -1 --format='%H %s'
 
 ## 4. Generate the secrets
 
+`apache2-utils` gives `htpasswd`, which makes the registry mirror's password hash (deploy/RUNBOOK.md step 8):
+
 ```sh
+apt-get install -y apache2-utils
 cd /opt/control-plane
 deploy/scripts/generate-secrets.sh
 ```
@@ -179,6 +182,8 @@ Fill these lines (after the `=`, no spaces, no quotes unless the comment above t
 - `PANEL_DOMAIN=panel.213-199-62-206.sslip.io`
 - `HOOKS_DOMAIN=hooks.panel.213-199-62-206.sslip.io` (the agents' report host; the host nginx site for it comes with
   the first agent, docs/PHASES.md O2b. Until then nothing reaches it and it costs nothing.)
+- `REGISTRY_DOMAIN=registry.panel.213-199-62-206.sslip.io` (the image registry, decision 34; its host nginx site is
+  added before the first deploy through the panel: "The image registry" below.)
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`, and `EMAIL_PORT=` if not 587. A
   password with `$`, `#`, a space or `"` goes in single quotes: `EMAIL_HOST_PASSWORD='...'`.
 - `RELEASES_GITHUB_REPO=` as `owner/name`; optionally `RELEASES_GITHUB_TOKEN=` (read-only).
@@ -332,6 +337,28 @@ systemctl list-timers certbot.timer --no-pager | grep -c certbot
 
 If certbot fails (for example a rate limit), it changes nothing: the site stays on HTTP only until you run it again.
 The panel refuses to work over plain HTTP, so nobody can sign in meanwhile.
+
+### The image registry (before the first deploy through the panel)
+
+The registry (`zot`) starts with the stack and needs nothing here until a client server pulls from it. Then add one
+more nginx site, exactly like step 9, from `deploy/nginx/registry.conf.template` (its own file, its own certificate,
+no IP allowlist, only `/v2/`, at most 1 MB per request, and a per-address rate limit of 10 requests a second with a
+burst of 40):
+
+```sh
+set -a; . deploy/.env; set +a
+REGISTRY_DOMAIN="$REGISTRY_DOMAIN" PANEL_LOCAL_PORT="${PANEL_LOCAL_PORT:-8090}" \
+  envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT}' < deploy/nginx/registry.conf.template \
+  > /etc/nginx/sites-available/control-plane-registry.conf
+ln -s /etc/nginx/sites-available/control-plane-registry.conf /etc/nginx/sites-enabled/control-plane-registry.conf
+nginx -t && systemctl reload nginx
+certbot --nginx -d "$REGISTRY_DOMAIN"
+curl -sS -o /dev/null -w '%{http_code}\n' "https://$REGISTRY_DOMAIN/v2/"
+```
+
+**You should see:** `test is successful`, certbot's `Successfully deployed certificate`, then `401` (Zot asks for a
+password). Neither registry volume is backed up (deploy/RESTORE.md). To undo: remove the symlink and the file,
+`nginx -t && systemctl reload nginx`, and `certbot delete --cert-name "$REGISTRY_DOMAIN"`.
 
 ## 11. Create the first Owner
 

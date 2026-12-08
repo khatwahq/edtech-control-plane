@@ -32,6 +32,8 @@ class ReleaseSerializer(StrictModelSerializer):
             "integrity_alert",
             "first_seen_at",
             "version",
+            "mirror_state",
+            "mirrored_at",
         )
         read_only_fields = fields
 

@@ -350,3 +350,80 @@ describe("Clients page: contacts are personal data", () => {
     expect(sent).toEqual([{ version: 1 }]); // the version the person decided on: the server refuses, nothing is lost
   });
 });
+
+describe("Clients page: the support WhatsApp group link", () => {
+  const LINK = "https://chat.whatsapp.com/DemoInviteCode0000000";
+  const withLink = { ...CLIENT, support_whatsapp_url: LINK };
+
+  it("a client reader sees it as selectable monospace text, never as a link", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", VIEW, serve((request, url) =>
+      url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json(withLink) : undefined));
+    const panel = await openClient(user);
+    const value = await panel.findByText(LINK);
+    expect(value.tagName).toBe("CODE");
+    expect(value).toHaveClass("select-all", "font-mono");
+    expect(value.closest("a")).toBeNull();
+    expect(panel.getByText("Support WhatsApp group link").tagName).toBe("DT");
+    expect(document.querySelector('a[href*="whatsapp"]')).toBeNull();
+    expect(panel.queryByText("Not set")).toBeNull();
+  });
+
+  it("says Not set when the client has none", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", VIEW, serve((request, url) =>
+      url.pathname === "/api/clients/c1/" && request.method === "GET"
+        ? Response.json({ ...CLIENT, support_whatsapp_url: null }) : undefined));
+    const panel = await openClient(user);
+    const row = (await panel.findByText("Support WhatsApp group link")).closest("div")!;
+    expect(within(row as HTMLElement).getByText("Not set")).toBeVisible();
+  });
+
+  it("the form refuses another host before sending, then sends the trimmed link", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/" && request.method === "PATCH") {
+        sent.push(await request.json());
+        return Response.json({ ...withLink, version: 2 });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Edit" }));
+    const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
+    const input = form.getByLabelText("Support WhatsApp group link");
+    expect(form.getByText(/^A chat\.whatsapp\.com\/… group invite link \(https\) only/)).toBeVisible();
+    await user.type(input, "https://wa.me/DemoInviteCode0000000");
+    expect(form.getByRole("alert")).toHaveTextContent("Only a WhatsApp group invite link");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(form.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, `${LINK}  `);
+    expect(form.queryByRole("alert")).toBeNull();
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 1, support_whatsapp_url: LINK }]));
+  });
+
+  it("clearing sends null, and the server's refusal shows under the field", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/" && request.method === "GET") return Response.json(withLink);
+      if (url.pathname === "/api/clients/c1/" && request.method === "PATCH") {
+        sent.push(await request.json());
+        return apiError(400, "invalid", { fields: { support_whatsapp_url: ["Refused by the server."] } });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Edit" }));
+    const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
+    const input = form.getByLabelText("Support WhatsApp group link");
+    expect(input).toHaveValue(LINK);
+    await user.clear(input);
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    expect(await form.findByText("Refused by the server.")).toBeVisible();
+    expect(sent).toEqual([{ version: 1, support_whatsapp_url: null }]);
+  });
+});

@@ -40,3 +40,5 @@ networks:
     name: control-plane-panel-data
   egress:
     name: control-plane-panel-egress
+  registry:
+    name: control-plane-panel-registry

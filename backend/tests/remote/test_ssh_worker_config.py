@@ -36,8 +36,12 @@ SETS_SSH_KEK = re.compile(r"^\s+SSH_KEK:", re.M)  # an environment entry, not a 
 DEV_PLACEHOLDER = base64.urlsafe_b64encode(b"dev-only-placeholder-not-a-key!!").decode()
 
 
+MIRROR_ENV = ("GHCR_", "REGISTRY_MIRROR_", "PANEL_SERVICE")
+
+
 def _prod(**env):
-    clean = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "POSTGRES_", "DATA_KEK", "SSH_KEK"))}
+    drop = ("DJANGO_", "POSTGRES_", "DATA_KEK", "SSH_KEK", *MIRROR_ENV)
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     clean.update(
         DJANGO_SETTINGS_MODULE="config.settings.prod",
         DJANGO_SECRET_KEY=GOOD_KEY,
@@ -67,7 +71,7 @@ def test_web_and_worker_settings_start_without_ssh_kek():
 
 def _ssh_worker(probe: str = WORKER_PROBE, **env):
     """The ssh-worker's environment in deploy/compose.prod.yml: SSH_KEK, the database, the broker, the hosts."""
-    drop = ("DJANGO_", "POSTGRES_", "DATA_KEK", "SSH_KEK", "TELEGRAM_", "EMAIL_", "RELEASES_GITHUB")
+    drop = ("DJANGO_", "POSTGRES_", "DATA_KEK", "SSH_KEK", "TELEGRAM_", "EMAIL_", "RELEASES_GITHUB", *MIRROR_ENV)
     clean = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     clean.update(
         DJANGO_SETTINGS_MODULE="config.settings.prod",
@@ -106,6 +110,9 @@ def test_the_ssh_worker_starts_with_ssh_kek_and_the_database_only():
         "TELEGRAM_BOT_TOKEN",
         "TELEGRAM_CHAT_ID",
         "RELEASES_GITHUB_TOKEN",
+        "GHCR_USERNAME",
+        "GHCR_TOKEN",
+        "REGISTRY_MIRROR_PASSWORD",
     ],
 )
 def test_production_refuses_an_ssh_worker_that_holds_anything_else(name):
@@ -234,3 +241,42 @@ def test_check_env_requires_a_separate_ssh_kek_without_printing_it(deploy, chang
     assert result.returncode == 1 and f"FIX: {reason}" in result.stdout
     if values.get("SSH_KEK"):
         assert values["SSH_KEK"] not in result.stdout + result.stderr
+
+
+# --- the GHCR mirror's credentials: the default worker only (decision 34) --------------------------------------------
+
+MIRROR_VALUES = {
+    "GHCR_USERNAME": "sentinel-ghcr-user",
+    "GHCR_TOKEN": "sentinelghcrtoken" + "0" * 24,
+    "REGISTRY_MIRROR_PASSWORD": "sentinel-mirror-password-" + "x" * 18,
+}
+SENTINEL_HASH = "$2b$06$" + "S" * 53
+
+
+def test_the_worker_starts_with_the_mirror_credentials():
+    result = _prod(PANEL_SERVICE="worker", **MIRROR_VALUES)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("name", sorted(MIRROR_VALUES))
+def test_production_refuses_the_mirror_credentials_outside_the_worker(name):
+    result = _prod(**{name: MIRROR_VALUES[name]})  # web, beat or migrate: no PANEL_SERVICE
+    assert result.returncode != 0 and f"only the worker (PANEL_SERVICE=worker) may have: {name}" in result.stderr
+    assert MIRROR_VALUES[name] not in result.stderr
+
+
+def test_production_refuses_an_unknown_service_name_and_a_worker_with_ssh_kek():
+    result = _prod(PANEL_SERVICE="web")
+    assert result.returncode != 0 and "PANEL_SERVICE must be empty or worker" in result.stderr
+    result = _ssh_worker(PANEL_SERVICE="worker")
+    assert result.returncode != 0 and "PANEL_SERVICE=worker is the default worker" in result.stderr
+
+
+def test_the_mirror_hash_is_for_the_ssh_worker_only():
+    assert _ssh_worker(REGISTRY_MIRROR_HTPASSWD_HASH=SENTINEL_HASH).returncode == 0
+    for result in (
+        _prod(REGISTRY_MIRROR_HTPASSWD_HASH=SENTINEL_HASH),
+        _prod(PANEL_SERVICE="worker", REGISTRY_MIRROR_HTPASSWD_HASH=SENTINEL_HASH),
+    ):
+        assert result.returncode != 0 and "REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker" in result.stderr
+        assert SENTINEL_HASH not in result.stderr

@@ -143,6 +143,17 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 ## Before first real use
 
+### From: Owner decisions (recorded 2026-12-08)
+
+- **The client lock is one epic** (decision 35): (P1) **3h**, delivery of signed features files over the 3e channel,
+  using the panel's server-side signer (design note: PR #50); (P2) the platform's suspended mode (the
+  platform builds it); (MAIN) **3i**, "suspend client" in the panel, wiring P1 and P2. Each client's Support WhatsApp
+  group link travels with the delivered file, for the staff dashboard's "contact Khatwa Support" alert.
+- **Order of the panel's work** (decision 35): the registry PR (decision 34, checks V1–V8 on a throwaway Zot), the
+  signer design note (reviewed by the Supervisor, delegated by the owner), the WhatsApp link, the mirror PR, then 3h.
+- **Registry outbound hosts** (decision 34, D6): the registry PR confirms the exact redirect hosts behind `ghcr.io` and
+  the release-asset download (V8) and writes them into decision 34.
+
 ### From: Proxy mode on a shared server, PR #22 (recorded 2026-12-04)
 
 - Proxy mode trusts every local process: anything on the server that can reach `127.0.0.1:PANEL_LOCAL_PORT` can set
@@ -248,6 +259,65 @@ The phase 3 design (server access, signed features and packages, suspension, one
 work; PRs 3a to 3d need no server and start first. The platform-side prerequisites (§7.1) are the platform
 repository's own PRs: the module inventory and gating, the deploy.sh features guard, the verifying `features install`
 command, fail-closed suspension.
+
+### From: the client's support WhatsApp group link (recorded 2026-12-08)
+
+**Stored only.** `Client.support_whatsapp_url` (https://chat.whatsapp.com/<invite code> only, `clients.manage` on the
+client's version, audited as set or cleared without the link; SECURITY_AND_PERMISSIONS.md §6.2k). Nothing sends it to
+any server and nothing calls WhatsApp.
+
+- **TODO(3h). Deliver it with the lock epic** (design/phase-3.md §3.6), so the client's staff dashboard can show
+  "contact Khatwa Support" in its alert. It needs the platform's part (OPEN_QUESTIONS.md Q12): the field in the
+  delivered payload, and the alert UI that shows it. Delivery keeps it out of the audit log, log lines and task
+  arguments, as today.
+
+### From: The registry PR, decision 34 (recorded 2026-12-08)
+
+Built: Zot in `deploy/compose.prod.yml`, `deploy/zot/config.json`, the edge's registry host (both modes, and the host
+nginx template), the htpasswd writer and the generated access rules in the ssh-worker (`remote.registry`), the reserved
+slugs, and checks V1-V7 on a throwaway Zot (`deploy/zot/check.sh`; results in design/registry.md §4). Left:
+
+- **3f calls the writer.** `remote.registry.set_password(slug)` before `remote.services.deploy`, and
+  `remote.registry.revoke(slug, password)` after it, whatever the result, in the same ssh-worker task; record
+  `deployment.pull_password_revoked` (no password) from the result. Nothing is wired today.
+- **V5 on a real server.** deploy.sh's `docker login --password-stdin` and pull against the registry, on the staging
+  server, before the first client deploy. The local check could not run docker against the throwaway Zot.
+- **V8 on the staging server.** The mirror PR added `ghcr.io`, `pkg-containers.githubusercontent.com` (GHCR layers)
+  and `release-assets.githubusercontent.com` (the `release.json` download) to the import-linter contract and the
+  network guard, for the worker's `releases.mirror` only. They are from GitHub's docs: the PR sent no request to them.
+  To confirm on the staging server with the first mirror (deploy/RUNBOOK.md step 18b): a download that redirects
+  elsewhere fails as `redirect`, and skopeo's layer host shows in a failed copy. A different host is a change to
+  decision 34 first.
+- **A Caddy rate limit, if wanted.** Stock Caddy has none; Zot's limit (20 requests a second over all clients) and its
+  CPU cap stand in on a standalone server. A per-address limit needs a Caddy build with the rate-limit plugin (a new
+  supply-chain item: owner's call).
+- **Zot updates.** The image is pinned by digest (v2.1.24-nonroot); a new Zot release is a PR that re-runs
+  `deploy/zot/check.sh` against the new image.
+
+### From: The mirror PR, decision 34 (recorded 2026-12-08)
+
+Built: `release.mirror` (`releases.tasks.mirror_release` on the worker; `releases.mirror` for GitHub and skopeo,
+`releases.mirroring` for the rules), the `releases.manage` trigger (`POST /api/releases/<id>/mirror/`), the host
+commands `mirror_release <tag>` and `mirror_needed`, `ReleaseImage` and the release's mirror fields, the audit events
+`release.mirror_requested`, `release.mirrored` and `release.mirror_refused` and their alerts, skopeo 1.18.0 from
+Debian's packages in the backend image, the worker's credentials (`GHCR_USERNAME`, `GHCR_TOKEN`,
+`REGISTRY_MIRROR_PASSWORD`; refused in every other service) and the `registry` network, and the mirror's hash
+(`REGISTRY_MIRROR_HTPASSWD_HASH`, ssh-worker only) kept in htpasswd at start and on every sync. Tested with GitHub and
+skopeo faked; the local check ran Debian's skopeo against local OCI layouts only (its flags, the digest it writes and
+reads back, the signature policy), with no registry. Left:
+
+- **The first real mirror on the staging server**, which also settles V8 (above) and Q4 (which GHCR credential
+  works): deploy/RUNBOOK.md step 18b.
+- **A release whose clients are added later.** The platform's `build-client` workflow rewrites a release's
+  `release.json` to add a client. The mirror records the file's sha256 at its first success and refuses a different
+  file afterwards (§4.3 rule 1), so a client built later for an already mirrored release is refused as
+  `release_json_changed` (critical alert) until the owner decides how such a change is accepted (Decisions to confirm
+  in the mirror PR).
+- **No automatic retry.** A failed mirror opens a warning alert and waits for someone to ask again (WORKFLOWS.md §1
+  step 8 planned three retries).
+- **Time limit.** A run copies the backend and two images per client, 20 minutes at most per image, inside the
+  worker's 30-minute task limit (CELERY_TASK_TIME_LIMIT): with many new clients the first mirror of a release may need
+  `mirror_release` from the host, which has no Celery limit.
 
 ### From: Phase 3 PR 3d, the package part without signing (recorded 2026-12-08)
 
@@ -388,7 +458,7 @@ Nothing to do:
 
 ### From: Later (not scheduled)
 
-- Zot htpasswd write locking: deploys on different servers may write the file at once; one lock or one writer task is enough.
+- ~~Zot htpasswd write locking~~: done in the registry PR (one writer, `remote.registry`, under a file lock).
 - A holder count lowered by a recent suspension or TOTP reset keeps "approval still required": closes the 2-person suspension
   route; needs a rule for how long.
 

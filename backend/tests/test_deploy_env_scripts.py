@@ -121,9 +121,20 @@ def test_a_stop_never_shows_the_value(deploy):
 # --- check-env.sh --------------------------------------------------------------------------------------------------
 
 
+def mirror_secret() -> tuple[str, str]:
+    """A throwaway mirror password and its bcrypt hash, made at run time (as generate-secrets.sh makes them)."""
+    import bcrypt
+
+    password = secrets.token_urlsafe(32)
+    return password, bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=4)).decode()
+
+
 def valid_env() -> dict[str, str]:
     """A complete env file's settings with throwaway values made at run time (none is committed)."""
+    mirror_password, mirror_hash = mirror_secret()
     return {
+        "REGISTRY_MIRROR_PASSWORD": mirror_password,
+        "REGISTRY_MIRROR_HTPASSWD_HASH": f"'{mirror_hash}'",
         "DJANGO_SECRET_KEY": secrets.token_urlsafe(48),
         "DATA_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "DATA_KEK_ID": "1",
@@ -132,6 +143,7 @@ def valid_env() -> dict[str, str]:
         "POSTGRES_APP_PASSWORD": secrets.token_hex(16),
         "PANEL_DOMAIN": "panel.example.test",
         "HOOKS_DOMAIN": "hooks.panel.example.test",
+        "REGISTRY_DOMAIN": "registry.panel.example.test",
         "EMAIL_HOST": "smtp.example.test",
         "EMAIL_HOST_USER": "panel@example.test",
         "EMAIL_HOST_PASSWORD": secrets.token_hex(12),
@@ -171,6 +183,30 @@ def test_check_env_requires_a_separate_hooks_domain(deploy, value, reason):
     values["HOOKS_DOMAIN"] = value
     result = check_env(deploy, env_text(values))
     assert result.returncode != 0 and reason in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("", "REGISTRY_DOMAIN is empty"),
+        ("https://registry.example.test", "REGISTRY_DOMAIN must be a lowercase hostname"),
+        ("registry.example.test:443", "REGISTRY_DOMAIN must be a lowercase hostname"),
+        ("panel.example.test", "REGISTRY_DOMAIN must differ from PANEL_DOMAIN and HOOKS_DOMAIN"),
+        ("hooks.panel.example.test", "REGISTRY_DOMAIN must differ from PANEL_DOMAIN and HOOKS_DOMAIN"),
+    ],
+)
+def test_check_env_requires_a_separate_registry_domain(deploy, value, reason):
+    values = valid_env()
+    values["REGISTRY_DOMAIN"] = value
+    result = check_env(deploy, env_text(values))
+    assert result.returncode != 0 and reason in result.stdout
+
+
+def test_check_env_reports_a_missing_registry_domain_line(deploy):
+    values = valid_env()
+    del values["REGISTRY_DOMAIN"]
+    result = check_env(deploy, env_text(values))
+    assert result.returncode != 0 and "REGISTRY_DOMAIN is missing from the file" in result.stdout
 
 
 def test_check_env_still_accepts_a_quoted_password_with_a_dollar(deploy):

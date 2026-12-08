@@ -1,5 +1,6 @@
 """Static guard tests (they fail CI). Each guard has a repository scan and a proof on a known-bad example."""
 
+import ast
 import os
 from pathlib import Path
 
@@ -443,10 +444,11 @@ def test_proof_credential_field_guard_catches_bad_example():
     assert s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="accounts") == []
 
 
-# 12. network code only in releases.github, notifications.telegram, monitoring.probes and remote.transport --------
+# 12. network code only in releases.github, notifications.telegram, monitoring.probes, remote.transport, remote.zot and
+# releases.mirror
 
 
-def test_no_module_but_the_four_network_modules_imports_a_network_client():
+def test_no_module_but_the_six_network_modules_imports_a_network_client():
     violations: list[str] = []
     for path in s.network_scan_files():
         violations += s.scan_network_imports(_read(path), path)
@@ -458,8 +460,32 @@ def test_no_module_but_the_four_network_modules_imports_a_network_client():
         "notifications/telegram.py",
         "monitoring/probes.py",
         "remote/transport.py",
+        "remote/zot.py",
+        "releases/mirror.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
+
+
+def test_the_mirror_connects_only_to_the_hosts_of_decision_34():
+    """releases.mirror names its outbound hosts in one tuple: exactly decision 34's (D6, V8) and the GitHub API, which
+    DECISIONS.md lists too. Its only http.client connections go to API_HOST and ASSET_HOST; skopeo's go to ghcr.io (its
+    layers come from pkg-containers.githubusercontent.com)."""
+    from releases import mirror
+
+    assert set(mirror.OUTBOUND_HOSTS) == s.MIRROR_OUTBOUND_HOSTS
+    decisions = (s.BACKEND_ROOT.parent / "docs" / "DECISIONS.md").read_text()
+    entry = decisions[decisions.index("34. **The image registry") : decisions.index("35. **")]
+    for host in s.MIRROR_OUTBOUND_HOSTS - {"api.github.com"}:
+        assert host in entry, host
+    source = _read(s.BACKEND_ROOT / "releases" / "mirror.py")
+    tree = ast.parse(source)
+    connections = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") in {"HTTPSConnection", "HTTPConnection"}
+    ]
+    assert len(connections) == 1 and getattr(connections[0].func, "attr", "") == "HTTPSConnection"
+    assert "HTTPConnection(" not in source and "urlopen" not in source and "shell=True" not in source
 
 
 def test_proof_network_import_guard_catches_bad_example():
@@ -468,7 +494,13 @@ def test_proof_network_import_guard_catches_bad_example():
     for rel in s.NETWORK_MODULES_ALLOWED:
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel) == []
     # the other modules of the same apps are not allowed
-    for rel in ("releases/services.py", "notifications/services.py", "monitoring/services.py", "remote/services.py"):
+    for rel in (
+        "releases/services.py",
+        "notifications/services.py",
+        "monitoring/services.py",
+        "remote/services.py",
+        "remote/registry.py",
+    ):
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel)
 
 

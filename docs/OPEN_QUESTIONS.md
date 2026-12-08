@@ -15,9 +15,12 @@ from Q5 are the setup-script comment and Q10 (ufw source restriction).
 | Approval rule for live deploys | decision 15; rules in SECURITY_AND_PERMISSIONS.md §6.1 rule 11 |
 | UAT and Live on one server | decision 3: one stack that flips; staging server first. P7 withdrawn |
 | First-install role set | 4 roles (SECURITY_AND_PERMISSIONS.md §6.3); 3 more in the Later list |
+| Q1 Registry | decision 34 ([design/registry.md](design/registry.md), D1–D6 as recommended) |
 | deploy.sh and a dropped SSH session | platform PR #37 (head `44c8518`), **merged** into main as `12bec79` (P1); re-test against it in phase 2.5 |
 
-## Q1. Registry: Zot with static per-client pull accounts (decide in phase 2; buildable plan and decisions in design/registry.md)
+## Q1. Registry: Zot with per-deploy pull passwords (**settled by decision 34**, 2026-12-08; design/registry.md)
+
+**Settled:** Zot on the panel's VPS, per-deploy pull passwords (a static per-client password only if check V1 fails), option B for image integrity. The text below is the original question, kept for its reasoning.
 
 Requirement: each client account may **pull only** `edtech/edtech-backend`, `edtech/edtech-frontend-<slug>` and
 `edtech/edtech-dashboard-<slug>`; pushing is done by a separate mirror account kept only in the worker, without tag overwrite;
@@ -65,6 +68,9 @@ forbidden by the contract); (C) listing the restic bucket (off-site only); (D) m
 
 Whether a GitHub App installation token or a fine-grained PAT can read private GHCR packages is **unverified**. **Rec.:** test the
 App in phase 2; fall back to a classic PAT with only `read:packages`, in the worker's env only, rotated every 90 days.
+**The mirror PR is credential-agnostic:** the worker reads `GHCR_USERNAME` and `GHCR_TOKEN` (both empty: anonymous reads, public
+packages only) and passes them to skopeo in an auth file; any of the three kinds works if GitHub accepts it. Which one does is
+still to check, on the staging server, with the first mirror (deploy/RUNBOOK.md, "The GHCR mirror").
 
 ## Q5. Contract text to update (platform side)
 
@@ -118,3 +124,12 @@ Lock and throttle by (account, address): the exact IPv4 address or the IPv6 /64,
 sleeps and there is no cross-network delay. Links have their own 5-failure budget. Someone on the user's exact public
 address can still lock that address; other addresses and host recovery still work, and the VPN is the real fix. See
 SECURITY_AND_PERMISSIONS.md §5.1.
+
+## Q12. Platform: the support group link with the lock epic (3h)
+
+The panel stores each client's support WhatsApp group link (`Client.support_whatsapp_url`, SECURITY_AND_PERMISSIONS.md
+§6.2k) and delivers it with the lock epic (PHASES.md, 3h). The platform needs, in its own PRs: (a) **the field in the
+delivered payload** (proposed: `support_whatsapp_url`, a string or null, in what the panel delivers with the lock
+epic), kept out of its logs because the link lets anyone join the group; and (b) **the alert UI**: the staff
+dashboard's alert shows "contact Khatwa Support" with that link, and shows nothing when it is null. Which file carries
+it (the signed features file or its own) is decided with 3h. Nothing is sent before then.
