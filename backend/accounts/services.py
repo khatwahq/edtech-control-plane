@@ -49,6 +49,7 @@ STEP_UP_PURPOSES = {
     "session.ip_changed": "the network changed; confirm before the next write",
     "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
     "servers.secrets": "issue, rotate or revoke a server's report token",
+    "features.manage": "create, edit, archive or restore a feature package, or choose a client's package",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 

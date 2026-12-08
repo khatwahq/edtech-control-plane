@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Bell, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users,
+  Activity, BarChart3, Bell, Boxes, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -31,6 +31,8 @@ export const serverReaders = ["servers.view", "servers.manage", "servers.set_hos
 export const releaseReaders = ["releases.view", "releases.manage"];
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
 export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_READERS: no server or client key opens it
+// features.manage only (design/phase-3.md §3.3): packaging is a business function; no read-only access for other roles
+export const packageManagers = ["features.manage"];
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
 
@@ -51,7 +53,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Business",
-    items: [{ label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders }],
+    items: [
+      { label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
+      { label: "Feature packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
+    ],
   },
   {
     label: "Admin",

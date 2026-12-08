@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "notifications",
     "monitoring",
     "remote",
+    "features",
 ]
 
 MIDDLEWARE = [
