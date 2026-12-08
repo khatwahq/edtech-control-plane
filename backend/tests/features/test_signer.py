@@ -48,7 +48,8 @@ def key(db, kek):
 
 @pytest.fixture
 def requester(db, clock):
-    return sign_in(clock, "signer.person@example.test", {SIGN: "all", "clients.view": "all"})
+    # clients.suspend too: the signer re-checks it for a suspend or un-suspend (PR 3i), features.sign for the rest
+    return sign_in(clock, "signer.person@example.test", {SIGN: "all", "clients.suspend": "all", "clients.view": "all"})
 
 
 def choose_for(client, features=(A, B), user=None) -> ChosenPackage:
@@ -382,6 +383,19 @@ def test_a_suspension_is_held(requester, key):
     client = make_client(status=Client.Status.SUSPENDED)
     req = make_request(requester, client, [A], kind="suspend")
     assert signer.sign(req.pk) == "held"
+
+
+@pytest.mark.parametrize("kind", ["suspend", "unsuspend"])
+def test_a_suspend_or_un_suspend_needs_clients_suspend_not_features_sign(clock, key, kind):
+    """PR 3i: the signer re-checks clients.suspend for a suspend or un-suspend (design/phase-3.md §3.5), and
+    features.sign for everything else; holding the other one is not enough."""
+    status = Client.Status.SUSPENDED if kind in ("suspend",) else Client.Status.ACTIVE
+    signs_only = sign_in(clock, "signs.only@example.test", {SIGN: "all", "clients.view": "all"})
+    refused = _refusal(make_request(signs_only, make_client(status=status), [A], kind=kind))
+    assert refused == "requester_lacks_permission"
+    suspends_only = sign_in(clock, "suspends.only@example.test", {"clients.suspend": "all", "clients.view": "all"})
+    assert signer.sign(make_request(suspends_only, make_client(status=status), [A], kind=kind).pk) == "held"
+    assert _refusal(make_request(suspends_only, make_client(), [A])) == "requester_lacks_permission"
 
 
 def test_an_un_suspension_is_held_and_drops_suspended_mode(requester, key, monkeypatch):

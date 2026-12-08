@@ -682,6 +682,7 @@ Added after review:
 | `contracts.view` / `contracts.manage`, `subscriptions.view` / `subscriptions.manage`, `payments.view` / `payments.record` | all, own | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
+| `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
@@ -1078,6 +1079,30 @@ purpose: **`features.deliver`**. No new permission: delivering needs **`features
   outbox, chained by `worker`), and `remote.command_run` for each call.
 - **Alerts** (critical, Telegram): a delivery that failed, a mismatch, a renewal not confirmed 1 h after the 10-days
   point, again at 3 days left, and an expired file; each deduplicated per client and cause, resolved on confirmation.
+
+### 6.2o Suspending a client (phase 3 PR 3i; design/phase-3.md §4)
+
+`fleet/permission_catalog.py` adds **`clients.suspend`**, scope **`all` only**, **dangerous** (the 24 h grant wait,
+decision 32 B; losing it ends the holder's sessions). Owners hold it through the system role. The catalog gives it to
+the Admin role (§6.3, decision 32 C), but no code creates an Admin role: an Owner who builds one decides. It is a new
+key, so no grant held before it existed "becomes dangerous" (the PR #26 re-verify note): every grant of it is new and
+waits 24 h. One new step-up purpose: **`clients.suspend`**.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| "Suspend" / "Un-suspend" (`POST /api/clients/<id>/suspend/`, `…/unsuspend/`) | `clients.suspend` **and** a client reader, + step-up `clients.suspend` | the client's version (428 / 409 `stale_version`), a written reason (400), not archived (409 `client_archived`), no suspend or un-suspend of the client still undecided by the signer (409 `suspension_waiting`), a set to sign (409 `no_features_set`: the newest confirmed file's set, else the chosen package). In one transaction: `Client.status` (`suspended` / `active`), the `SigningRequest` (kind `suspend` / `unsuspend`, the step-up's time and session), `client.suspended` / `client.unsuspended`, and the critical `clients.suspension_pending` alert (Telegram); at commit, the signer's task (the id only) and a notice to every Owner. Allowed when the status already shows the target ("restores agreement", §4.1) |
+| read the state (`GET /api/clients/<id>/suspension/`) | a client reader | the state, the last request's kind, state, refusal and hold end, its file's version and state, servers in service and how many installed it, servers reporting the other state, and whether a support link is set. Never a reason, a person, a link or a file |
+| edit the status (`PATCH /api/clients/<id>/`) | nobody | 409 `use_suspend_action`: the status changes only with the actions above (the current status sent back unchanged is no change). Restoring an archived client brings it back `suspended` when its last action was a suspend |
+
+- **The signer** re-checks **`clients.suspend`** (not `features.sign`) for a suspend or un-suspend, and holds every one
+  for its hour with the notices of design/signer.md §5 (a suspension is risky). The hold rules are unchanged.
+- **Done** only when every server in service installed the file (the client's newest confirmed file agrees with the
+  status and is not older than the action's file) and no server reports the other state (its own `suspended`, when
+  it sends one; tolerated when absent). Until then the client shows "Suspension pending" / "Un-suspension pending",
+  the alert stays open, and the file is sent again every hour (`suspension_retry`). Then `client.suspension_confirmed`
+  (request, kind, file version) is recorded and the alert resolved.
+- **Deploys** to a suspended client are refused (`client_suspended`, decision 23), at the request, the confirm, the
+  run and again in the ssh-worker before it connects.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 

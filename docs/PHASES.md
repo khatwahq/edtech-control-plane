@@ -407,8 +407,8 @@ older version of a package and the per-client re-apply; the Packages page and th
     file's own confirmation; call `fail_rotation` when the install is refused. Call `finish_rotation` once every server
     confirmed. Until 3h, a rotation request ends as a signed pair that nothing delivers, and the client gets no other
     file meanwhile (`rotation_in_progress`): use `fail_rotation` from a Django shell in the signer to free it.
-  - **TODO(3i). Suspend and un-suspend** are signer kinds already (held, re-checked), but no API creates them yet, and
-    the signer checks `features.sign` for them; 3i gives them `clients.suspend`.
+  - **Done in PR 3i. Suspend and un-suspend**: the actions create them (`features.suspension`), and the signer checks
+    `clients.suspend` for them (see "From: Phase 3 PR 3i" below).
 - **Platform item (decision 36, S-V1). The shared test vector.** The platform must add the same vector to its own
   tests: the public key, `features.json` and `features-one-byte-changed.json` from this repo's
   `backend/tests/features/vector/`, signed by the Ed25519 key whose seed is `sha256(b"edtech-features test vector
@@ -437,6 +437,35 @@ older version of a package and the per-client re-apply; the Packages page and th
   hold only released, non-control keys (no `suspended_mode`, no unreleased key such as `ai_speaking`); an empty set is
   refused; a package that a client is meant to have cannot be archived; core keys are forced into every package, but
   no catalog key is core today (§3.8 item 2 keeps the core outside the catalog).
+
+### From: Phase 3 PR 3i, suspending a client (recorded 2026-12-08)
+
+**Built (panel half):** the dangerous permission `clients.suspend` and its step-up purpose; Suspend and Un-suspend
+(`POST /api/clients/<id>/suspend/`, `…/unsuspend/`: a reason, a step-up, the client's version; the status and the
+signing request in one transaction; every Owner told; the critical `clients.suspension_pending` alert with Telegram);
+the signer re-checks `clients.suspend` for them; "Suspension pending" / "Un-suspension pending" until every server in
+service installed the file and none reports the other state (`deployments.suspension`, `GET
+/api/clients/<id>/suspension/`), with the file sent again every hour (`suspension_retry`); `client.suspended`,
+`client.unsuspended`, `client.suspension_confirmed`; the status is no longer a plain edit (409 `use_suspend_action`);
+the client sheet's badge, note and dialogs. design/phase-3.md §4; SECURITY_AND_PERMISSIONS.md §6.2o.
+
+- **Not built (out of scope):** the platform's suspended mode, latch and marker (P2, §4.3); the support link's delivery
+  to the platform (Q12); any platform change; automatic suspension from finance (later, with FINANCE, as a proposal
+  only). Until P2 and the installer ship, every server answers 126, so a suspended client shows "Suspension pending".
+- **To confirm:**
+  - every suspend and un-suspend waits the signer's 1-hour hold (design/signer.md §5, unchanged): the status changes at
+    once (deploys stop at once), the file only after the hold;
+  - the set is the newest confirmed file's set, else the chosen package (the signer itself uses its verified base);
+    a client with neither is refused (`no_features_set`), so a client that never had a package cannot be suspended;
+  - a cancelled or refused suspend leaves the status as the action set it: the client stays "Suspension pending"
+    until a suspend (restoring agreement) or an un-suspend settles it. Cancelling does not roll the status back;
+  - one undecided suspend or un-suspend per client (`suspension_waiting`); a new one is allowed once the last is
+    signed, even while its file is still being delivered;
+  - the explicit Owner-picked set of §3.5 for a held client with no verified installed payload is not built: the §4
+    action signs the set above;
+  - restoring an archived client brings it back `suspended` when its last action was a suspend; an archived client's
+    pending alert is resolved (nothing is delivered to it);
+  - the action's alert keeps its first text while open; the reading (and the sheet's note) says why it is pending.
 
 ### From: Phase 3 PR 3h, features delivery (recorded 2026-12-08)
 

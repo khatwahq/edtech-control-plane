@@ -31,6 +31,7 @@ const messages: Record<string, string> = {
   not_ready: "Only a ready server can go into maintenance.",
   not_in_maintenance: "The server is not in maintenance.",
   in_maintenance: "The server is in maintenance. End maintenance first.",
+  use_suspend_action: "The status changes only with Suspend or Un-suspend, which sign a features file.",
   maintenance_action_required: "Maintenance starts and ends only through its own actions, not through Edit.",
   owner_required: "Maintenance ended less than an hour ago: only an Owner can start it again now.",
   token_owner_required: "Until tokens are delivered over SSH, only an Owner can issue or rotate a report token.",

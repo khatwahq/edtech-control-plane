@@ -241,7 +241,8 @@ class FeatureDelivery(BaseModel):
     """One delivery of one signed features file to one server: ``ssh edtech-ops@<server> features install`` with the
     file on stdin (``remote.install_features``), like a deployment's run. ``trigger`` says who asked: a person
     (``manual``, ``features.sign`` and a step-up), the renewal (``renewal``, and ``renewal_retry`` every hour until it
-    is confirmed) or the end of a signing hold (``hold_release``). Only the installer's one result line is kept, parsed
+    is confirmed) or the end of a signing hold (``hold_release``; for a suspend or un-suspend file, then
+    ``suspension_retry`` every hour until it is confirmed, PR 3i). Only the installer's one result line is kept, parsed
     (``result``, ``reported_*``): never its raw output, never the file (``FeatureFile.content`` keeps it).
 
     ``queued`` → ``running`` → ``confirmed`` (installed or unchanged with the expected version and sha256, or the
@@ -255,6 +256,7 @@ class FeatureDelivery(BaseModel):
         RENEWAL = "renewal"
         RENEWAL_RETRY = "renewal_retry"
         HOLD_RELEASE = "hold_release"
+        SUSPENSION_RETRY = "suspension_retry"  # PR 3i: a suspend or un-suspend file, again every hour until confirmed
 
     class State(models.TextChoices):
         QUEUED = "queued"

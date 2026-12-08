@@ -10,9 +10,10 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
 
 1. re-reads the request, refuses it if a decision is recorded for it (cancelled, signed or refused: the append-only
    audit log or its own outbox, never the row's state, which ``web`` can write back; ``recorded_decision``), and
-   re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and
-   holds ``features.sign``; the step-up was fresh **when the request was made**; every key is in the catalog and
-   released; the client is not archived and not on hold; the ``suspended_mode`` rule; the pending rule; the size;
+   re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and holds ``features.sign``
+   (``clients.suspend`` for a suspend or un-suspend); the step-up was fresh **when the request was made**; every key
+   is in the catalog and released; the client is not archived and not on hold; the ``suspended_mode`` rule; the
+   pending rule; the size;
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
@@ -62,7 +63,7 @@ from vault import services as vault
 
 from . import catalog
 from .exceptions import Invalid
-from .models import SIGN, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
+from .models import SIGN, SUSPEND, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
 
 logger = logging.getLogger("features.signer")
 
@@ -494,8 +495,10 @@ def _check_requester(req: SigningRequest) -> None:
         raise Refusal("requester_inactive")
     if not user.has_totp:
         raise Refusal("requester_not_enrolled")
-    # TODO(3i): a suspend or un-suspend re-checks clients.suspend (design/phase-3.md §4) once that permission exists.
-    if SIGN not in rbac.effective_permissions(user):
+    # a suspend or un-suspend needs clients.suspend (design/phase-3.md §3.5, §4.1); every other person's request
+    # features.sign (decision 36)
+    needed = SUSPEND if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) else SIGN
+    if needed not in rbac.effective_permissions(user):
         raise Refusal("requester_lacks_permission")
     step_up_at, made_at = req.step_up_at, req.created_at
     window = timedelta(seconds=settings.ACCOUNTS["STEP_UP_SECONDS"])

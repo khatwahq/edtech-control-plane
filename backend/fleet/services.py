@@ -241,6 +241,11 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
             raise Conflict("Restore the client before editing it.", "archived")
         if changes.get("status") == Client.Status.ARCHIVED:
             raise ValidationError({"status": ["Archive the client with the archive action."]})
+        if "status" in changes and changes["status"] != client.status:
+            # a suspension signs a features file in the same transaction (design/phase-3.md §4.1): never a plain edit
+            raise Conflict(
+                "Suspend or un-suspend the client with its Suspend action (clients.suspend).", "use_suspend_action"
+            )
         _check_dates(
             {
                 name: changes.get(name, getattr(client, name))
@@ -271,6 +276,18 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
     return client
 
 
+def _restored_status(client: Client) -> str:
+    """A restored client comes back active, or suspended when its last suspend or un-suspend was a suspend: an
+    archive never lifts a suspension (``suspended_mode`` follows the status only, design/phase-3.md §3.5)."""
+    from features.models import SigningRequest
+
+    kinds = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+    # guard: unscoped-ok: the client's last suspend or un-suspend, read under its lock to restore its status
+    last = SigningRequest.objects.filter(client=client, kind__in=kinds).order_by("-created_at").first()
+    suspended = last is not None and last.kind in (SigningRequest.Kind.SUSPEND,)
+    return Client.Status.SUSPENDED if suspended else Client.Status.ACTIVE
+
+
 def _set_client_status(actor, client: Client, version, request, *, archive: bool) -> Client:
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
@@ -284,7 +301,7 @@ def _set_client_status(actor, client: Client, version, request, *, archive: bool
                 "already_archived" if archive else "not_archived",
             )
         rbac.require_session(actor, request)
-        client.status = Client.Status.ARCHIVED if archive else Client.Status.ACTIVE
+        client.status = Client.Status.ARCHIVED if archive else _restored_status(client)
         client.version += 1
         client.save(update_fields=["status", "version", "updated_at"])
         if archive:
