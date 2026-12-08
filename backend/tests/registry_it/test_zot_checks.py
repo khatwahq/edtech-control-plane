@@ -290,7 +290,7 @@ def test_v3_the_mirror_creates_tags_but_cannot_overwrite_or_delete_one(reg, mirr
     put, _ = push_image("edtech/edtech-backend", "v3.0.0", mirror, SHARED, second)
     assert put.status == 403
     got = call("GET", "/v2/edtech/edtech-backend/manifests/v3.0.0", auth=mirror, headers={"Accept": OCI_MANIFEST})
-    assert got.status == 200 and digest(got.body) == first_digest
+    assert got.status == 200 and digest(got.body) in (first_digest,)
     assert call("DELETE", f"/v2/edtech/edtech-backend/manifests/{first_digest}", auth=mirror).status == 403
     assert call("DELETE", "/v2/edtech/edtech-backend/manifests/v3.0.0", auth=mirror).status == 403
     put, _ = push_image("edtech/edtech-backend", "v3.0.1", mirror, SHARED, second)
@@ -421,7 +421,7 @@ def test_v4b_a_client_slug_mirror_is_refused(reg, mirror):
     for name in sorted(registry.RESERVED_SLUGS):
         with pytest.raises(registry.RegistryRefused) as refused:
             reg.set_password(name)
-        assert refused.value.code == "reserved_slug"
+        assert refused.value.code in ("reserved_slug",)
     with pytest.raises(ValidationError) as invalid:  # refused before any actor or session check
         fleet_services.create_client(None, data={"name": "Mirror", "slug": "mirror"})
     assert "reserved" in str(invalid.value.detail["slug"][0])

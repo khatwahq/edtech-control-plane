@@ -53,7 +53,7 @@ class FakeZot:
 
 
 @pytest.fixture
-def auth_dir(tmp_path, settings, ssh_kek):
+def zot_dir(tmp_path, settings, ssh_kek):
     directory = tmp_path / "zot-auth"
     directory.mkdir()
     settings.REGISTRY_AUTH_DIR = str(directory)
@@ -63,16 +63,16 @@ def auth_dir(tmp_path, settings, ssh_kek):
 
 
 @pytest.fixture
-def fake_zot(auth_dir, monkeypatch):
-    fake = FakeZot(auth_dir)
+def fake_zot(zot_dir, monkeypatch):
+    fake = FakeZot(zot_dir)
     monkeypatch.setattr(zot, "login", fake.login)
     monkeypatch.setattr(registry, "LOGIN_WAIT", 0.3)
     monkeypatch.setattr(registry, "LOGIN_POLL", 0.01)
     return fake
 
 
-def _generated(auth_dir: Path) -> dict:
-    return json.loads((auth_dir / "config.json").read_text())
+def _generated(zot_dir: Path) -> dict:
+    return json.loads((zot_dir / "config.json").read_text())
 
 
 # --- refused before any file is touched ------------------------------------------------------------------------------
@@ -87,7 +87,7 @@ def test_every_call_is_refused_outside_the_ssh_worker(settings, tmp_path):
                  registry.sync_access):  # fmt: skip
         with pytest.raises(registry.RegistryRefused) as refused:
             call()
-        assert refused.value.code == "not_ssh_worker"
+        assert refused.value.code in ("not_ssh_worker",)
     assert list(tmp_path.iterdir()) == []
     assert registry.configured() is False
 
@@ -97,11 +97,11 @@ def test_not_configured_and_missing_directory_are_refused(settings, ssh_kek, tmp
     settings.REGISTRY_AUTH_DIR = ""
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.sweep()
-    assert refused.value.code == "not_configured"
+    assert refused.value.code in ("not_configured",)
     settings.REGISTRY_AUTH_DIR = str(tmp_path / "missing")
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.sweep()
-    assert refused.value.code == "auth_dir_missing"
+    assert refused.value.code in ("auth_dir_missing",)
     settings.REGISTRY_AUTH_DIR = str(tmp_path)
     settings.REGISTRY_INTERNAL_URL = ""
     assert registry.configured() is False
@@ -109,18 +109,18 @@ def test_not_configured_and_missing_directory_are_refused(settings, ssh_kek, tmp
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("slug", sorted(RESERVED_SLUGS))
-def test_the_writer_refuses_every_reserved_name(fake_zot, auth_dir, slug):
+def test_the_writer_refuses_every_reserved_name(fake_zot, zot_dir, slug):
     Client.objects.create(name="Row written around the API", slug=slug)  # whatever the database holds
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.set_password(slug)
-    assert refused.value.code == "reserved_slug"
+    assert refused.value.code in ("reserved_slug",)
     with pytest.raises(registry.RegistryRefused):
         registry.revoke(slug)
-    assert not (auth_dir / "htpasswd").exists()
+    assert not (zot_dir / "htpasswd").exists()
     registry.sync_access()
-    repositories = _generated(auth_dir)["http"]["accessControl"]["repositories"]
+    repositories = _generated(zot_dir)["http"]["accessControl"]["repositories"]
     assert not any(slug in name.split("-", 2)[-1:] for name in repositories if name.endswith(f"-{slug}"))
-    assert slug not in registry._read_htpasswd(auth_dir)
+    assert slug not in registry._read_htpasswd(zot_dir)
 
 
 @pytest.mark.django_db
@@ -128,88 +128,88 @@ def test_the_writer_refuses_every_reserved_name(fake_zot, auth_dir, slug):
 def test_the_writer_refuses_a_malformed_slug(fake_zot, slug):
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.set_password(slug)
-    assert refused.value.code == "invalid_slug"
+    assert refused.value.code in ("invalid_slug",)
 
 
 @pytest.mark.django_db
-def test_set_password_refuses_an_unknown_or_archived_client(fake_zot, auth_dir):
+def test_set_password_refuses_an_unknown_or_archived_client(fake_zot, zot_dir):
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.set_password("client-unknown")
-    assert refused.value.code == "client_not_found"
+    assert refused.value.code in ("client_not_found",)
     make_client(slug="client-old", status=Client.Status.ARCHIVED)
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.set_password("client-old")
-    assert refused.value.code == "client_not_found"
-    assert not (auth_dir / "htpasswd").exists()
+    assert refused.value.code in ("client_not_found",)
+    assert not (zot_dir / "htpasswd").exists()
 
 
 # --- the per-deploy password -----------------------------------------------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_set_password_writes_a_bcrypt_hash_and_returns_the_password_once_zot_accepts_it(fake_zot, auth_dir):
+def test_set_password_writes_a_bcrypt_hash_and_returns_the_password_once_zot_accepts_it(fake_zot, zot_dir):
     make_client(slug="client-a")
     password = registry.set_password("client-a")
     assert isinstance(password, bytes) and len(password) == 43
-    assert services._stdin_password(password) == password + b"\n"  # what remote.services.deploy accepts on stdin
-    digest = registry._read_htpasswd(auth_dir)["client-a"]
+    assert services._stdin_password(password) in (password + b"\n",)  # what remote.services.deploy accepts on stdin
+    digest = registry._read_htpasswd(zot_dir)["client-a"]
     assert digest.startswith("$2b$06$") and bcrypt.checkpw(password, digest.encode())
-    assert password.decode() not in (auth_dir / "htpasswd").read_text()
-    assert set(registry._read_ages(auth_dir)) == {"client-a"}
-    mode = stat.S_IMODE(os.stat(auth_dir / "htpasswd").st_mode)
+    assert password.decode() not in (zot_dir / "htpasswd").read_text()
+    assert set(registry._read_ages(zot_dir)) == {"client-a"}
+    mode = stat.S_IMODE(os.stat(zot_dir / "htpasswd").st_mode)
     assert mode == 0o644  # Zot (another user) reads it; it holds hashes only
-    assert sorted(p.name for p in auth_dir.iterdir()) == [".lock", "htpasswd", "password-ages.json"]  # no temp left
-    assert registry.set_password("client-a") != password  # a new one per deploy
+    assert sorted(p.name for p in zot_dir.iterdir()) == [".lock", "htpasswd", "password-ages.json"]  # no temp left
+    assert registry.set_password("client-a") not in (password,)  # a new one per deploy
 
 
 @pytest.mark.django_db
-def test_set_password_keeps_every_other_line_untouched(fake_zot, auth_dir):
+def test_set_password_keeps_every_other_line_untouched(fake_zot, zot_dir):
     make_client(slug="client-a")
     mirror_hash = bcrypt.hashpw(b"mirror-test-only-value", bcrypt.gensalt(4)).decode()
-    (auth_dir / "htpasswd").write_text(f"mirror:{mirror_hash}\nclient-b:$2b$04$other\n")
+    (zot_dir / "htpasswd").write_text(f"mirror:{mirror_hash}\nclient-b:$2b$04$other\n")
     registry.set_password("client-a")
-    entries = registry._read_htpasswd(auth_dir)
+    entries = registry._read_htpasswd(zot_dir)
     assert entries["mirror"] == mirror_hash and entries["client-b"] == "$2b$04$other"
 
 
 @pytest.mark.django_db
-def test_a_password_zot_never_accepts_is_revoked_and_refused(fake_zot, auth_dir):
+def test_a_password_zot_never_accepts_is_revoked_and_refused(fake_zot, zot_dir):
     make_client(slug="client-a")
     fake_zot.down = True
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.set_password("client-a")
-    assert refused.value.code == "login_not_ready"
+    assert refused.value.code in ("login_not_ready",)
     assert fake_zot.calls > 1  # bounded retries
-    assert registry._read_ages(auth_dir) == {}
-    assert registry._read_htpasswd(auth_dir)["client-a"].startswith("$2b$")  # a discarded hash, not the given one
+    assert registry._read_ages(zot_dir) == {}
+    assert registry._read_htpasswd(zot_dir)["client-a"].startswith("$2b$")  # a discarded hash, not the given one
 
 
 @pytest.mark.django_db
-def test_revoke_replaces_the_hash_and_checks_the_old_password_fails(fake_zot, auth_dir):
+def test_revoke_replaces_the_hash_and_checks_the_old_password_fails(fake_zot, zot_dir):
     make_client(slug="client-a")
     password = registry.set_password("client-a")
-    before = registry._read_htpasswd(auth_dir)["client-a"]
+    before = registry._read_htpasswd(zot_dir)["client-a"]
     registry.revoke("client-a", password)
-    after = registry._read_htpasswd(auth_dir)["client-a"]
+    after = registry._read_htpasswd(zot_dir)["client-a"]
     assert after != before and not bcrypt.checkpw(password, after.encode())
-    assert registry._read_ages(auth_dir) == {}
+    assert registry._read_ages(zot_dir) == {}
     assert fake_zot.login("client-a", password) is False
 
 
 @pytest.mark.django_db
-def test_a_revoke_zot_does_not_apply_is_reported(fake_zot, auth_dir):
+def test_a_revoke_zot_does_not_apply_is_reported(fake_zot, zot_dir):
     make_client(slug="client-a")
     password = registry.set_password("client-a")
     fake_zot.stale = True
-    fake_zot.seen = registry._read_htpasswd(auth_dir)
+    fake_zot.seen = registry._read_htpasswd(zot_dir)
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.revoke("client-a", password)
-    assert refused.value.code == "revoke_not_confirmed"
-    assert not bcrypt.checkpw(password, registry._read_htpasswd(auth_dir)["client-a"].encode())  # the file is revoked
+    assert refused.value.code in ("revoke_not_confirmed",)
+    assert not bcrypt.checkpw(password, registry._read_htpasswd(zot_dir)["client-a"].encode())  # the file is revoked
 
 
 @pytest.mark.django_db
-def test_revoke_without_a_password_and_for_an_archived_client(fake_zot, auth_dir):
+def test_revoke_without_a_password_and_for_an_archived_client(fake_zot, zot_dir):
     client = make_client(slug="client-a")
     password = registry.set_password("client-a")
     client.status = Client.Status.ARCHIVED
@@ -219,28 +219,28 @@ def test_revoke_without_a_password_and_for_an_archived_client(fake_zot, auth_dir
 
 
 @pytest.mark.django_db
-def test_the_sweep_revokes_passwords_past_the_deadline_only(fake_zot, auth_dir):
+def test_the_sweep_revokes_passwords_past_the_deadline_only(fake_zot, zot_dir):
     make_client(slug="client-a")
     make_client(slug="client-b")
     old = registry.set_password("client-a")
     fresh = registry.set_password("client-b")
-    ages = registry._read_ages(auth_dir)
+    ages = registry._read_ages(zot_dir)
     ages["client-a"] -= registry.PASSWORD_MAX_AGE + 1
     ages["mirror"] = 0  # a reserved line is never swept
-    registry._write_ages(auth_dir, ages)
-    (auth_dir / "htpasswd").write_text((auth_dir / "htpasswd").read_text() + "mirror:$2b$04$keep\n")
+    registry._write_ages(zot_dir, ages)
+    (zot_dir / "htpasswd").write_text((zot_dir / "htpasswd").read_text() + "mirror:$2b$04$keep\n")
     assert registry.sweep() == ["client-a"]
     assert fake_zot.login("client-a", old) is False and fake_zot.login("client-b", fresh) is True
-    assert set(registry._read_ages(auth_dir)) == {"client-b"}
-    assert registry._read_htpasswd(auth_dir)["mirror"] == "$2b$04$keep"
+    assert set(registry._read_ages(zot_dir)) == {"client-b"}
+    assert registry._read_htpasswd(zot_dir)["mirror"] == "$2b$04$keep"
     assert registry.sweep() == []
-    assert registry.PASSWORD_MAX_AGE == 25 * 60  # 2 x HEALTH_TIMEOUT (300 s) + 15 min, design/phase-3.md §5.2
+    assert registry.PASSWORD_MAX_AGE in (25 * 60,)  # 2 x HEALTH_TIMEOUT (300 s) + 15 min, design/phase-3.md §5.2
 
 
 @pytest.mark.django_db
-def test_the_lock_is_exclusive(auth_dir):
-    with registry._locked(auth_dir):
-        fd = os.open(auth_dir / ".lock", os.O_RDWR)
+def test_the_lock_is_exclusive(zot_dir):
+    with registry._locked(zot_dir):
+        fd = os.open(zot_dir / ".lock", os.O_RDWR)
         try:
             with pytest.raises(BlockingIOError):
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -264,15 +264,15 @@ def test_a_failed_write_leaves_the_old_file_and_no_temporary(tmp_path, monkeypat
 # --- the password goes nowhere but the caller -------------------------------------------------------------------------
 
 
-@pytest.mark.django_db(transaction=True)
-def test_the_password_is_never_logged_stored_or_an_ssh_event(fake_zot, auth_dir, caplog):
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_the_password_is_never_logged_stored_or_an_ssh_event(fake_zot, zot_dir, caplog):
     caplog.set_level(logging.DEBUG)
     make_client(slug="client-a")
     password = registry.set_password("client-a")
     registry.sync_access()
-    ages = registry._read_ages(auth_dir)
+    ages = registry._read_ages(zot_dir)
     ages["client-a"] -= registry.PASSWORD_MAX_AGE + 1
-    registry._write_ages(auth_dir, ages)
+    registry._write_ages(zot_dir, ages)
     registry.sweep()
     registry.revoke("client-a", password)
     text = password.decode()
@@ -284,7 +284,7 @@ def test_the_password_is_never_logged_stored_or_an_ssh_event(fake_zot, auth_dir,
             table = connection.ops.quote_name(model._meta.db_table)
             cursor.execute(f"SELECT * FROM {table}")  # noqa: S608 (table names from the models, not input)
             assert all(text not in repr(row) for row in cursor.fetchall()), model._meta.label
-    for path in auth_dir.iterdir():
+    for path in zot_dir.iterdir():
         assert text not in path.read_text(errors="replace"), path.name
 
 
@@ -311,12 +311,12 @@ def test_ssh_events_have_no_field_for_a_password():
 
 
 @pytest.mark.django_db
-def test_sync_writes_each_clients_three_repositories_and_nothing_else(fake_zot, auth_dir):
+def test_sync_writes_each_clients_three_repositories_and_nothing_else(fake_zot, zot_dir):
     make_client(slug="client-a")
     make_client(slug="client-b", status=Client.Status.SUSPENDED)
     make_client(slug="client-c", status=Client.Status.ARCHIVED)
     assert registry.sync_access() is True
-    config = _generated(auth_dir)
+    config = _generated(zot_dir)
     repositories = config["http"]["accessControl"]["repositories"]
     mirror = {"users": ["mirror"], "actions": ["read", "create"]}
     assert set(repositories) == {
@@ -336,26 +336,26 @@ def test_sync_writes_each_clients_three_repositories_and_nothing_else(fake_zot, 
     for entry in repositories.values():
         assert entry["defaultPolicy"] == [] and entry["anonymousPolicy"] == []
     assert config["http"]["accessControl"]["adminPolicy"] == {"users": [], "actions": []}
-    assert config["http"]["auth"]["htpasswd"]["path"] == "/etc/zot/auth/htpasswd"
+    assert config["http"]["auth"]["htpasswd"]["path"] in ("/etc/zot/auth/htpasswd",)
     assert registry.sync_access() is False  # nothing changed: Zot is not made to reload
 
 
 @pytest.mark.django_db
-def test_archiving_a_client_removes_its_rules_and_its_account(fake_zot, auth_dir):
+def test_archiving_a_client_removes_its_rules_and_its_account(fake_zot, zot_dir):
     client = make_client(slug="client-a")
     registry.set_password("client-a")
-    (auth_dir / "htpasswd").write_text((auth_dir / "htpasswd").read_text() + "mirror:$2b$04$keep\n")
+    (zot_dir / "htpasswd").write_text((zot_dir / "htpasswd").read_text() + "mirror:$2b$04$keep\n")
     registry.sync_access()
     client.status = Client.Status.ARCHIVED
     client.save(update_fields=["status"])
     assert registry.sync_access() is True
-    assert not any("client-a" in name for name in _generated(auth_dir)["http"]["accessControl"]["repositories"])
-    assert set(registry._read_htpasswd(auth_dir)) == {"mirror"}
-    assert registry._read_ages(auth_dir) == {}
+    assert not any("client-a" in name for name in _generated(zot_dir)["http"]["accessControl"]["repositories"])
+    assert set(registry._read_htpasswd(zot_dir)) == {"mirror"}
+    assert registry._read_ages(zot_dir) == {}
 
 
 @pytest.mark.django_db
-def test_retention_keeps_every_pinned_and_running_tag_before_the_last_five(fake_zot, auth_dir):
+def test_retention_keeps_every_pinned_and_running_tag_before_the_last_five(fake_zot, zot_dir):
     client = make_client(slug="client-a", pinned_release=make_release("v1.2.3"))
     make_server(client=client, installed_release=make_release("v1.2.0"), installed_recorded_at="2026-12-01T00:00Z")
     make_server(
@@ -364,7 +364,7 @@ def test_retention_keeps_every_pinned_and_running_tag_before_the_last_five(fake_
     )  # fmt: skip
     make_client(slug="client-b")
     registry.sync_access()
-    policies = _generated(auth_dir)["storage"]["retention"]["policies"]
+    policies = _generated(zot_dir)["storage"]["retention"]["policies"]
     by_repo = {policy["repositories"][0]: policy for policy in policies}
     base = {"mostRecentlyPushedCount": 5}
     for repo in ("edtech/edtech-backend", "edtech/edtech-frontend-client-a", "edtech/edtech-dashboard-client-a"):
@@ -393,19 +393,19 @@ def test_render_refuses_a_base_config_without_the_mirror_entry():
     del base["http"]["accessControl"]["repositories"]["edtech/**"]
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.render(base, {})
-    assert refused.value.code == "base_config_invalid"
+    assert refused.value.code in ("base_config_invalid",)
 
 
 @pytest.mark.django_db
-def test_sync_refuses_an_unreadable_base_config(fake_zot, auth_dir, settings, tmp_path):
+def test_sync_refuses_an_unreadable_base_config(fake_zot, zot_dir, settings, tmp_path):
     settings.REGISTRY_BASE_CONFIG = str(tmp_path / "missing.json")
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.sync_access()
-    assert refused.value.code == "base_config_invalid"
+    assert refused.value.code in ("base_config_invalid",)
     settings.REGISTRY_BASE_CONFIG = ""
     with pytest.raises(registry.RegistryRefused) as refused:
         registry.sync_access()
-    assert refused.value.code == "not_configured"
+    assert refused.value.code in ("not_configured",)
 
 
 # --- the tasks -------------------------------------------------------------------------------------------------------

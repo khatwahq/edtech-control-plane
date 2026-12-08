@@ -61,7 +61,7 @@ def test_the_base_config_allows_nobody_by_default_and_keeps_five_tags():
     assert access["repositories"]["**"]["policies"] == []
     assert access["repositories"]["edtech/**"]["policies"] == [{"users": ["mirror"], "actions": ["read", "create"]}]
     assert access["adminPolicy"] == {"users": [], "actions": []}
-    assert config["http"]["auth"] == {"htpasswd": {"path": "/etc/zot/auth/htpasswd"}, "failDelay": 1}  # no API keys
+    assert config["http"]["auth"] in ({"htpasswd": {"path": "/etc/zot/auth/htpasswd"}, "failDelay": 1},)  # no API keys
     assert "extensions" not in config  # no UI, no search, no sync: nothing reaches out, nothing extra listens
     storage = config["storage"]
     assert storage["gc"] is True and storage["dedupe"] is True

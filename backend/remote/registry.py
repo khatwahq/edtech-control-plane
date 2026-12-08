@@ -20,7 +20,7 @@ repository", every tag a client is pinned to or a server of it runs. An archived
 Zot reloads the file without a restart (check V2). It runs when a client is added, archived or restored (sent at
 commit by fleet) and every 10 minutes (beat), and when the ssh-worker starts; it rewrites only when something changed.
 
-**Reserved names** (fleet.validators.RESERVED_SLUGS, ``mirror`` first): never a client account here, whatever the
+**Reserved names** (fleet.models.RESERVED_SLUGS, ``mirror`` first): never a client account here, whatever the
 database holds. Their htpasswd lines (the mirror's hash) are kept as they are and never written by this module; the
 mirror PR restores the mirror's hash from ``worker``'s env after a rebuild (docs/PHASES.md).
 
@@ -47,8 +47,7 @@ import bcrypt
 from django.conf import settings
 from django.db.models import Q
 
-from fleet.models import Client, Server
-from fleet.validators import RESERVED_SLUGS
+from fleet.models import RESERVED_SLUGS, Client, Server
 from vault import services as vault
 
 from . import actions, zot

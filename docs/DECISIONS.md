@@ -162,6 +162,13 @@ own list; that number is given in brackets. References in the code and docs use 
     hosts, which the registry PR records here, together with the import-linter contract and guard test that allow
     them, before the worker connects to any of them. This extends decision 18 for the mirror only.
     Nothing in the registry touches a client server. Q1 is closed.
+    **V8, recorded by the registry PR** (from GitHub's docs, unverified until the mirror PR; no request was sent to
+    `ghcr.io`): GHCR's image layers are served from `pkg-containers.githubusercontent.com` (with `ghcr.io` itself), and
+    a release-asset download redirects to `release-assets.githubusercontent.com` (GitHub's list of hosts a self-hosted
+    runner needs, "Needed for downloading or publishing packages or containers to GitHub Packages" and "Needed for
+    downloading release assets": docs.github.com/en/actions/reference/runners/self-hosted-runners). A release-asset
+    download from github.com was seen redirecting to that host on 2026-12-08. The import-linter contract and the guard
+    test that allow the three hosts for the `worker` come with the mirror PR, the first code that connects to them.
 35. **The client lock is one epic** (Moataz, 2026-12-08), done in this order: (P1) PR 3h, delivery of signed features
     files to the servers, using the panel's server-side signer (its design note is PR #50) and the 3e SSH channel;
     (P2) the platform's suspended mode, built by the platform; (MAIN) PR 3i, "suspend client" in the panel, wiring P1

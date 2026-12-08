@@ -18,7 +18,7 @@ from tests.fleet.conftest import make_client
 def test_the_validator_refuses_every_reserved_name(slug):
     with pytest.raises(DjangoValidationError) as refused:
         validate_client_slug(slug)
-    assert refused.value.code == "reserved_slug"
+    assert refused.value.code in ("reserved_slug",)
 
 
 @pytest.mark.parametrize("slug", ["client-a", "mirror-1", "my-mirror", "registry-two"])
@@ -67,7 +67,7 @@ def sent(monkeypatch):
     return calls
 
 
-@pytest.mark.django_db(transaction=True)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 def test_adding_archiving_and_restoring_a_client_asks_for_a_registry_sync(manager, sent):
     created = manager.send("post", "/api/clients/", {"name": "Client A", "slug": "client-a"})
     assert created.status_code == 201 and sent == [((), {})]  # no argument: the task reads the clients itself
@@ -80,14 +80,14 @@ def test_adding_archiving_and_restoring_a_client_asks_for_a_registry_sync(manage
     assert len(sent) == 3  # an edit changes nothing the registry uses
 
 
-@pytest.mark.django_db(transaction=True)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 def test_a_refused_creation_sends_nothing(manager, sent):
     make_client(slug="client-a")
     assert manager.send("post", "/api/clients/", {"name": "Dup", "slug": "client-a"}).status_code == 409
     assert sent == []
 
 
-@pytest.mark.django_db(transaction=True)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 def test_a_broker_failure_never_fails_the_change(manager, monkeypatch):
     from celery import current_app
 
