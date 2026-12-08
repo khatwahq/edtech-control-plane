@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cost_views, views
+from . import cost_views, payment_views, views
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -25,4 +25,16 @@ urlpatterns = [
         name="finance-server-cost-history",
     ),
     path("finance/cost-months/", cost_views.CostMonthsView.as_view(), name="finance-cost-months"),
+    # payments (PR F4): never changed or deleted; a mistake is undone by a reversal
+    path(
+        "finance/clients/<uuid:pk>/payments/",
+        payment_views.ClientPaymentsView.as_view(),
+        name="finance-client-payments",
+    ),
+    path("finance/payments/<uuid:pk>/", payment_views.PaymentDetailView.as_view(), name="finance-payment"),
+    path(
+        "finance/payments/<uuid:pk>/reverse/",
+        payment_views.PaymentReverseView.as_view(),
+        name="finance-payment-reverse",
+    ),
 ]

@@ -459,3 +459,131 @@ class FxRate(BaseModel):
                 condition=~Q(from_currency=models.F("to_currency")), name="finance_fx_two_currencies"
             ),
         ]
+
+
+# --- payments (design/finance.md §1.3, §9.3; PR F4) ------------------------------------------------------------------
+
+RECORD_PAYMENT = "finance.record_payment"
+PAYMENT_READERS = (VIEW, RECORD_PAYMENT)  # §7.1: finance.view reads a client's payments; the recorder reads back
+REFERENCE_MAX = 100
+NOTE_MAX = 500
+
+
+class PaymentChangeError(AppendOnlyError):
+    """An attempt to change or delete a payment: a mistake is undone by a reversal row, never by an edit."""
+
+
+class PaymentQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(PAYMENT_READERS)
+
+    def update(self, **kwargs):
+        raise PaymentChangeError("payments are never changed: record a reversal")
+
+    def delete(self):
+        raise PaymentChangeError("payments are never deleted: record a reversal")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise PaymentChangeError("payments are never changed: record a reversal")
+
+    def update_or_create(self, *args, **kwargs):
+        raise PaymentChangeError("payments are never changed: record a reversal")
+
+    def _raw_delete(self, using):
+        raise PaymentChangeError("payments are never deleted: record a reversal")
+
+
+class Payment(BaseModel):
+    """Money received from a client (``payment``), returned to it (``refund``), or the cancellation of an earlier row
+    (``reversal``), recorded by hand (decision 5): no gateway, no card data, no receipt file. **Immutable from
+    creation** (design/finance.md §1.3; the model, its queryset and database triggers, migration 0007): a mistake is
+    undone by a ``reversal`` that names the row it cancels, with a reason, and copies its amount, currency and method.
+    A row is reversed at most once (a unique constraint on ``reverses``, and its lock), and a reversal is never
+    reversed (the service and an insert trigger).
+
+    Recorded against a client only: invoices come with PR F5, which adds the invoice link with its overpayment and
+    currency checks. One payment will pay one invoice (no allocation table; a decision F4 records for the owner).
+    No balance or credit is computed here (F5).
+
+    ``amount_minor``: an integer of minor units of ``currency``, above zero; the kind gives the direction."""
+
+    class Kind(models.TextChoices):
+        PAYMENT = "payment"
+        REFUND = "refund"
+        REVERSAL = "reversal"
+
+    class Method(models.TextChoices):
+        BANK_TRANSFER = "bank_transfer"
+        INSTAPAY = "instapay"
+        WALLET = "wallet"
+        CASH = "cash"
+        OTHER = "other"
+
+    class DuplicateReason(models.TextChoices):
+        """Why a person recorded a payment the panel took for a possible duplicate (§9.3): a code, never an amount."""
+
+        SEPARATE_PAYMENT = "separate_payment"  # a second payment of the same amount, really received
+        OTHER = "other"  # explained in the note
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="finance_payments")
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    method = models.CharField(max_length=13, choices=Method.choices)
+    amount_minor = models.BigIntegerField()
+    currency = models.CharField(max_length=3)
+    received_on = models.DateField()  # a Cairo day, never in the future; a reversal's: the Cairo day it was recorded
+    reference = models.CharField(max_length=REFERENCE_MAX, blank=True, default="")  # the bank's; empty: none given
+    note = models.CharField(max_length=NOTE_MAX, blank=True, default="")
+    reverses = models.OneToOneField(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="reversed_by"
+    )  # one-to-one: a row is reversed at most once
+    reason = models.CharField(max_length=NOTE_MAX, blank=True, default="")  # a reversal's, required; never audited
+    duplicate_confirmed = models.BooleanField(default=False)
+    duplicate_reason = models.CharField(max_length=16, choices=DuplicateReason.choices, blank=True, default="")
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    recorded_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(PaymentQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "-received_on", "-recorded_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client", "method", "reference"],
+                condition=~Q(reference=""),
+                name="finance_payment_reference_once",
+            ),
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_payment_amount_positive"),
+            models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_payment_currency_iso"),
+            models.CheckConstraint(
+                condition=Q(kind__in=["payment", "refund", "reversal"]), name="finance_payment_kind_known"
+            ),
+            models.CheckConstraint(
+                condition=Q(method__in=["bank_transfer", "instapay", "wallet", "cash", "other"]),
+                name="finance_payment_method_known",
+            ),
+            # a reversal names what it cancels and why, and carries no reference of its own; the others name nothing
+            models.CheckConstraint(
+                condition=Q(kind="reversal", reverses__isnull=False, reference="")
+                & ~Q(reason="")
+                & Q(duplicate_confirmed=False)
+                | Q(kind__in=["payment", "refund"], reverses__isnull=True, reason=""),
+                name="finance_payment_reversal_shape",
+            ),
+            models.CheckConstraint(
+                condition=Q(duplicate_confirmed=False, duplicate_reason="")
+                | Q(duplicate_confirmed=True, duplicate_reason__in=["separate_payment", "other"]),
+                name="finance_payment_duplicate_reason",
+            ),
+        ]
+        indexes = [models.Index(fields=["client", "currency", "method", "received_on"], name="finance_payment_dup")]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.pk}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PaymentChangeError("a payment is never changed: record a reversal")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PaymentChangeError("a payment is never deleted: record a reversal")
