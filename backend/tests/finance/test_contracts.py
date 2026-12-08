@@ -51,7 +51,7 @@ def test_the_four_permissions_have_the_scopes_and_flags_of_the_note():
     payment, revenue = permissions.get("finance.record_payment"), permissions.get("finance.revenue")
     assert view.scopes == ("all",) and not view.dangerous and not view.reserved
     assert manage.scopes == ("all",) and manage.dangerous and not manage.reserved
-    assert payment.scopes == ("all",) and not payment.dangerous and "F4" in payment.reserved
+    assert payment.scopes == ("all",) and not payment.dangerous and not payment.reserved  # in use since F4
     assert revenue.scopes == ("all",) and not revenue.dangerous and "F8" in revenue.reserved
     assert PURPOSE in STEP_UP_PURPOSES
 

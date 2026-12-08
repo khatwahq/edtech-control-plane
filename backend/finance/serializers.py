@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import CURRENCY, MAX_BASIS_POINTS, CommissionTerms, ContractVersion
+from .models import CURRENCY, MAX_BASIS_POINTS, NOTE_MAX, REFERENCE_MAX, CommissionTerms, ContractVersion, Payment
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units (design/finance.md §2.2)
 
@@ -87,3 +87,31 @@ class KeyChangeSerializer(Closed):
 class TrustKeySerializer(KeyChangeSerializer):
     # the fingerprint the platform's installer printed on the server, as the person read it (design/finance.md §2.3)
     fingerprint = serializers.CharField(max_length=71)
+
+
+# --- payments (PR F4) ------------------------------------------------------------------------------------------------
+
+
+class StrictBoolean(serializers.BooleanField):
+    """A JSON true or false only (DRF's BooleanField also takes "yes", 1 and "true")."""
+
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            self.fail("invalid", input=data)
+        return data
+
+
+class RecordPaymentSerializer(Closed):
+    kind = serializers.ChoiceField([Payment.Kind.PAYMENT, Payment.Kind.REFUND])
+    method = serializers.ChoiceField(Payment.Method.choices)
+    amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+    currency = _currency()
+    received_on = serializers.DateField()
+    reference = serializers.CharField(max_length=REFERENCE_MAX, required=False, allow_null=True, allow_blank=True)
+    note = serializers.CharField(max_length=NOTE_MAX, required=False, allow_blank=True)
+    confirm_duplicate = StrictBoolean(required=False)
+    duplicate_reason = serializers.ChoiceField(Payment.DuplicateReason.choices, required=False, allow_null=True)
+
+
+class ReversePaymentSerializer(Closed):
+    reason = serializers.CharField(max_length=NOTE_MAX)
