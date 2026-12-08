@@ -134,7 +134,7 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 - Unauthenticated endpoints, the complete list (amended in phase 1 PR 2, owner-confirmed 2026-12-02): login (password
   step), TOTP verify (including a recovery code), TOTP enrolment (needs the enrolment session from the password step at
   first sign-in, or from an enrolment link), the CSRF cookie, the password-reset link (request and confirm), the
-  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), the control plane's own health
+  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), `/hooks/monthly/` (the same token and source rule, then an Ed25519 signature by the server's trusted report key; design/finance.md §2, PR F2), the control plane's own health
   (`{"status":"ok"}`). The registry has its own auth (§4.3). Each one is on the endpoint guard's allowlist with its
   reason (`backend/tests/guards/runtime_checks.py`); the guard also fails on any other route whose permissions are not
   the standard deny-by-default set. Links are single-use and short-lived, compared in constant time, rate-limited,
@@ -1140,6 +1140,34 @@ yet). No role holds them at install except the Owner (who holds everything); who
   refuses a direct edit (409 `contract_managed_by_finance`).
 - **Suspension stays a person's act.** An import-linter contract forbids `finance` importing `features`, `remote`,
   `deployments` or a network client.
+
+### 6.2p As built in PR F2 (finance: the signed monthly report, no screen; design/finance.md §2, §7)
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| send a monthly report (`POST https://<HOOKS_DOMAIN>/hooks/monthly/`) | the server's agent: its report token (`/hooks/report/`'s), from its registered address | in order (§2.6): token and source (401, 403 `wrong_source` with the critical alert, the per-address block counted for this path apart); 10 requests per server an hour (429 `too_many`); JSON, a length, ≤ 32 KB (413; the edge refuses more too); the envelope (422 `bad_envelope`); `signed_by` a **trusted** key of this server (422 `unknown_key`, `key_pending`, `key_retired`, `key_revoked`, `key_mismatch`, `key_limit`, `test_key`); the Ed25519 signature over `edtech-monthly/1\n` + payload (422 `bad_signature`); the strict schema (422 with one code, `totals_mismatch` among them); the token's server and client (422 `wrong_server`, `wrong_client`); the period (422 `period_open`, `period_too_old`, `generated_early`, `no_contract`); the version (409 `version_conflict` with a critical alert; a lower version 204, ignored). Any refusal keeps nothing of the body: a refusal row and a refused audit event with the code only |
+| read the monthly reports (`GET /api/finance/monthly-reports/`, `?client=`, `?period=YYYY-MM`) | `finance.view` (or `finance.manage`), through `for_user` | the totals and the mismatch days only with `clients.business_metrics` as well (decision 33 (3)) |
+| read the report keys (`GET /api/finance/report-keys/`, `?server=`) | `finance.view`, `finance.manage` or `servers.secrets` | fingerprints and states only |
+| trust, retire or revoke a report key (`POST /api/finance/report-keys/<id>/trust/`, `retire/`, `revoke/`) | an Owner or `servers.secrets` + step-up `finance.report_key` | checked before the body is read or the key looked up (403, audited); the key's version (428, 409 `stale_version`); trust: a `pending` key and its fingerprint as typed (400 `fingerprint_mismatch`), the trusted key retired in the same transaction; retire: the `trusted` key; revoke: any key not revoked, its reports marked `signer_revoked`, never deleted |
+
+- **Never trusted on first sight.** A key presented by a server is stored `pending`; only a person trusts it. The RFC
+  8032 test key of the shared vector is refused from any server.
+- **Verification only.** `finance.report_signature` imports the Ed25519 public-key API and never a private key (an
+  import-linter exception and a guard test); the private half exists only on the client server.
+- **Stored as signed.** A report's bytes, hash, signature, signer, client, period and version never change, and no
+  report or refusal row is deleted (triggers, finance migration 0004); `manage.py finance_verify_reports` checks
+  every stored report's hash, signature and accepted audit event again.
+- **Alerts with an audience.** `finance.report_missing` (warning, from the 3rd, Cairo) and `finance.report_conflict`
+  (critical) carry the audience `finance.view`: shown in-app and emailed only to `finance.view` holders and Owners
+  (a holder of `finance.view` without an alert permission sees them, and only them, in `/api/alerts/`), never to the
+  other alert readers, and never sent to Telegram until FQ11 is answered.
+- **Audit** (never an amount or a count from a report): `finance.monthly_report_accepted` (client, server, report id,
+  period, version, the version it supersedes, `payload_sha256`, check, late), `finance.monthly_report_refused` (server,
+  period, the refusal code), `finance.report_key_presented` (server, fingerprint, rotation),
+  `finance.report_key_trusted` (server, fingerprint, the retired fingerprints), `finance.report_key_retired`,
+  `finance.report_key_revoked` (server, fingerprint, the number of reports marked).
+- **F1's write views** check `finance.manage` before reading the request or looking a contract up: a caller without
+  it gets 403 (audited as refused), never a 400 or a 404 that would say whether a contract exists.
 
 ### 6.2q As built in PR F3 (server cost history, no screen; design/finance.md §1.6)
 

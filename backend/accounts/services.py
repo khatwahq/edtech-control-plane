@@ -58,6 +58,7 @@ STEP_UP_PURPOSES = {
     "deploy.confirm": "confirm a deployment after its dry-run, typing the client's slug (PR 3f)",
     "deploy.reconcile": "re-run a lost or unclear deployment (PR 3f)",
     "finance.contract": "record a client's contract, a new contract version or its end (design/finance.md §7.2)",
+    "finance.report_key": "trust, retire or revoke a server's monthly report key (design/finance.md §2.3, §7.2)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 

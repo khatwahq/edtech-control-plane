@@ -726,3 +726,22 @@ def _rollup_day(day) -> None:
             ]
         # guard: unscoped-ok: system write
         MetricDay.objects.update_or_create(server_id=server_id, day=day, defaults={"samples": samples, "stats": stats})
+
+
+# --- the agent's channel, for the other paths of the hooks host (design/finance.md §2.1) ---------------------------
+
+
+def report_sender(request, now: datetime, path: str):
+    """The live report's steps 1 to 3 for another path of the agent's channel (the monthly report): the same token,
+    checked before the body, the same limits on requests without a valid token (counted under ``path``) and the same
+    source-address rule with its critical alert. Returns ``(token, refusal)`` as ``ingest.sender`` does."""
+    from . import ingest  # ingest imports this module: imported here, when the request comes
+
+    return ingest.sender(request, now, path)
+
+
+def report_body_problem(request, max_bytes: int):
+    """The live report's step 4 (JSON, no encoding, a length, at most ``max_bytes``) for another path, or None."""
+    from . import ingest
+
+    return ingest.body_problem(request, max_bytes)

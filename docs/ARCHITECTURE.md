@@ -17,7 +17,7 @@ counters, and nothing in it must survive a restart.
         ┌────────────┴─────────────────────────────────────────┐
         │ edge: Caddy (TLS) on the control-plane VPS           │
         │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
-        │  hooks.<domain>     /hooks/github/ , /hooks/report/  (public, signed or token)
+        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/  (public, signed or token)
         │  registry.<domain>  Zot image registry               (public, client servers pull)
         │  portal.<domain>    Teacher Panel (later)            (public, client users)
         └────────────┬─────────────────────────────────────────┘
@@ -181,6 +181,7 @@ audit event**, whatever the result.
 | Identity | a GitHub App on the platform repo only: `contents: read`, `metadata: read`; webhook event `release`. GHCR read for the mirror: see OPEN_QUESTIONS.md Q4 |
 | Webhook | `POST https://hooks.<domain>/hooks/github/`; verify `X-Hub-Signature-256` with `hmac.compare_digest` on the raw body **before** parsing; reject → 401 + audit; drop repeated `X-GitHub-Delivery`; body ≤ 1 MB; only enqueues `release.sync(tag)`, returns 202 |
 | Agent report (as built, O2) | `POST https://<HOOKS_DOMAIN>/hooks/report/` (the edge serves only this path on that host, bodies ≤ 64 KB, no IP allowlist); a per-server report token checked before the body, from the server's registered IP only; one live report per server per 50 s, and 600 a minute in total for requests without a valid token, in Django; a strict schema; `204` with no body (design/observability.md §5, SECURITY_AND_PERMISSIONS.md §6.2g). O3: each live report is evaluated against the alert rules (design/observability.md §6.3) inside the same transaction. O5: the business values of a report from the client's business source server go to `BusinessDay` only (read with `clients.business_metrics`), never to the sample or `ServerHealth` |
+| Monthly report (as built, F2) | `POST https://<HOOKS_DOMAIN>/hooks/monthly/` (the edge serves it next to `/hooks/report/`, bodies ≤ 32 KB); the agent's report token and source rule, then 10 requests per server an hour; an Ed25519 signature by the server's trusted report key over `edtech-monthly/1\n` + the payload, kept as signed; a strict schema of integer minor units; `204` with no body. Inbound only: no new outbound destination (design/finance.md §2, SECURITY_AND_PERMISSIONS.md §6.2p) |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
 ## 6. Notifications

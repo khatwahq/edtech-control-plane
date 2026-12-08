@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('finance', '0002_append_only_triggers'),
+        ('finance', '0004_monthly_report_triggers'),
         ('fleet', '0007_server_cost_changes'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

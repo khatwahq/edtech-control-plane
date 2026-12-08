@@ -182,6 +182,31 @@ def _record_version(request, actor, client: Client, contract: Contract, version,
         )
 
 
+# --- the permission, before anything else ---------------------------------------------------------------------------
+# A write view calls these before it validates the request or looks a contract up, so a caller without
+# finance.manage gets 403 (audited as refused), never a 400 or a 404 that says whether a contract exists. The service
+# checks again under its locks.
+
+
+def _manage_gate(actor) -> None:
+    _require(rbac.effective_permissions(actor), MANAGE)
+
+
+@audit.refusals("finance.contract_created", target_type="contract")
+def may_create_contract(actor, *, request=None) -> None:
+    _manage_gate(actor)
+
+
+@audit.refusals("finance.contract_version_created", target_type="contract")
+def may_add_version(actor, *, request=None) -> None:
+    _manage_gate(actor)
+
+
+@audit.refusals("finance.contract_ended", target_type="contract")
+def may_end_contract(actor, *, request=None) -> None:
+    _manage_gate(actor)
+
+
 # --- contracts -------------------------------------------------------------------------------------------------------
 
 

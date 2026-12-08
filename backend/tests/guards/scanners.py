@@ -1151,7 +1151,8 @@ def scan_probe_targets(source: str, rel: str = PROBES_PATH) -> list[str]:
 # (the per-server SSH keys) only; import-linter keeps the rest of ``cryptography`` to those two and ``vault.services``.
 
 SIGN_KEK_READERS = {"features/signer.py"}
-ED25519_IMPORTERS = {"features/signer.py", "remote/keys.py"}
+# finance.report_signature verifies the monthly report's signature and never signs (design/finance.md §2.3)
+ED25519_IMPORTERS = {"features/signer.py", "remote/keys.py", "finance/report_signature.py"}
 _ED25519 = "cryptography.hazmat.primitives.asymmetric.ed25519"
 
 

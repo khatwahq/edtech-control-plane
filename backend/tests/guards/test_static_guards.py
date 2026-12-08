@@ -593,7 +593,8 @@ def probe(address, domain):
 
 
 # 14. the features signer (decision 36): SIGN_KEK is read in exactly one module, and the Ed25519 API for features files
-# is imported by features.signer only (remote.keys has it for the SSH keys)
+# is imported by features.signer only (remote.keys has it for the SSH keys, finance.report_signature to verify the
+# monthly report)
 
 
 def _settings_module(path) -> bool:
@@ -618,6 +619,14 @@ def test_only_the_signer_imports_the_ed25519_api():
         if not str(path.relative_to(s.BACKEND_ROOT)).startswith("tests/") and s.imports_ed25519(_read(path))
     }
     assert importers == s.ED25519_IMPORTERS
+
+
+def test_finance_verifies_monthly_reports_and_never_holds_a_private_key():
+    """design/finance.md §2.3: the panel only verifies; a report key's private half never exists in the panel."""
+    source = _read(s.BACKEND_ROOT / "finance" / "report_signature.py")
+    assert "Ed25519PublicKey" in source and "PrivateKey" not in source and ".sign(" not in source
+    for path in s.finance_python_files():
+        assert "Ed25519PrivateKey" not in _read(path), path
 
 
 def test_proof_sign_kek_and_ed25519_guards_catch_bad_examples():

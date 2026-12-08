@@ -7,6 +7,9 @@ raised, messages for the new severity). Severity never goes down while the alert
 
 **Channels.** In-app: the alert rows (``GET /api/alerts/``). Email: every alert, to each active staff user who may
 read alerts. Telegram: critical alerts only, to the one configured chat. A resolve message goes on the same channels.
+An alert with an **audience** (a permission, ``models.AUDIENCES``; design/finance.md §7.4) is shown in-app and emailed
+only to the holders of that permission and to Owners, never to the other alert readers, and never sent to Telegram:
+the chat is shared and no permission can narrow it (whether finance alerts may go there is FQ11, the owner's).
 Each message is a ``Notification`` outbox row written in the transaction that opened, escalated or resolved the alert,
 so a rolled-back change sends nothing and a committed one cannot lose its message.
 
@@ -45,7 +48,18 @@ from rbac import services as rbac
 
 from . import telegram
 from .exceptions import Conflict, Forbidden, NotFound, StaleVersion, VersionRequired
-from .models import ALERT_READERS, KIND_PATTERN, MAX_BODY, MAX_TEXT, RANK, Alert, Notification, Severity, Subject
+from .models import (
+    ALERT_READERS,
+    AUDIENCES,
+    KIND_PATTERN,
+    MAX_BODY,
+    MAX_TEXT,
+    RANK,
+    Alert,
+    Notification,
+    Severity,
+    Subject,
+)
 
 logger = logging.getLogger(__name__)
 SYSTEM = audit.SYSTEM
@@ -72,15 +86,23 @@ def can_read_alerts(user) -> bool:
     return any(rbac.has_permission(user, key, ALL) for key in ALERT_READERS)
 
 
-def _readers() -> list[StaffUser]:
+def may_receive(user, alert: Alert) -> bool:
+    """Whether ``user`` may see ``alert`` and get its messages: an alert reader, or for an alert with an audience, a
+    holder of that permission or an Owner (whatever their alert permissions)."""
+    if alert.audience:
+        return rbac.is_owner(user) or rbac.has_permission(user, alert.audience, ALL)
+    return can_read_alerts(user)
+
+
+def _readers(alert: Alert) -> list[StaffUser]:
     # guard: unscoped-ok: the recipients of an alert email, chosen by permission below; nothing is shown to a user
     users = StaffUser.objects.filter(is_active=True, activated_at__isnull=False).order_by("pk")
-    return [user for user in users if can_read_alerts(user)]
+    return [user for user in users if may_receive(user, alert)]
 
 
-def _channels(severity: str) -> list[str]:
+def _channels(alert: Alert) -> list[str]:
     channels = [Notification.Channel.EMAIL]
-    if severity == Severity.CRITICAL:
+    if alert.severity == Severity.CRITICAL and not alert.audience:
         channels.append(Notification.Channel.TELEGRAM)
     return channels
 
@@ -106,8 +128,8 @@ def _body(alert: Alert, event: str) -> str:
 
 def _queue(alert: Alert, event: str) -> None:
     rows = []
-    for channel in _channels(alert.severity):
-        recipients: list[Any] = _readers() if channel == Notification.Channel.EMAIL else [None]
+    for channel in _channels(alert):
+        recipients: list[Any] = _readers(alert) if channel == Notification.Channel.EMAIL else [None]
         rows += [
             Notification(
                 alert=alert,
@@ -142,7 +164,9 @@ def _kick(ids: list) -> None:
         transaction.on_commit(run)
 
 
-def _clean(kind: str, severity: str, subject_type: str, subject_id, text: str) -> str:
+def _clean(kind: str, severity: str, subject_type: str, subject_id, text: str, audience: str = "") -> str:
+    if audience not in ("", *AUDIENCES):
+        raise ValueError(f"unknown alert audience {audience!r}")
     if not isinstance(kind, str) or len(kind) > 64 or not _KIND.fullmatch(kind):
         raise ValueError("an alert kind looks like 'area.condition'")
     if severity not in Severity.values:
@@ -160,12 +184,20 @@ def default_dedupe(kind: str, subject_type: str, subject_id=None) -> str:
 
 
 def open_alert(
-    kind: str, severity: str, *, subject_type: str, subject_id=None, text: str, dedupe: str | None = None
+    kind: str,
+    severity: str,
+    *,
+    subject_type: str,
+    subject_id=None,
+    text: str,
+    dedupe: str | None = None,
+    audience: str = "",
 ) -> Alert:
     """Opens the alert, or records that its condition was seen again (and escalates it if ``severity`` is higher).
     Idempotent and safe under concurrency: two callers opening the same ``dedupe`` at once get one alert and one set
-    of messages. Runs in the caller's transaction when there is one."""
-    text = _clean(kind, severity, subject_type, subject_id, text)
+    of messages. Runs in the caller's transaction when there is one. ``audience``: a permission of
+    ``models.AUDIENCES`` when only its holders and Owners may see the alert (kept from the first opening)."""
+    text = _clean(kind, severity, subject_type, subject_id, text, audience)
     dedupe = (dedupe or default_dedupe(kind, subject_type, subject_id))[:200]
     with transaction.atomic(), audit.batch():
         alert = _locked_open(dedupe)
@@ -180,6 +212,7 @@ def open_alert(
                         subject_id=subject_id,
                         dedupe=dedupe,
                         text=text,
+                        audience=audience,
                     )
             except IntegrityError:
                 alert = _locked_open(dedupe)  # the other one committed first: this is a repeat of it
@@ -351,7 +384,7 @@ def acknowledge(actor, alert: Alert, *, version: int | None, request=None) -> Al
             raise Forbidden("You need the alerts.ack permission.", "permission_denied")
         # guard: unscoped-ok: the alert the view found through for_user, locked (lock order step 2d)
         alert = Alert.objects.select_for_update(no_key=True).filter(pk=alert.pk).first()
-        if alert is None:
+        if alert is None or not may_receive(actor, alert):
             raise NotFound("This alert no longer exists.", "not_found")
         if version is None:
             raise VersionRequired("Name the version this change was made on.", "version_required")
@@ -381,7 +414,7 @@ def _blocked(row: Notification) -> str | None:
     user = row.recipient
     if user is None or not user.is_active or user.activated_at is None:
         return _E.RECIPIENT_INACTIVE
-    if row.alert_id is not None and not can_read_alerts(user):
+    if row.alert_id is not None and not may_receive(user, row.alert):
         return _E.NO_PERMISSION
     return None
 

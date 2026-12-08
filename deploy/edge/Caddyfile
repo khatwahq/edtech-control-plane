@@ -62,9 +62,10 @@ http://127.0.0.1:2080 {
 }
 
 # The agents' reports (docs/design/observability.md §5): a host of its own, so the panel's IP allowlist never blocks a
-# server. One path is served; everything else is a bare 404. Bodies above 64 KB are refused here with 413; the request
-# rates (one live report per server per 50 s; 600 a minute for requests without a valid token) and the token checks are
-# Django's (monitoring/ingest).
+# server. Two paths are served; everything else is a bare 404. Bodies above 64 KB are refused here with 413, and above
+# 32 KB on the monthly report's path (docs/design/finance.md §2.1); the request rates (one live report per server per
+# 50 s; 10 monthly reports per server an hour; 600 a minute for requests without a valid token) and the token checks
+# are Django's (monitoring/ingest, finance/monthly).
 {$HOOKS_DOMAIN} {
 	header -Server
 
@@ -73,7 +74,11 @@ http://127.0.0.1:2080 {
 	}
 
 	route {
+		request_body /hooks/monthly/ {
+			max_size 32KB
+		}
 		reverse_proxy /hooks/report/ backend:8000
+		reverse_proxy /hooks/monthly/ backend:8000
 		respond 404 {
 			close
 		}

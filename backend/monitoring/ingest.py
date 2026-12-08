@@ -92,21 +92,11 @@ def _now() -> datetime:
 
 def receive(request) -> Answer:
     now = _now()
-    ip = client_ip(request) or ""
-    # A valid token is checked first and limited per server only (one live report per 50 s, in _accept): the total
-    # limit and the per-address block apply only to requests without one (decided 2026-12-06, PR #31 note 1).
-    token = _authenticate(request.META.get("HTTP_AUTHORIZATION", ""))
-    if token is None:
-        if _count(f"ingest:total:{int(now.timestamp() // 60)}", 120) > TOTAL_PER_MINUTE:
-            return Answer(429, "busy")
-        return _failure(ip, now)
+    token, answer = sender(request, now)
+    if answer is not None:
+        return answer
     server = token.server
-    if server.archived_at is not None or server.status not in ACCEPTED:
-        return Answer(401)  # a real token of a server out of service: not a guess, not counted
-    if not _same_ip(ip, server.address):
-        _wrong_source(server, now)
-        return Answer(403, "wrong_source")
-    problem = _body_problem(request)
+    problem = body_problem(request, report_schema.MAX_BYTES)
     if problem:
         return problem
     try:
@@ -121,6 +111,28 @@ def receive(request) -> Answer:
         return _accept(token.pk, server, report, now)
 
 
+def sender(request, now: datetime, path: str = "ingest") -> tuple[ReportToken | None, Answer | None]:
+    """Steps 1 to 3, shared by every path of the agent's channel (``path`` keeps each path's counters apart; the
+    monthly report, design/finance.md §2.1, uses ``"monthly"``): the token before the body, the limits on requests
+    without a valid one, and the source address. Returns the token (None when the request has no valid token of a
+    server in service) and the refusal, or None when the request may go on to its body."""
+    ip = client_ip(request) or ""
+    # A valid token is checked first and limited per server only (one live report per 50 s, in _accept): the total
+    # limit and the per-address block apply only to requests without one (decided 2026-12-06, PR #31 note 1).
+    token = _authenticate(request.META.get("HTTP_AUTHORIZATION", ""))
+    if token is None:
+        if _count(f"{path}:total:{int(now.timestamp() // 60)}", 120) > TOTAL_PER_MINUTE:
+            return None, Answer(429, "busy")
+        return None, _failure(ip, now, path)
+    server = token.server
+    if server.archived_at is not None or server.status not in ACCEPTED:
+        return None, Answer(401)  # a real token of a server out of service: not a guess, not counted
+    if not _same_ip(ip, server.address):
+        _wrong_source(server, now)
+        return token, Answer(403, "wrong_source")
+    return token, None
+
+
 def _authenticate(header: str) -> ReportToken | None:
     match = tokens.BEARER.fullmatch(header)
     if match is None:
@@ -132,11 +144,11 @@ def _authenticate(header: str) -> ReportToken | None:
     return token
 
 
-def _failure(ip: str, now: datetime) -> Answer:
-    blocked = bool(ip) and cache.get(f"ingest:block:{ip}") is not None
-    if ip and _count(f"ingest:fail:{ip}:{int(now.timestamp() // FAIL_WINDOW)}", FAIL_WINDOW) >= FAIL_LIMIT:
-        cache.set(f"ingest:block:{ip}", 1, BLOCK_SECONDS)
-    if _count(f"ingest:fail:total:{int(now.timestamp() // 3600)}", 7200) == GUESS_LIMIT:
+def _failure(ip: str, now: datetime, path: str) -> Answer:
+    blocked = bool(ip) and cache.get(f"{path}:block:{ip}") is not None
+    if ip and _count(f"{path}:fail:{ip}:{int(now.timestamp() // FAIL_WINDOW)}", FAIL_WINDOW) >= FAIL_LIMIT:
+        cache.set(f"{path}:block:{ip}", 1, BLOCK_SECONDS)
+    if _count(f"{path}:fail:total:{int(now.timestamp() // 3600)}", 7200) == GUESS_LIMIT:
         alerts.open_alert(
             GUESSING,
             Severity.WARNING,
@@ -154,7 +166,8 @@ def _same_ip(ip: str, address: str) -> bool:
         return False
 
 
-def _body_problem(request) -> Answer | None:
+def body_problem(request, max_bytes: int) -> Answer | None:
+    """Step 4 of every path of the channel: JSON, no content encoding, a length given and at most ``max_bytes``."""
     content_type = request.META.get("CONTENT_TYPE", "").split(";")[0].strip().lower()
     if content_type != "application/json":
         return Answer(415, "content_type")
@@ -163,7 +176,7 @@ def _body_problem(request) -> Answer | None:
     length = request.META.get("CONTENT_LENGTH", "")
     if not length.isdigit():
         return Answer(411, "length_required")
-    if int(length) > report_schema.MAX_BYTES:
+    if int(length) > max_bytes:
         return Answer(413, "too_large")
     return None
 

@@ -1,4 +1,4 @@
-"""finance API, PR F1 (design/finance.md §1.1, §7). No screen uses it yet (F7).
+"""finance API, PRs F1 and F2 (design/finance.md §1.1, §1.4, §2, §7). No screen uses it yet (F7).
 
 | Route | GET | POST |
 | --- | --- | --- |
@@ -6,16 +6,28 @@
 | ``/api/finance/contracts/<id>/`` | a contract, its versions and their commission terms | |
 | ``/api/finance/contracts/<id>/versions/`` | | a new version (append-only) |
 | ``/api/finance/contracts/<id>/end/`` | | the contract's end, once |
+| ``/api/finance/monthly-reports/`` | the monthly reports (``?client=<id>``, ``?period=YYYY-MM``) | |
+| ``/api/finance/report-keys/`` | the servers' report keys (``?server=<id>``) | |
+| ``/api/finance/report-keys/<id>/trust/`` | | trust a pending key (its fingerprint, compared) |
+| ``/api/finance/report-keys/<id>/retire/`` | | retire the trusted key |
+| ``/api/finance/report-keys/<id>/revoke/`` | | revoke a key; its reports are marked |
+| ``POST /hooks/monthly/`` | | the signed monthly report (the agent's report token, ``monthly``) |
 
-Reading needs ``finance.view`` (or ``finance.manage``), through ``for_user``. Writing needs ``finance.manage`` and a
-fresh step-up (purpose ``finance.contract``): the service checks both under its locks and audits a refusal. No route
-returns a sales figure (decision 33): F1 holds contract terms only, never a client's orders.
+Reading contracts and reports needs ``finance.view`` (or ``finance.manage``), through ``for_user``. A report's totals
+and its mismatch days are the client's sales: shown only with ``clients.business_metrics`` as well (decision 33 (3)).
+Report keys are read by finance readers and ``servers.secrets`` holders. Writing a contract needs ``finance.manage``
+and a fresh step-up (``finance.contract``); a key change needs an Owner or ``servers.secrets`` and a fresh step-up
+(``finance.report_key``). Each write view checks the permission first, before it reads the request or looks anything
+up (a refused caller gets 403, audited, never a 400 or a 404); the service checks again under its locks.
 """
 
 from __future__ import annotations
 
 import uuid
 
+from django.http import HttpResponse, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import BasePermission, IsAuthenticated
@@ -24,10 +36,27 @@ from rest_framework.views import APIView
 
 from rbac import services as rbac
 
-from . import services
+from . import monthly, report_keys, services
 from .exceptions import StaleVersion
-from .models import READERS, CommissionTerms, Contract, ContractVersion, version_end
-from .serializers import AddVersionSerializer, CreateContractSerializer, EndContractSerializer
+from .models import (
+    KEY_READERS,
+    READERS,
+    CommissionTerms,
+    Contract,
+    ContractVersion,
+    MonthlyReport,
+    ReportSigningKey,
+    version_end,
+)
+from .serializers import (
+    AddVersionSerializer,
+    CreateContractSerializer,
+    EndContractSerializer,
+    KeyChangeSerializer,
+    TrustKeySerializer,
+)
+
+BUSINESS = "clients.business_metrics"  # a client's sales figures (decision 33 (3))
 
 
 class _HoldsReader(BasePermission):
@@ -134,6 +163,7 @@ class ContractListView(_FinanceView):
         return Response({"results": _contracts_data(request.user, list(rows.order_by("-created_at")[:200]))})
 
     def post(self, request):
+        services.may_create_contract(request.user, request=request._request)
         data = _valid(CreateContractSerializer, request)
         contract = services.create_contract(
             request.user,
@@ -193,6 +223,7 @@ class ContractDetailView(_FinanceView):
 
 class ContractVersionsView(_ContractWrite):
     def post(self, request, pk):
+        services.may_add_version(request.user, request=request._request)
         data = _valid(AddVersionSerializer, request)
         version = data.pop("version", None)
         terms = _terms(data)
@@ -208,6 +239,7 @@ class ContractVersionsView(_ContractWrite):
 
 class ContractEndView(_ContractWrite):
     def post(self, request, pk):
+        services.may_end_contract(request.user, request=request._request)
         data = _valid(EndContractSerializer, request)
         return self._write(
             request,
@@ -221,3 +253,143 @@ class ContractEndView(_ContractWrite):
                 request=request._request,
             ),
         )
+
+
+# --- the monthly reports and their keys (F2) -------------------------------------------------------------------------
+
+
+def _uuid_param(request, name: str) -> str | None:
+    value = request.query_params.get(name)
+    if value is not None and not _is_uuid(value):
+        raise ValidationError({name: [f"Give a {name} id."]})
+    return value
+
+
+def _report_data(row: MonthlyReport, sales: bool) -> dict:
+    data = {
+        "id": str(row.pk),
+        "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
+        "server": str(row.server_id),
+        "period": f"{row.period:%Y-%m}",
+        "version": row.version,
+        "state": row.state,
+        "received_at": row.received_at,
+        "late": row.late,
+        "payload_sha256": row.payload_sha256,
+        "signed_by": row.signer.fingerprint,
+        "signer_revoked": row.signer_revoked,
+        "check": row.daily_check,
+    }
+    if sales:  # the client's sales and where they differ from the daily numbers: finance.view AND business_metrics
+        data["totals"] = row.totals
+        data["mismatch_days"] = row.mismatch_days
+    return data
+
+
+class MonthlyReportListView(_FinanceView):
+    def get(self, request):
+        rows = MonthlyReport.objects.for_user(request.user, _reader(request.user)).select_related("client", "signer")
+        if (client := _uuid_param(request, "client")) is not None:
+            rows = rows.filter(client_id=client)
+        if (period := request.query_params.get("period")) is not None:
+            try:
+                rows = rows.filter(period=monthly.schema.period_start(period))
+            except monthly.schema.Invalid:
+                raise ValidationError({"period": ["Give a month as YYYY-MM."]}) from None
+        sales = BUSINESS in rbac.effective_permissions(request.user)
+        page = rows.order_by("-period", "-version")[:200]
+        return Response({"results": [_report_data(row, sales) for row in page]})
+
+
+class _HoldsKeyReader(BasePermission):
+    def has_permission(self, request, view):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            return True  # a write: the view's first call decides, and audits a refusal
+        held = rbac.effective_permissions(request.user)
+        return any(key in held for key in KEY_READERS)
+
+
+def _key_reader(user) -> str:
+    held = rbac.effective_permissions(user)
+    return next((key for key in KEY_READERS if key in held), KEY_READERS[0])
+
+
+def _key_data(row: ReportSigningKey) -> dict:
+    return {
+        "id": str(row.pk),
+        "server": str(row.server_id),
+        "fingerprint": row.fingerprint,
+        "state": row.state,
+        "first_seen_at": row.first_seen_at,
+        "trusted_at": row.trusted_at,
+        "retired_at": row.retired_at,
+        "revoked_at": row.revoked_at,
+        "version": row.version,
+    }
+
+
+class _KeyView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _HoldsKeyReader()]
+
+
+class ReportKeyListView(_KeyView):
+    def get(self, request):
+        rows = ReportSigningKey.objects.for_user(request.user, _key_reader(request.user))
+        if (server := _uuid_param(request, "server")) is not None:
+            rows = rows.filter(server_id=server)
+        return Response({"results": [_key_data(row) for row in rows.order_by("-first_seen_at")[:200]]})
+
+
+class _KeyChange(_KeyView):
+    gate = staticmethod(report_keys.may_trust)
+    serializer = KeyChangeSerializer
+
+    def change(self, request, pk, data: dict) -> ReportSigningKey:
+        raise NotImplementedError
+
+    def post(self, request, pk):
+        type(self).gate(request.user, request=request._request)
+        data = _valid(self.serializer, request)
+        try:
+            key = self.change(request, pk, data)
+        except StaleVersion as exc:
+            # guard: unscoped-ok: the key named in the URL; the caller passed the permission check above
+            current = ReportSigningKey.objects.filter(pk=pk).first()
+            if current is not None:
+                exc.extra = {"version": current.version}
+            raise
+        return Response(_key_data(key))
+
+
+class ReportKeyTrustView(_KeyChange):
+    gate = staticmethod(report_keys.may_trust)
+    serializer = TrustKeySerializer
+
+    def change(self, request, pk, data):
+        return report_keys.trust(
+            request.user, pk, fingerprint=data["fingerprint"], version=data.get("version"), request=request._request
+        )
+
+
+class ReportKeyRetireView(_KeyChange):
+    gate = staticmethod(report_keys.may_retire)
+
+    def change(self, request, pk, data):
+        return report_keys.retire(request.user, pk, version=data.get("version"), request=request._request)
+
+
+class ReportKeyRevokeView(_KeyChange):
+    gate = staticmethod(report_keys.may_revoke)
+
+    def change(self, request, pk, data):
+        return report_keys.revoke(request.user, pk, version=data.get("version"), request=request._request)
+
+
+@csrf_exempt  # no session, no cookie: the agent's report token is the only credential (design/finance.md §2.1)
+@require_POST
+def monthly_report(request):
+    answer = monthly.receive(request)
+    if answer.status in (204, 401):
+        return HttpResponse(status=answer.status)
+    return JsonResponse({"code": answer.code}, status=answer.status)

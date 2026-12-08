@@ -11,8 +11,9 @@
 #   PANEL_ALLOWED_IPS    as in deploy/edge/Caddyfile, matched against the real client address.
 #   PANEL_HSTS_SECONDS   HSTS max-age, as in deploy/edge/Caddyfile.
 #   HOOKS_DOMAIN         the agents' report host, as in deploy/edge/Caddyfile. A request whose Host is that name gets
-#                        only /hooks/report/ (64 KB at most) and no allowlist. Host nginx needs a server block for it
-#                        before agents can reach it on a shared server (not written yet: docs/PHASES.md, O2b).
+#                        only /hooks/report/ (64 KB at most) and /hooks/monthly/ (32 KB at most), and no allowlist.
+#                        Host nginx needs a server block for it before agents can reach it on a shared server (not
+#                        written yet: docs/PHASES.md, O2b).
 #   REGISTRY_DOMAIN      the image registry's host, as in deploy/edge/Caddyfile: only /v2/ (1 MB at most), no
 #                        allowlist, no UI header and no cookie. Host nginx serves it with its own server block, which
 #                        also rate-limits per client address (deploy/nginx/registry.conf.template).
@@ -58,7 +59,11 @@ http://:8090 {
 		}
 		# route keeps this order: Caddy would otherwise sort respond before reverse_proxy
 		route {
+			request_body /hooks/monthly/ {
+				max_size 32KB
+			}
 			reverse_proxy /hooks/report/ backend:8000
+			reverse_proxy /hooks/monthly/ backend:8000
 			respond 404 {
 				close
 			}

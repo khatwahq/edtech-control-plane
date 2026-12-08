@@ -306,6 +306,9 @@ CELERY_BEAT_SCHEDULE = {
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
     "deployments-features-tick": {"task": "deployments.tasks.features_tick", "schedule": 60},
+    # finance (design/finance.md §2.5, PR F2): from the 3rd (Cairo), a client whose last month's report has not arrived
+    # gets the "monthly report missing" warning, for finance readers and Owners only. Hourly and idempotent.
+    "finance-check-monthly-reports": {"task": "finance.tasks.check_monthly_reports", "schedule": crontab(minute=20)},
     # finance (design/finance.md §1.6, PR F3): every server's cost for the month that just closed, on the 2nd at 01:00
     # (beat's crontabs follow TIME_ZONE, Africa/Cairo). A re-run replaces the month's rows.
     "finance-server-cost-months": {
