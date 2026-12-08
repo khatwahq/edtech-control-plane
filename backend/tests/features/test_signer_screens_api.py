@@ -37,6 +37,27 @@ def test_a_sign_only_holder_reads_the_chosen_set_it_would_sign(requester, clock)
     data = response.json()
     assert data["version"] == 1 and data["chosen_package"]["features"] == [A, B]
     assert data["chosen_package"]["custom"] is True and data["delivered"] is False
+    assert data["chosen_package"]["matches_package"] is False  # a custom set is never named as a package
+
+
+def test_the_package_is_named_alone_only_when_the_set_matches_it(requester, clock):
+    """Supervisor (#57): never a package name next to a set it does not match."""
+    client = make_client()
+    package = Package.objects.create(name="Package One", features=[A, B], version=1)  # guard: unscoped-ok: test
+    choice = choose_for(client, (A, B))
+    choice.package, choice.package_version = package, 1
+    choice.save(update_fields=["package", "package_version"])
+    chosen = requester.get(f"/api/clients/{client.pk}/features/sign/").json()["chosen_package"]
+    assert chosen["matches_package"] is True
+    choice.features = [A]
+    choice.save(update_fields=["features"])
+    chosen = requester.get(f"/api/clients/{client.pk}/features/sign/").json()["chosen_package"]
+    assert chosen["matches_package"] is False  # the set differs: "+ changes"
+    choice.features = [A, B]
+    choice.save(update_fields=["features"])
+    Package.objects.filter(pk=package.pk).update(version=2)  # guard: unscoped-ok: test
+    chosen = requester.get(f"/api/clients/{client.pk}/features/sign/").json()["chosen_package"]
+    assert chosen["matches_package"] is False and chosen["outdated"] is True
 
 
 def test_the_chosen_set_to_sign_needs_features_sign_and_a_client_reader(db, clock):

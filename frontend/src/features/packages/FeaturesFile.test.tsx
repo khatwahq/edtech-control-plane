@@ -20,7 +20,7 @@ const CLIENT: ClientDetail = {
 const CHOSEN: ClientPackage = {
   client: "c1", version: 3, delivered: false, note: "",
   chosen_package: {
-    package: { id: "p1", name: "Courses only", version: 2, archived: false }, package_version: 2, custom: false, outdated: false,
+    package: { id: "p1", name: "Courses only", version: 2, archived: false }, package_version: 2, custom: false, outdated: false, matches_package: true,
     features: ["interactive_questions"], reason: "Signed the small plan", chosen_at: "2026-12-06T10:00:00Z",
   },
 };
@@ -122,7 +122,7 @@ describe("The features file tab", () => {
       return undefined;
     }));
     const dialog = await openSignDialog(user);
-    expect(await dialog.findByText("Courses only")).toBeVisible();
+    expect(await dialog.findByText("Courses only version 2")).toBeVisible();
     const send = dialog.getByRole("button", { name: "Ask the signer to sign" });
     expect(send).toBeDisabled(); // the reason is required
     await user.type(dialog.getByLabelText("Reason"), "   ");

@@ -216,6 +216,10 @@ def _choice_data(request, client: Client, permission: str = PERMISSION) -> dict:
             "package_version": choice.package_version,
             "custom": package is None,
             "outdated": package is not None and choice.package_version < package.version,
+            # the set is exactly the package's current set: only then may a screen name the package next to it
+            "matches_package": package is not None
+            and choice.package_version == package.version
+            and sorted(choice.features) == sorted(package.features),
             "features": list(choice.features),
             "reason": choice.reason,
             "chosen_at": choice.chosen_at,

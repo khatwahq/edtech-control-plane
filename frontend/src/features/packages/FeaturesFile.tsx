@@ -20,9 +20,9 @@ import type { ApiError } from "@/lib/api/errors";
 import { formatExact } from "@/lib/datetime";
 
 import { FeatureBadges } from "./FeaturePicker";
-import { type CatalogFeature, useGetCatalogQuery } from "./packagesApi";
+import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
 import { refusalText } from "./refusals";
-import { KIND_LABELS, shortFingerprint } from "./signerLabels";
+import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
 import {
   type FeatureFile,
   type RequestState,
@@ -67,6 +67,17 @@ function StateBadge({ state }: { state: RequestState }) {
 }
 
 /** The request's state in words: pending, signed, held until (Cairo time), refused (in plain words) or cancelled. */
+
+function ChosenSetLabel({ chosen }: { chosen: ChosenPackage }) {
+  const label = chosenSetLabel(chosen);
+  return (
+    <>
+      <span className="font-medium">{label.title}</span>
+      {label.note ? <span className="block text-muted-foreground">{label.note}</span> : null}
+    </>
+  );
+}
+
 export function RequestStateText({ row }: { row: SigningRequest }) {
   const now = new Date();
   switch (row.state) {
@@ -129,9 +140,7 @@ function SignForm({ clientId, catalog, onDone }: { clientId: string; catalog: Ca
         <div className="grid grid-cols-3 gap-2 py-2">
           <dt className="text-muted-foreground">Package</dt>
           <dd className="col-span-2">
-            {chosen.package ? (
-              <><span className="font-medium">{chosen.package.name}</span> <span className="text-muted-foreground">version {chosen.package_version}</span></>
-            ) : <span className="font-medium">A custom set</span>}
+            <ChosenSetLabel chosen={chosen} />
           </dd>
         </div>
         <div className="grid grid-cols-3 gap-2 py-2">
