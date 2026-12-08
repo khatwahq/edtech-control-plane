@@ -128,6 +128,7 @@ def test_catalog_is_exactly_what_is_built():
         "releases.manage",
         "alerts.view",
         "alerts.ack",
+        "features.manage",
     }
 
 

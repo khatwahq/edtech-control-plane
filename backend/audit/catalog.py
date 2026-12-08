@@ -235,6 +235,34 @@ _register("clients.pin_cleared", "Client's release pin cleared", "previous_relea
 _register("servers.installed_set", "Installed release recorded on a server", "release_id", "previous_release_id")
 _register("servers.installed_cleared", "Server's installed release cleared", "previous_release_id")
 
+# --- feature packages (phase 3 PR 3d, the package part; record only: nothing is signed or delivered) ---------------
+# Ids, versions, changed field names and catalog key lists; never a package's name or description, or a reason's text.
+_register("features.package_created", "Feature package created", "version", "features")
+_register(
+    "features.package_changed",
+    "Feature package edited (nobody is re-signed)",
+    "version",
+    "fields",
+    "features_before",
+    "features_after",
+)
+_register("features.package_archived", "Feature package archived", "version")
+_register("features.package_restored", "Feature package restored", "version")
+_register(
+    "features.client_package_set",
+    "Client's chosen package recorded (not delivered: no file is signed or sent)",
+    "package_id",
+    "package_version",
+    "custom",
+    "features",
+    "previous_package_id",
+    "previous_package_version",
+    "previous_features",
+    "reapplied",
+    "reason_given",
+    "delivered",
+)
+
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.
 _register("release.poll", "Releases polled from GitHub", "new", "unchanged", "ignored", "alerts")

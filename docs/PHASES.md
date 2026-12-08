@@ -249,6 +249,34 @@ work; PRs 3a to 3d need no server and start first. The platform-side prerequisit
 repository's own PRs: the module inventory and gating, the deploy.sh features guard, the verifying `features install`
 command, fail-closed suspension.
 
+### From: Phase 3 PR 3d, the package part without signing (recorded 2026-12-08)
+
+**Packages are built; signing is not.** Built: the panel's copy of the platform's feature catalog
+(`backend/features/catalog.py`, copied from the platform's `backend/core/features.py` at `61475cb`; **updated by a PR
+until P10** puts the catalog in the signed `release.json`, design/phase-3.md §3.5), with a consistency test;
+`features.Package` (name, description, catalog keys, archived, a version raised by every change; never deleted);
+`features.ChosenPackage`, the package (and its version) or the custom set a client is **meant** to have; the dangerous
+permission `features.manage` (step-up purpose `features.manage` for every write; audited); the list of clients on an
+older version of a package and the per-client re-apply; the Packages page and the client sheet's "Package" tab.
+
+- **Record only.** Nothing signs, writes or sends a features file, and nothing reaches a server: the chosen package is
+  not the installed set. The answer and the UI say "not delivered yet". An import-linter contract keeps `features`
+  away from `remote`, `vault`, `monitoring`, `notifications`, crypto and network modules.
+- **TODO(3d, signing).** The `signer` container and `SIGN_KEK`, the `features_key` host command, `FeatureFile`,
+  versioning, re-validation, renewal logic, holds and `features_hold`, the shared test vector. Signing needs the
+  private key, which stays on the owner's computer until then (the interim signer, §3.1).
+- **TODO(3d/3h). Days left, confirmation and the file version are not built** (§3.4, decision 30(d)): they need
+  signed files, delivery and the server's features state (§3.6). The client sheet and the clients list show none of
+  them yet; the clients list's sort by days left comes with them.
+- **TODO(3h). Applying creates a signing request.** Today choosing or re-applying a package only records it. When the
+  signer exists, a choice becomes a signing request, the client records which package (and version) its current file
+  came from, and a bulk re-apply (one step-up, purpose `features.bulk_apply`, §3.3) can be added.
+- **Chosen as the most restrictive option, for the owner to confirm**: only holders of `features.manage` read
+  packages (no read-only view for other roles); choosing a client's package also needs a client reader; a package may
+  hold only released, non-control keys (no `suspended_mode`, no unreleased key such as `ai_speaking`); an empty set is
+  refused; a package that a client is meant to have cannot be archived; core keys are forced into every package, but
+  no catalog key is core today (§3.8 item 2 keeps the core outside the catalog).
+
 ### From: Phase 3 PR 3e, the SSH channel (recorded 2026-12-07)
 
 **3e is done except `install_features`.** Built: `remote` with exactly `deploy`, `dry_run` and `bootstrap`; the

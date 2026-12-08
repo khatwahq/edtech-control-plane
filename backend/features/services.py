@@ -1,0 +1,424 @@
+"""Packages and a client's chosen package (design/phase-3.md §3.3, §3.4). **Record only**: nothing here signs, writes
+or sends a features file, and nothing reaches a server. Signing (PR 3d's signer) and delivery (PR 3h) are not built;
+a client's chosen package is what it is *meant* to have, never what its server runs.
+
+Every write needs ``features.manage`` (dangerous, decision 32 B) and a **fresh step-up** (purpose ``features.manage``,
+single use, spent only on a change that would happen), names the version it was made on (missing: 428
+``version_required``; stale: 409 ``stale_version``) and is audited with flat details (ids, versions, key lists; never
+a name, a description or a reason as text: only ``reason_given``). Choosing a client's package also needs a client
+reader (``clients.view`` or ``clients.manage``) and a written reason (§3.3).
+
+A set (a package's keys, or a client's custom set) is valid when every key is in the catalog (``features.catalog``),
+is a released product feature (never a control switch: ``suspended_mode`` follows ``Client.status`` only, §3.5), has
+its requirements in the set, and includes every core key; and the set is not empty.
+
+Lock order: the actor (step 1), the ``Client`` row, the ``Package`` row, the ``ChosenPackage`` row (step 2), the
+session (step 3), the step-up, then the audit event.
+"""
+
+from __future__ import annotations
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from accounts import services as accounts
+from audit import services as audit
+from fleet.models import CLIENT_READERS, Client
+from rbac import services as rbac
+
+from . import catalog
+from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
+from .models import PERMISSION, ChosenPackage, Package
+
+PURPOSE = "features.manage"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
+PACKAGE_FIELDS = ("name", "description", "features")
+
+
+# --- the set rules ---------------------------------------------------------------------------------------------------
+
+
+def check_set(features) -> list[str]:
+    """The set in catalog order, or ``Invalid`` with the first rule it breaks."""
+    if not isinstance(features, list) or not all(isinstance(key, str) for key in features):
+        raise Invalid("Give the features as a list of catalog keys.", "invalid_features")
+    known = catalog.by_key()
+    if len(set(features)) != len(features):
+        raise Invalid("A feature is named twice.", "duplicate_feature")
+    if not features:
+        raise Invalid("Choose at least one feature.", "no_features")
+    unknown = [key for key in features if key not in known]
+    if unknown:
+        raise Invalid(f"Not in the feature catalog: {', '.join(sorted(unknown))}.", "unknown_feature")
+    control = [key for key in features if known[key].control]
+    if control:
+        raise Invalid(
+            f"{', '.join(control)} is a control switch: it follows the client's status, never a package.",
+            "control_feature",
+        )
+    unreleased = [key for key in features if not known[key].released]
+    if unreleased:
+        raise Invalid(f"Not released yet: {', '.join(catalog.ordered(unreleased))}.", "unreleased_feature")
+    have = set(features)
+    missing = sorted({need for key in features for need in known[key].requires if need not in have})
+    if missing:
+        raise Invalid(f"Also needed by the features chosen: {', '.join(missing)}.", "missing_requirement")
+    core = [feature.key for feature in catalog.FEATURES if feature.core and feature.key not in have]
+    if core:
+        raise Invalid(f"Every package includes the core features: {', '.join(core)}.", "core_missing")
+    return catalog.ordered(features)
+
+
+# --- helpers ---------------------------------------------------------------------------------------------------------
+
+
+def _session(request):
+    return getattr(request, "staff_session", None)
+
+
+def _require(permissions: dict, key: str) -> None:
+    if key not in permissions:
+        raise Forbidden(f"You need the {key} permission.", "permission_denied")
+
+
+def _require_client_reader(permissions: dict) -> None:
+    if not any(key in permissions for key in CLIENT_READERS):
+        raise Forbidden("You need to be able to see clients to choose a client's package.", "client_reader_required")
+
+
+def _check_version(seen: int | None, current: int) -> None:
+    if seen is None:
+        raise VersionRequired("Name the version this change was made on.", "version_required")
+    if seen != current:
+        raise StaleVersion()
+
+
+def _step_up(actor, request) -> None:
+    rbac.require_session(actor, request)
+    accounts.require_step_up(_session(request), PURPOSE)
+
+
+def _lock_package(package_id) -> Package | None:
+    # guard: unscoped-ok: the package the caller named, locked (step 2); the caller holds features.manage
+    return Package.objects.select_for_update(no_key=True).filter(pk=package_id).first()
+
+
+def _name_taken(name: str, exclude=None) -> bool:
+    # guard: unscoped-ok: a uniqueness check on a package name
+    rows = Package.objects.filter(name__iexact=name)
+    return rows.exclude(pk=exclude).exists() if exclude else rows.exists()
+
+
+def _clean_name(name: str) -> str:
+    name = (name or "").strip()
+    if not name:
+        raise ValidationError({"name": ["Give the package a name."]})
+    return name
+
+
+# --- packages --------------------------------------------------------------------------------------------------------
+
+
+@audit.refusals("features.package_created", target_type="package")
+def create_package(actor, *, name: str, description: str = "", features, request=None) -> Package:
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, PERMISSION)
+        name = _clean_name(name)
+        features = check_set(features)
+        if _name_taken(name):
+            raise Conflict("Another package has this name.", "name_taken")
+        _step_up(actor, request)
+        try:
+            with transaction.atomic():
+                package = Package.objects.create(  # guard: unscoped-ok: system write under the actor lock
+                    name=name,
+                    description=(description or "").strip(),
+                    features=features,
+                    created_by=actor,
+                    updated_by=actor,
+                )
+        except IntegrityError:
+            raise Conflict("Another package has this name.", "name_taken") from None
+        audit.record(
+            "features.package_created",
+            actor=actor,
+            target_type="package",
+            target_id=package.pk,
+            request=request,
+            details={"version": package.version, "features": list(package.features)},
+        )
+    return package
+
+
+@audit.refusals("features.package_changed", target_type="package", target_arg="package")
+def edit_package(actor, package: Package, *, changes: dict, version: int | None, request=None) -> Package:
+    """Changes a package's name, description or keys. Re-signs nobody (§3.4): the clients that chose an older version
+    are listed on the package, and each is re-applied by hand."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, PERMISSION)
+        package = _lock_package(package.pk)
+        if package is None:
+            raise Conflict("The package no longer exists.", "not_found")
+        _check_version(version, package.version)
+        if package.archived_at is not None:
+            raise Conflict("An archived package cannot be edited: restore it first.", "archived")
+        wanted = {}
+        if "name" in changes:
+            wanted["name"] = _clean_name(changes["name"])
+        if "description" in changes:
+            wanted["description"] = (changes["description"] or "").strip()
+        if "features" in changes:
+            wanted["features"] = check_set(changes["features"])
+        fields = [name for name in PACKAGE_FIELDS if name in wanted and wanted[name] != getattr(package, name)]
+        if not fields:
+            raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        if "name" in fields and _name_taken(wanted["name"], exclude=package.pk):
+            raise Conflict("Another package has this name.", "name_taken")
+        _step_up(actor, request)
+        before = list(package.features)
+        for name in fields:
+            setattr(package, name, wanted[name])
+        package.version += 1
+        package.updated_by = actor
+        try:
+            with transaction.atomic():
+                package.save(update_fields=[*fields, "version", "updated_by", "updated_at"])
+        except IntegrityError:
+            raise Conflict("Another package has this name.", "name_taken") from None
+        audit.record(
+            "features.package_changed",
+            actor=actor,
+            target_type="package",
+            target_id=package.pk,
+            request=request,
+            details={
+                "version": package.version,
+                "fields": fields,
+                "features_before": before,
+                "features_after": list(package.features),
+            },
+        )
+    return package
+
+
+def _set_archived(actor, package: Package, *, archived: bool, version: int | None, request=None) -> Package:
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, PERMISSION)
+        package = _lock_package(package.pk)
+        if package is None:
+            raise Conflict("The package no longer exists.", "not_found")
+        _check_version(version, package.version)
+        if (package.archived_at is not None) == archived:
+            raise Conflict(
+                "The package is already archived." if archived else "The package is not archived.",
+                "already_archived" if archived else "not_archived",
+            )
+        # guard: unscoped-ok: whether any client chose this package, under the package lock
+        if archived and ChosenPackage.objects.filter(package=package).exists():
+            raise Conflict(
+                "Clients are meant to have this package: choose another one for them first.", "package_in_use"
+            )
+        _step_up(actor, request)
+        package.archived_at = timezone.now() if archived else None
+        package.version += 1
+        package.updated_by = actor
+        package.save(update_fields=["archived_at", "version", "updated_by", "updated_at"])
+        if archived:
+            audit.record(
+                "features.package_archived",
+                actor=actor,
+                target_type="package",
+                target_id=package.pk,
+                request=request,
+                details={"version": package.version},
+            )
+        else:
+            audit.record(
+                "features.package_restored",
+                actor=actor,
+                target_type="package",
+                target_id=package.pk,
+                request=request,
+                details={"version": package.version},
+            )
+    return package
+
+
+@audit.refusals("features.package_archived", target_type="package", target_arg="package")
+def archive_package(actor, package: Package, *, version: int | None, request=None) -> Package:
+    """Archives a package (never deleted, §3.4). A package that a client is meant to have cannot be archived (409
+    ``package_in_use``): choose another package for those clients first."""
+    return _set_archived(actor, package, archived=True, version=version, request=request)
+
+
+@audit.refusals("features.package_restored", target_type="package", target_arg="package")
+def restore_package(actor, package: Package, *, version: int | None, request=None) -> Package:
+    return _set_archived(actor, package, archived=False, version=version, request=request)
+
+
+# --- a client's chosen package ---------------------------------------------------------------------------------------
+
+
+def _lock_client(client_id) -> Client:
+    # guard: unscoped-ok: the client the caller found through for_user, locked (step 2)
+    client = Client.objects.select_for_update(no_key=True).filter(pk=client_id).first()
+    if client is None:
+        raise Conflict("The client no longer exists.", "not_found")
+    if client.status == Client.Status.ARCHIVED:
+        raise Conflict("An archived client's package cannot change.", "archived")
+    return client
+
+
+def _lock_choice(client_id) -> ChosenPackage | None:
+    # guard: unscoped-ok: the one row of the client locked above (step 2)
+    return ChosenPackage.objects.select_for_update(no_key=True).filter(client_id=client_id).first()
+
+
+def _clean_reason(reason: str) -> str:
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationError({"reason": ["Give a reason."]})
+    return reason
+
+
+def _record_choice(actor, client, choice: ChosenPackage, before: dict, *, reapplied: bool, request) -> None:
+    audit.record(
+        "features.client_package_set",
+        actor=actor,
+        target_type="client",
+        target_id=client.pk,
+        request=request,
+        details={
+            "package_id": str(choice.package_id) if choice.package_id else None,
+            "package_version": choice.package_version,
+            "custom": choice.package_id is None,
+            "features": list(choice.features),
+            "previous_package_id": before["package_id"],
+            "previous_package_version": before["package_version"],
+            "previous_features": before["features"],
+            "reapplied": reapplied,
+            "reason_given": True,
+            "delivered": False,
+        },
+    )
+
+
+def _before(choice: ChosenPackage | None) -> dict:
+    if choice is None:
+        return {"package_id": None, "package_version": None, "features": []}
+    return {
+        "package_id": str(choice.package_id) if choice.package_id else None,
+        "package_version": choice.package_version,
+        "features": list(choice.features),
+    }
+
+
+def _save_choice(actor, client, choice, *, package, features, reason) -> ChosenPackage:
+    now = timezone.now()
+    values = {
+        "package": package,
+        "package_version": package.version if package else None,
+        "features": features,
+        "reason": reason,
+        "chosen_by": actor,
+        "chosen_at": now,
+    }
+    if choice is None:
+        try:
+            with transaction.atomic():
+                return ChosenPackage.objects.create(client=client, **values)  # guard: unscoped-ok: under the locks
+        except IntegrityError:  # chosen by someone else since the read: their version is newer
+            raise StaleVersion() from None
+    for name, value in values.items():
+        setattr(choice, name, value)
+    choice.version += 1
+    choice.save(update_fields=[*values, "version", "updated_at"])
+    return choice
+
+
+@audit.refusals("features.client_package_set", target_type="client", target_arg="client")
+def choose(
+    actor, client: Client, *, package_id=None, features=None, reason: str, version: int | None, request=None
+) -> ChosenPackage:
+    """Records the package (at its current version), or the custom set, that ``client`` is meant to have. Nothing is
+    signed or delivered: the client's server is not changed."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, PERMISSION)
+        _require_client_reader(permissions)
+        if (package_id is None) == (features is None):
+            raise Invalid("Choose a package or a custom set, not both.", "package_or_features")
+        client = _lock_client(client.pk)
+        package = None
+        if package_id is not None:
+            package = _lock_package(package_id)
+            if package is None:
+                raise Invalid("No such package.", "unknown_package")
+            if package.archived_at is not None:
+                raise Conflict("This package is archived.", "package_archived")
+            features = check_set(list(package.features))  # the catalog may have changed since it was saved
+        else:
+            features = check_set(features)
+        choice = _lock_choice(client.pk)
+        _check_version(version, choice.version if choice else 0)
+        reason = _clean_reason(reason)
+        if choice is not None and (choice.package_id, choice.package_version, choice.features) == (
+            package.pk if package else None,
+            package.version if package else None,
+            features,
+        ):
+            raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        _step_up(actor, request)
+        before = _before(choice)
+        choice = _save_choice(actor, client, choice, package=package, features=features, reason=reason)
+        _record_choice(actor, client, choice, before, reapplied=False, request=request)
+    return choice
+
+
+@audit.refusals("features.client_package_set", target_type="client", target_arg="client")
+def reapply(actor, client: Client, *, reason: str, version: int | None, request=None) -> ChosenPackage:
+    """Moves a client that chose an older version of its package to the package's current version (§3.4: one client
+    at a time). Still record only."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, PERMISSION)
+        _require_client_reader(permissions)
+        client = _lock_client(client.pk)
+        # guard: unscoped-ok: the one row of the client locked above, read for its package id
+        seen = ChosenPackage.objects.filter(client_id=client.pk).values_list("package_id", flat=True).first()
+        package = _lock_package(seen) if seen else None
+        choice = _lock_choice(client.pk)
+        _check_version(version, choice.version if choice else 0)
+        if choice is None or choice.package_id is None or package is None or package.pk != choice.package_id:
+            raise Conflict("This client has no package to re-apply.", "no_package")
+        if package.archived_at is not None:
+            raise Conflict("This package is archived.", "package_archived")
+        if choice.package_version == package.version:
+            raise Conflict("This client already has the package's current version.", "not_outdated")
+        reason = _clean_reason(reason)
+        features = check_set(list(package.features))
+        _step_up(actor, request)
+        before = _before(choice)
+        choice = _save_choice(actor, client, choice, package=package, features=features, reason=reason)
+        _record_choice(actor, client, choice, before, reapplied=True, request=request)
+    return choice
+
+
+# --- reads -----------------------------------------------------------------------------------------------------------
+
+
+def outdated(package: Package, user, reader: str | None):
+    """The choices of ``package`` made on an older version of it, for the clients ``user`` may read with ``reader``
+    (none without a client reader)."""
+    if reader is None:
+        return []
+    clients = Client.objects.for_user(user, reader).values("pk")
+    return list(
+        ChosenPackage.objects.for_user(user, PERMISSION)
+        .filter(package=package, package_version__lt=package.version, client__in=clients)
+        .select_related("client")
+        .order_by("client__name", "client_id")
+    )
