@@ -14,9 +14,18 @@ import { staleCurrent } from "@/features/rbac/rbacApi";
 
 import { type ClientDetail, type ClientInput, useCreateClientMutation, useUpdateClientMutation } from "./fleetApi";
 import { CLIENT_STATUS_LABELS, KIND_LABELS, POLICY_LABELS, options } from "./labels";
+import { SUPPORT_LINK_HINT, SUPPORT_LINK_MAX, supportLinkError } from "./supportLink";
 import { type Draft, toPayload, useVersionedDraft, withoutKeys } from "./versionedDraft";
 
 const DATES = ["support_until", "contract_start", "contract_end"];
+const SUPPORT_LINK = "support_whatsapp_url";
+
+/** The support group link as sent: trimmed, and null when empty (none). Other fields unchanged. */
+function withSupportLink<T extends Record<string, unknown>>(payload: T): T {
+  if (!(SUPPORT_LINK in payload)) return payload;
+  const value = String(payload[SUPPORT_LINK] ?? "").trim();
+  return { ...payload, [SUPPORT_LINK]: value || null };
+}
 
 function toDraft(client?: ClientDetail): Draft {
   return {
@@ -30,6 +39,7 @@ function toDraft(client?: ClientDetail): Draft {
     contract_end: client?.contract_end ?? "",
     notes: client?.notes ?? "",
     domain: client?.domain ?? "",
+    support_whatsapp_url: client?.support_whatsapp_url ?? "",
   };
 }
 
@@ -43,20 +53,22 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
   const fields = fieldErrors(error);
   const editable = withoutKeys(changes, ["slug"]); // the slug is set once, at creation
   const editing = base !== undefined;
+  const linkError = supportLinkError(draft.support_whatsapp_url ?? "");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
     setError(null);
+    if (linkError) return; // shown under the field; the server refuses it too
     if (!editing) {
       // a new client is always active, in UAT; empty optional fields are left to the server's defaults
       const filled = Object.fromEntries(Object.entries(withoutKeys(draft, ["status"])).filter(([, value]) => value));
-      const result = await create(toPayload(filled, { dates: DATES }) as ClientInput & { name: string; slug: string });
+      const result = await create(withSupportLink(toPayload(filled, { dates: DATES })) as ClientInput & { name: string; slug: string });
       if (result.error) setError(result.error);
       else { toast.success("Client created."); onDone(); }
       return;
     }
-    const result = await update({ id: base.id, version: base.version, ...toPayload(editable, { dates: DATES }) });
+    const result = await update({ id: base.id, version: base.version, ...withSupportLink(toPayload(editable, { dates: DATES })) });
     if (result.error) {
       setError(result.error);
       // Changed by someone else meanwhile: nothing was saved. Show the client as it is now with this person's edits
@@ -86,6 +98,13 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
         <Input maxLength={253} dir="ltr" value={draft.domain} onChange={set("domain")} placeholder="example.org" />
       </Field>
       {fieldError("domain")}
+      <Field label="Support WhatsApp group link" hint={SUPPORT_LINK_HINT}>
+        <Input maxLength={SUPPORT_LINK_MAX} dir="ltr" inputMode="url" autoComplete="off" spellCheck={false}
+          aria-invalid={linkError ? true : undefined} value={draft.support_whatsapp_url}
+          onChange={set("support_whatsapp_url")} placeholder="https://chat.whatsapp.com/…" />
+      </Field>
+      <FormError message={linkError} />
+      {fieldError("support_whatsapp_url")}
       <LabeledSelect label="Kind" value={draft.kind ?? ""} onValueChange={(value) => set("kind")({ target: { value } })}
           options={options(KIND_LABELS).map(([value, label]) => ({ value, label }))} />
         {editing && base.status !== "archived" && (
@@ -107,7 +126,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
       {fieldError("notes")}
       <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving || !draft.name?.trim() || (editing && !Object.keys(editable).length)}>
+        <Button type="submit" disabled={saving || !draft.name?.trim() || Boolean(linkError) || (editing && !Object.keys(editable).length)}>
           {editing ? "Save changes" : "Create client"}
         </Button>
       </DialogFooter>

@@ -249,6 +249,17 @@ work; PRs 3a to 3d need no server and start first. The platform-side prerequisit
 repository's own PRs: the module inventory and gating, the deploy.sh features guard, the verifying `features install`
 command, fail-closed suspension.
 
+### From: the client's support WhatsApp group link (recorded 2026-12-08)
+
+**Stored only.** `Client.support_whatsapp_url` (https://chat.whatsapp.com/<invite code> only, `clients.manage` on the
+client's version, audited as set or cleared without the link; SECURITY_AND_PERMISSIONS.md §6.2k). Nothing sends it to
+any server and nothing calls WhatsApp.
+
+- **TODO(3h). Deliver it with the lock epic** (design/phase-3.md §3.6), so the client's staff dashboard can show
+  "contact Khatwa Support" in its alert. It needs the platform's part (OPEN_QUESTIONS.md Q12): the field in the
+  delivered payload, and the alert UI that shows it. Delivery keeps it out of the audit log, log lines and task
+  arguments, as today.
+
 ### From: Phase 3 PR 3d, the package part without signing (recorded 2026-12-08)
 
 **Packages are built; signing is not.** Built: the panel's copy of the platform's feature catalog

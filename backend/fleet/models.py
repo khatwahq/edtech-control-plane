@@ -16,7 +16,14 @@ from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 from releases.models import Release
 
-from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
+from .validators import (
+    SUPPORT_WHATSAPP_MAX_LENGTH,
+    validate_address,
+    validate_domain,
+    validate_fingerprint,
+    validate_slug,
+    validate_support_whatsapp_url,
+)
 
 CLIENT_READERS = ("clients.view", "clients.manage")
 BUSINESS_READERS = ("clients.business_metrics",)  # a client's business numbers (decision 21; observability §7.3)
@@ -90,6 +97,12 @@ class Client(BaseModel):
     # The platform's domain on this client's server ("" = not recorded): the probe's TLS name and Host header
     # (design/observability.md §2.1). Unique when set.
     domain = models.CharField(max_length=253, blank=True, default="", validators=[validate_domain])
+    # The client's support WhatsApp group link (null = not set): delivered to the client's platform with the lock epic
+    # (3h, design/phase-3.md §3.6) so its staff dashboard can show "contact Khatwa Support". Stored only today. A join
+    # credential for the group: never in the audit log, a log line or an error message.
+    support_whatsapp_url = models.CharField(  # noqa: DJ001  (null, not "": not set is null, as the API answers)
+        max_length=SUPPORT_WHATSAPP_MAX_LENGTH, null=True, blank=True, validators=[validate_support_whatsapp_url]
+    )
     # The release this client is held at (decision 7). Display only until Phase 3: nothing deploys or enforces it yet.
     pinned_release = models.ForeignKey(
         Release, on_delete=models.PROTECT, null=True, blank=True, related_name="pinned_clients"
@@ -121,6 +134,10 @@ class Client(BaseModel):
                 name="fleet_client_contract_end_after_start",
             ),
             models.UniqueConstraint(fields=["domain"], condition=~Q(domain=""), name="fleet_client_domain_unique"),
+            # not set is null, never "": one way to say "none"
+            models.CheckConstraint(
+                condition=~Q(support_whatsapp_url=""), name="fleet_client_support_whatsapp_not_empty"
+            ),
         ]
 
     def __str__(self) -> str:

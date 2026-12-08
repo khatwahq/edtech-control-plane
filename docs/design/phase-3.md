@@ -331,6 +331,7 @@ A **package** is a named set of catalog keys (decision 30), for example "Courses
   (2) also serves the installed file's envelope, for a hold release (§3.5). Until (2) exists, (1) alone confirms
   a delivery, and `/api/features/` is checked for the key list; renewals from the panel (PR 3h) need (2).
 - **Server-side check, both ways**: `features_status --warn-days 10` on the server reports the same, for a human.
+- **The support group link** (`Client.support_whatsapp_url`, stored only until then) is delivered to the client's platform with the lock epic (3h), so the staff dashboard's alert can show "contact Khatwa Support" (the platform's part: OPEN_QUESTIONS.md Q12).
 
 ### 3.7 Audit events
 

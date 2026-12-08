@@ -10,7 +10,14 @@ from core.serializers import StrictModelSerializer
 
 from .eligibility import update_eligibility
 from .models import Client, ClientContact, MaintenanceWindow, Server, attention, business_source_missing
-from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
+from .validators import (
+    SUPPORT_WHATSAPP_MAX_LENGTH,
+    validate_address,
+    validate_domain,
+    validate_fingerprint,
+    validate_slug,
+    validate_support_whatsapp_url,
+)
 
 
 class ClosedSerializer(serializers.Serializer):
@@ -111,13 +118,14 @@ class ClientChoiceSerializer(StrictModelSerializer):
 
 
 class ClientDetailSerializer(ClientSerializer):
-    """One client with its contacts. The view passes the contacts it read through ``for_user`` (context
-    ``contacts``): this serializer never follows the relation itself."""
+    """One client with its contacts and its support WhatsApp group link (null when not set; only here, not in the
+    list). The view passes the contacts it read through ``for_user`` (context ``contacts``): this serializer never
+    follows the relation itself."""
 
     contacts = serializers.SerializerMethodField()
 
     class Meta(ClientSerializer.Meta):
-        fields = [*ClientSerializer.Meta.fields, "contacts"]
+        fields = [*ClientSerializer.Meta.fields, "support_whatsapp_url", "contacts"]
         read_only_fields = fields
 
     def get_contacts(self, obj) -> list[dict]:
@@ -251,9 +259,20 @@ class _ClientFields(ClosedSerializer):
     notes = serializers.CharField(max_length=1000, required=False, allow_blank=True)
     domain = serializers.CharField(max_length=253, required=False, allow_blank=True)
 
+    # Trimmed (DRF's default); empty or null means none and is stored as null. The error never repeats the value.
+    support_whatsapp_url = serializers.CharField(
+        max_length=SUPPORT_WHATSAPP_MAX_LENGTH, required=False, allow_blank=True, allow_null=True
+    )
+
     def validate_domain(self, value):
         if value:
             _django(validate_domain)(value)
+        return value
+
+    def validate_support_whatsapp_url(self, value):
+        if not value:
+            return None
+        _django(validate_support_whatsapp_url)(value)
         return value
 
 

@@ -63,7 +63,9 @@ CLIENT_FIELDS = (
     "contract_end",
     "notes",
     "domain",
+    "support_whatsapp_url",
 )
+SUPPORT_LINK = "support_whatsapp_url"  # a join credential: audited as set or cleared, never its value
 CONTACT_FIELDS = ("name", "email", "phone", "role_label")
 SERVER_FIELDS = (
     "label",
@@ -178,6 +180,15 @@ def _check_dates(values: dict) -> None:
 # --- clients ---------------------------------------------------------------------------------------------------------
 
 
+def _client_details(fields: list[str], values: dict) -> dict:
+    """The flat audit details of a client write: the changed field names, and for the support group link only
+    whether it was set or cleared (never the link)."""
+    details: dict = {"fields": fields}
+    if SUPPORT_LINK in fields:
+        details["support_whatsapp"] = "set" if values.get(SUPPORT_LINK) else "cleared"
+    return details
+
+
 def _check_domain(domain: str | None, client_pk=None) -> None:
     """A domain belongs to one client (a partial unique index backs this; the check gives the readable 409)."""
     if not domain:
@@ -189,6 +200,8 @@ def _check_domain(domain: str | None, client_pk=None) -> None:
 
 @audit.refusals("clients.created", target_type="client")
 def create_client(actor, *, data: dict, request=None) -> Client:
+    if not data.get(SUPPORT_LINK):
+        data = {name: value for name, value in data.items() if name != SUPPORT_LINK}  # none: null, not a field set
     _check_dates(data)
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
@@ -206,7 +219,7 @@ def create_client(actor, *, data: dict, request=None) -> Client:
             actor,
             target_type="client",
             target_id=client.pk,
-            details={"fields": sorted(data)},
+            details=_client_details(sorted(data), data),
         )
     return client
 
@@ -242,7 +255,12 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
             except IntegrityError:
                 raise Conflict("Another client has this domain.", "domain_taken") from None
             _record(
-                "clients.updated", request, actor, target_type="client", target_id=client.pk, details={"fields": fields}
+                "clients.updated",
+                request,
+                actor,
+                target_type="client",
+                target_id=client.pk,
+                details=_client_details(fields, changes),
             )
     return client
 
