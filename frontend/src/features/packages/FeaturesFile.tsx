@@ -341,22 +341,21 @@ export function DeliveryState({ row, now, version }: { row: Delivery | undefined
       detail = deliveryText(row.result);
   }
   return (
-    <span className="space-y-0.5">
-      <Badge variant={DELIVERY_VARIANTS[row.state] ?? "secondary"} className="whitespace-nowrap">{label}</Badge>
+    <>
+      <Badge variant={DELIVERY_VARIANTS[row.state] ?? "secondary"}>{label}</Badge>
       {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
-      <span className="block text-xs text-muted-foreground">
-        {row.trigger === "manual" ? (row.requested_by ?? "A person") : TRIGGER_LABELS[row.trigger]}
-        {", "}<RelativeTime value={row.finished_at ?? row.started_at ?? row.created_at} now={now} />
+      <span className="block text-xs text-muted-foreground" title={row.requested_by ?? undefined}>
+        {TRIGGER_LABELS[row.trigger]}, <RelativeTime value={row.finished_at ?? row.started_at ?? row.created_at} now={now} />
       </span>
-    </span>
+    </>
   );
 }
 
 const TRIGGER_LABELS: Record<Delivery["trigger"], string> = {
-  manual: "A person",
-  renewal: "The renewal",
-  renewal_retry: "The renewal's hourly retry",
-  hold_release: "The end of its hold",
+  manual: "Sent by a person",
+  renewal: "Sent by the renewal",
+  renewal_retry: "Sent again by the renewal",
+  hold_release: "Sent when its hold ended",
 };
 
 /** What a server reports of its own file; nothing when it reports none (the agent does not report it everywhere yet). */
@@ -385,8 +384,8 @@ function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined): 
 }
 
 /**
- * The files list in the client sheet, condensed the same way: "File" holds the version, its state, the package and
- * the enabled feature count; "Validity" holds when it was issued, when it expires and the signing key (short; the
+ * The files list in the client sheet, condensed to two columns for the sheet's width: "File" holds the version, its
+ * state, the package, the enabled feature count, when it was issued, when it expires and the signing key (short; the
  * whole fingerprint on hover); "Delivery" holds, per server of the client in service, its newest delivery of the file
  * and what the server reports of its own file.
  */
@@ -398,26 +397,16 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
         const file = row.original;
         const count = file.enabled.length;
         return (
-          <div className="max-w-[12rem] space-y-1">
+          <div className="min-w-[10rem] max-w-[13rem] space-y-1">
             <p className="font-medium">Version <span className="tabular-nums">{file.version}</span></p>
             <p className="text-xs">{FILE_STATE_LABELS[file.state] ?? file.state}</p>
             <p className="text-xs text-muted-foreground">
               {file.package_name ? `${file.package_name}, version ${file.package_version}` : "A custom set"}
               {" · "}<span className="tabular-nums">{count}</span> {count === 1 ? "feature" : "features"}
             </p>
-          </div>
-        );
-      },
-    },
-    {
-      id: "validity", accessorKey: "issued_at", meta: { label: "Validity", hideable: true }, header: "Validity",
-      cell: ({ row }) => {
-        const file = row.original;
-        return (
-          <div className="space-y-1 text-xs">
-            <p>Issued <RelativeTime value={file.issued_at} now={now} /></p>
-            <p>Expires <RelativeTime value={file.expires_at} now={now} /></p>
-            <p className="whitespace-nowrap">Key <code title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
+            <p className="text-xs">Issued <RelativeTime value={file.issued_at} now={now} /></p>
+            <p className="text-xs">Expires <RelativeTime value={file.expires_at} now={now} /></p>
+            <p className="whitespace-nowrap text-xs">Key <code title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
           </div>
         );
       },
@@ -433,7 +422,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
         if (servers.length === 0) return <span className="text-xs text-muted-foreground">No server in service.</span>;
         const old = file.state === "superseded" || file.state === "failed";
         return (
-          <ul className="min-w-[14rem] max-w-[22rem] space-y-2 text-sm">
+          <ul className="min-w-[11rem] space-y-2 text-sm">
             {servers.map((server) => {
               const newest = deliveriesOf(deliveries, file.id, server.id)[0];
               return (
@@ -475,7 +464,7 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
       <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Deliver</Button></DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader><DialogTitle>Deliver version {file.version} to {clientName}&apos;s servers</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
           <DialogDescription>
             The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
             the signature and the version itself, installs the file and answers with one result line. You will be asked

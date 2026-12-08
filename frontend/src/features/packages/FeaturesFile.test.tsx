@@ -274,7 +274,7 @@ describe("The features file tab", () => {
     expect(await confirm.findByText("The signer has already decided this request. The list has been reloaded.")).toBeVisible();
   });
 
-  it("lists requests in two condensed columns and files in three, a short key fingerprint, the package and the feature count, and no export", async () => {
+  it("lists requests and files in two condensed columns each, a short key fingerprint, the package and the feature count, and no export", async () => {
     const user = userEvent.setup();
     const refused = { ...BASE, id: "r3", state: "refused" as const, refusal: "client_on_hold", decided_at: "2026-12-08T10:01:00Z" };
     renderApp("/clients", meWith("clients.view", "features.sign"), serve([refused, HELD], [FILE]));
@@ -293,7 +293,7 @@ describe("The features file tab", () => {
     expect(heldCells[0]).toHaveTextContent("Not decided yet");
     expect(heldCells[1]).toHaveTextContent("Contract ended for exams");
     const files = within(await panel.findByRole("table", { name: "Signed files" }));
-    expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["File", "Validity", "Delivery"]);
+    expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["File", "Delivery"]);
     expect(files.getByText(`sha256:${"ab".repeat(6)}…`)).toHaveAttribute("title", FILE.signer_fingerprint);
     expect(files.getByText(/Courses only, version 2/)).toHaveTextContent("Courses only, version 2 · 2 features");
     expect(files.getByText("Signed, not delivered")).toBeVisible();
@@ -395,7 +395,7 @@ describe("Delivering the features file", () => {
     }));
     const { panel } = await filesTable(user);
     await user.click(await panel.findByRole("button", { name: "Deliver" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 1765190000 to Client A's servers" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 1765190000 to the servers of Client A" }));
     expect(dialog.getByRole("list", { name: "Servers" })).toHaveTextContent("server-a");
     expect(dialog.getByRole("list", { name: "Servers" })).not.toHaveTextContent("server-b"); // confirmed already
     await user.click(dialog.getByRole("button", { name: "Deliver" }));
@@ -406,7 +406,8 @@ describe("Delivering the features file", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /Deliver version/ })).toBeNull());
     expect(purposes).toEqual(["features.deliver"]);
     expect(requestsOf(fetch).filter((line) => line.includes("/deliver/"))).toEqual(["POST /api/features/files/f1/deliver/", "POST /api/features/files/f1/deliver/"]);
-    expect(await within(panel.getByLabelText("Delivery to server-a")).findByText("Delivering")).toBeVisible();
+    // the list is read again after the delivery (the row element may be replaced, so it is looked up each time)
+    await waitFor(() => expect(within(panel.getByLabelText("Delivery to server-a")).getByText("Delivering")).toBeVisible(), { timeout: 4000 });
     expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull(); // one delivery at a time
   });
 
