@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
+from django.conf import settings
 from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
@@ -84,7 +87,13 @@ class CancelSerializer(ClosedSerializer):
 
 
 class SigningRequestSerializer(StrictModelSerializer):
+    """``removed`` (what a held request removes, from the signer's hold event; the view passes it in the context) and
+    ``hold_ends_at`` (the hold's start plus ``FEATURES_HOLD_MINUTES``; the signer signs at its next sweep after it)
+    are for the held banner. Never the hold's seal or the step-up session."""
+
     requested_by = serializers.SerializerMethodField()
+    hold_ends_at = serializers.SerializerMethodField()
+    removed = serializers.SerializerMethodField()
 
     class Meta:
         model = SigningRequest
@@ -100,6 +109,8 @@ class SigningRequestSerializer(StrictModelSerializer):
             "state",
             "risky",
             "hold_started_at",
+            "hold_ends_at",
+            "removed",
             "refusal",
             "decided_at",
             "created_at",
@@ -109,8 +120,19 @@ class SigningRequestSerializer(StrictModelSerializer):
     def get_requested_by(self, row) -> str | None:
         return row.requested_by.email if row.requested_by_id else None
 
+    def get_hold_ends_at(self, row):
+        if row.state != SigningRequest.State.HELD or row.hold_started_at is None:
+            return None
+        ends = row.hold_started_at + timedelta(minutes=int(settings.FEATURES_HOLD_MINUTES))
+        return serializers.DateTimeField().to_representation(ends)
+
+    def get_removed(self, row) -> list[str] | None:
+        return self.context.get("removed", {}).get(str(row.pk))
+
 
 class FeatureFileSerializer(StrictModelSerializer):
+    package_name = serializers.SerializerMethodField()  # the files list shows the package by name
+
     class Meta:
         model = FeatureFile
         fields = [
@@ -121,6 +143,7 @@ class FeatureFileSerializer(StrictModelSerializer):
             "expires_at",
             "enabled",
             "package",
+            "package_name",
             "package_version",
             "request",
             "sha256",
@@ -129,3 +152,6 @@ class FeatureFileSerializer(StrictModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
+
+    def get_package_name(self, row) -> str | None:
+        return row.package.name if row.package_id else None

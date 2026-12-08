@@ -38,7 +38,8 @@ class PackageQuerySet(ScopedQuerySet):
 
 
 class ChosenPackageQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset({PERMISSION})
+    # features.sign reads the chosen set it is asked to sign (and its version, which the request names)
+    scope_permissions = frozenset({PERMISSION, SIGN})
 
 
 class Package(BaseModel):
