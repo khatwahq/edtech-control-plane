@@ -1143,6 +1143,45 @@ client's pin change needs a second approval like a live deploy (decision 15), an
 at deploy time. The installed release must then come from the server itself (signed manifest and health checks), not
 from a manual record.
 
+### 6.2n As built in phase 4 PR C1 (crm: prospects, backend only)
+
+docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.py`; none is dangerous.
+
+| Permission | Scopes | What it opens |
+| --- | --- | --- |
+| `crm.view` | all, own | `GET /api/crm/prospects/` and `/<id>/` (no contact data: the list has none, the detail each one masked), `POST /api/crm/prospects/lookup/`, `GET /api/crm/options/` |
+| `crm.manage` | all, own | also: create (`POST /api/crm/prospects/`), edit (`PATCH /<id>/`), `stage/`, `lost/`, `reopen/`, and `reveal/` (one contact in clear) |
+| `crm.assign` | all | `/<id>/assign/` and the bulk `/api/crm/prospects/assign/` (at most 50, all or nothing); choosing an assignee other than oneself at creation |
+| `crm.erase` | all | reserved: erasure on request (PR C8), with a step-up at each use |
+| `pipeline.configure` | all | reserved: editing stages, lost reasons and sources (PR C7) |
+
+- **`own` = the prospects whose `assignee` is the user** (§4.1 of the note; the creator is not an owner).
+  `Prospect.objects.for_user` under the caller's widest reader key (`crm.view` or `crm.manage`) finds every prospect;
+  one the caller may not see answers 404 on every endpoint, the same as one that does not exist. A visible prospect the
+  caller may not manage (for example `crm.view` all with `crm.manage` own) answers 403 `permission_denied`, recorded
+  as refused. The assignee filter of the list (`unassigned` or a person) is accepted only at scope `all`.
+- **Assignment is a grant** (rule 10). On every path that sets an assignee (assign, bulk, self-assignment, an assignee
+  chosen at creation): (1) the actor holds `crm.assign` (403 `permission_denied`); (2) the assignee holds `crm.view`
+  now (400 `assignee_cannot_see`, also for an unknown or deactivated account); (3) rule 3: the actor holds, at a scope
+  covering the prospect (`all`, or `own` on a prospect assigned to the actor, or a new one being created), every
+  `own`-scoped CRM permission the assignee holds, pending grants included (403 `assign_exceeds_actor`). Without
+  `crm.assign`, a new prospect is assigned to its creator only. Unassigning needs check 1 only. The assignee's account
+  row is locked with the actor's (lock order step 1).
+- **Contacts** (phone, WhatsApp, email) are encrypted under `DATA_KEK` (`vault.services.encrypt`, AAD
+  `crm_prospect|<row id>|<field>|<key version>`) with a keyed digest each (`crm.phone` for phone and WhatsApp,
+  `crm.email`), computed on the normalised value (E.164 with `+20` by default; lower-cased email). A search tries every
+  key of the ring, so a DATA_KEK rotation does not hide older rows.
+- **One contact budget per user** (`crm_contact`, 30 an hour): every reveal, every lookup, and every create or edit that
+  sets a contact (the duplicate check) spends one. Beyond it: 429 `throttled`; a refused reveal or duplicate check is
+  recorded as refused (`refusal: "throttled"`), so copying contacts or testing a list of numbers shows in the audit log.
+- **The duplicate check** looks across all prospects (it must, or duplicates slip in under `own`) and answers only 409
+  `duplicate_contact`: never which prospect, its name or its assignee.
+- **The lookup** is a `POST` (the value in the body, never in a URL) and answers only the prospects the caller may see,
+  in the list form. The reveal and the lookup answer with `Cache-Control: no-store`.
+- **Audit** (`crm.prospect_created`, `crm.prospect_updated`, `crm.prospect_assigned`, `crm.stage_changed`,
+  `crm.prospect_lost`, `crm.prospect_reopened`, `crm.contact_revealed`): ids, slugs and field names only; never a
+  name, a contact, notes or a description.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
