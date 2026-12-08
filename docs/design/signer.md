@@ -182,6 +182,13 @@ revocation path of §6.3, without any leak. Either way, the Mac key is never imp
 
 ### 6.5 As built on the panel (P-ROT, panel side; backend only, no delivery)
 
+**Host-only rotation requests (review of #59).** `web` can write any row, so a rotation request carries the host
+command's mark: a MAC under a key derived from `SIGN_KEK` of the request, its client and the `next` key it rotates to.
+The signer refuses a rotation without a valid mark (`rotation_not_from_host`, critical alert). It also refuses a `next`
+key that was ever retired (`next_key_was_retired`). So `web` cannot insert a rotation, and cannot flip an old key back
+to `next` to have the active key sign "trust this key". A `next` key changed after the request also voids the request,
+so the Owner asks again.
+
 **The format** is the one agreed with the platform (Supervisor 16:40; the platform's design check P-ROT.md §4.1):
 
 - **Envelope:** `{"format": "edtech-features-rotation/1", "payload": "<b64url>", "signature": "<b64url>"}`, at most

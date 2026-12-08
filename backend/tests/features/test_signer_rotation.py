@@ -76,6 +76,16 @@ def signed_rotation(client, monkeypatch) -> RotationFile:
     return RotationFile.objects.get(request=req)  # guard: unscoped-ok: test
 
 
+def host_rotation(client) -> SigningRequest:
+    """A rotation row with the host command's mark (as `features_key rotate` writes it), for a client the command
+    itself would refuse: the signer's own re-checks are tested on it."""
+    req = make_request(None, client, [], kind="rotation")
+    upcoming = SigningKey.objects.get(state="next")  # guard: unscoped-ok: test
+    req.origin_seal = signer._rotation_origin(req.pk, client.pk, upcoming.fingerprint)
+    req.save(update_fields=["origin_seal"])
+    return req
+
+
 def refusal_of(req) -> str:
     signer.sign(req.pk)
     req.refresh_from_db()
@@ -214,18 +224,55 @@ def test_the_hold_notice_names_the_old_and_new_key(keys):
     assert "key rotation" in row.owners_body
 
 
-def test_the_seal_covers_the_new_key(keys, monkeypatch):
-    """A different next key after the hold started (retired, another generated) starts the hold again."""
+def test_a_rotation_is_bound_to_the_next_key_the_host_command_named(keys, monkeypatch):
+    """A different next key after the request (retired, another generated) is not the rotation the Owner asked for:
+    the host command's mark names the next key, so the request is refused (critical alert) and must be asked again."""
     req = rotation_request(rotating_client())
     assert signer.sign(req.pk) == "held"
-    first_seal = SigningRequest.objects.get(pk=req.pk).hold_seal  # guard: unscoped-ok: test
     signer.retire_key(keys[1].fingerprint)
     signer.generate_key(next_key=True)
     later(monkeypatch, 61)
+    assert refusal_of(req) == "rotation_not_from_host"
+    assert not RotationFile.objects.exists()  # guard: unscoped-ok: test
+
+
+def test_the_seal_covers_the_new_key(keys, monkeypatch):
+    """The hold seal names both keys: the same request with the old/new pair changed starts the hold again."""
+    req = rotation_request(rotating_client())
     assert signer.sign(req.pk) == "held"
     req.refresh_from_db()
-    assert req.hold_seal not in (first_seal,) and not RotationFile.objects.exists()  # guard: unscoped-ok: test
-    assert SignEvent.objects.filter(action="features.hold_started").count() == 2  # guard: unscoped-ok: test
+    first_seal = req.hold_seal
+    plan = signer.plan(req, req.client)
+    assert first_seal == signer._hold_seal(req, plan, req.hold_started_at)
+    other = signer.Plan(plan.enabled, True, plan.base, [], plan.old_fingerprint, "sha256:" + "0" * 64)
+    assert first_seal != signer._hold_seal(req, other, req.hold_started_at)
+
+
+def test_a_rotation_request_written_by_web_is_never_signed(keys, monkeypatch):
+    """T5: web can insert a rotation row (or copy the mark of another one), but not a mark the signer accepts."""
+    client = rotating_client()
+    # guard: unscoped-ok: test (a forged row, as web could write it)
+    forged = SigningRequest.objects.create(client=client, kind="rotation", features=[], origin_seal="0" * 64)
+    assert refusal_of(forged) == "rotation_not_from_host"
+    real = rotation_request(rotating_client())
+    # guard: unscoped-ok: test (another request's valid mark)
+    copied = SigningRequest.objects.create(client=client, kind="rotation", features=[], origin_seal=real.origin_seal)
+    assert refusal_of(copied) == "rotation_not_from_host"
+    assert not RotationFile.objects.exists()  # guard: unscoped-ok: test
+    signing.chain_sign_events()
+    # guard: unscoped-ok: test
+    open_alerts = Alert.objects.filter(kind="features.sign_refused", resolved_at__isnull=True)
+    assert open_alerts.exists()
+
+
+def test_a_key_once_retired_never_becomes_the_next_key(keys, monkeypatch):
+    """T5: web flips a retired key back to next. The host command refuses it, and so does the signer."""
+    _active, upcoming = keys
+    req = rotation_request(rotating_client())
+    SigningKey.objects.filter(pk=upcoming.pk).update(retired_at=timezone.now())  # guard: unscoped-ok: test
+    assert refusal_of(req) == "next_key_was_retired"
+    with pytest.raises(CommandError):
+        rotate("--client", rotating_client().slug)
 
 
 # --- refusals --------------------------------------------------------------------------------------------------------
@@ -299,12 +346,11 @@ def test_the_rotation_rechecks_the_client_and_its_base(keys, monkeypatch, reques
     signer.add_external_key(signer.b64url_encode(old_owner.public_key().public_bytes_raw()))
     migrated = make_client()
     confirmed_file(migrated, [A], private=old_owner)
-    req = make_request(None, migrated, [], kind="rotation")
-    assert refusal_of(req) == "server_trusts_another_key"
-    assert refusal_of(make_request(None, make_client(), [], kind="rotation")) == "nothing_to_rotate"
+    assert refusal_of(host_rotation(migrated)) == "server_trusts_another_key"
+    assert refusal_of(host_rotation(make_client())) == "nothing_to_rotate"
     pending = rotating_client()
     signer.sign(make_request(requester, pending, [A, B]).pk)  # an addition-free re-sign: pending file
-    assert refusal_of(make_request(None, pending, [], kind="rotation")) == "file_pending"
+    assert refusal_of(host_rotation(pending)) == "file_pending"
 
 
 # --- the one door to a private key -----------------------------------------------------------------------------------

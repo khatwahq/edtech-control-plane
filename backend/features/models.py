@@ -177,6 +177,8 @@ class SigningRequest(BaseModel):
     hold_started_at = models.DateTimeField(null=True, blank=True)  # written by the signer only, from its own clock
     # a MAC of the hold's start under a key derived from SIGN_KEK (features.signer): a start web writes has none
     hold_seal = models.CharField(max_length=64, blank=True)
+    # a rotation's mark from the host command, a MAC under SIGN_KEK (web cannot write a rotation the signer accepts)
+    origin_seal = models.CharField(max_length=64, blank=True)
     refusal = models.CharField(max_length=40, blank=True)
     decided_at = models.DateTimeField(null=True, blank=True)
     cancelled_by = models.ForeignKey(

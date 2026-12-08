@@ -530,10 +530,27 @@ def _rotation_under_way(client: Client) -> bool:
     return RotationFile.objects.filter(client=client, new_fingerprint=upcoming, state__in=ROTATING).exists()
 
 
+def _rotation_origin(request_id, client_id, next_fingerprint: str) -> str:
+    """The host command's mark on a rotation request: a MAC under a key derived from SIGN_KEK of the request, its
+    client and the ``next`` key it rotates to. ``web`` has no SIGN_KEK, so a rotation row it inserts (or one whose
+    ``next`` key it swapped, e.g. by flipping a retired key back to ``next``) never carries a valid mark (T5)."""
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-rotation-origin").derive(_kek())
+    message = json.dumps(
+        ["features-rotation-origin/1", str(request_id), str(client_id), str(next_fingerprint)], separators=(",", ":")
+    ).encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
 def _plan_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
     """A rotation re-signs exactly the client's current base set with the next key (as a renewal does), and the
-    server must trust the active key now: its base was verified with it."""
+    server must trust the active key now: its base was verified with it. Only a request the host command wrote, for
+    this ``next`` key, is accepted."""
     active, upcoming = _rotation_keys()
+    expected = _rotation_origin(req.pk, req.client_id, upcoming.fingerprint)
+    if not req.origin_seal or not hmac.compare_digest(req.origin_seal, expected):
+        raise Refusal("rotation_not_from_host", alert=True)
+    if upcoming.retired_at is not None:
+        raise Refusal("next_key_was_retired", alert=True)  # a key once retired never becomes trusted again
     if base.enabled is None:
         raise Refusal("nothing_to_rotate")
     if base.fingerprint not in (active.fingerprint,):
@@ -940,6 +957,8 @@ def request_rotation(*, slug: str | None = None) -> list[SigningRequest]:
         upcoming = SigningKey.objects.select_for_update().filter(state=SigningKey.State.NEXT).first()
         if upcoming is None:
             raise Refusal("no_next_key")
+        if upcoming.retired_at is not None:
+            raise Refusal("next_key_was_retired")
         if slug is None:
             ids = list(_trusting_clients().order_by("slug").values_list("pk", flat=True))
         else:
@@ -962,6 +981,8 @@ def request_rotation(*, slug: str | None = None) -> list[SigningRequest]:
             req = SigningRequest.objects.create(
                 client=client, kind=Kind.ROTATION, features=[], reason="Planned key rotation (features_key rotate)"
             )
+            req.origin_seal = _rotation_origin(req.pk, client.pk, upcoming.fingerprint)
+            req.save(update_fields=["origin_seal", "updated_at"])
             _event(
                 "features.rotation_requested",
                 actor="host",
