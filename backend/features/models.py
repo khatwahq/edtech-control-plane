@@ -1,4 +1,5 @@
-"""Feature packages and the package a client is meant to have (design/phase-3.md §3.4). Record only.
+"""Feature packages, the package a client is meant to have (design/phase-3.md §3.4), and the features signer's rows
+(decision 36, design/signer.md): the signing keys, signing requests, signed files, holds and the signer's outbox.
 
 ``Package``: a named set of catalog keys. Never deleted: archived, so what a client was meant to have stays
 explainable. ``version`` starts at 1 and goes up by one on every change (an edit, an archive, a restore); every write
@@ -8,6 +9,10 @@ names the version it was made on (409 ``stale_version`` otherwise).
 the set installed on any server: nothing signs or delivers it yet (PRs 3d and 3h). ``features`` is a copy of the keys
 chosen at that moment, so a later edit of the package shows the client as being on an older version instead of
 changing what was chosen. A client has at most one row; the first choice is made on version 0 (no row yet).
+
+``SigningKey``, ``SigningRequest``, ``FeatureFile``, ``FeaturesHold`` and ``SignEvent``: the signer (design/signer.md).
+``SigningKey`` is the one model of this app the credential guard allows by name: its private part is stored only
+encrypted with ``SIGN_KEK`` (``features.signer``, the only module that reads ``SIGN_KEK``).
 
 Field names avoid ``key``/``keys``: the credential-name guard reads them as secrets (tests/guards).
 """
@@ -23,6 +28,8 @@ from core.querysets import ScopedManager, ScopedQuerySet
 from fleet.models import Client
 
 PERMISSION = "features.manage"
+SIGN = "features.sign"  # decision 36 (S1): turn a client's chosen set into a signed file
+READERS = (PERMISSION, SIGN)  # who may read requests and files (with a client reader)
 
 
 class PackageQuerySet(ScopedQuerySet):
@@ -79,4 +86,201 @@ class ChosenPackage(BaseModel):
                 | Q(package__isnull=False, package_version__isnull=False),
                 name="features_chosen_package_version_with_package",
             ),
+        ]
+
+
+# --- the signer (decision 36, design/signer.md) -----------------------------------------------------------------------
+
+
+class SignerQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(READERS)
+
+
+class SigningKey(BaseModel):
+    """The panel's features signing key (design/signer.md §3, §6). ``private_ciphertext`` is the raw 32-byte Ed25519
+    private key encrypted with AES-256-GCM under ``SIGN_KEK`` (12-byte ``private_nonce``; the associated data is this
+    row's id and the purpose, ``features.signer.KEY_PURPOSE``). It is written and read only by ``features.signer``, in
+    the signer container. ``external`` is a verify-only public key with no private part (the owner's old key, §5,
+    §6.4). The signer signs with the one ``active`` key only; it verifies with ``active``, ``next``, ``retired`` and
+    ``external`` keys, never with a ``revoked`` one."""
+
+    class State(models.TextChoices):
+        ACTIVE = "active"
+        NEXT = "next"
+        RETIRED = "retired"
+        REVOKED = "revoked"
+        EXTERNAL = "external"
+
+    state = models.CharField(max_length=8, choices=State.choices)
+    public_key = models.CharField(max_length=43, unique=True)  # 32 raw bytes, base64url without padding: public
+    fingerprint = models.CharField(max_length=71, unique=True)  # "sha256:" + hex of the raw public key
+    private_nonce = models.BinaryField(max_length=12, null=True, blank=True)
+    private_ciphertext = models.BinaryField(max_length=64, null=True, blank=True)
+    retired_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["state"], condition=Q(state="active"), name="features_one_active_key"),
+            models.UniqueConstraint(fields=["state"], condition=Q(state="next"), name="features_one_next_key"),
+            models.CheckConstraint(
+                condition=Q(state="external", private_ciphertext__isnull=True, private_nonce__isnull=True)
+                | (~Q(state="external") & Q(private_ciphertext__isnull=False, private_nonce__isnull=False)),
+                name="features_key_private_part_unless_external",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.state} {self.fingerprint}"
+
+
+class SigningRequest(BaseModel):
+    """A request to sign a features file for a client (design/signer.md §4). ``web`` writes it (a person's ``sign``,
+    after a fresh step-up checked at that moment); the system writes ``renewal`` (and later ``rotation``; ``suspend``
+    and ``unsuspend`` come with the CLIENT LOCK epic's suspension, 3i). The Celery argument is its id only. The signer
+    re-reads it, re-checks everything (``features.signer``) and alone writes ``hold_started_at``, ``risky``, the
+    outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a step-up)."""
+
+    class Kind(models.TextChoices):
+        SIGN = "sign"
+        RENEWAL = "renewal"
+        ROTATION = "rotation"
+        SUSPEND = "suspend"
+        UNSUSPEND = "unsuspend"
+
+    class State(models.TextChoices):
+        PENDING = "pending"  # queued; the signer has not decided yet
+        HELD = "held"  # risky: waiting for the signer's own hold to end (design/signer.md §5)
+        SIGNED = "signed"
+        REFUSED = "refused"
+        CANCELLED = "cancelled"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    features = models.JSONField(default=list)  # the set asked for (catalog keys; a renewal's comes from its base)
+    package = models.ForeignKey(Package, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    package_version = models.PositiveIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=500, blank=True)  # the requester's written reason; never audited as text
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    # the step-up the request was made with: the session that held it and when it was taken (checked by the signer:
+    # fresh at request time, not at signing time, which may be after a hold)
+    step_up_session_ref = models.UUIDField(null=True, blank=True)
+    step_up_at = models.DateTimeField(null=True, blank=True)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    risky = models.BooleanField(null=True, blank=True)  # decided by the signer
+    hold_started_at = models.DateTimeField(null=True, blank=True)  # written by the signer only, from its own clock
+    # a MAC of the hold's start under a key derived from SIGN_KEK (features.signer): a start web writes has none
+    hold_seal = models.CharField(max_length=64, blank=True)
+    refusal = models.CharField(max_length=40, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        indexes = [models.Index(fields=["state", "created_at"], name="features_request_state")]
+
+
+class FeatureFile(BaseModel):
+    """A signed features file (design/phase-3.md §3.5): the exact bytes the platform verifies (``content``: signed,
+    not secret), their sha256 and what they say. Written by the signer only, with its ``SignEvent``, in one
+    transaction. ``version`` is unique per client and always increases. ``signed`` until 3h delivers it."""
+
+    class State(models.TextChoices):
+        SIGNED = "signed"
+        DELIVERED = "delivered"
+        CONFIRMED = "confirmed"
+        SUPERSEDED = "superseded"
+        FAILED = "failed"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    version = models.BigIntegerField()
+    issued_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    enabled = models.JSONField(default=list)  # the payload's enabled keys, in the payload's order
+    package = models.ForeignKey(Package, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    package_version = models.PositiveIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=500, blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    request = models.OneToOneField(SigningRequest, on_delete=models.PROTECT, related_name="file")
+    content = models.BinaryField(max_length=65536)
+    sha256 = models.CharField(max_length=64)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.SIGNED)
+    signer_fingerprint = models.CharField(max_length=71)  # the fingerprint of the key that signed it
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+    class Meta:
+        ordering = ["-version", "id"]
+        constraints = [models.UniqueConstraint(fields=["client", "version"], name="features_file_version_unique")]
+
+
+class FeaturesHold(BaseModel):
+    """A client on hold (design/phase-3.md §3.5): nothing but an explicit suspend or un-suspend is signed for it. Set
+    by the host command ``features_hold`` (``--all`` after a panel restore, RESTORE.md step 8a) and, with 3h's health
+    read, automatically. Releasing it needs that health read (3h): not built."""
+
+    class Reason(models.TextChoices):
+        RESTORE = "restore"
+        MANUAL = "manual"
+        VERSION_AHEAD = "version_ahead"  # 3h: the server reports a higher version than the panel's newest
+
+    client = models.OneToOneField(Client, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=16, choices=Reason.choices)
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+
+class SignEvent(BaseModel):
+    """What the signer (or a features host command) did or refused, waiting for the default ``worker`` to record it,
+    like ``fleet.SshEvent``: the signer has no ``DATA_KEK``, SMTP or Telegram. ``chain_sign_events`` turns each row
+    into one audit event and, where the row says so, a critical alert and a notice to every Owner, in one transaction.
+    ``details`` are checked against the audit catalog when the row is written: ids, versions, key lists, fingerprints;
+    never a signature, a private key or a file."""
+
+    class Action(models.TextChoices):
+        FILE_SIGNED = "features.file_signed"
+        SIGN_REFUSED = "features.sign_refused"
+        HOLD_STARTED = "features.hold_started"
+        CLIENT_HOLD_SET = "features.client_hold_set"
+        KEY_GENERATED = "features.key_generated"
+        KEY_RETIRED = "features.key_retired"
+        KEY_EXTERNAL_ADDED = "features.key_external_added"
+
+    class Actor(models.TextChoices):
+        HOST = "host"
+        SYSTEM = "system"
+
+    class Outcome(models.TextChoices):
+        SUCCESS = "success"
+        REFUSED = "refused"
+
+    action = models.CharField(max_length=32, choices=Action.choices)
+    actor = models.CharField(max_length=8, choices=Actor.choices)
+    target_type = models.CharField(max_length=16)  # "client" or "signing_key"
+    target_ref = models.UUIDField()
+    outcome = models.CharField(max_length=8, choices=Outcome.choices, default=Outcome.SUCCESS)
+    details = models.JSONField(default=dict, blank=True)
+    alert_kind = models.CharField(max_length=64, blank=True)  # non-empty: open this critical alert with alert_text
+    alert_text = models.TextField(blank=True)
+    alert_dedupe = models.CharField(max_length=200, blank=True)
+    owners_subject = models.CharField(max_length=200, blank=True)  # non-empty: tell every Owner (in-app and email)
+    owners_body = models.TextField(blank=True)
+    chained_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["created_at"], condition=Q(chained_at__isnull=True), name="features_signevent_pending")
         ]

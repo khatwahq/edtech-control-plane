@@ -45,7 +45,7 @@ unset name rc
 mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
-for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN REGISTRY_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
+for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK SIGN_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN REGISTRY_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
     EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID REGISTRY_MIRROR_PASSWORD REGISTRY_MIRROR_HTPASSWD_HASH; do
     rc=0
     v="$(value_of "$name")" || rc=$?
@@ -71,7 +71,19 @@ fi
 if [ -n "$ssh_kek" ] && [ "$ssh_kek" = "$data_kek" ]; then
     problem "SSH_KEK must differ from DATA_KEK (one key per purpose)"
 fi
-unset secret_key data_kek ssh_kek
+# SIGN_KEK (decision 36): the features signing key's KEK; given to the signer only. Same format, its own value.
+sign_kek="$(value_of SIGN_KEK || true)"
+if [ -n "$sign_kek" ] && ! [[ "$sign_kek" =~ ^[A-Za-z0-9_-]{43}=$ ]]; then
+    problem "SIGN_KEK is not 32 bytes of urlsafe base64 (44 characters ending in '=')"
+fi
+if [ -n "$sign_kek" ] && { [ "$sign_kek" = "$data_kek" ] || [ "$sign_kek" = "$ssh_kek" ]; }; then
+    problem "SIGN_KEK must differ from DATA_KEK and SSH_KEK (one key per purpose)"
+fi
+hold_minutes="$(value_of FEATURES_HOLD_MINUTES || true)"
+if [ -n "$hold_minutes" ] && ! { [[ "$hold_minutes" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$hold_minutes" -ge 60 ] && [ "$hold_minutes" -le 1440 ]; }; then
+    problem "FEATURES_HOLD_MINUTES must be a number of minutes from 60 to 1440 (empty = 60)"
+fi
+unset secret_key data_kek ssh_kek sign_kek hold_minutes
 # The registry's `mirror` account (decision 34): the password (the worker's) and its bcrypt hash (the ssh-worker's),
 # made together by generate-secrets.sh or add-mirror-secret.sh. Whether the hash matches the password is not checked
 # here (no bcrypt tool is required); a mismatch shows as the mirror's `unauthorized` (deploy/RUNBOOK.md).

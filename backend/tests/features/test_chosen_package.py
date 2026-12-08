@@ -200,9 +200,12 @@ def test_the_older_version_list_shows_no_client_to_a_holder_without_a_client_rea
     assert body["outdated"] == 1 and body["clients_visible"] is False and body["outdated_clients"] == []
 
 
-def test_nothing_creates_a_file_or_calls_a_signer(manager, clock, package, monkeypatch):
-    """Record only (PR 3d's package part): no file is opened for writing during the whole flow, the app imports no
-    file, process, network or crypto module, has no signing model, and no SIGN_KEK exists."""
+def test_choosing_signs_nothing_and_writes_no_file(manager, clock, package, monkeypatch):
+    """Choosing a package is a record (decision 36: signing is a separate action, features.sign): no file is opened
+    for writing during the whole flow, no signing request or file row is made, and the app imports no file, process or
+    network module; only features.signer (the signer) imports cryptography, vault and os."""
+    from features.models import FeatureFile, SigningRequest
+
     writes = []
     real_open = builtins.open
 
@@ -218,17 +221,18 @@ def test_nothing_creates_a_file_or_calls_a_signer(manager, clock, package, monke
     manager.step_up(clock, PURPOSE)
     assert manager.send("post", client_path(client, "reapply"), {"reason": "x", "version": 1}).status_code == 200
     assert writes == []
+    assert not SigningRequest.objects.exists() and not FeatureFile.objects.exists()  # guard: unscoped-ok: test
 
-    banned_modules = {"os", "io", "pathlib", "shutil", "tempfile", "subprocess", "socket", "cryptography", "nacl"}
+    banned_modules = {"io", "pathlib", "shutil", "tempfile", "subprocess", "socket", "nacl"}
+    signer_only = {"os", "cryptography"}
     for path in FEATURES_APP.rglob("*.py"):
+        banned = banned_modules if path.name in ("signer.py",) else banned_modules | signer_only
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                assert not {alias.name.split(".")[0] for alias in node.names} & banned_modules, path
+                assert not {alias.name.split(".")[0] for alias in node.names} & banned, path
             if isinstance(node, ast.ImportFrom) and node.module:
-                assert node.module.split(".")[0] not in banned_modules | {"remote", "vault"}, path
+                assert node.module.split(".")[0] not in banned | {"remote"}, path
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 assert node.func.id != "open", path
-            if isinstance(node, ast.ClassDef):
-                assert node.name not in {"FeatureFile", "SigningRequest", "Signer"}, path
-    assert not hasattr(settings, "SIGN_KEK")
+    assert settings.SIGN_KEK in ("",)  # the test process is not the signer

@@ -24,15 +24,19 @@ from rest_framework.views import APIView
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import catalog, services
+from . import catalog, services, signing
 from .exceptions import StaleVersion
-from .models import PERMISSION, ChosenPackage, Package
+from .models import PERMISSION, READERS, SIGN, ChosenPackage, FeatureFile, Package, SigningRequest
 from .serializers import (
+    CancelSerializer,
     ChooseSerializer,
+    FeatureFileSerializer,
     PackageCreateSerializer,
     PackageEditSerializer,
     PackageSerializer,
     ReapplySerializer,
+    SigningRequestSerializer,
+    SignSerializer,
     VersionSerializer,
 )
 
@@ -278,3 +282,91 @@ class ClientPackageReapplyView(_ClientPackageView):
                 request.user, client, reason=data["reason"], version=data.get("version"), request=request._request
             ),
         )
+
+
+# --- the signer (decision 36): ask for a signing, cancel one (Owner), read requests and files -------------------------
+# | ``/api/clients/<id>/features/sign/`` | | ask the signer to sign the chosen set (``features.sign``, step-up) |
+# | ``/api/clients/<id>/features/requests/``, ``files/`` | the client's signing requests and signed files | |
+# | ``/api/features/requests/<id>/`` | one signing request | |
+# | ``/api/features/requests/<id>/cancel/`` | | cancel it while it waits or is held (Owner, step-up) |
+# Reading needs ``features.manage`` or ``features.sign`` and a client reader. No route returns a file's bytes.
+
+
+def _signer_reader(user) -> str:
+    held = rbac.effective_permissions(user)
+    return signing.reader_permission(held) or READERS[0]
+
+
+class _ClientSignerView(_ClientPackageView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*READERS), _Holds(*CLIENT_READERS)]
+
+
+class ClientSignView(_ClientSignerView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(SIGN), _Holds(*CLIENT_READERS)]
+
+    def post(self, request, pk):
+        data = _valid(SignSerializer, request)
+        client = self._client(request, pk)
+        try:
+            row = signing.request_signing(
+                request.user, client, reason=data["reason"], version=data.get("version"), request=request._request
+            )
+        except StaleVersion as exc:
+            current = _choice_data(request, client) if _client_reader(request.user) else {}
+            exc.extra = {"version": current.get("version", 0), "current": current}
+            raise
+        return Response(SigningRequestSerializer(row).data, status=status.HTTP_202_ACCEPTED)
+
+
+class ClientRequestsView(_ClientSignerView):
+    def get(self, request, pk):
+        client = self._client(request, pk)
+        rows = SigningRequest.objects.for_user(request.user, _signer_reader(request.user)).filter(client=client)
+        data = SigningRequestSerializer(rows.select_related("requested_by")[:100], many=True).data
+        return Response({"results": data})
+
+
+class ClientFilesView(_ClientSignerView):
+    def get(self, request, pk):
+        client = self._client(request, pk)
+        rows = FeatureFile.objects.for_user(request.user, _signer_reader(request.user)).filter(client=client)
+        return Response({"results": FeatureFileSerializer(rows[:100], many=True).data})
+
+
+class _RequestView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*READERS), _Holds(*CLIENT_READERS)]
+
+    def _request_row(self, request, pk) -> SigningRequest:
+        reader = _client_reader(request.user) or CLIENT_READERS[0]
+        clients = Client.objects.for_user(request.user, reader).values("pk")
+        row = (
+            SigningRequest.objects.for_user(request.user, _signer_reader(request.user))
+            .filter(pk=pk, client__in=clients)
+            .select_related("requested_by")
+            .first()
+        )
+        if row is None:
+            raise NotFound
+        return row
+
+
+class RequestDetailView(_RequestView):
+    def get(self, request, pk):
+        return Response(SigningRequestSerializer(self._request_row(request, pk)).data)
+
+
+class RequestCancelView(_RequestView):
+    def get_permissions(self):
+        return [IsAuthenticated()]  # Owner only: checked by the service, under its locks (403 owner_required)
+
+    def post(self, request, pk):
+        _valid(CancelSerializer, request)
+        # guard: unscoped-ok: the request named in the URL; the service refuses anyone but an Owner (403, audited)
+        row = SigningRequest.objects.filter(pk=pk).first()
+        if row is None:
+            raise NotFound
+        row = signing.cancel(request.user, row, request=request._request)
+        return Response(SigningRequestSerializer(row).data)
