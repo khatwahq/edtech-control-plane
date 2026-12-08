@@ -364,9 +364,9 @@ def test_the_same_version_with_other_bytes_is_a_conflict_the_first_stays_and_fin
     assert platform.client.name in alert.text and "4242" not in alert.text and "31337" not in alert.text
     # FQ11 is open: no Telegram message for it, critical or not
     assert not Notification.objects.filter(alert=alert, channel="telegram").exists()  # guard: unscoped-ok: test
-    # a correction (a higher version) settles it
+    # a higher version is accepted but does NOT settle it: only a person does (a forger could send v+1)
     assert platform.send(client, platform.report(version=2)).status_code == 204
-    assert open_alerts("finance.report_conflict") == []
+    assert [a.pk for a in open_alerts("finance.report_conflict")] == [alert.pk]
 
 
 def test_a_higher_version_supersedes_and_both_stay(client, platform):
