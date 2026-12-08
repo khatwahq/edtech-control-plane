@@ -264,6 +264,50 @@ _register(
     "delivered",
 )
 
+# --- the features signer (decision 36, design/signer.md §4): web records the request and the cancel; the worker chains
+# the signer's own events (features.SignEvent). Ids, versions, key lists, fingerprints and the file's sha256; never a
+# signature, a private key, a whole file or a reason's text.
+_register(
+    "features.sign_requested",
+    "Signing of a client's features set requested",
+    "request_id",
+    "kind",
+    "features",
+    "package_id",
+    "package_version",
+    "reason_given",
+)
+_register("features.sign_cancelled", "Features signing request cancelled (Owner)", "request_id", "kind")
+_register(
+    "features.file_signed",
+    "Features file signed by the panel's signer",
+    "request_id",
+    "kind",
+    "file_id",
+    "version",
+    "features",
+    "expires_at",
+    "package_id",
+    "package_version",
+    "fingerprint",
+    "sha256",
+    "risky",
+)
+_register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
+_register(
+    "features.hold_started",
+    "Risky features file held before signing (every Owner told)",
+    "request_id",
+    "kind",
+    "features",
+    "removed",
+    "hold_minutes",
+)
+_register("features.client_hold_set", "Client put on features hold (host)", "reason")
+_register("features.key_generated", "Features signing key generated (host)", "fingerprint", "state")
+_register("features.key_retired", "Features signing key retired (host)", "fingerprint", "previous_state")
+_register("features.key_external_added", "Verify-only features key added (host)", "fingerprint")
+
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.
 _register("release.poll", "Releases polled from GitHub", "new", "unchanged", "ignored", "alerts")

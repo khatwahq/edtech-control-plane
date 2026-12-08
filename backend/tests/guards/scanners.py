@@ -876,9 +876,10 @@ def scan_audit_writers(source: str, path: Path, owner: str | None = None) -> lis
 # ``ssh_host_key_fingerprint`` (public: what ``ssh-keygen -lf`` prints), and a report token's ``key_id`` and
 # ``secret_sha256`` (a public id and a one-way hash of a random secret; observability O2).
 #
-# ONE named model exception (decision 25, design/phase-3.md §2.1; phase 3 PR 3e): ``fleet.ServerCredential``, the
-# per-server SSH keys, encrypted with SSH_KEK in the vault (the written exception to decisions 17 and 20). It covers
-# that model only, by exact (app, model) name; any other model of fleet is still checked field by field.
+# TWO named model exceptions, by exact (app, model) name; any other model of those apps is still checked field by field:
+# ``fleet.ServerCredential`` (decision 25, design/phase-3.md §2.1; phase 3 PR 3e), the per-server SSH keys, encrypted
+# with SSH_KEK (the written exception to decisions 17 and 20); and ``features.SigningKey`` (decision 36,
+# design/signer.md §3), the panel's features signing key, encrypted with SIGN_KEK in the signer only.
 
 CREDENTIAL_APPS = {"accounts"}
 ALLOWED_CREDENTIAL_LIKE_FIELDS = {
@@ -896,7 +897,7 @@ _CREDENTIAL_NAME = re.compile(
 )
 
 
-ALLOWED_CREDENTIAL_MODELS = {("fleet", "ServerCredential")}
+ALLOWED_CREDENTIAL_MODELS = {("fleet", "ServerCredential"), ("features", "SigningKey")}
 
 
 def credential_like_field(app: str, name: str, model: str = "") -> bool:
@@ -1129,3 +1130,39 @@ def scan_probe_targets(source: str, rel: str = PROBES_PATH) -> list[str]:
             if "_open" in calls and ("target" not in calls or calls.index("target") > calls.index("_open")):
                 violations.append(f"{rel}:{node.lineno}: {node.name} opens a connection without target() first")
     return violations
+
+
+# --- the features signer (decision 36): SIGN_KEK read in one module; the Ed25519 API for features files in one --------
+#
+# ``SIGN_KEK``'s VALUE is read (``settings.SIGN_KEK``, ``getattr(settings, "SIGN_KEK")``, ``os.environ`` /
+# ``os.getenv``) by ``features/signer.py`` only; the settings modules define it and check its form (config/settings).
+# The Ed25519 module of ``cryptography`` is imported by ``features/signer.py`` (features files) and ``remote/keys.py``
+# (the per-server SSH keys) only; import-linter keeps the rest of ``cryptography`` to those two and ``vault.services``.
+
+SIGN_KEK_READERS = {"features/signer.py"}
+ED25519_IMPORTERS = {"features/signer.py", "remote/keys.py"}
+_ED25519 = "cryptography.hazmat.primitives.asymmetric.ed25519"
+
+
+def reads_sign_kek(source: str) -> bool:
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr == "SIGN_KEK":
+            return True
+        if isinstance(node, ast.Constant) and node.value == "SIGN_KEK":
+            return True
+    return False
+
+
+def imports_ed25519(source: str) -> bool:
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(_ED25519):
+            return True
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "cryptography.hazmat.primitives.asymmetric"
+            and any(alias.name == "ed25519" for alias in node.names)
+        ):
+            return True
+        if isinstance(node, ast.Import) and any(alias.name.startswith(_ED25519) for alias in node.names):
+            return True
+    return False

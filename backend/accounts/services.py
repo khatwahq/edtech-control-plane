@@ -50,6 +50,8 @@ STEP_UP_PURPOSES = {
     "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
     "servers.secrets": "issue, rotate or revoke a server's report token",
     "features.manage": "create, edit, archive or restore a feature package, or choose a client's package",
+    "features.sign": "ask the signer to sign a client's chosen features set (decision 36)",
+    "features.hold_cancel": "cancel a held or waiting features signing request (Owner; decision 36)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 
@@ -821,6 +823,27 @@ def require_step_up(session: UserSession | None, purpose: str) -> None:
         raise ValueError(f"unknown step-up purpose {purpose!r}")
     if session is None or not consume_step_up(session, purpose):
         raise StepUpRequired(purpose)
+
+
+def take_step_up(session: UserSession | None, purpose: str):
+    """Like ``require_step_up``, and returns when the proof was taken: a features signing request records it, and the
+    signer checks that it was fresh when the request was made (decision 36, design/signer.md §4)."""
+    if purpose not in STEP_UP_PURPOSES:
+        raise ValueError(f"unknown step-up purpose {purpose!r}")
+    if session is None:
+        raise StepUpRequired(purpose)
+    fresh_after = timezone.now() - timedelta(seconds=_conf("STEP_UP_SECONDS"))
+    # guard: unscoped-ok: reads the proof on the session row of this request
+    live = UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True)
+    taken = (
+        live.filter(step_up_purpose=purpose, step_up_at__gt=fresh_after).values_list("step_up_at", flat=True).first()
+    )
+    # consumes that same proof: a concurrent use of it updates nothing here
+    if taken is None or not live.filter(step_up_purpose=purpose, step_up_at=taken).update(
+        step_up_purpose="", step_up_at=None
+    ):
+        raise StepUpRequired(purpose)
+    return taken
 
 
 def consume_step_up(session: UserSession, purpose: str) -> bool:

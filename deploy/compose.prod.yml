@@ -61,6 +61,8 @@ x-backend-env: &backend_env
   API_THROTTLE_USER: ${API_THROTTLE_USER:-}
   CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
   GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
+  # design/signer.md §5: the hold of a risky features file (shown by web; timed by the signer, which has its own copy)
+  FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
 
 x-backend: &backend
   <<: *hardening
@@ -248,6 +250,42 @@ services:
     deploy:
       resources:
         limits: {cpus: "0.50", memory: 320m}
+
+  # The features signer (decision 36; docs/design/signer.md §3): the ONLY service with SIGN_KEK, which decrypts the
+  # panel's features signing key (features.SigningKey) inside this container and nowhere else. Its own Celery queue,
+  # `sign`, one task at a time. It holds SIGN_KEK and the database only (docs/ARCHITECTURE.md §9): NOT the shared
+  # x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram, GitHub or GHCR credential and no SSH_KEK
+  # (production settings refuse any of them next to SIGN_KEK, and refuse SIGN_KEK in every other service). No egress
+  # network: it reaches nothing but postgres and redis. What it does is written as features.SignEvent rows; the worker
+  # records them in the audit chain and sends the hold notices. Owners run the key host command here (RUNBOOK step 14b):
+  # docker compose -f deploy/compose.prod.yml run --rm signer python manage.py features_key generate
+  signer:
+    <<: *backend
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      DJANGO_ALLOWED_HOSTS: ${PANEL_DOMAIN:?set PANEL_DOMAIN in deploy/.env}
+      DJANGO_LOG_LEVEL: ${DJANGO_LOG_LEVEL:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-control_plane}
+      POSTGRES_USER: ${POSTGRES_APP_USER:-control_plane_app}
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?run deploy/scripts/generate-secrets.sh first}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
+      PANEL_SERVICE: signer
+      SIGN_KEK: ${SIGN_KEK:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-sign-secret.sh}
+      FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+    command: ["celery", "-A", "config", "worker", "-Q", "sign", "-n", "sign@%h", "--loglevel=INFO", "--concurrency=1",
+              "--without-heartbeat", "--without-gossip", "--without-mingle"]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d sign@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 256m}
 
   # The image registry (decision 34; docs/design/registry.md): the copies of the platform's images the client servers
   # pull at deploy time. Zot v2.1.24, the non-root multi-arch image (uid 65532), pinned by digest: the digest of the

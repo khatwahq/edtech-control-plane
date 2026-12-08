@@ -332,10 +332,28 @@ older version of a package and the per-client re-apply; the Packages page and th
 - **Record only.** Nothing signs, writes or sends a features file, and nothing reaches a server: the chosen package is
   not the installed set. The answer and the UI say "not delivered yet". An import-linter contract keeps `features`
   away from `remote`, `vault`, `monitoring`, `notifications`, crypto and network modules.
-- **TODO(3d, signing).** The `signer` container and `SIGN_KEK`, the `features_key` host command, `FeatureFile`,
-  versioning, re-validation, renewal logic, holds and `features_hold`, the shared test vector. **Correction
-  (owner, 2026-12-08):** there is no interim signer and no key on the owner's computer; the key is generated inside the
-  panel's `signer` container. Design: [design/signer.md](design/signer.md), approved as decision 36 (3d-2, before 3h).
+- **Done in PR 3d-2 (the signer, backend; decision 36).** The `signer` container (queue `sign`, concurrency 1) and
+  `SIGN_KEK`, `features_key` (generate, show, retire, add-external), `SigningKey`, `SigningRequest`, `FeatureFile`,
+  `FeaturesHold`, the `SignEvent` outbox chained by `worker`, the sign request and cancel API, versioning, the §3.5
+  re-checks, the 1 h hold for risky changes, renewal at 10 days left, `features_hold`, and the shared test vector
+  (backend/tests/features/vector/). Still open from it:
+  - **TODO(3d screens).** The sign action, the held requests (with the Owner's cancel) and the files on the client
+    sheet, with before/after screenshots. The API is in place.
+  - **TODO(3h). The installed payload.** `features.signer.installed_file` returns nothing until 3h reads the server's
+    features state; until then the base of the risky check is the newest **confirmed** file, and nothing confirms a
+    file yet, so a client gets one file (the next is refused `file_pending`) until 3h's confirmation exists.
+  - **TODO(3h). Releasing a hold** (`FeaturesHold`): needs the server's features version from the health answer
+    (design/signer.md §5). Until then a held client stays held.
+  - **TODO(3h). Delivery and confirmation** (`FeatureFile.state` `delivered`/`confirmed`/`superseded`).
+  - **TODO(P-ROT). Rotation.** `features_key generate --next` exists; signing a rotation (kind `rotation`) is refused
+    `rotation_not_built` until the platform ships its rotation file (design/signer.md §6.4).
+  - **TODO(3i). Suspend and un-suspend** are signer kinds already (held, re-checked), but no API creates them yet, and
+    the signer checks `features.sign` for them; 3i gives them `clients.suspend`.
+- **Platform item (decision 36, S-V1). The shared test vector.** The platform must add the same vector to its own
+  tests: the public key, `features.json` and `features-one-byte-changed.json` from this repo's
+  `backend/tests/features/vector/`, signed by the Ed25519 key whose seed is `sha256(b"edtech-features test vector
+  v1")` (re-derived in the test, never committed). Its `verify` must accept the first and refuse the second
+  (`bad_signature`). This repo never edits the platform.
 - **TODO(3d/3h). Days left, confirmation and the file version are not built** (§3.4, decision 30(d)): they need
   signed files, delivery and the server's features state (§3.6). The client sheet and the clients list show none of
   them yet; the clients list's sort by days left comes with them.

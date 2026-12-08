@@ -218,9 +218,10 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
 - `GHCR_USERNAME=` and `GHCR_TOKEN=`, only if the platform's images on GHCR are private: see "The GHCR mirror" below
   (step 18b). Leave both empty for public images.
 
-Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `SSH_KEK`, `POSTGRES_PASSWORD`,
+Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `SSH_KEK`, `SIGN_KEK`, `POSTGRES_PASSWORD`,
 `POSTGRES_APP_PASSWORD`, `REGISTRY_MIRROR_PASSWORD`, `REGISTRY_MIRROR_HTPASSWD_HASH`) as they are. `SSH_KEK` encrypts
-the panel's per-server SSH keys; only the `ssh-worker` container gets it. The mirror password goes to the `worker`
+the panel's per-server SSH keys; only the `ssh-worker` container gets it. `SIGN_KEK` encrypts the panel's features
+signing key (decision 36); only the `signer` container gets it, and every other service refuses to start with it. The mirror password goes to the `worker`
 only, and its hash (in single quotes: it contains `$`) to the `ssh-worker` only.
 Save with `Ctrl+O`, `Enter`, `Ctrl+X`. Then:
 
@@ -233,8 +234,11 @@ fix it in `nano deploy/.env` and run the check again.
 
 ## 10. Keep an offline copy of deploy/.env (do not skip)
 
-The key ring in this file (`DATA_KEK`, `DATA_KEK_ID`, `DATA_KEK_RETIRED`) and `SSH_KEK` are **not in the database
-backups**. Without the ring, a backup cannot decrypt any TOTP secret: nobody could sign in after a restore. Without
+The key ring in this file (`DATA_KEK`, `DATA_KEK_ID`, `DATA_KEK_RETIRED`), `SSH_KEK` and `SIGN_KEK` are **not in the
+database backups**. Without `SIGN_KEK` the panel cannot sign a features file with its key after a restore: every client
+server would need a new key as root, then a re-sign of every client (design/signer.md §3, S3). **Keep `SIGN_KEK` in two
+offline places** (two password managers, or one and a sealed paper copy), like the other keys, **before the first
+signing**. Without the ring, a backup cannot decrypt any TOTP secret: nobody could sign in after a restore. Without
 `SSH_KEK`, the panel's per-server SSH keys cannot be decrypted: every server's key would have to be replaced as root
 (docs/BREAK_GLASS.md §5). Store the whole file in your password
 manager, now, and again every time you change it. The file is copied, never shown on the screen (a terminal keeps what
@@ -382,6 +386,30 @@ for p in 5432 6379 8000 8080; do nc -vz -w 5 <server-ip> $p; done
 
 **You should see:** four failures (`timed out` or `refused`). If any port says `succeeded`, stop the stack
 (`docker compose -f deploy/compose.prod.yml down`, no `-v`) and ask for help.
+
+## 14b. The features signing key (once, after the panel is live; decision 36, S3)
+
+The panel signs every client's features file with its own Ed25519 key, born inside the `signer` container and stored
+only encrypted with `SIGN_KEK`. It never exists on anyone's computer, and it is never shown. Generate it **on this
+server, after the panel is live** (step 14 passed), and **only after** `SIGN_KEK` is in your two offline places
+(step 10). This is a real key: run it on the production panel only, never on a test stack.
+
+```sh
+cd /opt/control-plane
+docker compose -f deploy/compose.prod.yml run --rm signer python manage.py features_key generate
+```
+
+**You should see:** `active features signing key, fingerprint sha256:<64 hex>`, then `public key (FEATURES_PUBLIC_KEY):
+<43 characters>`. Write both into your password manager (they are public; the fingerprint is how you recognise the key).
+The public key is what each client server trusts (its `FEATURES_PUBLIC_KEY`, or a rotation file once the platform has
+P-ROT; design/signer.md §6.4); delivery comes with PR 3h. `an active key exists` means it was done before: run
+`... features_key show` instead. `SIGN_KEK is not set here` means the command ran in another container, or
+`deploy/.env` has no `SIGN_KEK` (step 18, "Once, for the first update that contains the signer").
+
+The owner's old key (the one on his computer) is never imported. Its **public** key is stored verify-only, so the
+panel can read what a migrated server still runs (design/signer.md §5, §6.4): `... features_key add-external <its public
+key>`. Other actions: `features_key show` (states and fingerprints), `features_key retire <fingerprint>`. Rotation
+(`generate --next` and the rotation files) waits for the platform's P-ROT.
 
 ## 15. Store the audit anchor off the server
 
@@ -545,6 +573,19 @@ fi
 **You should see:** `SSH_KEK added` (or `already set`). Then make a new offline copy of `deploy/.env` (step 10)
 **before** the update: without `SSH_KEK` the panel's SSH keys cannot be read after a restore. If you skip this, the
 update stops at check-env (exit 6) with `FIX: SSH_KEK is missing from the file`, and nothing is built.
+
+**Once, for the first update that contains the features signer (decision 36).** That version adds `SIGN_KEK` to
+`deploy/.env` (a new install gets it from step 8) and a `signer` service. On an existing install, add it before the
+update; the value is never shown, and an existing `SIGN_KEK` is never replaced:
+
+```sh
+cd /opt/control-plane
+deploy/scripts/add-sign-secret.sh
+```
+
+**You should see:** `Added (value not shown): SIGN_KEK` (or `already set`). Then copy it to your two offline places
+and make a new offline copy of `deploy/.env` (step 10) **before** the update. If you skip this, the update stops at
+check-env with `FIX: SIGN_KEK is missing from the file`, and nothing is built. Generating the key itself is step 14b.
 
 **Once, for the first update that contains the GHCR mirror (decision 34).** That version adds the registry's
 `mirror` password and its hash to `deploy/.env` (a new install gets them from step 8). On an existing install, add them

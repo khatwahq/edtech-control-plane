@@ -231,7 +231,7 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 ## 9. Deployment of the control plane itself
 
 - One VPS, Docker Compose: `edge` (Caddy), `spa`, `backend` (gunicorn; `web` above), `worker`, `beat`, `postgres`,
-  `redis`, `ssh-worker` (PR 3e) and `zot`, the image registry (decision 34, the registry PR; design/registry.md). Ubuntu 22.04 or 24.04 with the same baseline as a client server
+  `redis`, `ssh-worker` (PR 3e), `signer` (PR 3d-2) and `zot`, the image registry (decision 34, the registry PR; design/registry.md). Ubuntu 22.04 or 24.04 with the same baseline as a client server
   (platform:SERVER_CONTRACT.md §1, §3).
 - **Until Phase 3** (first deployment, `deploy/RUNBOOK.md`): the owner checks out a merged commit on the server and
   builds the images there from digest-pinned bases (`deploy/compose.prod.yml`); backups are `deploy/scripts/backup.sh`
@@ -286,6 +286,16 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   (GHCR's layers, reached by skopeo) and `release-assets.githubusercontent.com` (the `release.json` download), besides
   `api.github.com`, SMTP and Telegram (decision 34, D6; the hosts are from GitHub's documentation, to confirm on the
   staging server).
+  **The signer, as built** (decision 36; PR 3d-2; design/signer.md). `signer` runs the backend image as a Celery
+  worker on the `sign` queue only, concurrency 1, on the `data` network (no route out), with its own short environment:
+  the database, Redis, `PANEL_SERVICE=signer` and `SIGN_KEK`. Production settings refuse `SIGN_KEK` in any other
+  service and refuse the signer `DATA_KEK`, SMTP, Telegram, GitHub, GHCR, `SSH_KEK` and the mirror values. `web`
+  writes a `SigningRequest` and queues `features.sign(<id>)`; the signer locks the client, re-checks everything
+  (design/phase-3.md §3.5), holds a risky change for `FEATURES_HOLD_MINUTES` from its own clock (beat re-queues
+  `features.sign_due`), signs with the active key and writes the `FeatureFile` and a `SignEvent` row in one
+  transaction. Renewal (`features.renew_due`, hourly) also runs there. The default `worker` turns `SignEvent` rows into
+  audit events, the critical hold alert and the Owners' notices (`features.chain_sign_events`), as for `SshEvent`.
+  Nothing is delivered to a server yet (3h).
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.
 - **Fixed egress IP.** It goes into the `from="<cp IP>"` option of each server's edtech-ops (and bootstrap) key line.

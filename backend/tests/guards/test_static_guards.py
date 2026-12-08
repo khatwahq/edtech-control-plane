@@ -130,6 +130,7 @@ def test_catalog_is_exactly_what_is_built():
         "alerts.view",
         "alerts.ack",
         "features.manage",
+        "features.sign",
     }
 
 
@@ -427,9 +428,13 @@ def test_no_installed_model_outside_accounts_has_a_credential_like_field():
     assert found == []
 
 
-def test_the_credential_guard_has_exactly_one_named_model_exception():
-    """decision 25: fleet.ServerCredential and nothing else; a field of the same name on another fleet model fails."""
-    assert s.ALLOWED_CREDENTIAL_MODELS in ({("fleet", "ServerCredential")},)
+def test_the_credential_guard_has_exactly_two_named_model_exceptions():
+    """decision 25: fleet.ServerCredential; decision 36: features.SigningKey; a field of the same name on another model
+    of those apps fails."""
+    assert s.ALLOWED_CREDENTIAL_MODELS in ({("fleet", "ServerCredential"), ("features", "SigningKey")},)
+    assert not s.credential_like_field("features", "private_ciphertext", "SigningKey")
+    assert s.credential_like_field("features", "private_ciphertext", "FeatureFile")
+    assert s.credential_like_field("fleet", "private_ciphertext", "SigningKey")
     assert not s.credential_like_field("fleet", "private_ciphertext", "ServerCredential")
     assert s.credential_like_field("fleet", "private_ciphertext", "Server")
     assert s.credential_like_field("fleet", "private_ciphertext")
@@ -571,3 +576,41 @@ def probe(address, domain):
     found = s.scan_probe_targets(bad, rel="x.py")
     lines = sorted({int(line.split(":")[1]) for line in found})
     assert lines == [5, 7, 9, 10, 11, 12]
+
+
+# 14. the features signer (decision 36): SIGN_KEK is read in exactly one module, and the Ed25519 API for features files
+# is imported by features.signer only (remote.keys has it for the SSH keys)
+
+
+def _settings_module(path) -> bool:
+    return str(path.relative_to(s.BACKEND_ROOT)).startswith("config/settings/")
+
+
+def test_sign_kek_is_read_in_exactly_one_module():
+    readers = {
+        str(path.relative_to(s.BACKEND_ROOT))
+        for path in s.backend_python_files()
+        if not str(path.relative_to(s.BACKEND_ROOT)).startswith("tests/")
+        and not _settings_module(path)
+        and s.reads_sign_kek(_read(path))
+    }
+    assert readers in (s.SIGN_KEK_READERS,)
+
+
+def test_only_the_signer_imports_the_ed25519_api():
+    importers = {
+        str(path.relative_to(s.BACKEND_ROOT))
+        for path in s.backend_python_files()
+        if not str(path.relative_to(s.BACKEND_ROOT)).startswith("tests/") and s.imports_ed25519(_read(path))
+    }
+    assert importers == s.ED25519_IMPORTERS
+
+
+def test_proof_sign_kek_and_ed25519_guards_catch_bad_examples():
+    assert s.reads_sign_kek("from django.conf import settings\nx = settings.SIGN_KEK\n")
+    assert s.reads_sign_kek("import os\nx = os.environ.get('SIGN_KEK')\n")
+    assert not s.reads_sign_kek("x = settings.SSH_KEK\n")
+    assert s.imports_ed25519("from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey\n")
+    assert s.imports_ed25519("from cryptography.hazmat.primitives.asymmetric import ed25519\n")
+    assert s.imports_ed25519("import cryptography.hazmat.primitives.asymmetric.ed25519 as e\n")
+    assert not s.imports_ed25519("from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n")

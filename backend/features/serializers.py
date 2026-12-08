@@ -7,7 +7,7 @@ from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
 
-from .models import Package
+from .models import FeatureFile, Package, SigningRequest
 
 
 class ClosedSerializer(serializers.Serializer):
@@ -67,3 +67,65 @@ class PackageSerializer(StrictModelSerializer):
 
     def get_archived(self, package) -> bool:
         return package.archived_at is not None
+
+
+# --- the signer (decision 36): requests and files, read only; never a file's bytes (decision 22: no download) ---------
+
+
+class SignSerializer(ClosedSerializer):
+    """Sign the client's chosen set: a written reason, on the chosen package's version."""
+
+    reason = serializers.CharField(max_length=500)
+    version = _version()
+
+
+class CancelSerializer(ClosedSerializer):
+    pass
+
+
+class SigningRequestSerializer(StrictModelSerializer):
+    requested_by = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SigningRequest
+        fields = [
+            "id",
+            "client",
+            "kind",
+            "features",
+            "package",
+            "package_version",
+            "reason",
+            "requested_by",
+            "state",
+            "risky",
+            "hold_started_at",
+            "refusal",
+            "decided_at",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_requested_by(self, row) -> str | None:
+        return row.requested_by.email if row.requested_by_id else None
+
+
+class FeatureFileSerializer(StrictModelSerializer):
+    class Meta:
+        model = FeatureFile
+        fields = [
+            "id",
+            "client",
+            "version",
+            "issued_at",
+            "expires_at",
+            "enabled",
+            "package",
+            "package_version",
+            "request",
+            "sha256",
+            "state",
+            "signer_fingerprint",
+            "created_at",
+        ]
+        read_only_fields = fields

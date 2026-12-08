@@ -15,4 +15,10 @@ urlpatterns = [
         views.ClientPackageReapplyView.as_view(),
         name="features-client-package-reapply",
     ),
+    # the signer (decision 36): the request path; no route returns a file's bytes
+    path("clients/<uuid:pk>/features/sign/", views.ClientSignView.as_view(), name="features-client-sign"),
+    path("clients/<uuid:pk>/features/requests/", views.ClientRequestsView.as_view(), name="features-client-requests"),
+    path("clients/<uuid:pk>/features/files/", views.ClientFilesView.as_view(), name="features-client-files"),
+    path("features/requests/<uuid:pk>/", views.RequestDetailView.as_view(), name="features-request"),
+    path("features/requests/<uuid:pk>/cancel/", views.RequestCancelView.as_view(), name="features-request-cancel"),
 ]

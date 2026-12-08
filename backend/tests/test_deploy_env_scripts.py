@@ -139,6 +139,7 @@ def valid_env() -> dict[str, str]:
         "DATA_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "DATA_KEK_ID": "1",
         "SSH_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+        "SIGN_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "POSTGRES_PASSWORD": secrets.token_hex(16),
         "POSTGRES_APP_PASSWORD": secrets.token_hex(16),
         "PANEL_DOMAIN": "panel.example.test",
