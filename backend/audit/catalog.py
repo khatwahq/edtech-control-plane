@@ -415,3 +415,16 @@ _register("deployment.reconcile_requested", "Reconcile re-run of a lost or uncle
           "reconciles_id")  # fmt: skip
 _register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
           "result", "reported")  # fmt: skip
+
+# --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
+# Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
+# (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).
+_register("finance.contract_created", "Contract recorded for a client", "client_id", "client_dates_changed")
+_register(
+    "finance.contract_version_created", "Contract version recorded (append-only)", "client_id", "contract_id", "version"
+)
+_register(
+    "finance.commission_terms_set", "Commission terms recorded on a contract version", "version_id", "model",
+    "has_rate",
+)  # fmt: skip
+_register("finance.contract_ended", "Contract end recorded", "client_id", "reason_given", "client_dates_changed")
