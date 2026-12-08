@@ -359,8 +359,9 @@ describe("Delivering the features file", () => {
     const { panel, files } = await filesTable(user);
     const summary = await panel.findByLabelText("Confirmed file");
     expect(summary).toHaveTextContent("version 1765000000, 8 days left (expires 16 Dec 2026, 12:00, Cairo time)");
-    expect(within(files.getByLabelText("Delivery to server-a")).getByText(/Reports v/)).toHaveTextContent("Reports v1765190000, 30 days left");
-    expect(within(files.getByLabelText("Delivery to server-b")).queryByText(/Reports v/)).toBeNull();
+    const reports = within(panel.getByRole("list", { name: "What the servers report" }));
+    expect(reports.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["server-a reports version 1765190000, 30 days left."]);
+    expect(files.getByLabelText("Delivery to server-b")).toHaveTextContent("Not delivered");
   });
 
   it("says when no file is confirmed yet", async () => {

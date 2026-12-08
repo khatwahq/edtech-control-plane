@@ -364,12 +364,12 @@ function Reported({ server }: { server: DeliveryServer }) {
   if (!reported) return null;
   const days = reported.days_left;
   return (
-    <span className="block text-xs text-muted-foreground">
-      Reports v<span className="tabular-nums">{reported.version}</span>
+    <li>
+      <span className="font-medium">{server.label}</span> reports version <span className="tabular-nums">{reported.version}</span>
       {reported.valid ? "" : ", not valid"}
       {reported.suspended ? ", suspended" : ""}
-      {days !== null ? <>, <span className="tabular-nums">{days}</span> {days === 1 ? "day" : "days"} left</> : null}
-    </span>
+      {days !== null ? <>, <span className="tabular-nums">{days}</span> {days === 1 ? "day" : "days"} left</> : null}.
+    </li>
   );
 }
 
@@ -422,14 +422,13 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
         if (servers.length === 0) return <span className="text-xs text-muted-foreground">No server in service.</span>;
         const old = file.state === "superseded" || file.state === "failed";
         return (
-          <ul className="min-w-[11rem] space-y-2 text-sm">
+          <ul className="w-[13rem] space-y-2 whitespace-normal break-words text-sm">
             {servers.map((server) => {
               const newest = deliveriesOf(deliveries, file.id, server.id)[0];
               return (
                 <li key={server.id} aria-label={`Delivery to ${server.label}`}>
                   <span className="block text-xs font-medium">{server.label}</span>
                   {old && !newest ? <span className="text-xs text-muted-foreground">—</span> : <DeliveryState row={newest} now={now} version={file.version} />}
-                  {!old && <Reported server={server} />}
                 </li>
               );
             })}
@@ -504,6 +503,21 @@ function ConfirmedSummary({ deliveries }: { deliveries: Deliveries }) {
   );
 }
 
+/** The confirmed file's days left, and what each server reports of its own file (when it reports it). */
+function DaysLeft({ deliveries }: { deliveries: Deliveries }) {
+  const reporting = deliveries.servers.filter((server) => server.reported);
+  return (
+    <div className="space-y-1">
+      <ConfirmedSummary deliveries={deliveries} />
+      {reporting.length > 0 && (
+        <ul aria-label="What the servers report" className="text-xs text-muted-foreground">
+          {reporting.map((server) => <Reported key={server.id} server={server} />)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ListHeading({ id, children }: { id: string; children: ReactNode }) {
   return <h4 id={id} className="text-sm font-semibold">{children}</h4>;
 }
@@ -547,7 +561,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
       {deliveries.error ? (
         <QueryError title="Could not load the deliveries" error={deliveries.error} retry={deliveries.refetch} />
       ) : deliveries.currentData ? (
-        <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><ConfirmedSummary deliveries={deliveries.currentData} /></div>
+        <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
       ) : null}
       {requests.error ? (
         <QueryError title="Could not load the signing requests" error={requests.error} retry={requests.refetch} />
