@@ -2,14 +2,18 @@
 §6). Never an API. Run it in the signer container, the one with SIGN_KEK (deploy/RUNBOOK.md step 14b):
 
     docker compose -f deploy/compose.prod.yml run --rm signer python manage.py features_key generate
-    ... features_key generate --next             # the next key of a planned rotation (rotation files: P-ROT, not built)
+    ... features_key generate --next             # the next key of a planned rotation (design/signer.md §6.2)
+    ... features_key rotate --client <slug>      # one rotation request (P-ROT), held 1 h by the signer
+    ... features_key rotate --all                # one per client whose server installed a panel file
     ... features_key show
     ... features_key retire <fingerprint>
     ... features_key add-external <public key>   # the owner's old public key, verify-only (§6.4)
 
 It prints public keys and fingerprints only. The private key is generated inside ``features.signer``, encrypted with
-SIGN_KEK at once and never printed, logged or written anywhere else. System checks are skipped: the signer has no
-DATA_KEK by design, which the vault check would report.
+SIGN_KEK at once and never printed, logged or written anywhere else. ``rotate`` writes rotation requests only: the
+signer holds each one for ``FEATURES_HOLD_MINUTES`` (every Owner told), then signs the rotation file with the active key
+and the paired features file with the next key. Delivery, confirmation and the switch of keys are PR 3h's. System
+checks are skipped: the signer has no DATA_KEK by design, which the vault check would report.
 """
 
 from django.core.management.base import BaseCommand, CommandError
@@ -25,6 +29,11 @@ MESSAGES = {
     "not_retirable": "only an active or next key can be retired",
     "bad_public_key": "not a public key (32 bytes, base64 or base64url)",
     "key_known": "this public key is already stored",
+    "no_next_key": "there is no next key: run generate --next first",
+    "unknown_client": "no client has this slug",
+    "client_archived": "the client is archived",
+    "nothing_to_rotate": "the client's server has installed no panel file yet: nothing to rotate",
+    "request_pending": "a signing request of this client is waiting (pending or held): decide or cancel it first",
 }
 
 
@@ -33,14 +42,20 @@ class Command(BaseCommand):
     requires_system_checks: list = []
 
     def add_arguments(self, parser):
-        parser.add_argument("action", choices=["generate", "show", "retire", "add-external"])
+        parser.add_argument("action", choices=["generate", "show", "retire", "add-external", "rotate"])
         parser.add_argument("value", nargs="?", help="retire: the fingerprint; add-external: the public key")
         parser.add_argument("--next", action="store_true", dest="next_key", help="generate: the next key")
+        parser.add_argument("--client", dest="client", help="rotate: the client's slug")
+        parser.add_argument("--all", action="store_true", dest="every", help="rotate: every client with a panel file")
 
-    def handle(self, *args, action, value, next_key, **options):
+    def handle(self, *args, action, value, next_key, client=None, every=False, **options):
         if action == "show":
             return self._show()
+        if (client or every) and action != "rotate":
+            raise CommandError("--client and --all go with rotate only")
         try:
+            if action == "rotate":
+                return self._rotate(value, client, every)
             if action == "generate":
                 if value:
                     raise CommandError("generate takes no value")
@@ -56,9 +71,25 @@ class Command(BaseCommand):
             else:
                 row = signer.add_external_key(self._value(value))
                 self.stdout.write(f"external (verify-only) key {row.fingerprint} stored")
+        except signer.RotationRefused as refusal:
+            message = MESSAGES.get(refusal.code, refusal.code)
+            raise CommandError(f"client {refusal.slug}: {message}. No rotation request was created.") from None
         except signer.Refusal as refusal:
             raise CommandError(MESSAGES.get(refusal.code, refusal.code)) from None
         return None
+
+    def _rotate(self, value, client, every):
+        if value or bool(client) == every:
+            raise CommandError("give --client <slug> or --all")
+        if not signer.sign_kek_configured():
+            raise CommandError("SIGN_KEK is not set here: run this command in the signer container")
+        rows = signer.request_rotation(slug=None if every else client)
+        for row in rows:
+            self.stdout.write(f"rotation requested for {row.client.slug} (request {row.pk})")
+        self.stdout.write(
+            f"{len(rows)} rotation request(s). Each is held {signer._hold_minutes()} min (every Owner is told), then "
+            "signed. Delivery and the switch of keys come with PR 3h."
+        )
 
     def _value(self, value):
         if not value:
