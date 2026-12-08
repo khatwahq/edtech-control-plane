@@ -59,7 +59,7 @@ forbidden_modules = ["socket", "ssl", "http", "urllib", "smtplib", "requests", "
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "features signs but never delivers (decision 36; delivery is PR 3h): no SSH, no remote, no monitoring, no network"
+name = "features signs but never delivers (decision 36): deployments.delivery queues a delivery and remote.feature_jobs sends it (PR 3h); no SSH, no remote, no monitoring, no network"
 type = "forbidden"
 source_modules = ["features"]
 forbidden_modules = ["remote", "monitoring", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
@@ -104,7 +104,7 @@ forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]
 ignore_imports = ["remote.transport -> asyncssh", "releases.mirror -> subprocess"]
 
 [[tool.importlinter.contracts]]
-name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap"
+name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap, install_features"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.registry", "remote.zot", "remote.tasks", "features", "deployments", "finance"]
 forbidden_modules = ["remote.transport"]

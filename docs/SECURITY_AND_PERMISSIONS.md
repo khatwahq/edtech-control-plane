@@ -706,7 +706,7 @@ Added after review:
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
-never registered in code (design/finance.md §7.1; as built §6.2n).
+never registered in code (design/finance.md §7.1; as built §6.2o).
 
 **Built in PR 3f (the deploy engine).** `deploy.uat`, `deploy.live` and `deploy.approve` are registered, dangerous,
 with the scope `all` only (`own` waits for a meaning of "own" for deployments). Requesting needs the stage's
@@ -1059,7 +1059,33 @@ Two read-only fields on a request: `hold_ends_at` (while held: `hold_started_at`
 `removed` (what the hold removes, as the signer told the Owners in its `features.hold_started` event). A file adds
 `package_name`. Never the hold's seal or the step-up session.
 
-### 6.2n As built in PR F1 (finance: contracts, no screen; design/finance.md §7)
+### 6.2n Features delivery (phase 3 PR 3h; design/phase-3.md §3.6, §3.7)
+
+`remote.install_features(server_id, file_id)` runs the literal `features install` as edtech-ops, with the file's
+bytes from the database on stdin (at most 65 536) and nothing else; the ssh-worker reads only the one result line
+(`{"step":"features","status":…,"version":…,"sha256":…,"reason":…}`) and stores no raw output. One new step-up
+purpose: **`features.deliver`**. No new permission: delivering needs **`features.sign`**.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read deliveries (`GET /api/clients/<id>/features/deliveries/`) | `features.manage` or `features.sign`, **and** a client reader | the client's deliveries, its servers in service with what each reports of its own file, and the confirmed file's days left. Never a file's bytes or the installer's output |
+| "Deliver" (`POST /api/features/files/<id>/deliver/`) | `features.sign` **and** a client and server reader, + step-up `features.deliver` | the newest signed file, not failed, not a rotation's paired file; the client not archived; for every server in service that has not confirmed it: the server is the client's and in service, its host key pinned, no host hold, an SSH key, no other deployment or delivery on it (all or nothing, 409 with a stable code). The ssh-worker checks the person (active, enrolled, the permission, the session) and the pre-checks again before connecting |
+| the renewal, its hourly retry, the end of a signing hold | the system (`deployments.tasks.features_tick`, every minute) | the same pre-checks; a refusal is recorded, audited and alerted |
+| `features_renew <slug>` | Owner host command, in the `signer` container | renews now, audited with the system as actor (`features.renewal_requested`, via `host`) |
+| `features_key mac-retired <fingerprint>` | Owner host command, in the `signer` container | an audit record only (`features.mac_key_retired`); refuses a fingerprint of one of the panel's own keys |
+
+- **Confirmation**: exit 0 with `installed` or `unchanged` **and** the file's own version and sha256. Anything else
+  never counts as success: another version or checksum is a critical `features.file_mismatch` alert; a non-zero
+  exit is a refusal mapped by the reason string, never the number; exit 126 is "server cannot receive yet"; a lost
+  session is `unknown` and is never retried automatically, except by a renewal's hourly retry (a new delivery of the
+  same bytes). A server's own report of its file can confirm an `unknown` delivery when it names the same version.
+- **Audit**: `features.delivery_requested`, `features.file_delivered`, `features.file_confirmed`,
+  `features.file_mismatch`, `features.file_renewed`, `features.renewal_failed` (from the `deployments.DeliveryEvent`
+  outbox, chained by `worker`), and `remote.command_run` for each call.
+- **Alerts** (critical, Telegram): a delivery that failed, a mismatch, a renewal not confirmed 1 h after the 10-days
+  point, again at 3 days left, and an expired file; each deduplicated per client and cause, resolved on confirmation.
+
+### 6.2o As built in PR F1 (finance: contracts, no screen; design/finance.md §7)
 
 `finance/permission_catalog.py` registers four permissions, scope **`all` only** (a client has no account-manager field
 yet). No role holds them at install except the Owner (who holds everything); who else gets them is FQ8.

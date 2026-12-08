@@ -298,6 +298,10 @@ CELERY_BEAT_SCHEDULE = {
     # the deploy engine (PR 3f), on the default worker: the ssh-worker's deploy events become audit events and alerts;
     # unconfirmed deployments expire; finished runs are verified against the reported version; unknown ones observed.
     "deployments-tick": {"task": "deployments.tasks.tick", "schedule": 60},
+    # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
+    # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
+    # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
+    "deployments-features-tick": {"task": "deployments.tasks.features_tick", "schedule": 60},
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
 # workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.
@@ -307,13 +311,14 @@ SIGN_QUEUE = "sign"
 CELERY_TASK_ROUTES = {
     "remote.tasks.*": {"queue": SSH_QUEUE},
     "remote.deploy_jobs.*": {"queue": SSH_QUEUE},  # the deploy engine's dry-run and run (PR 3f)
+    "remote.feature_jobs.*": {"queue": SSH_QUEUE},  # features delivery: features install (PR 3h)
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},
 }
 # The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
 # client), so Celery imports them here; web sends them by name.
-CELERY_INCLUDE = ["remote.deploy_jobs"]
+CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs"]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 

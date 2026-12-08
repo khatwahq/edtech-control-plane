@@ -132,6 +132,7 @@ class SigningRequestSerializer(StrictModelSerializer):
 
 class FeatureFileSerializer(StrictModelSerializer):
     package_name = serializers.SerializerMethodField()  # the files list shows the package by name
+    rotation = serializers.SerializerMethodField()  # a rotation's paired file: never delivered by the Deliver button
 
     class Meta:
         model = FeatureFile
@@ -149,9 +150,13 @@ class FeatureFileSerializer(StrictModelSerializer):
             "sha256",
             "state",
             "signer_fingerprint",
+            "rotation",
             "created_at",
         ]
         read_only_fields = fields
 
     def get_package_name(self, row) -> str | None:
         return row.package.name if row.package_id else None
+
+    def get_rotation(self, row) -> bool:
+        return row.request.kind in (SigningRequest.Kind.ROTATION,)
