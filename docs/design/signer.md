@@ -187,7 +187,8 @@ command's mark: a MAC under a key derived from `SIGN_KEK` of the request, its cl
 The signer refuses a rotation without a valid mark (`rotation_not_from_host`, critical alert). It also refuses a `next`
 key that was ever retired (`next_key_was_retired`). So `web` cannot insert a rotation, and cannot flip an old key back
 to `next` to have the active key sign "trust this key". A `next` key changed after the request also voids the request,
-so the Owner asks again.
+so the Owner asks again. The mark also covers when the request was made, and the signer accepts a
+rotation request for 24 hours only (`rotation_request_too_old`), so an old genuine request cannot be replayed.
 
 **The format** is the one agreed with the platform (Supervisor 16:40; the platform's design check P-ROT.md §4.1):
 

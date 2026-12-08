@@ -530,13 +530,25 @@ def _rotation_under_way(client: Client) -> bool:
     return RotationFile.objects.filter(client=client, new_fingerprint=upcoming, state__in=ROTATING).exists()
 
 
-def _rotation_origin(request_id, client_id, next_fingerprint: str) -> str:
+ROTATION_REQUEST_TTL = timedelta(hours=24)  # a host rotation request is signed within a day, or asked again
+
+
+def _rotation_origin(request_id, client_id, next_fingerprint: str, created_at: datetime) -> str:
     """The host command's mark on a rotation request: a MAC under a key derived from SIGN_KEK of the request, its
     client and the ``next`` key it rotates to. ``web`` has no SIGN_KEK, so a rotation row it inserts (or one whose
-    ``next`` key it swapped, e.g. by flipping a retired key back to ``next``) never carries a valid mark (T5)."""
+    ``next`` key it swapped, e.g. by flipping a retired key back to ``next``) never carries a valid mark (T5). The mark
+    also covers when the request was made, and the signer accepts it for ``ROTATION_REQUEST_TTL`` only, so an old,
+    genuine request (to a key since retired) cannot be replayed."""
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-rotation-origin").derive(_kek())
     message = json.dumps(
-        ["features-rotation-origin/1", str(request_id), str(client_id), str(next_fingerprint)], separators=(",", ":")
+        [
+            "features-rotation-origin/2",
+            str(request_id),
+            str(client_id),
+            str(next_fingerprint),
+            created_at.astimezone(UTC).isoformat(),
+        ],
+        separators=(",", ":"),
     ).encode()
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
@@ -546,9 +558,11 @@ def _plan_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
     server must trust the active key now: its base was verified with it. Only a request the host command wrote, for
     this ``next`` key, is accepted."""
     active, upcoming = _rotation_keys()
-    expected = _rotation_origin(req.pk, req.client_id, upcoming.fingerprint)
+    expected = _rotation_origin(req.pk, req.client_id, upcoming.fingerprint, req.created_at)
     if not req.origin_seal or not hmac.compare_digest(req.origin_seal, expected):
         raise Refusal("rotation_not_from_host", alert=True)
+    if timezone.now() - req.created_at > ROTATION_REQUEST_TTL:
+        raise Refusal("rotation_request_too_old", alert=True)
     if upcoming.retired_at is not None:
         raise Refusal("next_key_was_retired", alert=True)  # a key once retired never becomes trusted again
     if base.enabled is None:
@@ -981,7 +995,7 @@ def request_rotation(*, slug: str | None = None) -> list[SigningRequest]:
             req = SigningRequest.objects.create(
                 client=client, kind=Kind.ROTATION, features=[], reason="Planned key rotation (features_key rotate)"
             )
-            req.origin_seal = _rotation_origin(req.pk, client.pk, upcoming.fingerprint)
+            req.origin_seal = _rotation_origin(req.pk, client.pk, upcoming.fingerprint, req.created_at)
             req.save(update_fields=["origin_seal", "updated_at"])
             _event(
                 "features.rotation_requested",

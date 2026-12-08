@@ -81,7 +81,7 @@ def host_rotation(client) -> SigningRequest:
     itself would refuse: the signer's own re-checks are tested on it."""
     req = make_request(None, client, [], kind="rotation")
     upcoming = SigningKey.objects.get(state="next")  # guard: unscoped-ok: test
-    req.origin_seal = signer._rotation_origin(req.pk, client.pk, upcoming.fingerprint)
+    req.origin_seal = signer._rotation_origin(req.pk, client.pk, upcoming.fingerprint, req.created_at)
     req.save(update_fields=["origin_seal"])
     return req
 
@@ -263,6 +263,20 @@ def test_a_rotation_request_written_by_web_is_never_signed(keys, monkeypatch):
     # guard: unscoped-ok: test
     open_alerts = Alert.objects.filter(kind="features.sign_refused", resolved_at__isnull=True)
     assert open_alerts.exists()
+
+
+def test_an_old_genuine_rotation_request_cannot_be_replayed(keys, monkeypatch):
+    """T5: web resets an old host request (its mark still valid) to pending. The mark covers when it was made: after
+    a day it is refused, and its creation time cannot be moved without breaking the mark."""
+    req = rotation_request(rotating_client())
+    later(monkeypatch, 25 * 60)
+    assert refusal_of(req) == "rotation_request_too_old"
+    fresh = rotation_request(rotating_client())
+    # guard: unscoped-ok: test (web moves the creation time forward)
+    SigningRequest.objects.filter(pk=fresh.pk).update(created_at=fresh.created_at + timedelta(days=2))
+    later(monkeypatch, 2 * 24 * 60)
+    assert refusal_of(fresh) == "rotation_not_from_host"
+    assert not RotationFile.objects.exists()  # guard: unscoped-ok: test
 
 
 def test_a_key_once_retired_never_becomes_the_next_key(keys, monkeypatch):
