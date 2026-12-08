@@ -34,7 +34,7 @@ changes them; until then phase-3.md keeps its text, with a pointer here. The scr
 | --- | --- |
 | Service | a `signer` container: a Celery worker on its own queue `sign`, concurrency 1 |
 | What it holds | `SIGN_KEK` (from the panel's env file on the server, `deploy/.env`) and the database. Nothing else: no `DATA_KEK`, Django secret key, SMTP, Telegram or GitHub credential, and no `SSH_KEK`. Production settings refuse any of them next to `SIGN_KEK`, and every other service's settings refuse `SIGN_KEK`, as for the ssh-worker (3e) |
-| The key at rest | a `SigningKey` row holds the private key encrypted with AES-256-GCM under `SIGN_KEK` (a 12-byte nonce; the row id and the purpose as associated data). The row also has the public key, its fingerprint, `state` (`active`, `next`, `retired`, `revoked`), created_at and retired_at |
+| The key at rest | a `SigningKey` row holds the private key encrypted with AES-256-GCM under `SIGN_KEK` (a 12-byte nonce; the row id and the purpose as associated data). The row also has the public key, its fingerprint, `state` (`active`, `next`, `retired`, `revoked`, or `external`: a verify-only public key with no private part, such as the owner's old key, §5), created_at and retired_at |
 | Never | `SIGN_KEK` is never in the database, logs, git or a backup. The private key is never shown, logged, exported or backed up in plaintext. Neither is ever a Celery argument or result |
 | Custody | the owner keeps `SIGN_KEK` offline in two places like the other KEKs (RUNBOOK §10). It is not the key: it only decrypts the key inside the signer, on the panel's server |
 | Generation | an Owner host command inside the container, `docker compose run --rm signer python manage.py features_key generate`. It prints the public key and its fingerprint only |
@@ -120,9 +120,11 @@ Today a server trusts exactly one key, its `FEATURES_PUBLIC_KEY`, and changing i
       `worker`). **The platform's runtime verifier reads this file**, so `django` and `worker` accept the new key's
       files with no deploy.
   - `FEATURES_PUBLIC_KEY` in the env is used **only** when no rotation has ever happened. After the first rotation,
-    the installer writes a marker (`/var/lib/edtech/features/rotated`, with the fingerprint). If the marker exists and
-    either trusted-key file is missing or does not match it, the installer refuses and the runtime treats the server as
-    having no valid file: fail closed, with a critical result, as the floor rule does (§3.6). It never falls back to
+    the installer writes a marker with the trusted fingerprint in **both** places: `/var/lib/edtech/features/rotated`
+    (for the installer) and `/etc/edtech/features/rotated` (root:root 0644, in the mounted folder, so the runtime can
+    read it). If either marker exists and a trusted-key file is missing or does not match it, the installer refuses
+    and the runtime treats the server as having no valid file: fail closed, with a critical result, as the floor rule
+    does (§3.6). It never falls back to
     the env key, because that would re-trust the old key.
 - **How it arrives:** like a features file, through `features install` over the SSH channel (3h).
 - **Why a stolen key alone cannot rotate:** the rotation file also needs the SSH channel and that server's pinned
@@ -133,7 +135,8 @@ Today a server trusts exactly one key, its `FEATURES_PUBLIC_KEY`, and changing i
 1. An Owner runs the host command `features_key rotate --next` on the panel's server. It creates the next key (state
    `next`) and one rotation `SigningRequest` per client. Rotation is never an API or a screen (phase-3.md §3.3), and
    the host command needs no step-up because it runs as root on the panel's server.
-2. The signer signs each rotation file with the active key, after the §5 hold and its notices.
+2. The signer signs each rotation file with the active key, after the §5 hold and its notices. So a planned rotation
+   takes at least one hour per batch; that is the cost of S2, accepted for a rare, planned step.
 3. Each file is delivered and confirmed through the health answer (§3.6 (2): the trusted fingerprint).
 4. When every server confirms, the new key becomes `active`.
 5. The old key is `retired`, kept encrypted for audit only. **The signer refuses to sign with a `retired` or
@@ -145,8 +148,11 @@ Today a server trusts exactly one key, its `FEATURES_PUBLIC_KEY`, and changing i
 A leaked key can sign a rotation to the attacker's own key. So **a revocation never relies on a file signed by the
 leaked key**. Instead:
 
-- an Owner, as root on each server (BREAK_GLASS.md, a new section), writes the new public key into `trusted_key` and
-  `FEATURES_PUBLIC_KEY`;
+- an Owner, as root on each server (BREAK_GLASS.md, a new section), writes the new public key into **every** place a
+  key is trusted: `/var/lib/edtech/features/trusted_key`, `/etc/edtech/features/trusted_key.pub` and
+  `FEATURES_PUBLIC_KEY`, and the new fingerprint into both `rotated` markers (creating them if this is the server's
+  first change of key). Leaving any one of them behind would leave the installer or the runtime trusting the leaked key.
+  The platform's break-glass section gives this as one root command, so no file can be forgotten;
 - the panel marks the old key `revoked`;
 - every client is re-signed with the new key.
 
