@@ -1272,6 +1272,26 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
   `crm.followup_cancelled`; `crm.prospect_assigned` gains `followups_moved`): the prospect as the target, ids, kinds
   and flags only; never an activity's text, a follow-up's title or a contact.
 
+### 6.2v As built in phase 4 PR C3 (crm: the prospects list and the prospect sheet)
+
+docs/design/crm.md §3, PR C3. No new permission, no new env key. The screens use the C1 and C2 endpoints; the
+backend adds two reads.
+
+| Permission | Scopes | What it opens |
+| --- | --- | --- |
+| `crm.view` | all, own | also: `GET /api/crm/prospects/counts/` (the list's pill counts) |
+| `crm.assign`, or `crm.view` at `all` | all | `GET /api/crm/assignees/` (the assignee picker) |
+
+- **Counts are scoped.** `counts/` counts the caller's `for_user` queryset with the same search and drawer filters as
+  the list, so under `own` it counts only the prospects assigned to the caller. Numbers only, `no-store`.
+- **The assignee picker** lists active staff holding `crm.view`: id and name only, never an email. A `crm.view`
+  holder at scope `own` without `crm.assign` gets 403.
+- **Contacts on screen.** The sheet shows each contact masked. Show calls `reveal/` for one field (`crm.manage`,
+  audited, throttled). The value stays in that field's component state only: gone on Hide or on leaving the page,
+  never in the API cache, `localStorage` or `sessionStorage`. A lookup by phone or email keeps no result either.
+- **Navigation.** The sidebar's Prospects entry and the `/crm` routes need `crm.view` or `crm.manage`. Buttons are
+  shown only to users who may use them; the backend still decides every write.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
