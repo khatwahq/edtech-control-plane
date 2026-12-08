@@ -8,7 +8,19 @@ from rest_framework import serializers
 from core.serializers import StrictModelSerializer
 
 from . import contacts
-from .models import CONTACT_FIELDS, LostReason, Prospect, Source, Stage
+from .models import (
+    BODY_MAX,
+    CONTACT_FIELDS,
+    OUTCOMES,
+    PEOPLE_KINDS,
+    FollowUp,
+    LostReason,
+    Prospect,
+    ProspectActivity,
+    Source,
+    Stage,
+    followup_status,
+)
 from .services import BULK_MAX
 
 
@@ -18,6 +30,17 @@ class ClosedSerializer(serializers.Serializer):
         if unknown:
             raise serializers.ValidationError({key: ["Unknown field."] for key in unknown})
         return attrs
+
+
+class ClosedNested(serializers.Serializer):
+    """A closed serializer used as a field of another (no ``initial_data`` of its own): unknown keys answer 400."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            unknown = sorted(set(data) - set(self.fields))
+            if unknown:
+                raise serializers.ValidationError({key: ["Unknown field."] for key in unknown})
+        return super().to_internal_value(data)
 
 
 def _version():
@@ -72,6 +95,7 @@ class ProspectSerializer(StrictModelSerializer):
             "assignee",
             "assignee_name",
             "lost_reason",
+            "last_activity_at",
             "version",
             "created_at",
             "updated_at",
@@ -100,6 +124,100 @@ class ProspectDetailSerializer(ProspectSerializer):
             "converted_client",
             "converted_at",
             "contacts",
+        ]
+        read_only_fields = fields
+
+
+def _name(user) -> str | None:
+    return user.name if user is not None else None
+
+
+class ActivitySerializer(StrictModelSerializer):
+    """One timeline row (§2.3). ``body`` is plain text: the screens show it as text, never as markup. The queryset
+    must ``select_related("author", "assignee", "previous_assignee")``."""
+
+    author = serializers.UUIDField(source="author_id", read_only=True, allow_null=True)
+    author_name = serializers.SerializerMethodField()
+    assignee = serializers.UUIDField(source="assignee_id", read_only=True, allow_null=True)
+    assignee_name = serializers.SerializerMethodField()
+    previous_assignee = serializers.UUIDField(source="previous_assignee_id", read_only=True, allow_null=True)
+    previous_assignee_name = serializers.SerializerMethodField()
+
+    def get_author_name(self, obj) -> str | None:
+        return _name(obj.author)
+
+    def get_assignee_name(self, obj) -> str | None:
+        return _name(obj.assignee)
+
+    def get_previous_assignee_name(self, obj) -> str | None:
+        return _name(obj.previous_assignee)
+
+    class Meta:
+        model = ProspectActivity
+        fields = [
+            "id",
+            "kind",
+            "outcome",
+            "occurred_at",
+            "duration_minutes",
+            "body",
+            "author",
+            "author_name",
+            "from_stage",
+            "to_stage",
+            "assignee",
+            "assignee_name",
+            "previous_assignee",
+            "previous_assignee_name",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class FollowUpSerializer(StrictModelSerializer):
+    """A follow-up with its derived ``status`` (now, Cairo time). The queryset must ``select_related("prospect",
+    "assignee")``. No contact data: the prospect's name only, as in the list."""
+
+    prospect = serializers.UUIDField(source="prospect_id", read_only=True)
+    prospect_name = serializers.SerializerMethodField()
+    assignee = serializers.UUIDField(source="assignee_id", read_only=True)
+    assignee_name = serializers.SerializerMethodField()
+    created_by = serializers.UUIDField(source="created_by_id", read_only=True)
+    done_by = serializers.UUIDField(source="done_by_id", read_only=True, allow_null=True)
+    done_activity = serializers.UUIDField(source="done_activity_id", read_only=True, allow_null=True)
+    cancelled_by = serializers.UUIDField(source="cancelled_by_id", read_only=True, allow_null=True)
+    status = serializers.SerializerMethodField()
+
+    def get_prospect_name(self, obj) -> str:
+        return obj.prospect.name
+
+    def get_assignee_name(self, obj) -> str:
+        return obj.assignee.name
+
+    def get_status(self, obj) -> str:
+        return followup_status(obj, self.context.get("now"))
+
+    class Meta:
+        model = FollowUp
+        fields = [
+            "id",
+            "prospect",
+            "prospect_name",
+            "kind",
+            "title",
+            "due_on",
+            "due_time",
+            "status",
+            "assignee",
+            "assignee_name",
+            "created_by",
+            "created_at",
+            "done_at",
+            "done_by",
+            "done_activity",
+            "cancelled_at",
+            "cancelled_by",
+            "version",
         ]
         read_only_fields = fields
 
@@ -189,3 +307,50 @@ class LookupSerializer(ClosedSerializer):
 
 class RevealSerializer(ClosedSerializer):
     field = serializers.ChoiceField(choices=CONTACT_FIELDS)
+
+
+class FollowUpFields(ClosedNested):
+    """A new follow-up: on its own (``POST .../follow-ups/``) or as an activity's ``next_follow_up``. ``assignee``
+    left out: the prospect's assignee."""
+
+    kind = serializers.ChoiceField(choices=FollowUp.Kind.choices)
+    title = serializers.CharField(max_length=200)
+    due_on = serializers.DateField()
+    due_time = serializers.TimeField(required=False, allow_null=True)
+    assignee = serializers.UUIDField(required=False, allow_null=True)
+
+
+class FollowUpCreateSerializer(FollowUpFields, ClosedSerializer):
+    pass
+
+
+class CompletesSerializer(ClosedNested):
+    id = serializers.UUIDField()
+    version = _version()
+
+
+class ActivityCreateSerializer(ClosedSerializer):
+    """What a person did (§2.3), and optionally, in the same request: ``stage`` (with the prospect's ``version``),
+    ``completes`` (an open follow-up of the prospect, with its ``version``) and ``next_follow_up``."""
+
+    kind = serializers.ChoiceField(choices=PEOPLE_KINDS)
+    outcome = serializers.ChoiceField(
+        choices=sorted({o for outcomes in OUTCOMES.values() for o in outcomes}), required=False, allow_blank=True
+    )
+    occurred_at = serializers.DateTimeField(required=False)
+    duration_minutes = serializers.IntegerField(min_value=1, max_value=1440, required=False, allow_null=True)
+    body = serializers.CharField(max_length=BODY_MAX, required=False, allow_blank=True)
+    stage = serializers.SlugField(max_length=40, required=False)
+    version = _version()
+    completes = CompletesSerializer(required=False)
+    next_follow_up = FollowUpFields(required=False)
+
+
+class NoteSerializer(ClosedSerializer):
+    body = serializers.CharField(max_length=BODY_MAX)
+
+
+class RescheduleSerializer(ClosedSerializer):
+    due_on = serializers.DateField()
+    due_time = serializers.TimeField(required=False, allow_null=True, default=None)
+    version = _version()

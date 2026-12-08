@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import itertools
 import uuid
+from datetime import timedelta
 
 import pytest
+from django.utils import timezone
 
 from crm import contacts
-from crm.models import Prospect
+from crm.models import FollowUp, Prospect
 from crm.throttles import ContactThrottle
 from tests.accounts.conftest import make_user
 from tests.rbac.conftest import give, make_role, sign_in  # noqa: F401  (re-exported)
@@ -69,3 +71,20 @@ def error_of(response) -> str:
 def low_contact_budget(monkeypatch):
     """The contact throttle at 2 requests an hour, so a test reaches the limit quickly."""
     monkeypatch.setattr(ContactThrottle, "rate", "2/hour", raising=False)
+
+
+def make_followup(prospect, *, assignee=..., created_by=None, **fields):
+    """A follow-up straight in the database, due tomorrow (Cairo) unless told otherwise."""
+    values = {
+        "kind": "call",
+        "title": "Call back",
+        "due_on": timezone.localdate() + timedelta(days=1),
+        "assignee": prospect.assignee if assignee is ... else assignee,
+        "created_by": created_by or prospect.created_by,
+        **fields,
+    }
+    return FollowUp.objects.create(prospect=prospect, **values)
+
+
+def fresh_followup(followup):
+    return FollowUp.objects.get(pk=followup.pk)  # guard: unscoped-ok: test
