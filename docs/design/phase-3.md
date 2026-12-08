@@ -177,11 +177,15 @@ verifier accepts, and the same file with one byte changed that it refuses.
 - **`SIGN_KEK` is kept offline in two places, like the other KEKs** ([deploy/RUNBOOK.md](../../deploy/RUNBOOK.md)
   §10), never in git or in the backup. PR 3d adds `SIGN_KEK` and `SSH_KEK` to that section's offline-copy list. Losing
   it means a new key and a new `FEATURES_PUBLIC_KEY` on every server, then a re-sign of every client.
-- **Rotation and suspected leak**: today the platform accepts one public key per server, so rotation is: new key,
+- **Rotation and suspected leak** (a signed rotation file is proposed instead of the key id below:
+  [signer.md](signer.md) §6, S4): today the platform accepts one public key per server, so rotation is: new key,
   new public key on every server (a deploy), re-sign every client. Proposed platform change: a key id in the envelope
   and a list of accepted keys, so old and new overlap. BREAK_GLASS.md gains a section for a suspected leak.
 
 ### 3.3 Who may sign (decision 27)
+
+[signer.md](signer.md) proposes a separate `features.sign` permission and holds for risky files (S1, S2); until
+those are decided, this section stands.
 
 | Action | Permission | Second approver | Step-up | Notes |
 | --- | --- | --- | --- | --- |
@@ -529,11 +533,11 @@ health probe with `X-Health-Token` is retired.
 | 3a | **Alert model and channels**: `Alert`, in-app + email + Telegram (critical), dedup, acknowledge, resolve, audit; the audit-anchor message | — | no |
 | 3b | **Monitoring base**: replaced by [observability.md](observability.md) §8.2, PRs O1–O5 (inventory and probe, ingest, rules, status pages, business section) and the platform's A1–A5 | 3a | O2b only |
 | 3c | **Backup freshness**: now part of observability O3 (the rules on the agent's backup values; no heartbeat endpoint, decision 33) | O2, P2 | no |
-| 3d | **Features signer and packages**: `signer` container and `SIGN_KEK`, the key host command, `Package`, `FeatureFile`, versioning, re-validation, renewal logic, holds and the `features_hold` host command (holds exist from the first signing; their release ships in 3h), the catalog, `features.manage`, the package and days-left screens, the shared test vector; signing only, no delivery. Split: **3d-1** packages, record only (#48, done); **3d-2** the signer ([signer.md](signer.md)), top priority | 3a | no |
+| 3d | **Features signer and packages**: `signer` container and `SIGN_KEK`, the key host command, `Package`, `FeatureFile`, versioning, re-validation, renewal logic, holds and the `features_hold` host command (holds exist from the first signing; their release ships in 3h), the catalog, `features.manage`, the package and days-left screens, the shared test vector; signing only, no delivery. Split: **3d-1** packages, record only (#48, done); **3d-2** the signer (proposal: [signer.md](signer.md)), before 3h | 3a | no |
 | 3e | **The SSH channel**: `remote` (`deploy`, `dry_run`, `bootstrap`, `install_features`), ssh-worker, `ServerCredential` with its guard exception, host-key pinning, the argv corpus | platform 7.1 item 3 | yes |
 | 3f | **Deploy engine**: jobs, deployments, pre-checks (incl. features), dry-run, approval, run, exit map, verify, reconcile, pull-password revocation, deploy alerts | O1 (was 3b); O2/O3 for the reported version and backups; 3e, P4, P5 | yes |
 | 3g | **One-click deploy screen** over 3f | 3f | yes |
-| 3h | **Features delivery**: delivery through 3e, confirmation, the renewal task, the release of holds, features alerts, `features_renew`; the `features_file` host command becomes break-glass only | 3d, 3e, platform 7.1 item 3 incl. §3.6 (2) | yes |
+| 3h | **Features delivery**: delivery through 3e, confirmation, the renewal task, the release of holds, features alerts, `features_renew` | 3d, 3e, platform 7.1 item 3 incl. §3.6 (2) | yes |
 | 3i | **Suspension**: `clients.suspend`, the status transition (including a suspend or un-suspend that restores agreement when the status already shows the target, §4.1), suspension pending, audit | 3h, platform 7.1 item 4 | yes |
 | 3j | **P10 integration and the go-live transition** | 3f, P10 | yes |
 

@@ -265,7 +265,7 @@ older version of a package and the per-client re-apply; the Packages page and th
 - **TODO(3d, signing).** The `signer` container and `SIGN_KEK`, the `features_key` host command, `FeatureFile`,
   versioning, re-validation, renewal logic, holds and `features_hold`, the shared test vector. **Correction
   (owner, 2026-12-08):** there is no interim signer and no key on the owner's computer; the key is generated inside the
-  panel's `signer` container. Design: [design/signer.md](design/signer.md) (3d-2, top priority after the registry PR).
+  panel's `signer` container. Design proposal: [design/signer.md](design/signer.md) (3d-2, before 3h; reviewed by the Supervisor).
 - **TODO(3d/3h). Days left, confirmation and the file version are not built** (§3.4, decision 30(d)): they need
   signed files, delivery and the server's features state (§3.6). The client sheet and the clients list show none of
   them yet; the clients list's sort by days left comes with them.

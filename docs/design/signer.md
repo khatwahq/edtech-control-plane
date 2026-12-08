@@ -1,8 +1,9 @@
-# The features signer: design note (status: proposal, for the owner's review)
+# The features signer: design note (status: proposal, for review)
 
 This note designs the panel's server-side signer from the owner's principle and requirements of 2026-12-08. It adds
-no code and no key material. The owner reviews it himself, and his answers to §9 become a DECISIONS.md entry that
-amends decisions 26 and 27 where this note changes them. The screens come later, with screenshots.
+no code and no key material. The Supervisor reviews it (the owner delegated the technical review). The answers to §9
+become a DECISIONS.md entry that amends decisions 26, 27 and 32 and phase-3.md §3.2, §3.3 and §3.5 where this note
+changes them; until then phase-3.md keeps its text, with a pointer here. The screens come later, with screenshots.
 
 ## 1. The principle (owner, 2026-12-08)
 
@@ -47,15 +48,19 @@ amends decisions 26 and 27 where this note changes them. The screens come later,
   - The owner can therefore let one person prepare packages and another sign them.
   - Owners hold it through the system role.
 - **Signing is a panel action.** "Sign the chosen set for this client" asks for a fresh step-up (TOTP, purpose
-  `features.sign`) and a written reason.
+  `features.sign`, used once and valid 5 min, SECURITY §5) and a written reason. The step-up is checked **when the
+  request is made**. The signer later checks that it was fresh at that moment, not at signing time, which may be after
+  a 1 h hold.
   - `web` writes a `SigningRequest` (client, the set, reason, requester, step-up id) and queues `features.sign(id)`.
     The Celery argument is the id only.
   - The signer re-reads the request, then re-checks the requester, their grant, the step-up and every §3.5 rule.
-  - It writes a `FeatureFile` (state `signed`) and the audit event in one transaction.
+  - It writes a `FeatureFile` (state `signed`) and a `SignEvent` row in one transaction.
+  - **The signer has no `DATA_KEK`, so it cannot extend the audit chain itself.** As with the ssh-worker's
+    `SshEvent` (3e), the default `worker` chains each `SignEvent` into the audit log and sends the notices of §5.
 - **Renewals** re-sign the verified installed set with no person, as in §3.5.
 - **Suspension** keeps its own permission, `clients.suspend` (§4, the CLIENT LOCK epic's MAIN step). Its file still
   goes through this signer.
-- **Audit:**
+- **Audit** (chained by `worker` from `SignEvent` rows):
   - `features.sign_requested`, `features.file_signed`, `features.sign_refused` (with the reason code), the hold events
     of §5, and the key events of §6.
   - Details are flat: ids, versions, key lists, fingerprints.
@@ -72,14 +77,24 @@ A **risky** file waits in a hold before the signer signs it:
 
 Anything else signs at once: a renewal, a file that only adds modules, or a client's first file.
 
+**"Removes" and "first" are measured against what the server really has.** The base is the verified installed payload
+when the server reports one (§3.6 (2)); otherwise it is the panel's newest confirmed `FeatureFile`. A file is a "first
+file" only when the server reports no installed file **and** the panel has none. A server that still runs a file signed
+by the owner's old key (§6.4) is compared against that payload, verified with the old **public** key, which the panel
+stores as a verify-only `SigningKey` (state `external`, no private part). So a removal or suspension on a migrated
+server is never mistaken for a first file.
+
 - **During the hold:**
   - **Length:** 1 hour by default (`FEATURES_HOLD_MINUTES`), the same as the host-key hold of 3e.
   - **Notice:** every Owner gets an in-app notice and an email, and a critical Telegram alert is sent. It names the
     client, the change (which modules, suspend or un-suspend), the requester and the reason.
-  - **Cancel:** any Owner can cancel the request, with a step-up; it is audited. The requester cannot shorten the
-    hold.
-  - **Second Owner:** an Owner may release the hold early with a step-up, but only a different Owner from the
-    requester. With one Owner, the hold runs its full time.
+  - **Cancel:** any Owner can cancel the request, with a step-up (purpose `features.hold_cancel`, used once, valid
+    5 min); it is audited.
+  - **No early release.** The hold always runs its full time. An early release by "another Owner" would be a row that
+    code in `web` could forge, like the requester (T5), so it would weaken the hold without adding safety.
+  - **The signer starts the hold itself.** It records `hold_started_at` when it first reads the request, from its own
+    clock, and refuses to sign before `hold_started_at + FEATURES_HOLD_MINUTES`. A `hold_until` written by `web` is
+    never trusted.
 - **After the hold:** the signer signs, unless the request was cancelled or a re-check now fails, for example the
   client changed meanwhile.
 - **What the hold does:** it turns "a stolen session signs anything" into "a stolen session asks, and every Owner hears
@@ -97,19 +112,33 @@ Today a server trusts exactly one key, its `FEATURES_PUBLIC_KEY`, and changing i
   trusted** key.
 - **What the installer does:**
   - It verifies the signature against the key it trusts now, the client, and that `old_fingerprint` matches.
-  - Then it records the new key as trusted, atomically (`/var/lib/edtech/features/trusted_key`, root:root 0600; the
-    env value stays as the fallback for a fresh install), and from then on accepts files signed by the new key only.
+  - It refuses a rotation file past its `expires_at` (short: 7 days from `issued_at`), so a signed rotation kept in
+    the database cannot be delivered much later.
+  - Then it records the new key as trusted, atomically, in **two** places:
+    - `/var/lib/edtech/features/trusted_key` (root:root 0600, outside the containers' mount), for the installer;
+    - `/etc/edtech/features/trusted_key.pub` (root:root 0644, inside the read-only folder mounted into `django` and
+      `worker`). **The platform's runtime verifier reads this file**, so `django` and `worker` accept the new key's
+      files with no deploy.
+  - `FEATURES_PUBLIC_KEY` in the env is used **only** when no rotation has ever happened. After the first rotation,
+    the installer writes a marker (`/var/lib/edtech/features/rotated`, with the fingerprint). If the marker exists and
+    either trusted-key file is missing or does not match it, the installer refuses and the runtime treats the server as
+    having no valid file: fail closed, with a critical result, as the floor rule does (§3.6). It never falls back to
+    the env key, because that would re-trust the old key.
 - **How it arrives:** like a features file, through `features install` over the SSH channel (3h).
 - **Why a stolen key alone cannot rotate:** the rotation file also needs the SSH channel and that server's pinned
   `edtech-ops` key. A person holding only a copy of the key cannot rotate anything.
 
 ### 6.2 Planned rotation (the panel's key)
 
-1. `features_key generate --next` creates the next key (state `next`).
-2. The panel signs a rotation file per client with the active key. It is held and notified as risky (§5).
+1. An Owner runs the host command `features_key rotate --next` on the panel's server. It creates the next key (state
+   `next`) and one rotation `SigningRequest` per client. Rotation is never an API or a screen (phase-3.md §3.3), and
+   the host command needs no step-up because it runs as root on the panel's server.
+2. The signer signs each rotation file with the active key, after the §5 hold and its notices.
 3. Each file is delivered and confirmed through the health answer (§3.6 (2): the trusted fingerprint).
 4. When every server confirms, the new key becomes `active`.
-5. The old key is `retired`, kept encrypted for audit only, and never used to sign again.
+5. The old key is `retired`, kept encrypted for audit only. **The signer refuses to sign with a `retired` or
+   `revoked` key.** Renewal verification (§3.5) still accepts a `retired` key's signature on an installed payload, but
+   never a `revoked` one.
 
 ### 6.3 Revocation (a suspected leak)
 
@@ -131,7 +160,8 @@ The existing client servers trust the Mac key today, and keep trusting it until 
 2. **The Mac signs one rotation file per server**, from the old key to the panel's public key. This is the Mac key's
    last act. The owner runs the platform's signing script once, with the panel's public key as input, from his Mac.
    The file is installed over the SSH channel (3h) or by the manual root install. It is a one-off, and it is what lets
-   the owner stop needing the Mac afterwards.
+   the owner stop needing the Mac afterwards. **If the platform's script cannot produce `edtech-features-rotation/1`**,
+   P-ROT adds a `--rotation <new public key>` mode to it. Until then, step 2 is the root update below.
 3. The panel confirms each server now trusts its key (the health answer), then re-signs that client's file with it.
 4. **The owner destroys the Mac key**, records it in the audit trail with a host command
    (`features_key mac-retired <fingerprint>`), and says so in DECISIONS.md.
@@ -145,8 +175,9 @@ revocation path of §6.3, without any leak. Either way, the Mac key is never imp
 | --- | --- | --- |
 | A staff session (stolen cookie) without the second factor | nothing that signs: every signing needs a fresh TOTP step-up | step-up (SECURITY §5) |
 | A person with `features.sign`, or a stolen session with its TOTP | ask for any set for any client | additions sign at once (accepted). Removals, suspensions and rotations wait 1 h with every Owner notified on three channels, and any Owner can cancel. The 24 h wait on granting `features.sign`. Audit of every request |
-| Code running in `web` (T5) | write the rows the signer re-checks, so it can request **any** file, and fake a requester | the hold still applies to risky files, and the notifications go out from `worker`, not from `web`. The installer refuses anything not signed by the trusted key. **Accepted:** additions; and an attacker who also controls `worker` can suppress the notices (decision 26's accepted risk, narrowed by §5) |
-| The `signer` container, or the whole host (T6) | read `SIGN_KEK`, decrypt the key, sign anything, skip the hold | delivery still needs the SSH channel to each server. Recovery is revocation (§6.3) by root on each server. This is the largest risk; the key is on the same host as the panel by design (K1) |
+| Code running in `web` (T5) | write the rows the signer re-checks, so it can request **any** file, forge a requester, a grant and a step-up | the signer starts every hold from its own clock and there is no early release, so `web` cannot skip a hold. The notices go out from `worker`, which `web` does not control. The installer refuses anything not signed by the trusted key. **Accepted:** files that only add modules sign at once (decision 26's accepted risk, narrowed by §5) |
+| Code running in `worker` alone (T6 without the host) | drop or delay the hold notices, so a stolen `features.sign` session's removal or suspension goes unnoticed for its hour; forge audit chaining | it cannot sign (no `SIGN_KEK`) and cannot skip the hold. Owners still see held requests on the panel's screen (later screens). The audit anchor is shipped off the host (Q6), so a gap shows. **Accepted until** the notices also come from a second path |
+| The `signer` container, or the whole host (T6) | read `SIGN_KEK`, decrypt the key, sign anything, skip the hold; **sign rotation files to its own key**, so the servers trust the attacker's key | delivery still needs the SSH channel to each server, which the host also has. A rotation to the attacker's key **outlives a rebuild of the panel**: until an Owner fixes each server as root (§6.3), those servers accept only the attacker's files. Recovery is revocation by root on every server. This is the largest risk; the key is on the same host as the panel by design (K1) |
 | A database dump or a backup | nothing: the key is encrypted, and `SIGN_KEK` is never in the database or the backup | AES-GCM with associated data |
 | `SIGN_KEK` alone (an offline copy) | nothing without the database | two separate secrets |
 | The Mac key, until §6.4 is done | sign files the existing servers accept | delivery needs the SSH channel or root. Migration finishes it, and then the key is destroyed |
@@ -158,27 +189,33 @@ revocation path of §6.3, without any leak. Either way, the Mac key is never imp
 | S-V1 | a shared test vector, committed to both repositories with a test-only key: the platform's verifier accepts the panel's file and refuses it with one byte changed |
 | S-V2 | `SIGN_KEK` exists in the signer only: settings refusals plus a test on the rendered compose environment |
 | S-V3 | `features_key generate` prints no private material: test with captured stdout and logs |
-| S-V4 | every §3.5 refusal and every §5 hold case has a test: removal held, addition not held, suspension held, cancel, an early release by another Owner, an early release refused for the requester, and a re-check that fails after the hold |
+| S-V4 | every §3.5 refusal and every §5 hold case has a test: removal held, addition not held, suspension held, a migrated server's removal held (not a "first file"), cancel, a sign attempt before the signer's own hold end refused even when a row says otherwise, and a re-check that fails after the hold |
 | S-V5 | the restore drill (#44) restores a panel that can sign again with the offline `SIGN_KEK` alone |
 | S-V6 | two requests for one client at once give two increasing versions, never the same version twice |
 | S-V7 | a rotation file (once P-ROT exists): accepted when signed by the trusted key; refused when signed by another key or naming another client; a later file signed by the old key is refused |
 
 ## 9. Decisions for the owner (recommendation in brackets)
 
-- **S1. `features.sign` as a permission separate from `features.manage`.** [Yes, as §4.] This amends decision 27.
-- **S2. What is risky (§5), and the hold length.** [Removals, suspend or un-suspend, and rotations; 1 hour; an early
-  release only by a different Owner.]
+- **S1. `features.sign` as a permission separate from `features.manage`.** [Yes, as §4.] This amends decision 27,
+  adds `features.sign` to SECURITY_AND_PERMISSIONS.md §6.1's dangerous list and to decision 32(B)'s 24 h grant wait,
+  and changes who the signer re-checks in phase-3.md §3.3 and §3.5 (`features.sign` instead of `features.manage`).
+- **S2. What is risky (§5), and the hold length.** [Removals, suspend or un-suspend, and rotations; 1 hour; cancel
+  only, no early release.]
 - **S3. When the panel's key is generated.** [On the panel's own server, by the owner, right after it is live. Copy
   `SIGN_KEK` offline (RUNBOOK §10) before the first signing.]
 - **S4. P-ROT, the signed rotation file.** [Ask the platform for it before 3h, so the Mac-key migration (§6.4) and
-  later rotations need no root work.] Without it, every rotation is a root update on each server.
+  later rotations need no root work.] It replaces phase-3.md §3.2's proposal of a key id and a list of accepted keys.
+  Without it, every rotation is a root update on each server.
 - **S5. A gap path before 3h.** [None needed if 3h ships before the release that gates all modules. If not: an Owner
   host command prints a panel-signed file for the manual root install. It is never an API, a button or a download
   (decision 22).]
 
 ## 10. Order of work
 
-1. **This note:** the owner's review.
+The panel's order (Supervisor, 10:45): the registry PR, this note, the WhatsApp link, the mirror PR, then 3h. The
+signer itself (3d-2) must exist before 3h can deliver, so it comes before 3h.
+
+1. **This note:** the Supervisor's review (the owner delegated it).
 2. **PR 3d-2, the signer.** It needs no server and no real key (the tests use a test-only key). It adds `SigningKey`,
    `SigningRequest`, `FeatureFile`, `features.sign`, the holds and notices, the host commands and the vector. The
    screens come with screenshots.
