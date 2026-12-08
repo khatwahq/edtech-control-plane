@@ -306,7 +306,7 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   not be able to brute-force `deploy`'s password without being banned.
 
 **Own backups.** Every 6 h: `pg_dump -Fc` → encrypted with `age` to an offline public key → restic to off-site storage at
-another provider or region. Retention 7 daily, 4 weekly, 12 monthly. Zot storage is not backed up; it is re-mirrored from
+another provider (never Contabo, where the servers are: decision 37). Retention 7 daily, 4 weekly, 12 monthly. Zot storage is not backed up; it is re-mirrored from
 GHCR. KEKs are not in the backup; they are kept offline in two places. Monthly restore drill. DR: OPEN_QUESTIONS.md Q2.
 *As built (2026-12-07):* nightly, after `backup.sh`, with restic's own encryption only (no `age` layer yet), off by
 default until the storage target is chosen: `deploy/scripts/offsite.sh` and `offsite-drill.sh`, RUNBOOK step 16,

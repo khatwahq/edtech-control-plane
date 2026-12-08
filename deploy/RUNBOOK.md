@@ -484,7 +484,7 @@ the script's header. **What leaves the server:** only `control-plane-*.dump` (va
 encrypted by restic). **What never does:** `deploy/.env` (the KEKs, step 10). A restore needs both, and they are kept
 apart: the dumps decrypt nothing without the offline `deploy/.env`.
 
-You need from the provider: a bucket (at another provider or region than this VPS), and an access key limited to that
+You need from the provider: a bucket (at another provider than this VPS, and not at Contabo: decision 37), and an access key limited to that
 bucket. Then, as root on the server:
 
 1. **Install restic** (Ubuntu's package) and check it answers:
@@ -839,7 +839,7 @@ per name within a minute: check `certificate obtained successfully` three times 
 17.
 
 **Choose the off-site target** (Moataz; open until then, the storage target is a placeholder): an S3-compatible bucket
-at another provider or region than this VPS, with an access key limited to it. Once chosen, do step 16 "Off-site copy"
+at another provider than this VPS and **not at Contabo**, where the client servers are (decision 37), with an access key limited to it. Once chosen, do step 16 "Off-site copy"
 (restic, `/etc/restic/panel.env`, the password in its own note, `offsite.sh`, `offsite-drill.sh`, the cron line).
 Until then, the weekly copy by hand of step 16.
 

@@ -186,6 +186,19 @@ own list; that number is given in brackets. References in the code and docs use 
     P-ROT, a signed rotation file, which replaces phase-3.md §3.2's key-id proposal; the owner's existing key signs one
     rotation per server as its last act and is then destroyed, never imported. (S5) No pre-3h path is built unless 3h
     is late for the release that gates all modules. Order: PR 3d-2 (the signer) before 3h.
+37. **Contabo is the default provider for client servers; the panel stays provider-agnostic** (owner, 2026-12-08).
+    New client servers are Contabo VPS or VDS plans by default, and later possibly other Contabo products. Nothing in
+    the panel depends on the provider. A server record keeps the provider, region, size and renewal date as data; a
+    separate plan field is a later addition if wanted. The panel reaches servers only over SSH (decision 25) and the
+    HTTPS health probe (decision 18), and servers push their reports (decision 33). **Risk accepted: one vendor.** An
+    account suspension, billing problem or regional outage at Contabo could reach every client at once. So:
+    (a) **the off-site backup target must not be at Contabo** (ARCHITECTURE.md §9 and the RUNBOOK's off-site steps now
+    say another provider, never Contabo);
+    (b) **staff get a Contabo sub-user** (Contabo's User Management) with only what their role needs, **never the
+    owner's login**; the owner's account keeps 2FA and is used for billing only;
+    (c) a Contabo API integration (read plan, renewal and status; snapshots; provisioning later) is a later item
+    (PHASES.md "Later"), with its own design note first. It is the provider-API hook of decision 2 (`provider_ref`).
+    It would be a new outbound destination (decision 18) and a new credential, decided then.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
