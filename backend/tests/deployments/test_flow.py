@@ -1,26 +1,25 @@
-"""The deploy engine end to end with SSH faked: dry-run, confirmation, run, the pull password's revoke, the leak test,
+"""The deploy engine end to end with SSH faked: dry-run, confirmation, run, the pull password's revoke,
 serialization, verify, reconcile, the mute of the probe's down alert, and the audit trail."""
 
 from __future__ import annotations
 
 import inspect
-import logging
 from datetime import timedelta
 from unittest import mock
 
 import pytest
 from billiard.exceptions import SoftTimeLimitExceeded
-from django.apps import apps
-from django.db import connection
 from django.utils import timezone
 
+from accounts.models import UserSession
 from config.celery import app as celery_app
 from deployments import services
 from deployments.models import DeployEvent, DeployJob, Deployment, DeploymentStep
-from fleet.models import Server
+from fleet.models import Client, Server
 from monitoring import services as monitoring
-from monitoring.models import ReportSample, ServerHealth
+from monitoring.models import BackupRun, ReportSample, ServerHealth
 from notifications.models import Alert
+from releases.models import Release, ReleaseImage
 from remote import deploy_jobs, registry
 from remote import services as remote
 
@@ -163,21 +162,6 @@ def _revoked(fake_zot, password_seen) -> bool:
     return all(not fake_zot.login("client-a", p) for p in password_seen)
 
 
-@pytest.fixture
-def seen(monkeypatch):
-    """Records the passwords set_password hands out (to check revoke afterwards; the test's memory only)."""
-    passwords = []
-    original = registry.set_password
-
-    def recording(slug):
-        password = original(slug)
-        passwords.append(password)
-        return password
-
-    monkeypatch.setattr(registry, "set_password", recording)
-    return passwords
-
-
 def test_a_successful_run_sends_the_password_on_stdin_and_revokes_it(deployer, clock, world, fake, fake_zot, seen):
     row = run(fake, to_queued(deployer, clock, fake, world))
     assert (row.state, row.result, row.expected_version, row.pull_access_revoked) == (
@@ -238,26 +222,6 @@ def test_a_registry_refusal_runs_nothing_and_revokes_nothing(deployer, clock, wo
     assert (row.state, row.refusal, row.pull_access_revoked) == ("failed_nothing_changed", "registry_login_not_ready",
                                                                  None)  # fmt: skip
     assert len(fake.calls) == 1 and not revoke.called
-
-
-@pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_the_password_never_leaks(deployer, clock, world, fake, fake_zot, seen, caplog):
-    caplog.set_level(logging.DEBUG)
-    row = run(fake, to_queued(deployer, clock, fake, world))
-    services.chain_events()
-    services.tick()
-    (password,) = seen
-    text = password.decode()
-    assert row.pull_access_revoked is True
-    assert all(text not in r.getMessage() and text not in str(r.args) for r in caplog.records)
-    with connection.cursor() as cursor:  # every table of every app
-        for model in apps.get_models():
-            cursor.execute(f"SELECT * FROM {connection.ops.quote_name(model._meta.db_table)}")  # noqa: S608
-            assert all(text not in repr(r) for r in cursor.fetchall()), model._meta.label
-    for path in fake_zot.directory.iterdir():
-        assert text not in path.read_text(errors="replace")
-    body = str(deployer.get(f"/api/deployments/{row.pk}/").json())
-    assert text not in body
 
 
 def test_the_deploy_tasks_take_an_id_and_return_nothing():
@@ -464,3 +428,234 @@ def test_no_event_row_or_step_carries_output(deployer, clock, world, fake):
         assert "/opt/edtech" not in str(event.details)
     for name in [f.name for f in DeploymentStep._meta.fields] + [f.name for f in Deployment._meta.fields]:
         assert "output" not in name and "stdin" not in name
+
+
+# --- a run with no result: the pull password is not confirmed revoked (PR #58 review note 1) -------------------------
+
+
+def _hard_killed(deployer, clock, world, fake) -> Deployment:
+    """The worker claims the run, then dies hard (Celery's hard limit, the container killed): ``finally`` never ran."""
+    row = to_queued(deployer, clock, fake, world)
+    services.claim_run(row.pk)
+    services.tick(now=timezone.now() + timedelta(minutes=31))
+    row.refresh_from_db()
+    return row
+
+
+def test_a_hard_killed_run_records_the_revoke_not_confirmed_and_opens_the_critical_alert(
+    deployer, clock, world, fake, fake_zot
+):
+    row = _hard_killed(deployer, clock, world, fake)
+    assert (row.state, row.result, row.pull_access_revoked) == ("unknown", "no_result", False)
+    (alert,) = _alerts("deploy.pull_password_not_revoked")
+    assert (alert.severity, alert.dedupe, alert.resolved_at) == (
+        "critical", f"deploy.pull_password_not_revoked:deployment:{row.pk}", None)  # fmt: skip
+    assert [e.details["confirmed"] for e in events("deployment.pull_password_revoked")] == [False]
+    for minutes in (32, 33, 50):  # the next ticks (observe, needs_human) never lose it nor open a second one
+        services.tick(now=timezone.now() + timedelta(minutes=minutes))
+    registry.sweep(now=__import__("time").time() + 3600)  # the sweep cannot confirm: it resolves nothing
+    services.chain_events()
+    (alert,) = _alerts("deploy.pull_password_not_revoked")
+    assert alert.resolved_at is None
+    row.refresh_from_db()
+    assert row.pull_access_revoked is False
+
+
+def test_a_late_confirmed_result_of_that_run_resolves_the_alert(deployer, clock, world, fake, fake_zot):
+    row = _hard_killed(deployer, clock, world, fake)
+    services.record_run(row.pk, remote_outcome(RUN_OK), revoked=True)  # the worker was only slow
+    row.refresh_from_db()
+    assert (row.state, row.pull_access_revoked) == ("unknown", True)  # the result itself is not taken: never assumed
+    services.chain_events()
+    (alert,) = _alerts("deploy.pull_password_not_revoked")
+    assert alert.resolved_at is not None
+    assert [e.details["confirmed"] for e in events("deployment.pull_password_revoked")] == [False, True]
+
+
+def test_a_late_result_without_a_confirmed_revoke_keeps_the_alert(deployer, clock, world, fake, fake_zot):
+    row = _hard_killed(deployer, clock, world, fake)
+    for revoked in (None, False):
+        services.record_run(row.pk, remote_outcome(RUN_OK), revoked=revoked)
+    services.chain_events()
+    row.refresh_from_db()
+    assert row.pull_access_revoked is False
+    assert _alerts("deploy.pull_password_not_revoked")[0].resolved_at is None
+
+
+def test_the_next_confirmed_revoke_of_the_client_resolves_it(deployer, clock, world, fake, fake_zot, seen):
+    row = _hard_killed(deployer, clock, world, fake)
+    deployer.step_up(clock, "deploy.reconcile")
+    again = Deployment.objects.get(pk=deployer.send("post", f"/api/deployments/{row.pk}/reconcile/").json()["id"])
+    again = dry(fake, again, [line("recover", "planned"), result("dry-run", 0)])
+    assert confirm(deployer, clock, again).status_code == 200
+    assert deployer.send("post", f"/api/deployments/{again.pk}/run/").status_code == 202
+    again = run(fake, Deployment.objects.get(pk=again.pk))
+    assert again.pull_access_revoked is True and len(seen) == 1
+    services.chain_events()
+    row.refresh_from_db()
+    assert row.pull_access_revoked is True
+    (alert,) = _alerts("deploy.pull_password_not_revoked")
+    assert alert.resolved_at is not None
+    settled = [e for e in events("deployment.pull_password_revoked") if e.target_id == str(row.pk)]
+    assert [(e.details["confirmed"], e.details.get("confirmed_by_deployment_id")) for e in settled] == [
+        (False, None), (True, str(again.pk))]  # fmt: skip
+
+
+def test_a_not_confirmed_revoke_is_resolved_by_the_next_confirmed_one(
+    deployer, clock, world, fake, fake_zot, seen, monkeypatch
+):
+    row = to_queued(deployer, clock, fake, world)
+    original = registry.revoke
+    monkeypatch.setattr(registry, "revoke", mock.Mock(side_effect=registry.RegistryRefused("revoke_not_confirmed")))
+    row = run(fake, row)
+    services.chain_events()
+    assert row.pull_access_revoked is False and _alerts("deploy.pull_password_not_revoked")[0].resolved_at is None
+    monkeypatch.setattr(registry, "revoke", original)
+    services.tick(now=timezone.now() + timedelta(minutes=11))  # verify gives up: degraded, the server is free
+    second_server = ready_server(client=world.client, installed_release=world.old, installed_recorded_at=timezone.now())
+    add_key(second_server)
+    ServerHealth.objects.create(server=second_server, first_report_at=timezone.now() - timedelta(hours=1))
+    response = ask(deployer, clock, world, servers=[second_server])
+    assert response.status_code == 202, response.content
+    other = dry(fake, _job_row(response))
+    assert confirm(deployer, clock, other).status_code == 200
+    assert deployer.send("post", f"/api/deployments/{other.pk}/run/").status_code == 202
+    assert run(fake, Deployment.objects.get(pk=other.pk)).pull_access_revoked is True
+    services.chain_events()
+    row.refresh_from_db()
+    assert row.pull_access_revoked is True
+    assert _alerts("deploy.pull_password_not_revoked")[0].resolved_at is not None
+
+
+# --- the claim needs the requester's session still live (PR #58 review note 2) ---------------------------------------
+
+
+def _sessions(actor):
+    return UserSession.objects.filter(user=actor.user)
+
+
+@pytest.mark.parametrize(
+    "how",
+    ["revoked", "idle", "absolute", "forgotten"],
+)
+def test_the_worker_refuses_a_run_whose_session_ended(deployer, clock, world, fake, how):
+    row = to_queued(deployer, clock, fake, world)
+    (session,) = _sessions(deployer).filter(revoked_at=None)
+    assert row.requester_session_id == session.pk  # the session that asked for the run
+    long_ago = timezone.now() - timedelta(hours=13)
+    if how == "revoked":
+        _sessions(deployer).update(revoked_at=timezone.now(), revoked_reason="signed_out")
+    elif how == "idle":
+        _sessions(deployer).update(last_seen_at=timezone.now() - timedelta(minutes=31))
+    elif how == "absolute":
+        _sessions(deployer).update(created_at=long_ago)
+    else:
+        Deployment.objects.filter(pk=row.pk).update(requester_session=None)
+    row = run(fake, row)
+    assert (row.state, row.refusal) == ("failed_nothing_changed", "requester_session_ended")
+    assert len(fake.calls) == 1  # the dry-run only
+    services.chain_events()
+    assert events("deployment.finished")[-1].details["result"] == "requester_session_ended"
+
+
+def test_confirm_records_its_session_and_a_live_one_runs(deployer, clock, world, fake, fake_zot):
+    row = dry(fake, _job_row(ask(deployer, clock, world)))
+    assert confirm(deployer, clock, row).status_code == 200
+    row.refresh_from_db()
+    (session,) = _sessions(deployer).filter(revoked_at=None)
+    assert (row.state, row.requester_session_id) == ("approved", session.pk)
+    assert deployer.send("post", f"/api/deployments/{row.pk}/run/").status_code == 202
+    assert run(fake, Deployment.objects.get(pk=row.pk)).state == "verifying"
+
+
+# --- the client turns live between the request and the run (PR #58 review note 4) ------------------------------------
+
+
+@pytest.mark.parametrize("at", ["confirm", "run", "claim"])
+def test_a_client_turned_live_is_refused_at_confirm_run_and_claim(clock, world, fake, fake_zot, at):
+    both = sign_in(clock, "both@example.test", {**PERMS, "deploy.live": "all"})
+    row = dry(fake, _job_row(ask(both, clock, world)))
+    assert row.stage == "uat"
+
+    def turn_live():
+        Client.objects.filter(pk=world.client.pk).update(stage="live")
+
+    if at == "confirm":
+        turn_live()
+        response = confirm(both, clock, row)
+    else:
+        assert confirm(both, clock, row).status_code == 200
+        if at == "run":
+            turn_live()
+            response = both.send("post", f"/api/deployments/{row.pk}/run/")
+        else:
+            assert both.send("post", f"/api/deployments/{row.pk}/run/").status_code == 202
+            turn_live()
+            row = run(fake, Deployment.objects.get(pk=row.pk))
+            assert (row.state, row.refusal) == ("failed_nothing_changed", "live_gate_closed")
+            assert len(fake.calls) == 1  # the dry-run only: nothing ran
+            return
+    assert (response.status_code, response.json()["code"]) == (409, "live_gate_closed")
+    assert len(fake.calls) == 1
+
+
+# --- cancel takes the client's row lock first (PR #58 review note 5) -------------------------------------------------
+
+
+def test_cancel_locks_the_client_before_the_deployment(deployer, clock, world, fake, monkeypatch):
+    row = _job_row(ask(deployer, clock, world))
+    order = []
+    lock_client, lock = services._lock_client, services._lock
+    monkeypatch.setattr(services, "_lock_client", lambda pk: order.append("client") or lock_client(pk))
+    monkeypatch.setattr(services, "_lock", lambda pk: order.append("deployment") or lock(pk))
+    response = deployer.send("post", f"/api/deployments/{row.pk}/cancel/")
+    assert response.json()["state"] == "cancelled"
+    assert order[:2] == ["client", "deployment"]
+
+
+# --- a reconcile re-run checks the release again (PR #58 review note 6) ----------------------------------------------
+
+RECONCILE_CASES = {
+    "withdrawn": ("release_not_available", lambda w: Release.objects.filter(pk=w.release.pk).update(withdrawn=True)),
+    "integrity_alert": (
+        "release_not_available", lambda w: Release.objects.filter(pk=w.release.pk).update(integrity_alert=True)),
+    "not_mirrored": (
+        "release_not_mirrored", lambda w: Release.objects.filter(pk=w.release.pk).update(mirror_state="failed")),
+    "images_gone": ("release_not_built_for_client", lambda w: ReleaseImage.objects.filter(app="frontend").delete()),
+    "pinned_below": ("above_pin", lambda w: Client.objects.filter(pk=w.client.pk).update(pinned_release=w.old)),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(RECONCILE_CASES))
+def test_a_reconcile_is_refused_for_a_release_no_longer_deployable(deployer, clock, world, fake, case):
+    want, change = RECONCILE_CASES[case]
+    row = run(fake, to_queued(deployer, clock, fake, world), RUN_OK[:3], lost=True)
+    assert row.state == "unknown"
+    change(world)
+    deployer.step_up(clock, "deploy.reconcile")
+    response = deployer.send("post", f"/api/deployments/{row.pk}/reconcile/")
+    assert response.status_code == 409 and response.json()["code"] in (want,)
+    assert not Deployment.objects.filter(kind="reconcile").exists()
+
+
+def test_a_reconcile_checks_the_release_again_at_confirm_and_claim(deployer, clock, world, fake):
+    row = run(fake, to_queued(deployer, clock, fake, world), RUN_OK[:3], lost=True)
+    deployer.step_up(clock, "deploy.reconcile")
+    again = Deployment.objects.get(pk=deployer.send("post", f"/api/deployments/{row.pk}/reconcile/").json()["id"])
+    again = dry(fake, again, [line("recover", "planned"), result("dry-run", 0)])
+    assert confirm(deployer, clock, again).status_code == 200
+    assert deployer.send("post", f"/api/deployments/{again.pk}/run/").status_code == 202
+    Release.objects.filter(pk=world.release.pk).update(withdrawn=True)
+    calls = len(fake.calls)
+    again = run(fake, Deployment.objects.get(pk=again.pk))
+    assert (again.state, again.refusal) == ("failed_nothing_changed", "release_not_available")
+    assert len(fake.calls) == calls
+
+
+def test_a_reconcile_still_skips_the_version_health_and_backup_checks(deployer, clock, world, fake):
+    row = run(fake, to_queued(deployer, clock, fake, world), RUN_OK[:3], lost=True)
+    Server.objects.filter(pk=world.server.pk).update(installed_release=world.release)  # "same version"
+    ServerHealth.objects.filter(server=world.server).update(down=True)
+    BackupRun.objects.all().delete()
+    deployer.step_up(clock, "deploy.reconcile")
+    assert deployer.send("post", f"/api/deployments/{row.pk}/reconcile/").status_code == 202

@@ -21,6 +21,8 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
 | ``client_busy``, ``server_busy`` | another active job for the client, or deployment on the server |
 
+A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks only.
+
 Not checkable yet, so not checked here (deploy.sh checks them itself): the migration gate (no ``ReleaseMigration``
 rows: deploy.sh's gate is the line, exit 13) and the server files (no ``ServerFileSet``: P3/P4).
 """
@@ -191,9 +193,16 @@ def check(permissions: dict, client: Client, server: Server, release: Release, *
     return kind
 
 
-def check_reconcile(permissions: dict, client: Client, server: Server) -> None:
-    """A reconcile re-run (WORKFLOWS.md §2.4): the target was approved for the original, so no pin, version, health,
-    backup or features check; the person, the client, the server and the channel are checked again."""
+def check_reconcile(permissions: dict, client: Client, server: Server, release: Release) -> None:
+    """A reconcile re-run (WORKFLOWS.md §2.4) of the original's target: the person, the client, the server and the
+    channel are checked again, and so is the release (``_check_release``): a re-run pulls and switches to it again, so
+    one withdrawn or under an integrity alert since, no longer mirrored for the client, or now above the client's pin is
+    refused like a new request (finish such a deployment by hand, BREAK_GLASS.md §3, or deploy another release). Not
+    checked, on purpose: the version order (``same_version``, ``downgrade``: what runs there is the unclear part, and a
+    re-run of the same target is what a reconcile is), the probe and the backup (a half-finished deploy may be why the
+    server is down; deploy.sh takes its own backup before it migrates) and the features file (checked for the original;
+    deploy.sh checks the file itself)."""
     _check_client(client)
     check_person(permissions, client)
+    _check_release(client, release)
     _check_server(client, server)
