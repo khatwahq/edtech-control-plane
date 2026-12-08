@@ -6,7 +6,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   // the requester and their step-up, re-checked by the signer
   requester_inactive: "The person who asked is no longer active.",
   requester_not_enrolled: "The person who asked has no authenticator set up any more.",
-  requester_lacks_permission: "The person who asked no longer holds the permission to sign features files.",
+  requester_lacks_permission: "The person who asked no longer holds the permission this request needs (to sign features files, or to suspend clients for a suspend or un-suspend).",
   step_up_not_fresh: "The authenticator code was not fresh when the request was made.",
   no_reason: "No reason was given.",
   // the client

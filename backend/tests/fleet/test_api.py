@@ -255,7 +255,11 @@ def test_a_live_clients_server_stays_until_the_client_is_suspended_or_archived(m
         assert response.status_code == 409 and _error(response) == "client_live", body
     archive = manager.send("post", f"/api/servers/{server.pk}/archive/", {"version": 1})
     assert archive.status_code == 409 and _error(archive) == "client_live"
-    assert manager.send("patch", f"/api/clients/{client.pk}/", {"version": 1, "status": "suspended"}).status_code == 200
+    # the status is never a plain edit: suspending signs a features file (PR 3i, tests/features/test_suspension.py)
+    response = manager.send("patch", f"/api/clients/{client.pk}/", {"version": 1, "status": "suspended"})
+    assert response.status_code == 409 and _error(response) == "use_suspend_action"
+    assert Client.objects.get(pk=client.pk).status == "active"
+    Client.objects.filter(pk=client.pk).update(status="suspended")  # as the suspend action leaves it
     assert manager.send("patch", path, {"version": 1, "client": None}).status_code == 200
 
 

@@ -154,7 +154,8 @@ export type ClientFilters = Record<"stage" | "status" | "support_policy" | "kind
 export type ServerFilters = Record<"status" | "provider" | "assigned" | "client" | "search" | "archived", string> & { page: number; page_size?: number };
 
 export type ClientInput = Partial<Pick<Client, "name" | "kind" | "support_policy" | "support_until" | "contract_start" | "contract_end" | "notes" | "domain">> &
-  { status?: "active" | "suspended"; support_whatsapp_url?: string | null };
+  // the status changes only with Suspend or Un-suspend (Suspension.tsx; the server answers 409 use_suspend_action)
+  { support_whatsapp_url?: string | null };
 export type ContactInput = Partial<Omit<Contact, "id">>;
 export type ServerInput = Partial<Pick<Server, "label" | "provider" | "provider_ref" | "plan" | "region" | "address" | "os" | "vcpu" | "ram_mb" | "disk_gb" | "status" | "renewal_date" | "ssh_host_key_fingerprint" | "notes" | "client">>;
 

@@ -10,9 +10,10 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
 
 1. re-reads the request, refuses it if a decision is recorded for it (cancelled, signed or refused: the append-only
    audit log or its own outbox, never the row's state, which ``web`` can write back; ``recorded_decision``), and
-   re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and
-   holds ``features.sign``; the step-up was fresh **when the request was made**; every key is in the catalog and
-   released; the client is not archived and not on hold; the ``suspended_mode`` rule; the pending rule; the size;
+   re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and holds ``features.sign``
+   (``clients.suspend`` for a suspend or un-suspend); the step-up was fresh **when the request was made**; every key
+   is in the catalog and released; the client is not archived and not on hold; the ``suspended_mode`` rule; the
+   pending rule; the size;
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
@@ -62,7 +63,7 @@ from vault import services as vault
 
 from . import catalog
 from .exceptions import Invalid
-from .models import SIGN, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
+from .models import SIGN, SUSPEND, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
 
 logger = logging.getLogger("features.signer")
 
@@ -474,6 +475,26 @@ def removed_by_newer(client: Client, base: Base) -> list[str]:
     return [key for key in base.enabled if key in left_out]
 
 
+def intent_of(client: Client, base: Base) -> tuple[str, ...] | None:
+    """The set a suspend or un-suspend starts from (PR 3i review): the client's latest intent. That is its newest file
+    newer than the base that no confirmed file superseded, in any other state (signed, delivered, or failed: no server
+    may hold a failed file, but it is the person's latest choice, as ``removed_by_newer`` treats it for renewals),
+    verified again (never the ``enabled`` column); else the base's set; None when the client has neither. A suspension
+    is never refused for a pending change: it is built on top of it, so its un-suspension restores that change and
+    never silently brings back (or drops) a module the newer file changed."""
+    # guard: unscoped-ok: the client's newest file above its base, under the client's lock
+    newer = FeatureFile.objects.filter(client=client, version__gt=base.version).exclude(
+        state=FeatureFile.State.SUPERSEDED
+    )
+    newest = newer.order_by("-version").first()
+    if newest is None:
+        return base.enabled
+    verified = verify_genuine(bytes(newest.content), client.slug)
+    if verified is None:
+        raise Refusal("base_not_genuine", alert=True)  # a file of the panel that does not verify: something wrote it
+    return tuple(verified[0]["enabled"])
+
+
 # --- the re-checks (design/phase-3.md §3.5; design/signer.md §4, §5) --------------------------------------------------
 
 
@@ -494,8 +515,10 @@ def _check_requester(req: SigningRequest) -> None:
         raise Refusal("requester_inactive")
     if not user.has_totp:
         raise Refusal("requester_not_enrolled")
-    # TODO(3i): a suspend or un-suspend re-checks clients.suspend (design/phase-3.md §4) once that permission exists.
-    if SIGN not in rbac.effective_permissions(user):
+    # a suspend or un-suspend needs clients.suspend (design/phase-3.md §3.5, §4.1); every other person's request
+    # features.sign (decision 36)
+    needed = SUSPEND if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) else SIGN
+    if needed not in rbac.effective_permissions(user):
         raise Refusal("requester_lacks_permission")
     step_up_at, made_at = req.step_up_at, req.created_at
     window = timedelta(seconds=settings.ACCOUNTS["STEP_UP_SECONDS"])
@@ -618,17 +641,21 @@ def plan(req: SigningRequest, client: Client) -> Plan:
         if removed_by_newer(client, base):
             raise Refusal("newer_file_removed", alert=True)
         _product(base.enabled)
-        enabled = list(base.enabled)  # a renewal never changes enabled
+        enabled, compared = list(base.enabled), base.enabled  # a renewal never changes enabled
     else:
         if req.kind in (Kind.SUSPEND,) and not suspended:
             raise Refusal("client_not_suspended")
         if req.kind in (Kind.UNSUSPEND,) and suspended:
             raise Refusal("client_suspended")
-        source = (
-            base.enabled if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) and base.enabled is not None else req.features
-        )
+        if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND):
+            # the latest intent, re-read here under the client's lock (never the request's list), and what the hold
+            # notice measures "removes" against: a suspension changes nothing but suspended_mode
+            compared = intent_of(client, base)
+            source = compared if compared is not None else req.features
+        else:
+            compared, source = base.enabled, req.features
         enabled = catalog.ordered([*_product(source), *([SUSPENDED_MODE] if suspended else [])])
-    removed = [key for key in (base.enabled or ()) if key not in enabled and key != SUSPENDED_MODE]
+    removed = [key for key in (compared or ()) if key not in enabled and key != SUSPENDED_MODE]
     changes_suspension = base.enabled is not None and base.suspended != (SUSPENDED_MODE in enabled)
     risky = req.kind in (Kind.SUSPEND, Kind.UNSUSPEND, Kind.ROTATION) or bool(removed) or changes_suspension
     return Plan(enabled, risky, base, removed)
