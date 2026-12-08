@@ -593,13 +593,13 @@ def test_the_key_is_bound_to_its_row(key):
     )
     with pytest.raises(signer.Refusal) as refused:
         signer._private_key(other)
-    assert refused.value.code == "key_does_not_decrypt"
+    assert refused.value.code in ("key_does_not_decrypt",)
 
 
 # --- S-V6: two signings for one client at once ----------------------------------------------------------------------
 
 
-@pytest.mark.django_db(transaction=True)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 def test_two_signings_at_once_never_share_a_version(settings):
     """Two writers race for one client with one frozen clock: the client's row lock serialises them, so the versions
     are now and now + 1. Through the whole signer, the second request then meets the pending rule (§3.5)."""
@@ -636,7 +636,7 @@ def test_two_signings_at_once_never_share_a_version(settings):
     assert sorted(versions) == [now_s, now_s + 1]
 
 
-@pytest.mark.django_db(transaction=True)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 def test_two_requests_signed_at_once_give_one_file_and_one_pending_refusal(settings, clock):
     settings.SIGN_KEK = new_kek()
     signer.generate_key()

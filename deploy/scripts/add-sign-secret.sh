@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Adds SIGN_KEK, the key-encryption key of the features signing key (decision 36; docs/design/signer.md §3), to an
 # EXISTING production env file (default: deploy/.env), once. A new install gets it from generate-secrets.sh instead.
-# Run it on the server, as root, before the first update that contains the signer (deploy/RUNBOOK.md step 8c).
+# Run it on the server, as root, before the first update that contains the signer (deploy/RUNBOOK.md step 14b).
 #
 #   deploy/scripts/add-sign-secret.sh [path-to-env-file]
 #

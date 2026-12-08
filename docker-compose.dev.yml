@@ -76,7 +76,7 @@ services:
 
   # The features signer (decision 36): the only service with SIGN_KEK, on its own queue, one task at a time. Without
   # SIGN_KEK in .env it starts, and refuses every signing. As in production it gets no DATA_KEK, no mail, Telegram,
-  # GitHub or GHCR credential and no SSH_KEK: the worker records what it did. Development keys only (RUNBOOK step 8c).
+  # GitHub or GHCR credential and no SSH_KEK: the worker records what it did. Development keys only (RUNBOOK step 14b).
   signer:
     <<: *backend
     environment:

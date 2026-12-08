@@ -1,5 +1,5 @@
 """``features_key``: the Owner's host command for the panel's features signing key (decision 36; design/signer.md §3,
-§6). Never an API. Run it in the signer container, the one with SIGN_KEK (deploy/RUNBOOK.md step 8c):
+§6). Never an API. Run it in the signer container, the one with SIGN_KEK (deploy/RUNBOOK.md step 14b):
 
     docker compose -f deploy/compose.prod.yml run --rm signer python manage.py features_key generate
     ... features_key generate --next             # the next key of a planned rotation (rotation files: P-ROT, not built)

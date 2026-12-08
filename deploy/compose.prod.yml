@@ -257,7 +257,7 @@ services:
   # x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram, GitHub or GHCR credential and no SSH_KEK
   # (production settings refuse any of them next to SIGN_KEK, and refuse SIGN_KEK in every other service). No egress
   # network: it reaches nothing but postgres and redis. What it does is written as features.SignEvent rows; the worker
-  # records them in the audit chain and sends the hold notices. Owners run the key host command here (RUNBOOK step 8c):
+  # records them in the audit chain and sends the hold notices. Owners run the key host command here (RUNBOOK step 14b):
   # docker compose -f deploy/compose.prod.yml run --rm signer python manage.py features_key generate
   signer:
     <<: *backend
