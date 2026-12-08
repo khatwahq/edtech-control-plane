@@ -1007,7 +1007,7 @@ no route returns a file's bytes (decision 22). The UI only hides; the server dec
 | Action | Who (UI) | Server checks |
 | --- | --- | --- |
 | "Sign features file" | shown to holders of `features.sign` only, for a client not archived | §6.2l's sign route, step-up `features.sign` |
-| read the chosen set to sign (`GET /api/clients/<id>/features/sign/`) | `features.sign` **and** a client reader | the same answer as the Package tab's, so a holder of `features.sign` without `features.manage` sees what it signs and the version the request names. `ChosenPackage` may now be listed with `features.sign` (only here and in the sign route's 409 answer, which before this gave such a holder version 0) |
+| read the chosen set to sign (`GET /api/clients/<id>/features/sign/`) | `features.sign` **and** a client reader | the same answer as the Package tab's (the chosen set with its package, version and features, and also the reason it was chosen and `chosen_at`), so a holder of `features.sign` without `features.manage` sees what it signs and the version the request names. `ChosenPackage` may now be listed with `features.sign` (only here and in the sign route's 409 answer, which before this gave such a holder version 0) |
 | "Cancel" on a held request | shown to Owners only, after a confirm dialog | §6.2l's cancel route, step-up `features.hold_cancel` |
 
 Two read-only fields on a request: `hold_ends_at` (while held: `hold_started_at` + `FEATURES_HOLD_MINUTES`) and

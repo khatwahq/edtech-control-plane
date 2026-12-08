@@ -271,27 +271,44 @@ describe("The features file tab", () => {
     expect(await confirm.findByText("The signer has already decided this request. The list has been reloaded.")).toBeVisible();
   });
 
-  it("lists requests and files with their columns, a short key fingerprint, the package and the feature count, and no export", async () => {
+  it("lists requests and files in two condensed columns each, a short key fingerprint, the package and the feature count, and no export", async () => {
     const user = userEvent.setup();
     const refused = { ...BASE, id: "r3", state: "refused" as const, refusal: "client_on_hold", decided_at: "2026-12-08T10:01:00Z" };
     renderApp("/clients", meWith("clients.view", "features.sign"), serve([refused, HELD], [FILE]));
     const panel = await openTab(user);
     const requests = within(await panel.findByRole("table", { name: "Signing requests" }));
-    expect(requests.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(
-      ["Kind", "State", "Requested by", "Reason", "Created", "Decided"],
-    );
-    expect(requests.getByText(refusalText("client_on_hold"))).toBeVisible();
-    expect(requests.getByText("until 8 Dec 2026, 14:30")).toBeVisible();
+    expect(requests.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["Request", "Requested"]);
+    const [, refusedRow, heldRow] = requests.getAllByRole("row");
+    const refusedCells = within(refusedRow!).getAllByRole("cell");
+    expect(refusedCells[0]).toHaveTextContent("Signing");
+    expect(refusedCells[0]).toHaveTextContent(refusalText("client_on_hold"));
+    expect(refusedCells[0]).toHaveTextContent("Decided");
+    expect(refusedCells[1]).toHaveTextContent("signer@example.test");
+    expect(within(refusedCells[1]!).getByText("Customer asked for the small plan")).toHaveAttribute("title", "Customer asked for the small plan");
+    const heldCells = within(heldRow!).getAllByRole("cell");
+    expect(within(heldCells[0]!).getByText("until 8 Dec 2026, 14:30")).toBeVisible();
+    expect(heldCells[0]).toHaveTextContent("Not decided yet");
+    expect(heldCells[1]).toHaveTextContent("Contract ended for exams");
     const files = within(await panel.findByRole("table", { name: "Signed files" }));
-    expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(
-      ["Version", "Issued", "Expires", "State", "Key", "Package", "Features"],
-    );
-    expect(files.getByText(`sha256:${"ab".repeat(6)}…`)).toBeVisible();
-    expect(files.getByText("Courses only, version 2")).toBeVisible();
-    expect(files.getByText("2")).toBeVisible();
+    expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["File", "Validity"]);
+    expect(files.getByText(`sha256:${"ab".repeat(6)}…`)).toHaveAttribute("title", FILE.signer_fingerprint);
+    expect(files.getByText(/Courses only, version 2/)).toHaveTextContent("Courses only, version 2 · 2 features");
     expect(files.getByText("Signed, not delivered")).toBeVisible();
+    expect(files.getByText(/^Issued/)).toBeVisible();
+    expect(files.getByText(/^Expires/)).toBeVisible();
     expect(panel.queryByRole("button", { name: /export|download|csv|copy all|print/i })).toBeNull();
     expect(panel.queryByRole("link", { name: /export|download|csv/i })).toBeNull();
+  });
+
+  it("keeps the lists' footers below their rows inside the sheet, not stuck over them", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([HELD], [FILE]));
+    const panel = await openTab(user);
+    for (const text of ["Showing 1 to 1 of 1 requests", "Showing 1 to 1 of 1 files"]) {
+      const footer = (await panel.findByText(text)).closest(".border-t");
+      expect(footer).not.toBeNull();
+      expect(footer).not.toHaveClass("sticky");
+    }
   });
 });
 

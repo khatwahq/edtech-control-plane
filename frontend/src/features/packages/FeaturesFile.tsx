@@ -239,44 +239,86 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
   );
 }
 
+/**
+ * The requests list in the client sheet: two columns so it fits the sheet at 1440 and 1600 without scrolling sideways
+ * (a table is as wide as its content, index.css, so each cell's text is capped and wraps).
+ * "Request" holds the kind, the state (held until, or why it was refused) and when it was decided; "Requested" holds
+ * who asked, when, and the reason (three lines, the whole reason on hover).
+ */
 function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
   return [
-    { id: "kind", accessorKey: "kind", meta: { label: "Kind" }, header: "Kind", cell: ({ row }) => KIND_LABELS[row.original.kind] ?? row.original.kind },
     {
-      id: "state", accessorKey: "state", meta: { label: "State" }, header: "State",
-      cell: ({ row }) => (
-        <div className="space-y-1 min-w-[12rem]">
-          <StateBadge state={row.original.state} />
-          {row.original.state === "held" && <p className="text-xs whitespace-nowrap">until {formatExact(row.original.hold_ends_at)}</p>}
-          {row.original.state === "refused" && <p className="text-xs">{refusalText(row.original.refusal)}</p>}
-        </div>
-      ),
+      id: "request", accessorKey: "kind", meta: { label: "Request" }, header: "Request",
+      cell: ({ row }) => {
+        const request = row.original;
+        return (
+          <div className="max-w-[11rem] space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{KIND_LABELS[request.kind] ?? request.kind}</span>
+              <StateBadge state={request.state} />
+            </div>
+            {request.state === "held" && <p className="text-xs">until {formatExact(request.hold_ends_at)}</p>}
+            {request.state === "refused" && <p className="text-xs">{refusalText(request.refusal)}</p>}
+            <p className="text-xs text-muted-foreground">
+              {request.decided_at ? <>Decided <RelativeTime value={request.decided_at} now={now} /></> : "Not decided yet"}
+            </p>
+          </div>
+        );
+      },
     },
-    { id: "requested_by", accessorKey: "requested_by", meta: { label: "Requested by", hideable: true }, header: "Requested by", cell: ({ row }) => row.original.requested_by ?? "the system" },
     {
-      id: "reason", accessorKey: "reason", meta: { label: "Reason", hideable: true }, header: "Reason",
-      cell: ({ row }) => <span className="block min-w-[10rem] max-w-[16rem] whitespace-pre-wrap break-words">{row.original.reason || "—"}</span>,
+      id: "requested", accessorKey: "created_at", meta: { label: "Requested", hideable: true }, header: "Requested",
+      cell: ({ row }) => {
+        const request = row.original;
+        return (
+          <div className="max-w-[12rem] space-y-1">
+            <p className="wrap-anywhere">{request.requested_by ?? "the system"}</p>
+            <p className="text-xs text-muted-foreground"><RelativeTime value={request.created_at} now={now} /></p>
+            <p className="text-xs line-clamp-3 whitespace-pre-wrap wrap-anywhere" title={request.reason || undefined}>{request.reason || "—"}</p>
+          </div>
+        );
+      },
     },
-    { id: "created_at", accessorKey: "created_at", meta: { label: "Created", hideable: true }, header: "Created", cell: ({ row }) => <span className="whitespace-nowrap"><RelativeTime value={row.original.created_at} now={now} /></span> },
-    { id: "decided_at", accessorKey: "decided_at", meta: { label: "Decided", hideable: true }, header: "Decided", cell: ({ row }) => <span className="whitespace-nowrap"><RelativeTime value={row.original.decided_at} now={now} empty="not yet" /></span> },
   ];
 }
 
+/**
+ * The files list in the client sheet, condensed the same way: "File" holds the version, its state, the package and
+ * the enabled feature count; "Validity" holds when it was issued, when it expires and the signing key (short; the
+ * whole fingerprint on hover).
+ */
 function fileColumns(now: Date): ColumnDef<FeatureFile, unknown>[] {
   return [
-    { id: "version", accessorKey: "version", meta: { label: "Version" }, header: "Version", cell: ({ row }) => <span className="tabular-nums">{row.original.version}</span> },
-    { id: "issued_at", accessorKey: "issued_at", meta: { label: "Issued", hideable: true }, header: "Issued", cell: ({ row }) => <span className="whitespace-nowrap"><RelativeTime value={row.original.issued_at} now={now} /></span> },
-    { id: "expires_at", accessorKey: "expires_at", meta: { label: "Expires", hideable: true }, header: "Expires", cell: ({ row }) => <span className="whitespace-nowrap"><RelativeTime value={row.original.expires_at} now={now} /></span> },
-    { id: "state", accessorKey: "state", meta: { label: "State" }, header: "State", cell: ({ row }) => <span className="whitespace-nowrap">{FILE_STATE_LABELS[row.original.state] ?? row.original.state}</span> },
     {
-      id: "fingerprint", accessorKey: "signer_fingerprint", meta: { label: "Key", hideable: true }, header: "Key",
-      cell: ({ row }) => <code title={row.original.signer_fingerprint} className="whitespace-nowrap text-xs">{shortFingerprint(row.original.signer_fingerprint)}</code>,
+      id: "file", accessorKey: "version", meta: { label: "File" }, header: "File",
+      cell: ({ row }) => {
+        const file = row.original;
+        const count = file.enabled.length;
+        return (
+          <div className="max-w-[12rem] space-y-1">
+            <p className="font-medium">Version <span className="tabular-nums">{file.version}</span></p>
+            <p className="text-xs">{FILE_STATE_LABELS[file.state] ?? file.state}</p>
+            <p className="text-xs text-muted-foreground">
+              {file.package_name ? `${file.package_name}, version ${file.package_version}` : "A custom set"}
+              {" · "}<span className="tabular-nums">{count}</span> {count === 1 ? "feature" : "features"}
+            </p>
+          </div>
+        );
+      },
     },
     {
-      id: "package", accessorKey: "package_name", meta: { label: "Package", hideable: true }, header: "Package",
-      cell: ({ row }) => <span className="whitespace-nowrap">{row.original.package_name ? `${row.original.package_name}, version ${row.original.package_version}` : "A custom set"}</span>,
+      id: "validity", accessorKey: "issued_at", meta: { label: "Validity", hideable: true }, header: "Validity",
+      cell: ({ row }) => {
+        const file = row.original;
+        return (
+          <div className="space-y-1 text-xs">
+            <p>Issued <RelativeTime value={file.issued_at} now={now} /></p>
+            <p>Expires <RelativeTime value={file.expires_at} now={now} /></p>
+            <p className="whitespace-nowrap">Key <code title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
+          </div>
+        );
+      },
     },
-    { id: "enabled", accessorFn: (file) => file.enabled.length, meta: { label: "Features", hideable: true, className: "text-center" }, header: "Features", cell: ({ getValue }) => <span className="tabular-nums">{String(getValue())}</span> },
   ];
 }
 
@@ -330,7 +372,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
           <div className="space-y-2" role="group" aria-labelledby="signing-requests-heading">
             <ListHeading id="signing-requests-heading">Signing requests</ListHeading>
             <CrmDataTable label="Signing requests" noun="requests" data={rows} columns={requestCols} getRowId={(row) => row.id}
-              loading={false} fetching={false} count={rows.length} page={1} hasNext={false} hasPrevious={false} onPage={() => undefined} />
+              loading={false} fetching={false} count={rows.length} page={1} hasNext={false} hasPrevious={false} onPage={() => undefined} stickyFooter={false} />
           </div>
         </>
       )}
@@ -338,7 +380,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
         <ListHeading id="signed-files-heading">Signed files</ListHeading>
         {files.error ? <QueryError title="Could not load the signed files" error={files.error} retry={files.refetch} /> : (
           <CrmDataTable label="Signed files" noun="files" data={files.currentData?.results ?? []} columns={fileCols} getRowId={(row) => row.id}
-            loading={!files.currentData} fetching={false} count={files.currentData?.results.length ?? 0} page={1} hasNext={false} hasPrevious={false} onPage={() => undefined} />
+            loading={!files.currentData} fetching={false} count={files.currentData?.results.length ?? 0} page={1} hasNext={false} hasPrevious={false} onPage={() => undefined} stickyFooter={false} />
         )}
       </div>
     </section>
