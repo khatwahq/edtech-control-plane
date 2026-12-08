@@ -514,13 +514,13 @@ def test_every_key_is_in_the_catalog_and_released(requester, key):
     assert _refusal(make_request(requester, client, [A, "ai_speaking", "exams"])) == "set_unreleased_feature"
 
 
-def test_archived_held_and_rotation_are_refused(requester, key):
+def test_archived_and_held_are_refused(requester, key):
     archived = make_client(status=Client.Status.ARCHIVED)
     assert _refusal(make_request(requester, archived)) == "client_archived"
     held = make_client()
     FeaturesHold.objects.create(client=held, reason="restore")  # guard: unscoped-ok: test
     assert _refusal(make_request(requester, held)) == "client_on_hold"
-    assert _refusal(make_request(None, make_client(), kind="rotation")) == "rotation_not_built"
+    # a rotation is built (P-ROT): its refusals and S-V7 are in test_signer_rotation.py and test_rotation_vector.py
 
 
 def test_suspended_mode_follows_the_status_only(requester, key, django_capture_on_commit_callbacks):
@@ -703,11 +703,3 @@ def test_two_requests_signed_at_once_give_one_file_and_one_pending_refusal(setti
     [thread.join() for thread in threads]
     assert sorted(results) == ["refused", "signed"]
     assert FeatureFile.objects.filter(client=client).count() == 1  # guard: unscoped-ok: test
-
-
-@pytest.mark.skip(
-    reason="S-V7 waits for P-ROT: the platform's signed rotation file (design/signer.md §6.1) is not built"
-)
-def test_rotation_files():
-    """S-V7: a rotation file accepted when signed by the trusted key; refused when signed by another key or naming
-    another client; a later file signed by the old key refused."""

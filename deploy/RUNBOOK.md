@@ -408,8 +408,10 @@ P-ROT; design/signer.md §6.4); delivery comes with PR 3h. `an active key exists
 
 The owner's old key (the one on his computer) is never imported. Its **public** key is stored verify-only, so the
 panel can read what a migrated server still runs (design/signer.md §5, §6.4): `... features_key add-external <its public
-key>`. Other actions: `features_key show` (states and fingerprints), `features_key retire <fingerprint>`. Rotation
-(`generate --next` and the rotation files) waits for the platform's P-ROT.
+key>`. Other actions: `features_key show` (states and fingerprints), `features_key retire <fingerprint>`. A planned
+rotation (design/signer.md §6.2, §6.5) is `features_key generate --next`, then `features_key rotate --all`. Each
+client's rotation is held 1 h, then signed with its paired file. Nothing delivers them until PR 3h, so do not start a
+rotation before 3h is live.
 
 ## 15. Store the audit anchor off the server
 
