@@ -65,8 +65,10 @@ const serviceCodes = new Set([
   ...all(services, /else "([a-z_]+)"\n/g),
 ]);
 
-/** What the ssh-worker's channel refuses with before anything runs. */
-const channelCodes = new Set([...all(remote, /RemoteRefused\("([a-z_]+)"\)/g), ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g)]);
+/** What the ssh-worker's channel refuses with before anything runs. A features file's own refusals (remote's
+ * `_features_file`, PR 3h) never end a deployment: the features delivery map covers them (packages/refusals.ts). */
+const FEATURES_ONLY = new Set(all(remote.slice(remote.indexOf("def _features_file("), remote.indexOf("\ndef ", remote.indexOf("def _features_file(") + 1)), /RemoteRefused\("([a-z_]+)"\)/g));
+const channelCodes = new Set([...all(remote, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !FEATURES_ONLY.has(code)), ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g)]);
 const registryCodes = new Set(all(registry, /RegistryRefused\("([a-z_]+)"\)/g));
 
 /** Deployment.State's values (models.py: the State class inside Deployment, up to its ApprovalRule). */
@@ -79,6 +81,7 @@ function missing(codes: Iterable<string>, has: (code: string) => boolean): strin
 
 describe("the deploy screen's codes cover the backend's", () => {
   it("finds the codes in the backend files (the patterns still match)", () => {
+    expect([...FEATURES_ONLY].sort()).toEqual(["file_not_for_server", "file_not_found", "file_too_large"]);
     expect(precheckCodes).toContain("live_gate_closed");
     expect(precheckCodes).toContain("features_file_not_confirmed");
     expect(precheckCodes).toContain("support_ended_policy_stop");

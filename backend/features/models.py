@@ -196,7 +196,9 @@ class SigningRequest(BaseModel):
 class FeatureFile(BaseModel):
     """A signed features file (design/phase-3.md §3.5): the exact bytes the platform verifies (``content``: signed,
     not secret), their sha256 and what they say. Written by the signer only, with its ``SignEvent``, in one
-    transaction. ``version`` is unique per client and always increases. ``signed`` until 3h delivers it."""
+    transaction. ``version`` is unique per client and always increases. ``signed`` until it is delivered
+    (``deployments.delivery``, PR 3h): ``delivered`` once an installer saw it, ``confirmed`` once every server of the
+    client in service confirmed it (older files ``superseded``), ``failed`` when an installer refused it."""
 
     class State(models.TextChoices):
         SIGNED = "signed"
@@ -312,6 +314,8 @@ class SignEvent(BaseModel):
         ROTATION_CONFIRMED = "features.rotation_confirmed"
         ROTATION_FAILED = "features.rotation_failed"
         ROTATION_FINISHED = "features.rotation_finished"
+        RENEWAL_REQUESTED = "features.renewal_requested"  # the host command features_renew (PR 3h)
+        MAC_KEY_RETIRED = "features.mac_key_retired"  # features_key mac-retired (design/signer.md §6.4 step 4)
 
     class Actor(models.TextChoices):
         HOST = "host"

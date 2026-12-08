@@ -8,12 +8,15 @@
     ... features_key show
     ... features_key retire <fingerprint>
     ... features_key add-external <public key>   # the owner's old public key, verify-only (§6.4)
+    ... features_key mac-retired <fingerprint>   # record that the owner destroyed the Mac key (§6.4 step 4)
 
 It prints public keys and fingerprints only. The private key is generated inside ``features.signer``, encrypted with
 SIGN_KEK at once and never printed, logged or written anywhere else. ``rotate`` writes rotation requests only: the
 signer holds each one for ``FEATURES_HOLD_MINUTES`` (every Owner told), then signs the rotation file with the active key
-and the paired features file with the next key. Delivery, confirmation and the switch of keys are PR 3h's. System
-checks are skipped: the signer has no DATA_KEK by design, which the vault check would report.
+and the paired features file with the next key. Delivering a rotation is not built (the platform has not agreed how
+two envelopes go on one stdin, P-ROT Q7(b)). ``mac-retired`` only records, in the audit trail, that the owner destroyed
+the Mac key: the panel never held it, and a fingerprint of one of the panel's own keys is refused. System checks are
+skipped: the signer has no DATA_KEK by design, which the vault check would report.
 """
 
 from django.core.management.base import BaseCommand, CommandError
@@ -34,6 +37,8 @@ MESSAGES = {
     "client_archived": "the client is archived",
     "nothing_to_rotate": "the client's server has installed no panel file yet: nothing to rotate",
     "request_pending": "a signing request of this client is waiting (pending or held): decide or cancel it first",
+    "bad_fingerprint": "not a key fingerprint (sha256: and 64 lowercase hex characters)",
+    "panel_key": "this fingerprint is one of the panel's own keys, not the Mac key: nothing was recorded",
 }
 
 
@@ -42,8 +47,10 @@ class Command(BaseCommand):
     requires_system_checks: list = []
 
     def add_arguments(self, parser):
-        parser.add_argument("action", choices=["generate", "show", "retire", "add-external", "rotate"])
-        parser.add_argument("value", nargs="?", help="retire: the fingerprint; add-external: the public key")
+        parser.add_argument("action", choices=["generate", "show", "retire", "add-external", "rotate", "mac-retired"])
+        parser.add_argument(
+            "value", nargs="?", help="retire, mac-retired: the fingerprint; add-external: the public key"
+        )
         parser.add_argument("--next", action="store_true", dest="next_key", help="generate: the next key")
         parser.add_argument("--client", dest="client", help="rotate: the client's slug")
         parser.add_argument("--all", action="store_true", dest="every", help="rotate: every client with a panel file")
@@ -65,6 +72,9 @@ class Command(BaseCommand):
                 self.stdout.write(f"{row.state} features signing key, fingerprint {row.fingerprint}")
                 self.stdout.write(f"public key (FEATURES_PUBLIC_KEY): {row.public_key}")
                 self.stdout.write("Copy SIGN_KEK offline (RUNBOOK step 10) before the first signing.")
+            elif action == "mac-retired":
+                signer.record_mac_retired(self._value(value))
+                self.stdout.write(f"recorded: the Mac key {value.strip()} was destroyed (audit trail only)")
             elif action == "retire":
                 row = signer.retire_key(self._value(value))
                 self.stdout.write(f"retired {row.fingerprint}: never used to sign again; still verifies old files")
@@ -93,7 +103,7 @@ class Command(BaseCommand):
 
     def _value(self, value):
         if not value:
-            raise CommandError("give the fingerprint (retire) or the public key (add-external)")
+            raise CommandError("give the fingerprint (retire, mac-retired) or the public key (add-external)")
         return value
 
     def _show(self):
