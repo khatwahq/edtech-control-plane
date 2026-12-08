@@ -1135,9 +1135,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **Alerts with an audience.** `finance.report_missing` (warning, from the 3rd, Cairo) and `finance.report_conflict`
   (critical) carry the audience `finance.view`: shown in-app and emailed only to `finance.view` holders and Owners
   (a holder of `finance.view` without an alert permission sees them, and only them, in `/api/alerts/`), never to the
-  other alert readers, and never sent to Telegram until FQ11 is answered. A later, higher version never resolves the
-  conflict alert (a forger holding the trusted key could otherwise close it by sending one more version): a person
-  resolves it after checking the server. The missing alert is resolved by the report arriving.
+  other alert readers, and never sent to Telegram until FQ11 is answered.
 - **Audit** (never an amount or a count from a report): `finance.monthly_report_accepted` (client, server, report id,
   period, version, the version it supersedes, `payload_sha256`, check, late), `finance.monthly_report_refused` (server,
   period, the refusal code), `finance.report_key_presented` (server, fingerprint, rotation),

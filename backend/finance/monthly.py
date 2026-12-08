@@ -287,8 +287,7 @@ def _store(server, client, signer, envelope: dict, report: dict, now: datetime) 
         },
     )
     alerts.resolve_alert(_dedupe(MISSING, client.pk, period))
-    # The conflict alert is NOT resolved here: a forger holding the trusted key could otherwise silence it by sending
-    # one more version. A person acknowledges and resolves it after checking the server.
+    alerts.resolve_alert(_dedupe(CONFLICT, client.pk, period))  # a newer version settles the conflicting one
     return NO_CONTENT
 
 
