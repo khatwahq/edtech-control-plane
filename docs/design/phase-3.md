@@ -152,9 +152,8 @@ Checked against the platform's verifier (`backend/core/feature_file.py`); the pa
   `0` valid (or no file), `1` invalid, `2` valid but fewer than `--warn-days` days left (default 30), `3` no file with
   `--require-file`. The relative-threshold change the proposal asked for is not needed: callers pass `--warn-days 10`.
 - **No interim signer** (owner, 2026-12-08: signing off the owner's computer was a day-one requirement). The panel's
-  `signer` is the only signer from the first file on; until PR 3h delivers over SSH, a panel-signed file reaches a
-  server through an Owner host command and the manual root install of platform:TESTING_AND_DEPLOYMENT_GUIDE.md §4.1
-  ([signer.md](signer.md) §4, proposal S2).
+  `signer` is the only signer from the first file on, and the owner's existing key is retired by a migration, never
+  imported ([signer.md](signer.md) §6.4; a pre-3h path only if needed, S5).
 
 The panel's tests include a shared test vector committed to both repositories: a panel-signed file that the platform's
 verifier accepts, and the same file with one byte changed that it refuses.
@@ -376,7 +375,7 @@ everything), controlled per client from the panel.
    `features install`, then the first deploy; the guard in 5 refuses a first deploy without it.
 7. **Roll-out order**: the release that gates all modules must not reach a server without a valid file. So the guard
    (5) ships in a release before it, and every server gets a valid file with its current package (signed by the panel's
-   `signer`, installed through [signer.md](signer.md) §4 until PR 3h) before that release is deployed.
+   `signer`, delivered by PR 3h, [signer.md](signer.md) §10) before that release is deployed.
 
 ## 4. Suspending a client (C4)
 
