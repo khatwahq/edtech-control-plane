@@ -679,7 +679,10 @@ Added after review:
 | `clients.create` / `clients.archive` | all | |
 | `clients.go_live` (uat → live) | all, own | **yes** |
 | `contacts.view` / `contacts.edit`, `notes.view` / `notes.create`, `todos.manage` | all, own | |
-| `contracts.view` / `contracts.manage`, `subscriptions.view` / `subscriptions.manage`, `payments.view` / `payments.record` | all, own | |
+| `finance.view` (a client's contract, plan and commission terms; invoices and payments later; never its sales without `clients.business_metrics`) | all | |
+| `finance.manage` (contracts, versions, commission terms; later drafts, issue, void, credit notes, adjustments, rates) | all | **yes** |
+| `finance.record_payment` (record a payment or a reversal; reserved until F4) | all | |
+| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; reserved until F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
@@ -701,6 +704,9 @@ Added after review:
 | `portal_users.manage` | all, own | **yes** |
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
+
+The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
+never registered in code (design/finance.md §7.1; as built §6.2o).
 
 **Built in PR 3f (the deploy engine).** `deploy.uat`, `deploy.live` and `deploy.approve` are registered, dangerous,
 with the scope `all` only (`own` waits for a meaning of "own" for deployments). Requesting needs the stage's
@@ -1079,6 +1085,37 @@ purpose: **`features.deliver`**. No new permission: delivering needs **`features
 - **Alerts** (critical, Telegram): a delivery that failed, a mismatch, a renewal not confirmed 1 h after the 10-days
   point, again at 3 days left, and an expired file; each deduplicated per client and cause, resolved on confirmation.
 
+### 6.2o As built in PR F1 (finance: contracts, no screen; design/finance.md §7)
+
+`finance/permission_catalog.py` registers four permissions, scope **`all` only** (a client has no account-manager field
+yet). No role holds them at install except the Owner (who holds everything); who else gets them is FQ8.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read contracts, versions and commission terms (`GET /api/finance/contracts/`, `?client=<id>`, `…/<id>/`) | `finance.view` (or `finance.manage`), through `for_user` | — |
+| record a contract with its first version (`POST /api/finance/contracts/`) | `finance.manage` + step-up `finance.contract` | a client that exists and is not archived (404, 409 `archived`); a number unique per client (409 `number_taken`); no overlap with the client's earlier contracts (409 `contract_overlap`); the client's support end not before the start (409 `support_before_contract`); a known package (400 `unknown_package`) |
+| add a version (`POST …/<id>/versions/`) | `finance.manage` + step-up | the contract's version (428 `version_required`, 409 `stale_version`); a start strictly after the newest version's (409 `version_overlap`); not an ended contract (409 `contract_ended`) |
+| end a contract (`POST …/<id>/end/`) | `finance.manage` + step-up | the contract's version; a reason; once (409 `already_ended`); on or after the newest version's start (400 `ends_before_version`) |
+
+- `finance.record_payment` and `finance.revenue` are registered and **reserved** (F4, F8): no code uses them yet.
+- `finance.manage` is **dangerous**: a grant waits 24 h, losing it ends the holder's sessions, and every write needs a
+  fresh step-up (single use, spent only on a write that would happen). A refusal (403) is audited as refused.
+- **Append-only.** Versions and commission terms are never updated or deleted (model, queryset and database triggers);
+  a change of terms is a new version. A contract keeps its client, number and end (a trigger).
+- **No default rate** anywhere (code, settings, migrations; guard tests), and no float in `finance` (a guard test).
+  Inputs take amounts and rates as JSON integers only; nothing is rounded. `payment_terms_days` is not accepted
+  until FQ7 is answered.
+- **No sales figure** (decision 33): F1 stores and shows contract terms only; nothing in an answer is a client's
+  orders or revenue.
+- **Audit** (never an amount, a rate or a free text; `audit.view` holders are not finance readers):
+  `finance.contract_created` (client id, `client_dates_changed`), `finance.contract_version_created` (client id,
+  contract id, version number), `finance.commission_terms_set` (version id, model, `has_rate`),
+  `finance.contract_ended` (client id, `reason_given`, `client_dates_changed`).
+- **The client's dates.** Once a client has a contract, `contract_start` and `contract_end` are finance's mirror: fleet
+  refuses a direct edit (409 `contract_managed_by_finance`).
+- **Suspension stays a person's act.** An import-linter contract forbids `finance` importing `features`, `remote`,
+  `deployments` or a network client.
+
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
 | Action | Who | Server checks |
@@ -1111,11 +1148,11 @@ from a manual record.
 | Role | Holds |
 | --- | --- |
 | **Owner** (system) | everything |
-| **Admin** | users, roles, sessions, settings; all `clients.*` except `clients.live_approval`, contacts, notes, todos, contracts, subscriptions, payments, `support_policy.manage`, `pipeline.configure`; `servers.view`, `releases.view`, `alerts.*`, `audit.view`. **No `deploy.*`, no `servers.bootstrap/secrets/decommission`** |
+| **Admin** | users, roles, sessions, settings; all `clients.*` except `clients.live_approval`, contacts, notes, todos, `support_policy.manage`, `pipeline.configure`; `servers.view`, `releases.view`, `alerts.*`, `audit.view`. **No `deploy.*`, no `servers.bootstrap/secrets/decommission`** |
 | **Operator** | `clients.view`, `notes.*`; `servers.view/manage/bootstrap`; `releases.*`; `deploy.uat`, `deploy.live`, `deploy.approve`; `alerts.*` |
 | **Viewer** | every `.view` except `audit.view` and `users.view` |
 
-`servers.secrets`, `servers.decommission` and `clients.live_approval` are Owner-only at install. **Admin holds
+`servers.secrets`, `servers.decommission`, `clients.live_approval` and every `finance.*` permission are Owner-only at install (finance: design/finance.md §7.1, FQ8; Admin's "all `clients.*`" and Viewer's "every `.view`" do not include `finance.*`). **Admin holds
 `clients.suspend`** (phase 3) through "all `clients.*` except `clients.live_approval`": intended (decision 32 C). It is
 a dangerous permission, so a new grant of it, like `features.manage` and `features.sign`, takes effect after 24 h (decision 32 B, rule 6).
 Account manager, Sales and Finance roles are in the Later list; an Admin can create them at any time.

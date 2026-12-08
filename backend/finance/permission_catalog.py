@@ -1,0 +1,32 @@
+"""finance's permissions, discovered by rbac at startup (rbac/catalog.py). design/finance.md §7.1: they replace catalog
+v0's planned ``contracts.*``, ``subscriptions.*`` and ``payments.*`` rows, which were never registered. Scope ``all``
+only: a client has no account-manager field yet. Owners hold them through the system role; no other role gets them
+at install (FQ8 is the owner's).
+
+- ``finance.view``: read a client's contracts, their versions and commission terms (F1); invoices, credit notes and
+  payments later. Never a client's sales: the commission base and amount also need ``clients.business_metrics``
+  (decision 33), and F1 shows no sales figure at all.
+- ``finance.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write): contracts,
+  contract versions and their commission terms (F1); drafts, issue, void, credit notes, adjustments, rates later.
+- ``finance.record_payment`` and ``finance.revenue``: registered now so the catalog is complete; reserved until the PR
+  that uses them (F4, F8).
+"""
+
+PERMISSIONS = [
+    {"key": "finance.view", "label": "See a client's contract, plan and commission terms (never its sales figures)"},
+    {
+        "key": "finance.manage",
+        "label": "Record a client's contracts, contract versions and commission terms",
+        "dangerous": True,
+    },
+    {
+        "key": "finance.record_payment",
+        "label": "Record a payment received from a client, or reverse one",
+        "reserved": "recording payments is built by PR F4 (design/finance.md §1.3)",
+    },
+    {
+        "key": "finance.revenue",
+        "label": "See the revenue dashboard (also needs clients.business_metrics)",
+        "reserved": "the revenue dashboard is built by PR F8 (design/finance.md §6)",
+    },
+]

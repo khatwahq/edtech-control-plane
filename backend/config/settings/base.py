@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "remote",
     "features",
     "deployments",
+    "finance",
 ]
 
 MIDDLEWARE = [
