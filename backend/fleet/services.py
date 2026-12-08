@@ -37,6 +37,8 @@ from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 from vault import services as vault
 
+from .eligibility import Eligibility
+from .eligibility import update_eligibility as _update_eligibility
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     CLIENT_READERS,
@@ -954,6 +956,34 @@ def set_installed(actor, server: Server, *, release_id, version: int | None, req
                 details={"previous_release_id": before},
             )
     return server
+
+
+def update_eligibility(client: Client) -> Eligibility:
+    """Whether ``client`` may receive updates today (decision 23): enforced by the deploy engine (PR 3f)."""
+    return _update_eligibility(client)
+
+
+def record_deployed(server_id, release_id) -> bool:
+    """The deploy engine (PR 3f, default worker) records what a verified deployment left running: the server's
+    installed release, as the system. True when it changed."""
+    with transaction.atomic():
+        server = _lock_server(server_id)
+        if server.installed_release_id == release_id:
+            return False
+        previous = server.installed_release_id
+        server.installed_release_id = release_id
+        server.installed_recorded_at = timezone.now()
+        server.version += 1
+        server.save(update_fields=["installed_release", "installed_recorded_at", "version", "updated_at"])
+        _record(
+            "servers.installed_set",
+            None,
+            audit.SYSTEM,
+            target_type="server",
+            target_id=server.pk,
+            details={"release_id": str(release_id), "previous_release_id": str(previous) if previous else None},
+        )
+    return True
 
 
 # --- server cost (servers.costs) and maintenance (servers.manage) -----------------------------------------------------
