@@ -58,6 +58,11 @@ class Release(BaseModel):
     release_json_sha256 = models.CharField(max_length=64, blank=True, default="")
     mirror_state = models.CharField(max_length=10, choices=MirrorState.choices, blank=True, default=MirrorState.NONE)
     mirrored_at = models.DateTimeField(null=True, blank=True)
+    # The run under way (releases.mirroring): set when a run starts, cleared when it ends. Only the run that holds it
+    # records a result; a second run is refused while it is set; the sweep fails a run still holding it past the
+    # task's hard time limit (a SIGKILL skips the run's own ending).
+    mirror_run_id = models.UUIDField(null=True, blank=True)
+    mirror_started_at = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(ReleaseQuerySet)()
 
@@ -73,6 +78,11 @@ class Release(BaseModel):
             models.CheckConstraint(
                 condition=Q(mirror_state__in=["", "mirrored", "failed", "refused"]),
                 name="releases_release_mirror_state_fixed",
+            ),
+            models.CheckConstraint(
+                condition=Q(mirror_run_id__isnull=True, mirror_started_at__isnull=True)
+                | Q(mirror_run_id__isnull=False, mirror_started_at__isnull=False),
+                name="releases_release_mirror_run_marker",
             ),
         ]
 

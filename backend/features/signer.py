@@ -8,7 +8,9 @@ database column other than ``SigningKey.private_ciphertext``.
 
 What the signer does with a ``SigningRequest`` (``sign``), under the client's row lock:
 
-1. re-reads the request, and re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and
+1. re-reads the request, refuses it if a decision is recorded for it (cancelled, signed or refused: the append-only
+   audit log or its own outbox, never the row's state, which ``web`` can write back; ``recorded_decision``), and
+   re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and
    holds ``features.sign``; the step-up was fresh **when the request was made**; every key is in the catalog and
    released; the client is not archived and not on hold; the ``suspended_mode`` rule; the pending rule; the size;
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
@@ -866,6 +868,10 @@ def sign(request_id) -> str:
         if req.state not in (State.PENDING, State.HELD):
             return req.state
         now = timezone.now()
+        decided = recorded_decision(req)
+        if decided is not None:
+            _refuse_revived(req, client, decided)
+            return decided
         try:
             if not sign_kek_configured():
                 raise Refusal("sign_kek_missing", alert=True)
@@ -886,6 +892,75 @@ def sign(request_id) -> str:
             _refuse(req, client, refusal, now)
             return State.REFUSED
     return State.SIGNED
+
+
+# --- a decided request stays decided (PR #55 re-verify, PR #59 review note) ------------------------------------------
+#
+# ``web`` can write the request row (T5): it could set a cancelled request back to ``held`` with its old seal and
+# content unchanged, and the seal would still be valid, undoing an Owner's cancel. The row's state is therefore not
+# what says a request is decided. Before it acts, the signer looks for a record of a decision that ``web`` cannot take
+# back: the audit log, which is append-only for every database client of the application (audit migration 0002).
+# - A cancel is recorded there by ``web`` in the cancel's own transaction (``features.sign_cancelled``, success): an
+#   Owner's cancel that committed has its event, whatever happens to the row afterwards, and the signer need not have
+#   seen the request cancelled.
+# - The signer's own decisions (signed, refused) are in its outbox (``SignEvent``) until the worker chains them into
+#   the log, and a signed request also has its file.
+# A record can only make the signer refuse, never sign, so a forged one is at worst a refusal. A request found decided
+# is set back to its recorded state, refused with a critical alert (something rewrote the row), and never signed.
+
+_DECISIONS = (
+    ("features.sign_cancelled", audit.SUCCESS, State.CANCELLED),
+    ("features.file_signed", audit.SUCCESS, State.SIGNED),
+    ("features.rotation_signed", audit.SUCCESS, State.SIGNED),
+    ("features.sign_refused", audit.REFUSED, State.REFUSED),
+)
+_OWN_DECISIONS = {
+    SignEvent.Action.FILE_SIGNED: State.SIGNED,
+    SignEvent.Action.ROTATION_SIGNED: State.SIGNED,
+    SignEvent.Action.SIGN_REFUSED: State.REFUSED,
+}
+REVIVED = "already_decided"
+
+
+def recorded_decision(req: SigningRequest) -> str | None:
+    """The state a decision recorded for this request gave it (cancelled, signed or refused), or None when none is
+    recorded: what the signer trusts instead of the row's own state."""
+    request_id = str(req.pk)
+    for action, outcome, state in _DECISIONS:
+        if audit.recorded(action, outcome=outcome, request_id=request_id):
+            return state
+    # guard: unscoped-ok: the files signed for this request
+    if FeatureFile.objects.filter(request_id=req.pk).exists():
+        return State.SIGNED
+    # guard: unscoped-ok: the rotation file signed for this request
+    if RotationFile.objects.filter(request_id=req.pk).exists():
+        return State.SIGNED
+    # guard: unscoped-ok: the signer's own outbox rows about this request, not chained yet
+    rows = SignEvent.objects.filter(action__in=list(_OWN_DECISIONS), details__request_id=request_id)
+    own = set(rows.values_list("action", flat=True))
+    for action, state in _OWN_DECISIONS.items():
+        if action in own:
+            return state
+    return None
+
+
+def _refuse_revived(req: SigningRequest, client: Client, decided: str) -> None:
+    req.state = decided
+    req.save(update_fields=["state", "updated_at"])
+    _event(
+        "features.sign_refused",
+        actor="system",
+        target_type="client",
+        target_ref=client.pk,
+        outcome=audit.REFUSED,
+        details={"request_id": req.pk, "kind": req.kind, "refusal": REVIVED},
+        alert_kind=REFUSAL_ALERT,
+        alert_text=(
+            f"A features signing request for {client.name} ({client.slug}) that was already {decided} was set back "
+            "to waiting: refused, never signed. Only the panel's database can do that; check who wrote it."
+        ),
+        alert_dedupe=f"{REFUSAL_ALERT}:request:{req.pk}:{REVIVED}",
+    )
 
 
 def sign_due(limit: int = 200) -> int:

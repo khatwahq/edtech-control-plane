@@ -14,14 +14,21 @@ import http.client
 import inspect
 import json
 import logging
+import os
 import stat
 import subprocess
+import tempfile
+import time
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from billiard.exceptions import SoftTimeLimitExceeded
 from django.apps import apps
+from django.conf import settings as django_settings
 from django.core.management import CommandError, call_command
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
+from django.utils import timezone
 
 from audit.models import AuditEvent
 from config.celery import app as celery_app
@@ -815,6 +822,279 @@ def test_mirror_needed_with_nothing_needed(configured, capsys):
     make_release()
     call_command("mirror_needed")
     assert "nothing needed" in capsys.readouterr().out
+
+
+# --- the review notes of PR #54 (hardening) ---------------------------------------------------------------------------
+# 1. one run at a time: a second run is refused while one is under way, and a run that started before another's
+#    success never moves ``mirrored`` back to ``failed``; 3. the soft time limit is a recorded failure, and the sweep
+#    fails a run the hard limit killed and removes the auth file directory it left, nothing else; 4. a refusal's alert
+#    is per cause.
+
+BACKEND = ("edtech/edtech-backend", TAG)
+
+
+def _during_the_copy(monkeypatch, skopeo, action):
+    """Runs ``action`` once, when the run under test reaches its first copy (its mark is held by then)."""
+    original, fired = skopeo.run, []
+
+    def run(argv, *, env, timeout):
+        if argv[3] == "copy" and not fired:
+            fired.append(True)
+            action()
+        return original(argv, env=env, timeout=timeout)
+
+    monkeypatch.setattr(mirror, "run", run)
+    return fired
+
+
+# --- PR #54 review note 1: one run at a time ---------------------------------------------------------------------
+
+
+def test_a_second_run_is_refused_while_one_is_under_way(configured, monkeypatch):
+    github, skopeo = configured
+    github.serve(release_json(()))
+    row = make_release()
+    refused = []
+
+    def second_run():
+        with pytest.raises(mirroring.Refused, match="mirror_running") as exc:
+            mirroring.run(row.pk)
+        refused.append(exc.value)
+        row.refresh_from_db()
+        assert row.mirror_state == MirrorState.NONE and row.mirror_run_id is not None  # the first run's mark stays
+
+    fired = _during_the_copy(monkeypatch, skopeo, second_run)
+    mirroring.run(row.pk)
+    assert fired and refused and not refused[0].integrity
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.MIRRORED
+    assert row.mirror_run_id is None and row.mirror_started_at is None  # the mark is cleared when the run ends
+    assert len(skopeo.copies()) == 1  # the second run copied nothing
+    (event,) = events("release.mirror_refused")
+    assert event.details["refusal"] == "mirror_running" and event.details["integrity"] is False
+    assert not open_alerts(mirroring.FAILED_ALERT) and not open_alerts(mirroring.REFUSED_ALERT)
+
+
+def test_a_run_that_started_before_a_success_never_moves_mirrored_back_to_failed(configured, monkeypatch):
+    """Run A starts; it outlives the stale window (as a hard-killed run would); run B succeeds meanwhile; then A
+    fails. The release stays mirrored and no warning opens."""
+    github, skopeo = configured
+    github.serve(release_json(()))
+    row = make_release()
+    original = skopeo.run
+    state = {"b_started": False, "a_failing": False}
+
+    def racing(argv, *, env, timeout):
+        if argv[3] == "copy" and not state["b_started"]:
+            state["b_started"] = True
+            old = timezone.now() - mirroring.STALE_AFTER - timedelta(minutes=1)
+            Release.objects.filter(pk=row.pk).update(mirror_started_at=old)  # guard: unscoped-ok: a test's setup
+            mirroring.run(row.pk)  # run B: takes the stale mark and succeeds
+            row.refresh_from_db()
+            assert row.mirror_state == MirrorState.MIRRORED
+            state["a_failing"] = True
+            return mirror.Ran(1, b"", b"denied: 403")  # run A's copy fails ...
+        if state["a_failing"] and argv[3] == "inspect":
+            return mirror.Ran(1, b"", b"connection refused")  # ... and so does its read-back: a failure
+        return original(argv, env=env, timeout=timeout)
+
+    monkeypatch.setattr(mirror, "run", racing)
+    with pytest.raises(mirror.MirrorError, match="registry_unreadable"):
+        mirroring.run(row.pk)  # run A
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.MIRRORED and row.mirror_run_id is None
+    assert not open_alerts(mirroring.FAILED_ALERT)
+    refusals = [e.details["refusal"] for e in events("release.mirror_refused")]
+    assert refusals == ["registry_unreadable"]  # A's failure is audited, but changes nothing
+
+
+def test_a_run_outliving_the_sweep_records_nothing_over_the_sweep(configured, monkeypatch):
+    """A host command has no time limit: if it outlives the stale window the sweep fails it; its late success is then
+    ``superseded`` and does not overwrite what a later run may record."""
+    github, skopeo = configured
+    github.serve(release_json(()))
+    row = make_release()
+
+    def swept():
+        later = timezone.now() + mirroring.STALE_AFTER + timedelta(minutes=1)
+        assert mirroring.sweep(now=later) == 1
+
+    _during_the_copy(monkeypatch, skopeo, swept)
+    with pytest.raises(mirror.MirrorError, match="superseded"):
+        mirroring.run(row.pk)
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.FAILED and row.mirror_run_id is None
+    assert [e.details["refusal"] for e in events("release.mirror_refused")] == ["no_result", "superseded"]
+    assert not events("release.mirrored")
+
+
+def test_the_api_refuses_a_mirror_request_while_a_run_is_under_way(manager, monkeypatch):
+    sent = []
+    monkeypatch.setattr(tasks.mirror_release, "delay", lambda release_id: sent.append(release_id))
+    row = make_release()
+    Release.objects.filter(pk=row.pk).update(  # guard: unscoped-ok: a test's setup
+        mirror_run_id="00000000-0000-4000-8000-000000000001", mirror_started_at=timezone.now()
+    )
+    response = manager.send("post", f"/api/releases/{row.pk}/mirror/", {})
+    assert response.status_code == 409 and response.json()["code"] == "mirror_running" and sent == []
+    # a mark past the stale window is a killed run: a new request is accepted
+    old = timezone.now() - mirroring.STALE_AFTER - timedelta(minutes=1)
+    Release.objects.filter(pk=row.pk).update(mirror_started_at=old)  # guard: unscoped-ok: a test's setup
+    assert manager.send("post", f"/api/releases/{row.pk}/mirror/", {}).status_code == 202
+
+
+def test_a_mark_and_its_start_are_set_together():
+    row = make_release()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        # guard: unscoped-ok: a test's setup
+        Release.objects.filter(pk=row.pk).update(mirror_run_id="00000000-0000-4000-8000-000000000002")
+
+
+# --- PR #54 review note 3: the soft time limit, the sweep, the stale directories --------------------------------
+
+
+def test_the_task_has_a_soft_time_limit_below_the_hard_one():
+    task = celery_app.tasks["releases.tasks.mirror_release"]
+    assert task.soft_time_limit == mirroring.SOFT_LIMIT.total_seconds()
+    assert task.time_limit == mirroring.HARD_LIMIT.total_seconds()
+    assert 0 < task.soft_time_limit < task.time_limit <= 30 * 60
+    assert mirroring.STALE_AFTER > mirroring.HARD_LIMIT
+
+
+def test_the_soft_time_limit_is_a_recorded_failure_and_the_auth_file_is_removed(configured, monkeypatch):
+    github, skopeo = configured
+    github.serve(release_json(()))
+    row = make_release()
+    seen = []
+
+    def slow(argv, *, env, timeout):
+        seen.append(Path(argv[argv.index("--authfile") + 1]))
+        if argv[3] == "copy":
+            raise SoftTimeLimitExceeded()  # what Celery raises in the task at its soft time limit
+        return skopeo.run(argv, env=env, timeout=timeout)
+
+    monkeypatch.setattr(mirror, "run", slow)
+    assert tasks.mirror_release(str(row.pk)) is None  # recorded, not raised
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.FAILED and row.mirror_run_id is None and row.mirror_started_at is None
+    (alert,) = open_alerts(mirroring.FAILED_ALERT)
+    assert alert.severity == "warning" and "time_limit" in alert.text
+    (event,) = events("release.mirror_refused")
+    assert event.details["refusal"] == "time_limit" and event.details["integrity"] is False
+    assert seen and not seen[0].exists() and not seen[0].parent.exists()
+
+
+def test_an_unexpected_error_is_recorded_and_clears_the_mark(configured, monkeypatch):
+    github, _ = configured
+    github.serve(release_json(()))
+    row = make_release()
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(mirroring, "_copy_all", broken)
+    with pytest.raises(RuntimeError):
+        mirroring.run(row.pk)
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.FAILED and row.mirror_run_id is None
+    assert events("release.mirror_refused")[0].details["refusal"] == "error"
+
+
+def _own_dir(base: Path, name: str, *, age: float) -> Path:
+    path = base / name
+    path.mkdir(mode=0o700)
+    (path / "auth.json").write_text("{}")
+    then = time.time() - age
+    os.utime(path, (then, then))
+    return path
+
+
+def test_the_sweep_fails_a_killed_run_and_removes_only_the_mirrors_stale_directories(monkeypatch, tmp_path):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    stale_age = mirroring.STALE_AFTER.total_seconds() + 60
+    killed = make_release("v1.0.0")
+    live = make_release("v1.1.0")
+    now = timezone.now()
+    Release.objects.filter(pk=killed.pk).update(  # guard: unscoped-ok: a test's setup
+        mirror_run_id="00000000-0000-4000-8000-000000000003",
+        mirror_started_at=now - mirroring.STALE_AFTER - timedelta(minutes=1),
+    )
+    Release.objects.filter(pk=live.pk).update(  # guard: unscoped-ok: a test's setup
+        mirror_run_id="00000000-0000-4000-8000-000000000004", mirror_started_at=now - timedelta(minutes=10)
+    )
+    old_own = _own_dir(tmp_path, "edtech-mirror-abcd_123", age=stale_age)
+    fresh_own = _own_dir(tmp_path, "edtech-mirror-efgh4567", age=60)
+    other = _own_dir(tmp_path, "mirror-ijkl8901", age=stale_age)  # the old prefix: not this module's name now
+    longer = _own_dir(tmp_path, "edtech-mirror-abcd12345", age=stale_age)  # not mkdtemp's 8 characters
+    target = _own_dir(tmp_path, "elsewhere", age=stale_age)
+    link = tmp_path / "edtech-mirror-link0000"
+    link.symlink_to(target, target_is_directory=True)
+    plain = tmp_path / "edtech-mirror-file0000"
+    plain.write_text("x")
+    os.utime(plain, (time.time() - stale_age,) * 2)
+
+    assert tasks.mirror_sweep() is None
+    killed.refresh_from_db()
+    live.refresh_from_db()
+    assert killed.mirror_state == MirrorState.FAILED and killed.mirror_run_id is None
+    assert live.mirror_state == MirrorState.NONE and live.mirror_run_id is not None  # still within its limit
+    (alert,) = open_alerts(mirroring.FAILED_ALERT)
+    assert alert.severity == "warning" and "v1.0.0" in alert.text and "no_result" in alert.text
+    (event,) = events("release.mirror_refused")
+    assert event.actor_label == "system" and event.details["refusal"] == "no_result"
+    assert event.details["release_id"] == str(killed.pk)
+    assert not old_own.exists()
+    assert fresh_own.exists() and other.exists() and longer.exists() and target.exists() and link.is_symlink()
+    assert plain.exists() and (target / "auth.json").exists()
+    assert mirroring.sweep() == 0  # nothing left to fail
+
+
+def test_after_the_sweep_a_new_run_is_accepted(configured):
+    github, _ = configured
+    github.serve(release_json(()))
+    row = make_release()
+    Release.objects.filter(pk=row.pk).update(  # guard: unscoped-ok: a test's setup
+        mirror_run_id="00000000-0000-4000-8000-000000000005",
+        mirror_started_at=timezone.now() - mirroring.STALE_AFTER - timedelta(minutes=1),
+    )
+    mirroring.sweep()
+    mirroring.run(row.pk)
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.MIRRORED and not open_alerts(mirroring.FAILED_ALERT)
+
+
+def test_the_sweep_is_on_beat():
+    entry = django_settings.CELERY_BEAT_SCHEDULE["releases-mirror-sweep"]
+    assert entry["task"] == "releases.tasks.mirror_sweep" and entry["schedule"] <= 5 * 60
+    assert celery_app.amqp.router.route({}, "releases.tasks.mirror_sweep")["queue"].name == "celery"
+
+
+def test_a_run_directory_has_the_prefix_the_cleaner_removes(configured):
+    with mirror.session() as session:
+        assert mirror._OWN_DIRECTORY.fullmatch(session.directory.name)
+
+
+# --- PR #54 review note 4: one alert per cause ------------------------------------------------------------------
+
+
+def test_two_refusal_causes_open_two_critical_alerts(configured):
+    github, skopeo = configured
+    github.serve(release_json(()))
+    skopeo.registry[BACKEND] = dig("older-build")
+    row = make_release()
+    with pytest.raises(mirroring.Refused, match="tag_exists"):
+        mirroring.run(row.pk)
+    # guard: unscoped-ok: a test's setup (the file recorded by an earlier mirror differs from GitHub's now)
+    Release.objects.filter(pk=row.pk).update(release_json_sha256="f" * 64)
+    with pytest.raises(mirroring.Refused, match="release_json_changed"):
+        mirroring.run(row.pk)
+    with pytest.raises(mirroring.Refused, match="release_json_changed"):
+        mirroring.run(row.pk)  # the same cause again: the same alert, seen twice
+    alerts = sorted(open_alerts(mirroring.REFUSED_ALERT), key=lambda a: a.text)
+    assert len(alerts) == 2 and {a.severity for a in alerts} == {"critical"}
+    assert "release_json_changed" in alerts[0].text and "tag_exists" in alerts[1].text
+    assert alerts[0].times_seen == 2 and alerts[1].times_seen == 1
+    assert Alert.objects.filter(kind=mirroring.REFUSED_ALERT).count() == 2
 
 
 def _now():
