@@ -271,15 +271,40 @@ any server and nothing calls WhatsApp.
   delivered payload, and the alert UI that shows it. Delivery keeps it out of the audit log, log lines and task
   arguments, as today.
 
+### From: PR 3f, the deploy engine (recorded 2026-12-08)
+
+Built: `deployments` (jobs, deployments, parsed steps, the ssh-worker's event outbox), the pre-checks with stable
+refusal codes, the dry-run and the run through `remote.deploy_jobs`, the exit map (platform deploy.sh at `65b510a`,
+exit 15 included), confirmation, verify, reconcile, the deploy window's mute, the deploy alerts and the API for 3g.
+Left:
+
+- **P4 (not shipped by the platform): image digests in preflight.** deploy.sh's preflight prints no sha256 per image,
+  so the engine cannot compare what the server pulled with `ReleaseImage.digest`. When P4 ships, map the new step and
+  refuse a mismatch.
+- **P5 (not shipped): deploy.sh's own downgrade guard.** The panel refuses a downgrade (`downgrade`, from the higher of
+  the recorded and the reported version); deploy.sh only checks the features floor (exit 4). When P5 ships, map its
+  exit code.
+- **P10 (not shipped): signed `release.json` on stdin.** stdin is the registry password line only. Every deploy to a
+  `live` client is refused (`live_gate_closed`) until P10 and PR 3j; rule 11 (`deploy.approve`, the second approver)
+  comes with them. `deploy.approve` is registered but nothing checks it yet.
+- **Not checkable from the panel today**: the release's migration gate (deploy.sh refuses with exit 13, mapped to
+  `blocked_by_migration_gate`) and the server's own files.
+- **The features floor**: a release that gates modules (`features.catalog` `gated_since`) needs a confirmed features
+  file with 10 days left (`features_file_not_confirmed`); no module is gated today and confirmed files come with 3h.
+- **3g: the deploy screen.** The API is `/api/clients/<id>/deployments/` (GET jobs, POST request),
+  `/api/deployments/` and `/api/deployments/<id>/` (with parsed steps), and POST `confirm/`, `run/`, `cancel/`,
+  `reconcile/` on a deployment. Step-up purposes: `deploy.request`, `deploy.confirm`, `deploy.reconcile`.
+- **Scope `own`** for `deploy.uat`/`deploy.live` is not offered (scope `all` only) until "own" is defined.
+
 ### From: The registry PR, decision 34 (recorded 2026-12-08)
 
 Built: Zot in `deploy/compose.prod.yml`, `deploy/zot/config.json`, the edge's registry host (both modes, and the host
 nginx template), the htpasswd writer and the generated access rules in the ssh-worker (`remote.registry`), the reserved
 slugs, and checks V1-V7 on a throwaway Zot (`deploy/zot/check.sh`; results in design/registry.md §4). Left:
 
-- **3f calls the writer.** `remote.registry.set_password(slug)` before `remote.services.deploy`, and
-  `remote.registry.revoke(slug, password)` after it, whatever the result, in the same ssh-worker task; record
-  `deployment.pull_password_revoked` (no password) from the result. Nothing is wired today.
+- **Done in PR 3f.** `remote.deploy_jobs.run` calls `registry.set_password(slug)`, then `services.deploy`, then
+  `registry.revoke(slug, password)` in `finally`, in one ssh-worker task, and records
+  `deployment.pull_password_revoked` (confirmed or not; not confirmed is a critical alert).
 - **V5 on a real server.** deploy.sh's `docker login --password-stdin` and pull against the registry, on the staging
   server, before the first client deploy. The local check could not run docker against the throwaway Zot.
 - **V8 on the staging server.** The mirror PR added `ghcr.io`, `pkg-containers.githubusercontent.com` (GHCR layers)
@@ -399,10 +424,10 @@ the bootstrap key's fixed command and its 24 h destruction by beat; the argv cor
 - **TODO(3h): `remote.install_features`** (decision 25; design/phase-3.md §3.6, `features install` with the signed
   file on stdin). Not built and not stubbed: add it with 3h's delivery, with its own argv-corpus cases, and change
   `tests/remote/test_surface_and_argv.py`, which today asserts the surface is exactly the three functions.
-- **3f. The deploy engine wraps `remote`.** `remote.deploy`/`dry_run` re-read the server, release, address, pin, key and
-  hold, but not the person, the approval, the job or the `server:<id>` lock (ARCHITECTURE.md §3 re-validation): the
-  Celery tasks (`remote/tasks.py`, not created yet) and those checks come with jobs and deployments. Only the route
-  (`remote.tasks.*` → `ssh`) exists now.
+- **Done in PR 3f. The deploy engine wraps `remote`.** The tasks are `remote/deploy_jobs.py` (import-linter keeps
+  `remote.tasks` away from the SSH client); `deployments.services.claim_run` re-checks the person, the approval rule,
+  the pre-checks and the per-client serialization under the client's row lock (instead of a `server:<id>` lock; the
+  per-server unique index covers the server) before `remote` connects.
 - **3f / phase 5. The bootstrap bundle upload.** `remote.bootstrap` runs the fixed command but does not upload the
   bundle or check its sha256 list (WORKFLOWS.md §4): that comes with the onboarding flow, as do the +12 h and +20 h
   bootstrap-key alerts and the automatic `close` at +20 h. Today the key is destroyed after a successful
@@ -418,7 +443,8 @@ the bootstrap key's fixed command and its 24 h destruction by beat; the argv cor
   and the log's filter finds them; `record` refuses it).
 - **The ssh-worker holds `SSH_KEK` and the database only** (ARCHITECTURE.md §9). It writes `fleet.SshEvent` rows; the
   default worker records them, opens the alerts and tells the Owners (`fleet.tasks.chain_ssh_events`).
-- **3f. The registry password never travels through Celery.** The per-deploy pull password must never be a task
+- **Done in PR 3f (the leak test in tests/deployments/test_flow.py). The registry password never travels through
+  Celery.** The per-deploy pull password must never be a task
   argument or a task result (both sit in Redis): the ssh-worker mints or fetches it itself, inside the task, and passes
   it only to `remote.deploy`. A task's result never includes the command's stdout or stderr either (`remote` returns
   them to the caller; the deploy engine stores only the parsed state and the exit status, never the raw lines).
@@ -519,7 +545,8 @@ Nothing to do:
 Left by PR 3a, each for the PR named:
 
 - **Muting** during a deploy and in `maintenance` (design §6.1; features alerts never muted): with the first alerts
-  that are muted, health in 3b and the deploy window in 3f. Today nothing is muted.
+  that are muted, health in 3b and the deploy window in 3f. **Done:** maintenance (O3) and the deploy window (PR 3f, the probe's down
+  alert only).
 - **The `integrity_alert` Telegram alert** (the PR 2b item above): open a critical alert when a poll sets it. Not in
   the 3a row; any later releases change can call `open_alert`.
 - `accounts.notify.owners()` still only logs its in-app notice: there is no per-user inbox, the alert list is the
@@ -618,7 +645,8 @@ Deferred by the owner on 2026-12-06, for the PR named:
 - **3d / 3h. Rules that need deploy and release data**: version differs from the last deploy, image digest not the
   release's, unapplied migrations after a deploy's verify window, the features file differs from the signed one
   (never muted, decision 30). Whether the features check needs a second source stays with 3h.
-- **3f. Muting during a deploy window.** O3 mutes only in maintenance.
+- **Done in PR 3f. Muting during a deploy window**: the probe's down alert, from the run's start until 5 minutes after
+  its result (`Deployment.mute_until`). The other O1 alerts (TLS, renewal, containers) are not muted by a deploy.
 - **Platform A-rows. The expected container set.** Until the platform names its set, `containers_down` counts every
   reported container not `running`; then compare with the named set (a missing container is down too).
 - **O2b. The 5xx share needs `app_rpm`.** The agent reports `app_5xx` and `app_rpm` over the same last hour (rpm as
@@ -714,7 +742,8 @@ Design gaps in design/observability.md, each for the PR named:
   test reads every `servers.view` answer for them (SECURITY_AND_PERMISSIONS.md §6.2i).
 - **Settled in O5. `Client.business_source` is versioned** (note 2). A change names the client's version: missing,
   428; stale, 409 `stale_version`; audited `client.business_source_changed`.
-- **3f. The deploy engine switches the business source** (deferred by O5; decision 17, design/observability.md
+- **Still open after PR 3f (moved to the replacement-server flow). The deploy engine switches the business source**
+  (deferred by O5; decision 17, design/observability.md
   §7.3). When a replacement server takes over a client, the deploy engine sets `Client.business_source` to it. Until
   then the source is set by the system when the client has exactly one server in service, cleared when it leaves
   the client or is decommissioned or archived, and changed by hand with `servers.manage` (the follow-up of 2026-12-07

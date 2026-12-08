@@ -702,6 +702,18 @@ Added after review:
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 
+**Built in PR 3f (the deploy engine).** `deploy.uat`, `deploy.live` and `deploy.approve` are registered, dangerous,
+with the scope `all` only (`own` waits for a meaning of "own" for deployments). Requesting needs the stage's
+permission, a client reader and a server reader, a written reason and a step-up (`deploy.request`); confirming needs
+the same person, the client's slug typed and a step-up (`deploy.confirm`); a reconcile re-run needs a step-up
+(`deploy.reconcile`). **Every deploy to a `live` client is refused** (`live_gate_closed`) until the image-integrity
+gate (P10, PR 3j); rule 11 and `deploy.approve` come with it, so today every approval rule is `not_required`. The
+ssh-worker re-checks the person, the permission and every pre-check before it connects. The per-deploy registry pull
+password exists only in the ssh-worker task's memory: never a task argument or result, a log line, a row, an API
+answer or an exception text (tests/deployments/test_flow.py, the leak test); its revoke is confirmed and recorded as
+`deployment.pull_password_revoked`, and a revoke that is not confirmed opens a critical alert. No API answer carries
+deploy.sh's output: only the parsed step names, statuses and exit codes.
+
 ### 6.2a As built in phase 2 PR 2a (fleet: clients and servers, data only)
 
 The catalog v0 above is the design. PR 2a registers five keys in `fleet/permission_catalog.py` (discovered by rbac at

@@ -384,3 +384,34 @@ _register("audit.anchor_queued", "Audit chain head queued for Telegram (the dail
 _register(
     "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
 )
+
+# --- the deploy engine (phase 3 PR 3f; design/phase-3.md §5.4) ------------------------------------------------------
+# Ids, the tag, fixed codes and versions only: never the reason's text (``reason_given``), a step's output, stdin or
+# the registry password. The ssh-worker's events come through deployments.DeployEvent, recorded by the default worker.
+_D = ("job_id", "server_id", "tag")
+_register(
+    "deployment.requested", "Deployment requested (pre-checks passed; a dry-run follows)", *_D, "kind", "stage",
+    "reason_given",
+)  # fmt: skip
+_register(
+    "deployment.dry_run_finished", "Deployment dry-run finished", *_D, "state", "result", "exit_status", "lost",
+    "recover", "unchanged",
+)  # fmt: skip
+_register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
+_register("deployment.run_requested", "Deployment run asked for", *_D)
+_register("deployment.cancelled", "Deployment cancelled before its run", *_D, "previous_state")
+_register("deployment.started", "Deployment run started on the server", *_D)
+_register(
+    "deployment.finished", "Deployment run finished (or ended without a run)", *_D, "state", "result", "exit_status",
+    "lost", "running_version",
+)  # fmt: skip
+_register(
+    "deployment.pull_password_revoked", "Per-deploy registry pull password revoked (never the password)", *_D,
+    "confirmed",
+)  # fmt: skip
+_register("deployment.verified", "Deployment verified against the reported version", *_D, "state", "expected",
+          "reported")  # fmt: skip
+_register("deployment.reconcile_requested", "Reconcile re-run of a lost or unclear deployment requested", *_D,
+          "reconciles_id")  # fmt: skip
+_register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
+          "result", "reported")  # fmt: skip
