@@ -1,7 +1,7 @@
 """ARCHITECTURE.md §4, "tests that prove there is no generic run-command path", extended in PR 3e:
 
-1. the surface of remote is exactly ``deploy``, ``dry_run`` and ``bootstrap``, with model ids and enums for parameters
-   (and the deploy's registry password as bytes, for stdin);
+1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap`` and ``install_features`` (PR 3h), with model
+   ids and enums for parameters (and the deploy's registry password as bytes, for stdin);
 2. only ``remote.services`` reaches the SSH client, and ``asyncssh`` is imported only by ``remote.transport``;
 3. the argv corpus: hostile inputs either raise before any connection or build exactly the dispatcher's form.
 """
@@ -80,12 +80,15 @@ HOSTILE_DOMAINS = [
 ]
 
 
-def test_the_surface_is_exactly_deploy_dry_run_and_bootstrap():
+SURFACE = {"deploy", "dry_run", "bootstrap", "install_features"}
+
+
+def test_the_surface_is_exactly_deploy_dry_run_bootstrap_and_install_features():
     public = {name for name, value in vars(remote).items() if callable(value) and not name.startswith("_")}
     own = {name for name in public if getattr(vars(remote)[name], "__module__", "") == remote.__name__}
-    assert own - {"RemoteRefused"} == {"deploy", "dry_run", "bootstrap"}
-    assert set(remote.__all__) == {"deploy", "dry_run", "bootstrap"}
-    assert set(RemoteAction.values) == {"deploy", "dry_run", "bootstrap"}
+    assert own - {"RemoteRefused"} == SURFACE
+    assert set(remote.__all__) == SURFACE
+    assert set(RemoteAction.values) == SURFACE
 
 
 @pytest.mark.parametrize(
@@ -94,6 +97,7 @@ def test_the_surface_is_exactly_deploy_dry_run_and_bootstrap():
         (remote.deploy, {"server_id": uuid.UUID, "release_id": uuid.UUID, "registry_password": bytes}),
         (remote.dry_run, {"server_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.bootstrap, {"server_id": uuid.UUID, "mode": BootstrapMode}),
+        (remote.install_features, {"server_id": uuid.UUID, "file_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -181,7 +185,32 @@ def test_the_bootstrap_command_has_its_one_fixed_form(mode):
     assert actions.BOOTSTRAP_FORM.fullmatch(command)
 
 
-def test_no_install_features_yet():
-    """design/phase-3.md §7.2 row 3e lists install_features; the platform's dispatcher does not accept
-    ``features install`` yet (§7.1 item 3), so it is not built (PHASES.md)."""
-    assert not hasattr(remote, "install_features") and "install_features" not in RemoteAction.values
+def test_features_install_is_the_literal_with_no_argument():
+    """design/phase-3.md §3.6: ``features install``, the file on stdin; nothing a caller passes reaches the command."""
+    assert actions.features_install_command() == "features install"
+    assert actions.FEATURES_INSTALL_FORM.fullmatch(actions.features_install_command())
+    assert inspect.signature(actions.features_install_command).parameters == {}
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["features install ", " features install", "features install x", "features  install", "features install\n",
+     "features install; id", "features installx", "Features install", "features", "install", "deploy v1.0.0"],
+)  # fmt: skip
+def test_the_features_form_matches_the_literal_only(command):
+    assert not actions.FEATURES_INSTALL_FORM.fullmatch(command)
+
+
+@pytest.mark.parametrize("value", [b"", "a string", None, 1, bytearray(b"x"), b"x" * (actions.FEATURES_STDIN_MAX + 1)])
+def test_features_stdin_is_a_bounded_byte_string(value):
+    with pytest.raises(actions.InvalidArgument):
+        actions.check_features_stdin(value)
+
+
+def test_features_stdin_accepts_up_to_the_platforms_limit():
+    assert actions.FEATURES_STDIN_MAX == 65_536
+    assert actions.check_features_stdin(b"x" * 65_536) == b"x" * 65_536
+
+
+def test_the_features_command_never_reaches_the_deploy_dispatcher_pattern():
+    assert not actions.DISPATCHER.fullmatch(actions.features_install_command())

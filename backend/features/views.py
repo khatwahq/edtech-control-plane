@@ -359,7 +359,8 @@ class ClientFilesView(_ClientSignerView):
     def get(self, request, pk):
         client = self._client(request, pk)
         rows = FeatureFile.objects.for_user(request.user, _signer_reader(request.user)).filter(client=client)
-        return Response({"results": FeatureFileSerializer(rows.select_related("package")[:100], many=True).data})
+        rows = rows.select_related("package", "request")[:100]
+        return Response({"results": FeatureFileSerializer(rows, many=True).data})
 
 
 class _RequestView(APIView):

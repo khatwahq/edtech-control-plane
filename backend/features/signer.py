@@ -419,8 +419,9 @@ def record_hold(client: Client, reason: str) -> None:
 
 
 def installed_file(client: Client) -> bytes | None:
-    """The file the client's server reports as installed (its envelope, from the detailed health answer, §3.6 (2)), or
-    None. **3h plugs in here**: delivery and the health read are not built, so today no server reports one."""
+    """The file the client's server reports as installed (its envelope, §3.6 (2)), or None. PR 3h delivers and confirms
+    files, but no server reports its installed envelope (the agent's report carries the version and expiry only), so
+    today this is always None and the base is the newest confirmed file."""
     return None
 
 
@@ -1009,6 +1010,69 @@ def renew_due(now: datetime | None = None) -> int:
         sign(req.pk)
         due += 1
     return due
+
+
+def renew_client(slug: str) -> SigningRequest:
+    """The host command ``features_renew <slug>`` (PR 3h): one renewal for one client now, whatever its days left: the
+    same re-checks and the same re-signing as ``renew_due`` (the verified base's set, only version, issued_at and
+    expires_at change). Recorded as ``features.renewal_requested`` (actor ``system``). The default worker delivers the
+    signed file like any renewal. Refused (``Refusal``) for an unknown or archived client, a client with nothing to
+    renew, a renewal already waiting, or a newer file waiting for its confirmation."""
+    with transaction.atomic():
+        # guard: unscoped-ok: the client the Owner named on the host
+        client_id = Client.objects.filter(slug=slug).values_list("pk", flat=True).first()
+        if client_id is None:
+            raise Refusal("unknown_client")
+        # guard: unscoped-ok: the client's row lock (the signer's lock order)
+        client = Client.objects.select_for_update(no_key=True).get(pk=client_id)
+        if client.status == Client.Status.ARCHIVED:
+            raise Refusal("client_archived")
+        base = base_of(client)
+        if base.enabled is None:
+            raise Refusal("nothing_to_renew")
+        # guard: unscoped-ok: an undecided renewal of this client already waits
+        if SigningRequest.objects.filter(client=client, kind=Kind.RENEWAL, state__in=UNDECIDED).exists():
+            raise Refusal("request_pending")
+        # guard: unscoped-ok: a newer file waits for its confirmation: its delivery is retried, not re-signed
+        if FeatureFile.objects.filter(client=client, state__in=("signed", "delivered")).exists():
+            raise Refusal("file_pending")
+        # guard: unscoped-ok: the host's renewal request (no person: design/phase-3.md §3.5)
+        req = SigningRequest.objects.create(client=client, kind=Kind.RENEWAL, features=list(base.enabled))
+        _event(
+            "features.renewal_requested",
+            actor="system",
+            target_type="client",
+            target_ref=client.pk,
+            details={"request_id": req.pk, "via": "host"},
+        )
+    sign(req.pk)
+    req.refresh_from_db()
+    return req
+
+
+FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def record_mac_retired(fingerprint: str) -> None:
+    """``features_key mac-retired <fingerprint>`` (design/signer.md §6.4 step 4): records in the audit trail that the
+    owner destroyed his old (Mac) key. It changes nothing else: the panel never held that key. A fingerprint that is
+    one of the panel's own keys (active, next, retired or revoked) is refused: only a verify-only ``external`` key, or
+    one the panel never stored, can be the Mac key."""
+    value = (fingerprint or "").strip()
+    if not FINGERPRINT.fullmatch(value):
+        raise Refusal("bad_fingerprint")
+    with transaction.atomic():
+        # guard: unscoped-ok: whether the fingerprint is one of the panel's own keys (host command)
+        row = SigningKey.objects.filter(fingerprint=value).first()
+        if row is not None and row.state not in (SigningKey.State.EXTERNAL,):
+            raise Refusal("panel_key")
+        _event(
+            "features.mac_key_retired",
+            actor="host",
+            target_type="signing_key",
+            target_ref=row.pk if row is not None else uuid.uuid5(uuid.NAMESPACE_URL, f"features-mac-key:{value}"),
+            details={"fingerprint": value},
+        )
 
 
 # --- P-ROT: rotation requests (host) and what happens after delivery (3h calls these) --------------------------------

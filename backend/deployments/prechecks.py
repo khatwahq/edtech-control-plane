@@ -19,7 +19,7 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``server_down`` | an update while the outside probe says the server is down |
 | ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent reported for less than 26 h) |
 | ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
-| ``client_busy``, ``server_busy`` | another active job for the client, or deployment on the server |
+| ``client_busy``, ``server_busy`` | another active job for the client, or deployment or delivery on the server |
 
 A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks only.
 
@@ -41,7 +41,7 @@ from releases.models import MirrorState, Release, ReleaseImage
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
-from .models import DeployJob, Deployment
+from .models import DeployJob, Deployment, FeatureDelivery
 
 UAT, LIVE = "deploy.uat", "deploy.live"
 IN_SERVICE = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
@@ -55,6 +55,11 @@ _MESSAGES = {
     "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
     "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
     "10 or more days left.",
+    # features delivery (PR 3h, deployments.delivery)
+    "nothing_to_deliver": "Every server of this client in service has confirmed this file already.",
+    "file_not_current": "Only the client's newest signed file can be delivered, and not one that failed.",
+    "rotation_pair_not_deliverable": "This file goes with a key rotation, and delivering a rotation is not built yet.",
+    "no_server": "This client has no server in service to deliver to.",
 }
 
 
@@ -138,6 +143,11 @@ def _check_server(client: Client, server: Server) -> None:
         refuse("no_ssh_key")
 
 
+def check_channel(client: Client, server: Server) -> None:
+    """The server checks (the client's, in service) and the channel's (pin, hold, key): also a features delivery's."""
+    _check_server(client, server)
+
+
 def _check_health_and_backup(server: Server) -> None:
     # guard: unscoped-ok: the server's health row, read for the pre-check
     health = ServerHealth.objects.filter(server=server).first()
@@ -165,6 +175,9 @@ def _check_busy(client: Client, server: Server, *, job=None, deployment=None) ->
     if deployment is not None:
         active = active.exclude(pk=deployment.pk)
     if active.exists():
+        refuse("server_busy")
+    # guard: unscoped-ok: a features delivery running or queued on the server (PR 3h): one job per server
+    if FeatureDelivery.objects.filter(server=server, state__in=FeatureDelivery.ACTIVE).exists():
         refuse("server_busy")
 
 

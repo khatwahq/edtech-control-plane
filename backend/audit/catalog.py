@@ -187,7 +187,7 @@ _register(
 _register("server.ssh_key_destroyed", "Server SSH key destroyed", "credential_id", "kind", "fingerprint", "reason")
 _register(
     "remote.command_run",
-    "Fixed command run on a server over SSH (deploy or dry-run)",
+    "Fixed command run on a server over SSH (deploy, dry-run or features install)",
     "command",
     "version",
     "exit_status",
@@ -337,6 +337,27 @@ _register(
     "new_fingerprint",
     "clients",
 )
+
+# features delivery (PR 3h; design/phase-3.md §3.6, §3.7): ids, versions, the file's sha256, the installer's parsed
+# result (status, version, reason code); never the file, stdin or the installer's raw output.
+_DLV = ("delivery_id", "file_id", "server_id", "version")
+_register("features.delivery_requested", "Features file delivery requested", *_DLV, "trigger")
+_register(
+    "features.file_delivered", "Features file sent to a server (features install), with the installer's result", *_DLV,
+    "sha256", "trigger", "state", "result", "installer_reason", "reported_status", "reported_version", "exit_status",
+    "lost",
+)  # fmt: skip
+_register("features.file_confirmed", "Features file confirmed by a server", *_DLV, "via", "file_state")
+_register(
+    "features.file_mismatch", "Features file not confirmed: the server reported another file (critical)", *_DLV,
+    "sha256", "reported_version", "reported_sha256",
+)  # fmt: skip
+_register("features.file_renewed", "Features file renewed and confirmed (system)", *_DLV, "expires_at")
+_register("features.renewal_failed", "Features renewal delivery not confirmed (retried hourly)", *_DLV, "result")
+_register(
+    "features.renewal_requested", "Features renewal asked for from the host (features_renew)", "request_id", "via"
+)
+_register("features.mac_key_retired", "The owner's old (Mac) features key recorded as destroyed (host)", "fingerprint")
 
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.

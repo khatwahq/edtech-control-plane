@@ -7,7 +7,7 @@ from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
 
-from .models import DeployJob, Deployment, DeploymentStep
+from .models import DeployJob, Deployment, DeploymentStep, FeatureDelivery
 from .services import CONFIRM_WINDOW
 
 
@@ -71,3 +71,39 @@ class JobSerializer(StrictModelSerializer):
 
     def get_requested_by(self, row) -> str:
         return row.requested_by.email
+
+
+class DeliverySerializer(StrictModelSerializer):
+    """A features delivery (PR 3h): its state and the installer's parsed result. Never the file, stdin or output."""
+
+    server_label = serializers.SerializerMethodField()
+    requested_by = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FeatureDelivery
+        fields = [
+            "id",
+            "file",
+            "server",
+            "server_label",
+            "trigger",
+            "requested_by",
+            "state",
+            "result",
+            "installer_reason",
+            "reported_status",
+            "reported_version",
+            "confirmed_via",
+            "exit_status",
+            "lost",
+            "created_at",
+            "started_at",
+            "finished_at",
+        ]
+        read_only_fields = fields
+
+    def get_server_label(self, row) -> str:
+        return row.server.label
+
+    def get_requested_by(self, row) -> str | None:
+        return row.requested_by.email if row.requested_by_id else None

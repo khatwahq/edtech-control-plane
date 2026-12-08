@@ -111,5 +111,6 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "features.manage": "Change a feature package, or the package a client is meant to have",
   "features.sign": "Sign a features file",
   "features.hold_cancel": "Cancel a held features file",
+  "features.deliver": "Deliver a features file to a client's servers",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };
