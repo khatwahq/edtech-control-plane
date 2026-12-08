@@ -333,8 +333,9 @@ older version of a package and the per-client re-apply; the Packages page and th
   not the installed set. The answer and the UI say "not delivered yet". An import-linter contract keeps `features`
   away from `remote`, `vault`, `monitoring`, `notifications`, crypto and network modules.
 - **TODO(3d, signing).** The `signer` container and `SIGN_KEK`, the `features_key` host command, `FeatureFile`,
-  versioning, re-validation, renewal logic, holds and `features_hold`, the shared test vector. Signing needs the
-  private key, which stays on the owner's computer until then (the interim signer, §3.1).
+  versioning, re-validation, renewal logic, holds and `features_hold`, the shared test vector. **Correction
+  (owner, 2026-12-08):** there is no interim signer and no key on the owner's computer; the key is generated inside the
+  panel's `signer` container. Design: [design/signer.md](design/signer.md), approved as decision 36 (3d-2, before 3h).
 - **TODO(3d/3h). Days left, confirmation and the file version are not built** (§3.4, decision 30(d)): they need
   signed files, delivery and the server's features state (§3.6). The client sheet and the clients list show none of
   them yet; the clients list's sort by days left comes with them.
