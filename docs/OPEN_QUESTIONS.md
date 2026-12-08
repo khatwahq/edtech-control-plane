@@ -18,7 +18,9 @@ from Q5 are the setup-script comment and Q10 (ufw source restriction).
 | Q1 Registry | decision 34 ([design/registry.md](design/registry.md), D1–D6 as recommended) |
 | deploy.sh and a dropped SSH session | platform PR #37 (head `44c8518`), **merged** into main as `12bec79` (P1); re-test against it in phase 2.5 |
 
-## Q1. Registry: Zot with static per-client pull accounts (**settled by decision 34**, 2026-12-08; design/registry.md)
+## Q1. Registry: Zot with per-deploy pull passwords (**settled by decision 34**, 2026-12-08; design/registry.md)
+
+**Settled:** Zot on the panel's VPS, per-deploy pull passwords (a static per-client password only if check V1 fails), option B for image integrity. The text below is the original question, kept for its reasoning.
 
 Requirement: each client account may **pull only** `edtech/edtech-backend`, `edtech/edtech-frontend-<slug>` and
 `edtech/edtech-dashboard-<slug>`; pushing is done by a separate mirror account kept only in the worker, without tag overwrite;

@@ -66,7 +66,8 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     email (SMTP) server, and the registered client servers (HTTPS health probes to the address on the server's record,
     HTTPS only, no redirects followed, no credentials sent; SSH as decision 25). Internal services of the deployment
     (database, cache) are not outbound. Any new destination needs a new written decision." An import-linter contract
-    and a guard test name the modules allowed to open a connection.
+    and a guard test name the modules allowed to open a connection. **Extended by decision 34** (the `worker`'s
+    mirror only: `ghcr.io` and its redirect hosts).
 
 Entries 19 to 23 were recorded on 2026-12-04 (phase 2 PR 2d). The owner made them earlier and numbers them in their
 own list; that number is given in brackets. References in the code and docs use the numbers of this file.
@@ -158,14 +159,15 @@ own list; that number is given in brackets. References in the code and docs use 
     tags per repository plus every tag a client's pin or current version still needs. (D5) Image integrity: option B
     (P10), before the first live client. (D6) **New outbound destinations for the `worker` only**: `ghcr.io`, the host
     GHCR redirects image layers to, and the host a release-asset download redirects to; check V8 names the exact
-    hosts, which are recorded here when the registry PR confirms them. This extends decision 18 for the mirror only.
+    hosts, which the registry PR records here, together with the import-linter contract and guard test that allow
+    them, before the worker connects to any of them. This extends decision 18 for the mirror only.
     Nothing in the registry touches a client server. Q1 is closed.
 35. **The client lock is one epic** (Moataz, 2026-12-08), done in this order: (P1) PR 3h, delivery of signed features
-    files to the servers, using the panel's signer ([design/signer.md](design/signer.md)) and the 3e SSH channel;
+    files to the servers, using the panel's server-side signer (its design note is PR #50) and the 3e SSH channel;
     (P2) the platform's suspended mode, built by the platform; (MAIN) PR 3i, "suspend client" in the panel, wiring P1
     and P2. With the delivered file comes each client's Support WhatsApp group link, so the platform's staff
-    dashboard can show "contact Khatwa Support" in its alert. The panel's order of work: the registry PR, the signer
-    design note (the owner reviews it), the WhatsApp link, the mirror PR, then 3h.
+    dashboard can show "contact Khatwa Support" in its alert. The panel's order of work (Supervisor, 10:45): the registry PR, the
+    signer design note (the owner delegated its review to the Supervisor), the WhatsApp link, the mirror PR, then 3h.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
