@@ -1186,29 +1186,6 @@ yet). No role holds them at install except the Owner (who holds everything); who
   `finance.cost_months_computed` (the month and the number of rows, never an amount).
 - `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4).
 
-### 6.2u As built in PR F4 (finance: payments, no screen; design/finance.md §1.3, §7, §9.3)
-
-| Action | Who | Server checks |
-| --- | --- | --- |
-| read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
-| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); a reference unique per client and method (409 `duplicate_reference`, never overridden); without a reference, no payment or refund of the same amount, currency and method within 7 days (409 `possible_duplicate`) unless `confirm_duplicate` with a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
-| reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
-
-- **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
-  UPDATE, DELETE and TRUNCATE, finance migration 0007). A mistake is undone by a `reversal` row that names it, with a
-  reason, and copies its amount, currency and method (an insert trigger checks the copy and refuses a reversal of a
-  reversal; a unique column keeps one reversal per row, and the reversed row is locked first).
-- **Single use.** Each write spends one step-up proof, only when it would write: a double submit finds no proof left
-  (403 `step_up_required`); a refusal before the write (400, 404, 409) keeps it. The client row is locked for every
-  write, so two submissions cannot both pass the duplicate checks.
-- **Amounts.** `finance.view` sees a payment's amount (design/finance.md §7.1 lists payments among what it reads; a
-  payment is not a client's sales figure). No balance or credit is computed yet (F5), and there is no invoice link
-  (F5 adds it with its overpayment and currency checks).
-- **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
-  (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
-  `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
-  `reason_given`). A refusal (403) is audited as refused under the same action.
-
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
 | Action | Who | Server checks |
@@ -1311,6 +1288,29 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 - **Audit** (`crm.activity_logged`, `crm.followup_set`, `crm.followup_done`, `crm.followup_rescheduled`,
   `crm.followup_cancelled`; `crm.prospect_assigned` gains `followups_moved`): the prospect as the target, ids, kinds
   and flags only; never an activity's text, a follow-up's title or a contact.
+
+### 6.2u As built in PR F4 (finance: payments, no screen; design/finance.md §1.3, §7, §9.3)
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
+| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); a reference unique per client and method (409 `duplicate_reference`, never overridden); without a reference, no payment or refund of the same amount, currency and method within 7 days (409 `possible_duplicate`) unless `confirm_duplicate` with a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
+| reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
+
+- **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
+  UPDATE, DELETE and TRUNCATE, finance migration 0007). A mistake is undone by a `reversal` row that names it, with a
+  reason, and copies its amount, currency and method (an insert trigger checks the copy and refuses a reversal of a
+  reversal; a unique column keeps one reversal per row, and the reversed row is locked first).
+- **Single use.** Each write spends one step-up proof, only when it would write: a double submit finds no proof left
+  (403 `step_up_required`); a refusal before the write (400, 404, 409) keeps it. The client row is locked for every
+  write, so two submissions cannot both pass the duplicate checks.
+- **Amounts.** `finance.view` sees a payment's amount (design/finance.md §7.1 lists payments among what it reads; a
+  payment is not a client's sales figure). No balance or credit is computed yet (F5), and there is no invoice link
+  (F5 adds it with its overpayment and currency checks).
+- **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
+  (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
+  `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
+  `reason_given`). A refusal (403) is audited as refused under the same action.
 
 ### 6.3 Default roles at first install (4)
 
