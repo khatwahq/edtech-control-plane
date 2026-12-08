@@ -66,7 +66,8 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
     email (SMTP) server, and the registered client servers (HTTPS health probes to the address on the server's record,
     HTTPS only, no redirects followed, no credentials sent; SSH as decision 25). Internal services of the deployment
     (database, cache) are not outbound. Any new destination needs a new written decision." An import-linter contract
-    and a guard test name the modules allowed to open a connection.
+    and a guard test name the modules allowed to open a connection. **Extended by decision 34** (the `worker`'s
+    mirror only: `ghcr.io` and its redirect hosts).
 
 Entries 19 to 23 were recorded on 2026-12-04 (phase 2 PR 2d). The owner made them earlier and numbers them in their
 own list; that number is given in brackets. References in the code and docs use the numbers of this file.
@@ -151,6 +152,22 @@ own list; that number is given in brackets. References in the code and docs use 
     on a client page, so decision 21's split holds). (5) Retention: raw 48 h, hourly 13 months, daily for the life of
     the client. (6) The detailed health check with `X-Health-Token` is retired with its token; stored `HEALTH_TOKEN`
     values are deleted.
+34. **The image registry, Q1** (Moataz, 2026-12-08): [design/registry.md](design/registry.md) is approved as
+    recommended. (D1) Zot runs on the panel's own VPS, in `deploy/compose.prod.yml`, with no extra server. (D2) Host name
+    `registry.panel.khatwahq.com`, its own Caddy site block and certificate, never behind the panel's IP allowlist.
+    (D3) Per-deploy pull password; the static per-client fallback only if check V1 fails. (D4) Retention: the last 5
+    tags per repository plus every tag a client's pin or current version still needs. (D5) Image integrity: option B
+    (P10), before the first live client. (D6) **New outbound destinations for the `worker` only**: `ghcr.io`, the host
+    GHCR redirects image layers to, and the host a release-asset download redirects to; check V8 names the exact
+    hosts, which the registry PR records here, together with the import-linter contract and guard test that allow
+    them, before the worker connects to any of them. This extends decision 18 for the mirror only.
+    Nothing in the registry touches a client server. Q1 is closed.
+35. **The client lock is one epic** (Moataz, 2026-12-08), done in this order: (P1) PR 3h, delivery of signed features
+    files to the servers, using the panel's server-side signer (its design note is PR #50) and the 3e SSH channel;
+    (P2) the platform's suspended mode, built by the platform; (MAIN) PR 3i, "suspend client" in the panel, wiring P1
+    and P2. With the delivered file comes each client's Support WhatsApp group link, so the platform's staff
+    dashboard can show "contact Khatwa Support" in its alert. The panel's order of work (Supervisor, 10:45): the registry PR, the
+    signer design note (the owner delegated its review to the Supervisor), the WhatsApp link, the mirror PR, then 3h.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

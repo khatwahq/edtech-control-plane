@@ -1,8 +1,7 @@
-# The image registry: design proposal for Q1 (status: proposal, waiting for the owner)
+# The image registry: design for Q1 (status: approved as recommended, decision 34, 2026-12-08)
 
-This note turns OPEN_QUESTIONS.md Q1 and SECURITY_AND_PERMISSIONS.md §4.3 and §4.4 into a plan that can be built, and
-lists what the owner must decide first. It changes no code and decides nothing. Q1 stays open until the owner answers
-§5 below, and the answer becomes a DECISIONS.md entry.
+This note turns OPEN_QUESTIONS.md Q1 and SECURITY_AND_PERMISSIONS.md §4.3 and §4.4 into a plan that can be built. The
+owner approved every decision of §5 as recommended on 2026-12-08 (DECISIONS.md decision 34); Q1 is closed.
 
 **Why now:** the panel's own server (panel.khatwahq.com) is being prepared. The SSH channel (3e) is merged. The deploy
 engine (3f) is the next consumer, and it needs the registry for the per-deploy pull password (§4.3) and the mirror.
