@@ -679,7 +679,10 @@ Added after review:
 | `clients.create` / `clients.archive` | all | |
 | `clients.go_live` (uat → live) | all, own | **yes** |
 | `contacts.view` / `contacts.edit`, `notes.view` / `notes.create`, `todos.manage` | all, own | |
-| `contracts.view` / `contracts.manage`, `subscriptions.view` / `subscriptions.manage`, `payments.view` / `payments.record` | all, own | |
+| `finance.view` (a client's contract, plan and commission terms; invoices and payments later; never its sales without `clients.business_metrics`) | all | |
+| `finance.manage` (contracts, versions, commission terms; later drafts, issue, void, credit notes, adjustments, rates) | all | **yes** |
+| `finance.record_payment` (record a payment or a reversal; reserved until F4) | all | |
+| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; reserved until F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
@@ -702,6 +705,9 @@ Added after review:
 | `portal_users.manage` | all, own | **yes** |
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
+
+The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
+never registered in code (design/finance.md §7.1; as built §6.2o).
 
 **Built in PR 3f (the deploy engine).** `deploy.uat`, `deploy.live` and `deploy.approve` are registered, dangerous,
 with the scope `all` only (`own` waits for a meaning of "own" for deployments). Requesting needs the stage's
@@ -1080,7 +1086,7 @@ purpose: **`features.deliver`**. No new permission: delivering needs **`features
 - **Alerts** (critical, Telegram): a delivery that failed, a mismatch, a renewal not confirmed 1 h after the 10-days
   point, again at 3 days left, and an expired file; each deduplicated per client and cause, resolved on confirmation.
 
-### 6.2o Suspending a client (phase 3 PR 3i; design/phase-3.md §4)
+### 6.2q Suspending a client (phase 3 PR 3i; design/phase-3.md §4)
 
 `fleet/permission_catalog.py` adds **`clients.suspend`**, scope **`all` only**, **dangerous** (the 24 h grant wait,
 decision 32 B; losing it ends the holder's sessions). Owners hold it through the system role. The catalog gives it to
@@ -1103,6 +1109,37 @@ waits 24 h. One new step-up purpose: **`clients.suspend`**.
   (request, kind, file version) is recorded and the alert resolved.
 - **Deploys** to a suspended client are refused (`client_suspended`, decision 23), at the request, the confirm, the
   run and again in the ssh-worker before it connects.
+
+### 6.2o As built in PR F1 (finance: contracts, no screen; design/finance.md §7)
+
+`finance/permission_catalog.py` registers four permissions, scope **`all` only** (a client has no account-manager field
+yet). No role holds them at install except the Owner (who holds everything); who else gets them is FQ8.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read contracts, versions and commission terms (`GET /api/finance/contracts/`, `?client=<id>`, `…/<id>/`) | `finance.view` (or `finance.manage`), through `for_user` | — |
+| record a contract with its first version (`POST /api/finance/contracts/`) | `finance.manage` + step-up `finance.contract` | a client that exists and is not archived (404, 409 `archived`); a number unique per client (409 `number_taken`); no overlap with the client's earlier contracts (409 `contract_overlap`); the client's support end not before the start (409 `support_before_contract`); a known package (400 `unknown_package`) |
+| add a version (`POST …/<id>/versions/`) | `finance.manage` + step-up | the contract's version (428 `version_required`, 409 `stale_version`); a start strictly after the newest version's (409 `version_overlap`); not an ended contract (409 `contract_ended`) |
+| end a contract (`POST …/<id>/end/`) | `finance.manage` + step-up | the contract's version; a reason; once (409 `already_ended`); on or after the newest version's start (400 `ends_before_version`) |
+
+- `finance.record_payment` and `finance.revenue` are registered and **reserved** (F4, F8): no code uses them yet.
+- `finance.manage` is **dangerous**: a grant waits 24 h, losing it ends the holder's sessions, and every write needs a
+  fresh step-up (single use, spent only on a write that would happen). A refusal (403) is audited as refused.
+- **Append-only.** Versions and commission terms are never updated or deleted (model, queryset and database triggers);
+  a change of terms is a new version. A contract keeps its client, number and end (a trigger).
+- **No default rate** anywhere (code, settings, migrations; guard tests), and no float in `finance` (a guard test).
+  Inputs take amounts and rates as JSON integers only; nothing is rounded. `payment_terms_days` is not accepted
+  until FQ7 is answered.
+- **No sales figure** (decision 33): F1 stores and shows contract terms only; nothing in an answer is a client's
+  orders or revenue.
+- **Audit** (never an amount, a rate or a free text; `audit.view` holders are not finance readers):
+  `finance.contract_created` (client id, `client_dates_changed`), `finance.contract_version_created` (client id,
+  contract id, version number), `finance.commission_terms_set` (version id, model, `has_rate`),
+  `finance.contract_ended` (client id, `reason_given`, `client_dates_changed`).
+- **The client's dates.** Once a client has a contract, `contract_start` and `contract_end` are finance's mirror: fleet
+  refuses a direct edit (409 `contract_managed_by_finance`).
+- **Suspension stays a person's act.** An import-linter contract forbids `finance` importing `features`, `remote`,
+  `deployments` or a network client.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
@@ -1131,16 +1168,92 @@ client's pin change needs a second approval like a live deploy (decision 15), an
 at deploy time. The installed release must then come from the server itself (signed manifest and health checks), not
 from a manual record.
 
+### 6.2n As built in phase 4 PR C1 (crm: prospects, backend only)
+
+docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.py`; none is dangerous.
+
+| Permission | Scopes | What it opens |
+| --- | --- | --- |
+| `crm.view` | all, own | `GET /api/crm/prospects/` and `/<id>/` (no contact data: the list has none, the detail each one masked), `POST /api/crm/prospects/lookup/`, `GET /api/crm/options/` |
+| `crm.manage` | all, own | also: create (`POST /api/crm/prospects/`), edit (`PATCH /<id>/`), `stage/`, `lost/`, `reopen/`, and `reveal/` (one contact in clear) |
+| `crm.assign` | all | `/<id>/assign/` and the bulk `/api/crm/prospects/assign/` (at most 50, all or nothing); choosing an assignee other than oneself at creation |
+| `crm.erase` | all | reserved: erasure on request (PR C8), with a step-up at each use |
+| `pipeline.configure` | all | reserved: editing stages, lost reasons and sources (PR C7) |
+
+- **`own` = the prospects whose `assignee` is the user** (§4.1 of the note; the creator is not an owner).
+  `Prospect.objects.for_user` under the caller's widest reader key (`crm.view` or `crm.manage`) finds every prospect;
+  one the caller may not see answers 404 on every endpoint, the same as one that does not exist. A visible prospect the
+  caller may not manage (for example `crm.view` all with `crm.manage` own) answers 403 `permission_denied`, recorded
+  as refused. The assignee filter of the list (`unassigned` or a person) is accepted only at scope `all`.
+- **Assignment is a grant** (rule 10). On every path that sets an assignee (assign, bulk, self-assignment, an assignee
+  chosen at creation): (1) the actor holds `crm.assign` (403 `permission_denied`); (2) the assignee holds `crm.view`
+  now (400 `assignee_cannot_see`, also for an unknown or deactivated account); (3) rule 3: the actor holds, at a scope
+  covering the prospect (`all`, or `own` on a prospect assigned to the actor, or a new one being created), every
+  `own`-scoped CRM permission the assignee holds, pending grants included (403 `assign_exceeds_actor`). Without
+  `crm.assign`, a new prospect is assigned to its creator only. Unassigning needs check 1 only. The assignee's account
+  row is locked with the actor's (lock order step 1).
+- **Contacts** (phone, WhatsApp, email) are encrypted under `DATA_KEK` (`vault.services.encrypt`, AAD
+  `crm_prospect|<row id>|<field>|<key version>`) with a keyed digest each (`crm.phone` for phone and WhatsApp,
+  `crm.email`), computed on the normalised value (E.164 with `+20` by default; lower-cased email). A search tries every
+  key of the ring, so a DATA_KEK rotation does not hide older rows.
+- **One contact budget per user** (`crm_contact`, 30 an hour): every reveal, every lookup, and every create or edit that
+  sets a contact (the duplicate check) spends one. Beyond it: 429 `throttled`; a refused reveal or duplicate check is
+  recorded as refused (`refusal: "throttled"`), so copying contacts or testing a list of numbers shows in the audit log.
+- **The duplicate check** looks across all prospects (it must, or duplicates slip in under `own`) and answers only 409
+  `duplicate_contact`: never which prospect, its name or its assignee.
+- **The lookup** is a `POST` (the value in the body, never in a URL) and answers only the prospects the caller may see,
+  in the list form. The reveal and the lookup answer with `Cache-Control: no-store`.
+- **Audit** (`crm.prospect_created`, `crm.prospect_updated`, `crm.prospect_assigned`, `crm.stage_changed`,
+  `crm.prospect_lost`, `crm.prospect_reopened`, `crm.contact_revealed`): ids, slugs and field names only; never a
+  name, a contact, notes or a description.
+
+### 6.2o As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
+
+docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, notes and follow-ups follow their prospect.
+
+| Permission | Scopes | What it opens |
+| --- | --- | --- |
+| `crm.view` | all, own | `GET /api/crm/prospects/<id>/timeline/` (activities and the stage history), `GET /<id>/follow-ups/`, "My follow-ups" `GET /api/crm/follow-ups/` |
+| `crm.manage` | all, own | also: log an activity (`POST /<id>/activities/`, which may move the stage, complete one follow-up and set the next), a note (`POST /<id>/notes/`), set a follow-up (`POST /<id>/follow-ups/`), and `POST /api/crm/follow-ups/<id>/complete/`, `reschedule/`, `cancel/` |
+| `crm.assign` | all | also: a follow-up assigned to anyone but the prospect's assignee |
+
+- **Scope.** `ProspectActivity` and `FollowUp` are listed through `for_user` with the owner field
+  `prospect__assignee`: under `own`, the activities and follow-ups of the prospects assigned to me, whoever a
+  follow-up's own assignee is. One of a prospect the caller may not see answers 404, as the prospect does. "My
+  follow-ups" is that queryset narrowed to the follow-ups assigned to the caller, so a follow-up assigned to me on a
+  prospect I may not see is not listed and cannot be acted on. Its assignee filter (`anyone` or a person) is accepted
+  only at scope `all`. A write needs `crm.manage` covering the prospect, decided on the locked row (403
+  `permission_denied`, recorded as refused).
+- **A follow-up's assignee is a grant** (§4.1 of the note): the prospect's assignee needs no check; anyone else passes
+  the three checks of an assignment: (1) `crm.assign` (403 `permission_denied`); (2) the assignee holds `crm.view` at
+  scope `all`, since `own` would not show them someone else's prospect (400 `assignee_cannot_see`, also for an unknown
+  or deactivated account); (3) rule 3 (403 `assign_exceeds_actor`). The default assignee is the prospect's, or the
+  actor for an unassigned prospect (then the checks apply).
+- **Reassignment** moves the prospect's open follow-ups assigned to the previous assignee to the new one, in the same
+  transaction (so the previous assignee loses the prospect and its follow-ups together). Unassigning moves none.
+  **Marking lost** cancels every open follow-up of the prospect (`crm.followup_cancelled`, `automatic: true`).
+- **Append-only timeline.** An activity is never edited or deleted: the model, its queryset and database triggers
+  (crm migration 0004) refuse UPDATE, DELETE and TRUNCATE whatever the client; no route edits one. Erasure (PR C8)
+  will narrow the trigger to emptying the text. Activity text, notes and follow-up titles are plain text, shown as
+  text.
+- **Versions.** Complete, reschedule and cancel name the follow-up's `version` (428 `version_required`, 409
+  `stale_version` with the current follow-up). Logging an activity or a note and setting a follow-up are appends and
+  name none, unless the same request moves the stage (the prospect's `version`) or completes a follow-up (its
+  `version`).
+- **Audit** (`crm.activity_logged`, `crm.followup_set`, `crm.followup_done`, `crm.followup_rescheduled`,
+  `crm.followup_cancelled`; `crm.prospect_assigned` gains `followups_moved`): the prospect as the target, ids, kinds
+  and flags only; never an activity's text, a follow-up's title or a contact.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
 | --- | --- |
 | **Owner** (system) | everything |
-| **Admin** | users, roles, sessions, settings; all `clients.*` except `clients.live_approval`, contacts, notes, todos, contracts, subscriptions, payments, `support_policy.manage`, `pipeline.configure`; `servers.view`, `releases.view`, `alerts.*`, `audit.view`. **No `deploy.*`, no `servers.bootstrap/secrets/decommission`** |
+| **Admin** | users, roles, sessions, settings; all `clients.*` except `clients.live_approval`, contacts, notes, todos, `support_policy.manage`, `pipeline.configure`; `servers.view`, `releases.view`, `alerts.*`, `audit.view`. **No `deploy.*`, no `servers.bootstrap/secrets/decommission`** |
 | **Operator** | `clients.view`, `notes.*`; `servers.view/manage/bootstrap`; `releases.*`; `deploy.uat`, `deploy.live`, `deploy.approve`; `alerts.*` |
 | **Viewer** | every `.view` except `audit.view` and `users.view` |
 
-`servers.secrets`, `servers.decommission` and `clients.live_approval` are Owner-only at install. **Admin holds
+`servers.secrets`, `servers.decommission`, `clients.live_approval` and every `finance.*` permission are Owner-only at install (finance: design/finance.md §7.1, FQ8; Admin's "all `clients.*`" and Viewer's "every `.view`" do not include `finance.*`). **Admin holds
 `clients.suspend`** (phase 3) through "all `clients.*` except `clients.live_approval`": intended (decision 32 C). It is
 a dangerous permission, so a new grant of it, like `features.manage` and `features.sign`, takes effect after 24 h (decision 32 B, rule 6).
 Account manager, Sales and Finance roles are in the Later list; an Admin can create them at any time.

@@ -1,0 +1,816 @@
+"""Writes to prospects, the reveal of a contact and the duplicate check (docs/design/crm.md §2, §4; PR C1).
+
+Every write runs in one transaction, in the global lock order (DEVELOPMENT.md, "Lock order"):
+
+1. the actor's account row (``rbac.services.lock_actor``), with the account row of the assignee an assignment names
+   (so a role change of that person waits, or is seen), and the actor's permissions recomputed under it;
+2a. crm rows: ``Prospect`` rows by ascending id (``FOR NO KEY UPDATE``); crm takes no rbac row;
+3. the actor's session confirmed live (``rbac.services.require_session``);
+5. the audit event (``audit.record``), last.
+
+Each write names the prospect's ``version``; it is compared on the locked row after every authorization check and
+before any other check or write: missing, 428 ``version_required``; stale, 409 ``stale_version``, nothing changed.
+Every write raises the version by one.
+
+**Scope.** ``own`` = the prospects whose ``assignee`` is the actor (§4.1). A write needs ``crm.manage`` at a scope that
+covers the prospect, decided on the locked row.
+
+**Assignment is a grant** (§4.1; SECURITY_AND_PERMISSIONS.md §6.1 rule 10). Every path that sets or changes an
+assignee (assign, reassign, bulk assign, self-assignment, an assignee chosen at creation) applies three checks:
+
+1. the actor holds ``crm.assign`` (``all`` only): 403 ``permission_denied``;
+2. the new assignee holds ``crm.view`` now: 400 ``assignee_cannot_see``;
+3. the actor holds, at a scope covering the prospect, every ``own``-scoped CRM permission the assignee holds
+   (``crm.view``, ``crm.manage``; pending grants included, as rule 9 counts them): 403 ``assign_exceeds_actor``.
+
+A prospect created without ``crm.assign`` is assigned to its creator (the default), and only to them. A new prospect
+counts as covered by the creator's own scope (they could create it as theirs and reassign it). Unassigning needs
+check 1 only. A bulk assignment (at most 50) is refused as a whole when any prospect fails.
+
+The audit events carry ids, slugs and field NAMES only: never a name, a contact, notes or a description.
+
+**Activities and follow-ups (PR C2, §2.3, §2.4).** Every change of a prospect the services make writes its system
+activity (``created``, ``stage_changed``, ``assigned``, ``lost``, ``reopened``) in the same transaction. People log
+activities and notes (``crm.manage`` covering the prospect); the timeline is append-only. A follow-up's writes take,
+after the prospect's row (step 2a), the follow-up rows by ascending id, and name the FOLLOW-UP's ``version``. Logging
+an activity or setting a follow-up appends and names no version, unless the same request moves the prospect's stage
+(the prospect's ``version``) or completes a follow-up (that follow-up's ``version``).
+
+A follow-up's assignee must be able to see its prospect: the prospect's assignee needs no check; anyone else is a grant
+like an assignment and passes the three checks above, check 2 at scope ``all`` (they are not the prospect's assignee,
+so ``own`` would not show it to them). Reassigning a prospect moves its open follow-ups assigned to the previous
+assignee to the new one, in the same transaction; marking it lost cancels its open follow-ups.
+
+Audit details of activities and follow-ups: ids, kinds and flags only, never an activity's text or a follow-up's title.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable
+from datetime import date, datetime, time, timedelta
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from accounts.models import StaffUser
+from audit import services as audit
+from core.querysets import ALL, OWN
+from rbac import services as rbac
+
+from . import contacts
+from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
+from .models import (
+    BODY_MAX,
+    CONTACT_FIELDS,
+    LOST,
+    OUTCOMES,
+    PEOPLE_KINDS,
+    TIMED_KINDS,
+    WON,
+    FollowUp,
+    LostReason,
+    Prospect,
+    ProspectActivity,
+    Source,
+    Stage,
+)
+
+BULK_MAX = 50
+TEXT_FIELDS = ("name", "brand_name", "subject", "notes")
+OWN_SCOPED = ("crm.view", "crm.manage")  # the CRM permissions that allow 'own' (rule 3 compares these)
+BACKDATE_MAX = timedelta(days=30)  # an activity may be logged up to 30 days late, never ahead (§2.3)
+
+
+# --- shared steps ----------------------------------------------------------------------------------------------------
+
+
+def _check_version(seen: int | None, current: int) -> None:
+    if seen is None:
+        raise VersionRequired("Name the version this change was made on.", "version_required")
+    if seen != current:
+        raise StaleVersion()
+
+
+def covers(scope: str | None, actor, prospect: Prospect | None) -> bool:
+    """True if a permission held at ``scope`` reaches ``prospect`` for ``actor``: ``all`` always; ``own`` when the
+    prospect is assigned to the actor, or is a new one (None) the actor is creating."""
+    if scope == ALL:
+        return True
+    return scope == OWN and (prospect is None or prospect.assignee_id == actor.pk)
+
+
+def _require_manage(permissions: dict[str, str], actor, prospect: Prospect | None) -> None:
+    if not covers(permissions.get("crm.manage"), actor, prospect):
+        raise Forbidden("You need the crm.manage permission for this prospect.", "permission_denied")
+
+
+def _lock(ids: Iterable) -> dict:
+    """Step 2a: the prospect rows, by ascending id."""
+    wanted = sorted(set(ids), key=str)
+    # guard: unscoped-ok: rows the view found through for_user, locked in id order; the service checks scope again
+    rows = Prospect.objects.select_for_update(no_key=True).filter(pk__in=wanted).order_by("pk")
+    found = {row.pk: row for row in rows}
+    if len(found) != len(wanted):
+        raise NotFound("This prospect no longer exists.", "not_found")
+    return found
+
+
+def _lock_open_followups(condition: Q) -> list[FollowUp]:
+    """Step 2a, after the prospects: the open follow-ups matching ``condition`` (of prospects the caller locked and
+    checked), by ascending id."""
+    if not condition:
+        return []
+    # guard: unscoped-ok: follow-ups of prospects locked and checked by the caller (the scope follows the prospect)
+    rows = FollowUp.objects.select_for_update(no_key=True).filter(condition).open().order_by("pk")
+    return list(rows)
+
+
+def _lock_followup(prospect: Prospect, pk) -> FollowUp:
+    """Step 2a, after its prospect: one follow-up of that prospect, open or not."""
+    # guard: unscoped-ok: a follow-up of the prospect the caller locked and checked (the scope follows the prospect)
+    followup = FollowUp.objects.select_for_update(no_key=True).filter(pk=pk, prospect_id=prospect.pk).first()
+    if followup is None:
+        raise NotFound("This follow-up no longer exists.", "not_found")
+    return followup
+
+
+def _system(prospect: Prospect, kind: str, actor, **facts) -> ProspectActivity:
+    """The system activity of a change the services made, in its transaction (§2.3)."""
+    return ProspectActivity.objects.create(
+        prospect=prospect, kind=kind, occurred_at=timezone.now(), author=actor, **facts
+    )
+
+
+def _record(action: str, request, actor, prospect_id, details: dict | None = None) -> None:
+    audit.record(action, actor=actor, target_type="prospect", target_id=prospect_id, request=request, details=details)
+
+
+def record_throttled(action: str, request, actor, prospect_id=None, details: dict | None = None) -> None:
+    """A contact request refused by the contact throttle (429): recorded as refused, so an insider trying numbers or
+    copying contacts one by one shows in the audit log (§9.1)."""
+    audit.record(
+        action,
+        actor=actor,
+        target_type="prospect",
+        target_id=prospect_id,
+        outcome=audit.REFUSED,
+        request=request,
+        details={**(details or {}), "refusal": "throttled"},
+    )
+
+
+# --- reference data --------------------------------------------------------------------------------------------------
+
+
+def _open_stage(slug: str) -> Stage:
+    # guard: unscoped-ok: reference data (a pipeline stage), the same for everyone
+    stage = Stage.objects.filter(slug=slug).first()
+    if stage is None or stage.kind != Stage.Kind.OPEN or not stage.is_active:
+        raise ValidationError({"stage": ["Choose an active open stage."]})
+    return stage
+
+
+def first_open_stage() -> Stage:
+    # guard: unscoped-ok: reference data (a pipeline stage), the same for everyone
+    stage = Stage.objects.filter(kind=Stage.Kind.OPEN, is_active=True).order_by("order", "slug").first()
+    if stage is None:
+        raise Conflict("The pipeline has no active open stage.", "no_open_stage")
+    return stage
+
+
+def _source(slug: str | None, current: str | None = None) -> str | None:
+    if not slug or slug == current:
+        return slug or None
+    # guard: unscoped-ok: reference data (a source), the same for everyone
+    if not Source.objects.filter(slug=slug, is_active=True).exists():
+        raise ValidationError({"source": ["Choose an active source."]})
+    return slug
+
+
+def _lost_reason(slug: str, description: str) -> LostReason:
+    # guard: unscoped-ok: reference data (a lost reason), the same for everyone
+    reason = LostReason.objects.filter(slug=slug, is_active=True).first()
+    if reason is None:
+        raise ValidationError({"reason": ["Choose an active lost reason."]})
+    if reason.requires_description and not description.strip():
+        raise ValidationError({"description": ["This reason needs a description."]})
+    return reason
+
+
+# --- the duplicate check ---------------------------------------------------------------------------------------------
+
+
+def find_by_contact(field: str, value: str):
+    """Every prospect holding ``value`` (normalised): for ``phone``, in its phone or its WhatsApp field (one digest
+    purpose); for ``email``, in its email. Unscoped: callers narrow it (the lookup) or answer only yes or no (the
+    duplicate check)."""
+    found = contacts.candidates(field, value)
+    if field == "email":
+        # guard: unscoped-ok: an exact digest match; callers scope it or answer only whether one exists
+        return Prospect.objects.filter(email_digest__in=found)
+    # guard: unscoped-ok: an exact digest match; callers scope it or answer only whether one exists
+    return Prospect.objects.filter(phone_digest__in=found) | Prospect.objects.filter(whatsapp_digest__in=found)
+
+
+def _check_duplicates(values: dict[str, str], exclude=None) -> None:
+    """409 ``duplicate_contact`` when another prospect (any, whoever may see it) holds one of these contacts. The
+    answer says only that one exists: never which, its name or its assignee (§9.2)."""
+    for field, value in values.items():
+        if not value:
+            continue
+        rows = find_by_contact("email" if field == "email" else "phone", value)
+        if exclude is not None:
+            rows = rows.exclude(pk=exclude)
+        if rows.exists():
+            raise Conflict("A prospect with this phone number or email address already exists.", "duplicate_contact")
+
+
+# --- assignment checks (§4.1) -----------------------------------------------------------------------------------------
+
+
+def _assignee(assignee_id) -> StaffUser:
+    # guard: unscoped-ok: checks that the chosen staff user exists; nothing about them is shown
+    user = StaffUser.objects.filter(pk=assignee_id).first()
+    if user is None:
+        raise Invalid("This person cannot be assigned prospects: they do not hold crm.view.", "assignee_cannot_see")
+    return user
+
+
+def _check_assignee(assignee: StaffUser) -> dict[str, str]:
+    """Check 2, on the assignee's account row as locked (step 1); returns what rule 3 compares: every permission the
+    assignee's roles give, pending ones included."""
+    if "crm.view" not in rbac.effective_permissions(assignee):
+        raise Invalid("This person cannot be assigned prospects: they do not hold crm.view.", "assignee_cannot_see")
+    return rbac.held_permissions(assignee)
+
+
+def _check_rule_3(permissions: dict[str, str], actor, assignee_held: dict[str, str], prospect: Prospect | None):
+    for key in OWN_SCOPED:
+        if assignee_held.get(key) == OWN and not covers(permissions.get(key), actor, prospect):
+            raise Forbidden(
+                "You cannot give someone access to this prospect that you do not have yourself.",
+                "assign_exceeds_actor",
+            )
+
+
+def _require_assign(permissions: dict[str, str]) -> None:
+    if permissions.get("crm.assign") != ALL:
+        raise Forbidden("You need the crm.assign permission.", "permission_denied")
+
+
+# --- create and edit -------------------------------------------------------------------------------------------------
+
+_DEFAULT = object()  # no assignee chosen: the creator
+
+
+@audit.refusals("crm.prospect_created", target_type="prospect")
+def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) -> Prospect:
+    """``data``: ``name`` and optionally ``brand_name``, ``subject``, ``notes``, ``source`` (slug), ``stage`` (an
+    active open stage's slug; default the first), ``phone``, ``whatsapp``, ``email`` (normalised). ``assignee_id``:
+    leave it out for the creator, None for unassigned, or a staff user's id."""
+    chosen = assignee_id is not _DEFAULT and assignee_id != actor.pk
+    target = _assignee(assignee_id) if chosen and assignee_id is not None else None
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])
+        _require_manage(permissions, actor, None)
+        if chosen:
+            _require_assign(permissions)
+            if target is not None:
+                held = _check_assignee(StaffUser.objects.get(pk=target.pk))  # guard: unscoped-ok: locked (step 1)
+                _check_rule_3(permissions, actor, held, None)
+        rbac.require_session(actor, request)
+        stage = _open_stage(data["stage"]) if data.get("stage") else first_open_stage()
+        source = _source(data.get("source"))
+        values = {field: data.get(field) or "" for field in CONTACT_FIELDS}
+        _check_duplicates(values)
+        pk = uuid.uuid4()
+        sealed: dict = {}
+        for field, value in values.items():
+            sealed.update(contacts.seal(pk, field, value))
+        prospect = Prospect.objects.create(
+            id=pk,
+            **{name: data.get(name) or "" for name in TEXT_FIELDS},
+            source_id=source,
+            stage=stage,
+            assignee_id=(target.pk if target else None) if chosen else actor.pk,
+            created_by=actor,
+            **sealed,
+        )
+        _system(prospect, "created", actor, to_stage=stage.slug, assignee_id=prospect.assignee_id)
+        _record(
+            "crm.prospect_created",
+            request,
+            actor,
+            prospect.pk,
+            {
+                "assignee_id": str(prospect.assignee_id) if prospect.assignee_id else None,
+                "source": source,
+                "stage": stage.slug,
+                "contacts": sorted(field for field, value in values.items() if value),
+            },
+        )
+    return prospect
+
+
+@audit.refusals("crm.prospect_updated", target_type="prospect", target_arg="prospect")
+def update_prospect(actor, prospect: Prospect, *, changes: dict, version: int | None, request=None) -> Prospect:
+    """``changes``: any of the text fields, ``source`` (slug or None) and the contacts (normalised; "" clears one).
+    The stage, the assignee and the lost fields have their own actions."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        prospect = _lock([prospect.pk])[prospect.pk]
+        _require_manage(permissions, actor, prospect)
+        _check_version(version, prospect.version)
+        rbac.require_session(actor, request)
+        fields = sorted(name for name in TEXT_FIELDS if name in changes and getattr(prospect, name) != changes[name])
+        if "source" in changes and (changes["source"] or None) != prospect.source_id:
+            prospect.source_id = _source(changes["source"], prospect.source_id)
+            fields.append("source")
+        updated = {
+            field: changes[field] or ""
+            for field in CONTACT_FIELDS
+            if field in changes and not contacts.matches(prospect, field, changes[field] or "")
+        }
+        _check_duplicates(updated, exclude=prospect.pk)
+        for name in TEXT_FIELDS:
+            if name in fields:
+                setattr(prospect, name, changes[name])
+        sealed: dict = {}
+        for field, value in updated.items():
+            sealed.update(contacts.seal(prospect.pk, field, value))
+        for name, value in sealed.items():
+            setattr(prospect, name, value)
+        fields = sorted([*fields, *updated])
+        if fields:
+            prospect.version += 1
+            stored = [name for name in fields if name in (*TEXT_FIELDS, "source")] + list(sealed)
+            prospect.save(update_fields=[*stored, "version", "updated_at"])
+            _record("crm.prospect_updated", request, actor, prospect.pk, {"fields": fields})
+    return prospect
+
+
+# --- the pipeline: stage, lost, reopen -------------------------------------------------------------------------------
+
+
+def _pipeline_write(actor, prospect: Prospect, version, request) -> tuple:
+    actor, permissions = rbac.lock_actor(actor)
+    prospect = _lock([prospect.pk])[prospect.pk]
+    _require_manage(permissions, actor, prospect)
+    _check_version(version, prospect.version)
+    return actor, prospect
+
+
+def _require_open(prospect: Prospect) -> None:
+    if prospect.stage_id == WON:
+        raise Conflict("This prospect is converted: its stage is final.", "already_converted")
+    if prospect.stage_id == LOST:
+        raise Conflict("This prospect is lost: reopen it first.", "prospect_lost")
+
+
+@audit.refusals("crm.stage_changed", target_type="prospect", target_arg="prospect")
+def change_stage(actor, prospect: Prospect, *, stage: str, version: int | None, request=None) -> Prospect:
+    """Any open stage to any other active open stage (the board's move). Lost has its own action (a reason);
+    converted only by the conversion (PR C6)."""
+    with transaction.atomic():
+        actor, prospect = _pipeline_write(actor, prospect, version, request)
+        _require_open(prospect)
+        target = _open_stage(stage)
+        rbac.require_session(actor, request)
+        _move(actor, prospect, target, request)
+    return prospect
+
+
+def _move(actor, prospect: Prospect, target: Stage, request) -> None:
+    """Moves an open prospect (locked, checked) to another open stage, with its activity and audit event."""
+    if target.slug == prospect.stage_id:
+        return
+    previous = prospect.stage_id
+    prospect.stage = target
+    prospect.version += 1
+    prospect.save(update_fields=["stage", "version", "updated_at"])
+    _system(prospect, "stage_changed", actor, from_stage=previous, to_stage=target.slug)
+    _record("crm.stage_changed", request, actor, prospect.pk, {"from_stage": previous, "to_stage": target.slug})
+
+
+@audit.refusals("crm.prospect_lost", target_type="prospect", target_arg="prospect")
+def mark_lost(
+    actor, prospect: Prospect, *, reason: str, description: str = "", version: int | None, request=None
+) -> Prospect:
+    with transaction.atomic(), audit.batch():
+        actor, prospect = _pipeline_write(actor, prospect, version, request)
+        _require_open(prospect)
+        lost_reason = _lost_reason(reason, description)
+        followups = _lock_open_followups(Q(prospect_id=prospect.pk))  # its open follow-ups end with it (§2.4)
+        rbac.require_session(actor, request)
+        previous = prospect.stage_id
+        prospect.stage_id = LOST
+        prospect.lost_reason = lost_reason
+        prospect.lost_description = description.strip()
+        prospect.lost_at = timezone.now()
+        prospect.version += 1
+        prospect.save(update_fields=["stage", "lost_reason", "lost_description", "lost_at", "version", "updated_at"])
+        _system(prospect, "lost", actor, from_stage=previous, to_stage=LOST)
+        for followup in followups:
+            _cancel(actor, followup, request, automatic=True)
+        _record(
+            "crm.prospect_lost",
+            request,
+            actor,
+            prospect.pk,
+            {"reason": lost_reason.slug, "from_stage": previous, "description_given": bool(prospect.lost_description)},
+        )
+    return prospect
+
+
+@audit.refusals("crm.prospect_reopened", target_type="prospect", target_arg="prospect")
+def reopen(actor, prospect: Prospect, *, version: int | None, request=None) -> Prospect:
+    """A lost prospect back to the first active open stage; the lost fields are cleared."""
+    with transaction.atomic():
+        actor, prospect = _pipeline_write(actor, prospect, version, request)
+        if prospect.stage_id != LOST:
+            raise Conflict("Only a lost prospect can be reopened.", "not_lost")
+        stage = first_open_stage()
+        rbac.require_session(actor, request)
+        prospect.stage = stage
+        prospect.lost_reason = None
+        prospect.lost_description = ""
+        prospect.lost_at = None
+        prospect.version += 1
+        prospect.save(update_fields=["stage", "lost_reason", "lost_description", "lost_at", "version", "updated_at"])
+        _system(prospect, "reopened", actor, from_stage=LOST, to_stage=stage.slug)
+        _record("crm.prospect_reopened", request, actor, prospect.pk, {"to_stage": stage.slug})
+    return prospect
+
+
+# --- assignment -------------------------------------------------------------------------------------------------------
+
+
+@audit.refusals("crm.prospect_assigned", target_type="prospect")
+def assign(actor, items: list[tuple], *, assignee_id, bulk: bool = False, request=None) -> list[Prospect]:
+    """Sets the assignee of every prospect in ``items`` (``(prospect id, version)`` pairs, at most ``BULK_MAX``) to
+    ``assignee_id`` (None: unassigned). All or nothing: one prospect that fails a check refuses them all. The caller
+    found each prospect through ``for_user``; the actor must still see each under the lock."""
+    if not items or len(items) > BULK_MAX:
+        raise ValidationError({"items": [f"Between 1 and {BULK_MAX} prospects."]})
+    versions = dict(items)
+    if len(versions) != len(items):
+        raise ValidationError({"items": ["A prospect is listed twice."]})
+    target = _assignee(assignee_id) if assignee_id is not None else None
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])
+        _require_assign(permissions)
+        held = None
+        if target is not None:
+            held = _check_assignee(StaffUser.objects.get(pk=target.pk))  # guard: unscoped-ok: locked (step 1)
+        rows = _lock(versions)
+        for prospect in rows.values():
+            if not any(covers(permissions.get(key), actor, prospect) for key in OWN_SCOPED):
+                raise NotFound("This prospect no longer exists.", "not_found")  # the actor no longer sees it
+            if held is not None:
+                _check_rule_3(permissions, actor, held, prospect)
+        for pk, prospect in rows.items():
+            _check_version(versions[pk], prospect.version)
+        new_id = target.pk if target else None
+        # step 2a, after every prospect: the open follow-ups assigned to the previous assignee move with them (§2.4)
+        moves = Q()
+        for prospect in rows.values():
+            if target is not None and prospect.assignee_id not in (None, new_id):
+                moves |= Q(prospect_id=prospect.pk, assignee_id=prospect.assignee_id)
+        moving: dict = {pk: [] for pk in rows}
+        for followup in _lock_open_followups(moves):
+            moving[followup.prospect_id].append(followup)
+        rbac.require_session(actor, request)
+        changed = []
+        for prospect in rows.values():
+            if prospect.assignee_id == new_id:
+                continue
+            previous = prospect.assignee_id
+            prospect.assignee = target
+            prospect.version += 1
+            prospect.save(update_fields=["assignee", "version", "updated_at"])
+            for followup in moving[prospect.pk]:
+                followup.assignee = target
+                followup.version += 1
+                followup.save(update_fields=["assignee", "version", "updated_at"])
+            _system(prospect, "assigned", actor, assignee_id=new_id, previous_assignee_id=previous)
+            changed.append((prospect, previous))
+        with audit.batch():
+            for prospect, previous in changed:
+                _record(
+                    "crm.prospect_assigned",
+                    request,
+                    actor,
+                    prospect.pk,
+                    {
+                        "assignee_id": str(new_id) if new_id else None,
+                        "previous_assignee_id": str(previous) if previous else None,
+                        "bulk": bulk,
+                        "followups_moved": len(moving[prospect.pk]),
+                    },
+                )
+    return list(rows.values())
+
+
+# --- the reveal -------------------------------------------------------------------------------------------------------
+
+
+@audit.refusals("crm.contact_revealed", target_type="prospect", target_arg="prospect")
+def reveal(actor, prospect: Prospect, *, field: str, request=None) -> str:
+    """One contact of one prospect, in clear, for a holder of ``crm.manage`` covering it (§2.6, §4.2). Audited
+    (``crm.contact_revealed``: the field's name only). The view throttles it first."""
+    if field not in CONTACT_FIELDS:
+        raise ValidationError({"field": [f"One of {', '.join(CONTACT_FIELDS)}."]})
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        # guard: unscoped-ok: the prospect the view found through for_user; scope checked again just below
+        prospect = Prospect.objects.filter(pk=prospect.pk).first()
+        if prospect is None:
+            raise NotFound("This prospect no longer exists.", "not_found")
+        _require_manage(permissions, actor, prospect)
+        rbac.require_session(actor, request)
+        value = contacts.unseal(prospect, field)
+        if value is None:
+            raise NotFound("This prospect has no such contact.", "contact_not_set")
+        _record("crm.contact_revealed", request, actor, prospect.pk, {"field": field})
+    return value
+
+
+# --- activities (§2.3) -----------------------------------------------------------------------------------------------
+
+
+def _check_activity(data: dict, now: datetime) -> dict:
+    """The rules of a logged activity that the serializer cannot see alone: the outcome of its kind, the text of a
+    note, a duration only for calls, meetings and demos, and the time (up to 30 days ago, never ahead)."""
+    kind = data["kind"]
+    if kind not in PEOPLE_KINDS:
+        raise ValidationError({"kind": [f"One of {', '.join(PEOPLE_KINDS)}."]})
+    outcome = data.get("outcome") or ""
+    if kind in OUTCOMES and outcome not in OUTCOMES[kind]:
+        raise ValidationError({"outcome": [f"One of {', '.join(OUTCOMES[kind])}."]})
+    if kind not in OUTCOMES and outcome:
+        raise ValidationError({"outcome": ["A note has no outcome."]})
+    body = (data.get("body") or "").strip()
+    if len(body) > BODY_MAX:
+        raise ValidationError({"body": [f"At most {BODY_MAX} characters."]})
+    if kind == "note" and not body:
+        raise ValidationError({"body": ["A note needs its text."]})
+    duration = data.get("duration_minutes")
+    if duration is not None and kind not in TIMED_KINDS:
+        raise ValidationError({"duration_minutes": ["Only a call, a meeting or a demo has a duration."]})
+    occurred_at = data.get("occurred_at") or now
+    if occurred_at > now:
+        raise ValidationError({"occurred_at": ["Not in the future: a planned step is a follow-up."]})
+    if occurred_at < now - BACKDATE_MAX:
+        raise ValidationError({"occurred_at": ["At most 30 days ago."]})
+    return {"kind": kind, "outcome": outcome, "body": body, "duration_minutes": duration, "occurred_at": occurred_at}
+
+
+def _append_activity(actor, prospect: Prospect, values: dict, request) -> ProspectActivity:
+    activity = ProspectActivity.objects.create(prospect=prospect, author=actor, **values)
+    if prospect.last_activity_at is None or activity.occurred_at > prospect.last_activity_at:
+        prospect.last_activity_at = activity.occurred_at  # not an edit: the version stays (§2.1)
+        prospect.save(update_fields=["last_activity_at"])
+    _record(
+        "crm.activity_logged", request, actor, prospect.pk, {"activity_id": str(activity.pk), "kind": values["kind"]}
+    )
+    return activity
+
+
+def _followup_target(data: dict | None):
+    """The staff user a new follow-up names, when it names one (None: the default, the prospect's assignee)."""
+    if not data or data.get("assignee") is None:
+        return None
+    return _assignee(data["assignee"])
+
+
+@audit.refusals("crm.activity_logged", target_type="prospect", target_arg="prospect")
+def log_activity(
+    actor,
+    prospect: Prospect,
+    *,
+    data: dict,
+    stage: str | None = None,
+    version: int | None = None,
+    completes: tuple | None = None,
+    next_followup: dict | None = None,
+    request=None,
+) -> dict:
+    """Logs what a person did (``data``: ``kind``, ``outcome``, ``occurred_at``, ``duration_minutes``, ``body``) and,
+    in the same transaction (the Deal CRM's "action with a reminder date", §2.3): moves the stage (``stage``, with the
+    prospect's ``version``), completes one open follow-up of the prospect (``completes``: ``(id, version)``) and sets
+    the next one (``next_followup``: as ``set_followup``'s ``data``). Returns ``activity``, ``completed`` and
+    ``next_followup``."""
+    target = _followup_target(next_followup)
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])
+        prospect = _lock([prospect.pk])[prospect.pk]
+        _require_manage(permissions, actor, prospect)
+        if next_followup is not None:  # an authorization check: before the versions
+            assignee = _followup_assignee(permissions, actor, prospect, target)
+        done = _lock_followup(prospect, completes[0]) if completes else None
+        if stage is not None:
+            _check_version(version, prospect.version)
+        if done is not None:
+            _check_version(completes[1], done.version)
+        now = timezone.now()
+        values = _check_activity(data, now)
+        if stage is not None:
+            _require_open(prospect)
+            moved_to = _open_stage(stage)
+        if done is not None:
+            _require_followup_open(done)
+        if next_followup is not None:
+            followup_values = _check_followup(next_followup, now)
+            _require_not_lost(prospect)
+        rbac.require_session(actor, request)
+        activity = _append_activity(actor, prospect, values, request)
+        if stage is not None:
+            _move(actor, prospect, moved_to, request)
+        if done is not None:
+            _complete(actor, done, request, activity=activity)
+        created = None
+        if next_followup is not None:
+            created = _create_followup(actor, prospect, assignee, followup_values, request)
+    return {"activity": activity, "completed": done, "next_followup": created, "prospect": prospect}
+
+
+def add_note(actor, prospect: Prospect, *, body: str, request=None) -> ProspectActivity:
+    """A dated note on the prospect's timeline (an activity of kind ``note``)."""
+    return log_activity(actor, prospect, data={"kind": "note", "body": body}, request=request)["activity"]
+
+
+# --- follow-ups (§2.4) -----------------------------------------------------------------------------------------------
+
+
+def _require_not_lost(prospect: Prospect) -> None:
+    if prospect.stage_id == LOST:
+        raise Conflict("This prospect is lost: reopen it first.", "prospect_lost")
+
+
+def _require_followup_open(followup: FollowUp) -> None:
+    if not followup.is_open:
+        raise Conflict("This follow-up is already done or cancelled.", "followup_closed")
+
+
+def _check_due(due_on: date, due_time: time | None, now: datetime) -> None:
+    """A follow-up is due today or later (Cairo), and a timed one not at a time already past."""
+    local = timezone.localtime(now)
+    if due_on < local.date():
+        raise ValidationError({"due_on": ["Today or later."]})
+    if due_time is not None and due_on == local.date() and due_time < local.time().replace(second=0, microsecond=0):
+        raise ValidationError({"due_time": ["Not a time already past."]})
+
+
+def _check_followup(data: dict, now: datetime) -> dict:
+    title = (data.get("title") or "").strip()
+    if not title:
+        raise ValidationError({"title": ["A follow-up needs a title."]})
+    _check_due(data["due_on"], data.get("due_time"), now)
+    return {"kind": data["kind"], "title": title, "due_on": data["due_on"], "due_time": data.get("due_time")}
+
+
+def _followup_assignee(permissions: dict[str, str], actor, prospect: Prospect, target: StaffUser | None) -> StaffUser:
+    """The assignee of a new follow-up (§2.4, §4.1): by default the prospect's (no check: they see it), else the
+    actor for an unassigned prospect. Anyone but the prospect's assignee passes the three checks of an assignment,
+    check 2 at scope ``all``. ``target`` was locked at step 1."""
+    if target is None:
+        if prospect.assignee_id is not None:
+            return prospect.assignee
+        target = actor
+    if target.pk == prospect.assignee_id:
+        return target
+    _require_assign(permissions)
+    target = StaffUser.objects.get(pk=target.pk)  # guard: unscoped-ok: locked (step 1), or the actor
+    if rbac.effective_permissions(target).get("crm.view") != ALL:
+        raise Invalid(
+            "This person cannot see this prospect: they hold crm.view only for their own prospects, or not at all.",
+            "assignee_cannot_see",
+        )
+    _check_rule_3(permissions, actor, rbac.held_permissions(target), prospect)
+    return target
+
+
+def _create_followup(actor, prospect: Prospect, assignee: StaffUser, values: dict, request) -> FollowUp:
+    followup = FollowUp.objects.create(prospect=prospect, assignee=assignee, created_by=actor, **values)
+    _record(
+        "crm.followup_set",
+        request,
+        actor,
+        prospect.pk,
+        {"followup_id": str(followup.pk), "assignee_id": str(assignee.pk), "kind": followup.kind},
+    )
+    return followup
+
+
+def _complete(actor, followup: FollowUp, request, *, activity: ProspectActivity | None = None) -> None:
+    followup.done_at = timezone.now()
+    followup.done_by = actor
+    followup.done_activity = activity
+    followup.version += 1
+    followup.save(update_fields=["done_at", "done_by", "done_activity", "version", "updated_at"])
+    _record(
+        "crm.followup_done",
+        request,
+        actor,
+        followup.prospect_id,
+        {"followup_id": str(followup.pk), "activity_id": str(activity.pk) if activity else None},
+    )
+
+
+def _cancel(actor, followup: FollowUp, request, *, automatic: bool = False) -> None:
+    followup.cancelled_at = timezone.now()
+    followup.cancelled_by = actor
+    followup.version += 1
+    followup.save(update_fields=["cancelled_at", "cancelled_by", "version", "updated_at"])
+    _record(
+        "crm.followup_cancelled",
+        request,
+        actor,
+        followup.prospect_id,
+        {"followup_id": str(followup.pk), "automatic": automatic},
+    )
+
+
+@audit.refusals("crm.followup_set", target_type="prospect", target_arg="prospect")
+def set_followup(actor, prospect: Prospect, *, data: dict, request=None) -> FollowUp:
+    """A new follow-up (``data``: ``kind``, ``title``, ``due_on``, optionally ``due_time`` and ``assignee``) on a
+    prospect that is not lost. An append: it names no version."""
+    target = _followup_target(data)
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])
+        prospect = _lock([prospect.pk])[prospect.pk]
+        _require_manage(permissions, actor, prospect)
+        assignee = _followup_assignee(permissions, actor, prospect, target)
+        values = _check_followup(data, timezone.now())
+        _require_not_lost(prospect)
+        rbac.require_session(actor, request)
+        return _create_followup(actor, prospect, assignee, values, request)
+
+
+def _followup_write(actor, prospect: Prospect, followup: FollowUp, version, request) -> tuple:
+    actor, permissions = rbac.lock_actor(actor)
+    prospect = _lock([prospect.pk])[prospect.pk]
+    _require_manage(permissions, actor, prospect)
+    followup = _lock_followup(prospect, followup.pk)
+    _check_version(version, followup.version)
+    _require_followup_open(followup)
+    return actor, followup
+
+
+def complete_followup(actor, followup: FollowUp, *, version: int | None, request=None) -> FollowUp:
+    """Done, by the actor, now (§2.4). To log what was done with it, log an activity that ``completes`` it."""
+    return _complete_followup(actor, followup.prospect, followup=followup, version=version, request=request)
+
+
+@audit.refusals("crm.followup_done", target_type="prospect", target_arg="prospect")
+def _complete_followup(actor, prospect: Prospect, *, followup: FollowUp, version, request) -> FollowUp:
+    with transaction.atomic(), audit.batch():
+        actor, followup = _followup_write(actor, prospect, followup, version, request)
+        rbac.require_session(actor, request)
+        _complete(actor, followup, request)
+    return followup
+
+
+def cancel_followup(actor, followup: FollowUp, *, version: int | None, request=None) -> FollowUp:
+    return _cancel_followup(actor, followup.prospect, followup=followup, version=version, request=request)
+
+
+@audit.refusals("crm.followup_cancelled", target_type="prospect", target_arg="prospect")
+def _cancel_followup(actor, prospect: Prospect, *, followup: FollowUp, version, request) -> FollowUp:
+    with transaction.atomic(), audit.batch():
+        actor, followup = _followup_write(actor, prospect, followup, version, request)
+        rbac.require_session(actor, request)
+        _cancel(actor, followup, request)
+    return followup
+
+
+def reschedule_followup(
+    actor, followup: FollowUp, *, due_on: date, due_time: time | None, version: int | None, request=None
+) -> FollowUp:
+    """A new due date (and time, or none) for an open follow-up."""
+    return _reschedule_followup(
+        actor, followup.prospect, followup=followup, due_on=due_on, due_time=due_time, version=version, request=request
+    )
+
+
+@audit.refusals("crm.followup_rescheduled", target_type="prospect", target_arg="prospect")
+def _reschedule_followup(actor, prospect: Prospect, *, followup: FollowUp, due_on, due_time, version, request):
+    with transaction.atomic(), audit.batch():
+        actor, followup = _followup_write(actor, prospect, followup, version, request)
+        _check_due(due_on, due_time, timezone.now())
+        rbac.require_session(actor, request)
+        if (followup.due_on, followup.due_time) != (due_on, due_time):
+            followup.due_on, followup.due_time = due_on, due_time
+            followup.version += 1
+            followup.save(update_fields=["due_on", "due_time", "version", "updated_at"])
+            _record(
+                "crm.followup_rescheduled",
+                request,
+                actor,
+                prospect.pk,
+                {"followup_id": str(followup.pk), "timed": due_time is not None},
+            )
+    return followup

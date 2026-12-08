@@ -400,7 +400,7 @@ the difference (§3.5). Another example (PR #27 re-verify): with no verified ins
 not suspended and a client that is `active` leave a hold only through an un-suspend of the already-active client,
 which needs `clients.suspend`; a `features.manage` holder without it cannot return such a client to its package.
 
-**As built (PR 3i):** SECURITY_AND_PERMISSIONS.md §6.2o, PHASES.md "From: Phase 3 PR 3i". The status changes only
+**As built (PR 3i):** SECURITY_AND_PERMISSIONS.md §6.2q, PHASES.md "From: Phase 3 PR 3i". The status changes only
 through these actions (409 `use_suspend_action` on a plain edit); one undecided action per client at a time.
 "The client's current package" is, as built, its **newest signed file's set** (the latest intent: a file signed after
 the installed or confirmed one, even one not yet confirmed or one that failed), falling back to the base when there is

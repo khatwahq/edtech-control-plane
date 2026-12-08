@@ -470,3 +470,39 @@ _register("deployment.reconcile_requested", "Reconcile re-run of a lost or uncle
           "reconciles_id")  # fmt: skip
 _register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
           "result", "reported")  # fmt: skip
+
+# --- crm: prospects (phase 4 PR C1; docs/design/crm.md §4.3) --------------------------------------------------------
+# Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.
+# A refused reveal or duplicate check (the contact throttle) is recorded as refused with ``refusal`` "throttled".
+_register(
+    "crm.prospect_created", "Prospect created", "assignee_id", "source", "stage", "contacts",
+)  # fmt: skip
+_register("crm.prospect_updated", "Prospect edited", "fields")
+_register(
+    "crm.prospect_assigned", "Prospect assigned, reassigned or unassigned", "assignee_id", "previous_assignee_id",
+    "bulk", "followups_moved",
+)  # fmt: skip
+_register("crm.stage_changed", "Prospect moved to another stage", "from_stage", "to_stage")
+_register("crm.prospect_lost", "Prospect marked lost", "reason", "from_stage", "description_given")
+_register("crm.prospect_reopened", "Lost prospect reopened", "to_stage")
+_register("crm.contact_revealed", "Prospect contact shown in clear (the field only)", "field")
+# PR C2: activities and follow-ups (§2.3, §2.4). Ids, kinds and flags only: never an activity's text or a follow-up's
+# title. The target is the prospect.
+_register("crm.activity_logged", "Activity or note logged on a prospect", "activity_id", "kind")
+_register("crm.followup_set", "Follow-up set on a prospect", "followup_id", "assignee_id", "kind")
+_register("crm.followup_done", "Follow-up done", "followup_id", "activity_id")
+_register("crm.followup_rescheduled", "Follow-up rescheduled", "followup_id", "timed")
+_register("crm.followup_cancelled", "Follow-up cancelled (automatic: the prospect was marked lost)", "followup_id",
+          "automatic")  # fmt: skip
+# --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
+# Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
+# (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).
+_register("finance.contract_created", "Contract recorded for a client", "client_id", "client_dates_changed")
+_register(
+    "finance.contract_version_created", "Contract version recorded (append-only)", "client_id", "contract_id", "version"
+)
+_register(
+    "finance.commission_terms_set", "Commission terms recorded on a contract version", "version_id", "model",
+    "has_rate",
+)  # fmt: skip
+_register("finance.contract_ended", "Contract end recorded", "client_id", "reason_given", "client_dates_changed")
