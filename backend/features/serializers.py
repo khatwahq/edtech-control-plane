@@ -82,6 +82,13 @@ class SignSerializer(ClosedSerializer):
     version = _version()
 
 
+class SuspendSerializer(ClosedSerializer):
+    """Suspend or un-suspend a client (PR 3i): a written reason, on the client's version."""
+
+    reason = serializers.CharField(max_length=500)
+    version = _version()
+
+
 class CancelSerializer(ClosedSerializer):
     pass
 

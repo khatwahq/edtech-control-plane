@@ -53,6 +53,7 @@ STEP_UP_PURPOSES = {
     "features.sign": "ask the signer to sign a client's chosen features set (decision 36)",
     "features.hold_cancel": "cancel a held or waiting features signing request (Owner; decision 36)",
     "features.deliver": "deliver a client's signed features file to its servers over SSH (PR 3h)",
+    "clients.suspend": "suspend or un-suspend a client (PR 3i)",
     "deploy.request": "request a deployment of a release to a client's servers (PR 3f)",
     "deploy.confirm": "confirm a deployment after its dry-run, typing the client's slug (PR 3f)",
     "deploy.reconcile": "re-run a lost or unclear deployment (PR 3f)",

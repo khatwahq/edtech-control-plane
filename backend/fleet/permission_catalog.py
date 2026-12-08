@@ -1,7 +1,13 @@
 """fleet's permissions, discovered by rbac at startup (rbac/catalog.py). Scope ``all`` only: there is no owner field
 on a client or a server yet. ``servers.set_host_key`` is dangerous: a server's address and SSH host-key fingerprint
 decide where deployments go and which host is trusted (SECURITY_AND_PERMISSIONS.md §6.2), so a new holder waits 24 h
-after a step-up, and losing it ends the holder's sessions, like every dangerous permission."""
+after a step-up, and losing it ends the holder's sessions, like every dangerous permission.
+
+``clients.suspend`` (design/phase-3.md §4, PR 3i): suspend or un-suspend a client, which signs a features file with
+or without ``suspended_mode`` through the signer. Dangerous (decision 32 B: a new grant waits 24 h), scope ``all``;
+every use needs a fresh step-up (purpose ``clients.suspend``) and a written reason, tells every Owner and sends a
+Telegram alert. Owners hold it through the system role. The catalog gives it to the Admin role (decision 32 C), but no
+Admin role is created by code: an Owner who builds one decides."""
 
 PERMISSIONS = [
     {"key": "clients.view", "label": "View clients and their contacts"},
@@ -22,6 +28,11 @@ PERMISSIONS = [
     {
         "key": "servers.set_host_key",
         "label": "Change a server's address or SSH host-key fingerprint after it leaves 'planned'",
+        "dangerous": True,
+    },
+    {
+        "key": "clients.suspend",
+        "label": "Suspend or un-suspend a client (signs a features file with or without suspended mode)",
         "dangerous": True,
     },
 ]

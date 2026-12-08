@@ -39,6 +39,7 @@ import { Contacts } from "./Contacts";
 import { NoBusinessSource } from "./NoBusinessSource";
 import { EligibilityBadge, PinSection } from "./ReleaseLinks";
 import { SelectableValue } from "./SelectableValue";
+import { ClientStatusBadge, SuspendActions, SuspensionNote } from "./Suspension";
 import {
   type Client,
   type ClientFilters,
@@ -136,14 +137,6 @@ function tabOf({ stage, status }: Values): string {
   );
 }
 
-function statusVariant(status: string) {
-  return status === "active"
-    ? "success"
-    : status === "suspended"
-      ? "orange"
-      : "secondary";
-}
-
 /** One tab's count: the same search and filters, one row (the server's `count`). */
 function useTabCount(
   values: Values,
@@ -183,6 +176,7 @@ function ClientSheet({
   const [archive] = useArchiveClientMutation();
   const me = useMe();
   const readsBusiness = hasPermission(me, "clients.business_metrics");
+  const canSuspend = hasPermission(me, "clients.suspend"); // PR 3i: suspend and un-suspend (the server checks again)
   const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
   // the Features file tab: signing requests and signed files (features.manage or features.sign; decision 36)
   const readsFeatureFiles = managesPackages || hasPermission(me, "features.sign");
@@ -217,9 +211,7 @@ function ClientSheet({
               <Badge variant="silver">
                 {labelOf(STAGE_LABELS, client.stage)}
               </Badge>
-              <Badge variant={statusVariant(client.status)}>
-                {labelOf(CLIENT_STATUS_LABELS, client.status)}
-              </Badge>
+              <ClientStatusBadge client={client} />
               {readsBusiness && (
                 <Link
                   to={businessPath(client.id)}
@@ -228,12 +220,13 @@ function ClientSheet({
                   Business numbers
                 </Link>
               )}
-              {canManage && (
+              {(canManage || canSuspend) && (
                 <div className="ms-auto flex flex-wrap gap-2">
-                  {client.status !== "archived" && (
+                  {canSuspend && <SuspendActions client={client} />}
+                  {canManage && client.status !== "archived" && (
                     <ClientEditor client={client} />
                   )}
-                  {client.status === "archived" ? (
+                  {!canManage ? null : client.status === "archived" ? (
                     <ConfirmAction
                       trigger="Restore"
                       title={`Restore ${client.name}?`}
@@ -321,9 +314,7 @@ function ClientSheet({
                     {labelOf(STAGE_LABELS, client.stage)}
                   </Detail>
                   <Detail label="Status">
-                    <Badge variant={statusVariant(client.status)}>
-                      {labelOf(CLIENT_STATUS_LABELS, client.status)}
-                    </Badge>
+                    <ClientStatusBadge client={client} />
                   </Detail>
                   <Detail label="Support policy">
                     {labelOf(POLICY_LABELS, client.support_policy)}
@@ -352,6 +343,7 @@ function ClientSheet({
                   </Detail>
                   <Detail label="Version">{client.version}</Detail>
                 </dl>
+                {client.status !== "archived" && <SuspensionNote clientId={client.id} />}
                 <p className="text-xs text-muted-foreground">
                   Enforced by the deploy engine: a client that may not receive
                   updates gets no deployment.
@@ -483,11 +475,8 @@ export function ClientsPage() {
         accessorFn: (client) => client.status,
         meta: { label: "Status", hideable: true },
         header: "Status",
-        cell: ({ row: { original: client } }) => (
-          <Badge variant={statusVariant(client.status)}>
-            {labelOf(CLIENT_STATUS_LABELS, client.status)}
-          </Badge>
-        ),
+        // the same truth as the sheet (Supervisor 22:35): "Suspension pending" until the file is installed everywhere
+        cell: ({ row: { original: client } }) => <ClientStatusBadge client={client} />,
       },
       {
         id: "policy",
