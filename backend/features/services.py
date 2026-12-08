@@ -71,7 +71,7 @@ def check_set(features) -> list[str]:
     return catalog.ordered(features)
 
 
-def current_set(client: Client) -> tuple[list[str], int | None, int | None] | None:
+def current_features(client: Client) -> tuple[list[str], int | None, int | None] | None:
     """The product keys a suspend or un-suspend asks for, and the package (id and version) they came from: the newest
     confirmed file's set without ``suspended_mode``, else the chosen package's; None when the client has neither."""
     # guard: unscoped-ok: the client's newest confirmed file, read under its lock (system read for the request)

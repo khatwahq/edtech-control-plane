@@ -28,7 +28,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from features import services as features
+from features import services as features_services
 from features.models import FeatureFile, SigningRequest
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
@@ -294,7 +294,7 @@ class ClientSuspensionView(APIView):
                 "servers_reporting": state.servers_reporting,
                 "servers_disagreeing": state.servers_disagreeing,
                 "waiting": row is not None and row.state in undecided,
-                "has_set": features.current_set(client) is not None,
+                "has_set": features_services.current_features(client) is not None,
                 "support_link_set": bool(client.support_whatsapp_url),
             }
         )

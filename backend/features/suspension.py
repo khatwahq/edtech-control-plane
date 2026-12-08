@@ -43,7 +43,7 @@ from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, StaleVersion, VersionRequired
 from .models import SUSPEND, SigningRequest
-from .services import current_set
+from .services import current_features
 
 PERMISSION = SUSPEND  # "clients.suspend"
 PURPOSE = "clients.suspend"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
@@ -113,7 +113,7 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
                 "A suspend or un-suspend of this client is still waiting for the signer. Cancel it first, or wait.",
                 "suspension_waiting",
             )
-        found = current_set(client)
+        found = current_features(client)
         if found is None:
             raise Conflict(
                 "This client has no features file and no chosen package, so there is nothing to sign. "
