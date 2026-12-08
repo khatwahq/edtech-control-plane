@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "remote",
     "features",
     "deployments",
+    "crm",
 ]
 
 MIDDLEWARE = [
@@ -226,6 +227,9 @@ REST_FRAMEWORK = {
         "step_up_session": "5/min",
         # phase 1 PR 3d: invitations, resends and re-invitations per actor (each sends an email)
         "invitation_actor": "10/hour",
+        # phase 4 PR C1 (docs/design/crm.md §2.6, §9.2): per user, shared by a prospect contact's reveal, the lookup and
+        # the duplicate check of a create or edit that sets a contact
+        "crm_contact": "30/hour",
     },
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],

@@ -134,6 +134,11 @@ def test_catalog_is_exactly_what_is_built():
         "deploy.uat",
         "deploy.live",
         "deploy.approve",
+        "crm.view",
+        "crm.manage",
+        "crm.assign",
+        "crm.erase",
+        "pipeline.configure",
     }
 
 

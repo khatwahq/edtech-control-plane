@@ -415,3 +415,19 @@ _register("deployment.reconcile_requested", "Reconcile re-run of a lost or uncle
           "reconciles_id")  # fmt: skip
 _register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
           "result", "reported")  # fmt: skip
+
+# --- crm: prospects (phase 4 PR C1; docs/design/crm.md §4.3) --------------------------------------------------------
+# Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.
+# A refused reveal or duplicate check (the contact throttle) is recorded as refused with ``refusal`` "throttled".
+_register(
+    "crm.prospect_created", "Prospect created", "assignee_id", "source", "stage", "contacts",
+)  # fmt: skip
+_register("crm.prospect_updated", "Prospect edited", "fields")
+_register(
+    "crm.prospect_assigned", "Prospect assigned, reassigned or unassigned", "assignee_id", "previous_assignee_id",
+    "bulk",
+)  # fmt: skip
+_register("crm.stage_changed", "Prospect moved to another stage", "from_stage", "to_stage")
+_register("crm.prospect_lost", "Prospect marked lost", "reason", "from_stage", "description_given")
+_register("crm.prospect_reopened", "Lost prospect reopened", "to_stage")
+_register("crm.contact_revealed", "Prospect contact shown in clear (the field only)", "field")
