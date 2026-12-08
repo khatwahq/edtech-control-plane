@@ -64,3 +64,20 @@ def validate_domain(value: str) -> None:
         or labels[-1].isdigit()
     ):
         raise ValidationError("A domain like example.com: lower case, no scheme or path.", code="invalid_domain")
+
+
+# A WhatsApp group invite link: https://chat.whatsapp.com/ and the invite code, nothing else. WhatsApp's invite codes
+# are 22 letters and digits; 20 to 24 are accepted. Anchored with \A and \Z (``$`` would accept a trailing newline).
+SUPPORT_WHATSAPP = re.compile(r"\Ahttps://chat\.whatsapp\.com/[A-Za-z0-9]{20,24}\Z")
+SUPPORT_WHATSAPP_MAX_LENGTH = 64  # the column; a valid link is at most 50 characters
+
+
+def validate_support_whatsapp_url(value: str) -> None:
+    """A client's support WhatsApp group link (design/phase-3.md §3.6): scheme exactly https, host exactly
+    chat.whatsapp.com, no user, port, query or fragment, and one invite code as the whole path. The message never
+    repeats the value: an invite link lets anyone join the group, so it is kept out of errors and logs."""
+    if not SUPPORT_WHATSAPP.match(value or ""):
+        raise ValidationError(
+            "A WhatsApp group invite link: https://chat.whatsapp.com/ followed by the invite code, nothing else.",
+            code="invalid_support_whatsapp_url",
+        )

@@ -121,3 +121,12 @@ Lock and throttle by (account, address): the exact IPv4 address or the IPv6 /64,
 sleeps and there is no cross-network delay. Links have their own 5-failure budget. Someone on the user's exact public
 address can still lock that address; other addresses and host recovery still work, and the VPN is the real fix. See
 SECURITY_AND_PERMISSIONS.md §5.1.
+
+## Q12. Platform: the support group link with the lock epic (3h)
+
+The panel stores each client's support WhatsApp group link (`Client.support_whatsapp_url`, SECURITY_AND_PERMISSIONS.md
+§6.2k) and delivers it with the lock epic (PHASES.md, 3h). The platform needs, in its own PRs: (a) **the field in the
+delivered payload** (proposed: `support_whatsapp_url`, a string or null, in what the panel delivers with the lock
+epic), kept out of its logs because the link lets anyone join the group; and (b) **the alert UI**: the staff
+dashboard's alert shows "contact Khatwa Support" with that link, and shows nothing when it is null. Which file carries
+it (the signed features file or its own) is decided with 3h. Nothing is sent before then.
