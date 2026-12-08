@@ -71,17 +71,33 @@ class SourceSerializer(StrictModelSerializer):
         read_only_fields = fields
 
 
+def _next_followup(obj, now) -> dict | None:
+    """The prospect's next open follow-up (the earliest due), when the list annotated it (``with_next_followup``):
+    its date, time and derived status (§6: the list's "next follow-up" column, in its status colour). Never a title."""
+    due_on = getattr(obj, "next_due_on", None)
+    if due_on is None:
+        return None
+    due_time = getattr(obj, "next_due_time", None)
+    status = followup_status(FollowUp(due_on=due_on, due_time=due_time), now)
+    return {"due_on": due_on.isoformat(), "due_time": due_time.isoformat() if due_time else None, "status": status}
+
+
 class ProspectSerializer(StrictModelSerializer):
-    """A prospect in a list: no contact data at all (§2.6). The queryset must ``select_related("assignee")``."""
+    """A prospect in a list: no contact data at all (§2.6). The queryset must ``select_related("assignee")``.
+    ``next_follow_up`` is set when the queryset was annotated by ``views.with_next_followup`` (else null)."""
 
     stage = serializers.CharField(source="stage_id", read_only=True)
     source = serializers.CharField(source="source_id", read_only=True, allow_null=True)
     lost_reason = serializers.CharField(source="lost_reason_id", read_only=True, allow_null=True)
     assignee = serializers.UUIDField(source="assignee_id", read_only=True, allow_null=True)
     assignee_name = serializers.SerializerMethodField()
+    next_follow_up = serializers.SerializerMethodField()
 
     def get_assignee_name(self, obj) -> str | None:
         return obj.assignee.name if obj.assignee_id else None
+
+    def get_next_follow_up(self, obj) -> dict | None:
+        return _next_followup(obj, self.context.get("now"))
 
     class Meta:
         model = Prospect
@@ -96,6 +112,7 @@ class ProspectSerializer(StrictModelSerializer):
             "assignee_name",
             "lost_reason",
             "last_activity_at",
+            "next_follow_up",
             "version",
             "created_at",
             "updated_at",
@@ -108,8 +125,12 @@ class ProspectDetailSerializer(ProspectSerializer):
     (``contacts``: ``{phone, whatsapp, email}``, null when not set). Revealing one is its own audited action."""
 
     created_by = serializers.UUIDField(source="created_by_id", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
     converted_client = serializers.UUIDField(source="converted_client_id", read_only=True, allow_null=True)
     contacts = serializers.SerializerMethodField()
+
+    def get_created_by_name(self, obj) -> str:
+        return obj.created_by.name
 
     def get_contacts(self, obj) -> dict:
         return {field: contacts.mask(field, contacts.unseal(obj, field)) for field in CONTACT_FIELDS}
@@ -121,6 +142,7 @@ class ProspectDetailSerializer(ProspectSerializer):
             "lost_description",
             "lost_at",
             "created_by",
+            "created_by_name",
             "converted_client",
             "converted_at",
             "contacts",
@@ -303,6 +325,13 @@ class LookupSerializer(ClosedSerializer):
         if len(given) != 1:
             raise serializers.ValidationError({"non_field_errors": ["Give exactly one of phone or email."]})
         return attrs
+
+
+class AssigneeSerializer(serializers.Serializer):
+    """A person a prospect can be assigned to (holds ``crm.view``): id and name only, never an email."""
+
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(read_only=True)
 
 
 class RevealSerializer(ClosedSerializer):

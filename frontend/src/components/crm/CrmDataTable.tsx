@@ -90,7 +90,7 @@ function SortableHeader<T>({ header, dragging }: { header: Header<T, unknown>; d
 
 export function CrmDataTable<T>({
   label, data, columns, getRowId, selectable = false, rowLabel, error, loading, fetching, selection, onSelectionChange,
-  page, count, onPage, hasNext, hasPrevious, noun, stickyFooter = true,
+  page, count, onPage, hasNext, hasPrevious, noun, stickyFooter = true, sorting: serverSorting, onSortingChange,
 }: {
   label: string;
   data: T[];
@@ -116,8 +116,16 @@ export function CrmDataTable<T>({
    * sheet it would float over the rows, so a table there passes false and the footer sits below its rows.
    */
   stickyFooter?: boolean;
+  /**
+   * Server-side sorting (the CRM's leads table sends `ordering` to its API): the sort lives with the caller (in the
+   * URL), the rows arrive sorted, and a header click asks the caller for the next sort. Left out, the table sorts the
+   * rows on screen itself.
+   */
+  sorting?: SortingState;
+  onSortingChange?: (sorting: SortingState) => void;
 }) {
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const [ownSorting, setSorting] = useState<SortingState>([]);
+  const sorting = serverSorting ?? ownSorting;
   const [visibility, setVisibility] = useState<VisibilityState>({});
   const [ownSelection, setOwnSelection] = useState<RowSelectionState>({});
   const [columnOrder, setColumnOrder] = useState<ColumnOrderState>([]);
@@ -150,7 +158,13 @@ export function CrmDataTable<T>({
     state: { sorting, columnVisibility: visibility, rowSelection, columnOrder },
     onColumnOrderChange: setColumnOrder,
     enableRowSelection: selectable,
-    onSortingChange: setSorting,
+    manualSorting: serverSorting !== undefined,
+    enableMultiSort: serverSorting === undefined,
+    onSortingChange: (updater) => {
+      const next = typeof updater === "function" ? updater(sorting) : updater;
+      if (onSortingChange) onSortingChange(next);
+      else setSorting(next);
+    },
     onColumnVisibilityChange: setVisibility,
     onRowSelectionChange: (updater) => {
       const next = typeof updater === "function" ? updater(rowSelection) : updater;
