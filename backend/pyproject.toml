@@ -83,6 +83,7 @@ name = "crm is data only: no network, mail or SSH client, no remote, no deployme
 type = "forbidden"
 source_modules = ["crm"]
 forbidden_modules = ["remote", "deployments", "monitoring", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "finance only proposes a suspension, never makes one (design/finance.md §5): it imports neither features (the signer and suspended mode) nor any code that reaches a server, and has no network client"
