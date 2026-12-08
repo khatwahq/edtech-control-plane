@@ -306,6 +306,12 @@ CELERY_BEAT_SCHEDULE = {
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
     "deployments-features-tick": {"task": "deployments.tasks.features_tick", "schedule": 60},
+    # finance (design/finance.md §1.6, PR F3): every server's cost for the month that just closed, on the 2nd at 01:00
+    # (beat's crontabs follow TIME_ZONE, Africa/Cairo). A re-run replaces the month's rows.
+    "finance-server-cost-months": {
+        "task": "finance.tasks.compute_server_cost_months",
+        "schedule": crontab(minute=0, hour=1, day_of_month=2),
+    },
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
 # workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.

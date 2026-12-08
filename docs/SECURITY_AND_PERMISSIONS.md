@@ -1116,6 +1116,23 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **Suspension stays a person's act.** An import-linter contract forbids `finance` importing `features`, `remote`,
   `deployments` or a network client.
 
+### 6.2q As built in PR F3 (server cost history, no screen; design/finance.md §1.6)
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| set or clear a server's cost (`POST /api/servers/<id>/cost/`, unchanged) | `servers.costs` (and a server reader, to find it) | as before; the change is also appended to the server's cost history in the same transaction |
+| read a server's cost history (`GET /api/finance/servers/<id>/cost-history/`) | `finance.view` (every server), or `servers.costs` for the servers its holder reads with a server permission (`servers.costs` alone: 404) | — |
+| read a month's cost rows (`GET /api/finance/cost-months/?month=YYYY-MM`, `&server=`, `&client=`) | the same | a closed month written `YYYY-MM` (400 otherwise) |
+| compute a closed month (`manage.py finance_cost_months --month YYYY-MM`; beat on the 2nd, Cairo) | the host, or the system | the month has ended in Cairo |
+
+- **Append-only.** `fleet.ServerCostChange` is never updated or deleted (model, queryset and database triggers); an
+  insert must be the server's next sequence and not in force before its newest change.
+- **Costs, not sales.** These answers carry what the servers cost Khatwa, never a client's business numbers.
+- **No float** in the cost history or in `finance` (guard tests); one rounding per month row, `ROUND_HALF_UP`.
+- **Audit**: the cost endpoint keeps `servers.cost_updated` (field names only); the computation records
+  `finance.cost_months_computed` (the month and the number of rows, never an amount).
+- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4).
+
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
 | Action | Who | Server checks |

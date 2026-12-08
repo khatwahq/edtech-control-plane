@@ -3,7 +3,8 @@ v0's planned ``contracts.*``, ``subscriptions.*`` and ``payments.*`` rows, which
 only: a client has no account-manager field yet. Owners hold them through the system role; no other role gets them
 at install (FQ8 is the owner's).
 
-- ``finance.view``: read a client's contracts, their versions and commission terms (F1); invoices, credit notes and
+- ``finance.view``: read a client's contracts, their versions and commission terms (F1); every server's cost history
+  and cost per month (F3, as ``servers.costs`` does for the servers its holder sees); invoices, credit notes and
   payments later. Never a client's sales: the commission base and amount also need ``clients.business_metrics``
   (decision 33), and F1 shows no sales figure at all.
 - ``finance.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write): contracts,
@@ -13,7 +14,10 @@ at install (FQ8 is the owner's).
 """
 
 PERMISSIONS = [
-    {"key": "finance.view", "label": "See a client's contract, plan and commission terms (never its sales figures)"},
+    {
+        "key": "finance.view",
+        "label": "See a client's contract, plan and commission terms, and what servers cost (never its sales figures)",
+    },
     {
         "key": "finance.manage",
         "label": "Record a client's contracts, contract versions and commission terms",

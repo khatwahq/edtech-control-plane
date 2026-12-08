@@ -28,7 +28,7 @@ from django.db.models import Q
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
-from fleet.models import Client
+from fleet.models import COST_HISTORY_READERS, Client, Server
 
 VIEW = "finance.view"
 MANAGE = "finance.manage"
@@ -229,3 +229,80 @@ def commission_terms_in_force(version: ContractVersion | None) -> CommissionTerm
     except CommissionTerms.DoesNotExist:
         return None
     return terms if terms.has_rate else None
+
+
+# --- server cost per month (design/finance.md §1.6, §1.7; PR F3) -----------------------------------------------------
+
+
+class CostMonthQuerySet(ScopedQuerySet):
+    """Read with ``finance.view``, or with ``servers.costs`` narrowed to the servers the reader may see (the views)."""
+
+    scope_permissions = frozenset(COST_HISTORY_READERS)
+
+
+class ServerCostMonth(BaseModel):
+    """What a server cost in one closed Cairo month, in one currency (``finance.server_costs``): computed from the
+    server's cost history (``fleet.ServerCostChange``) by the beat job on the 2nd of the next month, or by
+    ``manage.py finance_cost_months --month YYYY-MM``. A re-run replaces the month's rows in one transaction.
+
+    ``amount_minor``: integer minor units of ``currency``, rounded once for the row (``ROUND_HALF_UP``). A yearly cost
+    counts as one twelfth a month; a change inside the month is counted by days (``days_counted`` of the month's
+    days carried this currency's cost). A month whose cost changed currency has one row per currency: two currencies
+    are never added. ``client``: the client the server served (null: inventory); there is no assignment history yet,
+    so it is the server's client when the month is computed. ``provider`` and ``plan``: from the newest change in force
+    that month in this currency."""
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="cost_months")
+    month = models.DateField()  # the month's first day
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, blank=True, related_name="cost_months")
+    provider = models.CharField(max_length=100, blank=True, default="")
+    plan = models.CharField(max_length=100, blank=True, default="")
+    amount_minor = models.BigIntegerField()
+    currency = models.CharField(max_length=3)
+    days_counted = models.PositiveSmallIntegerField()
+
+    objects = ScopedManager.from_queryset(CostMonthQuerySet)()
+
+    class Meta:
+        ordering = ["month", "server_id", "currency"]
+        constraints = [
+            models.UniqueConstraint(fields=["server", "month", "currency"], name="finance_cost_month_per_currency"),
+            models.CheckConstraint(condition=Q(month__day=1), name="finance_cost_month_first_day"),
+            models.CheckConstraint(condition=Q(amount_minor__gte=0), name="finance_cost_month_not_negative"),
+            models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_cost_month_currency_iso"),
+            models.CheckConstraint(
+                condition=Q(days_counted__gte=1, days_counted__lte=31), name="finance_cost_month_days"
+            ),
+        ]
+        indexes = [models.Index(fields=["month", "client"], name="finance_cost_month_client")]
+
+    def __str__(self) -> str:
+        return f"{self.server_id} {self.month:%Y-%m} {self.currency}"
+
+
+class FxRate(BaseModel):
+    """A monthly exchange rate, entered by hand (design/finance.md §1.7, §6.3). **The table only, and empty**: no API,
+    no screen and no code writes it. Rates are entered by hand later, and only if the owner's answer to FQ4 asks for a
+    converted margin; the panel never calls a rate API (decision 18). A change will be a new row (the newest
+    ``created_at`` wins), every change audited, by the PR that builds the entry."""
+
+    month = models.DateField()  # the month's first day
+    from_currency = models.CharField(max_length=3)
+    to_currency = models.CharField(max_length=3)
+    rate = models.DecimalField(max_digits=20, decimal_places=10)  # how many to_currency one from_currency buys
+    entered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    source_note = models.CharField(max_length=100, blank=True, default="")
+
+    objects = ScopedManager.from_queryset(FinanceQuerySet)()
+
+    class Meta:
+        ordering = ["month", "from_currency", "to_currency", "created_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(month__day=1), name="finance_fx_month_first_day"),
+            models.CheckConstraint(condition=Q(rate__gt=0), name="finance_fx_rate_positive"),
+            models.CheckConstraint(condition=Q(from_currency__regex=CURRENCY), name="finance_fx_from_iso"),
+            models.CheckConstraint(condition=Q(to_currency__regex=CURRENCY), name="finance_fx_to_iso"),
+            models.CheckConstraint(
+                condition=~Q(from_currency=models.F("to_currency")), name="finance_fx_two_currencies"
+            ),
+        ]

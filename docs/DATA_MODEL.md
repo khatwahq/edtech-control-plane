@@ -216,6 +216,14 @@ version's start and its end), written by the finance service through `fleet.serv
 same transaction, raising the client's version. A contract that would start after the client's `support_until` is
 refused (409 `support_before_contract`).
 
+### Server cost history as built (PR F3; design/finance.md §1.6, §1.7, §9.5)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `fleet.ServerCostChange` | → Server (`PROTECT`), sequence (1, 2, … per server), effective_on (a Cairo day), amount (decimal, 2 places, null: no cost from that day), currency, period (`month`/`year`), provider, plan (copied from the server), changed_by (null: the backfill) | **append-only** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; an insert must be the next sequence and not before the newest change). Written by `POST /api/servers/<id>/cost/` in the same transaction as the server's fields; fleet migration 0008 backfilled one row per server from its cost then, dated its creation (Cairo). The amount is the server field's exact copy: the conversion to minor units happens once, in the month row |
+| `finance.ServerCostMonth` | → Server, month (first day), → Client (null: inventory), provider, plan, amount_minor, currency, days_counted | one row per server, month and currency (unique). Computed for a closed Cairo month (beat on the 2nd, or `finance_cost_months --month`); a re-run replaces the month's rows in one transaction. A yearly cost is one twelfth a month; a change inside the month counts by days (from the server's creation through its archive day); one `ROUND_HALF_UP` rounding per row, in the currency's minor unit. The client is the server's client when the month is computed (no assignment history yet) |
+| `finance.FxRate` | month, from_currency, to_currency, rate (decimal, 10 places), entered_by, source_note (100 characters) | **the table only, empty**: no API, no screen, no code writes it; rates are entered by hand later, only if FQ4 asks for a converted margin |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3

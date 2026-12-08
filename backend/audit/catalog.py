@@ -476,3 +476,5 @@ _register(
     "has_rate",
 )  # fmt: skip
 _register("finance.contract_ended", "Contract end recorded", "client_id", "reason_given", "client_dates_changed")
+# server cost per month (PR F3): the month and how many rows were written, never an amount
+_register("finance.cost_months_computed", "Server cost per month computed (beat or host command)", "month", "rows")

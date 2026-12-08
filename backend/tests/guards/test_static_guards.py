@@ -638,6 +638,16 @@ def test_finance_has_no_float():
     assert [v for path in files for v in s.scan_finance_floats(_read(path), path)] == []
 
 
+def test_server_cost_history_has_no_float():
+    """The server cost history lives in fleet (written by its cost endpoint, PR F3) and feeds finance's cost per month:
+    the same rule as finance, on its model, its writer and its migrations."""
+    fleet = s.BACKEND_ROOT / "fleet"
+    migrations = sorted((fleet / "migrations").glob("000[78]_server_cost_*.py"))
+    files = [fleet / "models.py", fleet / "services.py", *migrations]
+    assert len(files) == 4 and all(path.is_file() for path in files), files
+    assert [v for path in files for v in s.scan_finance_floats(_read(path), path)] == []
+
+
 def test_finance_writes_no_rate_and_settings_hold_none():
     from django.conf import settings
 
