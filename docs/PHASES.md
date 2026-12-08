@@ -458,7 +458,7 @@ Nothing to do:
 
 ### From: Later (not scheduled)
 
-- **A Contabo API integration** (decision 37): read each server's plan, renewal date and status, list snapshots;
+- **A Contabo API integration** (decision 37; the provider-API hook of decision 2, `provider_ref`): read each server's plan, renewal date and status, list snapshots;
   provisioning later. It needs a design note first (a new outbound destination under decision 18, a read-only API
   credential held by one service, and what happens when Contabo and the panel disagree). Not before the panel is live.
 

@@ -456,7 +456,7 @@ the script's header. **What leaves the server:** only `control-plane-*.dump` (va
 encrypted by restic). **What never does:** `deploy/.env` (the KEKs, step 10). A restore needs both, and they are kept
 apart: the dumps decrypt nothing without the offline `deploy/.env`.
 
-You need from the provider: a bucket (at another provider or region than this VPS), and an access key limited to that
+You need from the provider: a bucket (at another provider than this VPS, and not at Contabo: decision 37), and an access key limited to that
 bucket. Then, as root on the server:
 
 1. **Install restic** (Ubuntu's package) and check it answers:
