@@ -443,6 +443,81 @@ def test_an_owner_cancels_a_held_request_with_a_step_up(requester, key, owner, c
     assert [e.outcome for e in events("features.sign_cancelled")] == ["refused", "refused", "success"]
 
 
+def _revive(req, **fields) -> None:
+    """T5: web writes the decided row back to an undecided state, with its old seal and content unchanged."""
+    values = {"state": State.HELD, "decided_at": None, "cancelled_by": None, "refusal": "", **fields}
+    SigningRequest.objects.filter(pk=req.pk).update(**values)  # guard: unscoped-ok: test (a forged row)
+
+
+@pytest.mark.parametrize("signer_saw_the_cancel", [False, True])
+def test_a_cancelled_request_revived_by_web_is_never_signed(
+    requester, key, owner, clock, monkeypatch, signer_saw_the_cancel
+):
+    """PR #55 re-verify, PR #59 review note: an Owner cancels a held request; web then sets the row back to held with
+    its old valid seal and the same content. The signer finds the cancel in the append-only log and refuses, whether
+    or not it ever saw the request cancelled."""
+    client = make_client()
+    confirmed_file(client, [A, B])
+    req = make_request(requester, client, [A])  # removes B: held
+    assert signer.sign(req.pk) == "held"
+    req.refresh_from_db()
+    seal, started = req.hold_seal, req.hold_started_at
+    owner.step_up(clock, "features.hold_cancel")
+    assert owner.send("post", f"/api/features/requests/{req.pk}/cancel/").status_code == 200
+    if signer_saw_the_cancel:
+        assert signer.sign(req.pk) == "cancelled"
+    _revive(req)
+    req.refresh_from_db()
+    assert (req.state, req.hold_seal, req.hold_started_at) == (State.HELD, seal, started)  # the old seal still holds
+    later(monkeypatch, 61)
+    assert signer.sign(req.pk) == "cancelled"
+    assert signer.sign_due() >= 0 and signer.sign(req.pk) == "cancelled"  # the sweep and a retry change nothing
+    req.refresh_from_db()
+    assert req.state == State.CANCELLED
+    assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
+    _revive(req, state=State.PENDING)  # again, as pending this time
+    assert signer.sign(req.pk) == "cancelled"
+    assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
+    signing.chain_sign_events()
+    refused = [e for e in events("features.sign_refused") if e.details["request_id"] == str(req.pk)]
+    assert [e.details["refusal"] for e in refused] == [signer.REVIVED, signer.REVIVED]
+    alert = Alert.objects.get(kind=signer.REFUSAL_ALERT, resolved_at__isnull=True)  # guard: unscoped-ok: test
+    assert alert.severity == "critical" and "cancelled" in alert.text and alert.times_seen == 2
+
+
+def test_a_refused_or_signed_request_revived_by_web_is_never_signed_again(requester, key, monkeypatch):
+    other = make_client()
+    signed = make_request(requester, other, [A])
+    assert signer.sign(signed.pk) == "signed"  # a first file: at once
+    assert FeatureFile.objects.filter(client=other).count() == 1  # guard: unscoped-ok: test
+    client = make_client()
+    confirmed_file(client, [A, B])
+    refused = make_request(requester, client, [A])
+    assert signer.sign(refused.pk) == "held"
+    drop_sign(requester)
+    later(monkeypatch, 61)
+    assert signer.sign(refused.pk) == "refused"
+    for row, decided in ((refused, "refused"), (signed, "signed")):
+        _revive(row)
+        assert signer.sign(row.pk) == decided  # the outbox row says so, before the worker chains it
+        signing.chain_sign_events()
+        _revive(row, state=State.PENDING)
+        assert signer.sign(row.pk) == decided  # and the log says so after
+        row.refresh_from_db()
+        assert row.state == decided
+    assert FeatureFile.objects.filter(client=other).count() == 1  # guard: unscoped-ok: test (never a second file)
+    assert not FeatureFile.objects.filter(request=refused).exists()  # guard: unscoped-ok: test
+
+
+def test_a_request_with_no_recorded_decision_is_not_affected(requester, key):
+    """A cancel that failed (refused, no step-up) is no decision: the request is still signed after its hold."""
+    client = make_client()
+    req = make_request(requester, client, [A])
+    assert signer.recorded_decision(req) is None
+    assert signer.sign(req.pk) == "signed"  # a first file
+    assert signer.recorded_decision(req) == State.SIGNED
+
+
 def test_a_recheck_that_fails_after_the_hold_refuses(requester, key, monkeypatch):
     client = make_client()
     confirmed_file(client, [A, B])
