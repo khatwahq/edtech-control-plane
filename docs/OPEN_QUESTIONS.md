@@ -15,9 +15,10 @@ from Q5 are the setup-script comment and Q10 (ufw source restriction).
 | Approval rule for live deploys | decision 15; rules in SECURITY_AND_PERMISSIONS.md §6.1 rule 11 |
 | UAT and Live on one server | decision 3: one stack that flips; staging server first. P7 withdrawn |
 | First-install role set | 4 roles (SECURITY_AND_PERMISSIONS.md §6.3); 3 more in the Later list |
+| Q1 Registry | decision 34 ([design/registry.md](design/registry.md), D1–D6 as recommended) |
 | deploy.sh and a dropped SSH session | platform PR #37 (head `44c8518`), **merged** into main as `12bec79` (P1); re-test against it in phase 2.5 |
 
-## Q1. Registry: Zot with static per-client pull accounts (decide in phase 2; buildable plan and decisions in design/registry.md)
+## Q1. Registry: Zot with static per-client pull accounts (**settled by decision 34**, 2026-12-08; design/registry.md)
 
 Requirement: each client account may **pull only** `edtech/edtech-backend`, `edtech/edtech-frontend-<slug>` and
 `edtech/edtech-dashboard-<slug>`; pushing is done by a separate mirror account kept only in the worker, without tag overwrite;

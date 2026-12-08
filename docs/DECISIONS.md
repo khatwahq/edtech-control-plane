@@ -151,6 +151,21 @@ own list; that number is given in brackets. References in the code and docs use 
     on a client page, so decision 21's split holds). (5) Retention: raw 48 h, hourly 13 months, daily for the life of
     the client. (6) The detailed health check with `X-Health-Token` is retired with its token; stored `HEALTH_TOKEN`
     values are deleted.
+34. **The image registry, Q1** (Moataz, 2026-12-08): [design/registry.md](design/registry.md) is approved as
+    recommended. (D1) Zot runs on the panel's own VPS, in `deploy/compose.prod.yml`, with no extra server. (D2) Host name
+    `registry.panel.khatwahq.com`, its own Caddy site block and certificate, never behind the panel's IP allowlist.
+    (D3) Per-deploy pull password; the static per-client fallback only if check V1 fails. (D4) Retention: the last 5
+    tags per repository plus every tag a client's pin or current version still needs. (D5) Image integrity: option B
+    (P10), before the first live client. (D6) **New outbound destinations for the `worker` only**: `ghcr.io`, the host
+    GHCR redirects image layers to, and the host a release-asset download redirects to; check V8 names the exact
+    hosts, which are recorded here when the registry PR confirms them. This extends decision 18 for the mirror only.
+    Nothing in the registry touches a client server. Q1 is closed.
+35. **The client lock is one epic** (Moataz, 2026-12-08), done in this order: (P1) PR 3h, delivery of signed features
+    files to the servers, using the panel's signer ([design/signer.md](design/signer.md)) and the 3e SSH channel;
+    (P2) the platform's suspended mode, built by the platform; (MAIN) PR 3i, "suspend client" in the panel, wiring P1
+    and P2. With the delivered file comes each client's Support WhatsApp group link, so the platform's staff
+    dashboard can show "contact Khatwa Support" in its alert. The panel's order of work: the registry PR, the signer
+    design note (the owner reviews it), the WhatsApp link, the mirror PR, then 3h.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
