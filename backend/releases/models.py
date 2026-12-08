@@ -23,11 +23,22 @@ TAG_PATTERN = (
     r"(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
 )
 SHA_PATTERN = r"^[0-9a-f]{40}$"
+SHA256_PATTERN = r"^[0-9a-f]{64}$"
+DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
+# edtech/edtech-backend, edtech/edtech-frontend-<slug>, edtech/edtech-dashboard-<slug>: the panel's registry paths
+REPOSITORY_PATTERN = r"^edtech/edtech-(backend|(frontend|dashboard)-[a-z0-9]+(-[a-z0-9]+)*)$"
 URL_PATTERN = r"^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/tag/[0-9A-Za-z.+-]+$"
 
 
 class ReleaseQuerySet(ScopedQuerySet):
     scope_permissions = frozenset(RELEASE_READERS)
+
+
+class MirrorState(models.TextChoices):
+    NONE = ""  # never mirrored
+    MIRRORED = "mirrored"  # every image the panel's clients need is in the registry, by digest
+    FAILED = "failed"  # the last run did not finish (network, configuration); nothing was refused
+    REFUSED = "refused"  # the last run was refused by the mirror rules (a critical alert says why)
 
 
 class Release(BaseModel):
@@ -41,6 +52,12 @@ class Release(BaseModel):
     integrity_alert = models.BooleanField(default=False, db_index=True)
     first_seen_at = models.DateTimeField(default=timezone.now)
     version = models.PositiveIntegerField(default=1)
+    # The GHCR mirror (decision 34; releases.mirroring). Written only by the mirror job, never by the API.
+    # release_json_sha256: the sha256 of the release.json the first successful mirror fetched from GitHub; a later
+    # mirror that fetches a different file is refused with a critical alert (SECURITY_AND_PERMISSIONS.md §4.3).
+    release_json_sha256 = models.CharField(max_length=64, blank=True, default="")
+    mirror_state = models.CharField(max_length=10, choices=MirrorState.choices, blank=True, default=MirrorState.NONE)
+    mirrored_at = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(ReleaseQuerySet)()
 
@@ -49,6 +66,14 @@ class Release(BaseModel):
         constraints = [
             models.CheckConstraint(condition=Q(tag__regex=TAG_PATTERN), name="releases_release_tag_semver"),
             models.CheckConstraint(condition=Q(commit_sha__regex=SHA_PATTERN), name="releases_release_sha_hex40"),
+            models.CheckConstraint(
+                condition=Q(release_json_sha256="") | Q(release_json_sha256__regex=SHA256_PATTERN),
+                name="releases_release_json_sha256_hex64",
+            ),
+            models.CheckConstraint(
+                condition=Q(mirror_state__in=["", "mirrored", "failed", "refused"]),
+                name="releases_release_mirror_state_fixed",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -95,3 +120,40 @@ class ReleasePollState(models.Model):
 
     def __str__(self) -> str:
         return "Release poll state"
+
+
+class ReleaseImage(BaseModel):
+    """One image of a release as the mirror copied it into the panel's registry: the repository there
+    (``edtech/edtech-backend`` or a client's frontend or dashboard) and the manifest digest it read back, which equals
+    the digest in the release.json it fetched from GitHub itself. Written by the mirror job only; never deleted."""
+
+    class App(models.TextChoices):
+        BACKEND = "backend"
+        FRONTEND = "frontend"
+        DASHBOARD = "dashboard"
+
+    release = models.ForeignKey(Release, on_delete=models.PROTECT, related_name="images")
+    app = models.CharField(max_length=10, choices=App.choices)
+    # null for the backend; the client the frontend or dashboard was built for otherwise
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    repository = models.CharField(max_length=200, validators=[RegexValidator(REPOSITORY_PATTERN)])
+    digest = models.CharField(max_length=71, validators=[RegexValidator(DIGEST_PATTERN)])
+    mirrored_at = models.DateTimeField(default=timezone.now)
+
+    objects = ScopedManager.from_queryset(ReleaseQuerySet)()
+
+    class Meta:
+        ordering = ("release", "repository")
+        constraints = [
+            models.UniqueConstraint(fields=["release", "repository"], name="releases_image_one_per_repository"),
+            models.CheckConstraint(condition=Q(repository__regex=REPOSITORY_PATTERN), name="releases_image_repository"),
+            models.CheckConstraint(condition=Q(digest__regex=DIGEST_PATTERN), name="releases_image_digest_sha256"),
+            models.CheckConstraint(
+                condition=Q(app="backend", client__isnull=True)
+                | Q(app__in=["frontend", "dashboard"], client__isnull=False),
+                name="releases_image_client_iff_client_app",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Release image {self.pk}"

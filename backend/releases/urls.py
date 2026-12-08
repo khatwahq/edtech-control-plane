@@ -9,4 +9,5 @@ urlpatterns = [
     path("releases/<uuid:pk>/", views.ReleaseDetailView.as_view(), name="releases-detail"),
     path("releases/<uuid:pk>/withdraw/", views.WithdrawView.as_view(), name="releases-withdraw"),
     path("releases/<uuid:pk>/restore/", views.RestoreView.as_view(), name="releases-restore"),
+    path("releases/<uuid:pk>/mirror/", views.MirrorView.as_view(), name="releases-mirror"),
 ]

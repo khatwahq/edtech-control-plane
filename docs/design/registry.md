@@ -114,7 +114,9 @@ also limits per address. A per-address Caddy limit needs a custom Caddy build (P
 
 1. The registry PR: Zot in compose.prod.yml, the Caddy site block, the config in git, the htpasswd writer in the
    ssh-worker, and tests V1–V8 (with V4b) on a throwaway Zot, and the reserved-slug check. **Built** (§4.1).
-2. The mirror PR: `release.mirror` with skopeo, the mirror rules and their alerts.
+2. The mirror PR: `release.mirror` with skopeo, the mirror rules and their alerts. **Built** (SECURITY_AND_PERMISSIONS.md
+   §4.3, "As built in the mirror PR"). V8's hosts stay as recorded: the PR sent no request to them; to confirm on the
+   staging server.
 3. 3f (deploy engine) uses both.
 
 Nothing here touches a client server. The registry needs the panel's VPS to be live first.

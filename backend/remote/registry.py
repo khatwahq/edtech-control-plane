@@ -21,8 +21,12 @@ Zot reloads the file without a restart (check V2). It runs when a client is adde
 commit by fleet) and every 10 minutes (beat), and when the ssh-worker starts; it rewrites only when something changed.
 
 **Reserved names** (fleet.models.RESERVED_SLUGS, ``mirror`` first): never a client account here, whatever the
-database holds. Their htpasswd lines (the mirror's hash) are kept as they are and never written by this module; the
-mirror PR restores the mirror's hash from ``worker``'s env after a rebuild (docs/PHASES.md).
+database holds. Their htpasswd lines are kept as they are, with one exception: the ``mirror`` line. The ssh-worker's
+env holds the mirror's bcrypt **hash** (``REGISTRY_MIRROR_HTPASSWD_HASH``, made with the password by
+deploy/scripts/generate-secrets.sh; the password itself is in the default worker's env only), and :func:`sync_access`
+keeps the line equal to it: at start, on every sync and so after a rebuild or a restore of ``zot-auth``. A hash is not
+the password: it gives the ssh-worker no push right it did not already have (see below). Unset, the line is left as it
+is; malformed, it is left as it is and the sync logs it (by name, never the value).
 
 **What the ssh-worker is trusted with** (design/registry.md §2, check V7): Zot reads one htpasswd file only, and this
 module writes Zot's whole configuration. A compromised ssh-worker can therefore replace the mirror's hash or rewrite the
@@ -69,6 +73,10 @@ REPOSITORY = "edtech"
 BACKEND_REPO = f"{REPOSITORY}/edtech-backend"
 MIRROR_PATTERN = f"{REPOSITORY}/**"
 _USER = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+MIRROR_ACCOUNT = "mirror"
+MIRROR_HASH_ENV = "REGISTRY_MIRROR_HTPASSWD_HASH"
+# A bcrypt hash as htpasswd -B and the bcrypt module write it (Zot reads any of these prefixes): nothing else is written
+_BCRYPT = re.compile(r"\$2[aby]\$(0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}")
 
 
 class RegistryRefused(Exception):
@@ -370,12 +378,25 @@ def _base_config() -> dict:
         raise RegistryRefused("base_config_invalid") from None
 
 
+def _mirror_hash() -> str | None:
+    """The mirror's bcrypt hash from the ssh-worker's env, or None when unset or malformed (logged by name only)."""
+    value = os.environ.get(MIRROR_HASH_ENV, "")
+    if not value:
+        return None
+    if not _BCRYPT.fullmatch(value):
+        logger.error("registry: %s is not a bcrypt hash; the mirror's htpasswd line is left as it is", MIRROR_HASH_ENV)
+        return None
+    return value
+
+
 def sync_access() -> bool:
-    """Writes Zot's configuration from the base file and the clients, and drops the htpasswd line of an account that
-    is no longer a client's (archived, or gone); reserved lines stay. True when a file changed. Zot reloads both."""
+    """Writes Zot's configuration from the base file and the clients, drops the htpasswd line of an account that is
+    no longer a client's (archived, or gone), and sets the ``mirror`` line to the hash in the env (restored after a
+    rebuild); other reserved lines stay. True when a file changed. Zot reloads both."""
     directory = _auth_dir()
     base = _base_config()
     clients = _clients()
+    mirror = _mirror_hash()
     text = json.dumps(render(base, clients), indent=2, sort_keys=False) + "\n"
     changed = False
     with _locked(directory):
@@ -388,9 +409,13 @@ def sync_access() -> bool:
             changed = True
         entries = _read_htpasswd(directory)
         gone = [user for user in entries if user not in clients and user not in RESERVED_SLUGS]
-        if gone or not (directory / HTPASSWD).exists():
+        restore = mirror is not None and entries.get(MIRROR_ACCOUNT) not in (mirror,)
+        if gone or restore or not (directory / HTPASSWD).exists():
             for user in gone:
                 del entries[user]
+            if restore:
+                entries[MIRROR_ACCOUNT] = mirror
+                logger.info("registry: the mirror's htpasswd line was set from %s", MIRROR_HASH_ENV)
             _write_htpasswd(directory, entries)
             ages = _read_ages(directory)
             if [user for user in gone if ages.pop(user, None) is not None]:

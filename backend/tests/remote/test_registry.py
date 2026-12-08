@@ -532,3 +532,76 @@ def test_the_login_check_reports_anything_else_without_the_password(settings, mo
         zot.login("client-a", b"secret-value-for-test")
     assert "secret-value-for-test" not in repr(refused.value)
     assert refused.value.reason in ("status_429", "status_500", "unreachable")
+
+
+# --- the mirror's htpasswd line (the mirror PR, decision 34) ---------------------------------------------------------
+
+
+def _mirror_hash(password: bytes = b"mirror-test-password-not-real") -> str:
+    return bcrypt.hashpw(password, bcrypt.gensalt(rounds=4)).decode()
+
+
+@pytest.mark.django_db
+def test_sync_sets_the_mirror_line_from_the_hash_in_the_env_and_restores_it_after_a_rebuild(
+    fake_zot, zot_dir, monkeypatch
+):
+    make_client(slug="client-a")
+    first = _mirror_hash()
+    monkeypatch.setenv(registry.MIRROR_HASH_ENV, first)
+    assert registry.sync_access() is True
+    assert registry._read_htpasswd(zot_dir)["mirror"] == first
+    password = registry.set_password("client-a")  # a client's line next to it is untouched by the next syncs
+    client_line = registry._read_htpasswd(zot_dir)["client-a"]
+    assert registry.sync_access() is False  # nothing changed: no write
+    # a rebuild: zot-auth is empty again; the ssh-worker's sync at start writes the line back
+    for path in zot_dir.iterdir():
+        if path.name != ".lock":
+            path.unlink()
+    assert registry.sync_access() is True
+    assert registry._read_htpasswd(zot_dir) == {"mirror": first}
+    # a line someone changed is set back; a new hash in the env replaces the old one
+    registry._write_htpasswd(zot_dir, {"mirror": _mirror_hash(b"another"), "client-a": client_line})
+    assert registry.sync_access() is True
+    assert registry._read_htpasswd(zot_dir) == {"mirror": first, "client-a": client_line}
+    second = _mirror_hash(b"rotated-mirror-test-password")
+    monkeypatch.setenv(registry.MIRROR_HASH_ENV, second)
+    registry.sync_access()
+    assert registry._read_htpasswd(zot_dir)["mirror"] == second
+    assert bcrypt.checkpw(b"rotated-mirror-test-password", registry._read_htpasswd(zot_dir)["mirror"].encode())
+    registry.revoke("client-a", password)
+
+
+@pytest.mark.django_db
+def test_the_worker_start_restores_the_mirror_line(fake_zot, zot_dir, monkeypatch):
+    digest = _mirror_hash()
+    monkeypatch.setenv(registry.MIRROR_HASH_ENV, digest)
+    monkeypatch.setattr(registry, "configured", lambda: True)
+    tasks._sync_on_start()
+    # guard: not-a-secret: a test compares fake values and fixed codes
+    assert registry._read_htpasswd(zot_dir)["mirror"] == digest
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("value", ["", "not-a-bcrypt-hash", "$1$md5$crypt", "$2b$06$short"])
+def test_an_unset_or_malformed_mirror_hash_leaves_the_line_as_it_is(fake_zot, zot_dir, monkeypatch, caplog, value):
+    kept = _mirror_hash()
+    registry._write_htpasswd(zot_dir, {"mirror": kept})
+    monkeypatch.setenv(registry.MIRROR_HASH_ENV, value)
+    caplog.set_level(logging.DEBUG)
+    registry.sync_access()
+    assert registry._read_htpasswd(zot_dir)["mirror"] == kept
+    if value:
+        assert any(registry.MIRROR_HASH_ENV in record.getMessage() for record in caplog.records)
+        assert all(value not in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.django_db
+def test_the_mirror_hash_never_makes_a_client_account(fake_zot, zot_dir, monkeypatch):
+    monkeypatch.setenv(registry.MIRROR_HASH_ENV, _mirror_hash())
+    make_client(slug="client-a")
+    registry.sync_access()
+    config = _generated(zot_dir)
+    for pattern, entry in config["http"]["accessControl"]["repositories"].items():
+        for policy in entry["policies"]:
+            if "mirror" in policy["users"]:
+                assert policy["users"] == ["mirror"] and policy["actions"] == ["read", "create"], pattern

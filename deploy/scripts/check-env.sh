@@ -46,7 +46,7 @@ mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
 for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN REGISTRY_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
-    EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+    EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID REGISTRY_MIRROR_PASSWORD REGISTRY_MIRROR_HTPASSWD_HASH; do
     rc=0
     v="$(value_of "$name")" || rc=$?
     if [ "$rc" -eq 1 ]; then
@@ -72,6 +72,35 @@ if [ -n "$ssh_kek" ] && [ "$ssh_kek" = "$data_kek" ]; then
     problem "SSH_KEK must differ from DATA_KEK (one key per purpose)"
 fi
 unset secret_key data_kek ssh_kek
+# The registry's `mirror` account (decision 34): the password (the worker's) and its bcrypt hash (the ssh-worker's),
+# made together by generate-secrets.sh or add-mirror-secret.sh. Whether the hash matches the password is not checked
+# here (no bcrypt tool is required); a mismatch shows as the mirror's `unauthorized` (deploy/RUNBOOK.md).
+mirror_password="$(value_of REGISTRY_MIRROR_PASSWORD || true)"
+if [ -n "$mirror_password" ] && ! [[ "$mirror_password" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
+    problem "REGISTRY_MIRROR_PASSWORD is not 43 characters of urlsafe base64 (run deploy/scripts/add-mirror-secret.sh on a file without it)"
+fi
+mirror_hash="$(value_of REGISTRY_MIRROR_HTPASSWD_HASH || true)"
+if [ -n "$mirror_hash" ] && ! [[ "$mirror_hash" =~ ^\$2[aby]\$(0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$ ]]; then
+    problem "REGISTRY_MIRROR_HTPASSWD_HASH is not a bcrypt hash written in single quotes ('\$2b\$06\$...')"
+fi
+unset mirror_password mirror_hash
+# The GHCR credential of the mirror (OPEN_QUESTIONS.md Q4): both or neither; read-only packages scope.
+ghcr_user="$(value_of GHCR_USERNAME || true)"
+ghcr_token="$(value_of GHCR_TOKEN || true)"
+if [ -n "$ghcr_user$ghcr_token" ]; then
+    if [ -z "$ghcr_user" ] || [ -z "$ghcr_token" ]; then
+        problem "GHCR_USERNAME and GHCR_TOKEN are set together, or both left empty"
+    fi
+    if [ -n "$ghcr_user" ] && ! [[ "$ghcr_user" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,38})$ ]]; then
+        problem "GHCR_USERNAME must be a GitHub user name (letters, digits and '-')"
+    fi
+    if [ -n "$ghcr_token" ] && ! [[ "$ghcr_token" =~ ^[A-Za-z0-9_]{20,255}$ ]]; then
+        problem "GHCR_TOKEN is not a GitHub token (letters, digits and '_')"
+    fi
+else
+    echo "NOTE: GHCR_USERNAME and GHCR_TOKEN are empty: the mirror reads GHCR anonymously (public packages only)."
+fi
+unset ghcr_user ghcr_token
 if [ "$(value_of POSTGRES_PASSWORD || true)" = "$(value_of POSTGRES_APP_PASSWORD || true)" ]; then
     problem "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD"
 fi

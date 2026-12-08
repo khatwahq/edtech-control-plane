@@ -72,11 +72,11 @@ source_modules = ["fleet", "notifications", "releases"]
 forbidden_modules = ["monitoring"]
 
 [[tool.importlinter.contracts]]
-name = "no process execution anywhere, and SSH only in remote.transport (ARCHITECTURE.md §4, phase 3 PR 3e)"
+name = "no process execution anywhere but skopeo in releases.mirror (decision 34), and SSH only in remote.transport (ARCHITECTURE.md §4, phase 3 PR 3e)"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features"]
 forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]
-ignore_imports = ["remote.transport -> asyncssh"]
+ignore_imports = ["remote.transport -> asyncssh", "releases.mirror -> subprocess"]
 
 [[tool.importlinter.contracts]]
 name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap"
@@ -92,7 +92,14 @@ forbidden_modules = ["remote.zot"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25) and remote.zot (the registry's internal address, decision 34)"
+name = "only releases.mirroring (the mirror rules), the releases tasks and the mirror commands reach the mirror's network and skopeo code (releases.mirror; decision 34)"
+type = "forbidden"
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "notifications", "monitoring", "remote", "features", "releases.services", "releases.views", "releases.serializers", "releases.models", "releases.github", "releases.urls", "releases.management.commands.poll_releases"]
+forbidden_modules = ["releases.mirror"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34)"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features"]
 forbidden_modules = ["socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc"]
@@ -105,5 +112,7 @@ ignore_imports = [
     "monitoring.probes -> ssl",
     "monitoring.probes -> socket",
     "remote.zot -> http",
+    "releases.mirror -> http",
+    "releases.mirror -> ssl",
 ]
 allow_indirect_imports = true

@@ -46,8 +46,9 @@ def test_only_the_ssh_worker_writes_the_auth_volume():
     assert "REGISTRY_INTERNAL_URL: http://zot:5000" in worker and "registry]" in worker
     for name in ("backend", "worker", "beat", "migrate", "edge", "spa", "postgres", "redis"):
         block = _service(compose, name)
-        assert "zot-auth" not in block and "REGISTRY_INTERNAL_URL" not in block, name
-    assert "registry" not in _service(compose, "worker")  # the mirror PR adds the worker's own access
+        assert "zot-auth" not in block, name
+    for name in ("backend", "beat", "migrate", "edge", "spa", "postgres", "redis"):
+        assert "REGISTRY_INTERNAL_URL" not in _service(compose, name), name
     assert "REGISTRY_DOMAIN: ${REGISTRY_DOMAIN:?" in _service(compose, "edge")
     assert "registry:\n    name: control-plane-panel-registry" in PROXY.read_text()
 
@@ -97,3 +98,25 @@ def test_htpasswd_is_never_committed():
     ignored = (REPO / ".gitignore").read_text().splitlines()
     assert "htpasswd" in ignored and "htpasswd.*" in ignored
     assert not list((REPO / "deploy").rglob("htpasswd*"))
+
+
+def test_the_worker_reaches_zot_internally_to_mirror_and_holds_the_mirror_credentials_alone():
+    """The mirror PR (decision 34): the worker pushes to zot on the internal `registry` network, never through the
+    edge, and is the one service with the GHCR credential and the mirror password; the ssh-worker has the hash only."""
+    compose = COMPOSE.read_text()
+    worker = _service(compose, "worker")
+    assert "networks: [data, egress, registry]" in worker
+    assert "REGISTRY_INTERNAL_URL: http://zot:5000" in worker and "PANEL_SERVICE: worker" in worker
+    assert "<<: *backend_env" in worker
+    for name in ("GHCR_USERNAME", "GHCR_TOKEN"):
+        assert f"{name}: ${{{name}:-}}" in worker, name
+    assert "REGISTRY_MIRROR_PASSWORD: ${REGISTRY_MIRROR_PASSWORD:?" in worker
+    assert "REGISTRY_MIRROR_HTPASSWD_HASH" not in worker
+    ssh_worker = _service(compose, "ssh-worker")
+    assert "REGISTRY_MIRROR_HTPASSWD_HASH: ${REGISTRY_MIRROR_HTPASSWD_HASH:?" in ssh_worker
+    anchors = compose.split("\nservices:\n", 1)[0]
+    for block in (anchors, ssh_worker, *(_service(compose, n) for n in ("backend", "beat", "migrate", "edge", "zot"))):
+        for name in ("GHCR_", "REGISTRY_MIRROR_PASSWORD", "PANEL_SERVICE"):
+            assert not re.search(rf"^\s+{name}", block, re.M), name
+    for name in ("backend", "beat", "migrate", "edge", "zot"):
+        assert "REGISTRY_MIRROR_HTPASSWD_HASH" not in _service(compose, name), name

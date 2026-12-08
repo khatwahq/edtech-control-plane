@@ -68,6 +68,9 @@ forbidden by the contract); (C) listing the restic bucket (off-site only); (D) m
 
 Whether a GitHub App installation token or a fine-grained PAT can read private GHCR packages is **unverified**. **Rec.:** test the
 App in phase 2; fall back to a classic PAT with only `read:packages`, in the worker's env only, rotated every 90 days.
+**The mirror PR is credential-agnostic:** the worker reads `GHCR_USERNAME` and `GHCR_TOKEN` (both empty: anonymous reads, public
+packages only) and passes them to skopeo in an auth file; any of the three kinds works if GitHub accepts it. Which one does is
+still to check, on the staging server, with the first mirror (deploy/RUNBOOK.md, "The GHCR mirror").
 
 ## Q5. Contract text to update (platform side)
 

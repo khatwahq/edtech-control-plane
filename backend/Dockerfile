@@ -18,6 +18,14 @@ RUN pip install --require-hashes -r requirements/base.txt
 
 # Production: no dev tools, no tests, code owned by root and read-only to the app user.
 FROM base AS prod
+# skopeo, from Debian's own packages (trixie: 1.18.0+ds1-1, built as +b5, read 2026-12-08): the GHCR mirror copies a
+# release's images into zot by digest with it (decision 34; releases/mirror.py; only the worker holds its
+# credentials). No recommended packages; the build stops if Debian ships another minor version, so a change of the
+# tool is a reviewed PR.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends skopeo \
+    && rm -rf /var/lib/apt/lists/* \
+    && skopeo --version | grep -Eq '^skopeo version 1\.18\.'
 COPY . .
 RUN rm -rf tests requirements/dev.* && python -m compileall -q . >/dev/null
 # The ssh-worker's mount point of the zot-auth volume (deploy/compose.prod.yml): an empty named volume takes this
