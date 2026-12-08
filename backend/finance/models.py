@@ -229,3 +229,156 @@ def commission_terms_in_force(version: ContractVersion | None) -> CommissionTerm
     except CommissionTerms.DoesNotExist:
         return None
     return terms if terms.has_rate else None
+
+
+# --- the signed monthly report (design/finance.md §1.4, §2; PR F2) ---------------------------------------------------
+
+KEY_READERS = (VIEW, MANAGE, "servers.secrets")  # a report key's fingerprint and state are not secret
+FINGERPRINT = r"^sha256:[0-9a-f]{64}$"
+
+
+class KeyQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(KEY_READERS)
+
+
+class ReportSigningKey(BaseModel):
+    """A server's Ed25519 **public** key for its monthly reports (design/finance.md §2.3). The private half exists only
+    on the client server. Stored ``pending`` when the server first presents it; only a person (an Owner or a holder of
+    ``servers.secrets``, with a fresh step-up, comparing the fingerprint) makes it ``trusted``, never the first sight.
+    Trusting a rotation candidate retires the server's trusted key, which stays here so its old reports can be checked
+    again. ``revoked`` (a suspected leak) is final: the reports it signed are marked, never deleted."""
+
+    class State(models.TextChoices):
+        PENDING = "pending"
+        TRUSTED = "trusted"
+        RETIRED = "retired"
+        REVOKED = "revoked"
+
+    server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")
+    public_bytes = models.BinaryField(max_length=32)
+    fingerprint = models.CharField(max_length=71)  # "sha256:" + hex SHA-256 of the 32 public bytes
+    state = models.CharField(max_length=7, choices=State.choices, default=State.PENDING)
+    first_seen_at = models.DateTimeField()
+    trusted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    trusted_at = models.DateTimeField(null=True, blank=True)
+    retired_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(KeyQuerySet)()
+
+    class Meta:
+        ordering = ["server_id", "first_seen_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["server", "fingerprint"], name="finance_report_key_once_per_server"),
+            models.UniqueConstraint(
+                fields=["server"], condition=Q(state="trusted"), name="finance_report_key_one_trusted_per_server"
+            ),
+            models.CheckConstraint(condition=Q(fingerprint__regex=FINGERPRINT), name="finance_report_key_fingerprint"),
+            models.CheckConstraint(
+                condition=Q(state__in=["pending", "trusted", "retired", "revoked"]), name="finance_report_key_state"
+            ),
+            # trusted only by a person, at a known time: never on first sight
+            models.CheckConstraint(
+                condition=Q(state="pending", trusted_at__isnull=True)
+                | Q(state="revoked")
+                | Q(state__in=["trusted", "retired"], trusted_at__isnull=False, trusted_by__isnull=False),
+                name="finance_report_key_trusted_by_a_person",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.fingerprint
+
+
+class ReportQuerySet(FinanceQuerySet):
+    pass
+
+
+class MonthlyReport(BaseModel):
+    """One accepted version of a client's monthly report (design/finance.md §1.4, §2.4). ``payload`` is the exact bytes
+    the server signed and ``signature`` its Ed25519 signature over ``edtech-monthly/1\\n`` + payload, so anyone can
+    check it again later (``manage.py finance_verify_reports``). The bytes, the signature, the signer and the (client,
+    period, version) never change and nothing is deleted (database triggers, migration 0004); a higher version
+    supersedes this one and both stay. Kept for the life of the client. A report signed by a key revoked later is
+    marked (``signer_revoked``), never deleted.
+
+    ``totals``: the parsed totals, integers of minor units per currency and method. ``daily_check`` compares the days
+    with the agent's daily business numbers (§2.6): a mark, never a block; ``mismatch_days`` are shown only to holders
+    of ``finance.view`` and ``clients.business_metrics``."""
+
+    class State(models.TextChoices):
+        ACCEPTED = "accepted"
+        SUPERSEDED = "superseded"
+
+    class Check(models.TextChoices):
+        OK = "ok"
+        MISMATCH = "mismatch"
+        NO_DAILY_DATA = "no_daily_data"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")  # the sender
+    period = models.DateField()  # the month's first day
+    version = models.PositiveIntegerField()
+    payload = models.BinaryField(max_length=32 * 1024)
+    payload_sha256 = models.CharField(max_length=64)
+    signature = models.BinaryField(max_length=64)
+    signer = models.ForeignKey(ReportSigningKey, on_delete=models.PROTECT, related_name="reports")
+    received_at = models.DateTimeField()
+    late = models.BooleanField(default=False)  # received after the 3rd of the next month (Cairo)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.ACCEPTED)
+    totals = models.JSONField(default=list)
+    daily_check = models.CharField(max_length=13, choices=Check.choices)
+    mismatch_days = models.JSONField(default=list)  # ISO dates
+    # the version this one replaced (its ``superseded_by`` is this row): set at insert, never changed
+    supersedes = models.OneToOneField(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="superseded_by"
+    )
+    signer_revoked = models.BooleanField(default=False)
+
+    objects = ScopedManager.from_queryset(ReportQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "period", "version"]
+        constraints = [
+            models.UniqueConstraint(fields=["client", "period", "version"], name="finance_report_version_once"),
+            models.UniqueConstraint(
+                fields=["client", "period"], condition=Q(state="accepted"), name="finance_report_one_accepted"
+            ),
+            models.CheckConstraint(condition=Q(version__gte=1), name="finance_report_version_positive"),
+            models.CheckConstraint(condition=Q(period__day=1), name="finance_report_period_first_day"),
+            models.CheckConstraint(
+                condition=Q(daily_check__in=["ok", "mismatch", "no_daily_data"]), name="finance_report_check_known"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.client_id} {self.period:%Y-%m} v{self.version}"
+
+
+class RefusalQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(READERS)
+
+
+class MonthlyReportRefusal(models.Model):
+    """A refused monthly report (design/finance.md §1.4): the code only, never anything of the body."""
+
+    id = models.BigAutoField(primary_key=True)
+    server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")
+    period = models.DateField(null=True, blank=True)  # known only once the payload was read
+    code = models.CharField(max_length=32)
+    at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(RefusalQuerySet)()
+
+    class Meta:
+        ordering = ["at", "id"]
+        indexes = [models.Index(fields=["server", "at"], name="finance_refusal_server_at")]
+
+    def __str__(self) -> str:
+        return f"{self.server_id} {self.code}"

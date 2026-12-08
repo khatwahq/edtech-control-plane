@@ -439,3 +439,33 @@ def test_answers_carry_contract_terms_only_never_a_sales_figure(manager, clock):
     assert set(contract) == CONTRACT_FIELDS and set(contract["client"]) == {"id", "name", "slug"}
     (version,) = contract["versions"]
     assert set(version) == VERSION_FIELDS and set(version["commission_terms"]) == TERMS_FIELDS
+
+
+# --- F1 review: the permission is checked before the request is read or a contract looked up (PR F2) -----------------
+
+
+@pytest.mark.parametrize("perms", [{"finance.view": "all"}, {"clients.manage": "all"}])
+def test_without_finance_manage_a_bad_body_or_a_missing_contract_is_403_never_400_or_404(clock, manager, perms):
+    contract = create(manager, clock, make_client())
+    actor = sign_in(clock, "no.manage@example.test", perms)
+    missing = "00000000-0000-4000-8000-000000000042"
+    attempts = [
+        (CONTRACTS, {"client": "not-an-id"}, "finance.contract_created"),  # invalid: would be a 400
+        (contract_path(missing, "versions"), first_version(), "finance.contract_version_created"),  # would be 404
+        (contract_path(missing, "end"), {"ends_on": "x"}, "finance.contract_ended"),  # both
+        (contract_path(contract["id"], "versions"), {"unknown": 1}, "finance.contract_version_created"),
+    ]
+    for path, body, action in attempts:
+        before = len(events(action))
+        response = actor.send("post", path, body)
+        assert response.status_code == 403 and response.json()["code"] == "permission_denied", path
+        refused = events(action)[before:]
+        assert [(e.outcome, e.details) for e in refused] == [("refused", {"refusal": "permission_denied"})]
+
+
+def test_with_finance_manage_the_answers_stay_400_and_404(clock, manager):
+    missing = "00000000-0000-4000-8000-000000000042"
+    assert manager.send("post", CONTRACTS, {"client": "not-an-id"}).status_code == 400
+    manager.step_up(clock, PURPOSE)
+    response = manager.send("post", contract_path(missing, "versions"), {**first_version(), "version": 1})
+    assert response.status_code == 404
