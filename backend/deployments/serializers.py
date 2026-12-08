@@ -6,6 +6,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
+from releases.models import Release
 
 from .models import DeployJob, Deployment, DeploymentStep
 from .services import CONFIRM_WINDOW
@@ -41,14 +42,22 @@ class StepSerializer(StrictModelSerializer):
 
 
 class DeploymentSerializer(StrictModelSerializer):
+    """One deployment. ``client_name``, ``client_slug``, ``requested_by`` and ``reason`` (PR 3g) let the deploy screen
+    name the client and its job without a client read per row: the slug is what the requester types to confirm."""
+
     server_label = serializers.CharField(source="server.label", read_only=True)
     tag = serializers.CharField(source="release.tag", read_only=True)
+    client_name = serializers.CharField(source="client.name", read_only=True)
+    client_slug = serializers.CharField(source="client.slug", read_only=True)
+    requested_by = serializers.CharField(source="job.requested_by.email", read_only=True)
+    reason = serializers.CharField(source="job.reason", read_only=True)
     confirm_until = serializers.SerializerMethodField()
 
     class Meta:
         model = Deployment
         fields = [
-            "id", "job", "client", "server", "server_label", "release", "tag", "kind", "reconciles", "stage", "state",
+            "id", "job", "client", "client_name", "client_slug", "server", "server_label", "release", "tag", "kind",
+            "reconciles", "stage", "state", "requested_by", "reason",
             "approval_rule", "from_version", "expected_version", "dry_run_at", "dry_run_result", "confirm_until",
             "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
             "finished_at", "verify_until", "settled_at", "pull_access_revoked", "created_at",
@@ -71,3 +80,12 @@ class JobSerializer(StrictModelSerializer):
 
     def get_requested_by(self, row) -> str:
         return row.requested_by.email
+
+
+class EligibleReleaseSerializer(StrictModelSerializer):
+    """A release the client may receive (``prechecks.eligible_releases``), for the deploy screen's picker (PR 3g)."""
+
+    class Meta:
+        model = Release
+        fields = ["id", "tag", "published_at"]
+        read_only_fields = fields

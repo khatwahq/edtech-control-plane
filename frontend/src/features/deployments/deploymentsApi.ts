@@ -1,0 +1,143 @@
+import { api } from "@/lib/api/api";
+import type { ApiError } from "@/lib/api/errors";
+
+/** One parsed step line of deploy.sh (DeploymentStep): its name, status, exit code and duration. Never its output. */
+export interface DeploymentStep {
+  phase: "dry_run" | "run";
+  seq: number;
+  step: string;
+  status: string;
+  exit_status: number | null;
+  duration_ms: number | null;
+}
+
+/** One server's deployment inside a job (backend deployments.serializers.DeploymentSerializer). */
+export interface Deployment {
+  id: string;
+  job: string;
+  client: string;
+  client_name: string;
+  /** What the requester types to confirm. */
+  client_slug: string;
+  server: string;
+  server_label: string;
+  release: string;
+  tag: string;
+  kind: "first" | "update" | "reconcile";
+  /** The deployment this one reconciles (a reconcile re-run), or null. */
+  reconciles: string | null;
+  /** The client's stage when it was requested. */
+  stage: string;
+  state: string;
+  requested_by: string;
+  reason: string;
+  approval_rule: string;
+  from_version: string;
+  expected_version: string;
+  dry_run_at: string | null;
+  dry_run_result: string;
+  /** The end of the 30 minutes after the dry-run, while it waits for a confirmation or its run; null otherwise. */
+  confirm_until: string | null;
+  confirmed_at: string | null;
+  exit_status: number | null;
+  lost: boolean;
+  result: string;
+  running_version: string;
+  refusal: string;
+  started_at: string | null;
+  finished_at: string | null;
+  verify_until: string | null;
+  settled_at: string | null;
+  pull_access_revoked: boolean | null;
+  created_at: string;
+  /** In the one-deployment answer only. */
+  steps?: DeploymentStep[];
+}
+
+export interface DeployJob {
+  id: string;
+  client: string;
+  release: string;
+  tag: string;
+  requested_by: string;
+  reason: string;
+  state: "active" | "done";
+  created_at: string;
+  deployments: Deployment[];
+}
+
+export interface EligibleRelease {
+  id: string;
+  tag: string;
+  published_at: string | null;
+}
+
+export interface ClientDeployments {
+  results: DeployJob[];
+  /** The releases this client may receive (the server's pre-checks of the release and the client). */
+  eligible_releases: EligibleRelease[];
+}
+
+export interface DeployRequest {
+  clientId: string;
+  release: string;
+  servers: string[];
+  reason: string;
+}
+
+const id = (value: string) => encodeURIComponent(value);
+const deploymentPath = (deploymentId: string) => `deployments/${id(deploymentId)}/`;
+
+// The screens show their own errors; the lists refresh only once the server accepted a write.
+const write = {
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined) => (error ? [] : ["Deployments" as const]),
+};
+
+export const deploymentsApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getClientDeployments: build.query<ClientDeployments, string>({
+      query: (clientId) => `clients/${id(clientId)}/deployments/`,
+      providesTags: ["Deployments"],
+    }),
+    getDeployments: build.query<{ results: Deployment[] }, void>({
+      query: () => "deployments/",
+      providesTags: ["Deployments"],
+    }),
+    getDeployment: build.query<Deployment, string>({
+      query: deploymentPath,
+      providesTags: ["Deployments"],
+    }),
+    requestDeployment: build.mutation<DeployJob, DeployRequest>({
+      query: ({ clientId, ...body }) => ({ url: `clients/${id(clientId)}/deployments/`, method: "POST", body }),
+      ...write,
+    }),
+    confirmDeployment: build.mutation<Deployment, { id: string; confirm: string }>({
+      query: ({ id: deploymentId, confirm }) => ({ url: `${deploymentPath(deploymentId)}confirm/`, method: "POST", body: { confirm } }),
+      ...write,
+    }),
+    runDeployment: build.mutation<Deployment, string>({
+      query: (deploymentId) => ({ url: `${deploymentPath(deploymentId)}run/`, method: "POST", body: {} }),
+      ...write,
+    }),
+    cancelDeployment: build.mutation<Deployment, string>({
+      query: (deploymentId) => ({ url: `${deploymentPath(deploymentId)}cancel/`, method: "POST", body: {} }),
+      ...write,
+    }),
+    reconcileDeployment: build.mutation<Deployment, string>({
+      query: (deploymentId) => ({ url: `${deploymentPath(deploymentId)}reconcile/`, method: "POST", body: {} }),
+      ...write,
+    }),
+  }),
+});
+
+export const {
+  useGetClientDeploymentsQuery,
+  useGetDeploymentsQuery,
+  useGetDeploymentQuery,
+  useRequestDeploymentMutation,
+  useConfirmDeploymentMutation,
+  useRunDeploymentMutation,
+  useCancelDeploymentMutation,
+  useReconcileDeploymentMutation,
+} = deploymentsApi;
