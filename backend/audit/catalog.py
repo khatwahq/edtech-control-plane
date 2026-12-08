@@ -453,3 +453,24 @@ _register(
     "has_rate",
 )  # fmt: skip
 _register("finance.contract_ended", "Contract end recorded", "client_id", "reason_given", "client_dates_changed")
+
+# --- finance: the signed monthly report (design/finance.md §2, §7.3; PR F2) -------------------------------------------
+# Ids, a period, a version, a hash, a fingerprint and a mark: NEVER an amount or a count from a report.
+_register(
+    "finance.monthly_report_accepted", "Monthly report accepted (signed by the server's trusted key)", "client_id",
+    "server_id", "report_id", "period", "version", "supersedes_version", "payload_sha256", "check", "late",
+)  # fmt: skip
+_register("finance.monthly_report_refused", "Monthly report refused (nothing of it kept)", "server_id", "period")
+_register(
+    "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
+    "fingerprint", "rotation",
+)  # fmt: skip
+_register(
+    "finance.report_key_trusted", "Monthly report key trusted by a person", "server_id", "fingerprint",
+    "retired_fingerprints",
+)  # fmt: skip
+_register("finance.report_key_retired", "Monthly report key retired", "server_id", "fingerprint")
+_register(
+    "finance.report_key_revoked", "Monthly report key revoked (its reports marked)", "server_id", "fingerprint",
+    "reports_marked",
+)  # fmt: skip

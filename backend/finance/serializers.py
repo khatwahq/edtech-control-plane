@@ -78,3 +78,12 @@ class EndContractSerializer(Closed):
     version = _version()
     ends_on = serializers.DateField()
     reason = serializers.CharField(max_length=500)
+
+
+class KeyChangeSerializer(Closed):
+    version = _version()
+
+
+class TrustKeySerializer(KeyChangeSerializer):
+    # the fingerprint the platform's installer printed on the server, as the person read it (design/finance.md §2.3)
+    fingerprint = serializers.CharField(max_length=71)

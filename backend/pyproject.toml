@@ -80,7 +80,7 @@ forbidden_modules = ["features", "remote", "deployments", "socket", "ssl", "http
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "cryptography only in vault.services (AES-GCM), remote.keys (SSH keys) and features.signer (the only module with the Ed25519 signing API for features files; decision 36)"
+name = "cryptography only in vault.services (AES-GCM), remote.keys (SSH keys), features.signer (the only module with the Ed25519 signing API for features files; decision 36) and finance.report_signature (Ed25519 verification of the monthly report, never signing; design/finance.md §2.3)"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "finance"]
 forbidden_modules = ["cryptography"]
@@ -88,6 +88,7 @@ ignore_imports = [
     "vault.services -> cryptography",
     "remote.keys -> cryptography",
     "features.signer -> cryptography",
+    "finance.report_signature -> cryptography",
 ]
 
 [[tool.importlinter.contracts]]

@@ -1,0 +1,15 @@
+{
+  "about": "The shared test vector of the monthly report, schema edtech-monthly/1 (docs/design/finance.md §2.2, §2.7). The key is the PUBLISHED test key of RFC 8032 §7.1 TEST 1 (its private half is printed in the RFC): a test key only, which the panel refuses from any server (code test_key). Currency XXX (ISO 4217 'no currency'); every number is made up. The platform's generator tests against the same file.",
+  "signed_prefix": "edtech-monthly/1\n",
+  "public_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "public": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+  "signed_by": "sha256:21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+  "payload": "{\"schema\":\"edtech-monthly/1\",\"server\":\"00000000-0000-4000-8000-000000000001\",\"client\":\"example\",\"period\":\"2026-11\",\"version\":1,\"generated_at\":\"2026-12-01T00:05:00Z\",\"tz\":\"Africa/Cairo\",\"currencies\":[{\"currency\":\"XXX\",\"exponent\":2}],\"days\":[{\"day\":\"2026-11-03\",\"currency\":\"XXX\",\"method\":\"INSTAPAY\",\"paid_count\":2,\"paid_minor\":30000},{\"day\":\"2026-11-17\",\"currency\":\"XXX\",\"method\":\"DUMMY_WALLET\",\"paid_count\":1,\"paid_minor\":15000}],\"totals\":[{\"currency\":\"XXX\",\"method\":\"DUMMY_WALLET\",\"paid_count\":1,\"paid_minor\":15000},{\"currency\":\"XXX\",\"method\":\"INSTAPAY\",\"paid_count\":2,\"paid_minor\":30000}],\"cancelled_count\":1,\"pending_at_close\":0,\"enrollments\":{\"purchase\":3,\"free\":1,\"admin\":0},\"refunds\":null}",
+  "payload_sha256": "1bcae504f9069ab9a1ac7532311b3229634a6d857f642f38e8157c778c68c194",
+  "sig": "em9yojEM9ZZx24MsAcu1xRVS015SpEUTQsl8DCcSQvaECUuhbLinwg7MsKo0O11fCXS6XOIBn-1JFRR8lhP2BA",
+  "envelope": {
+    "payload": "eyJzY2hlbWEiOiJlZHRlY2gtbW9udGhseS8xIiwic2VydmVyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiY2xpZW50IjoiZXhhbXBsZSIsInBlcmlvZCI6IjIwMjYtMTEiLCJ2ZXJzaW9uIjoxLCJnZW5lcmF0ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjA1OjAwWiIsInR6IjoiQWZyaWNhL0NhaXJvIiwiY3VycmVuY2llcyI6W3siY3VycmVuY3kiOiJYWFgiLCJleHBvbmVudCI6Mn1dLCJkYXlzIjpbeyJkYXkiOiIyMDI2LTExLTAzIiwiY3VycmVuY3kiOiJYWFgiLCJtZXRob2QiOiJJTlNUQVBBWSIsInBhaWRfY291bnQiOjIsInBhaWRfbWlub3IiOjMwMDAwfSx7ImRheSI6IjIwMjYtMTEtMTciLCJjdXJyZW5jeSI6IlhYWCIsIm1ldGhvZCI6IkRVTU1ZX1dBTExFVCIsInBhaWRfY291bnQiOjEsInBhaWRfbWlub3IiOjE1MDAwfV0sInRvdGFscyI6W3siY3VycmVuY3kiOiJYWFgiLCJtZXRob2QiOiJEVU1NWV9XQUxMRVQiLCJwYWlkX2NvdW50IjoxLCJwYWlkX21pbm9yIjoxNTAwMH0seyJjdXJyZW5jeSI6IlhYWCIsIm1ldGhvZCI6IklOU1RBUEFZIiwicGFpZF9jb3VudCI6MiwicGFpZF9taW5vciI6MzAwMDB9XSwiY2FuY2VsbGVkX2NvdW50IjoxLCJwZW5kaW5nX2F0X2Nsb3NlIjowLCJlbnJvbGxtZW50cyI6eyJwdXJjaGFzZSI6MywiZnJlZSI6MSwiYWRtaW4iOjB9LCJyZWZ1bmRzIjpudWxsfQ",
+    "signed_by": "sha256:21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "sig": "em9yojEM9ZZx24MsAcu1xRVS015SpEUTQsl8DCcSQvaECUuhbLinwg7MsKo0O11fCXS6XOIBn-1JFRR8lhP2BA"
+  }
+}
