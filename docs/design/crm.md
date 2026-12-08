@@ -47,7 +47,7 @@ Paths are in the Deal CRM's repository (`backend/…`, `frontend/src/…`).
 | `ReminderStatusSerializer` (`pending` / `upcoming` / `delayed`, with `LeadsSettings.reminder_delay_time`, default 30 min) | the three-colour follow-up status | `upcoming`, `due`, `overdue`, with a fixed 30-minute grace (§5.1) | the setting: a constant until someone needs to change it |
 | `Lead.objects.for_user` (`CAN_ACCESS_ALL_LEADS`, `CAN_ACCESS_OWN_LEADS`, `CAN_ACCESS_TEAM_LEADS`) | the `all` / `own` split | the panel's `for_user` with an owner field (§4.1) | the team scope (team leaders): no teams in the panel yet; a later addition |
 | Assignment (`AssignTo`, `UnassignLeads`, `BulkAssignLeads`, round-robin `utils/assignment.py`, rotation `utils/rotations.py`) | assign and reassign by a person; open follow-ups move with the prospect (the CRM's signal "transfers reminders") | assignment is a grant (SECURITY_AND_PERMISSIONS.md §6.1 rule 10) | round-robin, automatic rotation of untouched leads: not needed at the panel's volume |
-| `deals.Deal` (`total_value`, `discount_percentage`, commissions, `reservation_amount`, `contract_amount`, `payment_type`, installments) | — | — | **all money fields.** The price is the contract's, recorded by finance (design/finance.md, on its own branch until merged) with its own permissions and step-up. An expected value on a prospect would be a guess that ends up treated as revenue, and business numbers stay behind their own permission (decision 33). §10 CQ12 asks whether a non-money "expected plan" is wanted |
+| `deals.Deal` (`total_value`, `discount_percentage`, commissions, `reservation_amount`, `contract_amount`, `payment_type`, installments) | — | — | **all money fields.** The price is the contract's, recorded by finance (design/finance.md, on its own branch until merged) with its own permissions and step-up. An expected value on a prospect would be a guess that ends up treated as revenue, and business numbers stay behind their own permission (decision 21). §10 CQ12 asks whether a non-money "expected plan" is wanted |
 | `deals.DealStage`, `DealActivity` / `DealAction`, `ReservationFee` | — | — | a second pipeline after the sale: the panel's delivery path after conversion is the client's (DATA_MODEL.md §2.1, onboarding in phase 5) |
 | Lead import (`api/leads/upload-excel`, `pages/leads/AddExcel.tsx`), duplicates (`LeadDuplicate`, `pages/leads/DuplicateLeads.tsx`) | duplicate detection by normalised phone and email | exact match on keyed digests at creation (§2.6), no duplicate-case workflow | import: an owner question (§9.4, CQ9) |
 | Export (`api/leads/export/excel/`, `components/leads/ExportSpecificLeads.tsx`), bulk delete (`api/leads/delete/`) | — | — | decision 22 (no export); prospects are never deleted, only marked lost or erased (§2.7) |
@@ -164,7 +164,7 @@ A prospect is a private person who has not signed anything. The fields and their
 | Data | Stored | Searchable | Shown |
 | --- | --- | --- | --- |
 | `name`, `brand_name`, `subject` | plain | substring (case-insensitive) | lists, board, sheet |
-| `phone`, `whatsapp`, `email` | **AES-256-GCM under `DATA_KEK`** (`vault.services.encrypt`, AAD `crm_prospect|<row id>|<field>|<key version>`), so a database dump or backup alone does not hold them | **exact match only**, through a keyed digest (`vault.services.keyed_digest`, one purpose per field: `crm.phone`, `crm.email`) of the normalised value; no partial search | only on the sheet, masked (`+20 10• ••• ••34`) until "Show" is pressed; each reveal is audited (`crm.contact_revealed`, ids only) and throttled per user (CQ3 (b)) |
+| `phone`, `whatsapp`, `email` | **AES-256-GCM under `DATA_KEK`** (`vault.services.encrypt`, AAD `crm_prospect|<row id>|<field>|<key version>`), so a database dump or backup alone does not hold them | **exact match only**, through a keyed digest (`vault.services.keyed_digest`, two purposes: `crm.phone` for both phone and WhatsApp, so a duplicate matches across the two fields, and `crm.email`) of the normalised value; no partial search | only on the sheet, masked (`+20 10• ••• ••34`) until "Show" is pressed; each reveal is audited (`crm.contact_revealed`, ids only) and throttled per user (CQ3 (b)) |
 | activity `body`, `notes`, follow-up `title` | plain (free text cannot be searched once encrypted) | not searched in v1 | sheet only |
 
 - Recommended (CQ3 option 1). The cost: no "numbers starting with 010" search. The gain: the most sensitive fields
@@ -198,7 +198,9 @@ A prospect is a private person who has not signed anything. The fields and their
 `POST /api/crm/prospects/<id>/convert/` with the prospect's `version`, the new client's `slug` (typed, validated by
 fleet's slug rules) and `name` (prefilled from `brand_name`, else `name`), and `copy_contact` (default true).
 
-**In one transaction**, in the lock order of DEVELOPMENT.md (the actor's account row first, then the prospect):
+**In one transaction**, in the lock order of DEVELOPMENT.md: the actor's account row, then the prospect, then fleet's
+`Client` (step 2b). PR C1 adds the `crm` step to DEVELOPMENT.md's lock order (after the account row, before fleet's
+rows), so no other path takes them the other way round:
 
 1. lock the actor (`rbac.lock_actor`), check the session, `crm.manage` at a scope covering the prospect and
    `clients.manage`;
@@ -210,7 +212,8 @@ fleet's slug rules) and `name` (prefilled from `brand_name`, else `name`), and `
    value a new client can have), `status = active`, `support_policy = stop` (fleet's default, decision 17);
    a taken slug is fleet's 409 `slug_taken` and nothing is written;
 4. if `copy_contact`, add one `ClientContact` (`name`, `email`, `phone`; `whatsapp` when there is no `phone`,
-   `role_label` "Teacher") through `fleet.services.add_contact`;
+   `role_label` "Teacher") through `fleet.services.add_contact`, passing the new client's `version` from step 3 and
+   running inside this outer transaction (its own `atomic` becomes a savepoint);
 5. set the prospect's stage to `converted`, `converted_client`, `converted_at`, `converted_by`, cancel nothing, write
    the `converted` activity, and record `crm.prospect_converted` (`prospect_id`, `client_id`, `contact_copied`).
 
@@ -251,8 +254,16 @@ follow-ups" (a follow-up is listed to me if I am its assignee **and** I may see 
   they add.
 - **Unassigned** prospects are visible only at scope `all`.
 - **Assignment is a grant** (SECURITY_AND_PERMISSIONS.md §6.1 rule 10, written for clients; the same here): assigning
-  a prospect extends the assignee's `own`-scoped CRM permissions to it. So `crm.assign` exists at scope `all` only,
-  and the new assignee must hold `crm.view` (400 `assignee_cannot_see`).
+  a prospect extends the assignee's `own`-scoped CRM permissions to it. So, on **every** path that sets or changes an
+  assignee (assign, reassign, bulk assign, self-assignment, choosing an assignee at creation, and a follow-up's
+  assignee when it is someone else), all three checks apply:
+  1. the actor holds `crm.assign`, which exists at scope `all` only;
+  2. the new assignee holds `crm.view` (400 `assignee_cannot_see`);
+  3. **rule 3 of §6.1**: the actor holds, at a scope covering this prospect, **every** `own`-scoped CRM permission
+     the assignee holds (`crm.view`, `crm.manage`). An actor with `crm.manage` own cannot assign an unassigned or
+     someone else's prospect to themselves or to a colleague with `crm.manage` own; 403 `assign_exceeds_actor`.
+  Creating a prospect with no `crm.assign` assigns it to the creator only. A follow-up's assignee other than the
+  prospect's assignee needs the same three checks.
 - **Does the same definition fit PR 3f's deployments?** The shape fits: "own" is always "rows assigned to me",
   reached through an owner field; for deployments the field would be the client's account manager or assignees
   (rule 2 already says so), which do not exist yet. It should **not** be switched on there with this note: under rule
@@ -393,7 +404,7 @@ the split: both stay out unless the owner adds them.
   only a reveal by a `crm.manage` holder returns one field, audited and throttled (a burst beyond the limit is 429,
   recorded as refused, so an insider copying contacts one by one shows in the audit log).
 - **Elsewhere**: never in the audit log, a notification, a log line, a URL (the lookup is a `POST`) or browser
-  storage; the digest email has counts only.
+  storage; the digest email has counts only: never a follow-up title, a prospect name or any contact.
 - **Accepted**: someone who can read the server's environment and the database together reads everything, as for
   every other encrypted field (§3 there).
 
@@ -406,7 +417,8 @@ the split: both stay out unless the owner adds them.
   offered and accepted only at scope `all`.
 - The duplicate check at creation looks across all prospects (it must, or duplicates slip in under `own`). It answers
   only "a prospect with this phone or email exists" (409 `duplicate_contact`), never which one, its name or its
-  assignee. That reveals existence, which is accepted (the person can ask a lead).
+  assignee. That reveals existence, which is accepted (the person can ask a lead), but it is **throttled like a reveal** (per
+  user, the same limit), so it cannot be used to test a list of numbers.
 - Reassignment removes the old assignee's access in the same transaction; their open follow-ups move with it.
 - A follow-up's assignee must be able to see its prospect (§2.4); "My follow-ups" filters by both.
 - Tests per endpoint (PHASES.md phase 4: "`own` scope hides other clients (tests per endpoint)"), table-driven over
@@ -430,8 +442,11 @@ source, one audited event) is the smaller step than a file upload.
 
 ### 9.5 Others
 
-- **Assignment as escalation**: only `crm.assign` at `all` assigns, and the assignee must already hold `crm.view`; it
-  extends nothing beyond CRM permissions.
+- **Assignment as escalation**: the three checks of §4.1 on every assignment path, including self-assignment and
+  bulk: `crm.assign` (all), the assignee holds `crm.view`, and rule 3 (the actor holds every `own`-scoped CRM
+  permission of the assignee at a scope covering the prospect). Tests: self-assignment by a `crm.manage` own actor is
+  refused; a bulk assign with one prospect outside the actor's scope is refused as a whole. It extends nothing beyond
+  CRM permissions.
 - **A deactivated stage or reason** keeps its rows; nothing is deleted, so no history is lost.
 - **Stored text**: activity text and notes are rendered as text, never HTML (React escapes; no
   `dangerouslySetInnerHTML`, and the lint rule against `innerHTML` already applies).
@@ -450,7 +465,9 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
   Converted and Lost. (1) as listed; (2) shorter: New, Contacted, Demo, Offer, Converted, Lost; (3) your own list.
   [Recommend (1); with (1) of CQ1 they can be changed later without code.]
 - **CQ3. Contact data (phone, WhatsApp, email).** (1) encrypted at rest, exact-match search only, hidden in lists,
-  revealed per prospect with `crm.manage`, each reveal audited and throttled; (2) plain like client contacts today,
+  revealed per prospect with `crm.manage`, each reveal audited and throttled. Note: at conversion the contacts are
+  copied into the client's `ClientContact`, which is plain today (a PHASES follow-up encrypts it the same way);
+  (2) plain like client contacts today,
   partial search, shown on the sheet; (3) as (1) but always shown on the sheet (no reveal step). [Recommend (1).]
 - **CQ4. Retention of a lost prospect's personal data.** Erase (keep the anonymous row for counts): (1) 6 months
   after lost; (2) 12 months; (3) 24 months; (4) never automatically, only on request. Plus erasure on request at any
