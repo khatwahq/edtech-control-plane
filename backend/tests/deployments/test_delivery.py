@@ -553,3 +553,214 @@ def test_reading_deliveries_needs_a_features_permission(place, clock):
     assert outsider.get(f"/api/clients/{client.pk}/features/deliveries/").status_code == 403
     manager = sign_in(clock, "manager@example.test", {"features.manage": "all", "clients.view": "all"})
     assert manager.get(f"/api/clients/{client.pk}/features/deliveries/").status_code == 200
+
+
+# --- PR #64 review: what a report can confirm, the lock order, one refusal, an expired file ---------------------------
+
+
+def test_a_report_never_settles_a_server_that_mismatched_the_file(place, person, clock, fake):
+    """Scenario A: a mismatch, then a lost session, then the server reports the same version. The report has no
+    sha256, so it cannot tell the file sent from the one the installer said it holds: not confirmed."""
+    client, server = place
+    file = make_file(client)
+    run(fake, _queued(place, person, clock, file), [result_line(file, sha256="f" * 64)])
+    lost = run(fake, _queued_again(person, clock, file), lost=True)
+    assert lost.state == D.UNKNOWN
+    report(server, version=file.version, state="valid")
+    delivery.tick()
+    assert FeatureDelivery.objects.get(pk=lost.pk).state == D.UNKNOWN
+    assert refresh(file).state == "delivered"
+    assert alerts("features.file_mismatch")  # still open
+
+
+@pytest.mark.parametrize("newer_ends", ["installer_refused", "lost"])
+def test_a_report_settles_only_the_clients_newest_deliverable_file(place, person, clock, fake, newer_ends):
+    """Scenario B: v1 lost, v2 signed and refused (or lost), then the server reports v1: v1 is not confirmed by the
+    report (v2 waits to replace it, or failed), and v2's alerts stay open."""
+    client, server = place
+    v1 = make_file(client, version=1_800_000_000)
+    run(fake, _queued(place, person, clock, v1), lost=True)
+    v2 = make_file(client, version=1_800_000_001)
+    if newer_ends == "installer_refused":
+        run(fake, _queued_again(person, clock, v2), [result_line(v2, "refused", reason="below_floor")], exit_status=4)
+    else:
+        run(fake, _queued_again(person, clock, v2), lost=True)
+    delivery.chain_events()
+    assert len(alerts("features.delivery_failed")) == 2
+    report(server, version=v1.version, state="valid")
+    delivery.tick()
+    assert one_delivery(file=v1).state == D.UNKNOWN and refresh(v1).state == "delivered"
+    open_for = {a.dedupe for a in alerts("features.delivery_failed")}
+    assert delivery.delivery_dedupe("features.delivery_failed", server.pk, v2.pk) in open_for
+
+
+def test_a_report_confirmation_closes_no_mismatch_alert_and_no_newer_files_alert(place, person, clock, fake):
+    client, server = place
+    v1 = make_file(client, version=1_800_000_000)
+    run(fake, _queued(place, person, clock, v1), [result_line(v1, sha256="f" * 64)])  # v1 mismatched
+    v2 = make_file(client, version=1_800_000_001)
+    run(fake, _queued_again(person, clock, v2), lost=True)
+    report(server, version=v2.version, state="valid")
+    delivery.tick()
+    assert one_delivery(file=v2).confirmed_via == "report"
+    assert [a.dedupe for a in alerts("features.file_mismatch")] == [
+        delivery.delivery_dedupe("features.file_mismatch", server.pk, v1.pk)
+    ]  # only the installer's own confirmation of v1 closes it
+    assert not alerts("features.delivery_failed")  # v2's own (lost) alert is closed
+
+
+def test_only_the_installers_confirmation_of_that_file_closes_its_mismatch_alert(place, person, clock, fake):
+    client, _ = place
+    file = make_file(client)
+    run(fake, _queued(place, person, clock, file), [result_line(file, version=1)])
+    delivery.chain_events()
+    assert alerts("features.file_mismatch")
+    run(fake, _queued_again(person, clock, file), [result_line(file, "unchanged")])
+    delivery.chain_events()
+    assert not alerts("features.file_mismatch") and refresh(file).state == "confirmed"
+
+
+def test_an_installer_confirmation_never_closes_a_newer_files_alerts(place, fake):
+    """v1 was running when v2 was signed; v2's delivery is lost; v1's installer confirmation leaves v2's alert open."""
+    client, server = place
+    v1 = make_file(client, version=1_800_000_000)
+    v2 = make_file(client, version=1_800_000_001)
+    lost = FeatureDelivery.objects.create(file=v2, client=client, server=server, trigger="manual", state=D.RUNNING,
+                                          started_at=timezone.now())  # fmt: skip
+    delivery.record(lost.pk, None)
+    running = FeatureDelivery.objects.create(file=v1, client=client, server=server, trigger="manual",
+                                             state=D.RUNNING, started_at=timezone.now())  # fmt: skip
+    delivery.record(running.pk, transport.Outcome(0, [result_line(v1)], False, 9))
+    assert FeatureDelivery.objects.get(pk=running.pk).state == D.CONFIRMED
+    delivery.chain_events()
+    assert [a.dedupe for a in alerts("features.delivery_failed")] == [
+        delivery.delivery_dedupe("features.delivery_failed", server.pk, v2.pk)
+    ]
+
+
+def _queued_again(person, clock, file):
+    """Another delivery of ``file`` (the server's earlier one ended)."""
+    assert deliver(person, clock, file).status_code == 202
+    return FeatureDelivery.objects.filter(file=file).order_by("-created_at").first()
+
+
+def _lock_tables(captured) -> list[str]:
+    order = []
+    for query in captured:
+        sql = query["sql"]
+        if "FOR NO KEY UPDATE" in sql or "FOR UPDATE" in sql:
+            table = sql.split(" FROM ", 1)[1].split()[0].strip('"')
+            order.append(table)
+    return order
+
+
+@pytest.mark.parametrize("path", ["claim", "record", "expire", "settle"])
+def test_every_path_locks_the_client_then_the_file_then_the_delivery(place, fake, path):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    client, server = place
+    file = make_file(client)
+    state = D.QUEUED if path == "claim" else D.RUNNING if path == "record" else D.UNKNOWN
+    row = FeatureDelivery.objects.create(file=file, client=client, server=server, trigger="hold_release", state=state,
+                                         started_at=timezone.now() - timedelta(hours=1))  # fmt: skip
+    if path == "expire":
+        FeatureDelivery.objects.filter(pk=row.pk).update(state=D.RUNNING)
+    if path == "settle":
+        report(server, version=file.version, state="valid")
+    with CaptureQueriesContext(connection) as captured:
+        if path == "claim":
+            delivery.claim(row.pk)
+        elif path == "record":
+            delivery.record(row.pk, None)
+        elif path == "expire":
+            delivery._expire(timezone.now())
+        else:
+            delivery._settle_from_reports(timezone.now())
+    tables = _lock_tables(captured.captured_queries)
+    assert tables[:3] == ["fleet_client", "features_featurefile", "deployments_featuredelivery"], tables
+
+
+def _two_servers(place):
+    client, first = place
+    second = ready_server(client=client, label="second-server")
+    add_key(second)
+    return client, first, second
+
+
+@pytest.mark.parametrize(
+    ("other", "fails"),
+    [("none_yet", False), ("queued", False), ("running", False), ("unknown", False), ("mismatch", False),
+     ("confirmed", False), ("installer_refused", True), ("cannot_receive", True), ("nothing_sent", True)],
+)  # fmt: skip
+def test_one_refusal_fails_the_file_only_when_no_server_holds_it(place, fake, other, fails):
+    client, first, second = _two_servers(place)
+    file = make_file(client, kind="renewal")
+    states = {"queued": (D.QUEUED, ""), "running": (D.RUNNING, ""), "unknown": (D.UNKNOWN, "lost"),
+              "mismatch": (D.FAILED, "mismatch"), "confirmed": (D.CONFIRMED, "installed"),
+              "installer_refused": (D.REFUSED, "installer_refused"),
+              "cannot_receive": (D.REFUSED, "server_cannot_receive_features"),
+              "nothing_sent": (D.REFUSED, "host_hold")}  # fmt: skip
+    if other != "none_yet":
+        state, result = states[other]
+        FeatureDelivery.objects.create(file=file, client=client, server=second, trigger="renewal", state=state,
+                                       result=result, started_at=timezone.now())  # fmt: skip
+    row = FeatureDelivery.objects.create(file=file, client=client, server=first, trigger="renewal", state=D.QUEUED)
+    run(fake, row, [result_line(file, "refused", reason="below_floor")], exit_status=4)
+    assert (refresh(file).state == "failed") is fails
+
+
+def test_a_lost_session_before_a_later_pre_check_refusal_still_holds_the_file(place, fake):
+    client, first, second = _two_servers(place)
+    file = make_file(client, kind="renewal")
+    FeatureDelivery.objects.create(file=file, client=client, server=second, trigger="renewal", state=D.UNKNOWN,
+                                   result="lost")  # fmt: skip
+    FeatureDelivery.objects.create(
+        file=file, client=client, server=second, trigger="renewal_retry", state=D.REFUSED, result="host_hold"
+    )  # fmt: skip  (nothing ran: says nothing)
+    row = FeatureDelivery.objects.create(file=file, client=client, server=first, trigger="renewal", state=D.QUEUED)
+    run(fake, row, [result_line(file, "refused", reason="below_floor")], exit_status=4)
+    assert refresh(file).state == "delivered"
+
+
+def test_the_second_servers_refusal_then_fails_the_file(place, fake):
+    client, first, second = _two_servers(place)
+    file = make_file(client, kind="renewal")
+    a = FeatureDelivery.objects.create(file=file, client=client, server=first, trigger="renewal", state=D.QUEUED)
+    run(fake, a, [result_line(file, "refused", reason="below_floor")], exit_status=4)
+    assert refresh(file).state == "delivered"  # the second server has not answered yet
+    b = FeatureDelivery.objects.create(file=file, client=client, server=second, trigger="renewal", state=D.QUEUED)
+    run(fake, b, [result_line(file, "refused", reason="below_floor")], exit_status=4)
+    assert refresh(file).state == "failed"
+
+
+def test_an_expired_file_is_not_delivered(place, person, clock, fake):
+    client, _ = place
+    file = make_file(client, expires_in=timedelta(seconds=-1))
+    response = deliver(person, clock, file)
+    assert response.status_code == 409 and response.json()["code"] == "file_expired"
+    assert not FeatureDelivery.objects.exists()
+
+
+def test_a_file_that_expires_while_queued_is_refused_by_the_claim(place, person, clock, fake):
+    client, _ = place
+    file = make_file(client)
+    row = _queued(place, person, clock, file)
+    FeatureFile.objects.filter(pk=file.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+    row = run(fake, row, [result_line(file)])
+    assert (row.state, row.result) == (D.REFUSED, "file_expired") and fake.calls == []
+
+
+def test_an_expired_file_waiting_for_its_confirmation_fails(place, fake):
+    client, server = place
+    file = make_file(client, kind="renewal", expires_in=timedelta(days=1))
+    busy = FeatureDelivery.objects.create(file=file, client=client, server=server, trigger="renewal",
+                                          state=D.RUNNING, started_at=timezone.now())  # fmt: skip
+    later = timezone.now() + timedelta(days=1, minutes=1)
+    delivery._fail_expired(later)
+    assert refresh(file).state == "signed"  # a delivery of it is under way: the next tick decides
+    FeatureDelivery.objects.filter(pk=busy.pk).update(state=D.UNKNOWN, result="lost")
+    delivery.tick(later)
+    assert refresh(file).state == "failed" and FeatureDelivery.objects.count() == 1  # never sent again
+    (event,) = events("features.file_expired_unconfirmed")
+    assert event.actor_id is None and event.details["version"] == file.version

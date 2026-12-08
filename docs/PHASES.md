@@ -451,7 +451,11 @@ file tab. The deliveries live in `deployments` (the jobs and pre-checks the depl
   §6.4 step 2's install over SSH); the support WhatsApp link's delivery (platform Q12); any platform change.
 - **To confirm:** the installer's refusal reasons (shown as sent); the server's report of its file (today
   `release.features` in the agent's report, read in both shapes, and absent on most servers); a file confirmed only
-  once every server in service confirmed it; an installer refusal fails the file (a renewal then signs again).
+  once every server in service confirmed it; a file is `failed` only once an installer refused it and every server in
+  service has answered that it does not hold it (none confirmed, queued, running, unknown or mismatched), or it
+  expired unconfirmed; a renewal re-signs the newest confirmed file's set and is refused (`newer_file_removed`) when a
+  newer failed file left a module out of it; the server's report (no sha256) confirms only a lost delivery of the
+  client's newest deliverable file, never on a server that mismatched it, and closes no mismatch alert.
 
 ### From: Phase 3 PR 3e, the SSH channel (recorded 2026-12-07)
 

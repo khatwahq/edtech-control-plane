@@ -6,6 +6,7 @@ run; no file reaches a server. Neutral names only."""
 from __future__ import annotations
 
 import hashlib
+from datetime import timedelta
 from io import StringIO
 
 import pytest
@@ -75,6 +76,44 @@ def test_a_manual_renewal_is_refused_when_it_cannot_run(key, setup, message):
         renew("nobody" if setup == "unknown" else "client-a")
     assert message in str(refused.value)
     assert not SigningRequest.objects.filter(kind="renewal").exists()
+
+
+def _failed_newer(client, enabled, version=11):
+    newer = confirmed_file(client, enabled, version=version)
+    FeatureFile.objects.filter(pk=newer.pk).update(state="failed")  # an installer refused it; no server holds it
+    return newer
+
+
+def test_a_renewal_never_brings_back_what_a_newer_failed_file_removed(key):
+    """PR #64 review, note 2: the base is the newest confirmed file; a newer file that left a module out failed.
+    Re-signing the base's set would put the module back above the person's latest choice: refused instead."""
+    client = make_client(slug="client-a")
+    confirmed_file(client, [A, B], version=10, expires_in=timedelta(days=5))
+    _failed_newer(client, [A])  # B removed, then failed
+    assert signer.renew_due() == 0  # the hourly renewal skips it (its 3h alerts stay open)
+    assert not SigningRequest.objects.filter(kind="renewal").exists()
+    with pytest.raises(CommandError, match="would bring the module back"):
+        renew("client-a")
+    assert not SigningRequest.objects.filter(kind="renewal").exists()
+
+
+def test_the_signer_itself_refuses_such_a_renewal_with_an_alert(key):
+    client = make_client(slug="client-a")
+    confirmed_file(client, [A, B], version=10, expires_in=timedelta(days=5))
+    _failed_newer(client, [A])
+    req = SigningRequest.objects.create(client=client, kind="renewal", features=[A, B])  # guard: unscoped-ok: test
+    assert signer.sign(req.pk) == "refused"
+    assert SigningRequest.objects.get(pk=req.pk).refusal == "newer_file_removed"  # guard: unscoped-ok: test
+    assert SignEvent.objects.filter(alert_kind="features.sign_refused").exists()  # guard: unscoped-ok: test
+
+
+def test_a_newer_failed_file_that_only_added_does_not_stop_the_renewal(key):
+    client = make_client(slug="client-a")
+    base = confirmed_file(client, [A], version=10, expires_in=timedelta(days=5))
+    _failed_newer(client, [A, B])
+    assert signer.renew_due() == 1
+    new = FeatureFile.objects.get(request__kind="renewal")  # guard: unscoped-ok: test
+    assert new.enabled == base.enabled and new.version > 11
 
 
 def test_a_manual_renewal_needs_the_signer(settings, db):

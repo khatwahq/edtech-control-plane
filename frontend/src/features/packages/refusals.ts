@@ -17,6 +17,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   suspended_mode_mismatch: "Suspended mode in the file would not match the client's status. Only a suspend or un-suspend may change it.",
   file_pending: "A newer file is still waiting to be delivered and confirmed on the client's server.",
   nothing_to_renew: "There is no file on the client's server to renew.",
+  newer_file_removed: "A newer file left out a feature the client's current file has, and that newer file failed. A renewal would bring the feature back, so nothing was renewed: sign the set the client should have. An alert was raised.",
   base_not_genuine: "The client's current file does not verify with a known key. Nothing was signed; an alert was raised.",
   // key rotation (run on the host; shown here when a rotation request is refused)
   bad_new_key: "The new key is not a valid public key.",
@@ -102,6 +103,7 @@ export const DELIVERY_TEXT: Record<string, string> = {
   no_ssh_key: "The server has no SSH key for the panel yet.",
   server_busy: "Another deployment or delivery is running on this server.",
   file_not_current: "Only the client's newest signed file can be delivered, and not one that failed.",
+  file_expired: "This file has expired, so the server would refuse it. A renewal signs a new one.",
   rotation_pair_not_deliverable: "This file goes with a key rotation, and delivering a rotation is not built yet.",
   nothing_to_deliver: "Every server of this client in service has confirmed this file already.",
   no_server: "This client has no server in service.",

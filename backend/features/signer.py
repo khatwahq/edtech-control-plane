@@ -461,6 +461,19 @@ def base_of(client: Client) -> Base:
     return Base("confirmed", tuple(data["enabled"]), data["version"], data["expires_at"], key.fingerprint)
 
 
+def removed_by_newer(client: Client, base: Base) -> list[str]:
+    """The base's modules that a newer file of the client left out (PR 3h review). A file newer than the base is one
+    that failed (the pending rule refuses while one waits): no server holds it, but it is the person's latest choice. A
+    renewal re-signs the base's set, so it would bring such a module back with a version above that choice: it is
+    refused instead, and a person signs the set they want (with its hold when it removes something)."""
+    if base.enabled is None:
+        return []
+    # guard: unscoped-ok: the client's files newer than its base, under the client's lock
+    newer = FeatureFile.objects.filter(client=client, version__gt=base.version).values_list("enabled", flat=True)
+    left_out = {key for enabled in newer for key in base.enabled if key not in enabled and key != SUSPENDED_MODE}
+    return [key for key in base.enabled if key in left_out]
+
+
 # --- the re-checks (design/phase-3.md §3.5; design/signer.md §4, §5) --------------------------------------------------
 
 
@@ -602,6 +615,8 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     if req.kind in (Kind.RENEWAL,):
         if base.enabled is None:
             raise Refusal("nothing_to_renew")
+        if removed_by_newer(client, base):
+            raise Refusal("newer_file_removed", alert=True)
         _product(base.enabled)
         enabled = list(base.enabled)  # a renewal never changes enabled
     else:
@@ -999,6 +1014,8 @@ def renew_due(now: datetime | None = None) -> int:
                 continue  # the next signing for this client is refused with the alert
             if base.enabled is None or base.expires_at - int(now.timestamp()) > RENEW_AT.total_seconds():
                 continue
+            if removed_by_newer(client, base):
+                continue  # never re-adds what a newer file removed; the renewal alerts of 3h stay open
             # guard: unscoped-ok: an undecided renewal of this client already waits
             if SigningRequest.objects.filter(client=client, kind=Kind.RENEWAL, state__in=("pending", "held")).exists():
                 continue
@@ -1036,6 +1053,8 @@ def renew_client(slug: str) -> SigningRequest:
         # guard: unscoped-ok: a newer file waits for its confirmation: its delivery is retried, not re-signed
         if FeatureFile.objects.filter(client=client, state__in=("signed", "delivered")).exists():
             raise Refusal("file_pending")
+        if removed_by_newer(client, base):
+            raise Refusal("newer_file_removed")
         # guard: unscoped-ok: the host's renewal request (no person: design/phase-3.md §3.5)
         req = SigningRequest.objects.create(client=client, kind=Kind.RENEWAL, features=list(base.enabled))
         _event(

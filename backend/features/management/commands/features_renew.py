@@ -22,6 +22,10 @@ MESSAGES = {
     "nothing_to_renew": "the client has no confirmed features file to renew",
     "request_pending": "a renewal of this client is already waiting for the signer",
     "file_pending": "a newer file of this client is waiting for its confirmation: its delivery is retried every hour",
+    "newer_file_removed": (
+        "a newer file of this client left out a module its confirmed file has, and that newer file failed: a renewal "
+        "would bring the module back. Sign the set the client should have from the panel"
+    ),
     "base_not_genuine": "the client's confirmed file does not verify with a known key (an alert was raised)",
 }
 

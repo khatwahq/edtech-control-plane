@@ -12,7 +12,8 @@ installed or unchanged, a non-zero code per refusal. The codes are not fixed yet
 with another version or sha256 is ``failed`` (``mismatch``) with the critical ``features.file_mismatch`` alert. (2)
 Optional: the server's own report of its features file (``reported_features``: the agent's pushed report, the panel's
 only reading of a server's features state since decision 33) settles a lost (``unknown``) delivery when it reports that
-version as valid, and gives the server's days left. Absent today: tolerated.
+version as valid, and gives the server's days left. Absent today: tolerated. It carries no sha256, so it settles only
+the client's newest deliverable file, never on a server that mismatched that file, and closes no mismatch alert.
 
 **Who delivers.** A person (``features.sign``, a client and a server reader, step-up ``features.deliver``: ``request``),
 and the default worker's tick (``tick``): a renewal the signer signed (``renewal``, then ``renewal_retry`` every hour
@@ -28,8 +29,12 @@ paired file.
 
 **The file's state** (``features.FeatureFile``): ``delivered`` once a delivery reached its server's installer;
 ``confirmed`` once every server of the client in service has confirmed it (older files of the client become
-``superseded``); ``failed`` when an installer refused it and no server confirmed it (the client is free for its next
-signing, and the signer's hourly renewal signs a new file).
+``superseded``); ``failed`` once an installer refused it and every server of the client in service is known not to
+hold it (``_fail_if_on_no_server``): no server confirmed it, none is queued, running, unknown or mismatched for it, and
+each one's last answer for it was a refusal (or nothing it was sent ever reached it), or it expired unconfirmed
+(``_fail_expired``). The client is then free for its next signing.
+The signer's renewal re-signs the newest confirmed file's set, and refuses when a newer failed file removed a module
+from it (``features.signer``): a failed file never brings a module back by a renewal.
 
 **Renewal alerts** (critical, Telegram; deduplicated per client and cause, resolved when a newer file is confirmed):
 not confirmed 1 hour after the 10-days-left point of the client's confirmed file; again at 3 days left; expired.
@@ -37,7 +42,10 @@ not confirmed 1 hour after the 10-days-left point of the client's confirmed file
 The ssh-worker has no ``DATA_KEK``, SMTP or Telegram: it writes the delivery's state and ``DeliveryEvent`` rows, and the
 default worker (``chain_events``) records the audit events and opens or resolves the alerts.
 
-Lock order: the actor, the client, the file, the server rows, the delivery rows, the session, the step-up, the audit.
+Lock order, on every path (a person's delivery, the ssh-worker's ``claim`` and ``record``, the tick's ``_expire``,
+``_settle_from_reports`` and automatic deliveries): the actor, the CLIENT, the FILE, the server rows, the DELIVERY rows,
+the session, the step-up, the audit. A path that starts from a delivery id reads its client and file ids unlocked (they
+never change) and locks in this order (``_lock_chain``); every row lock names its own table only (``of=("self",)``).
 """
 
 from __future__ import annotations
@@ -227,12 +235,16 @@ def in_service(client_id):
 
 
 def check_file(file: FeatureFile) -> None:
+    """The file a delivery may send (and the only one a server's report may confirm): the client's newest, not failed
+    or superseded, not expired, not a rotation's paired file."""
     if file.state in (F.FAILED, F.SUPERSEDED):
         prechecks.refuse("file_not_current")
     # guard: unscoped-ok: the client's newest file version, for the delivery pre-check
     newest = FeatureFile.objects.filter(client_id=file.client_id).order_by("-version").values_list("pk", flat=True)
     if newest.first() != file.pk:
         prechecks.refuse("file_not_current")
+    if file.expires_at <= timezone.now():
+        prechecks.refuse("file_expired")  # the server's verifier would refuse it; a renewal signs a new one
     # guard: unscoped-ok: whether the file is a rotation's paired file (never delivered here)
     if RotationFile.objects.filter(paired_file_id=file.pk).exists():
         prechecks.refuse("rotation_pair_not_deliverable")
@@ -344,16 +356,17 @@ def _audited(function):
 
 
 def _lock_client(pk) -> Client:
-    # guard: unscoped-ok: the file's client, locked (step 2)
-    client = Client.objects.select_for_update(no_key=True).filter(pk=pk).first()
+    # guard: unscoped-ok: the file's client, locked (the lock order: first, after the actor)
+    client = Client.objects.select_for_update(no_key=True, of=("self",)).filter(pk=pk).first()
     if client is None:
         raise Conflict("The client no longer exists.", "not_found")
     return client
 
 
 def _lock_file(pk) -> FeatureFile:
-    # guard: unscoped-ok: the file named by the view (found through for_user), locked
-    file = FeatureFile.objects.select_for_update(no_key=True).select_related("request").filter(pk=pk).first()
+    # guard: unscoped-ok: the file named by the view (found through for_user), locked (after the client)
+    query = FeatureFile.objects.select_for_update(no_key=True, of=("self",)).select_related("request")
+    file = query.filter(pk=pk).first()
     if file is None:
         raise Conflict("The file no longer exists.", "not_found")
     return file
@@ -434,8 +447,22 @@ class Claim:
 
 
 def _lock(pk) -> FeatureDelivery | None:
-    # guard: unscoped-ok: the delivery named by the task or the tick, locked
-    return FeatureDelivery.objects.select_for_update(no_key=True).select_related("server").filter(pk=pk).first()
+    # guard: unscoped-ok: the delivery named by the task or the tick, locked (after its client and file)
+    query = FeatureDelivery.objects.select_for_update(no_key=True, of=("self",)).select_related("server")
+    return query.filter(pk=pk).first()
+
+
+def _lock_chain(delivery_id) -> tuple[Client, FeatureFile, FeatureDelivery] | None:
+    """The lock order from a delivery id: its client, then its file, then the delivery. The two ids are read unlocked
+    first; a delivery's client and file never change."""
+    # guard: unscoped-ok: the client and file of the delivery the task or the tick names, to lock them first
+    ids = FeatureDelivery.objects.filter(pk=delivery_id).values_list("client_id", "file_id").first()
+    if ids is None:
+        return None
+    client = _lock_client(ids[0])
+    file = _lock_file(ids[1])
+    row = _lock(delivery_id)
+    return None if row is None else (client, file, row)
 
 
 def _requester_refusal(row: FeatureDelivery) -> str:
@@ -455,15 +482,12 @@ def claim(delivery_id) -> Claim | None:
     """The ssh-worker's re-validation (ARCHITECTURE.md §3), then ``running``. A refusal ends the delivery with nothing
     sent (``refused``)."""
     with transaction.atomic():
-        # guard: unscoped-ok: the client of the delivery the task names, to lock it first
-        client_id = FeatureDelivery.objects.filter(pk=delivery_id).values_list("client_id", flat=True).first()
-        if client_id is None:
+        locked = _lock_chain(delivery_id)
+        if locked is None:
             return None
-        client = _lock_client(client_id)
-        row = _lock(delivery_id)
-        if row is None or row.state != D.QUEUED:
+        client, file, row = locked
+        if row.state != D.QUEUED:
             return None  # cancelled by the tick, or a redelivered task: nothing to do
-        file = _lock_file(row.file_id)
         refusal = _requester_refusal(row) if row.trigger == T.MANUAL else ""
         if not refusal:
             try:
@@ -483,15 +507,12 @@ def record(delivery_id, outcome, *, refusal: str = "") -> None:
     """The delivery's result. ``refusal``: refused by ``remote`` before anything ran (the channel, the server's state);
     ``outcome`` None without a refusal: the worker failed during the call (``unknown``)."""
     with transaction.atomic():
-        # guard: unscoped-ok: the client of the delivery the task names, to lock it first
-        client_id = FeatureDelivery.objects.filter(pk=delivery_id).values_list("client_id", flat=True).first()
-        if client_id is None:
+        locked = _lock_chain(delivery_id)
+        if locked is None:
             return
-        _lock_client(client_id)
-        row = _lock(delivery_id)
-        if row is None or row.state != D.RUNNING:
+        _, file, row = locked
+        if row.state != D.RUNNING:
             return
-        file = _lock_file(row.file_id)
         if refusal:
             mapped = Mapped(D.REFUSED, refusal[:48], Severity.WARNING)
         elif outcome is None:
@@ -523,9 +544,8 @@ def _finish(row: FeatureDelivery, file: FeatureFile, mapped: Mapped, *, outcome)
     if reached and file.state == F.SIGNED:
         file.state = F.DELIVERED
         file.save(update_fields=["state", "updated_at"])
-    if mapped.result == INSTALLER_REFUSED and file.state in (F.SIGNED, F.DELIVERED) and not _confirmed_on(file):
-        file.state = F.FAILED  # the server's verifier refused these bytes: the client is free for its next file
-        file.save(update_fields=["state", "updated_at"])
+    if mapped.state != D.CONFIRMED:
+        _fail_if_on_no_server(file)
     alert = None
     if mapped.state != D.CONFIRMED:
         kind = MISMATCH_ALERT if mapped.result == "mismatch" else DELIVERY_ALERT
@@ -553,6 +573,40 @@ def _finish(row: FeatureDelivery, file: FeatureFile, mapped: Mapped, *, outcome)
         _confirm(row, file, via="installer")
     elif row.trigger in (T.RENEWAL, T.RENEWAL_RETRY):
         _event(row, "features.renewal_failed", _details(row, file, result=row.result), outcome=audit.REFUSED)
+
+
+def _may_hold(file: FeatureFile, server_id) -> bool:
+    """Whether ``server_id`` holds ``file``, may hold it, or has not answered for it yet: its newest delivery of the
+    file that reached a verdict decides. Confirmed, queued, running, unknown or mismatched: it holds it or may. An
+    installer refusal or the 126 (no installer at all): it does not. A delivery where nothing ran (a pre-check or
+    channel refusal, never started) says nothing, and the one before it decides; when every one was such, the file
+    never reached the server. A server with no delivery of the file at all has not answered yet."""
+    # guard: unscoped-ok: the deliveries of this file to this server (a system read, under the client and file locks)
+    rows = list(FeatureDelivery.objects.filter(file=file, server_id=server_id).order_by("-created_at")
+                .values_list("state", "result"))  # fmt: skip
+    if not rows:
+        return True
+    for state, result in rows:
+        if state in (D.CONFIRMED, D.UNKNOWN, *FeatureDelivery.ACTIVE) or result in ("mismatch",):
+            return True
+        if result in (INSTALLER_REFUSED, CANNOT_RECEIVE):
+            return False
+    return False
+
+
+def _fail_if_on_no_server(file: FeatureFile) -> None:
+    """``failed`` once an installer refused the file and every server of the client in service has a final answer
+    that it does not hold it (``_may_hold``): one refusal never fails a file another server may still install, may have
+    installed, or has not answered for yet."""
+    if file.state not in (F.SIGNED, F.DELIVERED):
+        return
+    # guard: unscoped-ok: whether an installer refused this file (a system read)
+    if not FeatureDelivery.objects.filter(file=file, result=INSTALLER_REFUSED).exists():
+        return
+    if any(_may_hold(file, pk) for pk in in_service(file.client_id).values_list("pk", flat=True)):
+        return
+    file.state = F.FAILED  # no server holds these bytes: the client is free for its next file
+    file.save(update_fields=["state", "updated_at"])
 
 
 def _alert_text(row: FeatureDelivery, file: FeatureFile, mapped: Mapped) -> str:
@@ -618,13 +672,21 @@ def _record_event(row: DeliveryEvent, client_id) -> None:
         raise ValueError(f"unknown delivery event {row.action!r}")
 
 
-def _resolve_server(client_id, server_id) -> None:
-    """A confirmation on a server resolves that server's delivery and mismatch alerts for every file of the client."""
-    # guard: unscoped-ok: the client's files that were sent to this server (a system read)
-    files = FeatureDelivery.objects.filter(client_id=client_id, server_id=server_id).values_list("file_id", flat=True)
-    for file_id in set(files):
-        for kind in (DELIVERY_ALERT, MISMATCH_ALERT):
-            alerts.resolve_alert(delivery_dedupe(kind, server_id, file_id))
+def _resolve_server(client_id, server_id, file_id, via: str) -> None:
+    """A confirmation of ``file_id`` on a server resolves that server's delivery alerts for this file and the client's
+    older files, never a newer file's. The mismatch alert of this file is resolved only by the installer's own
+    confirmation (its version AND sha256): a server's report carries no sha256, so it never proves which bytes are
+    installed, and it resolves no mismatch alert."""
+    # guard: unscoped-ok: the confirmed file's version (a system read)
+    version = FeatureFile.objects.filter(pk=file_id).values_list("version", flat=True).first()
+    if version is None:
+        return
+    # guard: unscoped-ok: the client's files up to this one that were sent to this server (a system read)
+    sent = FeatureDelivery.objects.filter(client_id=client_id, server_id=server_id, file__version__lte=version)
+    for sent_id in set(sent.values_list("file_id", flat=True)):
+        alerts.resolve_alert(delivery_dedupe(DELIVERY_ALERT, server_id, sent_id))
+    if via in ("installer",):
+        alerts.resolve_alert(delivery_dedupe(MISMATCH_ALERT, server_id, file_id))
 
 
 def _resolve_renewal(client_id) -> None:
@@ -643,8 +705,9 @@ def chain_events(limit: int = 500) -> int:
                 row = DeliveryEvent.objects.select_for_update(skip_locked=True).filter(pk=pk, chained_at=None).first()
                 if row is None:
                     continue
+                fields = ("client_id", "server_id", "file_id", "confirmed_via")
                 # guard: unscoped-ok: the event's delivery, for the alert's subject and the audit target
-                delivery = FeatureDelivery.objects.filter(pk=row.delivery_id).values("client_id", "server_id").first()
+                delivery = FeatureDelivery.objects.filter(pk=row.delivery_id).values(*fields).first()
                 if row.alert_kind:
                     alerts.open_alert(
                         row.alert_kind, row.alert_severity, subject_type=Subject.SERVER,
@@ -654,7 +717,8 @@ def chain_events(limit: int = 500) -> int:
                 row.save(update_fields=["chained_at", "updated_at"])
                 _record_event(row, delivery["client_id"])
                 if row.action in (DeliveryEvent.Action.CONFIRMED,):
-                    _resolve_server(delivery["client_id"], delivery["server_id"])
+                    _resolve_server(delivery["client_id"], delivery["server_id"], delivery["file_id"],
+                                    delivery["confirmed_via"])  # fmt: skip
                     if row.details.get("file_state") in (F.CONFIRMED,):
                         _resolve_renewal(delivery["client_id"])
                 done += 1
@@ -670,33 +734,71 @@ def _expire(now) -> None:
     due = FeatureDelivery.objects.filter(late)  # guard: unscoped-ok: system sweep over deliveries that wait on time
     for pk in list(due.values_list("pk", flat=True)[:200]):
         with transaction.atomic():
-            row = _lock(pk)
-            if row is None or row.state not in FeatureDelivery.ACTIVE:
+            locked = _lock_chain(pk)
+            if locked is None or locked[2].state not in FeatureDelivery.ACTIVE:
                 continue
-            _lock_client(row.client_id)
-            file = _lock_file(row.file_id)
+            _, file, row = locked
             if row.state == D.RUNNING:
                 _finish(row, file, Mapped(D.UNKNOWN, "no_result_in_time", Severity.CRITICAL), outcome=None)
             else:
                 _finish(row, file, Mapped(D.FAILED, "never_started", Severity.WARNING), outcome=None)
 
 
+def _fail_expired(now) -> None:
+    """A file still waiting for its confirmation that has expired can never be delivered (``file_expired``) nor
+    confirmed: it is ``failed``, so the client is free for its next signing (the pending rule). Not while a delivery of
+    it is queued or running; the next tick decides once that one ended."""
+    # guard: unscoped-ok: system sweep over expired files still waiting for their confirmation
+    due = FeatureFile.objects.filter(state__in=(F.SIGNED, F.DELIVERED), expires_at__lte=now)
+    for pk, client_id in list(due.values_list("pk", "client_id")[:200]):
+        with transaction.atomic():
+            _lock_client(client_id)
+            file = _lock_file(pk)
+            if file.state not in (F.SIGNED, F.DELIVERED) or file.expires_at > now:
+                continue
+            # guard: unscoped-ok: whether a delivery of this file is still under way
+            if FeatureDelivery.objects.filter(file=file, state__in=FeatureDelivery.ACTIVE).exists():
+                continue
+            file.state = F.FAILED
+            file.save(update_fields=["state", "updated_at"])
+            audit.record(
+                "features.file_expired_unconfirmed",
+                actor=audit.SYSTEM,
+                target_type="client",
+                target_id=client_id,
+                details={"file_id": str(file.pk), "version": file.version, "expires_at": file.expires_at.isoformat()},
+            )
+
+
+def _mismatched(file: FeatureFile, server_id) -> bool:
+    # guard: unscoped-ok: whether this server's installer ever reported another file for this one (a system read)
+    return FeatureDelivery.objects.filter(file=file, server_id=server_id, result="mismatch").exists()
+
+
 def _settle_from_reports(now) -> None:
     """Confirmation (2): a delivery that ended ``unknown`` is confirmed when its server reports that file's version as
-    valid (the report has no sha256, so this settles only a lost result, never a mismatch)."""
+    valid. The report carries no sha256, so it cannot prove which bytes are installed; it settles a lost result only:
+    - of the client's newest deliverable file (``check_file``), never an older one a newer file waits to replace;
+    - never on a server whose installer reported another version or sha256 for this file (a mismatch).
+    ``suspended`` in the report is not used. It closes no mismatch alert (``_resolve_server``)."""
     # guard: unscoped-ok: system sweep over lost deliveries of files still waiting for their confirmation
     rows = FeatureDelivery.objects.filter(state=D.UNKNOWN, file__state__in=(F.SIGNED, F.DELIVERED))
-    for pk, server_id, file_id in list(rows.values_list("pk", "server_id", "file_id")[:200]):
+    for pk, server_id in list(rows.values_list("pk", "server_id")[:200]):
         reported = reported_features(server_id)
         if reported is None or not reported.valid:
             continue
         with transaction.atomic():
-            row = _lock(pk)
-            if row is None or row.state != D.UNKNOWN:
+            locked = _lock_chain(pk)
+            if locked is None or locked[2].state != D.UNKNOWN:
                 continue
-            _lock_client(row.client_id)
-            file = _lock_file(file_id)
-            if reported.version in (file.version,) and server_id not in _confirmed_on(file):
+            _, file, row = locked
+            if reported.version not in (file.version,) or server_id in _confirmed_on(file):
+                continue
+            try:
+                check_file(file)
+            except CheckRefused:
+                continue
+            if not _mismatched(file, server_id):
                 _confirm(row, file, via="report")
 
 
@@ -815,7 +917,7 @@ def tick(now=None) -> None:
     """Beat, every minute, on the default worker."""
     now = now or timezone.now()
     chain_events()
-    for step in (_expire, _settle_from_reports, _deliver_automatically, _renewal_alerts):
+    for step in (_expire, _settle_from_reports, _fail_expired, _deliver_automatically, _renewal_alerts):
         try:
             step(now)
         except Exception:

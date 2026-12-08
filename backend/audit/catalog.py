@@ -353,6 +353,10 @@ _register(
     "sha256", "reported_version", "reported_sha256",
 )  # fmt: skip
 _register("features.file_renewed", "Features file renewed and confirmed (system)", *_DLV, "expires_at")
+_register(
+    "features.file_expired_unconfirmed", "Features file expired before it was confirmed: failed (system)", "file_id",
+    "version", "expires_at",
+)  # fmt: skip
 _register("features.renewal_failed", "Features renewal delivery not confirmed (retried hourly)", *_DLV, "result")
 _register(
     "features.renewal_requested", "Features renewal asked for from the host (features_renew)", "request_id", "via"
