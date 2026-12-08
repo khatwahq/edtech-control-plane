@@ -393,7 +393,7 @@ describe("Clients page: the support WhatsApp group link", () => {
     await user.click(panel.getByRole("button", { name: "Edit" }));
     const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
     const input = form.getByLabelText("Support WhatsApp group link");
-    expect(form.getByText(/^https:\/\/chat\.whatsapp\.com\/… only/)).toBeVisible();
+    expect(form.getByText(/^A chat\.whatsapp\.com\/… group invite link \(https\) only/)).toBeVisible();
     await user.type(input, "https://wa.me/DemoInviteCode0000000");
     expect(form.getByRole("alert")).toHaveTextContent("Only a WhatsApp group invite link");
     expect(input).toHaveAttribute("aria-invalid", "true");

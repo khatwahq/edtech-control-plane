@@ -7,11 +7,8 @@ import { readFrontendFile, readSources } from "@/test/files";
 const sources: [string, string][] = [...readSources([".ts", ".tsx", ".css", ".html", ".svg"]), ["index.html", readFrontendFile("index.html")]];
 const shipped = sources.filter(([file]) => !/\.test\.tsx?$/.test(file));
 
-/**
- * The SVG namespace is an identifier, not a request. The WhatsApp prefix is the form of a client's support group link,
- * named in hints and checked as text (supportLink.ts); the panel never requests or opens it (no link, CSP unchanged).
- */
-const ALLOWED = [/^http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)$/, /^https:\/\/chat\.whatsapp\.com\/…?$/];
+/** The SVG namespace is an identifier, not a request. */
+const ALLOWED = [/^http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)$/];
 const THIRD_PARTY_HOSTS =
   /fonts\.googleapis|fonts\.gstatic|googleapis\.com|gstatic\.com|cdn\.|cdnjs|unpkg\.com|jsdelivr|bootstrapcdn|typekit|fontawesome|fonts\.bunny|rsms\.me|cloudflare\.com\/ajax/i;
 

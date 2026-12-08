@@ -73,7 +73,7 @@ export interface Contact {
 export interface ClientDetail extends Client {
   contacts: Contact[];
   /**
-   * The support WhatsApp group link (https://chat.whatsapp.com/…), or null when not set; on the detail only. A join
+   * The support WhatsApp group link (https, chat.whatsapp.com/…), or null when not set; on the detail only. A join
    * credential for the group: shown as selectable text, never as a link. Stored only; delivered with the lock epic (3h).
    */
   support_whatsapp_url?: string | null;

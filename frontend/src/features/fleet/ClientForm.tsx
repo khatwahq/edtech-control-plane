@@ -101,7 +101,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
       <Field label="Support WhatsApp group link" hint={SUPPORT_LINK_HINT}>
         <Input maxLength={SUPPORT_LINK_MAX} dir="ltr" inputMode="url" autoComplete="off" spellCheck={false}
           aria-invalid={linkError ? true : undefined} value={draft.support_whatsapp_url}
-          onChange={set("support_whatsapp_url")} placeholder="https://chat.whatsapp.com/…" />
+          onChange={set("support_whatsapp_url")} placeholder="chat.whatsapp.com/…" />
       </Field>
       <FormError message={linkError} />
       {fieldError("support_whatsapp_url")}
