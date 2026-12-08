@@ -476,6 +476,10 @@ Nothing to do:
 
 ### From: Later (not scheduled)
 
+- **A Contabo API integration** (decision 37; the provider-API hook of decision 2, `provider_ref`): read each server's plan, renewal date and status, list snapshots;
+  provisioning later. It needs a design note first (a new outbound destination under decision 18, a read-only API
+  credential held by one service, and what happens when Contabo and the panel disagree). Not before the panel is live.
+
 - ~~Zot htpasswd write locking~~: done in the registry PR (one writer, `remote.registry`, under a file lock).
 - A holder count lowered by a recent suspension or TOTP reset keeps "approval still required": closes the 2-person suspension
   route; needs a rule for how long.
