@@ -143,6 +143,17 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 ## Before first real use
 
+### From: Owner decisions (recorded 2026-12-08)
+
+- **The client lock is one epic** (decision 35): (P1) **3h**, delivery of signed features files over the 3e channel,
+  using the panel's server-side signer (design note: PR #50); (P2) the platform's suspended mode (the
+  platform builds it); (MAIN) **3i**, "suspend client" in the panel, wiring P1 and P2. Each client's Support WhatsApp
+  group link travels with the delivered file, for the staff dashboard's "contact Khatwa Support" alert.
+- **Order of the panel's work** (decision 35): the registry PR (decision 34, checks V1–V8 on a throwaway Zot), the
+  signer design note (reviewed by the Supervisor, delegated by the owner), the WhatsApp link, the mirror PR, then 3h.
+- **Registry outbound hosts** (decision 34, D6): the registry PR confirms the exact redirect hosts behind `ghcr.io` and
+  the release-asset download (V8) and writes them into decision 34.
+
 ### From: Proxy mode on a shared server, PR #22 (recorded 2026-12-04)
 
 - Proxy mode trusts every local process: anything on the server that can reach `127.0.0.1:PANEL_LOCAL_PORT` can set
