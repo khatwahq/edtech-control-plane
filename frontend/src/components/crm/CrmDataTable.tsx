@@ -126,7 +126,7 @@ export function CrmDataTable<T>({
   const select: ColumnDef<T, unknown> = {
     id: "select",
     enableSorting: false,
-    meta: { label: "Select", className: "w-10" },
+    meta: { label: "Select" },
     header: ({ table }) => (
       <Checkbox aria-label="Select all rows on this page" className={ROW_CHECKBOX}
         checked={table.getIsAllRowsSelected() ? true : table.getIsSomeRowsSelected() ? "indeterminate" : false}
