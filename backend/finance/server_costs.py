@@ -48,7 +48,6 @@ THREE_DECIMALS = frozenset({"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"})
 TWELFTHS = {"month": 12, "year": 1}  # a day's share over the common denominator 12 x days in the month
 MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 LOCK = 734_301  # pg advisory lock: one computation at a time (beat and the host command)
-ACTION = "finance.cost_months_computed"
 
 
 class MonthNotClosed(ValueError):
@@ -193,7 +192,7 @@ def compute_month(month: date, *, actor="system", now: datetime | None = None) -
         ServerCostMonth.objects.filter(month=month).delete()  # guard: unscoped-ok: the re-run replaces the month
         ServerCostMonth.objects.bulk_create(rows)
         audit.record(
-            ACTION,
+            "finance.cost_months_computed",
             actor=actor,
             target_type="cost_month",
             target_id=f"{month:%Y-%m}",
