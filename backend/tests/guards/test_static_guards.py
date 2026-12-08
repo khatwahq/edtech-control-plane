@@ -131,6 +131,9 @@ def test_catalog_is_exactly_what_is_built():
         "alerts.ack",
         "features.manage",
         "features.sign",
+        "deploy.uat",
+        "deploy.live",
+        "deploy.approve",
     }
 
 

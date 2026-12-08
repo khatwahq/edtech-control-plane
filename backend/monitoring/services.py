@@ -25,7 +25,9 @@ Each cycle also ends tokens that need it (a rotation unconfirmed for 7 days, a s
 "wrong source" alert after an hour without one, and the "guessing" alert after an hour under its limit.
 
 Muting: while a server is in ``maintenance`` the down, TLS and renewal alerts are not opened or raised; conditions are
-still recorded. When maintenance ends, the next cycle opens whatever is still true. Resolving is never muted.
+still recorded. When maintenance ends, the next cycle opens whatever is still true. Resolving is never muted. During a
+deployment's window (``Deployment.mute_until``: from the run's start until 5 minutes after its result; PR 3f,
+WORKFLOWS.md §2.4 step 3) the down alert alone is muted the same way: a deploy's 15-25 s of downtime is expected.
 Features, image-digest and backup alerts (later PRs) are never muted.
 
 Lock order (DEVELOPMENT.md): the ``ServerHealth`` row, then ``Outage`` and ``UptimeDay`` rows, then the alert rows
@@ -44,6 +46,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from audit import services as audit
+from deployments.models import Deployment
 from fleet.models import Server
 from fleet.services import maintenance_hours, open_window
 from notifications import services as alerts
@@ -436,12 +439,18 @@ def _alerts(health: ServerHealth, server: Server, now: datetime) -> None:
             f"Server {_label(server)} is down: {LABELS[first]} has failed {getattr(health, f'{first}_fail')} checks "
             f"in a row since {since:%Y-%m-%d %H:%M} UTC ({error})."
         )
-        _open(DOWN, Severity.CRITICAL, server, text, muted)
+        _open(DOWN, Severity.CRITICAL, server, text, muted or deploying(server.pk, now))
     else:
         _clear(DOWN, server.pk)
     _tls_alerts(health, server, now, muted)
     _renewal_alert(server, now, muted)
     _excess_alert(server, now)
+
+
+def deploying(server_id, now: datetime) -> bool:
+    """True inside a deployment's mute window for this server (PR 3f)."""
+    # guard: unscoped-ok: a system read of the server's deployment windows, for the probe cycle
+    return Deployment.objects.filter(server_id=server_id, mute_until__gt=now, started_at__isnull=False).exists()
 
 
 def _tls_alerts(health: ServerHealth, server: Server, now: datetime, muted: bool) -> None:

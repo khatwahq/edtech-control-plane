@@ -10,7 +10,8 @@ the set installed on any server: nothing signs or delivers it yet (PRs 3d and 3h
 chosen at that moment, so a later edit of the package shows the client as being on an older version instead of
 changing what was chosen. A client has at most one row; the first choice is made on version 0 (no row yet).
 
-``SigningKey``, ``SigningRequest``, ``FeatureFile``, ``FeaturesHold`` and ``SignEvent``: the signer (design/signer.md).
+``SigningKey``, ``SigningRequest``, ``FeatureFile``, ``RotationFile``, ``FeaturesHold`` and ``SignEvent``: the signer
+(design/signer.md).
 ``SigningKey`` is the one model of this app the credential guard allows by name: its private part is stored only
 encrypted with ``SIGN_KEK`` (``features.signer``, the only module that reads ``SIGN_KEK``).
 
@@ -139,8 +140,9 @@ class SigningKey(BaseModel):
 
 class SigningRequest(BaseModel):
     """A request to sign a features file for a client (design/signer.md §4). ``web`` writes it (a person's ``sign``,
-    after a fresh step-up checked at that moment); the system writes ``renewal`` (and later ``rotation``; ``suspend``
-    and ``unsuspend`` come with the CLIENT LOCK epic's suspension, 3i). The Celery argument is its id only. The signer
+    after a fresh step-up checked at that moment); the system writes ``renewal``; the host command ``features_key
+    rotate`` writes ``rotation`` (P-ROT, design/signer.md §6.2); ``suspend`` and ``unsuspend`` come with the CLIENT LOCK
+    epic's suspension, 3i). The Celery argument is its id only. The signer
     re-reads it, re-checks everything (``features.signer``) and alone writes ``hold_started_at``, ``risky``, the
     outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a step-up)."""
 
@@ -176,6 +178,8 @@ class SigningRequest(BaseModel):
     hold_started_at = models.DateTimeField(null=True, blank=True)  # written by the signer only, from its own clock
     # a MAC of the hold's start under a key derived from SIGN_KEK (features.signer): a start web writes has none
     hold_seal = models.CharField(max_length=64, blank=True)
+    # a rotation's mark from the host command, a MAC under SIGN_KEK (web cannot write a rotation the signer accepts)
+    origin_seal = models.CharField(max_length=64, blank=True)
     refusal = models.CharField(max_length=40, blank=True)
     decided_at = models.DateTimeField(null=True, blank=True)
     cancelled_by = models.ForeignKey(
@@ -225,6 +229,52 @@ class FeatureFile(BaseModel):
         constraints = [models.UniqueConstraint(fields=["client", "version"], name="features_file_version_unique")]
 
 
+class RotationFile(BaseModel):
+    """A signed key-rotation file (P-ROT, ``edtech-features-rotation/1``; design/signer.md §6.1, §6.2): the exact bytes
+    a server's installer verifies with the key it trusts now (``content``: signed, public, not secret), their sha256,
+    and what they say. A separate model, not a kind of ``FeatureFile``: it has no version, no ``enabled`` set and no
+    renewal, and every query that reads features files (the base, the pending rule, versions, renewals) must never
+    see one.
+
+    Signed by the ``active`` key, in the same signer transaction as its ``paired_file``: the client's current set
+    re-signed by the ``next`` key (only version, issued_at and expires_at change), delivered with it in one install
+    (Q7, Supervisor 16:40). Both are linked to the one ``rotation`` request. ``signed`` until 3h delivers it;
+    ``confirmed`` once the server's health answer reports ``new_fingerprint`` as its trusted key."""
+
+    class State(models.TextChoices):
+        SIGNED = "signed"
+        DELIVERED = "delivered"
+        CONFIRMED = "confirmed"
+        FAILED = "failed"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    request = models.OneToOneField(SigningRequest, on_delete=models.PROTECT, related_name="rotation_file")
+    paired_file = models.OneToOneField(FeatureFile, on_delete=models.PROTECT, related_name="rotation_file")
+    old_fingerprint = models.CharField(max_length=71)  # the active key that signed it: what the server trusts now
+    new_fingerprint = models.CharField(max_length=71)  # the next key: what the server trusts after installing it
+    issued_at = models.DateTimeField()
+    not_before = models.DateTimeField()
+    expires_at = models.DateTimeField()  # at most 7 days after issued_at (design/signer.md §6.1)
+    content = models.BinaryField(max_length=65536)
+    sha256 = models.CharField(max_length=64)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.SIGNED)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(old_fingerprint=models.F("new_fingerprint")), name="features_rotation_new_key_differs"
+            ),
+            models.CheckConstraint(
+                condition=Q(issued_at__lte=models.F("not_before")) & Q(not_before__lt=models.F("expires_at")),
+                name="features_rotation_times_in_order",
+            ),
+        ]
+
+
 class FeaturesHold(BaseModel):
     """A client on hold (design/phase-3.md §3.5): nothing but an explicit suspend or un-suspend is signed for it. Set
     by the host command ``features_hold`` (``--all`` after a panel restore, RESTORE.md step 8a) and, with 3h's health
@@ -256,6 +306,12 @@ class SignEvent(BaseModel):
         KEY_GENERATED = "features.key_generated"
         KEY_RETIRED = "features.key_retired"
         KEY_EXTERNAL_ADDED = "features.key_external_added"
+        ROTATION_REQUESTED = "features.rotation_requested"
+        ROTATION_SIGNED = "features.rotation_signed"
+        ROTATION_DELIVERED = "features.rotation_delivered"
+        ROTATION_CONFIRMED = "features.rotation_confirmed"
+        ROTATION_FAILED = "features.rotation_failed"
+        ROTATION_FINISHED = "features.rotation_finished"
 
     class Actor(models.TextChoices):
         HOST = "host"

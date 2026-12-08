@@ -1,0 +1,208 @@
+"""The pre-checks of a deployment (design/phase-3.md §5.1 step 2, WORKFLOWS.md §2.2), run when it is requested, when
+it is confirmed, when the run is asked for, and again in the ssh-worker before it connects (ARCHITECTURE.md §3).
+Each refusal has a stable code (``CheckRefused``); nothing is created or run.
+
+| code | check |
+| --- | --- |
+| ``client_archived``, ``client_suspended``, ``support_ended_policy_stop`` | may receive updates (decision 23) |
+| ``permission_denied`` (403) | ``deploy.uat``, or ``deploy.live`` for a live client |
+| ``live_gate_closed`` | every live deploy, until P10 and the gate (PHASES.md, "Gate: first live client") |
+| ``release_not_available`` | the release is withdrawn, alerted, a pre-release, or its tag is not ``vX.Y.Z`` |
+| ``release_not_mirrored`` | its images are not in the panel's registry (``mirror_state`` is not ``mirrored``) |
+| ``release_not_built_for_client`` | no mirrored backend, frontend or dashboard image of it for this client |
+| ``release_not_staging_verified`` | a customer client, and no verified deployment of it on an internal client |
+| ``above_pin`` | above the client's pinned release (decision 7) |
+| ``server_not_of_client``, ``server_archived``, ``server_state`` | the server is the client's, in service |
+| ``host_key_not_pinned``, ``host_hold``, ``no_ssh_key`` | the channel can be used (decision 25, §2.1) |
+| ``version_unknown`` | a ``ready`` server with no known version (record what it runs first) |
+| ``same_version``, ``downgrade`` | not older than or equal to what runs (deploy.sh has no downgrade guard: P5) |
+| ``server_down`` | an update while the outside probe says the server is down |
+| ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent reported for less than 26 h) |
+| ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
+| ``client_busy``, ``server_busy`` | another active job for the client, or deployment on the server |
+
+A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks only.
+
+Not checkable yet, so not checked here (deploy.sh checks them itself): the migration gate (no ``ReleaseMigration``
+rows: deploy.sh's gate is the line, exit 13) and the server files (no ``ServerFileSet``: P3/P4).
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from django.utils import timezone
+
+from features import services as features
+from fleet import services as fleet
+from fleet.models import Client, Server, ServerCredential
+from monitoring.models import BackupRun, ServerHealth
+from releases.models import MirrorState, Release, ReleaseImage
+
+from .exceptions import CheckRefused, Forbidden
+from .exitmap import VERSION
+from .models import DeployJob, Deployment
+
+UAT, LIVE = "deploy.uat", "deploy.live"
+IN_SERVICE = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
+BACKUP_FRESH = timedelta(hours=26)
+FEATURES_DAYS = 10
+
+_MESSAGES = {
+    "live_gate_closed": "Live clients cannot be deployed to until the image-integrity gate (P10) is in place.",
+    "release_not_mirrored": "This release is not in the panel's registry yet: mirror it first.",
+    "release_not_staging_verified": "Verify this release on the internal staging client first.",
+    "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
+    "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
+    "10 or more days left.",
+}
+
+
+def refuse(code: str):
+    raise CheckRefused(_MESSAGES.get(code, f"Refused by the pre-checks: {code.replace('_', ' ')}."), code)
+
+
+def semver(tag: str | None) -> tuple[int, int, int] | None:
+    if not tag or not VERSION.fullmatch(tag):
+        return None
+    return tuple(int(part) for part in tag[1:].split("."))
+
+
+def permission_for(client: Client) -> str:
+    return LIVE if client.stage == Client.Stage.LIVE else UAT
+
+
+def reported_version(server_id) -> str:
+    # guard: unscoped-ok: a system read of the server's last report, for the pre-checks and verify
+    current = ServerHealth.objects.filter(server_id=server_id).values_list("current", flat=True).first() or {}
+    version = ((current.get("detail") or {}).get("release") or {}).get("version")
+    return version if semver(version) else ""
+
+
+def known_version(server: Server) -> str:
+    """The highest version the panel knows runs on the server: its record, or what the agent last reported."""
+    recorded = server.installed_release.tag if server.installed_release_id else ""
+    versions = [v for v in (recorded, reported_version(server.pk)) if semver(v)]
+    return max(versions, key=semver, default="")
+
+
+def check_person(permissions: dict, client: Client) -> None:
+    key = permission_for(client)
+    if key not in permissions:
+        raise Forbidden(f"You need the {key} permission.", "permission_denied")
+    if key == LIVE:
+        refuse("live_gate_closed")
+
+
+def _check_client(client: Client) -> None:
+    if client.status == Client.Status.ARCHIVED:
+        refuse("client_archived")
+    eligibility = fleet.update_eligibility(client)
+    if not eligibility.allowed:
+        refuse(eligibility.reason)
+
+
+def _check_release(client: Client, release: Release) -> None:
+    if release.withdrawn or release.integrity_alert or release.prerelease or semver(release.tag) is None:
+        refuse("release_not_available")
+    if release.mirror_state != MirrorState.MIRRORED:
+        refuse("release_not_mirrored")
+    # guard: unscoped-ok: the release's mirrored images, read for the pre-check
+    images = set(ReleaseImage.objects.filter(release=release).values_list("app", "client_id"))
+    if not {("backend", None), ("frontend", client.pk), ("dashboard", client.pk)} <= images:
+        refuse("release_not_built_for_client")
+    if client.kind == Client.Kind.CUSTOMER:
+        # guard: unscoped-ok: whether the release was verified on an internal (staging) client (decision 3)
+        staged = Deployment.objects.filter(
+            release=release, client__kind=Client.Kind.INTERNAL, state=Deployment.State.VERIFIED
+        )
+        if not staged.exists():
+            refuse("release_not_staging_verified")
+    pin = client.pinned_release.tag if client.pinned_release_id else None
+    if pin is not None and (semver(pin) is None or semver(release.tag) > semver(pin)):
+        refuse("above_pin")
+
+
+def _check_server(client: Client, server: Server) -> None:
+    if server.client_id != client.pk:
+        refuse("server_not_of_client")
+    if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
+        refuse("server_archived")
+    if server.status not in IN_SERVICE or not server.address:
+        refuse("server_state")
+    if not server.ssh_host_key_fingerprint:
+        refuse("host_key_not_pinned")
+    if fleet.host_hold_active(server):
+        refuse("host_hold")
+    if fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_EDTECH_OPS) is None:
+        refuse("no_ssh_key")
+
+
+def _check_health_and_backup(server: Server) -> None:
+    # guard: unscoped-ok: the server's health row, read for the pre-check
+    health = ServerHealth.objects.filter(server=server).first()
+    if health is not None and health.down:
+        refuse("server_down")
+    now = timezone.now()
+    if health is not None and health.first_report_at and now - health.first_report_at < BACKUP_FRESH:
+        return  # the agent is new: deploy.sh's own pre-deploy backup covers the first 26 h (WORKFLOWS.md §2.2)
+    # guard: unscoped-ok: the server's newest ok nightly backup, read for the pre-check
+    nightly = BackupRun.objects.filter(
+        server=server, kind=BackupRun.Kind.NIGHTLY, ok=True, stamp__gte=now - BACKUP_FRESH
+    )
+    if not nightly.exists():
+        refuse("backup_stale")
+
+
+def _check_busy(client: Client, server: Server, *, job=None, deployment=None) -> None:
+    # guard: unscoped-ok: system reads of the active job and deployments, for the serialization rule
+    jobs = DeployJob.objects.filter(client=client, state=DeployJob.State.ACTIVE)
+    if (jobs.exclude(pk=job.pk) if job is not None else jobs).exists():
+        refuse("client_busy")
+    # guard: unscoped-ok: the active deployments of the server, for the serialization rule
+    active = Deployment.objects.filter(server=server, state__in=Deployment.ACTIVE)
+    active = active.exclude(kind=Deployment.Kind.RECONCILE)
+    if deployment is not None:
+        active = active.exclude(pk=deployment.pk)
+    if active.exists():
+        refuse("server_busy")
+
+
+def check(permissions: dict, client: Client, server: Server, release: Release, *, job=None, deployment=None) -> str:
+    """Every pre-check of an update or a first deploy, in the order of the table above; returns the kind
+    (``first`` or ``update``). ``job`` and ``deployment`` are the caller's own rows, which do not count as busy."""
+    _check_client(client)
+    check_person(permissions, client)
+    _check_release(client, release)
+    _check_server(client, server)
+    current = known_version(server)
+    if not current:
+        if server.status != Server.Status.PROVISIONED:
+            refuse("version_unknown")
+        kind = Deployment.Kind.FIRST
+    else:
+        if semver(release.tag) == semver(current):
+            refuse("same_version")
+        if semver(release.tag) < semver(current):
+            refuse("downgrade")
+        kind = Deployment.Kind.UPDATE
+        _check_health_and_backup(server)
+    if features.gating_keys(release.tag) and not features.confirmed_file_ok(client.pk, min_days=FEATURES_DAYS):
+        refuse("features_file_not_confirmed")
+    _check_busy(client, server, job=job, deployment=deployment)
+    return kind
+
+
+def check_reconcile(permissions: dict, client: Client, server: Server, release: Release) -> None:
+    """A reconcile re-run (WORKFLOWS.md §2.4) of the original's target: the person, the client, the server and the
+    channel are checked again, and so is the release (``_check_release``): a re-run pulls and switches to it again, so
+    one withdrawn or under an integrity alert since, no longer mirrored for the client, or now above the client's pin is
+    refused like a new request (finish such a deployment by hand, BREAK_GLASS.md §3, or deploy another release). Not
+    checked, on purpose: the version order (``same_version``, ``downgrade``: what runs there is the unclear part, and a
+    re-run of the same target is what a reconcile is), the probe and the backup (a half-finished deploy may be why the
+    server is down; deploy.sh takes its own backup before it migrates) and the features file (checked for the original;
+    deploy.sh checks the file itself)."""
+    _check_client(client)
+    check_person(permissions, client)
+    _check_release(client, release)
+    _check_server(client, server)

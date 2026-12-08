@@ -1,0 +1,202 @@
+"""deploy.sh's output and exit codes, read as the platform documents them (platform:docs/DEPLOY_SCRIPT.md at
+``65b510a``; WORKFLOWS.md §2.5). Pure functions: nothing here touches the database or the network.
+
+Only the parsed status is kept: for each JSON step line its step name (from the fixed list below, else ``other``), its
+status, its exit code and its duration. A step's ``output`` text, a non-JSON line and the raw lines are never stored or
+returned (they may name paths on the server, and nothing guarantees what a future script prints). The dry-run digest
+is the sha256 of the raw lines, computed here and kept as a hash only.
+
+The map, by deploy.sh's exit status and its result line (``{"step":"result","status":…,"exit_code":…}``):
+
+| exit | result | state | alert |
+| --- | --- | --- | --- |
+| 0 | ``deployed``, no ``warning`` step | ``succeeded`` | info |
+| 0 | ``deployed``, a ``warning`` step (prune) | ``succeeded_with_warning`` | warning |
+| 0 | ``unchanged`` | ``unchanged`` | info |
+| 2 | (no result line: bad arguments) | ``failed_nothing_changed`` | warning |
+| 3 | ``busy`` | ``failed_nothing_changed`` | warning |
+| 4 | ``aborted`` | ``failed_nothing_changed`` | warning; critical when the output names ``in_progress`` |
+| 10 | ``aborted`` (backup) | ``failed_nothing_changed`` | critical |
+| 11, 12 | ``aborted`` | ``failed_nothing_changed`` | warning |
+| 13 | ``aborted`` (migration gate) | ``blocked_by_migration_gate`` | warning |
+| 14 | ``aborted`` (migrate) | ``failed_after_migrate`` | warning |
+| 15 | ``aborted`` (features gate) | ``failed_nothing_changed`` | critical (design/phase-3.md §6.2) |
+| 20 | ``rolled_back`` | ``rolled_back`` | warning |
+| 21 | ``rollback_failed`` | ``needs_human`` | critical |
+| 126 | (dispatcher refused, no result line) | ``failed_nothing_changed`` | critical |
+| 130 | (no result line) before a ``switch`` step | ``failed_nothing_changed`` | warning |
+| 130 after a switch; a lost session; no result line; a result that disagrees; other | | ``unknown`` | critical |
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+
+VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+STEPS = frozenset(
+    {
+        "arguments", "dispatch", "preflight", "lock", "recover", "recover_verify", "images", "unchanged", "backup",
+        "verify_images", "dependencies", "check_deploy", "migration_gate", "features_gate", "migrate", "switch",
+        "verify", "rollback", "rollback_verify", "prune", "registry_logout",
+    }
+)  # fmt: skip
+STATUSES = frozenset({"ok", "failed", "planned", "warning", "skipped", "rejected"})
+MAX_STEPS = 64
+INFO, WARNING, CRITICAL = "info", "warning", "critical"
+
+# exit status -> (the result line's status, the state, the result code, the alert severity)
+_ABORTED = {
+    4: ("failed_nothing_changed", "preflight", WARNING),
+    10: ("failed_nothing_changed", "backup", CRITICAL),
+    11: ("failed_nothing_changed", "images", WARNING),
+    12: ("failed_nothing_changed", "pre_switch_check", WARNING),
+    13: ("blocked_by_migration_gate", "migration_gate", WARNING),
+    14: ("failed_after_migrate", "migrate", WARNING),
+    15: ("failed_nothing_changed", "features_gate", CRITICAL),
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    step: str
+    status: str
+    exit_status: int | None
+    duration_ms: int | None
+
+
+@dataclass
+class Parsed:
+    steps: list[Step] = field(default_factory=list)
+    result: dict | None = None  # status, exit_status, version, previous (validated values only)
+    in_progress: bool = False  # the result names a corrupt in_progress marker (exit 4: a human decides)
+    digest: str = ""
+
+
+@dataclass(frozen=True)
+class Mapped:
+    state: str
+    result: str
+    severity: str | None
+    running: str = ""  # the version running afterwards, when the result line says so; "" = unknown or unchanged
+
+
+def _int(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**31 else None
+
+
+def _version(value) -> str:
+    return value if isinstance(value, str) and len(value) <= 32 and VERSION.fullmatch(value) else ""
+
+
+def parse(lines: list[str]) -> Parsed:
+    """Reads deploy.sh's stdout lines. What is not a JSON object with a ``step`` is skipped (and never kept)."""
+    parsed = Parsed(digest=hashlib.sha256("\n".join(lines).encode("utf-8", "replace")).hexdigest())
+    for line in lines:
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("step"), str):
+            continue
+        status = data.get("status") if isinstance(data.get("status"), str) else ""
+        if data["step"] == "result":
+            parsed.result = {
+                "status": status[:32],
+                "exit_status": _int(data.get("exit_code")),
+                "version": _version(data.get("version")),
+                "previous": _version(data.get("previous")),
+            }
+            output = data.get("output")
+            parsed.in_progress = isinstance(output, str) and "in_progress" in output
+            continue
+        if len(parsed.steps) < MAX_STEPS:
+            parsed.steps.append(
+                Step(
+                    data["step"] if data["step"] in STEPS else "other",
+                    status if status in STATUSES else "other",
+                    _int(data.get("exit_code")),
+                    _int(data.get("duration_ms")),
+                )
+            )
+    return parsed
+
+
+def _has(parsed: Parsed, step: str, status: str | None = None) -> bool:
+    return any(s.step == step and (status is None or s.status == status) for s in parsed.steps)
+
+
+def _unknown(result: str) -> Mapped:
+    return Mapped("unknown", result, CRITICAL)
+
+
+def map_run(exit_status: int | None, lost: bool, parsed: Parsed) -> Mapped:
+    """The state of a real run (WORKFLOWS.md §2.5). Never assumes success: anything unexpected is ``unknown``."""
+    if lost or exit_status is None:
+        return _unknown("lost")
+    if exit_status in (126,):
+        return Mapped("failed_nothing_changed", "dispatcher_refused", CRITICAL)
+    if exit_status in (2,):
+        return Mapped("failed_nothing_changed", "bad_arguments", WARNING)
+    if exit_status in (130,):
+        if _has(parsed, "switch"):
+            return _unknown("interrupted_after_switch")
+        return Mapped("failed_nothing_changed", "interrupted", WARNING)
+    result = parsed.result
+    if result is None:
+        return _unknown("no_result")
+    if result["exit_status"] != exit_status:
+        return _unknown("result_disagrees")
+    status = result["status"]
+    if exit_status == 0 and status in ("deployed",):
+        warned = _has(parsed, "prune", "warning") or any(s.status == "warning" for s in parsed.steps)
+        state = "succeeded_with_warning" if warned else "succeeded"
+        return Mapped(state, "deployed", WARNING if warned else INFO, result["version"])
+    if exit_status == 0 and status in ("unchanged",):
+        return Mapped("unchanged", "unchanged", INFO, result["version"])
+    if exit_status == 3 and status in ("busy",):
+        return Mapped("failed_nothing_changed", "lock_busy", WARNING)
+    if exit_status in _ABORTED and status in ("aborted",):
+        state, code, severity = _ABORTED[exit_status]
+        if exit_status == 4 and parsed.in_progress:
+            severity = CRITICAL
+        return Mapped(state, code, severity)
+    if exit_status == 20 and status in ("rolled_back",):
+        return Mapped("rolled_back", "rolled_back", WARNING, result["previous"])
+    if exit_status == 21 and status in ("rollback_failed",):
+        return Mapped("needs_human", "rollback_failed", CRITICAL)
+    return _unknown("unexpected_exit")
+
+
+@dataclass(frozen=True)
+class DryRun:
+    ok: bool
+    result: str  # "dry_run_ok", or the code of the failure
+    recover: bool  # an unfinished switch was found (a reconcile, never an update, may go on)
+    unchanged: bool  # the target already runs
+
+
+def map_dry_run(exit_status: int | None, lost: bool, parsed: Parsed) -> DryRun:
+    recover, unchanged = _has(parsed, "recover", "planned"), _has(parsed, "unchanged", "planned")
+    result = parsed.result
+    if (
+        not lost
+        and exit_status == 0
+        and result is not None
+        and result["status"] in ("dry-run",)
+        and result["exit_status"] == 0
+    ):
+        return DryRun(True, "dry_run_ok", recover, unchanged)
+    if lost or exit_status is None:
+        code = "lost"
+    elif exit_status in (3,):
+        code = "lock_busy"
+    elif exit_status in _ABORTED or exit_status in (13, 15):
+        code = _ABORTED[exit_status][1]
+    else:
+        code = {2: "bad_arguments", 126: "dispatcher_refused", 130: "interrupted", 0: "result_disagrees"}.get(
+            exit_status, "unexpected_exit"
+        )
+    return DryRun(False, code, recover, unchanged)

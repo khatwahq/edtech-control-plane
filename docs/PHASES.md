@@ -271,15 +271,60 @@ any server and nothing calls WhatsApp.
   delivered payload, and the alert UI that shows it. Delivery keeps it out of the audit log, log lines and task
   arguments, as today.
 
+### From: PR 3f, the deploy engine (recorded 2026-12-08)
+
+Built: `deployments` (jobs, deployments, parsed steps, the ssh-worker's event outbox), the pre-checks with stable
+refusal codes, the dry-run and the run through `remote.deploy_jobs`, the exit map (platform deploy.sh at `65b510a`,
+exit 15 included), confirmation, verify, reconcile, the deploy window's mute, the deploy alerts and the API for 3g.
+Left:
+
+- **P4 (not shipped by the platform): image digests in preflight.** deploy.sh's preflight prints no sha256 per image,
+  so the engine cannot compare what the server pulled with `ReleaseImage.digest`. When P4 ships, map the new step and
+  refuse a mismatch.
+- **P5 (not shipped): deploy.sh's own downgrade guard.** The panel refuses a downgrade (`downgrade`, from the higher of
+  the recorded and the reported version); deploy.sh only checks the features floor (exit 4). When P5 ships, map its
+  exit code.
+- **P10 (not shipped): signed `release.json` on stdin.** stdin is the registry password line only. Every deploy to a
+  `live` client is refused (`live_gate_closed`) until P10 and PR 3j; rule 11 (`deploy.approve`, the second approver)
+  comes with them. `deploy.approve` is registered but nothing checks it yet.
+- **Not checkable from the panel today**: the release's migration gate (deploy.sh refuses with exit 13, mapped to
+  `blocked_by_migration_gate`) and the server's own files.
+- **The features floor**: a release that gates modules (`features.catalog` `gated_since`) needs a confirmed features
+  file with 10 days left (`features_file_not_confirmed`); no module is gated today and confirmed files come with 3h.
+- **3g: the deploy screen.** The API is `/api/clients/<id>/deployments/` (GET jobs, POST request),
+  `/api/deployments/` and `/api/deployments/<id>/` (with parsed steps), and POST `confirm/`, `run/`, `cancel/`,
+  `reconcile/` on a deployment. Step-up purposes: `deploy.request`, `deploy.confirm`, `deploy.reconcile`.
+- **Scope `own`** for `deploy.uat`/`deploy.live` is not offered (scope `all` only) until "own" is defined.
+
+### From: The follow-ups to PR 3f (#58 review notes; recorded 2026-12-08)
+
+Built: a run with no result (hard-killed, its `finally` skipped) is recorded `pull_access_revoked = false` by the tick
+with the critical `deploy.pull_password_not_revoked` alert (one per deployment); a confirmed revoke of the client's
+account (a late result of that run, or the client's next run) records it confirmed and resolves the alert, and so
+does it for an earlier revoke that was not confirmed. The ssh-worker's claim needs the requester's session (the one
+that confirmed, then asked for the run) still live (`requester_session_ended`). Cancel locks the client first. A
+reconcile re-run checks the release again (withdrawn, integrity alert, mirrored and built for the client, the pin).
+The leak test (tests/deployments/test_leak.py) covers every way a run ends and a server that echoes the password.
+Left:
+
+- **The registry sweep cannot confirm a revoke.** `registry.sweep` replaces a stale password's hash but has no
+  password to try against Zot, and records nothing in the database. So a not-revoked alert stays open after the sweep
+  until a confirmed revoke of the client's account (its next deploy) or a person resolves it after checking the
+  registry. To close it from the sweep, the sweep would need a confirmation it can make without the password (for
+  example, Zot reporting that it reloaded htpasswd) and an outbox row for the default worker.
+- **The session check uses the idle timeout too** (30 minutes): a run that waits longer in the ssh queue behind
+  other deploys is refused unless the person's session stayed in use (the 3g screen should keep polling the
+  deployment while it waits).
+
 ### From: The registry PR, decision 34 (recorded 2026-12-08)
 
 Built: Zot in `deploy/compose.prod.yml`, `deploy/zot/config.json`, the edge's registry host (both modes, and the host
 nginx template), the htpasswd writer and the generated access rules in the ssh-worker (`remote.registry`), the reserved
 slugs, and checks V1-V7 on a throwaway Zot (`deploy/zot/check.sh`; results in design/registry.md §4). Left:
 
-- **3f calls the writer.** `remote.registry.set_password(slug)` before `remote.services.deploy`, and
-  `remote.registry.revoke(slug, password)` after it, whatever the result, in the same ssh-worker task; record
-  `deployment.pull_password_revoked` (no password) from the result. Nothing is wired today.
+- **Done in PR 3f.** `remote.deploy_jobs.run` calls `registry.set_password(slug)`, then `services.deploy`, then
+  `registry.revoke(slug, password)` in `finally`, in one ssh-worker task, and records
+  `deployment.pull_password_revoked` (confirmed or not; not confirmed is a critical alert).
 - **V5 on a real server.** deploy.sh's `docker login --password-stdin` and pull against the registry, on the staging
   server, before the first client deploy. The local check could not run docker against the throwaway Zot.
 - **V8 on the staging server.** The mirror PR added `ghcr.io`, `pkg-containers.githubusercontent.com` (GHCR layers)
@@ -345,8 +390,17 @@ older version of a package and the per-client re-apply; the Packages page and th
   - **TODO(3h). Releasing a hold** (`FeaturesHold`): needs the server's features version from the health answer
     (design/signer.md §5). Until then a held client stays held.
   - **TODO(3h). Delivery and confirmation** (`FeatureFile.state` `delivered`/`confirmed`/`superseded`).
-  - **TODO(P-ROT). Rotation.** `features_key generate --next` exists; signing a rotation (kind `rotation`) is refused
-    `rotation_not_built` until the platform ships its rotation file (design/signer.md §6.4).
+  - **Done (P-ROT, panel side; backend only).** `features_key rotate --client <slug> | --all` writes `rotation`
+    requests. The signer holds each one for 1 h, then signs, in one transaction, the rotation file
+    (`edtech-features-rotation/1`, by the `active` key; `features.RotationFile`) and the paired features file (the
+    client's current set, by the `next` key), linked to the request. The `next` key signs nothing else. The state
+    changes after delivery are built as service functions: `mark_rotation_delivered`, `confirm_rotation`,
+    `fail_rotation`, and `finish_rotation` (`next` becomes `active`, the old key `retired`). design/signer.md §6.5.
+  - **TODO(3h). Delivering a rotation.** Install the pair in one `features install` call, rotation first. Call
+    `mark_rotation_delivered` and `confirm_rotation` with the health answer's trusted fingerprint, then the paired
+    file's own confirmation; call `fail_rotation` when the install is refused. Call `finish_rotation` once every server
+    confirmed. Until 3h, a rotation request ends as a signed pair that nothing delivers, and the client gets no other
+    file meanwhile (`rotation_in_progress`): use `fail_rotation` from a Django shell in the signer to free it.
   - **TODO(3i). Suspend and un-suspend** are signer kinds already (held, re-checked), but no API creates them yet, and
     the signer checks `features.sign` for them; 3i gives them `clients.suspend`.
 - **Platform item (decision 36, S-V1). The shared test vector.** The platform must add the same vector to its own
@@ -354,6 +408,18 @@ older version of a package and the per-client re-apply; the Packages page and th
   `backend/tests/features/vector/`, signed by the Ed25519 key whose seed is `sha256(b"edtech-features test vector
   v1")` (re-derived in the test, never committed). Its `verify` must accept the first and refuse the second
   (`bad_signature`). This repo never edits the platform.
+- **Platform item (P-ROT, S-V7). The shared rotation vector.** The platform commits **the same bytes** in its own
+  tests: the five files of this repo's `backend/tests/features/rotation_vector/`:
+  - `old_public_key.txt` (S-V1's key) and `new_public_key.txt`, whose seed is `sha256(b"edtech-features rotation
+    vector v1")`, re-derived in the test and never committed;
+  - `rotation.json` (signed by the old key, for `vector-client`, issued 1764800000, expires 7 days later);
+  - `features-new-key.json` (S-V1's set, re-signed by the new key, version 1764800001);
+  - `rotation-one-byte-changed.json`.
+
+  Its `verify_rotation` must accept `rotation.json` and refuse the changed copy (`bad_signature`). With the new key,
+  it must accept `features-new-key.json` and refuse S-V1's `features.json`. A features signature must never verify as
+  a rotation, nor the reverse. The panel's port of its rules (`tests/features/platform_verifier.py`) follows P-ROT.md
+  §4.1's order; when the platform's `verify_rotation` lands, the port is changed to match it exactly.
 - **TODO(3d/3h). Days left, confirmation and the file version are not built** (§3.4, decision 30(d)): they need
   signed files, delivery and the server's features state (§3.6). The client sheet and the clients list show none of
   them yet; the clients list's sort by days left comes with them.
@@ -378,10 +444,10 @@ the bootstrap key's fixed command and its 24 h destruction by beat; the argv cor
 - **TODO(3h): `remote.install_features`** (decision 25; design/phase-3.md §3.6, `features install` with the signed
   file on stdin). Not built and not stubbed: add it with 3h's delivery, with its own argv-corpus cases, and change
   `tests/remote/test_surface_and_argv.py`, which today asserts the surface is exactly the three functions.
-- **3f. The deploy engine wraps `remote`.** `remote.deploy`/`dry_run` re-read the server, release, address, pin, key and
-  hold, but not the person, the approval, the job or the `server:<id>` lock (ARCHITECTURE.md §3 re-validation): the
-  Celery tasks (`remote/tasks.py`, not created yet) and those checks come with jobs and deployments. Only the route
-  (`remote.tasks.*` → `ssh`) exists now.
+- **Done in PR 3f. The deploy engine wraps `remote`.** The tasks are `remote/deploy_jobs.py` (import-linter keeps
+  `remote.tasks` away from the SSH client); `deployments.services.claim_run` re-checks the person, the approval rule,
+  the pre-checks and the per-client serialization under the client's row lock (instead of a `server:<id>` lock; the
+  per-server unique index covers the server) before `remote` connects.
 - **3f / phase 5. The bootstrap bundle upload.** `remote.bootstrap` runs the fixed command but does not upload the
   bundle or check its sha256 list (WORKFLOWS.md §4): that comes with the onboarding flow, as do the +12 h and +20 h
   bootstrap-key alerts and the automatic `close` at +20 h. Today the key is destroyed after a successful
@@ -397,7 +463,8 @@ the bootstrap key's fixed command and its 24 h destruction by beat; the argv cor
   and the log's filter finds them; `record` refuses it).
 - **The ssh-worker holds `SSH_KEK` and the database only** (ARCHITECTURE.md §9). It writes `fleet.SshEvent` rows; the
   default worker records them, opens the alerts and tells the Owners (`fleet.tasks.chain_ssh_events`).
-- **3f. The registry password never travels through Celery.** The per-deploy pull password must never be a task
+- **Done in PR 3f (the leak test in tests/deployments/test_leak.py). The registry password never travels through
+  Celery.** The per-deploy pull password must never be a task
   argument or a task result (both sit in Redis): the ssh-worker mints or fetches it itself, inside the task, and passes
   it only to `remote.deploy`. A task's result never includes the command's stdout or stderr either (`remote` returns
   them to the caller; the deploy engine stores only the parsed state and the exit status, never the raw lines).
@@ -498,7 +565,8 @@ Nothing to do:
 Left by PR 3a, each for the PR named:
 
 - **Muting** during a deploy and in `maintenance` (design §6.1; features alerts never muted): with the first alerts
-  that are muted, health in 3b and the deploy window in 3f. Today nothing is muted.
+  that are muted, health in 3b and the deploy window in 3f. **Done:** maintenance (O3) and the deploy window (PR 3f, the probe's down
+  alert only).
 - **The `integrity_alert` Telegram alert** (the PR 2b item above): open a critical alert when a poll sets it. Not in
   the 3a row; any later releases change can call `open_alert`.
 - `accounts.notify.owners()` still only logs its in-app notice: there is no per-user inbox, the alert list is the
@@ -597,7 +665,8 @@ Deferred by the owner on 2026-12-06, for the PR named:
 - **3d / 3h. Rules that need deploy and release data**: version differs from the last deploy, image digest not the
   release's, unapplied migrations after a deploy's verify window, the features file differs from the signed one
   (never muted, decision 30). Whether the features check needs a second source stays with 3h.
-- **3f. Muting during a deploy window.** O3 mutes only in maintenance.
+- **Done in PR 3f. Muting during a deploy window**: the probe's down alert, from the run's start until 5 minutes after
+  its result (`Deployment.mute_until`). The other O1 alerts (TLS, renewal, containers) are not muted by a deploy.
 - **Platform A-rows. The expected container set.** Until the platform names its set, `containers_down` counts every
   reported container not `running`; then compare with the named set (a missing container is down too).
 - **O2b. The 5xx share needs `app_rpm`.** The agent reports `app_5xx` and `app_rpm` over the same last hour (rpm as
@@ -693,7 +762,8 @@ Design gaps in design/observability.md, each for the PR named:
   test reads every `servers.view` answer for them (SECURITY_AND_PERMISSIONS.md §6.2i).
 - **Settled in O5. `Client.business_source` is versioned** (note 2). A change names the client's version: missing,
   428; stale, 409 `stale_version`; audited `client.business_source_changed`.
-- **3f. The deploy engine switches the business source** (deferred by O5; decision 17, design/observability.md
+- **Still open after PR 3f (moved to the replacement-server flow). The deploy engine switches the business source**
+  (deferred by O5; decision 17, design/observability.md
   §7.3). When a replacement server takes over a client, the deploy engine sets `Client.business_source` to it. Until
   then the source is set by the system when the client has exactly one server in service, cleared when it leaves
   the client or is decommissioned or archived, and changed by hand with `servers.manage` (the follow-up of 2026-12-07

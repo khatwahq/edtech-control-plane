@@ -307,6 +307,36 @@ _register("features.client_hold_set", "Client put on features hold (host)", "rea
 _register("features.key_generated", "Features signing key generated (host)", "fingerprint", "state")
 _register("features.key_retired", "Features signing key retired (host)", "fingerprint", "previous_state")
 _register("features.key_external_added", "Verify-only features key added (host)", "fingerprint")
+# P-ROT: the signed key-rotation file (design/signer.md §6.1, §6.2). Fingerprints and ids; never a key or a file.
+_register(
+    "features.rotation_requested",
+    "Features key rotation requested for a client (host)",
+    "request_id",
+    "new_fingerprint",
+)
+_register(
+    "features.rotation_signed",
+    "Features key rotation file signed (active key), with its paired file (next key)",
+    "request_id",
+    "rotation_id",
+    "file_id",
+    "old_fingerprint",
+    "new_fingerprint",
+    "expires_at",
+    "sha256",
+)
+_register("features.rotation_delivered", "Features key rotation file delivered", "rotation_id")
+_register(
+    "features.rotation_confirmed", "Features key rotation confirmed by the server", "rotation_id", "new_fingerprint"
+)
+_register("features.rotation_failed", "Features key rotation failed", "rotation_id", "file_id")
+_register(
+    "features.rotation_finished",
+    "Features key rotation finished: the next key is active, the old one retired",
+    "old_fingerprint",
+    "new_fingerprint",
+    "clients",
+)
 
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.
@@ -354,3 +384,34 @@ _register("audit.anchor_queued", "Audit chain head queued for Telegram (the dail
 _register(
     "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
 )
+
+# --- the deploy engine (phase 3 PR 3f; design/phase-3.md §5.4) ------------------------------------------------------
+# Ids, the tag, fixed codes and versions only: never the reason's text (``reason_given``), a step's output, stdin or
+# the registry password. The ssh-worker's events come through deployments.DeployEvent, recorded by the default worker.
+_D = ("job_id", "server_id", "tag")
+_register(
+    "deployment.requested", "Deployment requested (pre-checks passed; a dry-run follows)", *_D, "kind", "stage",
+    "reason_given",
+)  # fmt: skip
+_register(
+    "deployment.dry_run_finished", "Deployment dry-run finished", *_D, "state", "result", "exit_status", "lost",
+    "recover", "unchanged",
+)  # fmt: skip
+_register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
+_register("deployment.run_requested", "Deployment run asked for", *_D)
+_register("deployment.cancelled", "Deployment cancelled before its run", *_D, "previous_state")
+_register("deployment.started", "Deployment run started on the server", *_D)
+_register(
+    "deployment.finished", "Deployment run finished (or ended without a run)", *_D, "state", "result", "exit_status",
+    "lost", "running_version",
+)  # fmt: skip
+_register(
+    "deployment.pull_password_revoked", "Per-deploy registry pull password revoked (never the password)", *_D,
+    "confirmed", "confirmed_by_deployment_id",
+)  # fmt: skip
+_register("deployment.verified", "Deployment verified against the reported version", *_D, "state", "expected",
+          "reported")  # fmt: skip
+_register("deployment.reconcile_requested", "Reconcile re-run of a lost or unclear deployment requested", *_D,
+          "reconciles_id")  # fmt: skip
+_register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
+          "result", "reported")  # fmt: skip

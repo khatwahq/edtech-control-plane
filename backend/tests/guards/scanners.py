@@ -524,6 +524,7 @@ APPS = {
     "monitoring",
     "remote",
     "features",
+    "deployments",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 

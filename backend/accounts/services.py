@@ -52,6 +52,9 @@ STEP_UP_PURPOSES = {
     "features.manage": "create, edit, archive or restore a feature package, or choose a client's package",
     "features.sign": "ask the signer to sign a client's chosen features set (decision 36)",
     "features.hold_cancel": "cancel a held or waiting features signing request (Owner; decision 36)",
+    "deploy.request": "request a deployment of a release to a client's servers (PR 3f)",
+    "deploy.confirm": "confirm a deployment after its dry-run, typing the client's slug (PR 3f)",
+    "deploy.reconcile": "re-run a lost or unclear deployment (PR 3f)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 
@@ -359,6 +362,24 @@ def require_live_session(session: UserSession | None, user: StaffUser, *, stage:
     )
     if not alive:
         raise SessionEnded
+
+
+def session_is_live(session_id, user_id, now=None) -> bool:
+    """Whether ``session_id`` is still a live full session of ``user_id`` by the server-side rules
+    :func:`resolve_session` applies to a request: not revoked, within its absolute and idle timeouts. A read only, for
+    a background task with no request (the deploy engine's ssh-worker claim re-checks the session the person acted in);
+    nothing is revoked here."""
+    if session_id is None:
+        return False
+    # guard: unscoped-ok: a system read of one session row, named by the deployment that recorded it
+    session = UserSession.objects.filter(pk=session_id, user_id=user_id, stage=Stage.FULL).first()
+    now = now or timezone.now()
+    return bool(
+        session is not None
+        and session.revoked_at is None
+        and now < session.expires_at()
+        and now - session.last_seen_at < timedelta(seconds=_conf("SESSION_IDLE_SECONDS"))
+    )
 
 
 def _network(request) -> str:
