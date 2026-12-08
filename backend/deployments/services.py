@@ -63,7 +63,7 @@ from notifications.models import Severity, Subject
 from rbac import services as rbac
 from releases.models import Release
 
-from . import exitmap, prechecks
+from . import delivery, exitmap, prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
 from .models import DeployEvent, DeployJob, Deployment, DeploymentStep
 
@@ -558,6 +558,16 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
             original = _lock(row.reconciles_id)
             if original is not None and original.state in (S.UNKNOWN, S.NEEDS_HUMAN):
                 _set(original, S.RECONCILED, result=f"rerun_{mapped.state}"[:32])
+
+
+def claim_delivery(delivery_id) -> delivery.Claim | None:
+    """The ssh-worker's claim of a features delivery (PR 3h; ``remote.feature_jobs``): ``deployments.delivery``."""
+    return delivery.claim(delivery_id)
+
+
+def record_delivery(delivery_id, outcome, *, refusal: str = "") -> None:
+    """The ssh-worker's result of a features delivery: ``deployments.delivery.record``."""
+    delivery.record(delivery_id, outcome, refusal=refusal)
 
 
 # --- the default worker: chain the events, expire, verify, reconcile --------------------------------------------------

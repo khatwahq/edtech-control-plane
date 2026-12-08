@@ -52,7 +52,7 @@ so code review stays mandatory.
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
 | `deployments` | `DeployJob`, `Deployment`, `DeploymentStep`, `DeployEvent` (built in phase 3 PR 3f): pre-checks, the deploy state machine, exit-code map, verify and reconcile. Its ssh-side tasks are `remote.deploy_jobs` (the ssh-worker), which call it; it never imports `remote` (import-linter) | opening SSH; seeing the registry password |
-| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly three functions: `deploy`, `dry_run`, `bootstrap`; a fourth, `install_features` (decision 25), is **TODO(3h)**, not built (PHASES.md). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
+| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly four functions: `deploy`, `dry_run`, `bootstrap` and `install_features` (decision 25, PR 3h). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
@@ -138,8 +138,8 @@ plane has its own whitelist too, so a bug on one side alone is not enough.
   (reconcile, WORKFLOWS.md §2.4), and reads each run's output. Reading the files by
   hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile uses only `dry_run` and `deploy`, so the surface below stays
   `{deploy, dry_run, bootstrap}`. Decision 25 adds one function, `install_features` (`features install`, the signed
-  file on stdin, design/phase-3.md §3.6). **TODO(3h): `install_features` is not built** (PR 3e left it out, with no
-  stub): when it is added, the tests below cover it too.
+  file on stdin, design/phase-3.md §3.6), built in PR 3h: the literal command with no argument, the file's bytes
+  (at most 65 536) from the database on stdin, and only the one result line read back. The tests below cover it.
 - SSH library: `asyncssh` 2.24.2, pinned with hashes (PR 3e), imported only by `remote/transport.py` (an
   import-linter contract and the network guard). Host key pinned per server, Ed25519 only; the address and pin are
   re-read from the database at connect time. No pin, a running 1-hour hold (SECURITY_AND_PERMISSIONS.md §4.1) or a

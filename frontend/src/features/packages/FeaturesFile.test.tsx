@@ -7,8 +7,8 @@ import { renderApp } from "@/test/renderApp";
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { STEP_UP_LABELS } from "@/features/auth/authApi";
 import type { ClientPackage } from "./packagesApi";
-import { refusalText } from "./refusals";
-import type { FeatureFile, SigningRequest } from "./signerApi";
+import { deliveryText, refusalText } from "./refusals";
+import type { Deliveries, Delivery, FeatureFile, SigningRequest } from "./signerApi";
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
@@ -37,13 +37,15 @@ const HELD: SigningRequest = {
 const FILE: FeatureFile = {
   id: "f1", client: "c1", version: 1765190000, issued_at: "2026-12-08T10:00:00Z", expires_at: "2027-01-07T10:00:00Z",
   enabled: ["interactive_questions", "lecture_chapters"], package: "p1", package_name: "Courses only", package_version: 2,
-  request: "r1", sha256: "0".repeat(64), state: "signed", signer_fingerprint: `sha256:${"ab".repeat(32)}`, created_at: "2026-12-08T10:00:00Z",
+  request: "r1", sha256: "0".repeat(64), state: "signed", signer_fingerprint: `sha256:${"ab".repeat(32)}`, rotation: false,
+  created_at: "2026-12-08T10:00:00Z",
 };
+const NO_DELIVERIES: Deliveries = { servers: [], confirmed: null, results: [] };
 const OWNER_ROLE = { roles: [{ id: "r0", name: "Owner", is_system: true }] };
 
 type Handler = (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>;
 
-function serve(requests: SigningRequest[], files: FeatureFile[] = [], overrides: Handler = () => undefined): Handler {
+function serve(requests: SigningRequest[], files: FeatureFile[] = [], overrides: Handler = () => undefined, deliveries: Deliveries = NO_DELIVERIES): Handler {
   return async (request, url) => {
     const answer = await overrides(request, url);
     if (answer) return answer;
@@ -53,6 +55,7 @@ function serve(requests: SigningRequest[], files: FeatureFile[] = [], overrides:
     if (url.pathname === "/api/clients/c1/features/sign/" && request.method === "GET") return Response.json(CHOSEN);
     if (url.pathname === "/api/clients/c1/features/requests/") return Response.json({ results: requests });
     if (url.pathname === "/api/clients/c1/features/files/") return Response.json({ results: files });
+    if (url.pathname === "/api/clients/c1/features/deliveries/") return Response.json(deliveries);
     if (url.pathname === "/api/features/catalog/") return Response.json({ platform_source: "", platform_commit: "", features: [] });
     return undefined;
   };
@@ -193,7 +196,7 @@ describe("The features file tab", () => {
 
   it.each([
     ["pending", BASE, "Waiting for the signer."],
-    ["signed", { ...BASE, state: "signed", decided_at: "2026-12-08T10:01:00Z" }, /Signed .*Not delivered yet/],
+    ["signed", { ...BASE, state: "signed", decided_at: "2026-12-08T10:01:00Z" }, /Signed .*Its delivery is shown in the signed files below\./],
     ["refused", { ...BASE, state: "refused", refusal: "file_pending", decided_at: "2026-12-08T10:01:00Z" }, `Refused: ${refusalText("file_pending")}`],
     ["refused with an unknown code", { ...BASE, state: "refused", refusal: "brand_new_code", decided_at: "2026-12-08T10:01:00Z" }, "Refused: brand_new_code"],
     ["cancelled", { ...BASE, state: "cancelled", decided_at: "2026-12-08T10:01:00Z" }, /Cancelled .+\.$/],
@@ -290,7 +293,7 @@ describe("The features file tab", () => {
     expect(heldCells[0]).toHaveTextContent("Not decided yet");
     expect(heldCells[1]).toHaveTextContent("Contract ended for exams");
     const files = within(await panel.findByRole("table", { name: "Signed files" }));
-    expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["File", "Validity"]);
+    expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["File", "Delivery"]);
     expect(files.getByText(`sha256:${"ab".repeat(6)}…`)).toHaveAttribute("title", FILE.signer_fingerprint);
     expect(files.getByText(/Courses only, version 2/)).toHaveTextContent("Courses only, version 2 · 2 features");
     expect(files.getByText("Signed, not delivered")).toBeVisible();
@@ -312,9 +315,153 @@ describe("The features file tab", () => {
   });
 });
 
+const SERVER_A = { id: "s1", label: "server-a", status: "ready", reported: null };
+const SERVER_B = { id: "s2", label: "server-b", status: "ready", reported: null };
+function delivery(fields: Partial<Delivery>): Delivery {
+  return {
+    id: "d1", file: "f1", server: "s1", server_label: "server-a", trigger: "manual", requested_by: "signer@example.test",
+    state: "queued", result: "", installer_reason: "", reported_status: "", reported_version: null, confirmed_via: "",
+    exit_status: null, lost: false, created_at: "2026-12-08T10:05:00Z", started_at: null, finished_at: null, ...fields,
+  };
+}
+
+describe("Delivering the features file", () => {
+  async function filesTable(user: ReturnType<typeof userEvent.setup>) {
+    const panel = await openTab(user);
+    return { panel, files: within(await panel.findByRole("table", { name: "Signed files" })) };
+  }
+
+  it.each([
+    ["not delivered", undefined, "Not delivered", null],
+    ["delivering", delivery({ state: "running", started_at: "2026-12-08T10:05:01Z" }), "Delivering", null],
+    ["confirmed", delivery({ state: "confirmed", result: "installed", reported_version: 1765190000, confirmed_via: "installer" }), "Confirmed v1765190000", null],
+    ["refused by the installer", delivery({ state: "refused", result: "installer_refused", installer_reason: "below_floor" }), "Refused", deliveryText("installer_refused")],
+    ["unknown", delivery({ state: "unknown", result: "lost", lost: true }), "Unknown", deliveryText("lost")],
+    ["a server that cannot receive yet", delivery({ state: "refused", result: "server_cannot_receive_features", exit_status: 126 }), "Server cannot receive yet",
+      "This server cannot receive features files yet: the platform's installer is not on it."],
+  ] as [string, Delivery | undefined, string, string | null][])("shows %s per server", async (_name, row, label, detail) => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [FILE], undefined, { ...NO_DELIVERIES, servers: [SERVER_A], results: row ? [row] : [] }));
+    const { files } = await filesTable(user);
+    const cell = within(await files.findByLabelText("Delivery to server-a"));
+    expect(cell.getByText(label)).toBeVisible();
+    if (detail) expect(cell.getByText(new RegExp(detail.slice(0, 30)))).toBeVisible();
+    if (row?.installer_reason) expect(cell.getByText("below_floor").tagName).toBe("CODE");
+  });
+
+  it("shows the confirmed file's days left and what each server reports, and that there is none when none is confirmed", async () => {
+    const user = userEvent.setup();
+    const reporting = { ...SERVER_A, reported: { version: 1765190000, valid: true, expires_at: "2027-01-07T10:00:00Z", days_left: 30, suspended: null } };
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [FILE], undefined, {
+      servers: [reporting, SERVER_B], results: [],
+      confirmed: { file: "f0", version: 1765000000, expires_at: "2026-12-16T10:00:00Z", days_left: 8 },
+    }));
+    const { panel, files } = await filesTable(user);
+    const summary = await panel.findByLabelText("Confirmed file");
+    expect(summary).toHaveTextContent("version 1765000000, 8 days left (expires 16 Dec 2026, 12:00, Cairo time)");
+    const reports = within(panel.getByRole("list", { name: "What the servers report" }));
+    expect(reports.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["server-a reports version 1765190000, 30 days left."]);
+    expect(files.getByLabelText("Delivery to server-b")).toHaveTextContent("Not delivered");
+  });
+
+  it("says when no file is confirmed yet", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [FILE]));
+    const panel = await openTab(user);
+    expect(await panel.findByText("No features file is confirmed on this client's servers yet.")).toBeVisible();
+  });
+
+  it("delivers the newest signed file with a fresh code, to the servers that have not confirmed it", async () => {
+    const user = userEvent.setup();
+    const purposes: string[] = [];
+    let proven = false;
+    let deliveries: Deliveries = {
+      ...NO_DELIVERIES, servers: [SERVER_A, SERVER_B],
+      results: [delivery({ id: "d0", server: "s2", server_label: "server-b", state: "confirmed", result: "installed", reported_version: FILE.version })],
+    };
+    const { fetch } = renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE], async (request, url) => {
+      if (url.pathname === "/api/clients/c1/features/deliveries/") return Response.json(deliveries);
+      if (url.pathname === "/api/auth/step-up/") {
+        purposes.push(((await request.json()) as { purpose: string }).purpose);
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/features/files/f1/deliver/" && request.method === "POST") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "features.deliver" });
+        const row = delivery({ id: "d2" });
+        deliveries = { ...deliveries, results: [row, ...deliveries.results] };
+        return Response.json({ results: [row] }, { status: 202 });
+      }
+      return undefined;
+    }));
+    const { panel } = await filesTable(user);
+    await user.click(await panel.findByRole("button", { name: "Deliver" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 1765190000 to the servers of Client A" }));
+    expect(dialog.getByRole("list", { name: "Servers" })).toHaveTextContent("server-a");
+    expect(dialog.getByRole("list", { name: "Servers" })).not.toHaveTextContent("server-b"); // confirmed already
+    await user.click(dialog.getByRole("button", { name: "Deliver" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    expect(stepUp.getByText(/Deliver a features file to a client's servers/)).toBeVisible();
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Deliver version/ })).toBeNull());
+    expect(purposes).toEqual(["features.deliver"]);
+    expect(requestsOf(fetch).filter((line) => line.includes("/deliver/"))).toEqual(["POST /api/features/files/f1/deliver/", "POST /api/features/files/f1/deliver/"]);
+    // the list is read again after the delivery (the row element may be replaced, so it is looked up each time)
+    await waitFor(() => expect(within(panel.getByLabelText("Delivery to server-a")).getByText("Delivering")).toBeVisible(), { timeout: 4000 });
+    expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull(); // one delivery at a time
+  });
+
+  it("shows a pre-check refusal in the dialog", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE], (_request, url) =>
+      url.pathname === "/api/features/files/f1/deliver/" ? apiError(409, "host_hold", { detail: "The server is in its 1-hour hold." }) : undefined,
+    { ...NO_DELIVERIES, servers: [SERVER_A] }));
+    const { panel } = await filesTable(user);
+    await user.click(await panel.findByRole("button", { name: "Deliver" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Deliver version/ }));
+    await user.click(dialog.getByRole("button", { name: "Deliver" }));
+    expect(await dialog.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("dialog", { name: /Deliver version/ })).toBeVisible();
+  });
+
+  it.each([
+    ["without features.sign", meWith("clients.view", "features.manage"), FILE, false],
+    ["for a rotation's file", meWith("clients.view", "features.sign"), { ...FILE, rotation: true }, false],
+    ["for a superseded file", meWith("clients.view", "features.sign"), { ...FILE, state: "superseded" as const }, false],
+    ["for a confirmed file", meWith("clients.view", "features.sign"), { ...FILE, state: "confirmed" as const }, false],
+  ])("offers no Deliver button %s", async (_name, me, file) => {
+    const user = userEvent.setup();
+    renderApp("/clients", me, serve([], [file], undefined, { ...NO_DELIVERIES, servers: [SERVER_A] }));
+    const { panel } = await filesTable(user);
+    await panel.findByLabelText(file.rotation ? "Confirmed file" : "Delivery to server-a");
+    expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull();
+  });
+
+  it("offers no Deliver button for an archived client", async () => {
+    const user = userEvent.setup();
+    const archived = { ...CLIENT, status: "archived" };
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE], (_request, url) =>
+      url.pathname === "/api/clients/c1/" ? Response.json(archived) : url.pathname === "/api/clients/" ? Response.json(page([archived])) : undefined,
+    { ...NO_DELIVERIES, servers: [SERVER_A] }));
+    const { files, panel } = await filesTable(user);
+    expect(await files.findByText("Not delivered")).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull();
+  });
+
+  it("offers no Deliver button with no server in service", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE]));
+    const { files, panel } = await filesTable(user);
+    expect(await files.findByText("No server in service.")).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull();
+  });
+});
+
 describe("Step-up labels", () => {
-  it("names the two signer purposes", () => {
+  it("names the signer and delivery purposes", () => {
     expect(STEP_UP_LABELS["features.sign"]).toBe("Sign a features file");
     expect(STEP_UP_LABELS["features.hold_cancel"]).toBe("Cancel a held features file");
+    expect(STEP_UP_LABELS["features.deliver"]).toBe("Deliver a features file to a client's servers");
   });
 });
