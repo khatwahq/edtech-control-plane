@@ -93,7 +93,7 @@ describe("The features file tab", () => {
   it("hides the sign button for an archived client", async () => {
     const user = userEvent.setup();
     const archived = { ...CLIENT, status: "archived" };
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (_request, url) =>
       url.pathname === "/api/clients/c1/" ? Response.json(archived) : url.pathname === "/api/clients/" ? Response.json(page([archived])) : undefined));
     const panel = await openTab(user);
     expect(await panel.findByText("No features file has been asked for this client yet.")).toBeVisible();

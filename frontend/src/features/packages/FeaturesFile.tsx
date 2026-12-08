@@ -198,7 +198,7 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
           <h4 className="font-semibold">
             Features file held until <time dateTime={row.hold_ends_at ?? undefined}>{formatExact(row.hold_ends_at)}</time> (Cairo time)
           </h4>
-          <p>{holdChange(row, catalog)}</p>
+          <div>{holdChange(row, catalog)}</div>
           <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
             <dt className="text-gray-600">Asked by</dt>
             <dd className="min-w-0 break-words">{row.requested_by ?? "the system"}</dd>
