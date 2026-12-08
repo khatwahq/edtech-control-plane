@@ -136,6 +136,36 @@ _register("host.recover_owner", "Owner recovered on the host", "sign_in_reset", 
 _register("host.make_owner", "Staff user made an Owner on the host", "roles_before")
 _register("host.remove_owner", "Owner moved to another role on the host", "role_after")
 
+# --- suspension (design/phase-3.md §4.4; PR 3i): ids, the status codes, the set's catalog keys and versions; never the
+# reason's text (``reason_given``: the reason stays on the signing request and in the Owners' notice). The file version
+# is known once the signer signed it after its hold: ``client.suspension_confirmed`` names it, with the request, when
+# every server in service installed it (``features.file_signed`` carries it too, with the same request id).
+_register(
+    "client.suspended",
+    "Client suspended: a features file with suspended mode asked for",
+    "request_id",
+    "previous_status",
+    "restores_agreement",
+    "features",
+    "reason_given",
+)
+_register(
+    "client.unsuspended",
+    "Client un-suspended: a features file without suspended mode asked for",
+    "request_id",
+    "previous_status",
+    "restores_agreement",
+    "features",
+    "reason_given",
+)
+_register(
+    "client.suspension_confirmed",
+    "Client's suspension or un-suspension confirmed by every server in service",
+    "request_id",
+    "kind",
+    "file_version",
+)
+
 # --- fleet: clients, contacts and servers (data only) ----------------------------------------------------------------
 # Only ids and the NAMES of changed fields: never a value, a name, contact details, a host name, an address or notes.
 # support_whatsapp: "set" or "cleared" only. The link itself is a join credential and never in the audit log.

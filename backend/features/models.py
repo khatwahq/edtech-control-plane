@@ -30,6 +30,7 @@ from fleet.models import Client
 
 PERMISSION = "features.manage"
 SIGN = "features.sign"  # decision 36 (S1): turn a client's chosen set into a signed file
+SUSPEND = "clients.suspend"  # design/phase-3.md §4 (PR 3i): a suspend or un-suspend request
 READERS = (PERMISSION, SIGN)  # who may read requests and files (with a client reader)
 
 
@@ -141,10 +142,11 @@ class SigningKey(BaseModel):
 class SigningRequest(BaseModel):
     """A request to sign a features file for a client (design/signer.md §4). ``web`` writes it (a person's ``sign``,
     after a fresh step-up checked at that moment); the system writes ``renewal``; the host command ``features_key
-    rotate`` writes ``rotation`` (P-ROT, design/signer.md §6.2); ``suspend`` and ``unsuspend`` come with the CLIENT LOCK
-    epic's suspension, 3i). The Celery argument is its id only. The signer
-    re-reads it, re-checks everything (``features.signer``) and alone writes ``hold_started_at``, ``risky``, the
-    outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a step-up)."""
+    rotate`` writes ``rotation`` (P-ROT, design/signer.md §6.2); ``suspend`` and ``unsuspend`` are written by the
+    suspension (``features.suspension``, PR 3i), with the client's status, in one transaction. The Celery argument is
+    its id only. The signer re-reads it, re-checks everything (``features.signer``) and alone writes
+    ``hold_started_at``, ``risky``, the outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a
+    step-up)."""
 
     class Kind(models.TextChoices):
         SIGN = "sign"

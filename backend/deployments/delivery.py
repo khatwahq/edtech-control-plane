@@ -18,8 +18,9 @@ the client's newest deliverable file, never on a server that mismatched that fil
 **Who delivers.** A person (``features.sign``, a client and a server reader, step-up ``features.deliver``: ``request``),
 and the default worker's tick (``tick``): a renewal the signer signed (``renewal``, then ``renewal_retry`` every hour
 until it is confirmed: a new delivery of the same bytes, which an equal version makes a no-op on the server), and a file
-signed after its signing hold (``hold_release``, once). A lost session ends as ``unknown`` and is never retried
-automatically, except by the renewal's hourly retry. A rotation's paired file is never delivered here: delivering a
+signed after its signing hold (``hold_release``, once; a suspend or un-suspend file then ``suspension_retry`` every
+hour until it is confirmed, PR 3i). A lost session ends as ``unknown`` and is never retried
+automatically, except by those hourly retries. A rotation's paired file is never delivered here: delivering a
 rotation file with its first new-key file in one call is not agreed with the platform (P-ROT Q7(b)).
 
 **Pre-checks** (``check_delivery``, again in the ssh-worker before it connects): the client is not archived; the
@@ -837,17 +838,24 @@ def _deliver_automatically(now) -> None:
             logger.exception("automatic delivery of file %s failed in the tick", candidate.pk)
 
 
+SUSPENSION_KINDS = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+
+
 def _due(file: FeatureFile, server: Server, renewal: bool, now) -> str:
     """The trigger of an automatic delivery of ``file`` to ``server`` now, or "": the first one for a renewal or a
-    held file; then, for a renewal only, one every hour after the last ended unconfirmed."""
+    held file; then, for a renewal and for a suspend or un-suspend file (PR 3i, design/phase-3.md §4.4: the panel
+    retries until the suspension is done), one every hour after the last ended unconfirmed."""
     # guard: unscoped-ok: the deliveries of this file to this server (a system read)
     last = FeatureDelivery.objects.filter(file=file, server=server).order_by("-created_at").first()
     if last is None:
         return T.RENEWAL if renewal else T.HOLD_RELEASE
-    if not renewal or last.state not in TERMINAL or last.state == D.CONFIRMED:
+    suspension = file.request.kind in SUSPENSION_KINDS
+    if not (renewal or suspension) or last.state not in TERMINAL or last.state == D.CONFIRMED:
         return ""
     ended = last.finished_at or last.created_at
-    return T.RENEWAL_RETRY if now - ended >= RETRY_EVERY else ""
+    if now - ended < RETRY_EVERY:
+        return ""
+    return T.RENEWAL_RETRY if renewal else T.SUSPENSION_RETRY
 
 
 def _start(client: Client, file: FeatureFile, server: Server, trigger: str, now) -> None:
@@ -923,3 +931,9 @@ def tick(now=None) -> None:
         except Exception:
             logger.exception("a step of the features delivery tick failed")
     chain_events()
+    from . import suspension  # here: suspension reads this module
+
+    try:
+        suspension.watch(now)  # PR 3i: "suspension pending" and its alert, after this tick's confirmations
+    except Exception:
+        logger.exception("the suspension watch of the features delivery tick failed")

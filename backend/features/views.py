@@ -11,6 +11,10 @@ roles, PR 3d's open decision); the client routes also need a client reader. Ever
 | ``/api/features/packages/<id>/archive/``, ``restore/`` | | archive, restore | |
 | ``/api/clients/<id>/package/`` | the package the client is meant to have (not delivered) | choose | |
 | ``/api/clients/<id>/package/reapply/`` | | move it to the package's current version | |
+| ``/api/clients/<id>/suspend/``, ``unsuspend/`` | | suspend or un-suspend (``clients.suspend``, step-up; PR 3i) | |
+
+The suspension's state ("suspension pending" and the rest) is read from ``/api/clients/<id>/suspension/``
+(``deployments``: it needs what each server reports).
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from rest_framework.views import APIView
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import catalog, services, signing
+from . import catalog, services, signing, suspension
 from .exceptions import StaleVersion
 from .models import PERMISSION, READERS, SIGN, ChosenPackage, FeatureFile, Package, SignEvent, SigningRequest
 from .serializers import (
@@ -37,6 +41,7 @@ from .serializers import (
     ReapplySerializer,
     SigningRequestSerializer,
     SignSerializer,
+    SuspendSerializer,
     VersionSerializer,
 )
 
@@ -398,3 +403,46 @@ class RequestCancelView(_RequestView):
             raise NotFound
         row = signing.cancel(request.user, row, request=request._request)
         return Response(_requests_data(request, row))
+
+
+# --- suspension (design/phase-3.md §4; PR 3i) -------------------------------------------------------------------------
+
+
+class _ClientSuspendView(APIView):
+    """``clients.suspend`` and a client reader. The answer is the request and the client's new status and version; the
+    screen then reads ``/api/clients/<id>/suspension/`` for the state."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(suspension.PERMISSION), _Holds(*CLIENT_READERS)]
+
+    def _act(self, request, pk, action):
+        data = _valid(SuspendSerializer, request)
+        reader = _client_reader(request.user) or CLIENT_READERS[0]
+        client = Client.objects.for_user(request.user, reader).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        try:
+            row = action(request.user, client, reason=data["reason"], version=data.get("version"),
+                         request=request._request)  # fmt: skip
+        except StaleVersion as exc:
+            current = Client.objects.for_user(request.user, reader).filter(pk=pk).values("version", "status").first()
+            exc.extra = {"version": (current or {}).get("version", 0), "current": current or {}}
+            raise
+        client = Client.objects.for_user(request.user, reader).get(pk=pk)
+        return Response(
+            {
+                "client": {"id": str(client.pk), "status": client.status, "version": client.version},
+                "request": {"id": str(row.pk), "kind": row.kind, "state": row.state},
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+
+class ClientSuspendView(_ClientSuspendView):
+    def post(self, request, pk):
+        return self._act(request, pk, suspension.suspend)
+
+
+class ClientUnsuspendView(_ClientSuspendView):
+    def post(self, request, pk):
+        return self._act(request, pk, suspension.unsuspend)
