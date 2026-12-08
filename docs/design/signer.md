@@ -108,7 +108,7 @@ server is never mistaken for a first file.
 Today a server trusts exactly one key, its `FEATURES_PUBLIC_KEY`, and changing it is a root deploy.
 
 - **The proposal (P-ROT, for the platform):** a **signed rotation file**, `edtech-features-rotation/1`. Its payload is
-  `{client, old_fingerprint, new_public_key, new_fingerprint, issued_at, not_before}`, signed by the **currently
+  `{client, old_fingerprint, new_public_key, new_fingerprint, issued_at, not_before, expires_at}`, signed by the **currently
   trusted** key.
 - **What the installer does:**
   - It verifies the signature against the key it trusts now, the client, and that `old_fingerprint` matches.
@@ -119,7 +119,8 @@ Today a server trusts exactly one key, its `FEATURES_PUBLIC_KEY`, and changing i
     - `/etc/edtech/features/trusted_key.pub` (root:root 0644, inside the read-only folder mounted into `django` and
       `worker`). **The platform's runtime verifier reads this file**, so `django` and `worker` accept the new key's
       files with no deploy.
-  - `FEATURES_PUBLIC_KEY` in the env is used **only** when no rotation has ever happened. After the first rotation,
+  - The runtime prefers `trusted_key.pub` whenever it exists; `FEATURES_PUBLIC_KEY` in the env is used **only** when
+    no rotation has ever happened. After the first rotation,
     the installer writes a marker with the trusted fingerprint in **both** places: `/var/lib/edtech/features/rotated`
     (for the installer) and `/etc/edtech/features/rotated` (root:root 0644, in the mounted folder, so the runtime can
     read it). If either marker exists and a trusted-key file is missing or does not match it, the installer refuses
