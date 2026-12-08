@@ -525,6 +525,7 @@ APPS = {
     "remote",
     "features",
     "deployments",
+    "crm",
     "finance",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
@@ -891,6 +892,14 @@ ALLOWED_CREDENTIAL_LIKE_FIELDS = {
     # rebuilt from them (design/observability.md §11, decision 33)
     ("monitoring", "key_id"),
     ("monitoring", "secret_sha256"),
+    # phase 4 PR C1 (docs/design/crm.md §2.6): a prospect's phone, WhatsApp and email, which are personal data, not
+    # credentials, encrypted under DATA_KEK like a TOTP seed (vault.services.encrypt): which ring key, the nonce, the
+    # ciphertext. Their keyed digests are named *_digest and need no exception.
+    *(
+        ("crm", f"{contact}_{part}")
+        for contact in ("phone", "whatsapp", "email")
+        for part in ("key_version", "nonce", "ciphertext")
+    ),
 }
 _CREDENTIAL_NAME = re.compile(
     r"pass|secret|token|private|credential|cert|otp|seed|cookie|pem|nonce|cipher|hmac|apikey|api_key|access_key"

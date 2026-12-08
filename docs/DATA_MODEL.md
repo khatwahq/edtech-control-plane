@@ -188,6 +188,14 @@ O1 adds entered inventory facts to fleet and the outside probe. Reported facts a
 | --- | --- | --- |
 | `Client` (added) | support_whatsapp_url (64 characters, null = not set; never "", a check constraint) | `https://chat.whatsapp.com/<invite code>` only (20 to 24 letters and digits). Set or cleared with `clients.manage` on the client's version; read on the client's detail by any client reader. Audited as `clients.created`/`clients.updated` with `support_whatsapp: "set"`/`"cleared"`, never the link: a join credential for the support group (SECURITY_AND_PERMISSIONS.md §6.2k) |
 
+### CRM prospects as built (phase 4 PR C1, app `crm`; docs/design/crm.md §2)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Stage` | slug (unique, fixed), name, order, color (`neutral`, `info`, `primary`, `warning`, `success`, `danger`), kind (`open`/`won`/`lost`), is_active, is_system | seeded (the note's neutral default): `new`, `contacted`, `qualified`, `demo_scheduled`, `demo_done`, `offer_sent`, `negotiating`, then the system stages `converted` (won) and `lost`. A check constraint: exactly those two are not open, keep their slugs and stay active. Editing is PR C7 |
+| `LostReason` | slug, name, order, requires_description, is_active | seeded: `not_interested`, `price`, `chose_other_provider`, `no_response`, `not_a_fit`, `timing`, `other` (requires a description) |
+| `Source` | slug, name, order, is_active | seeded: `referral`, `facebook`, `instagram`, `whatsapp`, `website`, `event`, `outreach`, `other` |
+| `Prospect` | name, brand_name, subject, → Source (by slug), notes, → Stage (by slug), → assignee (StaffUser, nullable: the `own` owner field), → created_by, → LostReason (by slug), lost_description, lost_at, → converted_client (`fleet.Client`, unique), converted_at, → converted_by, phone / whatsapp / email (each `*_key_version`, `*_nonce`, `*_ciphertext` under DATA_KEK and a keyed `*_digest`), version | check constraints: the lost reason and time exactly on the `lost` stage (and no description elsewhere); the converted client and time exactly on `converted` (so nothing reaches `converted` before the conversion, PR C6); each contact stored whole or not at all. `PROTECT` everywhere: never deleted. `fleet` keeps no field pointing back |
 ### Finance as built (PR F1, app `finance`; design/finance.md §1.1)
 
 F1 builds the contract part only: no invoice, payment, monthly report, server cost or dashboard yet (PRs F2 to F8).
