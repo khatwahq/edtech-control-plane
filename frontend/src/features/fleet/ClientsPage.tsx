@@ -137,14 +137,6 @@ function tabOf({ stage, status }: Values): string {
   );
 }
 
-function statusVariant(status: string) {
-  return status === "active"
-    ? "success"
-    : status === "suspended"
-      ? "orange"
-      : "secondary";
-}
-
 /** One tab's count: the same search and filters, one row (the server's `count`). */
 function useTabCount(
   values: Values,
@@ -483,11 +475,8 @@ export function ClientsPage() {
         accessorFn: (client) => client.status,
         meta: { label: "Status", hideable: true },
         header: "Status",
-        cell: ({ row: { original: client } }) => (
-          <Badge variant={statusVariant(client.status)}>
-            {labelOf(CLIENT_STATUS_LABELS, client.status)}
-          </Badge>
-        ),
+        // the same truth as the sheet (Supervisor 22:35): "Suspension pending" until the file is installed everywhere
+        cell: ({ row: { original: client } }) => <ClientStatusBadge client={client} />,
       },
       {
         id: "policy",

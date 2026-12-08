@@ -48,6 +48,25 @@ async function openClient(user: ReturnType<typeof userEvent.setup>) {
 const SUSPENDER = meWith("clients.view", "clients.suspend");
 
 describe("Suspending a client", () => {
+  it("the clients list shows Suspension pending, not Suspended, until the file is installed (Supervisor 22:35)", async () => {
+    renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, HELD));
+    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
+    await waitFor(() => expect(within(row).getByText("Suspension pending")).toBeInTheDocument());
+    expect(within(row).queryByText("Suspended")).toBeNull();
+  });
+
+  it("the clients list shows Suspended once done, and the plain status for a client never suspended", async () => {
+    renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, { ...SENT, state: "suspended" }));
+    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
+    expect(await within(row).findByText("Suspended")).toBeInTheDocument();
+  });
+
+  it("the clients list shows Un-suspension pending while the un-suspend is not installed", async () => {
+    renderApp("/clients", meWith("clients.view"), serve(CLIENT, { ...HELD, status: "active", state: "unsuspension_pending" }));
+    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
+    await waitFor(() => expect(within(row).getByText("Un-suspension pending")).toBeInTheDocument());
+  });
+
   it("a client reader sees the pending state and why, and no Suspend button", async () => {
     const user = userEvent.setup();
     renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, HELD));
