@@ -26,6 +26,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
+import { ClientDeployments } from "@/features/deployments/ClientDeployments";
+import { deployReaders } from "@/components/layout/navigation";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
@@ -181,6 +183,7 @@ function ClientSheet({
   const me = useMe();
   const readsBusiness = hasPermission(me, "clients.business_metrics");
   const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
+  const readsDeployments = deployReaders.some((key) => hasPermission(me, key)); // the Deployments tab (PR 3g)
   // Every section stays mounted (the inactive ones hidden), so a choice or a form in progress survives a tab switch.
   const [section, setSection] = useState("details");
   return (
@@ -300,6 +303,7 @@ function ClientSheet({
                 </TabsTrigger>
                 <TabsTrigger value="releases">Releases</TabsTrigger>
                 {managesPackages && <TabsTrigger value="package">Package</TabsTrigger>}
+                {readsDeployments && <TabsTrigger value="deployments">Deployments</TabsTrigger>}
               </TabsList>
               <TabsContent
                 value="details"
@@ -344,7 +348,8 @@ function ClientSheet({
                   <Detail label="Version">{client.version}</Detail>
                 </dl>
                 <p className="text-xs text-muted-foreground">
-                  Shown only: nothing enforces update eligibility yet.
+                  Enforced by the deploy engine: a client that may not receive
+                  updates gets no deployment.
                 </p>
                 {client.stage === "live" && client.status === "active" && (
                   <p
@@ -374,6 +379,11 @@ function ClientSheet({
               {managesPackages && (
                 <TabsContent value="package" forceMount hidden={section !== "package"}>
                   <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
+                </TabsContent>
+              )}
+              {readsDeployments && (
+                <TabsContent value="deployments" forceMount hidden={section !== "deployments"}>
+                  <ClientDeployments client={client} />
                 </TabsContent>
               )}
             </Tabs>

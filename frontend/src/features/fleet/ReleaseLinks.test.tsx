@@ -161,7 +161,7 @@ describe("Client panel: update eligibility", () => {
     const panel = await openClient(user);
     expect(panel.getByText(badge)).toBeVisible();
     expect(panel.getByText(new RegExp(sentence.replace(/[.:]/g, "\\$&")))).toBeVisible();
-    expect(panel.getByText("Shown only: nothing enforces update eligibility yet.")).toBeVisible();
+    expect(panel.getByText("Enforced by the deploy engine: a client that may not receive updates gets no deployment.")).toBeVisible();
   });
 });
 
