@@ -250,7 +250,7 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 | `DATA_KEK` (TOTP seeds, the audit chain) | yes | yes | **no** | **no** |
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
-| Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | no | no |
+| Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | the mirror's bcrypt **hash** only (keeps its htpasswd line) | no |
 | write access to Zot's htpasswd file and its generated config (per-deploy pull passwords, access rules; the `zot-auth` volume) | no | no | yes | no |
 | GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |
 | webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only | DB only |
@@ -270,8 +270,22 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   the database), and generates Zot's `config.json` from `deploy/zot/config.json` (git) and the clients, at start, when
   a client is added, archived or restored, and every 10 minutes. Zot reads one htpasswd file only (check V7), so the
   `mirror` account's hash sits in the file the ssh-worker writes, and the ssh-worker also writes Zot's whole config: a
-  compromised ssh-worker can give itself push rights (T6). Option B (P10) is what limits that. The `worker` gets the
-  `mirror` password and the `registry` network with the mirror PR; today it holds neither.
+  compromised ssh-worker can give itself push rights (T6). Option B (P10) is what limits that.
+
+  **The GHCR mirror, as built** (decision 34; the mirror PR; SECURITY_AND_PERMISSIONS.md §4.3). The `worker` (and no
+  other service: `PANEL_SERVICE=worker` in compose, and production settings refuse the credentials anywhere else) holds
+  `REGISTRY_MIRROR_PASSWORD` (the `mirror` account: `read`+`create` on `edtech/**`, no `update` or `delete`) and the
+  optional `GHCR_USERNAME`/`GHCR_TOKEN` (read-only packages). It joins the `registry` network and pushes to
+  `http://zot:5000`, never through the edge. `release.mirror` (`releases.tasks.mirror_release`, the release id only)
+  re-fetches `release.json` from GitHub, checks every ref against the platform's namespace and the expected
+  repositories, copies each image **by digest** with `skopeo` (Debian's package in the backend image, an argv list,
+  the credentials in a 0600 auth file on the tmpfs, deleted after), reads the digest back and never overwrites a tag.
+  The ssh-worker gets only the mirror's bcrypt hash (`REGISTRY_MIRROR_HTPASSWD_HASH`) and keeps Zot's `mirror` line
+  equal to it at start and on every sync, so a rebuilt `zot-auth` accepts the mirror again; a hash gives it no push
+  right it did not already have. **The worker's egress now includes** `ghcr.io`, `pkg-containers.githubusercontent.com`
+  (GHCR's layers, reached by skopeo) and `release-assets.githubusercontent.com` (the `release.json` download), besides
+  `api.github.com`, SMTP and Telegram (decision 34, D6; the hosts are from GitHub's documentation, to confirm on the
+  staging server).
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.
 - **Fixed egress IP.** It goes into the `from="<cp IP>"` option of each server's edtech-ops (and bootstrap) key line.

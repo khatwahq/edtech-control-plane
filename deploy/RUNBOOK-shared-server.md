@@ -159,7 +159,10 @@ git log -1 --format='%H %s'
 
 ## 4. Generate the secrets
 
+`apache2-utils` gives `htpasswd`, which makes the registry mirror's password hash (deploy/RUNBOOK.md step 8):
+
 ```sh
+apt-get install -y apache2-utils
 cd /opt/control-plane
 deploy/scripts/generate-secrets.sh
 ```

@@ -121,9 +121,20 @@ def test_a_stop_never_shows_the_value(deploy):
 # --- check-env.sh --------------------------------------------------------------------------------------------------
 
 
+def mirror_secret() -> tuple[str, str]:
+    """A throwaway mirror password and its bcrypt hash, made at run time (as generate-secrets.sh makes them)."""
+    import bcrypt
+
+    password = secrets.token_urlsafe(32)
+    return password, bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=4)).decode()
+
+
 def valid_env() -> dict[str, str]:
     """A complete env file's settings with throwaway values made at run time (none is committed)."""
+    mirror_password, mirror_hash = mirror_secret()
     return {
+        "REGISTRY_MIRROR_PASSWORD": mirror_password,
+        "REGISTRY_MIRROR_HTPASSWD_HASH": f"'{mirror_hash}'",
         "DJANGO_SECRET_KEY": secrets.token_urlsafe(48),
         "DATA_KEK": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "DATA_KEK_ID": "1",

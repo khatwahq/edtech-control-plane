@@ -28,7 +28,26 @@ SSH_WORKER_NEVER = (
     "TELEGRAM_BOT_TOKEN",
     "TELEGRAM_CHAT_ID",
     "RELEASES_GITHUB_TOKEN",
+    # the mirror's credentials (decision 34; releases.mirror): the default worker's only
+    "GHCR_USERNAME",
+    "GHCR_TOKEN",
+    "REGISTRY_MIRROR_PASSWORD",
 )
+# The GHCR mirror (decision 34; releases.mirror): only the default worker (PANEL_SERVICE=worker in
+# deploy/compose.prod.yml) holds the GHCR credential and the registry's `mirror` password. web, beat, migrate and the
+# ssh-worker never do, so a compose edit that hands them over (to x-backend-env, say) stops the service at start.
+# The ssh-worker holds the mirror's bcrypt HASH only (it keeps Zot's htpasswd line); nobody else needs it.
+PANEL_SERVICE = os.environ.get("PANEL_SERVICE", "")
+MIRROR_CREDENTIALS = ("GHCR_USERNAME", "GHCR_TOKEN", "REGISTRY_MIRROR_PASSWORD")
+if PANEL_SERVICE not in ("", "worker"):
+    raise ImproperlyConfigured("PANEL_SERVICE must be empty or worker")
+if PANEL_SERVICE == "worker" and SSH_WORKER:
+    raise ImproperlyConfigured("PANEL_SERVICE=worker is the default worker; the ssh-worker (SSH_KEK set) is not")
+_mirror_held = [name for name in MIRROR_CREDENTIALS if os.environ.get(name)]
+if _mirror_held and not SSH_WORKER and PANEL_SERVICE != "worker":
+    raise ImproperlyConfigured(f"only the worker (PANEL_SERVICE=worker) may have: {', '.join(_mirror_held)}")
+if os.environ.get("REGISTRY_MIRROR_HTPASSWD_HASH") and not SSH_WORKER:
+    raise ImproperlyConfigured("REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker (SSH_KEK set) only")
 if SSH_WORKER:
     _ssh_kek = parse_kek(SSH_KEK, "SSH_KEK")
     if _ssh_kek.startswith(b"dev-only"):

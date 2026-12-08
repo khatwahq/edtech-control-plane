@@ -277,24 +277,47 @@ Built: Zot in `deploy/compose.prod.yml`, `deploy/zot/config.json`, the edge's re
 nginx template), the htpasswd writer and the generated access rules in the ssh-worker (`remote.registry`), the reserved
 slugs, and checks V1-V7 on a throwaway Zot (`deploy/zot/check.sh`; results in design/registry.md §4). Left:
 
-- **The mirror PR restores the mirror's hash.** After a rebuild or a restore, `zot-auth` has no `mirror` line. The
-  mirror PR writes it from the mirror password in the `worker`'s env (a bcrypt hash, through a path the ssh-worker
-  owns, or a one-shot command run by an Owner; to design there), gives the `worker` the `registry` network and pushes
-  on the internal address (`http://zot:5000`), never through the edge (1 MB body limit there).
-- **The mirror PR re-mirrors after a loss** (deploy/RESTORE.md): every tag a client is pinned to or a server runs.
 - **3f calls the writer.** `remote.registry.set_password(slug)` before `remote.services.deploy`, and
   `remote.registry.revoke(slug, password)` after it, whatever the result, in the same ssh-worker task; record
   `deployment.pull_password_revoked` (no password) from the result. Nothing is wired today.
 - **V5 on a real server.** deploy.sh's `docker login --password-stdin` and pull against the registry, on the staging
   server, before the first client deploy. The local check could not run docker against the throwaway Zot.
-- **V8 hosts into decision 34 and the guards.** The mirror PR confirms `pkg-containers.githubusercontent.com` (GHCR
-  layers) and `release-assets.githubusercontent.com` (release assets), both from GitHub's docs, and adds them with
-  `ghcr.io` to the import-linter contract and the network guard for the `worker` only.
+- **V8 on the staging server.** The mirror PR added `ghcr.io`, `pkg-containers.githubusercontent.com` (GHCR layers)
+  and `release-assets.githubusercontent.com` (the `release.json` download) to the import-linter contract and the
+  network guard, for the worker's `releases.mirror` only. They are from GitHub's docs: the PR sent no request to them.
+  To confirm on the staging server with the first mirror (deploy/RUNBOOK.md step 18b): a download that redirects
+  elsewhere fails as `redirect`, and skopeo's layer host shows in a failed copy. A different host is a change to
+  decision 34 first.
 - **A Caddy rate limit, if wanted.** Stock Caddy has none; Zot's limit (20 requests a second over all clients) and its
   CPU cap stand in on a standalone server. A per-address limit needs a Caddy build with the rate-limit plugin (a new
   supply-chain item: owner's call).
 - **Zot updates.** The image is pinned by digest (v2.1.24-nonroot); a new Zot release is a PR that re-runs
   `deploy/zot/check.sh` against the new image.
+
+### From: The mirror PR, decision 34 (recorded 2026-12-08)
+
+Built: `release.mirror` (`releases.tasks.mirror_release` on the worker; `releases.mirror` for GitHub and skopeo,
+`releases.mirroring` for the rules), the `releases.manage` trigger (`POST /api/releases/<id>/mirror/`), the host
+commands `mirror_release <tag>` and `mirror_needed`, `ReleaseImage` and the release's mirror fields, the audit events
+`release.mirror_requested`, `release.mirrored` and `release.mirror_refused` and their alerts, skopeo 1.18.0 from
+Debian's packages in the backend image, the worker's credentials (`GHCR_USERNAME`, `GHCR_TOKEN`,
+`REGISTRY_MIRROR_PASSWORD`; refused in every other service) and the `registry` network, and the mirror's hash
+(`REGISTRY_MIRROR_HTPASSWD_HASH`, ssh-worker only) kept in htpasswd at start and on every sync. Tested with GitHub and
+skopeo faked; the local check ran Debian's skopeo against local OCI layouts only (its flags, the digest it writes and
+reads back, the signature policy), with no registry. Left:
+
+- **The first real mirror on the staging server**, which also settles V8 (above) and Q4 (which GHCR credential
+  works): deploy/RUNBOOK.md step 18b.
+- **A release whose clients are added later.** The platform's `build-client` workflow rewrites a release's
+  `release.json` to add a client. The mirror records the file's sha256 at its first success and refuses a different
+  file afterwards (§4.3 rule 1), so a client built later for an already mirrored release is refused as
+  `release_json_changed` (critical alert) until the owner decides how such a change is accepted (Decisions to confirm
+  in the mirror PR).
+- **No automatic retry.** A failed mirror opens a warning alert and waits for someone to ask again (WORKFLOWS.md §1
+  step 8 planned three retries).
+- **Time limit.** A run copies the backend and two images per client, 20 minutes at most per image, inside the
+  worker's 30-minute task limit (CELERY_TASK_TIME_LIMIT): with many new clients the first mirror of a release may need
+  `mirror_release` from the host, which has no Celery limit.
 
 ### From: Phase 3 PR 3d, the package part without signing (recorded 2026-12-08)
 

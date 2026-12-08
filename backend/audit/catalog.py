@@ -272,6 +272,29 @@ _register(
 )
 _register("release.withdraw", "Release withdrawn", "release_id")
 _register("release.restore", "Release restored", "release_id")
+# The GHCR mirror (decision 34; releases.mirroring). The tag, the panel's registry paths and the digests are public
+# facts of the release; never a credential, a URL, a response or skopeo's output.
+_register("release.mirror_requested", "Mirror of a release into the registry requested", "release_id", "tag")
+_register(
+    "release.mirrored",
+    "Release images mirrored into the registry by digest",
+    "release_id",
+    "tag",
+    "repositories",
+    "digests",
+    "copied",
+    "present",
+    "skipped_clients",
+)
+_register(
+    "release.mirror_refused",
+    "Mirror of a release refused or failed (integrity: refused by a mirror rule; critical alert)",
+    "release_id",
+    "tag",
+    "integrity",
+    "repository",
+    "digest",
+)
 
 # --- alerts and their messages (notifications, phase 3 PR 3a) --------------------------------------------------------
 # The kind, severity and subject of an alert, and the channel, event and fixed error code of a message: never a text,

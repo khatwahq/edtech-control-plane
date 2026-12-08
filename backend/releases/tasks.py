@@ -4,8 +4,8 @@ from contextlib import suppress
 
 from celery import shared_task
 
-from . import services
-from .exceptions import CoolingDown, PollFailed
+from . import mirror, mirroring, services
+from .exceptions import CoolingDown, NotFound, PollFailed
 
 
 @shared_task(ignore_result=True)
@@ -14,3 +14,13 @@ def poll_releases() -> None:
     (a fixed code); there is no retry until the next run."""
     with suppress(CoolingDown, PollFailed):
         services.poll(services.SYSTEM)
+
+
+@shared_task(ignore_result=True)
+def mirror_release(release_id: str) -> None:
+    """The GHCR mirror of one release (releases.mirroring), on the default queue: the ``worker``, the one service with
+    the GHCR credential and the registry's ``mirror`` password. The argument is the release id only; there is no
+    result. A refusal or a failure is recorded (audit, alert, the release's ``mirror_state``) and not retried here:
+    a holder of ``releases.manage`` asks again once the cause is fixed."""
+    with suppress(mirroring.Refused, mirror.MirrorError, NotFound):
+        mirroring.run(release_id, mirroring.SYSTEM)

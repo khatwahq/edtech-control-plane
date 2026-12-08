@@ -8,6 +8,7 @@ there is no DELETE route.
 | ``/api/releases/<id>/`` | releases.view or releases.manage | |
 | ``/api/releases/poll/`` | releases.view or releases.manage (poll state) | releases.manage (poll; 60 s cooldown) |
 | ``/api/releases/<id>/withdraw/``, ``restore/`` | | releases.manage (with ``version``) |
+| ``/api/releases/<id>/mirror/`` | | releases.manage (queues the GHCR mirror on the worker; 202) |
 
 A withdraw or restore names the ``version`` it was made on: missing, 428 ``version_required``; stale, 409
 ``stale_version`` with the current ``version`` and state (``current``).
@@ -15,6 +16,7 @@ A withdraw or restore names the ``version`` it was made on: missing, 428 ``versi
 
 from __future__ import annotations
 
+from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
@@ -23,8 +25,8 @@ from rest_framework.views import APIView
 
 from rbac import services as rbac
 
+from . import mirroring, services
 from . import serializers as s
-from . import services
 from .exceptions import StaleVersion
 from .models import RELEASE_READERS, Release, ReleasePollState
 
@@ -133,3 +135,14 @@ class WithdrawView(_ReleasesView):
 
 class RestoreView(WithdrawView):
     withdraw = False
+
+
+class MirrorView(_ReleasesView):
+    """Asks the worker to mirror the release's images into the registry (decision 34). The run itself is audited and
+    alerts on its own; this answer says only that it was queued."""
+
+    def post(self, request, pk):
+        _valid(s.EmptySerializer, request)
+        release = self._release(request, pk, "releases.manage")
+        release = mirroring.request_mirror(request.user, release, request=request._request)
+        return Response({"queued": True, "release": s.ReleaseSerializer(release).data}, status=status.HTTP_202_ACCEPTED)

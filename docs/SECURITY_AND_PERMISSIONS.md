@@ -283,6 +283,47 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   one (20 requests a second over all clients) and its container is capped at half a CPU; on a shared server host nginx
   also limits per address (`deploy/nginx/registry.conf.template`).
 
+**As built in the mirror PR (decision 34; `releases.mirror`, `releases.mirroring`).**
+
+- **Who holds which credential.**
+
+  | Credential | Held by | Never in |
+  | --- | --- | --- |
+  | `REGISTRY_MIRROR_PASSWORD` (the `mirror` account) | `worker` env (`PANEL_SERVICE=worker`) | `web`, `beat`, `migrate`, the ssh-worker: production settings refuse it there |
+  | `GHCR_USERNAME`, `GHCR_TOKEN` (read-only packages; optional, empty = anonymous reads of public packages) | `worker` env | the same |
+  | `REGISTRY_MIRROR_HTPASSWD_HASH` (the bcrypt hash of the mirror password) | ssh-worker env | every other service (refused) |
+  | `RELEASES_GITHUB_TOKEN` (read-only; the release poll and the mirror's re-fetch) | `web`, `worker`, `beat` (as before) | the ssh-worker |
+
+  `deploy/scripts/generate-secrets.sh` makes the mirror password and its hash together (cost 6, like the per-deploy
+  passwords: the password is 256 random bits); `add-mirror-secret.sh` adds them to an existing env file. The GHCR token
+  is entered by the Owner. **Q4's recommendation** (unverified which works): a fine-grained token or a GitHub App, if
+  it can read the platform's private GHCR packages; otherwise a classic token with only `read:packages`; in the
+  worker's env only, rotated every 90 days (deploy/RUNBOOK.md, "The GHCR mirror").
+- **The mirror's hash in htpasswd.** The ssh-worker keeps the `mirror` line equal to `REGISTRY_MIRROR_HTPASSWD_HASH`
+  when it starts and on every sync (`remote.registry.sync_access`), so after a rebuild or a restore the mirror logs in
+  again without anyone typing a password. A hash is not the password: the ssh-worker gains no push right from it (it
+  could already replace the line, above).
+- **The rules, as enforced.** (1) Only the tag is read from the `Release` row; the release and its `release.json`
+  asset are fetched from `api.github.com` with the read-only token, the download follows one redirect, to
+  `release-assets.githubusercontent.com` only, without the token. The file's sha256 is recorded on the first successful
+  mirror (`Release.release_json_sha256`; nothing earlier stores it) and a later different file is refused. (2) Every
+  `ref` must be `ghcr.io/<owner of RELEASES_GITHUB_REPO>/<repo>@sha256:<64 hex>` with the entry's `digest` equal to
+  it, and `<repo>` must be `edtech-backend` or the frontend or dashboard of the client it is listed under; a client of
+  `release.json` that is not one of the panel's clients (archived, unknown or a reserved name) is not copied at all. (3)
+  `skopeo copy --all --preserve-digests` by digest to `edtech/<repo>:<tag>` on `http://zot:5000`; a tag that exists
+  with the same digest is left alone, with another digest refused; after a copy the digest is read back (sha256 of the
+  manifest's bytes) and compared. skopeo runs with the panel's signature policy (sources from `ghcr.io` only; the
+  digest is the integrity check here, the signature is P10's) and the panel's `registries.conf` (no mirror or alias).
+- **Refusals and alerts.** A rule's refusal (`foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`,
+  `release_json_changed`, an invalid or other-version `release.json`) opens a **critical** alert and records
+  `release.mirror_refused` (`integrity: true`); a failure (network, configuration, a copy Zot refused) a **warning**
+  alert, the same event with `integrity: false`, and no automatic retry. Success records `release.mirrored` with the
+  tag, repositories and digests, and `ReleaseImage` rows. No detail, log line, task argument or result carries a
+  credential (tests/releases/test_mirror.py).
+- **Who triggers it.** A holder of `releases.manage` (`POST /api/releases/<id>/mirror/`, audited
+  `release.mirror_requested`; a withdrawn release is refused), or an Owner on the host (`mirror_release <tag>`,
+  `mirror_needed`, run in the `worker` container). Nothing mirrors automatically on poll.
+
 Fallback if the reload proves unreliable in phase 2 (timing is **unverified**): a static password per account, rotated
 every 90 days, encrypted with `SSH_KEK`, sent at deploy time, revoked on offboarding. Adding or removing a client
 changes `accessControl`. Whether that needs a Zot restart is not in Zot's docs: **unverified**.
@@ -689,7 +730,7 @@ PR 2b registers two keys in `releases/permission_catalog.py`, scope `all`, not d
 | Permission | Allows |
 | --- | --- |
 | `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`) |
-| `releases.manage` | also start a poll now (`POST /api/releases/poll/`, at most once per 60 s across every caller), withdraw and restore a release (with its `version`) |
+| `releases.manage` | also start a poll now (`POST /api/releases/poll/`, at most once per 60 s across every caller), withdraw and restore a release (with its `version`); since the mirror PR, ask the worker to mirror a release's images into the registry (`POST /api/releases/<id>/mirror/`, 202; §4.3) |
 
 The design's `releases.sync` is `releases.manage` here, and `releases.withdraw` (dangerous in the design, because a
 withdrawal will stop deployments) is also `releases.manage` for now: a release gates nothing yet. When deployments
