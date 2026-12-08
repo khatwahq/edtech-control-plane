@@ -956,7 +956,7 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
 only**, **dangerous** (the 24 h grant wait, decision 32 B; losing it ends the holder's sessions), separate from
 `features.manage`, so one person can prepare packages and another sign them. Owners hold it through the system role.
 Two step-up purposes: **`features.sign`** (each signing request) and **`features.hold_cancel`** (an Owner cancelling a
-request). No screen yet: the sign action, the held requests and cancel come with screenshots in the screens PR.
+request). No screen in that PR: the sign action, the held requests and cancel came with the screens PR (§6.2m).
 
 | Action | Who | Server checks |
 | --- | --- | --- |
@@ -996,6 +996,23 @@ request). No screen yet: the sign action, the held requests and cancel come with
   `features.key_retired`, `features.key_external_added`. Ids, versions, key lists, fingerprints and the file's sha256;
   never a signature, a private key, a whole file or a reason's text. The hold notice (the critical alert
   `features.hold`, and the Owners' in-app notice and email) names the client, the change, the requester and the reason.
+
+### 6.2m The signer screens (phase 3 PR 3d-2b; decision 36)
+
+The client sheet's **Features file** tab, for holders of `features.manage` or `features.sign` with a client reader:
+the latest request's state, a banner for each held request (what it removes or suspends, who asked, the reason, when
+the hold ends in Cairo time, "Any Owner may cancel it"), and the requests and files lists. No list has an export, and
+no route returns a file's bytes (decision 22). The UI only hides; the server decides again.
+
+| Action | Who (UI) | Server checks |
+| --- | --- | --- |
+| "Sign features file" | shown to holders of `features.sign` only, for a client not archived | §6.2l's sign route, step-up `features.sign` |
+| read the chosen set to sign (`GET /api/clients/<id>/features/sign/`) | `features.sign` **and** a client reader | the same answer as the Package tab's, so a holder of `features.sign` without `features.manage` sees what it signs and the version the request names. `ChosenPackage` may now be listed with `features.sign` (only here and in the sign route's 409 answer, which before this gave such a holder version 0) |
+| "Cancel" on a held request | shown to Owners only, after a confirm dialog | §6.2l's cancel route, step-up `features.hold_cancel` |
+
+Two read-only fields on a request: `hold_ends_at` (while held: `hold_started_at` + `FEATURES_HOLD_MINUTES`) and
+`removed` (what the hold removes, as the signer told the Owners in its `features.hold_started` event). A file adds
+`package_name`. Never the hold's seal or the step-up session.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 

@@ -27,6 +27,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
+import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 
@@ -181,6 +182,8 @@ function ClientSheet({
   const me = useMe();
   const readsBusiness = hasPermission(me, "clients.business_metrics");
   const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
+  // the Features file tab: signing requests and signed files (features.manage or features.sign; decision 36)
+  const readsFeatureFiles = managesPackages || hasPermission(me, "features.sign");
   // Every section stays mounted (the inactive ones hidden), so a choice or a form in progress survives a tab switch.
   const [section, setSection] = useState("details");
   return (
@@ -300,6 +303,7 @@ function ClientSheet({
                 </TabsTrigger>
                 <TabsTrigger value="releases">Releases</TabsTrigger>
                 {managesPackages && <TabsTrigger value="package">Package</TabsTrigger>}
+                {readsFeatureFiles && <TabsTrigger value="features-file">Features file</TabsTrigger>}
               </TabsList>
               <TabsContent
                 value="details"
@@ -374,6 +378,11 @@ function ClientSheet({
               {managesPackages && (
                 <TabsContent value="package" forceMount hidden={section !== "package"}>
                   <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
+                </TabsContent>
+              )}
+              {readsFeatureFiles && (
+                <TabsContent value="features-file" forceMount hidden={section !== "features-file"}>
+                  <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
                 </TabsContent>
               )}
             </Tabs>

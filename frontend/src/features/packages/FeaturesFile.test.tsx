@@ -1,0 +1,303 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+
+import type { ClientDetail } from "@/features/fleet/fleetApi";
+import { STEP_UP_LABELS } from "@/features/auth/authApi";
+import type { ClientPackage } from "./packagesApi";
+import { refusalText } from "./refusals";
+import type { FeatureFile, SigningRequest } from "./signerApi";
+
+const CLIENT: ClientDetail = {
+  id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
+  support_until: null, contract_start: "2026-01-01", contract_end: null, notes: "", domain: "", version: 1,
+  pinned_release: null, pinned_release_tag: null, pin_attention: null,
+  update_eligibility: { allowed: true, reason: "support_active" },
+  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", contacts: [],
+};
+const CHOSEN: ClientPackage = {
+  client: "c1", version: 3, delivered: false, note: "",
+  chosen_package: {
+    package: { id: "p1", name: "Courses only", version: 2, archived: false }, package_version: 2, custom: false, outdated: false,
+    features: ["interactive_questions"], reason: "Signed the small plan", chosen_at: "2026-12-06T10:00:00Z",
+  },
+};
+const BASE: SigningRequest = {
+  id: "r1", client: "c1", kind: "sign", features: ["interactive_questions"], package: "p1", package_version: 2,
+  reason: "Customer asked for the small plan", requested_by: "signer@example.test", state: "pending", risky: null,
+  hold_started_at: null, hold_ends_at: null, removed: null, refusal: "", decided_at: null, created_at: "2026-12-08T10:00:00Z",
+};
+// 12:30 UTC is 14:30 in Cairo (UTC+2 in December): the banner must say the Cairo time, whatever the browser's zone
+const HELD: SigningRequest = {
+  ...BASE, id: "r2", state: "held", risky: true, hold_started_at: "2026-12-08T11:30:00Z", hold_ends_at: "2026-12-08T12:30:00Z",
+  removed: ["exams"], reason: "Contract ended for exams",
+};
+const FILE: FeatureFile = {
+  id: "f1", client: "c1", version: 1765190000, issued_at: "2026-12-08T10:00:00Z", expires_at: "2027-01-07T10:00:00Z",
+  enabled: ["interactive_questions", "lecture_chapters"], package: "p1", package_name: "Courses only", package_version: 2,
+  request: "r1", sha256: "0".repeat(64), state: "signed", signer_fingerprint: `sha256:${"ab".repeat(32)}`, created_at: "2026-12-08T10:00:00Z",
+};
+const OWNER_ROLE = { roles: [{ id: "r0", name: "Owner", is_system: true }] };
+
+type Handler = (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>;
+
+function serve(requests: SigningRequest[], files: FeatureFile[] = [], overrides: Handler = () => undefined): Handler {
+  return async (request, url) => {
+    const answer = await overrides(request, url);
+    if (answer) return answer;
+    if (url.pathname === "/api/clients/" && request.method === "GET") return Response.json(page([CLIENT]));
+    if (url.pathname === "/api/clients/c1/" && request.method === "GET") return Response.json(CLIENT);
+    if (url.pathname === "/api/clients/c1/package/" && request.method === "GET") return Response.json(CHOSEN);
+    if (url.pathname === "/api/clients/c1/features/sign/" && request.method === "GET") return Response.json(CHOSEN);
+    if (url.pathname === "/api/clients/c1/features/requests/") return Response.json({ results: requests });
+    if (url.pathname === "/api/clients/c1/features/files/") return Response.json({ results: files });
+    if (url.pathname === "/api/features/catalog/") return Response.json({ platform_source: "", platform_commit: "", features: [] });
+    return undefined;
+  };
+}
+
+async function openTab(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Client A" }));
+  const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
+  await user.click(panel.getByRole("tab", { name: "Features file" }));
+  await panel.findByRole("heading", { name: "Features file" });
+  return panel;
+}
+
+async function openSignDialog(user: ReturnType<typeof userEvent.setup>) {
+  const panel = await openTab(user);
+  await user.click(await panel.findByRole("button", { name: "Sign features file" }));
+  return within(await screen.findByRole("dialog", { name: "Sign the features file for Client A" }));
+}
+
+describe("The features file tab", () => {
+  it("is not offered without features.manage or features.sign, and asks nothing about signing", async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderApp("/clients", meWith("clients.view"), serve([]));
+    await user.click(await screen.findByRole("button", { name: "Client A" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
+    expect(panel.queryByRole("tab", { name: "Features file" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/features/"))).toEqual([]);
+  });
+
+  it("hides the sign button without features.sign (no disabled tease) but lists requests and files", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([BASE], [FILE]));
+    const panel = await openTab(user);
+    expect(await panel.findByRole("table", { name: "Signing requests" })).toBeVisible();
+    expect(panel.queryByRole("button", { name: /Sign features file/ })).toBeNull();
+  });
+
+  it("hides the sign button for an archived client", async () => {
+    const user = userEvent.setup();
+    const archived = { ...CLIENT, status: "archived" };
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+      url.pathname === "/api/clients/c1/" ? Response.json(archived) : url.pathname === "/api/clients/" ? Response.json(page([archived])) : undefined));
+    const panel = await openTab(user);
+    expect(await panel.findByText("No features file has been asked for this client yet.")).toBeVisible();
+    expect(panel.queryByRole("button", { name: /Sign features file/ })).toBeNull();
+  });
+
+  it("signs with a required reason, the chosen version and a fresh code for features.sign", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const purposes: string[] = [];
+    let proven = false;
+    let requests: SigningRequest[] = [];
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], async (request, url) => {
+      if (url.pathname === "/api/clients/c1/features/requests/") return Response.json({ results: requests });
+      if (url.pathname === "/api/auth/step-up/") {
+        purposes.push(((await request.json()) as { purpose: string }).purpose);
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/clients/c1/features/sign/" && request.method === "POST") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "features.sign" });
+        bodies.push(await request.json());
+        requests = [BASE];
+        return Response.json(BASE, { status: 202 });
+      }
+      return undefined;
+    }));
+    const dialog = await openSignDialog(user);
+    expect(await dialog.findByText("Courses only")).toBeVisible();
+    const send = dialog.getByRole("button", { name: "Ask the signer to sign" });
+    expect(send).toBeDisabled(); // the reason is required
+    await user.type(dialog.getByLabelText("Reason"), "   ");
+    expect(send).toBeDisabled(); // blank is no reason
+    await user.clear(dialog.getByLabelText("Reason"));
+    await user.type(dialog.getByLabelText("Reason"), "Customer asked for the small plan");
+    await user.click(send);
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    expect(stepUp.getByText(/Sign a features file/)).toBeVisible();
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Sign the features file/ })).toBeNull());
+    expect(purposes).toEqual(["features.sign"]);
+    expect(bodies).toEqual([{ version: 3, reason: "Customer asked for the small plan" }]);
+    const latest = within(await screen.findByLabelText("Latest request"));
+    expect(await latest.findByText("Waiting for the signer.")).toBeVisible();
+  });
+
+  it("answers a 409 with the panel's conflict message and sends the next try on the current version", async () => {
+    const user = userEvent.setup();
+    const bodies: { version: number }[] = [];
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], async (request, url) => {
+      if (url.pathname === "/api/clients/c1/features/sign/" && request.method === "POST") {
+        bodies.push((await request.json()) as { version: number });
+        if (bodies.length === 1) return apiError(409, "stale_version", { version: 4, current: { ...CHOSEN, version: 4 } });
+        return Response.json(BASE, { status: 202 });
+      }
+      return undefined;
+    }));
+    const dialog = await openSignDialog(user);
+    await user.type(await dialog.findByLabelText("Reason"), "Asked");
+    await user.click(dialog.getByRole("button", { name: "Ask the signer to sign" }));
+    expect(await dialog.findByText(/Someone else changed this meanwhile/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Ask the signer to sign" }));
+    await waitFor(() => expect(bodies.map((body) => body.version)).toEqual([3, 4]));
+  });
+
+  it("answers a 428 with the panel's out-of-date message", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+      url.pathname === "/api/clients/c1/features/sign/" && request.method === "POST" ? apiError(428, "version_required") : undefined));
+    const dialog = await openSignDialog(user);
+    await user.type(await dialog.findByLabelText("Reason"), "Asked");
+    await user.click(dialog.getByRole("button", { name: "Ask the signer to sign" }));
+    expect(await dialog.findByText("This page is out of date. Reload it and try again.")).toBeVisible();
+  });
+
+  it("shows a reason refused by the server next to the field", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+      url.pathname === "/api/clients/c1/features/sign/" && request.method === "POST"
+        ? apiError(400, "invalid", { fields: { reason: ["Give a reason."] } }) : undefined));
+    const dialog = await openSignDialog(user);
+    await user.type(await dialog.findByLabelText("Reason"), "x");
+    await user.click(dialog.getByRole("button", { name: "Ask the signer to sign" }));
+    expect(await dialog.findByText("Give a reason.")).toBeVisible();
+  });
+
+  it("asks to choose a package first when none is chosen", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+      url.pathname === "/api/clients/c1/features/sign/" && request.method === "GET"
+        ? Response.json({ ...CHOSEN, version: 0, chosen_package: null }) : undefined));
+    const dialog = await openSignDialog(user);
+    expect(await dialog.findByText(/Choose a package for this client first/)).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Ask the signer to sign" })).toBeNull();
+  });
+
+  it.each([
+    ["pending", BASE, "Waiting for the signer."],
+    ["signed", { ...BASE, state: "signed", decided_at: "2026-12-08T10:01:00Z" }, /Signed .*Not delivered yet/],
+    ["refused", { ...BASE, state: "refused", refusal: "file_pending", decided_at: "2026-12-08T10:01:00Z" }, `Refused: ${refusalText("file_pending")}`],
+    ["refused with an unknown code", { ...BASE, state: "refused", refusal: "brand_new_code", decided_at: "2026-12-08T10:01:00Z" }, "Refused: brand_new_code"],
+    ["cancelled", { ...BASE, state: "cancelled", decided_at: "2026-12-08T10:01:00Z" }, /Cancelled .+\.$/],
+    ["held", HELD, "Held until 8 Dec 2026, 14:30 (Cairo time)."],
+  ] as [string, SigningRequest, string | RegExp][])("shows a %s request's state", async (_name, row, text) => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([row]));
+    const panel = await openTab(user);
+    expect(await panel.findByLabelText("Latest request")).toHaveTextContent(text);
+  });
+
+  it("shows a held request's banner, with its Cairo end time, and Cancel for an Owner after a confirm and a fresh code", async () => {
+    const user = userEvent.setup();
+    const purposes: string[] = [];
+    let proven = false;
+    let cancelled = 0;
+    renderApp("/clients", { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") {
+        purposes.push(((await request.json()) as { purpose: string }).purpose);
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/features/requests/r2/cancel/") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "features.hold_cancel" });
+        cancelled += 1;
+        return Response.json({ ...HELD, state: "cancelled" });
+      }
+      return undefined;
+    }));
+    const panel = await openTab(user);
+    const banner = within(await panel.findByRole("region", { name: "Held features file" }));
+    expect(banner.getByRole("heading", { name: "Features file held until 8 Dec 2026, 14:30 (Cairo time)" })).toBeVisible();
+    expect(banner.getByText("exams")).toBeVisible(); // what it removes
+    expect(banner.getByText("signer@example.test")).toBeVisible();
+    expect(banner.getByText("Contract ended for exams")).toBeVisible();
+    expect(banner.getByText(/Any Owner may cancel it/)).toBeVisible();
+    await user.click(banner.getByRole("button", { name: "Cancel" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Cancel this held features file?" }));
+    expect(cancelled).toBe(0); // nothing is sent before the confirm
+    await user.click(confirm.getByRole("button", { name: "Cancel the request" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    expect(stepUp.getByText(/Cancel a held features file/)).toBeVisible();
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(cancelled).toBe(1));
+    expect(purposes).toEqual(["features.hold_cancel"]);
+  });
+
+  it("names a suspension in the held banner", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([{ ...HELD, kind: "suspend", removed: [] }]));
+    const panel = await openTab(user);
+    const banner = within(await panel.findByRole("region", { name: "Held features file" }));
+    expect(banner.getByText(/Suspends the client/)).toBeVisible();
+  });
+
+  it("shows the held banner without Cancel to someone who is not an Owner", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign", "features.manage"), serve([HELD]));
+    const panel = await openTab(user);
+    const banner = within(await panel.findByRole("region", { name: "Held features file" }));
+    expect(banner.getByText(/Any Owner may cancel it/)).toBeVisible();
+    expect(banner.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("says plainly when an Owner's cancel comes too late", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], (_request, url) =>
+      url.pathname === "/api/features/requests/r2/cancel/" ? apiError(409, "not_cancellable") : undefined));
+    const panel = await openTab(user);
+    const banner = within(await panel.findByRole("region", { name: "Held features file" }));
+    await user.click(banner.getByRole("button", { name: "Cancel" }));
+    const confirm = within(await screen.findByRole("alertdialog"));
+    await user.click(confirm.getByRole("button", { name: "Cancel the request" }));
+    expect(await confirm.findByText("The signer has already decided this request. The list has been reloaded.")).toBeVisible();
+  });
+
+  it("lists requests and files with their columns, a short key fingerprint, the package and the feature count, and no export", async () => {
+    const user = userEvent.setup();
+    const refused = { ...BASE, id: "r3", state: "refused" as const, refusal: "client_on_hold", decided_at: "2026-12-08T10:01:00Z" };
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([refused, HELD], [FILE]));
+    const panel = await openTab(user);
+    const requests = within(await panel.findByRole("table", { name: "Signing requests" }));
+    expect(requests.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(
+      ["Kind", "State", "Requested by", "Reason", "Created", "Decided"],
+    );
+    expect(requests.getByText(refusalText("client_on_hold"))).toBeVisible();
+    expect(requests.getByText("until 8 Dec 2026, 14:30")).toBeVisible();
+    const files = within(await panel.findByRole("table", { name: "Signed files" }));
+    expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(
+      ["Version", "Issued", "Expires", "State", "Key", "Package", "Features"],
+    );
+    expect(files.getByText(`sha256:${"ab".repeat(6)}…`)).toBeVisible();
+    expect(files.getByText("Courses only, version 2")).toBeVisible();
+    expect(files.getByText("2")).toBeVisible();
+    expect(files.getByText("Signed, not delivered")).toBeVisible();
+    expect(panel.queryByRole("button", { name: /export|download|csv|copy all|print/i })).toBeNull();
+    expect(panel.queryByRole("link", { name: /export|download|csv/i })).toBeNull();
+  });
+});
+
+describe("Step-up labels", () => {
+  it("names the two signer purposes", () => {
+    expect(STEP_UP_LABELS["features.sign"]).toBe("Sign a features file");
+    expect(STEP_UP_LABELS["features.hold_cancel"]).toBe("Cancel a held features file");
+  });
+});

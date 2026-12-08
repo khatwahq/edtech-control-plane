@@ -26,7 +26,7 @@ from rbac import services as rbac
 
 from . import catalog, services, signing
 from .exceptions import StaleVersion
-from .models import PERMISSION, READERS, SIGN, ChosenPackage, FeatureFile, Package, SigningRequest
+from .models import PERMISSION, READERS, SIGN, ChosenPackage, FeatureFile, Package, SignEvent, SigningRequest
 from .serializers import (
     CancelSerializer,
     ChooseSerializer,
@@ -101,8 +101,8 @@ class CatalogView(_FeaturesView):
 # --- packages --------------------------------------------------------------------------------------------------------
 
 
-def _choices(user):
-    return ChosenPackage.objects.for_user(user, PERMISSION)
+def _choices(user, permission: str = PERMISSION):
+    return ChosenPackage.objects.for_user(user, permission)
 
 
 def _package_data(request, package: Package, *, detail: bool = False) -> dict:
@@ -199,8 +199,8 @@ class PackageRestoreView(PackageArchiveView):
 # --- a client's chosen package ---------------------------------------------------------------------------------------
 
 
-def _choice_data(request, client: Client) -> dict:
-    choice = _choices(request.user).filter(client=client).select_related("package").first()
+def _choice_data(request, client: Client, permission: str = PERMISSION) -> dict:
+    choice = _choices(request.user, permission).filter(client=client).select_related("package").first()
     chosen = None
     if choice is not None:
         package = choice.package
@@ -285,7 +285,8 @@ class ClientPackageReapplyView(_ClientPackageView):
 
 
 # --- the signer (decision 36): ask for a signing, cancel one (Owner), read requests and files -------------------------
-# | ``/api/clients/<id>/features/sign/`` | | ask the signer to sign the chosen set (``features.sign``, step-up) |
+# | ``/api/clients/<id>/features/sign/`` | the chosen set a signing would sign, and its version (``features.sign``) |
+#   ask the signer to sign the chosen set (``features.sign``, step-up) |
 # | ``/api/clients/<id>/features/requests/``, ``files/`` | the client's signing requests and signed files | |
 # | ``/api/features/requests/<id>/`` | one signing request | |
 # | ``/api/features/requests/<id>/cancel/`` | | cancel it while it waits or is held (Owner, step-up) |
@@ -297,6 +298,24 @@ def _signer_reader(user) -> str:
     return signing.reader_permission(held) or READERS[0]
 
 
+def _requests_data(request, rows, *, many: bool = False):
+    """Requests as the screens show them: with ``removed`` (what a hold removes, as the signer told the Owners: its
+    ``features.hold_started`` event) and ``hold_ends_at`` (the serializer). One query for the events of every row."""
+    items = list(rows) if many else [rows]
+    held = [str(row.pk) for row in items if row.hold_started_at is not None]
+    removed: dict[str, list[str]] = {}
+    if held:
+        events = (
+            SignEvent.objects.for_user(request.user, _signer_reader(request.user))
+            .filter(action=SignEvent.Action.HOLD_STARTED, details__request_id__in=held)
+            .order_by("created_at")
+        )
+        for event in events:  # oldest first: a hold started again (new content) wins
+            removed[str(event.details.get("request_id"))] = list(event.details.get("removed") or [])
+    data = SigningRequestSerializer(items, many=True, context={"removed": removed}).data
+    return data if many else data[0]
+
+
 class _ClientSignerView(_ClientPackageView):
     def get_permissions(self):
         return [IsAuthenticated(), _Holds(*READERS), _Holds(*CLIENT_READERS)]
@@ -306,6 +325,11 @@ class ClientSignView(_ClientSignerView):
     def get_permissions(self):
         return [IsAuthenticated(), _Holds(SIGN), _Holds(*CLIENT_READERS)]
 
+    def get(self, request, pk):
+        """What a signing would sign now: the client's chosen set and the version the request must name. A holder of
+        ``features.sign`` without ``features.manage`` reads it here (the sign dialog shows it before asking)."""
+        return Response(_choice_data(request, self._client(request, pk), SIGN))
+
     def post(self, request, pk):
         data = _valid(SignSerializer, request)
         client = self._client(request, pk)
@@ -314,25 +338,24 @@ class ClientSignView(_ClientSignerView):
                 request.user, client, reason=data["reason"], version=data.get("version"), request=request._request
             )
         except StaleVersion as exc:
-            current = _choice_data(request, client) if _client_reader(request.user) else {}
+            current = _choice_data(request, client, SIGN) if _client_reader(request.user) else {}
             exc.extra = {"version": current.get("version", 0), "current": current}
             raise
-        return Response(SigningRequestSerializer(row).data, status=status.HTTP_202_ACCEPTED)
+        return Response(_requests_data(request, row), status=status.HTTP_202_ACCEPTED)
 
 
 class ClientRequestsView(_ClientSignerView):
     def get(self, request, pk):
         client = self._client(request, pk)
         rows = SigningRequest.objects.for_user(request.user, _signer_reader(request.user)).filter(client=client)
-        data = SigningRequestSerializer(rows.select_related("requested_by")[:100], many=True).data
-        return Response({"results": data})
+        return Response({"results": _requests_data(request, rows.select_related("requested_by")[:100], many=True)})
 
 
 class ClientFilesView(_ClientSignerView):
     def get(self, request, pk):
         client = self._client(request, pk)
         rows = FeatureFile.objects.for_user(request.user, _signer_reader(request.user)).filter(client=client)
-        return Response({"results": FeatureFileSerializer(rows[:100], many=True).data})
+        return Response({"results": FeatureFileSerializer(rows.select_related("package")[:100], many=True).data})
 
 
 class _RequestView(APIView):
@@ -355,7 +378,7 @@ class _RequestView(APIView):
 
 class RequestDetailView(_RequestView):
     def get(self, request, pk):
-        return Response(SigningRequestSerializer(self._request_row(request, pk)).data)
+        return Response(_requests_data(request, self._request_row(request, pk)))
 
 
 class RequestCancelView(_RequestView):
@@ -369,4 +392,4 @@ class RequestCancelView(_RequestView):
         if row is None:
             raise NotFound
         row = signing.cancel(request.user, row, request=request._request)
-        return Response(SigningRequestSerializer(row).data)
+        return Response(_requests_data(request, row))
