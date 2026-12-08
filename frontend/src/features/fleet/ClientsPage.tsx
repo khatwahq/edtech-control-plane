@@ -29,6 +29,7 @@ import { businessPath } from "@/features/business/businessApi";
 import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { deployReaders } from "@/components/layout/navigation";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
+import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 
@@ -183,6 +184,8 @@ function ClientSheet({
   const me = useMe();
   const readsBusiness = hasPermission(me, "clients.business_metrics");
   const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
+  // the Features file tab: signing requests and signed files (features.manage or features.sign; decision 36)
+  const readsFeatureFiles = managesPackages || hasPermission(me, "features.sign");
   const readsDeployments = deployReaders.some((key) => hasPermission(me, key)); // the Deployments tab (PR 3g)
   // Every section stays mounted (the inactive ones hidden), so a choice or a form in progress survives a tab switch.
   const [section, setSection] = useState("details");
@@ -293,7 +296,8 @@ function ClientSheet({
             <>
             {client.business_source_missing && <NoBusinessSource />}
             <Tabs value={section} onValueChange={setSection} className="pt-2">
-              <TabsList aria-label="Client sections">
+              {/* wraps rather than widening the sheet when a reader has every tab */}
+              <TabsList aria-label="Client sections" className="h-auto flex-wrap justify-start">
                 <TabsTrigger value="details">Details</TabsTrigger>
                 <TabsTrigger value="contacts">
                   Contacts
@@ -303,6 +307,7 @@ function ClientSheet({
                 </TabsTrigger>
                 <TabsTrigger value="releases">Releases</TabsTrigger>
                 {managesPackages && <TabsTrigger value="package">Package</TabsTrigger>}
+                {readsFeatureFiles && <TabsTrigger value="features-file" className="whitespace-nowrap">Features file</TabsTrigger>}
                 {readsDeployments && <TabsTrigger value="deployments">Deployments</TabsTrigger>}
               </TabsList>
               <TabsContent
@@ -379,6 +384,11 @@ function ClientSheet({
               {managesPackages && (
                 <TabsContent value="package" forceMount hidden={section !== "package"}>
                   <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
+                </TabsContent>
+              )}
+              {readsFeatureFiles && (
+                <TabsContent value="features-file" forceMount hidden={section !== "features-file"}>
+                  <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
                 </TabsContent>
               )}
               {readsDeployments && (

@@ -109,6 +109,8 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "servers.set_host_key": "Change a server's address or SSH host key",
   "servers.secrets": "Issue, rotate or revoke a server's report token",
   "features.manage": "Change a feature package, or the package a client is meant to have",
+  "features.sign": "Sign a features file",
+  "features.hold_cancel": "Cancel a held features file",
   "deploy.request": "Request a deployment of a release to a client's servers",
   "deploy.confirm": "Confirm a deployment after its dry-run",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",

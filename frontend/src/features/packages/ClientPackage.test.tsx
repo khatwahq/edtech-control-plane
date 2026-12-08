@@ -31,7 +31,7 @@ const NONE: ClientPackage = { client: "c1", version: 0, chosen_package: null, de
 const OLDER: ClientPackage = {
   ...NONE, version: 1,
   chosen_package: {
-    package: { id: "p1", name: "Courses only", version: 2, archived: false }, package_version: 1, custom: false, outdated: true,
+    package: { id: "p1", name: "Courses only", version: 2, archived: false }, package_version: 1, custom: false, outdated: true, matches_package: false,
     features: ["interactive_questions"], reason: "Signed the small plan", chosen_at: "2026-12-06T10:00:00Z",
   },
 };

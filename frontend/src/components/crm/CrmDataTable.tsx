@@ -90,7 +90,7 @@ function SortableHeader<T>({ header, dragging }: { header: Header<T, unknown>; d
 
 export function CrmDataTable<T>({
   label, data, columns, getRowId, selectable = false, rowLabel, error, loading, fetching, selection, onSelectionChange,
-  page, count, onPage, hasNext, hasPrevious, noun,
+  page, count, onPage, hasNext, hasPrevious, noun, stickyFooter = true,
 }: {
   label: string;
   data: T[];
@@ -111,6 +111,11 @@ export function CrmDataTable<T>({
   onPage: (next: number) => void;
   selection?: RowSelectionState;
   onSelectionChange?: (selection: RowSelectionState) => void;
+  /**
+   * On a full page the footer (count, Columns, pager) sticks to the bottom of the window. Inside a scrolling side
+   * sheet it would float over the rows, so a table there passes false and the footer sits below its rows.
+   */
+  stickyFooter?: boolean;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [visibility, setVisibility] = useState<VisibilityState>({});
@@ -237,7 +242,7 @@ export function CrmDataTable<T>({
           </div>
         )}
       </div>
-      <div className="sticky bottom-1 bg-white py-4 border-t px-5 shadow-xl rounded-b-[8px] z-20">
+      <div className={cn("bg-white py-4 border-t px-5 shadow-xl rounded-b-[8px]", stickyFooter && "sticky bottom-1 z-20")}>
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center space-x-2">
             {busy ? <Skeleton className="h-8 w-40 bg-gray-100" /> : count !== undefined &&

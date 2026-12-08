@@ -54,6 +54,8 @@ export interface ChosenPackage {
   package_version: number | null;
   custom: boolean;
   outdated: boolean;
+  /** The set is exactly the package's current set (only then is the package's name shown alone next to it). */
+  matches_package: boolean;
   features: string[];
   reason: string;
   chosen_at: string;
