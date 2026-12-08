@@ -182,6 +182,9 @@ def _chain_one(pk) -> int:
         if row is None:
             return 0
         if row.alert_kind:
+            if row.action == SignEvent.Action.HOLD_STARTED and row.alert_dedupe:
+                # a hold started again (its content changed): close the old alert first, so the new one pages
+                notifications.resolve_alert(row.alert_dedupe)
             notifications.open_alert(
                 row.alert_kind,
                 Severity.CRITICAL,

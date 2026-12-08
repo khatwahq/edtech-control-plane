@@ -326,10 +326,56 @@ def test_a_hold_start_written_by_anyone_but_the_signer_is_never_trusted(requeste
     assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
     # a valid seal of another request does not move either
     other = make_request(requester, client, [A])
+    the_plan = signer.plan(req, client)
     SigningRequest.objects.filter(pk=other.pk).update(  # guard: unscoped-ok: test
-        hold_started_at=long_ago, hold_seal=signer._hold_seal(req.pk, long_ago)
+        hold_started_at=long_ago, hold_seal=signer._hold_seal(req, the_plan, long_ago)
     )
     assert signer.sign(other.pk) == "held"
+    other.refresh_from_db()
+    assert other.hold_started_at > long_ago + timedelta(hours=2)
+
+
+def test_a_held_request_rewritten_by_web_is_held_again_with_a_new_notice(requester, key, monkeypatch):
+    """T5: web rewrites a held request (another set) during its hour. The seal covers what the Owners were told, so
+    the signer does not sign the new content when the old hour ends: it starts a new hold and pages again."""
+    client = make_client()
+    confirmed_file(client, [A, B])
+    req = make_request(requester, client, [A])  # removes B
+    assert signer.sign(req.pk) == "held"
+    signing.chain_sign_events()
+    first = Alert.objects.get(dedupe=signer.hold_dedupe(req.pk), resolved_at__isnull=True)  # guard: unscoped-ok: test
+    later(monkeypatch, 30)
+    SigningRequest.objects.filter(pk=req.pk).update(features=[B])  # guard: unscoped-ok: test (now removes A)
+    later(monkeypatch, 61)
+    assert signer.sign(req.pk) == "held"  # the old hour does not cover the new content
+    assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
+    signing.chain_sign_events()
+    assert len(events("features.hold_started")) == 2
+    first.refresh_from_db()
+    assert first.resolved_at is not None  # closed, so the new hold pages
+    second = Alert.objects.get(dedupe=signer.hold_dedupe(req.pk), resolved_at__isnull=True)  # guard: unscoped-ok: test
+    assert second.pk != first.pk and "remove" in second.text
+    later(monkeypatch, 61 + 61)
+    assert signer.sign(req.pk) == "signed"
+    assert verify(file_of(req), client.slug).enabled == (B,)
+
+
+def test_an_old_held_request_revived_by_web_with_new_content_is_held_again(requester, key, monkeypatch):
+    """T5: web sets a long-cancelled request back to held, with its old valid seal but another client and set."""
+    client, victim = make_client(), make_client()
+    confirmed_file(client, [A, B])
+    confirmed_file(victim, [A, B])
+    req = make_request(requester, client, [A])
+    assert signer.sign(req.pk) == "held"
+    SigningRequest.objects.filter(pk=req.pk).update(state=State.CANCELLED)  # guard: unscoped-ok: test
+    later(monkeypatch, 24 * 60)
+    SigningRequest.objects.filter(pk=req.pk).update(  # guard: unscoped-ok: test (the revived, rewritten row)
+        state=State.HELD, client=victim, features=[B]
+    )
+    assert signer.sign(req.pk) == "held"  # a new hold, from the signer's clock, with a new notice
+    assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
+    signing.chain_sign_events()
+    assert len(events("features.hold_started")) == 2
 
 
 def test_a_suspension_is_held(requester, key):

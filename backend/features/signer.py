@@ -104,11 +104,28 @@ def _aad(row_id) -> bytes:
     return f"features_signingkey|{row_id}|{KEY_PURPOSE}".encode()
 
 
-def _hold_seal(request_id, started_at: datetime) -> str:
-    """A MAC of the hold's start under a key derived from SIGN_KEK: ``web`` has no SIGN_KEK, so a hold start it writes
-    (to skip the hold, T5) never carries a valid seal, and the signer starts the hold again from its own clock."""
+def _hold_seal(req, the_plan, started_at: datetime) -> str:
+    """A MAC, under a key derived from SIGN_KEK, of the hold's start **and of everything the Owners were told**: the
+    request, its client, kind and requester, the file it would sign, what it removes, and the base it was judged
+    against. ``web`` has no SIGN_KEK, so it can neither forge a start (T5) nor keep a valid seal while it rewrites the
+    request (another client, kind or set) or revives an old one against a changed base: any difference fails the check
+    and the signer starts the hold again from its own clock, with a new notice."""
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-seal").derive(_kek())
-    message = f"{request_id}|{started_at.astimezone(UTC).isoformat()}".encode()
+    message = json.dumps(
+        [
+            "features-hold-seal/2",
+            str(req.pk),
+            str(req.client_id),
+            str(req.kind),
+            str(req.requested_by_id),
+            sorted(the_plan.enabled),
+            sorted(the_plan.removed),
+            the_plan.base.source,
+            the_plan.base.version,
+            started_at.astimezone(UTC).isoformat(),
+        ],
+        separators=(",", ":"),
+    ).encode()
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
@@ -458,10 +475,11 @@ def _hold_minutes() -> int:
     return int(settings.FEATURES_HOLD_MINUTES)
 
 
-def _hold_ended(req: SigningRequest, now: datetime) -> bool | None:
-    """None: no valid hold yet (none, or one the signer did not seal: started again); else whether it has ended."""
+def _hold_ended(req: SigningRequest, the_plan: Plan, now: datetime) -> bool | None:
+    """None: no valid hold for this exact change (none, one the signer did not seal, or one sealed for other content:
+    started again); else whether it has ended."""
     started, seal = req.hold_started_at, req.hold_seal
-    if started is None or not seal or not hmac.compare_digest(seal, _hold_seal(req.pk, started)):
+    if started is None or not seal or not hmac.compare_digest(seal, _hold_seal(req, the_plan, started)):
         return None
     return now >= started + timedelta(minutes=_hold_minutes())
 
@@ -479,7 +497,7 @@ def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
 
 
 def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> None:
-    req.hold_started_at, req.hold_seal = now, _hold_seal(req.pk, now)
+    req.hold_started_at, req.hold_seal = now, _hold_seal(req, the_plan, now)
     req.state, req.risky = State.HELD, True
     req.save(update_fields=["hold_started_at", "hold_seal", "state", "risky", "updated_at"])
     text = _describe(req, client, the_plan)
@@ -610,7 +628,7 @@ def sign(request_id) -> str:
                 raise Refusal("sign_kek_missing", alert=True)
             the_plan = plan(req, client)
             if the_plan.risky:
-                ended = _hold_ended(req, now)
+                ended = _hold_ended(req, the_plan, now)
                 if ended is None:
                     _start_hold(req, client, the_plan, now)
                     return State.HELD
