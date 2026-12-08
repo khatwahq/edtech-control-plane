@@ -47,8 +47,10 @@ from .models import (
     ClientContact,
     MaintenanceWindow,
     Server,
+    ServerCostChange,
     ServerCredential,
     SshEvent,
+    cairo_day,
     in_service_server_ids,
 )
 from .validators import RESERVED_SLUGS
@@ -1046,7 +1048,11 @@ def record_deployed(server_id, release_id) -> bool:
 @audit.refusals("servers.cost_updated", target_type="server", target_arg="server")
 def set_cost(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
     """Sets or clears what a server costs (all three fields, or none): ``servers.costs``, with the server found through
-    the caller's own server read permission (design/observability.md §7.3). The audit keeps field names only."""
+    the caller's own server read permission (design/observability.md §7.3). The audit keeps field names only.
+
+    Each change is also appended to the server's cost history (``ServerCostChange``, design/finance.md §1.6), in this
+    transaction: in force from today (Cairo), with the provider and plan the server has now. A failure of either
+    write leaves both unchanged."""
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.costs")
@@ -1062,6 +1068,7 @@ def set_cost(actor, server: Server, *, changes: dict, version: int | None, reque
             setattr(server, name, changes[name])
         server.version += 1
         server.save(update_fields=[*fields, "version", "updated_at"])
+        _append_cost_change(server, actor)
         _record(
             "servers.cost_updated",
             request,
@@ -1071,6 +1078,23 @@ def set_cost(actor, server: Server, *, changes: dict, version: int | None, reque
             details={"fields": fields},
         )
     return server
+
+
+def _append_cost_change(server: Server, actor) -> ServerCostChange:
+    """The server's new cost, appended to its history (``server`` is locked, so the sequence cannot be taken twice)."""
+    # guard: unscoped-ok: the history of the server this transaction holds locked
+    newest = ServerCostChange.objects.filter(server=server).order_by("-sequence").values_list("sequence", flat=True)
+    return ServerCostChange.objects.create(
+        server=server,
+        sequence=(newest.first() or 0) + 1,
+        effective_on=cairo_day(timezone.now()),
+        amount=server.cost_amount,
+        currency=server.cost_currency,
+        period=server.cost_period,
+        provider=server.provider,
+        plan=server.plan,
+        changed_by=actor,
+    )
 
 
 def open_window(server: Server) -> MaintenanceWindow | None:

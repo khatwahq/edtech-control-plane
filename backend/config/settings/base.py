@@ -309,6 +309,12 @@ CELERY_BEAT_SCHEDULE = {
     # finance (design/finance.md §2.5, PR F2): from the 3rd (Cairo), a client whose last month's report has not arrived
     # gets the "monthly report missing" warning, for finance readers and Owners only. Hourly and idempotent.
     "finance-check-monthly-reports": {"task": "finance.tasks.check_monthly_reports", "schedule": crontab(minute=20)},
+    # finance (design/finance.md §1.6, PR F3): every server's cost for the month that just closed, on the 2nd at 01:00
+    # (beat's crontabs follow TIME_ZONE, Africa/Cairo). A re-run replaces the month's rows.
+    "finance-server-cost-months": {
+        "task": "finance.tasks.compute_server_cost_months",
+        "schedule": crontab(minute=0, hour=1, day_of_month=2),
+    },
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
 # workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.
