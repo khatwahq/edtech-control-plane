@@ -1,0 +1,45 @@
+{
+  "distSpecVersion": "1.1.1",
+  "storage": {
+    "rootDirectory": "/var/lib/registry",
+    "dedupe": true,
+    "gc": true,
+    "gcDelay": "1h",
+    "gcInterval": "1h",
+    "retention": {
+      "dryRun": false,
+      "delay": "24h",
+      "policies": [
+        {
+          "repositories": ["edtech/**"],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          "keepTags": [{"mostRecentlyPushedCount": 5}]
+        }
+      ]
+    }
+  },
+  "http": {
+    "address": "0.0.0.0",
+    "port": "5000",
+    "realm": "edtech",
+    "compat": ["docker2s2"],
+    "ratelimit": {"rate": 20},
+    "auth": {
+      "htpasswd": {"path": "/etc/zot/auth/htpasswd"},
+      "failDelay": 1
+    },
+    "accessControl": {
+      "repositories": {
+        "**": {"policies": [], "defaultPolicy": [], "anonymousPolicy": []},
+        "edtech/**": {
+          "policies": [{"users": ["mirror"], "actions": ["read", "create"]}],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        }
+      },
+      "adminPolicy": {"users": [], "actions": []}
+    }
+  },
+  "log": {"level": "info"}
+}

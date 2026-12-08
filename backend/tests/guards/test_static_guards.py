@@ -443,10 +443,10 @@ def test_proof_credential_field_guard_catches_bad_example():
     assert s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="accounts") == []
 
 
-# 12. network code only in releases.github, notifications.telegram, monitoring.probes and remote.transport --------
+# 12. network code only in releases.github, notifications.telegram, monitoring.probes, remote.transport, remote.zot -
 
 
-def test_no_module_but_the_four_network_modules_imports_a_network_client():
+def test_no_module_but_the_five_network_modules_imports_a_network_client():
     violations: list[str] = []
     for path in s.network_scan_files():
         violations += s.scan_network_imports(_read(path), path)
@@ -458,6 +458,7 @@ def test_no_module_but_the_four_network_modules_imports_a_network_client():
         "notifications/telegram.py",
         "monitoring/probes.py",
         "remote/transport.py",
+        "remote/zot.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
@@ -468,7 +469,13 @@ def test_proof_network_import_guard_catches_bad_example():
     for rel in s.NETWORK_MODULES_ALLOWED:
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel) == []
     # the other modules of the same apps are not allowed
-    for rel in ("releases/services.py", "notifications/services.py", "monitoring/services.py", "remote/services.py"):
+    for rel in (
+        "releases/services.py",
+        "notifications/services.py",
+        "monitoring/services.py",
+        "remote/services.py",
+        "remote/registry.py",
+    ):
         assert s.scan_network_imports(_read(FIX / "bad_network_import.py.txt"), FIX / "x.py", rel=rel)
 
 

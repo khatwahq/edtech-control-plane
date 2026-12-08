@@ -260,6 +260,29 @@ Pull password lifecycle (per deploy):
 
 These rules stop T5. They do not stop T6: a compromised worker holds the mirror account and can push directly.
 
+**As built in the registry PR (decision 34; design/registry.md §4 has the check results).**
+
+- **Reserved slugs.** A client's slug is its registry account, so the service account names are never a client slug:
+  `mirror`, `admin`, `administrator`, `anonymous`, `root`, `zot`, `registry`, `edtech` (`fleet.validators.RESERVED_SLUGS`).
+  Client creation refuses them (the serializer and `fleet.services.create_client`, 400), and the registry writer
+  refuses them whatever the database holds: it never sets, revokes or removes their htpasswd lines, and never gives
+  them an access rule. A server label is not an account and may use any slug.
+- **The writer.** Only the ssh-worker writes htpasswd and Zot's generated `config.json` (`remote.registry`, one file
+  lock, atomic replace). The password is 256 random bits, bcrypt cost 6 (Zot pays the cost on every request; the cost
+  adds nothing against guessing a random secret), returned in memory to the caller only, and revoked at the end of the
+  deploy or by the sweep after 25 min (design/phase-3.md §5.2). Zot reloads both files without a restart (V1, V2).
+- **The grant and its limit.** Zot reads one htpasswd file only (V7 fails), so the `mirror` hash is in the file the
+  ssh-worker writes; and since the ssh-worker writes Zot's whole configuration, it could also change the access rules.
+  A compromised ssh-worker can therefore push (T6), as a compromised worker can. P10 (§4.4) limits the damage: a pushed
+  image is in no signed `release.json`. Unchanged: `web` holds no registry credential.
+- **Sessions.** Zot gives a session cookie to a request with its UI header, and that cookie outlives a revoked
+  password (V4b). The edge drops that header and every cookie on the registry host, so every request reaching Zot
+  carries its password and is checked against the current htpasswd; the UI, search and API keys are off.
+- **Exposure.** `REGISTRY_DOMAIN` has its own certificate and no IP allowlist; only `/v2/` is served, bodies above 1 MB
+  are refused (pulls only: the mirror pushes on the internal network). Stock Caddy has no rate limiter, so Zot applies
+  one (20 requests a second over all clients) and its container is capped at half a CPU; on a shared server host nginx
+  also limits per address (`deploy/nginx/registry.conf.template`).
+
 Fallback if the reload proves unreliable in phase 2 (timing is **unverified**): a static password per account, rotated
 every 90 days, encrypted with `SSH_KEK`, sent at deploy time, revoked on offboarding. Adding or removing a client
 changes `accessControl`. Whether that needs a Zot restart is not in Zot's docs: **unverified**.

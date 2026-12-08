@@ -27,3 +27,8 @@ celerybeat-schedule*
 
 # deploy/scripts/update.sh: one update at a time
 deploy/.update.lock
+
+# the image registry: htpasswd and Zot's generated config live on the zot-auth volume only, never in git (decision 34)
+htpasswd
+htpasswd.*
+deploy/zot/*.generated.json

@@ -16,7 +16,13 @@ from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 from releases.models import Release
 
-from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
+from .validators import (
+    RESERVED_SLUGS,  # noqa: F401  (re-exported: the registry's reserved account names, remote)
+    validate_address,
+    validate_domain,
+    validate_fingerprint,
+    validate_slug,
+)
 
 CLIENT_READERS = ("clients.view", "clients.manage")
 BUSINESS_READERS = ("clients.business_metrics",)  # a client's business numbers (decision 21; observability §7.3)
