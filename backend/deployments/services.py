@@ -12,9 +12,9 @@ works until the run starts.
 **The ssh-worker's side** (``claim_*``/``record_*``): it has no ``DATA_KEK``, SMTP or Telegram, so it writes the
 deployment's state and a ``DeployEvent`` row, and the default worker (``chain_events``) records the audit event and
 opens the alert. It re-checks everything before it connects (ARCHITECTURE.md §3): the deployment's state, the
-requester (active, enrolled, the permission still effective), the pre-checks, and that no other deployment of the
-client is running (per client: one per-deploy pull password per client account at a time; the row lock on the client
-serializes the claims).
+requester (active, enrolled, the permission still effective, and the session they confirmed and asked for the run in
+still live: ``requester_session_ended``), the pre-checks, and that no other deployment of the client is running (per
+client: one per-deploy pull password per client account at a time; the row lock on the client serializes the claims).
 
 **After the run** (``tick``, the default worker, every minute): ``succeeded``, ``succeeded_with_warning`` and
 ``unchanged`` wait up to 10 minutes for the agent to report the target version (``rolled_back``: the previous one)
@@ -23,6 +23,14 @@ recorded; else ``degraded`` and a warning. ``unknown`` and ``needs_human`` are s
 stable over 3 reports after the run, never assumed (``reconciled``); ``unknown`` still unsettled 15 minutes after the
 run becomes ``needs_human`` with a critical alert. A human may also ask for a reconcile re-run (``reconcile``): a new
 deployment of kind ``reconcile`` that dry-runs first and runs only if that reports ``recover`` or ``unchanged``.
+
+**The pull password** (decision 34): the ssh-worker records ``pull_access_revoked`` (True: revoke confirmed; False:
+not confirmed, a critical ``deploy.pull_password_not_revoked`` alert per deployment). A run that ends with no result
+(hard-killed: its ``finally`` never ran) is recorded False by the tick with the same alert, because nobody knows whether
+a password was made. Only a confirmed revoke of the client's account resolves it: a late result of that run, or the
+next run of the client (its new password replaced the old hash and Zot was seen to refuse it; one run per client at a
+time). The registry's sweep revokes a stale password but cannot confirm it (it has no password to try), so it resolves
+nothing (PHASES.md).
 
 **Muting**: from the run's start until 5 minutes after its result (``Deployment.mute_until``), the outside probe's down
 alert for that server is not opened (``monitoring.services``); resolving is never muted.
@@ -240,7 +248,7 @@ def _confirm_window(row: Deployment) -> None:
 def _recheck(permissions: dict, row: Deployment) -> None:
     client, server = row.client, row.server
     if row.kind == Deployment.Kind.RECONCILE:
-        prechecks.check_reconcile(permissions, client, server)
+        prechecks.check_reconcile(permissions, client, server, row.release)
     else:
         prechecks.check(permissions, client, server, row.release, job=row.job, deployment=row)
 
@@ -263,7 +271,7 @@ def confirm(actor, deployment: Deployment, *, confirm_slug: str, request=None) -
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE_CONFIRM)
         _set(row, S.APPROVED, approval_rule=Deployment.ApprovalRule.NOT_REQUIRED, confirmed_by=actor,
-             confirmed_at=timezone.now())  # fmt: skip
+             confirmed_at=timezone.now(), requester_session=_session(request))  # fmt: skip
         audit.record(
             "deployment.approved",
             actor=actor,
@@ -288,7 +296,7 @@ def run(actor, deployment: Deployment, *, request=None) -> Deployment:
         _recheck(permissions, row)
         _confirm_window(row)
         rbac.require_session(actor, request)
-        _set(row, S.QUEUED)
+        _set(row, S.QUEUED, requester_session=_session(request))
         audit.record(
             "deployment.run_requested", actor=actor, target_type="deployment", target_id=row.pk, request=request,
             details=_details(row),
@@ -302,6 +310,7 @@ def cancel(actor, deployment: Deployment, *, request=None) -> Deployment:
     """Ends a deployment before its run starts (the requester, or anyone holding the client's deploy permission)."""
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
+        _lock_client(deployment.client_id)  # lock order: the client before the deployment, like the worker's claim
         row = _lock(deployment.pk)
         if row is None or row.state not in (S.DRY_RUNNING, S.AWAITING_CONFIRMATION, S.APPROVED, S.QUEUED):
             raise Conflict("Only a deployment that has not started can be cancelled.", "wrong_state")
@@ -328,7 +337,7 @@ def reconcile(actor, deployment: Deployment, *, request=None) -> Deployment:
         original = _lock(deployment.pk)
         if original is None or original.state not in (S.UNKNOWN, S.NEEDS_HUMAN):
             raise Conflict("Only an unknown or unclear deployment can be reconciled.", "wrong_state")
-        prechecks.check_reconcile(permissions, original.client, original.server)
+        prechecks.check_reconcile(permissions, original.client, original.server, original.release)
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE_RECONCILE)
         try:
@@ -451,6 +460,8 @@ def _requester_refusal(row: Deployment) -> str:
         return "requester_inactive"
     if not user.has_totp:
         return "requester_not_enrolled"
+    if not accounts.session_is_live(row.requester_session_id, user.pk):
+        return "requester_session_ended"
     try:
         _recheck(rbac.effective_permissions(user), row)
     except (CheckRefused, Forbidden) as exc:
@@ -503,7 +514,12 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
         mapped = exitmap.map_run(outcome.exit_status, outcome.lost, parsed)
     with transaction.atomic():
         row = _lock(deployment_id)
-        if row is None or row.state != S.RUNNING:
+        if row is None:
+            return
+        if row.state != S.RUNNING:
+            if revoked is True and row.pull_access_revoked is False:  # a late result: the tick found it unknown
+                _save(row, {"pull_access_revoked": True})
+                _event(row, "deployment.pull_password_revoked", {"confirmed": True})
             return
         now = timezone.now()
         _steps(row, DeploymentStep.Phase.RUN, parsed)
@@ -567,6 +583,27 @@ def _alert(kind: str, severity: str, deployment_id, server_id, text: str) -> Non
                       dedupe=f"{kind}:deployment:{deployment_id}")  # fmt: skip
 
 
+def _settle_unrevoked(deployment_id) -> None:
+    """A confirmed revoke of a client's account (``deployment_id``'s): its own not-revoked alert is resolved, and so is
+    every other deployment of the client still recorded not confirmed (False), because the account's hash is now a
+    discarded value that Zot was seen to apply. Each is recorded True with the deployment that confirmed it."""
+    alerts.resolve_alert(f"{NOT_REVOKED}:deployment:{deployment_id}")
+    # guard: unscoped-ok: the client of the deployment whose revoke was confirmed (a system read)
+    client_id = Deployment.objects.filter(pk=deployment_id).values_list("client_id", flat=True).first()
+    # guard: unscoped-ok: the client's other deployments whose revoke is not confirmed (a system sweep)
+    others = Deployment.objects.filter(client_id=client_id, pull_access_revoked=False).exclude(pk=deployment_id)
+    for pk in others.values_list("pk", flat=True):
+        other = _lock(pk)
+        if other is None or other.pull_access_revoked is not False:
+            continue
+        _save(other, {"pull_access_revoked": True})
+        audit.record(
+            "deployment.pull_password_revoked", actor=audit.SYSTEM, target_type="deployment", target_id=other.pk,
+            details=_details(other, confirmed=True, confirmed_by_deployment_id=str(deployment_id)),
+        )  # fmt: skip
+        alerts.resolve_alert(f"{NOT_REVOKED}:deployment:{other.pk}")
+
+
 def chain_events(limit: int = 500) -> int:
     # guard: unscoped-ok: system sweep over the ssh-worker's pending outbox rows
     ids = list(DeployEvent.objects.filter(chained_at__isnull=True).values_list("pk", flat=True)[:limit])
@@ -585,6 +622,8 @@ def chain_events(limit: int = 500) -> int:
                 row.chained_at = timezone.now()
                 row.save(update_fields=["chained_at", "updated_at"])
                 _record_event(row)
+                if row.action in (DeployEvent.Action.PULL_REVOKED,) and row.details.get("confirmed") is True:
+                    _settle_unrevoked(row.deployment_id)
                 done += 1
         except Exception:
             logger.exception("could not record deploy event %s; it stays pending", pk)
@@ -674,7 +713,8 @@ def tick(now=None) -> None:
                 if row.state in (S.AWAITING_CONFIRMATION, S.APPROVED, S.DRY_RUNNING):
                     _set(row, S.EXPIRED)
                 elif row.state == S.RUNNING:  # the worker died: never assume anything
-                    _set(row, S.UNKNOWN, result="no_result", finished_at=now, mute_until=now + MUTE_AFTER)
+                    _set(row, S.UNKNOWN, result="no_result", finished_at=now, mute_until=now + MUTE_AFTER,
+                         pull_access_revoked=False)  # fmt: skip
                     audit.record(
                         "deployment.finished", actor=audit.SYSTEM, target_type="deployment", target_id=row.pk,
                         details=_details(row, state=S.UNKNOWN, result="no_result", exit_status=None, lost=True,
@@ -683,6 +723,15 @@ def tick(now=None) -> None:
                     _alert(FAILED, Severity.CRITICAL, row.pk, row.server_id,
                            f"Deployment of {row.release.tag} to server {_label(row)}: no result 30 minutes after "
                            "it started (the worker stopped?). Its state is unknown.")  # fmt: skip
+                    audit.record(
+                        "deployment.pull_password_revoked", actor=audit.SYSTEM, target_type="deployment",
+                        target_id=row.pk, details=_details(row, confirmed=False),
+                    )  # fmt: skip
+                    _alert(NOT_REVOKED, Severity.CRITICAL, row.pk, row.server_id,
+                           f"The run of the deployment to server {_label(row)} ended with no result, so its registry "
+                           "pull password may not have been revoked. The registry's sweep revokes it past its "
+                           "deadline but cannot confirm it; check the registry. The next confirmed revoke for this "
+                           "client resolves this alert.")  # fmt: skip
                 elif row.state == S.VERIFYING:
                     _verify(row, now)
                 else:

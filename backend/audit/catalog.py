@@ -407,7 +407,7 @@ _register(
 )  # fmt: skip
 _register(
     "deployment.pull_password_revoked", "Per-deploy registry pull password revoked (never the password)", *_D,
-    "confirmed",
+    "confirmed", "confirmed_by_deployment_id",
 )  # fmt: skip
 _register("deployment.verified", "Deployment verified against the reported version", *_D, "state", "expected",
           "reported")  # fmt: skip

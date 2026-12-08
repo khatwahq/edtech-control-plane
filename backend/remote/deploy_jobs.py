@@ -9,10 +9,12 @@ deployment (re-validating everything, ARCHITECTURE.md §3) and records what happ
 3. ``registry.revoke(slug, password)`` in ``finally``: **whatever the result**, a refusal, an exception or the soft
    time limit included. Its confirmation (Zot refuses the old password) is recorded as
    ``deployment.pull_password_revoked``; a revoke that is not confirmed opens a critical alert, and the registry's
-   sweep revokes any password past design/phase-3.md §5.2's deadline (a SIGKILL skips ``finally``).
+   sweep revokes any password past design/phase-3.md §5.2's deadline (a SIGKILL skips ``finally``: the default
+   worker's tick then finds the run with no result, records the revoke as not confirmed and opens the critical alert,
+   which only a later confirmed revoke of the client's account resolves; ``deployments.services``).
 
 The password is a local variable of :func:`run` only: never a task argument or result, a log line, a database value
-or an exception's text (tests/deployments/test_leak.py)."""
+or an exception's text, on every path, a server that echoes it back included (tests/deployments/test_leak.py)."""
 
 from __future__ import annotations
 

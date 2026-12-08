@@ -44,6 +44,11 @@ A user with `deploy.uat` (client `stage = uat`, or a first deploy of a client th
 | server health | `health_state ≠ down`, detailed probe < 10 min old, version = `current_version` | not applicable (nothing runs); the bootstrap verification (§4 step 7) passed < 7 days ago |
 | backup | an ok nightly signal ≤ 26 h old (§9). Not required in the first 26 h after `ready_at`: deploy.sh's own pre-deploy backup covers that window | not applicable: no data yet; deploy.sh still makes its pre-deploy backup |
 
+A reconcile re-run (§2.4) runs the permission, release and support-policy rows again (a release withdrawn, under an
+integrity alert, no longer mirrored for the client or now above the pin is refused) and the server's own checks
+(state, host key, SSH key); it skips the version, migrations, health, backup and features rows (deployments.prechecks
+`check_reconcile` says why).
+
 The first deploy has no previous version. A failure after the switch therefore gives exit 21 (`needs_human`). On a fresh server the
 human re-runs the deploy after fixing the cause; there is no data to lose. Whether `--dry-run`'s preflight passes on a
 freshly bootstrapped server before any stack ran is **unverified**: test it in phase 5.

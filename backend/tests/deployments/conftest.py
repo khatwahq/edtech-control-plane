@@ -17,7 +17,7 @@ from deployments.models import Deployment
 from fleet.models import Client
 from monitoring.models import BackupRun, ServerHealth
 from releases.models import ReleaseImage
-from remote import deploy_jobs, transport
+from remote import deploy_jobs, registry, transport
 from tests.fleet.conftest import make_client, make_release
 from tests.rbac.conftest import owner, sign_in  # noqa: F401
 from tests.remote.conftest import add_key, fake, ready_server, ssh_kek  # noqa: F401  (fixtures)
@@ -60,6 +60,21 @@ def unthrottled(monkeypatch):
         original(self, clock, purpose)
 
     monkeypatch.setattr(Actor, "step_up", step_up)
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    """Records the passwords set_password hands out (to check revoke afterwards; the test's memory only)."""
+    passwords = []
+    original = registry.set_password
+
+    def recording(slug):
+        password = original(slug)
+        passwords.append(password)
+        return password
+
+    monkeypatch.setattr(registry, "set_password", recording)
+    return passwords
 
 
 def mirrored(release, client):

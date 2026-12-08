@@ -708,10 +708,13 @@ permission, a client reader and a server reader, a written reason and a step-up 
 the same person, the client's slug typed and a step-up (`deploy.confirm`); a reconcile re-run needs a step-up
 (`deploy.reconcile`). **Every deploy to a `live` client is refused** (`live_gate_closed`) until the image-integrity
 gate (P10, PR 3j); rule 11 and `deploy.approve` come with it, so today every approval rule is `not_required`. The
-ssh-worker re-checks the person, the permission and every pre-check before it connects. The per-deploy registry pull
-password exists only in the ssh-worker task's memory: never a task argument or result, a log line, a row, an API
-answer or an exception text (tests/deployments/test_flow.py, the leak test); its revoke is confirmed and recorded as
-`deployment.pull_password_revoked`, and a revoke that is not confirmed opens a critical alert. No API answer carries
+ssh-worker re-checks the person, the permission, every pre-check and that the session the person confirmed and asked
+for the run in is still live (not revoked, within its absolute and idle timeouts; `requester_session_ended`) before
+it connects. The per-deploy registry pull password exists only in the ssh-worker task's memory: never a task argument
+or result, a log line, a row, an API answer or an exception text, even when the server echoes it back
+(tests/deployments/test_leak.py); its revoke is confirmed and recorded as `deployment.pull_password_revoked`, and a
+revoke that is not confirmed, or a run that ended with no result, opens a critical alert that only a later confirmed
+revoke of the client's account resolves. No API answer carries
 deploy.sh's output: only the parsed step names, statuses and exit codes.
 
 ### 6.2a As built in phase 2 PR 2a (fleet: clients and servers, data only)
