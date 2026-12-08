@@ -175,6 +175,17 @@ own list; that number is given in brackets. References in the code and docs use 
     and P2. With the delivered file comes each client's Support WhatsApp group link, so the platform's staff
     dashboard can show "contact Khatwa Support" in its alert. The panel's order of work (Supervisor, 10:45): the registry PR, the
     signer design note (the owner delegated its review to the Supervisor), the WhatsApp link, the mirror PR, then 3h.
+36. **The panel's server-side signer** (Moataz's principle, 2026-12-08; approved by the Supervisor under the owner's
+    delegation, 2026-12-08, 13:35): [design/signer.md](design/signer.md), with S1–S5 as recommended. Signing never
+    depends on the owner's computer: the key is born and stays in the panel's `signer`, encrypted with `SIGN_KEK`, and
+    the interim signer of phase-3.md §3.1 is withdrawn. (S1) A new dangerous permission `features.sign`, separate from
+    `features.manage`, with a TOTP step-up per signing; it amends decision 27 and joins decision 32(B)'s 24 h grant
+    wait. (S2) Removals, suspend or un-suspend, and key rotations wait a 1 h hold, timed by the signer, with every Owner
+    notified; any Owner may cancel; there is no early release. (S3) The owner generates the key on the panel's own
+    server after it is live, and copies `SIGN_KEK` offline before the first signing. (S4) The platform is asked for
+    P-ROT, a signed rotation file, which replaces phase-3.md §3.2's key-id proposal; the owner's existing key signs one
+    rotation per server as its last act and is then destroyed, never imported. (S5) No pre-3h path is built unless 3h
+    is late for the release that gates all modules. Order: PR 3d-2 (the signer) before 3h.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
