@@ -72,11 +72,13 @@ def check_set(features) -> list[str]:
 
 
 def current_features(client: Client) -> tuple[list[str], int | None, int | None] | None:
-    """The product keys a suspend or un-suspend asks for, and the package (id and version) they came from: the newest
-    confirmed file's set without ``suspended_mode``, else the chosen package's; None when the client has neither."""
-    # guard: unscoped-ok: the client's newest confirmed file, read under its lock (system read for the request)
-    confirmed = FeatureFile.objects.filter(client=client, state=FeatureFile.State.CONFIRMED).order_by("-version")
-    newest = confirmed.first()
+    """The product keys a suspend or un-suspend asks for, and the package (id and version) they came from: the client's
+    newest signed file's set without ``suspended_mode`` (the latest intent: signed, delivered, confirmed or failed;
+    never one a confirmed file superseded), else the chosen package's; None when the client has neither. The signer
+    reads the same source again under its locks (``signer.intent_of``)."""
+    # guard: unscoped-ok: the client's newest file, read under its lock (system read for the request)
+    files = FeatureFile.objects.filter(client=client).exclude(state=FeatureFile.State.SUPERSEDED)
+    newest = files.order_by("-version").first()
     if newest is not None:
         keys = [key for key in newest.enabled if key != "suspended_mode"]
         if keys:

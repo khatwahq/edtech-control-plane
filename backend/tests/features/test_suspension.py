@@ -122,6 +122,34 @@ def test_an_un_suspension_asks_for_the_set_without_suspended_mode(suspender, clo
     assert alert.text.startswith("Un-suspension of")
 
 
+@pytest.mark.parametrize("state", ["signed", "delivered", "failed"])
+@pytest.mark.parametrize(("base", "newer"), [([A, B], [A]), ([A], [A, B])])
+def test_the_request_and_its_notices_use_the_newest_signed_file_not_the_confirmed_one(
+    suspender, clock, queued, commit_per_request, state, base, newer
+):
+    """PR 3i review: a newer file (not confirmed, even failed) is the latest intent; the suspension is not refused for
+    it and asks for its set, so the audit event shows what will be signed (the signer re-reads it: test_signer.py)."""
+    client = make_client()
+    confirmed(client, base, version=100)
+    FeatureFile.objects.filter(pk=confirmed(client, newer, version=101).pk).update(state=state)  # guard: unscoped-ok
+    response = act(suspender, clock, client)
+    assert response.status_code == 202, response.content
+    (row,) = requests_of(client)
+    assert row.features == newer
+    (event,) = events("client.suspended")
+    assert event.details["features"] == newer
+
+
+def test_a_superseded_file_is_not_the_intent(suspender, clock, queued, commit_per_request):
+    client = make_client()
+    confirmed(client, [A, B], version=100)
+    stray = confirmed(client, [A], version=101)  # never the case once 3h settles files; the filter still holds
+    FeatureFile.objects.filter(pk=stray.pk).update(state="superseded")  # guard: unscoped-ok: test
+    assert act(suspender, clock, client).status_code == 202
+    (row,) = requests_of(client)
+    assert row.features == [A, B]
+
+
 @pytest.mark.parametrize(("status", "action"), [("suspended", "suspend"), ("active", "unsuspend")])
 def test_an_action_that_restores_agreement_is_allowed_with_the_same_ceremony(suspender, clock, queued, status,
                                                                                action):  # fmt: skip

@@ -21,9 +21,12 @@ not decided the last one (waiting or in its hold); an Owner may cancel that one 
 is signed, a new action is allowed at once, even while its file is still being delivered: the new file has a higher
 version, and only the newest file is delivered.
 
-**The set:** the client's newest confirmed file's product keys (what its server runs), else its chosen package (#48).
-The signer itself takes the verified installed payload when there is one (§3.5), so this is what the request asks for
-and what the Owners are told. A client with neither is refused (``no_features_set``): there is nothing to sign.
+**The set:** the client's newest signed file's product keys (the latest intent: signed, delivered, confirmed or failed,
+never one a confirmed file superseded), else its chosen package (#48). A pending change is never a reason to refuse a
+suspension: the suspension is built on top of it, so the un-suspension restores it (PR 3i review). The signer reads the
+same source again under its locks (``signer.intent_of``: the newest file above its base, verified, else the base), so
+this is what the request asks for and what the Owners are told. A client with neither is refused
+(``no_features_set``): there is nothing to sign.
 
 Lock order: the actor (step 1), the ``Client`` row, the reads of the client's requests, files and choice (step 2), the
 session (step 3), the step-up, the audit event, then the alert.

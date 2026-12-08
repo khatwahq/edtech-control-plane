@@ -279,12 +279,19 @@ def test_a_suspend_during_a_delivery_is_delivered_after_it(place, suspender, clo
 
 
 def after_hold_existing(req, client) -> FeatureFile:
-    """A file as the signer writes it, for a request made straight in the database (the older package file)."""
+    """A file as the signer writes it, for a request made straight in the database (the older package file), signed
+    with the test run's active key: the suspension that follows is built on it (the newest signed file, PR 3i review),
+    and the signer verifies it again."""
     import hashlib
 
-    content = b"test-only-older-file"
+    from features.models import SigningKey
+
+    version, now = 1_700_000_000, int(timezone.now().timestamp())
+    private = signer._private_key(SigningKey.objects.get(state="active"))
+    content = signer.build_file(private, client=client.slug, version=version, issued_at=now - 100,
+                                expires_at=now + 30 * 86400, enabled=[A, B])  # fmt: skip
     return FeatureFile.objects.create(  # guard: unscoped-ok: test setup
-        client=client, version=1_700_000_000, issued_at=timezone.now(), expires_at=timezone.now() + timedelta(days=30),
+        client=client, version=version, issued_at=timezone.now(), expires_at=timezone.now() + timedelta(days=30),
         enabled=[A, B], request=req, content=content, sha256=hashlib.sha256(content).hexdigest(),
         signer_fingerprint="x",
     )  # fmt: skip

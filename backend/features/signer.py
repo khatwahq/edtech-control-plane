@@ -475,6 +475,26 @@ def removed_by_newer(client: Client, base: Base) -> list[str]:
     return [key for key in base.enabled if key in left_out]
 
 
+def intent_of(client: Client, base: Base) -> tuple[str, ...] | None:
+    """The set a suspend or un-suspend starts from (PR 3i review): the client's latest intent. That is its newest file
+    newer than the base that no confirmed file superseded, in any other state (signed, delivered, or failed: no server
+    may hold a failed file, but it is the person's latest choice, as ``removed_by_newer`` treats it for renewals),
+    verified again (never the ``enabled`` column); else the base's set; None when the client has neither. A suspension
+    is never refused for a pending change: it is built on top of it, so its un-suspension restores that change and
+    never silently brings back (or drops) a module the newer file changed."""
+    # guard: unscoped-ok: the client's newest file above its base, under the client's lock
+    newer = FeatureFile.objects.filter(client=client, version__gt=base.version).exclude(
+        state=FeatureFile.State.SUPERSEDED
+    )
+    newest = newer.order_by("-version").first()
+    if newest is None:
+        return base.enabled
+    verified = verify_genuine(bytes(newest.content), client.slug)
+    if verified is None:
+        raise Refusal("base_not_genuine", alert=True)  # a file of the panel that does not verify: something wrote it
+    return tuple(verified[0]["enabled"])
+
+
 # --- the re-checks (design/phase-3.md §3.5; design/signer.md §4, §5) --------------------------------------------------
 
 
@@ -621,17 +641,21 @@ def plan(req: SigningRequest, client: Client) -> Plan:
         if removed_by_newer(client, base):
             raise Refusal("newer_file_removed", alert=True)
         _product(base.enabled)
-        enabled = list(base.enabled)  # a renewal never changes enabled
+        enabled, compared = list(base.enabled), base.enabled  # a renewal never changes enabled
     else:
         if req.kind in (Kind.SUSPEND,) and not suspended:
             raise Refusal("client_not_suspended")
         if req.kind in (Kind.UNSUSPEND,) and suspended:
             raise Refusal("client_suspended")
-        source = (
-            base.enabled if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) and base.enabled is not None else req.features
-        )
+        if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND):
+            # the latest intent, re-read here under the client's lock (never the request's list), and what the hold
+            # notice measures "removes" against: a suspension changes nothing but suspended_mode
+            compared = intent_of(client, base)
+            source = compared if compared is not None else req.features
+        else:
+            compared, source = base.enabled, req.features
         enabled = catalog.ordered([*_product(source), *([SUSPENDED_MODE] if suspended else [])])
-    removed = [key for key in (base.enabled or ()) if key not in enabled and key != SUSPENDED_MODE]
+    removed = [key for key in (compared or ()) if key not in enabled and key != SUSPENDED_MODE]
     changes_suspension = base.enabled is not None and base.suspended != (SUSPENDED_MODE in enabled)
     risky = req.kind in (Kind.SUSPEND, Kind.UNSUSPEND, Kind.ROTATION) or bool(removed) or changes_suspension
     return Plan(enabled, risky, base, removed)

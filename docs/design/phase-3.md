@@ -402,6 +402,10 @@ which needs `clients.suspend`; a `features.manage` holder without it cannot retu
 
 **As built (PR 3i):** SECURITY_AND_PERMISSIONS.md §6.2o, PHASES.md "From: Phase 3 PR 3i". The status changes only
 through these actions (409 `use_suspend_action` on a plain edit); one undecided action per client at a time.
+"The client's current package" is, as built, its **newest signed file's set** (the latest intent: a file signed after
+the installed or confirmed one, even one not yet confirmed or one that failed), falling back to the base when there is
+no newer file: a pending change never blocks a suspension, and the un-suspension restores that change rather than the
+older confirmed set (PR 3i review; `features.signer.intent_of`).
 
 ### 4.2 What a suspended platform does (decision 29)
 

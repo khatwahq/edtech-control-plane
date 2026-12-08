@@ -18,7 +18,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import StaffUser, UserSession
-from features import signer, signing
+from features import catalog, signer, signing
 from features.models import ChosenPackage, FeatureFile, FeaturesHold, SignEvent, SigningKey, SigningRequest
 from fleet.models import Client
 from notifications.models import Alert, Notification
@@ -404,6 +404,75 @@ def test_an_un_suspension_is_held_and_drops_suspended_mode(requester, key, monke
     assert signer.sign(req.pk) == "held"
     later(monkeypatch, 61)
     assert signer.sign(req.pk) == "signed" and "suspended_mode" not in verify(file_of(req), client.slug).enabled
+
+
+X, Y = "lecture_studio", "parent_portal"
+
+
+def _newer_file(client, enabled, state, version=11, private=None) -> FeatureFile:
+    """A file signed after the base and not confirmed (signed, delivered or failed): the person's latest choice."""
+    row = confirmed_file(client, enabled, version=version, private=private)
+    FeatureFile.objects.filter(pk=row.pk).update(state=state)  # guard: unscoped-ok: test
+    return row
+
+
+def _sign_after_hold(monkeypatch, req, minutes) -> list[str]:
+    assert signer.sign(req.pk) == "held"
+    later(monkeypatch, minutes)
+    assert signer.sign(req.pk) == "signed"
+    row = file_of(req)
+    assert list(verify(row, req.client.slug).enabled) == row.enabled  # the signed payload says the same
+    return row.enabled
+
+
+@pytest.mark.parametrize(
+    ("base", "newer", "state"),
+    [
+        ([A, B, X], [A, B], "signed"),  # (a) v6 removes X, signed, not confirmed
+        ([A, B, X], [A, B], "delivered"),
+        ([A, B, X], [A, B], "failed"),  # (b) v6 failed: still the latest intent
+        ([A, B], [A, B, Y], "signed"),  # (c) v6 adds Y
+        ([A, B], [A, B, Y], "failed"),
+    ],
+)
+def test_a_suspension_is_built_on_the_newest_signed_file_and_the_un_suspension_restores_it(
+    requester, key, monkeypatch, base, newer, state
+):
+    """PR 3i review: a file newer than the base (not confirmed) is the latest intent. The suspension is not refused
+    for it: its file is that set plus suspended_mode (never the base's set, which would silently bring X back or drop
+    Y for good once un-suspended), and the un-suspension gives back that set. The hold notices remove nothing. The
+    request's own list (the base's set here) is never trusted: the signer re-reads the source under its locks."""
+    newer = catalog.ordered(newer)  # files list keys in the catalog's order
+    client = make_client(status=Client.Status.SUSPENDED)
+    confirmed_file(client, base, version=10)
+    _newer_file(client, newer, state)
+    suspend = make_request(requester, client, base, kind="suspend")
+    assert _sign_after_hold(monkeypatch, suspend, 61) == catalog.ordered([*newer, "suspended_mode"])
+    Client.objects.filter(pk=client.pk).update(status=Client.Status.ACTIVE)  # guard: unscoped-ok: test
+    unsuspend = make_request(requester, client, base, kind="unsuspend")
+    assert _sign_after_hold(monkeypatch, unsuspend, 122) == newer
+    assert file_of(unsuspend).version > file_of(suspend).version > 11
+    signing.chain_sign_events()
+    held = events("features.hold_started")
+    assert [event.details["removed"] for event in held] == [[], []]
+    assert [event.details["features"] for event in held] == [catalog.ordered([*newer, "suspended_mode"]), newer]
+
+
+def test_with_no_newer_file_a_suspension_is_built_on_the_base(requester, key, monkeypatch):
+    client = make_client(status=Client.Status.SUSPENDED)
+    confirmed_file(client, [A, B, X], version=10)
+    suspend = make_request(requester, client, [A], kind="suspend")  # the request's list is not what is signed
+    assert _sign_after_hold(monkeypatch, suspend, 61) == catalog.ordered([A, B, X, "suspended_mode"])
+    Client.objects.filter(pk=client.pk).update(status=Client.Status.ACTIVE)  # guard: unscoped-ok: test
+    unsuspend = make_request(requester, client, [A], kind="unsuspend")
+    assert _sign_after_hold(monkeypatch, unsuspend, 122) == catalog.ordered([A, B, X])
+
+
+def test_a_newer_file_that_does_not_verify_refuses_the_suspension_with_an_alert(requester, key):
+    client = make_client(status=Client.Status.SUSPENDED)
+    confirmed_file(client, [A, B, X], version=10)
+    _newer_file(client, [A, B], "signed", private=Ed25519PrivateKey.generate())  # no key of the panel signed it
+    assert _refusal(make_request(requester, client, [A, B, X], kind="suspend")) == "base_not_genuine"
 
 
 def test_a_migrated_servers_removal_is_held_not_a_first_file(requester, key, monkeypatch):
