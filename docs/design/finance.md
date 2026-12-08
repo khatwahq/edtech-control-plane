@@ -55,8 +55,8 @@ writes only its own tables. Every money amount is an **integer in minor units** 
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Contract` | → Client (`PROTECT`), number (a free reference from the signed paper, 40 characters, unique per client), created_by | one per signed agreement; holds no terms itself |
-| `ContractVersion` | → Contract, version (1, 2, …), starts_on, ends_on (null: open-ended), plan (a commercial name, 100 characters), → features `Package` (nullable: the package the plan is meant to give; display only), base_fee_minor (≥ 0, null: none), currency, billing_period (`month`), payment_terms_days (null until FQ7 is answered), effective_from, signed_on, created_by, supersedes (→ ContractVersion) | **append-only**: a change is a new version with its own `effective_from`; no update and no delete through the application (a model guard and a database trigger, as for the audit table). At most one version in force on any date (an exclusion constraint on the date range per contract). A version whose `effective_from` has passed can be replaced only by a newer version, never removed |
+| `Contract` | → Client (`PROTECT`), number (a free reference from the signed paper, 40 characters, unique per client), ends_on (null: open-ended; set once, when the agreement ends, with a reason and step-up), created_by | one per signed agreement; its terms live in its versions |
+| `ContractVersion` | → Contract, version (1, 2, …), starts_on (a version's end is its successor's `starts_on` minus one day, derived, never stored; the contract's end is `Contract.ends_on`), plan (a commercial name, 100 characters), → features `Package` (nullable: the package the plan is meant to give; display only), base_fee_minor (≥ 0, null: none), currency, billing_period (`month`), payment_terms_days (null until FQ7 is answered), effective_from, signed_on, created_by, supersedes (→ ContractVersion) | **append-only**: a change is a new version with its own `effective_from`; no update and no delete through the application (a model guard and a database trigger, as for the audit table). At most one version in force on any date: versions of a contract have strictly increasing `starts_on` (a unique constraint per contract and a check that a new version starts after the newest), so a new version simply closes the previous one. A version whose `effective_from` has passed can be replaced only by a newer version, never removed |
 | `CommissionTerms` | → ContractVersion (one-to-one, nullable side: absent means no commission), model (`percent`/`flat`/`tiered`/`hybrid`, §3), rate_bp (basis points, integer, null), tiers (a list of `{from_minor, rate_bp}`, at most 10, strictly increasing), minimum_minor, cap_minor (both nullable), base (`paid_orders`; a second base only if FQ2 adds one), currency | part of the version: it changes only with a new version. **No default anywhere**: no rate in code, settings or a migration. A version without terms, or terms whose rate is null, produces **no commission line** (§3.3) |
 
 **The fleet fields.** `Client.contract_start` and `contract_end` (phase 2 PR 2a) stay. From F1 they become read-only
@@ -204,12 +204,14 @@ key per server and reuses everything else of the agent's channel.
 - **Signed bytes:** `"edtech-monthly/1\n"` followed by the payload bytes (domain separation: a signature over another
   kind of message can never be a valid monthly report).
 - **Pinning.** A server's first monthly request presents `signed_by` and, once, the public half (`"public": <base64url
-  of 32 bytes>`, allowed only while the panel has no trusted key for that server). The panel stores it as `pending`
-  and holds the report as `422 key_pending`; an Owner (or a holder of `servers.secrets`) trusts it on the server's page
+  of 32 bytes>`, allowed when the panel has no trusted key for that server, or for a rotation, see below). The panel
+  stores the key as `pending` and refuses the report with `422 key_pending`, storing nothing of it (§2.6): the agent
+  resends; an Owner (or a holder of `servers.secrets`) trusts it on the server's page
   with a fresh step-up, comparing the fingerprint with the one the platform's installer printed on the server. Once
   trusted, the next resend is accepted. **Never trust on first sight**: a token thief cannot pin a key without that
   person.
-- **Rotation and loss.** A new key is presented the same way and stays `pending`; trusting it retires the old one
+- **Rotation and loss.** A new key is presented the same way (the `public` field is accepted while a trusted key
+  exists, only as a rotation candidate: reports signed by it are refused until a person trusts it) and stays `pending`; trusting it retires the old one
   (old reports stay verifiable with the retired key). A suspected leak: `revoked`; reports signed with it are marked,
   never deleted. Trust, retire and revoke are audited (`finance.report_key_trusted`, `.retired`, `.revoked`: the
   server and the fingerprints).
@@ -251,7 +253,7 @@ After acceptance, two checks, each a mark and never a block:
 1. **Against the daily business numbers.** For each Cairo day, the report's paid count and amount per currency are
    compared with the `BusinessDay.orders` the agent sent that day (observability O5). Counts must match exactly;
    amounts within one minor unit (the agent's amount is a float). Any difference sets `check = mismatch` and shows
-   the days on the finance page; `no_daily_data` when the agent sent no business numbers for some days. Both values
+   the days on the finance page (to holders of `finance.view` **and** `clients.business_metrics` only); `no_daily_data` when the agent sent no business numbers for some days. Both values
    come from the same server, so this catches a broken generator, not a determined owner of the server (§9.1).
 2. **Against Khatwa's own payments.** The commission invoice built from the report is reconciled against the payments
    recorded for it (§1.3): the invoice's paid status is the reconciliation. Payments to Khatwa never change the
@@ -332,7 +334,9 @@ applies. Until the platform reports refunds, the draft shows "refunds not measur
   contract version in force during the closed month: the base-fee line (pro rata by days if the version started or
   ended inside the month), the commission line if §3.3 allows it, and a line per open adjustment.
 - **Idempotent:** at most one non-void invoice per (client, period) (a partial unique index); running the job again
-  rebuilds a draft and never touches an issued invoice.
+  rebuilds a draft **only if no person has edited it** (a draft carries `edited_by`/`version`; an edited draft is left
+  as it is and marked "newer data available", and a person rebuilds it on purpose), and never touches an issued
+  invoice.
 - A missing report leaves the commission line out with "report missing"; a person may wait for it or issue without it.
 - **Adjustments** (`finance.manage`, step-up, a reason): a signed amount added to the next draft, for a report
   corrected after invoicing (§2.4) or a month older than 13 months (§2.5). Audited.
@@ -351,7 +355,8 @@ Until then F5 can build and test everything, and issuing stays off by a code fla
 ### 4.3 What an issued invoice is
 
 The snapshot is the complete issued content (seller and client legal names, lines, totals, dates, the report's hash)
-as JSON; `snapshot_sha256` is written into the audit event `finance.invoice_issued`, which is in the hash-chained
+as JSON, **with a random 32-byte salt** (so that `snapshot_sha256` in the audit log cannot be brute-forced back to a
+small invoice's amount); `snapshot_sha256` is written into the audit event `finance.invoice_issued`, which is in the hash-chained
 audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
 name does not change an issued invoice. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
@@ -433,7 +438,7 @@ They replace catalog v0's planned `contracts.*`, `subscriptions.*` and `payments
 
 | Permission | Scopes | Dangerous | What |
 | --- | --- | --- | --- |
-| `finance.view` | all (own with the account-manager field, as `clients.business_metrics`) | no | a client's contract, invoices, credit notes and payments; an invoice's commission line shows its base (the client's gross sales of the month) |
+| `finance.view` | all | no | a client's contract, invoices, credit notes and payments. **The commission line's base (the client's gross sales of the month), the commission amount and the invoice total that reveals it, and the reconciliation's mismatch days are shown only with `clients.business_metrics` as well** (decision 33 (3): order amounts are business numbers); without it the invoice shows the base fee and the other lines, and "commission: hidden" |
 | `finance.manage` | all | **yes** | contract versions and commission terms, drafts, issue, void, credit notes, adjustments, exchange rates; sending an invoice |
 | `finance.record_payment` | all | no | record a payment or a reversal |
 | `finance.revenue` | all | no | the revenue dashboard (with `clients.business_metrics`; cost and margin also need `servers.costs`) |
@@ -459,9 +464,9 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 `audit.view` holders are not finance readers, so amounts stay out of the audit log: `finance.contract_version_created`
 (client id, contract id, version), `finance.commission_terms_set` (version id, model, `has_rate` true/false),
 `finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
-`finance.invoice_voided` (number, reason), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
-`finance.adjustment_added`, `finance.payment_recorded` (payment id, invoice number or null, method),
-`finance.payment_reversed`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
+`finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
+`finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.payment_recorded` (payment id, invoice number or null, method),
+`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
 `payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
 `retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
 `fleet.server_cost_changed` (server id). Refusals of money writes are recorded as refused.
@@ -576,3 +581,5 @@ Each is also in `QUESTIONS.md` under "For Moataz (morning, 9 Dec): FINANCE", wit
 | FQ7 | Payment terms and when overdue proposes a suspension | 14 days to pay; a proposal at 30 days overdue |
 | FQ8 | Who gets the finance permissions at install | Owner only; a Finance role later |
 | FQ9 | An audit right in the contract against under-reporting by a server's root | yes, a clause in new contracts |
+| FQ10 | Confirm three choices this note made: the minimum is pro-rated by days in a partial month (§3.2); payments are immutable from creation (a reversal row instead; DATA_MODEL said editable for 24 h); the planned `commercial` app becomes `finance`, and contracts and payments move from phase 4 to the Revenue phase | confirm all three |
+| FQ11 | Finance critical alerts (report conflict) go to Telegram: decision 12's examples are technical; confirm business alerts may go there too | yes, to Owners only |
