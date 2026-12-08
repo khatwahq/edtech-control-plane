@@ -35,6 +35,7 @@ write_env() {
     cat >"$work/.env" <<EOF
 PANEL_DOMAIN=$domain
 HOOKS_DOMAIN=hooks.$domain
+REGISTRY_DOMAIN=registry.$domain
 PANEL_LOCAL_PORT=$port
 DJANGO_SECRET_KEY=smoke-only-$(openssl rand -hex 32)
 DATA_KEK=$(openssl rand -base64 32 | tr '+/' '-_')

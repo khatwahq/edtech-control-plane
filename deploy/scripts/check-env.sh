@@ -45,7 +45,7 @@ unset name rc
 mode="$(stat -c '%a' "$env_file" 2>/dev/null || stat -f '%Lp' "$env_file")"
 [ "$mode" = "600" ] || problem "$env_file has mode $mode; run: chmod 600 $env_file"
 
-for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
+for name in DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD PANEL_DOMAIN HOOKS_DOMAIN REGISTRY_DOMAIN EMAIL_HOST EMAIL_HOST_USER \
     EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
     rc=0
     v="$(value_of "$name")" || rc=$?
@@ -91,6 +91,14 @@ if [ -n "$hooks" ] && ! [[ "$hooks" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]
 fi
 if [ -n "$hooks" ] && [ "$hooks" = "$domain" ]; then
     problem "HOOKS_DOMAIN must differ from PANEL_DOMAIN"
+fi
+
+registry="$(value_of REGISTRY_DOMAIN || true)"
+if [ -n "$registry" ] && ! [[ "$registry" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$|^localhost$ ]]; then
+    problem "REGISTRY_DOMAIN must be a lowercase hostname only, like registry.cp.example.com (no https://, no slash, no port)"
+fi
+if [ -n "$registry" ] && { [ "$registry" = "$domain" ] || [ "$registry" = "$hooks" ]; }; then
+    problem "REGISTRY_DOMAIN must differ from PANEL_DOMAIN and HOOKS_DOMAIN"
 fi
 
 allowed="$(value_of PANEL_ALLOWED_IPS || true)"

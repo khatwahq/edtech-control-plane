@@ -10,7 +10,7 @@ from core.serializers import StrictModelSerializer
 
 from .eligibility import update_eligibility
 from .models import Client, ClientContact, MaintenanceWindow, Server, attention, business_source_missing
-from .validators import validate_address, validate_domain, validate_fingerprint, validate_slug
+from .validators import validate_address, validate_client_slug, validate_domain, validate_fingerprint, validate_slug
 
 
 class ClosedSerializer(serializers.Serializer):
@@ -258,7 +258,7 @@ class _ClientFields(ClosedSerializer):
 
 
 class ClientCreateSerializer(_ClientFields):
-    slug = serializers.CharField(max_length=63, validators=[_django(validate_slug)])
+    slug = serializers.CharField(max_length=63, validators=[_django(validate_client_slug)])
 
 
 class ClientUpdateSerializer(_ClientFields):

@@ -9,6 +9,8 @@
 #   PANEL_HSTS_SECONDS   HSTS max-age. compose passes DJANGO_HSTS_SECONDS (default 300), the same value Django uses.
 #   HOOKS_DOMAIN         the hostname the servers' agents post their reports to (hooks.<panel domain>, for example). It
 #                        gets its own certificate, and no IP allowlist: the report token is the credential there.
+#   REGISTRY_DOMAIN      the image registry's hostname (registry.<panel domain>; decision 34). Its own certificate, no IP
+#                        allowlist: client servers pull from changing addresses, with a per-deploy password.
 #
 # Headers: the edge adds none of the SPA's or the API's own headers. The SPA image sets its CSP, Permissions-Policy and
 # the rest; Django sets its own on /api/. The edge sets only Strict-Transport-Security, and only when the response has
@@ -72,6 +74,32 @@ http://127.0.0.1:2080 {
 
 	route {
 		reverse_proxy /hooks/report/ backend:8000
+		respond 404 {
+			close
+		}
+	}
+}
+
+# The image registry (decision 34, docs/design/registry.md §2): Zot, for the client servers' pulls at deploy time. A host
+# of its own, never behind the panel's IP allowlist. Only the registry API (/v2/) is served; everything else is a bare
+# 404. Zot itself checks every request's password and access rule.
+#   - Bodies above 1 MB are refused with 413: a client server only pulls (GET and HEAD), and the mirror pushes on the
+#     internal network (http://zot:5000), never through here.
+#   - Zot's UI session header and every cookie are dropped: a session cookie would outlive a revoked password
+#     (check V4b), so through here every request carries its password and is checked against the current htpasswd.
+#   - The rate limit: stock Caddy has none (it is a plugin), so Zot applies it (deploy/zot/config.json, http.ratelimit:
+#     20 requests a second over all clients) and its container's CPU cap bounds what a login flood costs the panel.
+{$REGISTRY_DOMAIN} {
+	header -Server
+
+	request_body {
+		max_size 1MB
+	}
+	request_header -X-Zot-Api-Client
+	request_header -Cookie
+
+	route {
+		reverse_proxy /v2/* zot:5000
 		respond 404 {
 			close
 		}

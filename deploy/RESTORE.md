@@ -28,6 +28,13 @@ looks for a different compose project and finds no running container.
   copy", optional until the storage target is chosen) holds the same dumps, encrypted by restic, and nothing else:
   never `deploy/.env`. A restore from it needs three things kept apart: the bucket and its key, the restic password
   (its own note), and the offline `deploy/.env` (its own note, RUNBOOK step 10).
+- **The image registry is NOT backed up and is NOT restored** (decision 34; docs/design/registry.md §2). `zot-data`
+  holds copies of images GHCR already holds; `zot-auth` holds htpasswd and Zot's generated configuration. After a
+  restore or a rebuild: start the stack (the ssh-worker writes Zot's configuration again from the restored database
+  when it starts, with an empty htpasswd), then **re-mirror** the tags the clients need (their pins and what their
+  servers run). The `mirror` account's hash comes back from its password in the `worker`'s env (the mirror PR builds
+  both steps: docs/PHASES.md). No pull password survives a restore, and none is needed: each deploy makes its own.
+  **Risk:** an image GHCR has deleted cannot be re-mirrored; keep the platform's GHCR retention longer than any pin.
 
 ## Restore
 

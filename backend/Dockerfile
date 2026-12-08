@@ -20,6 +20,9 @@ RUN pip install --require-hashes -r requirements/base.txt
 FROM base AS prod
 COPY . .
 RUN rm -rf tests requirements/dev.* && python -m compileall -q . >/dev/null
+# The ssh-worker's mount point of the zot-auth volume (deploy/compose.prod.yml): an empty named volume takes this
+# directory's owner when it is first mounted, so the ssh-worker (the registry's one writer) can write there.
+RUN mkdir -p /var/lib/zot-auth && chown app:app /var/lib/zot-auth && chmod 0755 /var/lib/zot-auth
 USER app
 EXPOSE 8000
 # Workers and the rest come from deploy/compose.prod.yml; this default is only a fallback.
