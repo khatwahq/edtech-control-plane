@@ -1,0 +1,691 @@
+"""The deploy engine (design/phase-3.md §5, WORKFLOWS.md §2, DATA_MODEL.md §2.3; PR 3f).
+
+**The flow.** ``request`` (``deploy.uat``/``deploy.live`` + a client and a server reader + step-up ``deploy.request``
++ a written reason) runs the pre-checks (``deployments.prechecks``) and creates a ``DeployJob`` with one ``Deployment``
+per server, ``dry_running``; the ssh-worker's dry-run (``remote.deploy_jobs.dry_run``) moves each to
+``awaiting_confirmation`` or ``dry_run_failed``. ``confirm`` (the requester only, step-up ``deploy.confirm``, the
+client's slug typed, within 30 minutes of the dry-run) re-runs the pre-checks and sets the approval rule: today only
+``not_required`` exists, because every live deploy is refused (``live_gate_closed``) and rule 11 comes with them.
+``run`` (the requester, within the same 30 minutes) queues the ssh-worker's run (``remote.deploy_jobs.run``). ``cancel``
+works until the run starts.
+
+**The ssh-worker's side** (``claim_*``/``record_*``): it has no ``DATA_KEK``, SMTP or Telegram, so it writes the
+deployment's state and a ``DeployEvent`` row, and the default worker (``chain_events``) records the audit event and
+opens the alert. It re-checks everything before it connects (ARCHITECTURE.md §3): the deployment's state, the
+requester (active, enrolled, the permission still effective), the pre-checks, and that no other deployment of the
+client is running (per client: one per-deploy pull password per client account at a time; the row lock on the client
+serializes the claims).
+
+**After the run** (``tick``, the default worker, every minute): ``succeeded``, ``succeeded_with_warning`` and
+``unchanged`` wait up to 10 minutes for the agent to report the target version (``rolled_back``: the previous one)
+while the probe does not say down: then ``verified`` (``verified_rolled_back``) and the server's installed release is
+recorded; else ``degraded`` and a warning. ``unknown`` and ``needs_human`` are settled only from the reported version,
+stable over 3 reports after the run, never assumed (``reconciled``); ``unknown`` still unsettled 15 minutes after the
+run becomes ``needs_human`` with a critical alert. A human may also ask for a reconcile re-run (``reconcile``): a new
+deployment of kind ``reconcile`` that dry-runs first and runs only if that reports ``recover`` or ``unchanged``.
+
+**Muting**: from the run's start until 5 minutes after its result (``Deployment.mute_until``), the outside probe's down
+alert for that server is not opened (``monitoring.services``); resolving is never muted.
+
+Lock order: the actor, the client, the server rows, the deployment rows, the session, the step-up, the audit event.
+"""
+
+from __future__ import annotations
+
+import functools
+import inspect
+import logging
+from dataclasses import dataclass
+from datetime import timedelta
+
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from accounts import services as accounts
+from accounts.models import StaffUser
+from audit import services as audit
+from fleet import services as fleet
+from fleet.models import CLIENT_READERS, SERVER_READERS, Client, Server
+from monitoring.models import ReportSample, ServerHealth
+from notifications import services as alerts
+from notifications.models import Severity, Subject
+from rbac import services as rbac
+from releases.models import Release
+
+from . import exitmap, prechecks
+from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
+from .models import DeployEvent, DeployJob, Deployment, DeploymentStep
+
+logger = logging.getLogger(__name__)
+
+PURPOSE_REQUEST, PURPOSE_CONFIRM, PURPOSE_RECONCILE = "deploy.request", "deploy.confirm", "deploy.reconcile"
+CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirmation expires 30 min after the dry-run
+RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
+MUTE_AFTER = timedelta(minutes=5)
+VERIFY_WINDOW = timedelta(minutes=10)
+RECONCILE_WINDOW = timedelta(minutes=15)  # WORKFLOWS.md §2.4: at least 2 x HEALTH_TIMEOUT + margin
+STABLE_REPORTS = 3
+MAX_SERVERS = 10
+SSH_DRY_RUN, SSH_RUN = "remote.deploy_jobs.dry_run", "remote.deploy_jobs.run"
+S = Deployment.State
+TERMINAL = frozenset(S.values) - set(Deployment.ACTIVE)
+SUCCESS_STATES = ("succeeded", "succeeded_with_warning", "unchanged", "rolled_back")
+FAILED, VERIFY_FAILED, UNSETTLED, NOT_REVOKED = (
+    "deploy.failed", "deploy.verify_failed", "deploy.unknown", "deploy.pull_password_not_revoked",
+)  # fmt: skip
+
+
+# --- helpers ---------------------------------------------------------------------------------------------------------
+
+
+def _session(request):
+    return getattr(request, "staff_session", None)
+
+
+def _details(row: Deployment, **extra) -> dict:
+    return {"job_id": str(row.job_id), "server_id": str(row.server_id), "tag": row.release.tag, **extra}
+
+
+def _audited(action: str):
+    """Like ``audit.refusals``, and a pre-check refusal (409, ``CheckRefused``) is recorded too, with its code."""
+
+    def decorate(function):
+        signature = inspect.signature(function)
+
+        @functools.wraps(function)
+        def wrapper(*args, **kwargs):
+            try:
+                return function(*args, **kwargs)
+            except Exception as exc:
+                code = audit.security_refusal(exc) or (exc.code if isinstance(exc, CheckRefused) else None)
+                if code is not None and not (connection.in_atomic_block and connection.needs_rollback):
+                    bound = signature.bind_partial(*args, **kwargs).arguments
+                    target = bound.get("client") or bound.get("deployment")
+                    audit.record(
+                        action,
+                        actor=bound.get("actor"),
+                        target_type="client" if "client" in bound else "deployment",
+                        target_id=getattr(target, "pk", None),
+                        outcome=audit.REFUSED,
+                        request=bound.get("request"),
+                        details={"refusal": code},
+                    )
+                raise
+
+        return wrapper
+
+    return decorate
+
+
+def _require_readers(permissions: dict) -> None:
+    if not any(key in permissions for key in CLIENT_READERS) or not any(key in permissions for key in SERVER_READERS):
+        raise Forbidden("You need to be able to see clients and servers to deploy.", "reader_required")
+
+
+def _lock_client(pk) -> Client:
+    # guard: unscoped-ok: the client the view found through for_user, locked (step 2)
+    client = Client.objects.select_for_update(no_key=True).filter(pk=pk).first()
+    if client is None:
+        raise Conflict("The client no longer exists.", "not_found")
+    return client
+
+
+def _lock(pk) -> Deployment | None:
+    # guard: unscoped-ok: the deployment named by the view (found through for_user) or the task, locked
+    return Deployment.objects.select_for_update(no_key=True).select_related("release").filter(pk=pk).first()
+
+
+def _send(name: str, deployment_id) -> None:
+    """Sends an ssh-worker task by name (deployments never imports remote). The id only, never anything else."""
+    from celery import current_app
+
+    try:
+        current_app.send_task(name, args=[str(deployment_id)])
+    except Exception:  # the broker is down: the deployment expires or is found unknown; nothing ran
+        logger.warning("could not queue %s for deployment %s", name, deployment_id)
+
+
+def _settle_job(job_id) -> None:
+    # guard: unscoped-ok: whether the job still has an active deployment (a system update)
+    if not Deployment.objects.filter(job_id=job_id, state__in=Deployment.ACTIVE).exists():
+        # guard: unscoped-ok: a system update of the job, once nothing of it is active
+        jobs = DeployJob.objects.filter(pk=job_id, state=DeployJob.State.ACTIVE)
+        jobs.update(state=DeployJob.State.DONE, updated_at=timezone.now())
+
+
+def _set(row: Deployment, state: str, **fields) -> None:
+    row.state = state
+    for name, value in fields.items():
+        setattr(row, name, value)
+    if state in TERMINAL:
+        row.settled_at = row.settled_at or timezone.now()
+    row.save()
+    if state in TERMINAL:
+        _settle_job(row.job_id)
+
+
+def _requester_only(actor, row: Deployment) -> None:
+    if row.job.requested_by_id != actor.pk:
+        raise Forbidden("Only the person who requested this deployment may do this.", "not_requester")
+
+
+# --- the requests (web) ----------------------------------------------------------------------------------------------
+
+
+@_audited("deployment.requested")
+def request(actor, client: Client, *, release_id, server_ids, reason: str, request=None) -> DeployJob:
+    """A new job for ``client``: every server in ``server_ids`` passes the pre-checks, then a dry-run is queued for
+    each. One active job per client (``client_busy``); one active deployment per server (``server_busy``)."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationError({"reason": ["Give a reason."]})
+    ids = list(dict.fromkeys(server_ids or []))
+    if not ids or len(ids) != len(server_ids) or len(ids) > MAX_SERVERS:
+        raise Invalid(f"Name 1 to {MAX_SERVERS} different servers.", "invalid_servers")
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        prechecks.check_person(permissions, client)
+        _require_readers(permissions)
+        client = _lock_client(client.pk)
+        # guard: unscoped-ok: the release named in the request; the pre-checks decide whether it may be deployed
+        release = Release.objects.filter(pk=release_id).first()
+        if release is None:
+            raise Invalid("No such release.", "unknown_release")
+        # guard: unscoped-ok: the servers named in the request, locked; each must be the client's (pre-checks)
+        servers = list(Server.objects.select_for_update(no_key=True).filter(pk__in=ids).order_by("pk"))
+        if len(servers) != len(ids):
+            raise Invalid("No such server.", "unknown_server")
+        kinds = {server.pk: prechecks.check(permissions, client, server, release) for server in servers}
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), PURPOSE_REQUEST)
+        try:
+            with transaction.atomic():
+                job = DeployJob.objects.create(  # guard: unscoped-ok: system write under the locks
+                    client=client, release=release, requested_by=actor, reason=reason
+                )
+                rows = [
+                    Deployment.objects.create(  # guard: unscoped-ok: as above
+                        job=job,
+                        client=client,
+                        server=server,
+                        release=release,
+                        kind=kinds[server.pk],
+                        stage=client.stage,
+                        from_version=prechecks.known_version(server),
+                    )
+                    for server in servers
+                ]
+        except IntegrityError:
+            prechecks.refuse("client_busy")  # a concurrent request won the unique index
+        for row in rows:
+            audit.record(
+                "deployment.requested",
+                actor=actor,
+                target_type="deployment",
+                target_id=row.pk,
+                request=request,
+                details=_details(row, kind=row.kind, stage=row.stage, reason_given=True),
+            )
+        transaction.on_commit(lambda: [_send(SSH_DRY_RUN, row.pk) for row in rows])
+    return job
+
+
+def _confirm_window(row: Deployment) -> None:
+    if row.dry_run_at is None or timezone.now() > row.dry_run_at + CONFIRM_WINDOW:  # the tick marks it expired
+        raise Conflict("The dry-run is more than 30 minutes old: request the deployment again.", "expired")
+
+
+def _recheck(permissions: dict, row: Deployment) -> None:
+    client, server = row.client, row.server
+    if row.kind == Deployment.Kind.RECONCILE:
+        prechecks.check_reconcile(permissions, client, server)
+    else:
+        prechecks.check(permissions, client, server, row.release, job=row.job, deployment=row)
+
+
+@_audited("deployment.approved")
+def confirm(actor, deployment: Deployment, *, confirm_slug: str, request=None) -> Deployment:
+    """The requester confirms after the dry-run by typing the client's slug, with a step-up. Approval rule
+    ``not_required`` (uat, internal and reconcile deploys; live deploys are refused before this)."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _lock_client(deployment.client_id)
+        row = _lock(deployment.pk)
+        if row is None or row.state != S.AWAITING_CONFIRMATION:
+            raise Conflict("This deployment is not waiting for a confirmation.", "wrong_state")
+        _requester_only(actor, row)
+        if (confirm_slug or "").strip() not in (row.client.slug,):
+            raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
+        _recheck(permissions, row)
+        _confirm_window(row)
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), PURPOSE_CONFIRM)
+        _set(row, S.APPROVED, approval_rule=Deployment.ApprovalRule.NOT_REQUIRED, confirmed_by=actor,
+             confirmed_at=timezone.now())  # fmt: skip
+        audit.record(
+            "deployment.approved",
+            actor=actor,
+            target_type="deployment",
+            target_id=row.pk,
+            request=request,
+            details=_details(row, approval_rule=row.approval_rule),
+        )
+    return row
+
+
+@_audited("deployment.run_requested")
+def run(actor, deployment: Deployment, *, request=None) -> Deployment:
+    """Queues the confirmed run on the ssh-worker (the requester, within 30 minutes of the dry-run)."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _lock_client(deployment.client_id)
+        row = _lock(deployment.pk)
+        if row is None or row.state != S.APPROVED:
+            raise Conflict("Confirm this deployment first.", "wrong_state")
+        _requester_only(actor, row)
+        _recheck(permissions, row)
+        _confirm_window(row)
+        rbac.require_session(actor, request)
+        _set(row, S.QUEUED)
+        audit.record(
+            "deployment.run_requested", actor=actor, target_type="deployment", target_id=row.pk, request=request,
+            details=_details(row),
+        )  # fmt: skip
+        transaction.on_commit(lambda: _send(SSH_RUN, row.pk))
+    return row
+
+
+@_audited("deployment.cancelled")
+def cancel(actor, deployment: Deployment, *, request=None) -> Deployment:
+    """Ends a deployment before its run starts (the requester, or anyone holding the client's deploy permission)."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        row = _lock(deployment.pk)
+        if row is None or row.state not in (S.DRY_RUNNING, S.AWAITING_CONFIRMATION, S.APPROVED, S.QUEUED):
+            raise Conflict("Only a deployment that has not started can be cancelled.", "wrong_state")
+        if prechecks.permission_for(row.client) not in permissions:
+            raise Forbidden("You need the client's deploy permission.", "permission_denied")
+        rbac.require_session(actor, request)
+        previous = row.state
+        _set(row, S.CANCELLED)
+        audit.record(
+            "deployment.cancelled", actor=actor, target_type="deployment", target_id=row.pk, request=request,
+            details=_details(row, previous_state=previous),
+        )  # fmt: skip
+    return row
+
+
+@_audited("deployment.reconcile_requested")
+def reconcile(actor, deployment: Deployment, *, request=None) -> Deployment:
+    """A reconcile re-run of an ``unknown`` or ``needs_human`` deployment (WORKFLOWS.md §2.4): the same target, a
+    dry-run first, no new approval; it runs only if the dry-run reports ``recover`` or ``unchanged``."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require_readers(permissions)
+        _lock_client(deployment.client_id)
+        original = _lock(deployment.pk)
+        if original is None or original.state not in (S.UNKNOWN, S.NEEDS_HUMAN):
+            raise Conflict("Only an unknown or unclear deployment can be reconciled.", "wrong_state")
+        prechecks.check_reconcile(permissions, original.client, original.server)
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), PURPOSE_RECONCILE)
+        try:
+            with transaction.atomic():
+                row = Deployment.objects.create(  # guard: unscoped-ok: system write under the locks
+                    job=original.job, client=original.client, server=original.server, release=original.release,
+                    kind=Deployment.Kind.RECONCILE, reconciles=original, stage=original.stage,
+                    from_version=original.from_version,
+                )  # fmt: skip
+        except IntegrityError:
+            raise Conflict("A reconcile of this deployment is already active.", "reconcile_busy") from None
+        audit.record(
+            "deployment.reconcile_requested", actor=actor, target_type="deployment", target_id=row.pk,
+            request=request, details=_details(row, reconciles_id=str(original.pk)),
+        )  # fmt: skip
+        transaction.on_commit(lambda: _send(SSH_DRY_RUN, row.pk))
+    return row
+
+
+# --- the ssh-worker's side (no audit, no alert: DeployEvent rows) -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Claim:
+    deployment_id: object
+    server_id: object
+    release_id: object
+    slug: str
+
+
+def _event(row: Deployment, action: str, details: dict, *, outcome=audit.SUCCESS, alert=None) -> None:
+    kind, severity, text = alert or ("", "", "")
+    DeployEvent.objects.create(  # guard: unscoped-ok: the ssh-worker's own outbox row (a system write)
+        action=action,
+        deployment=row,
+        outcome=outcome,
+        details=audit.clean_details(action, _details(row, **details), outcome),
+        alert_kind=kind,
+        alert_severity=severity,
+        alert_text=text[:500],
+    )
+    transaction.on_commit(_send_chain)
+
+
+def _send_chain() -> None:
+    from . import tasks
+
+    try:
+        tasks.chain_events.delay()
+    except Exception:  # beat chains it within a minute
+        logger.warning("could not queue chain_events; beat will chain the deploy events")
+
+
+def _steps(row: Deployment, phase: str, parsed: exitmap.Parsed) -> None:
+    DeploymentStep.objects.bulk_create(  # guard: unscoped-ok: system write of the parsed step lines
+        DeploymentStep(
+            deployment=row, phase=phase, seq=n, step=s.step, status=s.status, exit_status=s.exit_status,
+            duration_ms=s.duration_ms,
+        )
+        for n, s in enumerate(parsed.steps)
+    )  # fmt: skip
+
+
+def _label(row: Deployment) -> str:
+    return f"{row.server.label} ({row.client.name})"
+
+
+def claim_dry_run(deployment_id) -> Claim | None:
+    with transaction.atomic():
+        row = _lock(deployment_id)
+        if row is None or row.state != S.DRY_RUNNING or row.dry_run_at is not None:
+            return None  # cancelled, or a redelivered task: nothing to do
+        row.dry_run_at = timezone.now()
+        row.save(update_fields=["dry_run_at", "updated_at"])
+        return Claim(row.pk, row.server_id, row.release_id, row.client.slug)
+
+
+def record_dry_run(deployment_id, outcome, *, refusal: str = "") -> None:
+    parsed = exitmap.parse(outcome.lines if outcome is not None else [])
+    exit_status, lost = (outcome.exit_status, outcome.lost) if outcome is not None else (None, False)
+    mapped = exitmap.map_dry_run(exit_status, lost, parsed) if not refusal else None
+    with transaction.atomic():
+        row = _lock(deployment_id)
+        if row is None:
+            return
+        _steps(row, DeploymentStep.Phase.DRY_RUN, parsed)
+        result = refusal or mapped.result
+        if row.state != S.DRY_RUNNING:
+            state = row.state  # cancelled meanwhile: the result is recorded, nothing moves
+        elif mapped is None or not mapped.ok:
+            state = S.DRY_RUN_FAILED
+        elif row.kind == Deployment.Kind.RECONCILE:
+            state = S.AWAITING_CONFIRMATION if (mapped.recover or mapped.unchanged) else S.CLOSED
+        elif mapped.recover:
+            state, result = S.DRY_RUN_FAILED, "unfinished_switch"  # an earlier switch is unfinished: reconcile it
+        else:
+            state = S.AWAITING_CONFIRMATION
+        fields = {"dry_run_at": timezone.now(), "dry_run_digest": parsed.digest, "dry_run_result": result}
+        if state != row.state:
+            _set(row, state, refusal=refusal, **fields)
+        else:
+            _save(row, fields)
+        _event(
+            row, "deployment.dry_run_finished",
+            {"state": state, "result": result, "exit_status": exit_status, "lost": lost,
+             "recover": bool(mapped and mapped.recover), "unchanged": bool(mapped and mapped.unchanged)},
+            outcome=audit.REFUSED if refusal else audit.SUCCESS,
+        )  # fmt: skip
+
+
+def _save(row: Deployment, fields: dict) -> None:
+    for name, value in fields.items():
+        setattr(row, name, value)
+    row.save()
+
+
+def _requester_refusal(row: Deployment) -> str:
+    user = StaffUser.objects.filter(pk=row.job.requested_by_id).first()  # guard: unscoped-ok: re-read the requester
+    if user is None or not user.is_active or user.activated_at is None:
+        return "requester_inactive"
+    if not user.has_totp:
+        return "requester_not_enrolled"
+    try:
+        _recheck(rbac.effective_permissions(user), row)
+    except (CheckRefused, Forbidden) as exc:
+        return exc.code
+    return ""
+
+
+def claim_run(deployment_id) -> Claim | None:
+    """The ssh-worker's re-validation (ARCHITECTURE.md §3), then ``running``. A refusal ends the deployment with
+    nothing run (``failed_nothing_changed``)."""
+    with transaction.atomic():
+        # guard: unscoped-ok: re-reads the client of the deployment the task names, to lock it first
+        client_id = Deployment.objects.filter(pk=deployment_id).values_list("client_id", flat=True).first()
+        if client_id is None:
+            return None
+        _lock_client(client_id)
+        row = _lock(deployment_id)
+        if row is None or row.state != S.QUEUED:
+            return None
+        refusal = _requester_refusal(row)
+        # guard: unscoped-ok: per client, one run at a time (the client row is locked above)
+        if not refusal and Deployment.objects.filter(client_id=client_id, state=S.RUNNING).exists():
+            refusal = "client_busy"
+        if not refusal and row.approval_rule != Deployment.ApprovalRule.NOT_REQUIRED:
+            refusal = "approval_missing"
+        if refusal:
+            _set(row, S.FAILED_NOTHING_CHANGED, refusal=refusal, finished_at=timezone.now())
+            _event(
+                row,
+                "deployment.finished",
+                {"state": row.state, "result": refusal, "exit_status": None, "lost": False, "running_version": ""},
+                outcome=audit.REFUSED,
+            )
+            return None
+        now = timezone.now()
+        _set(row, S.RUNNING, started_at=now, mute_until=now + RUN_LIMIT + MUTE_AFTER)
+        _event(row, "deployment.started", {})
+        return Claim(row.pk, row.server_id, row.release_id, row.client.slug)
+
+
+def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | None = None) -> None:
+    """The run's result. ``refusal``: refused before anything ran (by ``remote`` or the registry); ``outcome`` None
+    without a refusal: the worker failed during the run (``unknown``)."""
+    parsed = exitmap.parse(outcome.lines if outcome is not None else [])
+    if refusal:
+        mapped = exitmap.Mapped(S.FAILED_NOTHING_CHANGED, refusal, Severity.CRITICAL)
+    elif outcome is None:
+        mapped = exitmap.Mapped(S.UNKNOWN, "worker_error", Severity.CRITICAL)
+    else:
+        mapped = exitmap.map_run(outcome.exit_status, outcome.lost, parsed)
+    with transaction.atomic():
+        row = _lock(deployment_id)
+        if row is None or row.state != S.RUNNING:
+            return
+        now = timezone.now()
+        _steps(row, DeploymentStep.Phase.RUN, parsed)
+        state = S.VERIFYING if mapped.state in SUCCESS_STATES else mapped.state
+        expected = (
+            (row.release.tag if mapped.state != "rolled_back" else mapped.running) if state == S.VERIFYING else ""
+        )
+        _set(
+            row, state, result=mapped.result, refusal=refusal, exit_status=getattr(outcome, "exit_status", None),
+            lost=bool(getattr(outcome, "lost", False)), running_version=mapped.running, expected_version=expected,
+            finished_at=now, mute_until=now + MUTE_AFTER, verify_until=now + VERIFY_WINDOW,
+            pull_access_revoked=revoked,
+        )  # fmt: skip
+        alert = None
+        if mapped.severity in (Severity.WARNING, Severity.CRITICAL):
+            text = f"Deployment of {row.release.tag} to server {_label(row)}: {mapped.state} ({mapped.result})."
+            alert = (FAILED, mapped.severity, text)
+        _event(
+            row, "deployment.finished",
+            {"state": mapped.state, "result": mapped.result, "exit_status": row.exit_status, "lost": row.lost,
+             "running_version": mapped.running},
+            outcome=audit.REFUSED if refusal else audit.SUCCESS, alert=alert,
+        )  # fmt: skip
+        if revoked is not None:
+            alert = None
+            if not revoked:
+                alert = (
+                    NOT_REVOKED,
+                    Severity.CRITICAL,
+                    f"The registry pull password of the deployment to server "
+                    f"{_label(row)} could not be confirmed revoked. The sweep retries; check the registry.",
+                )
+            _event(row, "deployment.pull_password_revoked", {"confirmed": revoked}, alert=alert)
+        if row.reconciles_id is not None:
+            original = _lock(row.reconciles_id)
+            if original is not None and original.state in (S.UNKNOWN, S.NEEDS_HUMAN):
+                _set(original, S.RECONCILED, result=f"rerun_{mapped.state}"[:32])
+
+
+# --- the default worker: chain the events, expire, verify, reconcile --------------------------------------------------
+
+
+def _record_event(row: DeployEvent) -> None:
+    """One audit event per outbox row, the action written out (the audit call-site scan reads literal names)."""
+    common = {"actor": audit.SYSTEM, "target_type": "deployment", "target_id": row.deployment_id,
+              "outcome": row.outcome, "details": row.details}  # fmt: skip
+    if row.action in (DeployEvent.Action.DRY_RUN_FINISHED,):
+        audit.record("deployment.dry_run_finished", **common)
+    elif row.action in (DeployEvent.Action.STARTED,):
+        audit.record("deployment.started", **common)
+    elif row.action in (DeployEvent.Action.FINISHED,):
+        audit.record("deployment.finished", **common)
+    elif row.action in (DeployEvent.Action.PULL_REVOKED,):
+        audit.record("deployment.pull_password_revoked", **common)
+    else:
+        raise ValueError(f"unknown deploy event {row.action!r}")
+
+
+def _alert(kind: str, severity: str, deployment_id, server_id, text: str) -> None:
+    alerts.open_alert(kind, severity, subject_type=Subject.SERVER, subject_id=server_id, text=text,
+                      dedupe=f"{kind}:deployment:{deployment_id}")  # fmt: skip
+
+
+def chain_events(limit: int = 500) -> int:
+    # guard: unscoped-ok: system sweep over the ssh-worker's pending outbox rows
+    ids = list(DeployEvent.objects.filter(chained_at__isnull=True).values_list("pk", flat=True)[:limit])
+    done = 0
+    for pk in ids:
+        try:
+            with transaction.atomic(), audit.batch():
+                # guard: unscoped-ok: one pending outbox row, locked; another worker chaining it skips it
+                row = DeployEvent.objects.select_for_update(skip_locked=True).filter(pk=pk, chained_at=None).first()
+                if row is None:
+                    continue
+                if row.alert_kind:
+                    # guard: unscoped-ok: the server of the event's deployment, for the alert's subject
+                    server_id = Deployment.objects.filter(pk=row.deployment_id).values_list("server_id", flat=True)[0]
+                    _alert(row.alert_kind, row.alert_severity, row.deployment_id, server_id, row.alert_text)
+                row.chained_at = timezone.now()
+                row.save(update_fields=["chained_at", "updated_at"])
+                _record_event(row)
+                done += 1
+        except Exception:
+            logger.exception("could not record deploy event %s; it stays pending", pk)
+    return done
+
+
+def _stable_version(server_id, after) -> str:
+    """The version the last ``STABLE_REPORTS`` reports after ``after`` agree on, or ""."""
+    # guard: unscoped-ok: a system read of the server's reports, to settle a deployment
+    rows = ReportSample.objects.filter(server_id=server_id, sampled_at__gt=after, late=False).order_by("-sampled_at")
+    versions = [((d or {}).get("release") or {}).get("version") for d in rows.values_list("detail", flat=True)[:3]]
+    if len(versions) < STABLE_REPORTS or len(set(versions)) != 1 or not prechecks.semver(versions[0]):
+        return ""
+    return versions[0]
+
+
+def _probe_down(server_id) -> bool:
+    # guard: unscoped-ok: a system read of the probe's down state
+    return bool(ServerHealth.objects.filter(server_id=server_id).values_list("down", flat=True).first())
+
+
+def _verify(row: Deployment, now) -> None:
+    # guard: unscoped-ok: a system read of the server's last report, for verify
+    health = ServerHealth.objects.filter(server_id=row.server_id).first()
+    reported = prechecks.reported_version(row.server_id)
+    fresh = health is not None and health.last_report_at and health.last_report_at > row.finished_at
+    ok = fresh and not health.down and reported and reported in (row.expected_version,)
+    if not ok and now < row.verify_until:
+        return
+    state = (S.VERIFIED_ROLLED_BACK if row.result == "rolled_back" else S.VERIFIED) if ok else S.DEGRADED
+    _set(row, state)
+    audit.record(
+        "deployment.verified", actor=audit.SYSTEM, target_type="deployment", target_id=row.pk,
+        outcome=audit.SUCCESS if ok else audit.REFUSED,
+        details=_details(row, state=state, expected=row.expected_version, reported=reported or None),
+    )  # fmt: skip
+    if ok:
+        # guard: unscoped-ok: the release row of the verified version, to record it on the server
+        release_id = Release.objects.filter(tag=row.expected_version).values_list("pk", flat=True).first()
+        if release_id is not None:
+            fleet.record_deployed(row.server_id, release_id)
+    else:
+        text = (f"Deployment of {row.release.tag} to server {_label(row)} finished, but the server did not report "
+                f"{row.expected_version} within 10 minutes (it reports {reported or 'nothing'}).")  # fmt: skip
+        _alert(VERIFY_FAILED, Severity.WARNING, row.pk, row.server_id, text)
+
+
+def _observe(row: Deployment, now) -> None:
+    """Never assume success: an unknown or unclear deployment settles only from a stable reported version."""
+    after = row.finished_at or row.started_at or row.created_at
+    version = "" if _probe_down(row.server_id) else _stable_version(row.server_id, after)
+    if version and version in (row.release.tag, row.from_version):
+        result = "succeeded_unrecorded" if version in (row.release.tag,) else "not_switched_or_rolled_back"
+        _set(row, S.RECONCILED, result=result, running_version=version)
+        audit.record(
+            "deployment.reconciled", actor=audit.SYSTEM, target_type="deployment", target_id=row.pk,
+            details=_details(row, state=S.RECONCILED, result=result, reported=version),
+        )  # fmt: skip
+        alerts.resolve_alert(f"{UNSETTLED}:deployment:{row.pk}")
+        return
+    if row.state == S.UNKNOWN and now > after + RECONCILE_WINDOW:
+        _set(row, S.NEEDS_HUMAN)
+        text = (
+            f"Deployment of {row.release.tag} to server {_label(row)} is still unknown 15 minutes after its run "
+            "ended: nothing confirms what runs there. Reconcile it, or check the server (BREAK_GLASS.md §3)."
+        )
+        _alert(UNSETTLED, Severity.CRITICAL, row.pk, row.server_id, text)
+
+
+def tick(now=None) -> None:
+    """Beat, every minute, on the default worker."""
+    now = now or timezone.now()
+    chain_events()
+    # guard: unscoped-ok: system sweep over deployments that wait on time
+    due = Deployment.objects.filter(
+        Q(state__in=(S.AWAITING_CONFIRMATION, S.APPROVED), dry_run_at__lt=now - CONFIRM_WINDOW)
+        | Q(state=S.RUNNING, started_at__lt=now - RUN_LIMIT)
+        | Q(state__in=(S.VERIFYING, S.UNKNOWN, S.NEEDS_HUMAN))
+        | Q(state=S.DRY_RUNNING, created_at__lt=now - CONFIRM_WINDOW)
+    ).values_list("pk", flat=True)
+    for pk in list(due[:200]):
+        try:
+            with transaction.atomic(), audit.batch():
+                row = _lock(pk)
+                if row is None:
+                    continue
+                if row.state in (S.AWAITING_CONFIRMATION, S.APPROVED, S.DRY_RUNNING):
+                    _set(row, S.EXPIRED)
+                elif row.state == S.RUNNING:  # the worker died: never assume anything
+                    _set(row, S.UNKNOWN, result="no_result", finished_at=now, mute_until=now + MUTE_AFTER)
+                    audit.record(
+                        "deployment.finished", actor=audit.SYSTEM, target_type="deployment", target_id=row.pk,
+                        details=_details(row, state=S.UNKNOWN, result="no_result", exit_status=None, lost=True,
+                                         running_version=""),
+                    )  # fmt: skip
+                    _alert(FAILED, Severity.CRITICAL, row.pk, row.server_id,
+                           f"Deployment of {row.release.tag} to server {_label(row)}: no result 30 minutes after "
+                           "it started (the worker stopped?). Its state is unknown.")  # fmt: skip
+                elif row.state == S.VERIFYING:
+                    _verify(row, now)
+                else:
+                    _observe(row, now)
+        except Exception:
+            logger.exception("deploy tick failed for deployment %s", pk)

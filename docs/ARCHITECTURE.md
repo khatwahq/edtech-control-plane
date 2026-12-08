@@ -51,7 +51,7 @@ so code review stays mandatory.
 | `fleet` | `Server`, `ServerCredential`, `HealthSample`, `BackupSignal`, `ServerFileSet` | SSH itself |
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
-| `deployments` | `Deployment`, `DeploymentStep`, `Approval`, pre-checks, the deploy state machine, exit-code map | opening SSH |
+| `deployments` | `DeployJob`, `Deployment`, `DeploymentStep`, `DeployEvent` (built in phase 3 PR 3f): pre-checks, the deploy state machine, exit-code map, verify and reconcile. Its ssh-side tasks are `remote.deploy_jobs` (the ssh-worker), which call it; it never imports `remote` (import-linter) | opening SSH; seeing the registry password |
 | `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly three functions: `deploy`, `dry_run`, `bootstrap`; a fourth, `install_features` (decision 25), is **TODO(3h)**, not built (PHASES.md). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
@@ -105,6 +105,25 @@ of the mirror. With the worker (T6) an attacker can push an **arbitrary** image 
 checks labels only, until the image-integrity gate (§4.4 there) ships. Neither reads or copies the SSH keys unless it also
 gets into the ssh-worker. Re-validation stops bugs, races and malformed tasks. It does not stop an attacker who can write
 the database.
+
+### 3.1 The deploy engine's tasks (PR 3f)
+
+A deployment is not a `Job` row: its own state machine is the record (DATA_MODEL.md §2.3). Three tasks carry it:
+
+- `remote.deploy_jobs.dry_run(deployment_id)` and `remote.deploy_jobs.run(deployment_id)`, on the `ssh` queue
+  (`CELERY_INCLUDE`; web sends them by name). Ids only, no result. Each first calls `deployments.services.claim_*`,
+  which re-validates under the client's row lock (the person: active, enrolled, the permission still effective; the
+  approval rule; every pre-check; one running deployment per client), then `remote.services`. The run's pull password
+  is made, used and revoked inside `run` (`registry.set_password` → `services.deploy` → `registry.revoke` in
+  `finally`); the result is recorded with `pull_access_revoked`.
+- `deployments.tasks.tick` (beat, every minute, the default worker): chains the ssh-worker's `DeployEvent` rows into
+  the audit log and alerts (the ssh-worker has no `DATA_KEK`), expires unconfirmed deployments (30 minutes after the
+  dry-run), marks a run with no result after 30 minutes `unknown`, verifies finished runs against the agent's
+  reported version (10 minutes), and settles `unknown` ones only from 3 agreeing reports (else `needs_human` after
+  15 minutes, critical).
+
+Serialization: one active job per client and one active deployment per server (partial unique indexes; the pre-checks
+refuse first with `client_busy`/`server_busy`), and the ssh-worker runs one deployment per client at a time.
 
 ## 4. How the control plane talks to a server
 
@@ -185,8 +204,9 @@ new severity's messages. Every message is an outbox row written in the transacti
 worker: the task queued after the commit, and a sweep every minute for a lost task and for retries (1, 2, 4 … minutes,
 at most 30, up to 24 attempts). A message that runs out of attempts is `failed`, logged at ERROR and audited; a
 channel that fails three times in a row for one message opens a critical `notifications.channel_failing` alert, which
-shows in-app and goes out on the other channel, and closes when that channel delivers again. Muting during a deploy
-and in `maintenance` arrives with the alerts that are muted (health in 3b, deploys in 3f).
+shows in-app and goes out on the other channel, and closes when that channel delivers again. In `maintenance` the
+probe's down, TLS and renewal alerts are muted (O3); during a deployment's window (`Deployment.mute_until`: the run's
+start until 5 minutes after its result, PR 3f) the probe's down alert alone is muted. Resolving is never muted.
 
 ## 7. Background jobs (beat)
 

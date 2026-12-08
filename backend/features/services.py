@@ -18,6 +18,8 @@ session (step 3), the step-up, then the audit event.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -29,7 +31,7 @@ from rbac import services as rbac
 
 from . import catalog
 from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import PERMISSION, ChosenPackage, Package
+from .models import PERMISSION, ChosenPackage, FeatureFile, Package
 
 PURPOSE = "features.manage"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 PACKAGE_FIELDS = ("name", "description", "features")
@@ -422,3 +424,29 @@ def outdated(package: Package, user, reader: str | None):
         .select_related("client")
         .order_by("client__name", "client_id")
     )
+
+
+# --- what the deploy engine reads (PR 3f; design/phase-3.md §3.8 item 5, §5.1) -----------------------------------
+
+
+def _semver(tag: str) -> tuple[int, int, int] | None:
+    parts = tag[1:].split(".") if tag.startswith("v") else []
+    return tuple(int(p) for p in parts) if len(parts) == 3 and all(p.isdigit() for p in parts) else None
+
+
+def gating_keys(tag: str) -> list[str]:
+    """The catalog keys a platform release ``tag`` gates (a ``gated_since`` at or before it): deploying such a release
+    needs a valid features file on the server. From the panel's copy of the catalog (updated by a PR until P10)."""
+    target = _semver(tag)
+    if target is None:
+        return []
+    return [f.key for f in catalog.FEATURES if f.gated_since and (_semver(f.gated_since) or target) <= target]
+
+
+def confirmed_file_ok(client_id, *, min_days: int) -> bool:
+    """True when the client's newest **confirmed** features file has at least ``min_days`` days left (§5.1 step 2).
+    Nothing confirms a file before PR 3h, so this is False for every client until then."""
+    # guard: unscoped-ok: a system read of one client's newest confirmed file, for the deploy pre-check
+    newest = FeatureFile.objects.filter(client_id=client_id, state=FeatureFile.State.CONFIRMED).order_by("-version")
+    expires = newest.values_list("expires_at", flat=True).first()
+    return expires is not None and expires - timezone.now() >= timedelta(days=min_days)

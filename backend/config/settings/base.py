@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "monitoring",
     "remote",
     "features",
+    "deployments",
 ]
 
 MIDDLEWARE = [
@@ -280,7 +281,9 @@ CELERY_BEAT_SCHEDULE = {
     # the registry (decision 34), on the ssh-worker's queue: a per-deploy pull password left behind by a crash is
     # revoked once past design/phase-3.md §5.2's deadline; the access rules and tag retention follow the clients (also
     # sent at once when a client is added, archived or restored). Both do nothing where the registry is not configured.
-    "remote-registry-sweep": {"task": "remote.tasks.registry_sweep", "schedule": 60},
+    # ``expires``: the ssh-worker runs one task at a time, so a sweep queued behind a 25-minute deploy is dropped, not
+    # piled up (the next minute's runs after it; review note on PR #53).
+    "remote-registry-sweep": {"task": "remote.tasks.registry_sweep", "schedule": 60, "options": {"expires": 55}},
     "remote-registry-sync": {"task": "remote.tasks.registry_sync", "schedule": 10 * 60},
     # the features signer (decision 36; design/signer.md): on the signer's queue, held requests whose hold has ended
     # (and requests whose task was lost) are signed, and files with 10 days left are renewed. On the default worker,
@@ -288,6 +291,9 @@ CELERY_BEAT_SCHEDULE = {
     "features-sign-due": {"task": "features.sign_due", "schedule": 60},
     "features-renew-due": {"task": "features.renew_due", "schedule": 60 * 60},
     "features-chain-sign-events": {"task": "features.chain_sign_events", "schedule": 60},
+    # the deploy engine (PR 3f), on the default worker: the ssh-worker's deploy events become audit events and alerts;
+    # unconfirmed deployments expire; finished runs are verified against the reported version; unknown ones observed.
+    "deployments-tick": {"task": "deployments.tasks.tick", "schedule": 60},
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
 # workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.
@@ -296,10 +302,14 @@ SSH_QUEUE = "ssh"
 SIGN_QUEUE = "sign"
 CELERY_TASK_ROUTES = {
     "remote.tasks.*": {"queue": SSH_QUEUE},
+    "remote.deploy_jobs.*": {"queue": SSH_QUEUE},  # the deploy engine's dry-run and run (PR 3f)
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},
 }
+# The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
+# client), so Celery imports them here; web sends them by name.
+CELERY_INCLUDE = ["remote.deploy_jobs"]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 
