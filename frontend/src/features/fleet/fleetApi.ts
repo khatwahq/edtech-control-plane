@@ -72,6 +72,11 @@ export interface Contact {
 
 export interface ClientDetail extends Client {
   contacts: Contact[];
+  /**
+   * The support WhatsApp group link (https, chat.whatsapp.com/…), or null when not set; on the detail only. A join
+   * credential for the group: shown as selectable text, never as a link. Stored only; delivered with the lock epic (3h).
+   */
+  support_whatsapp_url?: string | null;
 }
 
 export type ServerStatus = "planned" | "provisioned" | "ready" | "maintenance" | "decommissioned";
@@ -149,7 +154,7 @@ export type ClientFilters = Record<"stage" | "status" | "support_policy" | "kind
 export type ServerFilters = Record<"status" | "provider" | "assigned" | "client" | "search" | "archived", string> & { page: number; page_size?: number };
 
 export type ClientInput = Partial<Pick<Client, "name" | "kind" | "support_policy" | "support_until" | "contract_start" | "contract_end" | "notes" | "domain">> &
-  { status?: "active" | "suspended" };
+  { status?: "active" | "suspended"; support_whatsapp_url?: string | null };
 export type ContactInput = Partial<Omit<Contact, "id">>;
 export type ServerInput = Partial<Pick<Server, "label" | "provider" | "provider_ref" | "plan" | "region" | "address" | "os" | "vcpu" | "ram_mb" | "disk_gb" | "status" | "renewal_date" | "ssh_host_key_fingerprint" | "notes" | "client">>;
 

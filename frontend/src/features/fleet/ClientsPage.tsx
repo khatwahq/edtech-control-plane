@@ -35,6 +35,7 @@ import { ClientEditor } from "./ClientForm";
 import { Contacts } from "./Contacts";
 import { NoBusinessSource } from "./NoBusinessSource";
 import { EligibilityBadge, PinSection } from "./ReleaseLinks";
+import { SelectableValue } from "./SelectableValue";
 import {
   type Client,
   type ClientFilters,
@@ -324,6 +325,13 @@ function ClientSheet({
                   <Detail label="Contract">
                     <Day value={client.contract_start} /> –{" "}
                     <Day value={client.contract_end} />
+                  </Detail>
+                  <Detail label="Support WhatsApp group link">
+                    {client.support_whatsapp_url ? (
+                      <SelectableValue value={client.support_whatsapp_url} label="Support WhatsApp group link" />
+                    ) : (
+                      <span className="text-muted-foreground">Not set</span>
+                    )}
                   </Detail>
                   <Detail label="Notes">
                     <span className="whitespace-pre-wrap">

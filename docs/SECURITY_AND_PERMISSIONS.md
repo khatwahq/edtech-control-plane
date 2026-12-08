@@ -929,6 +929,22 @@ that would happen). Any role may hold it; no role holds it at install except the
 - **The UI** shows the Packages page and the client sheet's Package tab only to holders of `features.manage` (the tab
   also needs a client reader, as the sheet does). Nothing on them downloads, copies or exports (decision 22).
 
+### 6.2k A client's support WhatsApp group link (stored only)
+
+No new permission. `fleet.Client.support_whatsapp_url` (null = not set) is the client's support group invite link,
+delivered with the lock epic (3h) so the client's staff dashboard can show "contact Khatwa Support".
+**The link is a join credential for the support group: anyone who has it can join.**
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read it (`GET /api/clients/<id>/`, the detail only; never the list or `/choices/`) | `clients.view` or `clients.manage` (whoever reads the client record) | the client found through `for_user` |
+| set or clear it (`POST /api/clients/`, `PATCH /api/clients/<id>/`, the client's existing update path) | `clients.manage`; no step-up (client updates need none) | the client's version (428 `version_required`, 409 `stale_version`); the form: scheme exactly `https`, host exactly `chat.whatsapp.com`, no user, port, query or fragment, one invite code of 20 to 24 letters and digits as the whole path, at most 64 characters, trimmed; empty or null clears it (400 `invalid` on the field otherwise; the error never repeats the value) |
+
+- **Audit:** `clients.created` / `clients.updated` list the field name and add `support_whatsapp: "set"` or
+  `"cleared"`. The link itself is never in the audit log, a log line, an error message or a Celery argument.
+- **Nothing sends it anywhere yet**: no task, no server, no call to WhatsApp. The panel shows it as selectable text,
+  never as a link it would open, and the CSP is unchanged.
+
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
 | Action | Who | Server checks |

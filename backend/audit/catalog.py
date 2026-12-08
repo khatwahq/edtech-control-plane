@@ -138,8 +138,9 @@ _register("host.remove_owner", "Owner moved to another role on the host", "role_
 
 # --- fleet: clients, contacts and servers (data only) ----------------------------------------------------------------
 # Only ids and the NAMES of changed fields: never a value, a name, contact details, a host name, an address or notes.
-_register("clients.created", "Client created", "fields")
-_register("clients.updated", "Client edited", "fields")
+# support_whatsapp: "set" or "cleared" only. The link itself is a join credential and never in the audit log.
+_register("clients.created", "Client created", "fields", "support_whatsapp")
+_register("clients.updated", "Client edited", "fields", "support_whatsapp")
 _register("clients.archived", "Client archived")
 _register("clients.restored", "Client restored from the archive")
 _register("clients.contact_added", "Client contact added", "contact_id")
