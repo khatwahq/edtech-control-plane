@@ -136,14 +136,31 @@ that point has run.
    ```
    **You should see:** `sessions ended: <n>` and `STEP-OK`. Each one is recorded in the audit log.
 
-8a. **Hold every client's features file (mandatory once the panel signs features files, phase 3 PR 3d).** A restored
+8a. **Hold every client's features file (mandatory once the panel signs features files, decision 36).** A restored
    panel must not renew or change any client's file until it has read that server's current version
-   (docs/design/phase-3.md §3.5). PR 3d adds the command and the exact block here (signing starts in 3d, so this
-   step exists from then; releasing a hold comes with PR 3h, and until then a held client simply stays held). It is
-   run before step 9 starts the workers:
-   `docker compose -f deploy/compose.prod.yml run --rm --no-deps backend python manage.py features_hold --all`.
-   Before PR 3d the command does not exist and this step is skipped. Each hold is recorded in the audit log, and
-   each is released per client by an Owner (design §3.5).
+   (docs/design/phase-3.md §3.5): changes made after the dump are lost, and a renewal could re-sign an old set with a
+   higher version that the server would accept. Run it before step 9 starts the workers:
+   ```sh
+   cd /opt/control-plane
+   docker compose -f deploy/compose.prod.yml run --rm --no-deps backend python manage.py features_hold --all \
+   && docker compose -f deploy/compose.prod.yml run --rm --no-deps backend python manage.py features_hold --list \
+   && echo STEP-OK
+   ```
+   **You should see:** `<n> client(s) newly on hold. ...`, one line per held client, and `STEP-OK`. Each hold is
+   recorded in the audit log once the worker runs. A held client gets no renewal and no package change; only an
+   explicit suspend or un-suspend is signed for it. **Releasing a hold comes with PR 3h** (it needs the server's
+   features version, read through the health answer); until then a held client simply stays held.
+
+8b. **The signer after a restore.** The features signing key is in the restored database, encrypted with `SIGN_KEK`;
+   `SIGN_KEK` is only in `deploy/.env` and your offline copies. With the `deploy/.env` that was in use when the dump was
+   taken (or your offline `SIGN_KEK` put back into a new one), the `signer` signs again with no other step: nothing is
+   generated, and the client servers keep trusting the same key. Check it, after step 9 starts the stack:
+   ```sh
+   docker compose -f deploy/compose.prod.yml run --rm signer python manage.py features_key show
+   ```
+   **You should see:** the same `active sha256:...` fingerprint you wrote down at RUNBOOK step 14b. If the signer refuses
+   requests with `key_does_not_decrypt` (an alert), the `SIGN_KEK` is not the one of this dump: find the offline copy.
+   **Never** run `features_key generate` to "fix" it: a new key is trusted by no server.
 
 9. **Reopen for you only, redo those changes, then for everyone.** Put your own address in `PANEL_ALLOWED_IPS`
    (RUNBOOK step 20), then:

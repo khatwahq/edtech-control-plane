@@ -59,11 +59,22 @@ forbidden_modules = ["socket", "ssl", "http", "urllib", "smtplib", "requests", "
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "features is record only (phase 3 PR 3d, the package part): no signer, no delivery, no SSH, no network"
+name = "features signs but never delivers (decision 36; delivery is PR 3h): no SSH, no remote, no monitoring, no network"
 type = "forbidden"
 source_modules = ["features"]
-forbidden_modules = ["remote", "monitoring", "notifications", "vault", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko", "cryptography"]
+forbidden_modules = ["remote", "monitoring", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "cryptography only in vault.services (AES-GCM), remote.keys (SSH keys) and features.signer (the only module with the Ed25519 signing API for features files; decision 36)"
+type = "forbidden"
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features"]
+forbidden_modules = ["cryptography"]
+ignore_imports = [
+    "vault.services -> cryptography",
+    "remote.keys -> cryptography",
+    "features.signer -> cryptography",
+]
 
 [[tool.importlinter.contracts]]
 name = "notifications and fleet never depend on monitoring (it watches them, not the reverse)"

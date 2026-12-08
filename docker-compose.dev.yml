@@ -8,8 +8,10 @@ x-backend: &backend
     DJANGO_SETTINGS_MODULE: config.settings.dev
     POSTGRES_HOST: postgres
     REDIS_URL: redis://redis:6379/0
-    # Only the ssh-worker below gets SSH_KEK, even if .env sets it (environment wins over env_file).
+    # Only the ssh-worker below gets SSH_KEK, and only the signer SIGN_KEK, even if .env sets them (environment wins
+    # over env_file).
     SSH_KEK: ""
+    SIGN_KEK: ""
   volumes:
     - ./backend:/app
   depends_on:
@@ -71,6 +73,27 @@ services:
       TELEGRAM_CHAT_ID: ""
       RELEASES_GITHUB_TOKEN: ""
     command: ["celery", "-A", "config", "worker", "-Q", "ssh", "-n", "ssh@%h", "--loglevel=INFO", "--concurrency=1"]
+
+  # The features signer (decision 36): the only service with SIGN_KEK, on its own queue, one task at a time. Without
+  # SIGN_KEK in .env it starts, and refuses every signing. As in production it gets no DATA_KEK, no mail, Telegram,
+  # GitHub or GHCR credential and no SSH_KEK: the worker records what it did. Development keys only (RUNBOOK step 14b).
+  signer:
+    <<: *backend
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.dev
+      POSTGRES_HOST: postgres
+      REDIS_URL: redis://redis:6379/0
+      SIGN_KEK: ${SIGN_KEK:-}
+      SSH_KEK: ""
+      DATA_KEK: ""
+      DATA_KEK_RETIRED: ""
+      EMAIL_HOST_PASSWORD: ""
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_CHAT_ID: ""
+      RELEASES_GITHUB_TOKEN: ""
+      GHCR_TOKEN: ""
+      REGISTRY_MIRROR_PASSWORD: ""
+    command: ["celery", "-A", "config", "worker", "-Q", "sign", "-n", "sign@%h", "--loglevel=INFO", "--concurrency=1"]
 
   beat:
     <<: *backend

@@ -13,10 +13,10 @@ from config.env import checked_hosts, env_bool, env_int, env_list, env_str
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-# The ssh-worker (the one process with SSH_KEK; ARCHITECTURE.md §9) runs without a Django secret key and without
-# DATA_KEK: prod.py refuses it either, and gives it a random secret key per start.
-_SSH_WORKER = bool(env_str("SSH_KEK", ""))
-SECRET_KEY = env_str("DJANGO_SECRET_KEY", "") if _SSH_WORKER else env_str("DJANGO_SECRET_KEY")
+# The ssh-worker (the one process with SSH_KEK) and the signer (the one with SIGN_KEK; ARCHITECTURE.md §9) run without a
+# Django secret key and without DATA_KEK: prod.py refuses them either, and gives each a random secret key per start.
+_KEK_WORKER = bool(env_str("SSH_KEK", "") or env_str("SIGN_KEK", "") or env_str("PANEL_SERVICE", "") == "signer")
+SECRET_KEY = env_str("DJANGO_SECRET_KEY", "") if _KEK_WORKER else env_str("DJANGO_SECRET_KEY")
 DEBUG = env_bool("DJANGO_DEBUG", default=False)
 ALLOWED_HOSTS = checked_hosts(env_list("DJANGO_ALLOWED_HOSTS"))
 
@@ -100,6 +100,13 @@ DATA_KEK_RETIRED = env_str("DATA_KEK_RETIRED", "")
 # Only the ssh-worker gets it (deploy/compose.prod.yml); in web, worker and beat it is empty, and every use of an SSH
 # key there fails (vault.SshKekMissing). vault.E002 checks its form where it is set; prod.py refuses a placeholder.
 SSH_KEK = env_str("SSH_KEK", "")
+# Key-encryption key of the features signing key (features.SigningKey; decision 36, design/signer.md §3). Only the
+# signer service gets it (deploy/compose.prod.yml); everywhere else it is empty, prod.py refuses it outside the signer,
+# and features.signer (the one module that reads it) refuses to sign or generate without it.
+SIGN_KEK = env_str("SIGN_KEK", "")
+# design/signer.md §5: a risky features file (a removal, a suspend or un-suspend, a rotation) waits this long, timed by
+# the signer from its own clock. 60 minutes unless set; never less than 60 in production (prod.py).
+FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
@@ -275,11 +282,24 @@ CELERY_BEAT_SCHEDULE = {
     # sent at once when a client is added, archived or restored). Both do nothing where the registry is not configured.
     "remote-registry-sweep": {"task": "remote.tasks.registry_sweep", "schedule": 60},
     "remote-registry-sync": {"task": "remote.tasks.registry_sync", "schedule": 10 * 60},
+    # the features signer (decision 36; design/signer.md): on the signer's queue, held requests whose hold has ended
+    # (and requests whose task was lost) are signed, and files with 10 days left are renewed. On the default worker,
+    # what the signer did (features.SignEvent) becomes audit events, the hold alerts and the Owner notices.
+    "features-sign-due": {"task": "features.sign_due", "schedule": 60},
+    "features-renew-due": {"task": "features.renew_due", "schedule": 60 * 60},
+    "features-chain-sign-events": {"task": "features.chain_sign_events", "schedule": 60},
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
 # workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.
 SSH_QUEUE = "ssh"
-CELERY_TASK_ROUTES = {"remote.tasks.*": {"queue": SSH_QUEUE}}
+# The signer (decision 36) consumes only the "sign" queue, one task at a time; only its three tasks go there.
+SIGN_QUEUE = "sign"
+CELERY_TASK_ROUTES = {
+    "remote.tasks.*": {"queue": SSH_QUEUE},
+    "features.sign": {"queue": SIGN_QUEUE},
+    "features.sign_due": {"queue": SIGN_QUEUE},
+    "features.renew_due": {"queue": SIGN_QUEUE},
+}
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 

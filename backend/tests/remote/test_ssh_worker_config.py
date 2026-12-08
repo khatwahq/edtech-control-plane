@@ -267,7 +267,7 @@ def test_production_refuses_the_mirror_credentials_outside_the_worker(name):
 
 def test_production_refuses_an_unknown_service_name_and_a_worker_with_ssh_kek():
     result = _prod(PANEL_SERVICE="web")
-    assert result.returncode != 0 and "PANEL_SERVICE must be empty or worker" in result.stderr
+    assert result.returncode != 0 and "PANEL_SERVICE must be empty, worker or signer" in result.stderr
     result = _ssh_worker(PANEL_SERVICE="worker")
     assert result.returncode != 0 and "PANEL_SERVICE=worker is the default worker" in result.stderr
 

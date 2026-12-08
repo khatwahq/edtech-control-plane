@@ -43,6 +43,8 @@ secret_key="$(urlsafe_b64 64 | tr -d '=')"
 data_kek="$(urlsafe_b64 32)"
 # SSH_KEK (phase 3 PR 3e): the same format, a different key; only the ssh-worker gets it (deploy/compose.prod.yml).
 ssh_kek="$(urlsafe_b64 32)"
+# SIGN_KEK (decision 36): the same format, a third key; only the signer gets it (deploy/compose.prod.yml).
+sign_kek="$(urlsafe_b64 32)"
 # POSTGRES_PASSWORD (owner) and POSTGRES_APP_PASSWORD (runtime role): 32 random bytes each, as hex (64 characters).
 pg_password="$(hex 32)"
 pg_app_password="$(hex 32)"
@@ -50,6 +52,7 @@ pg_app_password="$(hex 32)"
 [ "${#secret_key}" -eq 86 ] || fail 2 "could not generate DJANGO_SECRET_KEY"
 [ "${#data_kek}" -eq 44 ] || fail 2 "could not generate DATA_KEK"
 [ "${#ssh_kek}" -eq 44 ] && [ "$ssh_kek" != "$data_kek" ] || fail 2 "could not generate SSH_KEK"
+[ "${#sign_kek}" -eq 44 ] && [ "$sign_kek" != "$data_kek" ] && [ "$sign_kek" != "$ssh_kek" ] || fail 2 "could not generate SIGN_KEK"
 [ "${#pg_password}" -eq 64 ] || fail 2 "could not generate POSTGRES_PASSWORD"
 [ "${#pg_app_password}" -eq 64 ] && [ "$pg_app_password" != "$pg_password" ] || fail 2 "could not generate POSTGRES_APP_PASSWORD"
 # REGISTRY_MIRROR_PASSWORD (the worker's) and REGISTRY_MIRROR_HTPASSWD_HASH (its bcrypt hash, the ssh-worker's; it
@@ -61,21 +64,22 @@ mirror_secret_make || exit 2
 tmp="$(mktemp "$target_dir/.env.tmp.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 
-# Copy the template and fill exactly these eight lines. Every other line stays as in the template.
-GS_SECRET_KEY="$secret_key" GS_DATA_KEK="$data_kek" GS_SSH_KEK="$ssh_kek" GS_PG_PASSWORD="$pg_password" \
+# Copy the template and fill exactly these nine lines. Every other line stays as in the template.
+GS_SECRET_KEY="$secret_key" GS_DATA_KEK="$data_kek" GS_SSH_KEK="$ssh_kek" GS_SIGN_KEK="$sign_kek" GS_PG_PASSWORD="$pg_password" \
 GS_PG_APP_PASSWORD="$pg_app_password" GS_MIRROR_PASSWORD="$MIRROR_PASSWORD" GS_MIRROR_HASH="$MIRROR_HASH" awk '
     /^DJANGO_SECRET_KEY=$/ { print "DJANGO_SECRET_KEY=" ENVIRON["GS_SECRET_KEY"]; n++; next }
     /^DATA_KEK=$/          { print "DATA_KEK=" ENVIRON["GS_DATA_KEK"]; n++; next }
     /^DATA_KEK_ID=$/       { print "DATA_KEK_ID=1"; n++; next }
     /^SSH_KEK=$/           { print "SSH_KEK=" ENVIRON["GS_SSH_KEK"]; n++; next }
+    /^SIGN_KEK=$/          { print "SIGN_KEK=" ENVIRON["GS_SIGN_KEK"]; n++; next }
     /^POSTGRES_PASSWORD=$/ { print "POSTGRES_PASSWORD=" ENVIRON["GS_PG_PASSWORD"]; n++; next }
     /^POSTGRES_APP_PASSWORD=$/ { print "POSTGRES_APP_PASSWORD=" ENVIRON["GS_PG_APP_PASSWORD"]; n++; next }
     /^REGISTRY_MIRROR_PASSWORD=$/ { print "REGISTRY_MIRROR_PASSWORD=" ENVIRON["GS_MIRROR_PASSWORD"]; n++; next }
     /^REGISTRY_MIRROR_HTPASSWD_HASH=$/ { print "REGISTRY_MIRROR_HTPASSWD_HASH=\047" ENVIRON["GS_MIRROR_HASH"] "\047"; n++; next }
     { print }
-    END { if (n != 8) exit 3 }
-' "$template" > "$tmp" || fail 2 "the template does not have the eight expected empty lines"
-unset secret_key data_kek ssh_kek pg_password pg_app_password MIRROR_PASSWORD MIRROR_HASH
+    END { if (n != 9) exit 3 }
+' "$template" > "$tmp" || fail 2 "the template does not have the nine expected empty lines"
+unset secret_key data_kek ssh_kek sign_kek pg_password pg_app_password MIRROR_PASSWORD MIRROR_HASH
 chmod 0600 "$tmp"
 
 # ln (not mv) fails if the target appeared meanwhile: the file is published only if nothing is there.
@@ -84,9 +88,9 @@ rm -f "$tmp"
 trap - EXIT
 
 echo "Created $target (mode $(stat -c '%a' "$target" 2>/dev/null || stat -f '%Lp' "$target"))."
-echo "Generated (values not shown): DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD"
+echo "Generated (values not shown): DJANGO_SECRET_KEY DATA_KEK DATA_KEK_ID SSH_KEK SIGN_KEK POSTGRES_PASSWORD POSTGRES_APP_PASSWORD"
 echo "  REGISTRY_MIRROR_PASSWORD REGISTRY_MIRROR_HTPASSWD_HASH"
-echo "Copy DATA_KEK and SSH_KEK to your offline password manager now (RUNBOOK step 10): a backup cannot be read without them."
+echo "Copy DATA_KEK, SSH_KEK and SIGN_KEK to your offline password manager now (RUNBOOK step 10): a backup cannot be read without them."
 echo "Fill in by hand (nano $target):"
 echo "  required: PANEL_DOMAIN HOOKS_DOMAIN REGISTRY_DOMAIN EMAIL_HOST EMAIL_HOST_USER EMAIL_HOST_PASSWORD DEFAULT_FROM_EMAIL"
 echo "  required: TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID (critical alerts; the backend does not start without them)"
