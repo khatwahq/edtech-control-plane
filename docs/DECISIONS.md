@@ -199,6 +199,22 @@ own list; that number is given in brackets. References in the code and docs use 
     (c) a Contabo API integration (read plan, renewal and status; snapshots; provisioning later) is a later item
     (PHASES.md "Later"), with its own design note first. It is the provider-API hook of decision 2 (`provider_ref`).
     It would be a new outbound destination (decision 18) and a new credential, decided then.
+38. **The panel's own backups are deferred until the off-site target is chosen: an accepted risk** (owner,
+    2026-12-08). The panel goes live without a backup that survives the loss of its server: the database, and with it
+    the signer's encrypted key, has no off-site copy until the target is chosen, and by decision 37(a) that target must
+    not be at Contabo. A dump on the panel's own server (`update.sh` takes one before every update) is not such a
+    backup. **What is at risk**: the panel's database, which holds the audit log, the clients, the servers with their
+    pinned host keys, the deployments, and every key encrypted under the KEKs (the per-server SSH keys under
+    `SSH_KEK`, the features signing key under `SIGN_KEK`, the TOTP secrets under `DATA_KEK`). **What a loss means**:
+    the audit history is gone and cannot be rebuilt; every client and server is entered again; every server's host
+    key is pinned again and its `edtech-ops` key replaced as root (BREAK_GLASS.md §5); the features signing key is
+    gone, so every server is given a new trusted key by the revocation path (design/signer.md §6.3) and every client
+    is re-signed. The client servers keep running meanwhile: nothing on them needs the panel to be up. **Mitigation
+    until then**: the KEKs (`DATA_KEK` ring, `SSH_KEK`, `SIGN_KEK`) are kept in Bitwarden (RUNBOOK step 10), so a
+    rebuilt panel gets the same keys; and each client server keeps its own installed features file, valid until it
+    expires, so no platform turns off while the panel is rebuilt. **It ends** when the off-site target is chosen
+    (recorded as its own entry: a new outbound destination, decision 18), set up (RUNBOOK step 16, "Off-site copy"),
+    and the first backup is restored in a test (`offsite-drill.sh`, with the result in the deploy log).
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

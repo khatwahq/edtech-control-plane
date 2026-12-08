@@ -195,6 +195,10 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 - **Choose the storage target** (Moataz): until then it is a placeholder (`deploy/restic.env.example`, RUNBOOK
   Appendix A) and the weekly copy by hand of RUNBOOK step 16 stays. Then set it up (RUNBOOK step 16, "Off-site copy")
   and run `offsite-drill.sh` on the server, with the result in the deploy log.
+- **Deferred by the owner, an accepted risk (decision 38)**: the panel goes live with no off-site backup of its
+  database or the signer's encrypted key. The mitigation is the KEKs in Bitwarden and each client server's own
+  installed features file. It ends when the target above is chosen (not at Contabo, decision 37(a)) and the first
+  backup is restored in a test with `offsite-drill.sh`.
 - **Off-site freshness feeds a panel alert** (not built: not trivial). The panel runs in containers and does not read
   the host's cron log; nothing in it knows whether last night's `offsite.sh` ran. Proposal: `offsite.sh` writes a small
   status file (time, exit code, snapshot id; no secret) that a read-only mount gives the worker, and a rule opens an
