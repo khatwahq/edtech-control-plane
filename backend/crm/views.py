@@ -13,6 +13,14 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/prospects/assign/`` (bulk, at most 50) | | crm.assign | |
 | ``/api/crm/prospects/lookup/`` (phone or email in the body) | | crm.view or crm.manage | |
 | ``/api/crm/prospects/<id>/reveal/`` | | crm.manage | |
+| ``/api/crm/prospects/<id>/timeline/`` (PR C2) | crm.view or crm.manage | | |
+| ``/api/crm/prospects/<id>/activities/``, ``notes/`` (PR C2) | | crm.manage | |
+| ``/api/crm/prospects/<id>/follow-ups/`` (PR C2) | crm.view or crm.manage | crm.manage | |
+| ``/api/crm/follow-ups/`` ("My follow-ups", PR C2) | crm.view or crm.manage | | |
+| ``/api/crm/follow-ups/<id>/complete/``, ``reschedule/``, ``cancel/`` (PR C2) | | crm.manage | |
+
+Activities and follow-ups follow their prospect: found through ``for_user`` under the same reader permission, so one
+of a prospect the caller may not see answers 404. No answer about them carries a contact.
 
 No answer but the reveal's carries a contact: lists none, the detail masked. The reveal, the lookup and a create or
 edit that sets a contact (the duplicate check) share one per-user budget (``ContactThrottle``); a refused reveal or
@@ -21,7 +29,8 @@ duplicate check is recorded as refused. There is no DELETE: a prospect is lost, 
 
 from __future__ import annotations
 
-from django.db.models import Q
+from django.db.models import F, Q
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, Throttled, ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -35,10 +44,34 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import CONTACT_FIELDS, LOST, PROSPECT_READERS, WON, LostReason, Prospect, Source, Stage
+from .models import (
+    CONTACT_FIELDS,
+    DONE,
+    LOST,
+    OPEN_STATUSES,
+    PROSPECT_READERS,
+    WON,
+    ActivityKind,
+    FollowUp,
+    LostReason,
+    Prospect,
+    ProspectActivity,
+    Source,
+    Stage,
+    status_filter,
+)
 from .throttles import ContactThrottle
 
 SEARCH_MAX = 100
+# the list's sorts (§7); a prospect with no activity yet sorts last either way
+SORTS = {
+    "created_at": F("created_at").asc(),
+    "-created_at": F("created_at").desc(),
+    "name": F("name").asc(),
+    "-name": F("name").desc(),
+    "last_activity_at": F("last_activity_at").asc(nulls_last=True),
+    "-last_activity_at": F("last_activity_at").desc(nulls_last=True),
+}
 
 
 class Pages(PageNumberPagination):
@@ -139,9 +172,9 @@ class ProspectListView(_ProspectView):
         if search := params.get("search", "").strip()[:SEARCH_MAX]:
             prospects = prospects.filter(Q(name__icontains=search) | Q(brand_name__icontains=search))
         sort = params.get("sort", "-created_at")
-        if sort not in ("created_at", "-created_at", "name", "-name"):
-            raise ValidationError({"sort": ["One of created_at, -created_at, name, -name."]})
-        prospects = prospects.order_by(sort, "id")
+        if sort not in SORTS:
+            raise ValidationError({"sort": [f"One of {', '.join(SORTS)}."]})
+        prospects = prospects.order_by(SORTS[sort], "id")
         paginator = Pages()
         page = paginator.paginate_queryset(prospects, request, view=self)
         return paginator.get_paginated_response(s.ProspectSerializer(page, many=True).data)
@@ -323,4 +356,212 @@ class OptionsView(APIView):
                 # guard: unscoped-ok: reference data (sources), the same for every CRM reader
                 "sources": s.SourceSerializer(Source.objects.all(), many=True).data,
             }
+        )
+
+
+# --- activities and follow-ups (PR C2) --------------------------------------------------------------------------------
+
+
+def visible_followups(user):
+    """Follow-ups of the prospects the caller may see (``own``: assigned to them), whoever their own assignee is."""
+    return FollowUp.objects.for_user(user, reader_key(user)).select_related("prospect", "assignee")
+
+
+def _followups(rows, request) -> list:
+    return s.FollowUpSerializer(rows, many=True, context={"now": timezone.now()}).data
+
+
+class ProspectTimelineView(_ProspectView):
+    """The prospect's timeline, newest first: what people logged and what the services recorded (its stage history,
+    assignments, lost and reopened). ``?kind=note`` (or another kind) narrows it, for the Notes tab."""
+
+    def get(self, request, pk):
+        prospect = self._prospect(request, pk)
+        rows = (
+            ProspectActivity.objects.for_user(request.user, reader_key(request.user))
+            .filter(prospect=prospect)
+            .select_related("author", "assignee", "previous_assignee")
+        )
+        if kind := request.query_params.get("kind"):
+            if kind not in ActivityKind.values:
+                raise ValidationError({"kind": ["Not an activity kind."]})
+            rows = rows.filter(kind=kind)
+        paginator = Pages()
+        page = paginator.paginate_queryset(rows.order_by("-occurred_at", "-created_at", "-id"), request, view=self)
+        return _no_store(paginator.get_paginated_response(s.ActivitySerializer(page, many=True).data))
+
+
+def _activity_response(result: dict, status_code=status.HTTP_201_CREATED) -> Response:
+    now = timezone.now()
+    followups = [row for row in (result.get("completed"), result.get("next_followup")) if row is not None]
+    written = [f.pk for f in followups]
+    # guard: unscoped-ok: the follow-ups this request just wrote, on a prospect the caller may manage
+    found = FollowUp.objects.filter(pk__in=written).select_related("prospect", "assignee")
+    rows = {row.pk: row for row in found}
+    # guard: unscoped-ok: the activity this request just wrote, on a prospect the caller may manage
+    activity = ProspectActivity.objects.select_related("author", "assignee", "previous_assignee").get(
+        pk=result["activity"].pk
+    )
+
+    def one(row):
+        return s.FollowUpSerializer(rows[row.pk], context={"now": now}).data if row is not None else None
+
+    body = {
+        "activity": s.ActivitySerializer(activity).data,
+        "prospect_version": result["prospect"].version,
+        "completed": one(result.get("completed")),
+        "next_follow_up": one(result.get("next_followup")),
+    }
+    return _no_store(Response(body, status=status_code))
+
+
+class ProspectActivitiesView(_ProspectView):
+    """Logs a call, a WhatsApp message, a meeting, a demo or a note; optionally moves the stage, completes a follow-up
+    and sets the next one in the same transaction (§2.3)."""
+
+    def post(self, request, pk):
+        data = _valid(s.ActivityCreateSerializer, request)
+        stage, version = data.pop("stage", None), data.pop("version", None)
+        completes = data.pop("completes", None)
+        next_followup = data.pop("next_follow_up", None)
+        prospect = self._prospect(request, pk)
+        try:
+            result = services.log_activity(
+                request.user,
+                prospect,
+                data=data,
+                stage=stage,
+                version=version,
+                completes=(completes["id"], completes.get("version")) if completes else None,
+                next_followup=next_followup,
+                request=request._request,
+            )
+        except StaleVersion as exc:
+            current = self._detail(request, pk)
+            exc.extra = {"version": current["version"], "current": current}
+            raise
+        return _activity_response(result)
+
+
+class ProspectNotesView(_ProspectView):
+    """A dated note (an activity of kind ``note``): plain text, shown as text."""
+
+    def post(self, request, pk):
+        body = _valid(s.NoteSerializer, request)["body"]
+        prospect = self._prospect(request, pk)
+        activity = services.add_note(request.user, prospect, body=body, request=request._request)
+        # guard: unscoped-ok: the note this request just wrote, on a prospect the caller may manage
+        row = ProspectActivity.objects.select_related("author", "assignee", "previous_assignee").get(pk=activity.pk)
+        return _no_store(Response(s.ActivitySerializer(row).data, status=status.HTTP_201_CREATED))
+
+
+class ProspectFollowUpsView(_ProspectView):
+    """The prospect's follow-ups (open first, by due date; then done and cancelled, newest first), and a new one."""
+
+    def get(self, request, pk):
+        prospect = self._prospect(request, pk)
+        rows = visible_followups(request.user).filter(prospect=prospect)
+        closed = rows.exclude(done_at__isnull=True, cancelled_at__isnull=True).order_by("-updated_at", "-id")
+        ordered = [*rows.open(), *closed]
+        return _no_store(Response({"results": _followups(ordered, request)}))
+
+    def post(self, request, pk):
+        data = _valid(s.FollowUpCreateSerializer, request)
+        prospect = self._prospect(request, pk)
+        followup = services.set_followup(request.user, prospect, data=data, request=request._request)
+        row = visible_followups(request.user).get(pk=followup.pk)  # on a prospect the caller sees
+        return _no_store(Response(_followups([row], request)[0], status=status.HTTP_201_CREATED))
+
+
+class MyFollowUpsView(APIView):
+    """ "My follow-ups" (§5.3): the follow-ups assigned to the caller on prospects the caller may see. ``?status=``
+    ``open`` (default: upcoming, due and overdue), ``upcoming``, ``due``, ``overdue``, ``done`` or ``cancelled``.
+    ``?assignee=`` ``me`` (default); at scope ``all`` also ``anyone`` or a staff user's id ("Overdue, everyone")."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        params = request.query_params
+        now = timezone.now()
+        rows = visible_followups(request.user)
+        assignee = params.get("assignee", "me")
+        if assignee == "me":
+            rows = rows.filter(assignee=request.user)
+        elif rbac.effective_permissions(request.user).get(reader_key(request.user)) != ALL:
+            raise ValidationError({"assignee": ["Only 'me' at your scope."]})
+        elif assignee != "anyone":
+            try:
+                rows = rows.filter(assignee_id=s.serializers.UUIDField().to_internal_value(assignee))
+            except s.serializers.ValidationError:
+                raise ValidationError({"assignee": ["'me', 'anyone' or a staff user's id."]}) from None
+        wanted = params.get("status", "open")
+        if wanted == "open":
+            rows = rows.open().order_by(*FollowUp._meta.ordering)
+        elif wanted in (*OPEN_STATUSES, DONE, "cancelled"):
+            rows = rows.filter(status_filter(wanted, now))
+            closed = {DONE: "-done_at", "cancelled": "-cancelled_at"}
+            rows = rows.order_by(closed[wanted], "-id") if wanted in closed else rows.order_by(*FollowUp._meta.ordering)
+        else:
+            raise ValidationError({"status": ["One of open, upcoming, due, overdue, done, cancelled."]})
+        paginator = Pages()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        return _no_store(paginator.get_paginated_response(_followups(page, request)))
+
+
+class _FollowUpWrite(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny("crm.manage")]
+
+    def _followup(self, request, pk) -> FollowUp:
+        followup = visible_followups(request.user).filter(pk=pk).first()
+        if followup is None:
+            raise NotFound
+        return followup
+
+    def _write(self, request, pk, call):
+        followup = self._followup(request, pk)
+        try:
+            call(followup)
+        except StaleVersion as exc:
+            current = _followups([self._followup(request, pk)], request)[0]
+            exc.extra = {"version": current["version"], "current": current}
+            raise
+        return _no_store(Response(_followups([self._followup(request, pk)], request)[0]))
+
+
+class FollowUpCompleteView(_FollowUpWrite):
+    def post(self, request, pk):
+        version = _valid(s.VersionSerializer, request).get("version")
+        return self._write(
+            request,
+            pk,
+            lambda f: services.complete_followup(request.user, f, version=version, request=request._request),
+        )
+
+
+class FollowUpCancelView(_FollowUpWrite):
+    def post(self, request, pk):
+        version = _valid(s.VersionSerializer, request).get("version")
+        return self._write(
+            request,
+            pk,
+            lambda f: services.cancel_followup(request.user, f, version=version, request=request._request),
+        )
+
+
+class FollowUpRescheduleView(_FollowUpWrite):
+    def post(self, request, pk):
+        data = _valid(s.RescheduleSerializer, request)
+        return self._write(
+            request,
+            pk,
+            lambda f: services.reschedule_followup(
+                request.user,
+                f,
+                due_on=data["due_on"],
+                due_time=data.get("due_time"),
+                version=data.get("version"),
+                request=request._request,
+            ),
         )

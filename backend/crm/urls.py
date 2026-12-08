@@ -14,4 +14,15 @@ urlpatterns = [
     path("crm/prospects/<uuid:pk>/reopen/", views.ProspectReopenView.as_view(), name="crm-prospect-reopen"),
     path("crm/prospects/<uuid:pk>/assign/", views.ProspectAssignView.as_view(), name="crm-prospect-assign"),
     path("crm/prospects/<uuid:pk>/reveal/", views.ProspectRevealView.as_view(), name="crm-prospect-reveal"),
+    # PR C2: the timeline, activities and notes, follow-ups. No route edits or deletes an activity (append-only).
+    path("crm/prospects/<uuid:pk>/timeline/", views.ProspectTimelineView.as_view(), name="crm-prospect-timeline"),
+    path("crm/prospects/<uuid:pk>/activities/", views.ProspectActivitiesView.as_view(), name="crm-prospect-activities"),
+    path("crm/prospects/<uuid:pk>/notes/", views.ProspectNotesView.as_view(), name="crm-prospect-notes"),
+    path("crm/prospects/<uuid:pk>/follow-ups/", views.ProspectFollowUpsView.as_view(), name="crm-prospect-followups"),
+    path("crm/follow-ups/", views.MyFollowUpsView.as_view(), name="crm-followups"),
+    path("crm/follow-ups/<uuid:pk>/complete/", views.FollowUpCompleteView.as_view(), name="crm-followup-complete"),
+    path(
+        "crm/follow-ups/<uuid:pk>/reschedule/", views.FollowUpRescheduleView.as_view(), name="crm-followup-reschedule"
+    ),
+    path("crm/follow-ups/<uuid:pk>/cancel/", views.FollowUpCancelView.as_view(), name="crm-followup-cancel"),
 ]
