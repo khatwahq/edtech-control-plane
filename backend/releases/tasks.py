@@ -16,11 +16,23 @@ def poll_releases() -> None:
         services.poll(services.SYSTEM)
 
 
-@shared_task(ignore_result=True)
+@shared_task(
+    ignore_result=True,
+    soft_time_limit=int(mirroring.SOFT_LIMIT.total_seconds()),
+    time_limit=int(mirroring.HARD_LIMIT.total_seconds()),
+)
 def mirror_release(release_id: str) -> None:
     """The GHCR mirror of one release (releases.mirroring), on the default queue: the ``worker``, the one service with
     the GHCR credential and the registry's ``mirror`` password. The argument is the release id only; there is no
     result. A refusal or a failure is recorded (audit, alert, the release's ``mirror_state``) and not retried here:
-    a holder of ``releases.manage`` asks again once the cause is fixed."""
+    a holder of ``releases.manage`` asks again once the cause is fixed. The soft time limit (27 min) is such a
+    failure (``time_limit``); a run the hard one (30 min) kills is failed by :func:`mirror_sweep`."""
     with suppress(mirroring.Refused, mirror.MirrorError, NotFound):
         mirroring.run(release_id, mirroring.SYSTEM)
+
+
+@shared_task(ignore_result=True)
+def mirror_sweep() -> None:
+    """Beat, every 5 minutes: a mirror run killed by the hard time limit becomes ``failed`` with the warning alert,
+    and the run directories such runs left on the worker's tmpfs are removed (releases.mirroring.sweep)."""
+    mirroring.sweep()

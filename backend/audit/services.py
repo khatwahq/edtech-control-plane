@@ -58,6 +58,16 @@ class LockOrderViolation(RuntimeError):
     """A row lock or row change after the audit head lock in the same transaction (DEVELOPMENT.md, "Lock order")."""
 
 
+def recorded(action: str, *, outcome: str = SUCCESS, **details) -> bool:
+    """Whether the log holds an event of ``action`` with ``outcome`` whose details carry each of ``details`` (compared
+    as details are stored: a UUID as its text). A read only. The log is append-only for every database client of the
+    application (the triggers of migration 0002), so code that can rewrite other rows (``web``: T5) cannot take a
+    recorded event back, and a check made on one cannot be undone by rewriting those rows."""
+    lookups = {f"details__{name}": _scalar(value) for name, value in details.items()}
+    # guard: unscoped-ok: a system check of the log for one recorded decision (no user, no listing)
+    return AuditEvent.objects.filter(action=action, outcome=outcome, **lookups).exists()
+
+
 # --- the canonical form and the MAC --------------------------------------------------------------------------------
 
 

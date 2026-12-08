@@ -251,6 +251,9 @@ CELERY_BEAT_SCHEDULE_FILENAME = str(Path(tempfile.gettempdir()) / "celerybeat-sc
 CELERY_BEAT_SCHEDULE = {
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},
     "releases-poll": {"task": "releases.tasks.poll_releases", "schedule": 24 * 60 * 60},
+    # the GHCR mirror (decision 34): a run the hard time limit killed (its own ending never ran) is failed with the
+    # warning alert, and the run directories it left on the worker's tmpfs are removed
+    "releases-mirror-sweep": {"task": "releases.tasks.mirror_sweep", "schedule": 5 * 60},
     "accounts-announce-returned-permissions": {
         "task": "accounts.tasks.announce_returned_permissions",
         "schedule": 5 * 60,

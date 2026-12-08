@@ -97,6 +97,12 @@ server is never mistaken for a first file.
     never trusted.
 - **After the hold:** the signer signs, unless the request was cancelled or a re-check now fails, for example the
   client changed meanwhile.
+- **A decided request stays decided.** `web` can write the request row back to `held` with its old seal (T5), so the
+  signer does not trust the row's state: before it acts, it looks for a recorded decision that `web` cannot take
+  back. A cancel is the `features.sign_cancelled` audit event that `web` writes in the cancel's own transaction (the
+  audit log is append-only for the application's database role); its own decisions are its outbox rows and the
+  signed file. A request found decided is set back to that state, refused (`already_decided`) with a critical alert,
+  and never signed. A forged record can only make the signer refuse (PR #55 re-verify, PR #59 review note).
 - **What the hold does:** it turns "a stolen session signs anything" into "a stolen session asks, and every Owner hears
   about it for an hour". A file that only adds modules is not held: it cannot switch a platform off, and its risk is
   accepted (§7).

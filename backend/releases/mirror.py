@@ -21,8 +21,9 @@ It does three things, and decides nothing (``releases.mirroring`` applies the mi
 anonymously, which works for public packages only) and the ``mirror`` account's password (``REGISTRY_MIRROR_PASSWORD``)
 are read from the env inside this process, written to an auth file of mode 0600 in a fresh directory of mode 0700 on
 the worker's tmpfs (``/tmp``), passed to skopeo as ``--authfile <path>``, and deleted with the directory when the run
-ends, whatever happened. They are never in an argv (``ps``), a log line, an exception, an audit event, a Celery
-argument or result, or the database (tests/releases/test_mirror.py checks each).
+ends, whatever happened; a run the task's hard time limit kills (SIGKILL: no ``finally``) leaves it until the
+release sweep removes it (:func:`remove_stale_directories`). They are never in an argv (``ps``), a log line, an
+exception, an audit event, a Celery argument or result, or the database (tests/releases/test_mirror.py checks each).
 
 **skopeo** is called with an argv list (never a shell), an env of its own (no proxy, ``HOME``, ``TMPDIR`` and
 ``XDG_RUNTIME_DIR`` in the run's directory, so it reads no auth file but ours), the panel's ``registries.conf`` (no
@@ -46,6 +47,7 @@ import shutil
 import ssl
 import subprocess
 import tempfile
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,6 +87,10 @@ _REPOSITORY = re.compile(r"edtech/edtech-(backend|(frontend|dashboard)-[a-z0-9]+
 _SOURCE = re.compile(r"ghcr\.io/[a-z0-9]([a-z0-9-]{0,38})/[a-z0-9]+(-[a-z0-9]+)*@sha256:[0-9a-f]{64}")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _ABSENT = re.compile(rb"manifest unknown|name unknown|not found", re.I)
+# A run's own directory on the tmpfs: tempfile.mkdtemp's name, this prefix and 8 characters of its alphabet. The
+# cleaner (remove_stale_directories) removes nothing else.
+DIRECTORY_PREFIX = "edtech-mirror-"
+_OWN_DIRECTORY = re.compile(r"edtech-mirror-[a-z0-9_]{8}")
 
 
 class MirrorError(Exception):
@@ -346,7 +352,7 @@ def session() -> Iterator[Skopeo]:
     yields the :class:`Skopeo` that uses it, and deletes the directory at the end, whatever happened."""
     zot = zot_address()
     ghcr, password = _credentials()
-    directory = Path(tempfile.mkdtemp(prefix="mirror-"))  # mode 0700
+    directory = Path(tempfile.mkdtemp(prefix=DIRECTORY_PREFIX))  # mode 0700
     try:
         auths = {zot: _auth(MIRROR_ACCOUNT, password)}
         if ghcr is not None:
@@ -359,3 +365,30 @@ def session() -> Iterator[Skopeo]:
         yield Skopeo(directory, authfile, zot)
     finally:
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def remove_stale_directories(older_than: float, *, base: str | None = None) -> int:
+    """Removes the run directories (and the auth file in each) that a run killed without its ``finally`` (the task's
+    hard time limit: SIGKILL) left on the tmpfs: only this module's own ``mkdtemp`` names, real directories (never a
+    link) owned by this user, untouched for ``older_than`` seconds, so a live run's directory is never one of them.
+    Returns how many were removed."""
+    base_path = Path(base or tempfile.gettempdir())
+    now, removed = time.time(), 0
+    try:
+        entries = list(os.scandir(base_path))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not _OWN_DIRECTORY.fullmatch(entry.name):
+            continue
+        try:
+            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                continue
+            info = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if info.st_uid != os.getuid() or now - info.st_mtime < older_than:
+            continue
+        shutil.rmtree(entry.path, ignore_errors=True)
+        removed += 1
+    return removed

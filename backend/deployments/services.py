@@ -30,7 +30,8 @@ not confirmed, a critical ``deploy.pull_password_not_revoked`` alert per deploym
 a password was made. Only a confirmed revoke of the client's account resolves it: a late result of that run, or the
 next run of the client (its new password replaced the old hash and Zot was seen to refuse it; one run per client at a
 time). The registry's sweep revokes a stale password but cannot confirm it (it has no password to try), so it resolves
-nothing (PHASES.md).
+nothing (PHASES.md). The outbox has no order between runs: a not-confirmed revoke chained after a later confirmed one
+has already settled its deployment (True) opens no alert (PR #60 review note 1).
 
 **Muting**: from the run's start until 5 minutes after its result (``Deployment.mute_until``), the outside probe's down
 alert for that server is not opened (``monitoring.services``); resolving is never muted.
@@ -604,6 +605,17 @@ def _settle_unrevoked(deployment_id) -> None:
         alerts.resolve_alert(f"{NOT_REVOKED}:deployment:{other.pk}")
 
 
+def _settled_meanwhile(row: DeployEvent) -> bool:
+    """A not-revoked alert whose deployment is already recorded revoked (True): a later confirmed revoke of the
+    client's account was chained first (the outbox has no order between runs) and settled it, so opening the alert
+    now would leave it open with nothing to resolve it. The deployment row is locked, so a settle running at the same
+    time either comes first (seen here) or waits for this alert and resolves it."""
+    if row.alert_kind not in (NOT_REVOKED,):
+        return False
+    deployment = _lock(row.deployment_id)
+    return deployment is not None and deployment.pull_access_revoked is True
+
+
 def chain_events(limit: int = 500) -> int:
     # guard: unscoped-ok: system sweep over the ssh-worker's pending outbox rows
     ids = list(DeployEvent.objects.filter(chained_at__isnull=True).values_list("pk", flat=True)[:limit])
@@ -615,7 +627,7 @@ def chain_events(limit: int = 500) -> int:
                 row = DeployEvent.objects.select_for_update(skip_locked=True).filter(pk=pk, chained_at=None).first()
                 if row is None:
                     continue
-                if row.alert_kind:
+                if row.alert_kind and not _settled_meanwhile(row):
                     # guard: unscoped-ok: the server of the event's deployment, for the alert's subject
                     server_id = Deployment.objects.filter(pk=row.deployment_id).values_list("server_id", flat=True)[0]
                     _alert(row.alert_kind, row.alert_severity, row.deployment_id, server_id, row.alert_text)

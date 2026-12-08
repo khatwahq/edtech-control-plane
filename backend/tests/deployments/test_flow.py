@@ -527,6 +527,49 @@ def test_a_not_confirmed_revoke_is_resolved_by_the_next_confirmed_one(
     assert _alerts("deploy.pull_password_not_revoked")[0].resolved_at is not None
 
 
+def test_a_not_confirmed_revoke_chained_after_the_confirmed_one_opens_no_alert(
+    deployer, clock, world, fake, fake_zot, seen, monkeypatch
+):
+    """PR #60 review note 1: the outbox has no order between runs. Run A's not-confirmed revoke is chained only after
+    run B's confirmed one has settled A (recorded True): A's alert must not open then, with nothing left to resolve
+    it."""
+    row = to_queued(deployer, clock, fake, world)
+    original = registry.revoke
+    monkeypatch.setattr(registry, "revoke", mock.Mock(side_effect=registry.RegistryRefused("revoke_not_confirmed")))
+    row = run(fake, row)
+    assert row.pull_access_revoked is False
+    # run A's events wait in the outbox (a chain that is late): held back here while the ticks chain the rest
+    # guard: unscoped-ok: a test's setup
+    late = list(DeployEvent.objects.filter(deployment=row, chained_at__isnull=True).values_list("pk", flat=True))
+    DeployEvent.objects.filter(pk__in=late).update(chained_at=timezone.now())  # guard: unscoped-ok: a test's setup
+    monkeypatch.setattr(registry, "revoke", original)
+    services.tick(now=timezone.now() + timedelta(minutes=11))  # verify gives up: degraded, the server is free
+    second_server = ready_server(client=world.client, installed_release=world.old, installed_recorded_at=timezone.now())
+    add_key(second_server)
+    ServerHealth.objects.create(server=second_server, first_report_at=timezone.now() - timedelta(hours=1))
+    response = ask(deployer, clock, world, servers=[second_server])
+    assert response.status_code == 202, response.content
+    other = dry(fake, _job_row(response))
+    assert confirm(deployer, clock, other).status_code == 200
+    assert deployer.send("post", f"/api/deployments/{other.pk}/run/").status_code == 202
+    assert run(fake, Deployment.objects.get(pk=other.pk)).pull_access_revoked is True
+    services.chain_events()  # run B's confirmed revoke settles A first (recorded True)
+    row.refresh_from_db()
+    assert row.pull_access_revoked is True
+    # then run A's events are chained, its not-confirmed revoke among them
+    # guard: unscoped-ok: a test's setup
+    pending = DeployEvent.objects.filter(pk__in=late)
+    assert pending.filter(alert_kind="deploy.pull_password_not_revoked").exists()
+    pending.update(chained_at=None)
+    services.chain_events()
+    row.refresh_from_db()
+    assert row.pull_access_revoked is True
+    assert not DeployEvent.objects.filter(chained_at__isnull=True).exists()  # guard: unscoped-ok: a test's check
+    assert _alerts("deploy.pull_password_not_revoked") == []  # never opened: nothing is left open
+    settled = [e for e in events("deployment.pull_password_revoked") if e.target_id == str(row.pk)]
+    assert sorted(e.details["confirmed"] for e in settled) == [False, True]  # both still audited
+
+
 # --- the claim needs the requester's session still live (PR #58 review note 2) ---------------------------------------
 
 
