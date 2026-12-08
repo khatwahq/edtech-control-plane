@@ -283,12 +283,14 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
     with transaction.atomic():
         # guard: unscoped-ok: the mirror job locks the release it ran for (a system action)
         row = Release.objects.select_for_update(no_key=True).get(pk=release.pk)
+        # The integrity check comes first: a run the sweep already failed must still raise the critical alert when a
+        # later run recorded another release.json (the review of #62), not only a quiet "superseded".
+        if row.release_json_sha256 and row.release_json_sha256 not in (sha256,):
+            raise Refused("release_json_changed")  # a concurrent run recorded another file meanwhile
         if not _holds(row, run_id):
             # the sweep failed this run (it outlived the hard time limit: a host command has none) and a later run may
             # be under way: its result is the one recorded; this one is not (run it again: nothing is copied twice)
             raise mirror.MirrorError("superseded")
-        if row.release_json_sha256 and row.release_json_sha256 not in (sha256,):
-            raise Refused("release_json_changed")  # a concurrent run recorded another file meanwhile
         for image in outcome.images:
             # guard: unscoped-ok: the mirror job records what it copied (a system action)
             ReleaseImage.objects.update_or_create(

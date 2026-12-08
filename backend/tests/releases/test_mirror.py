@@ -928,6 +928,30 @@ def test_a_run_outliving_the_sweep_records_nothing_over_the_sweep(configured, mo
     assert not events("release.mirrored")
 
 
+def test_a_swept_run_still_raises_the_critical_alert_when_a_later_run_recorded_another_release_json(
+    configured, monkeypatch
+):
+    """The review of #62: run A outlives the sweep; run B records a rewritten release.json; A's late finish must open
+    the critical ``release_json_changed`` alert, not end as a quiet ``superseded``."""
+    github, skopeo = configured
+    github.serve(release_json(()))
+    row = make_release()
+
+    def swept_then_rewritten():
+        later = timezone.now() + mirroring.STALE_AFTER + timedelta(minutes=1)
+        assert mirroring.sweep(now=later) == 1
+        # run B (after the sweep) recorded another file
+        Release.objects.filter(pk=row.pk).update(release_json_sha256="b" * 64)  # guard: unscoped-ok: a test's setup
+
+    _during_the_copy(monkeypatch, skopeo, swept_then_rewritten)
+    with pytest.raises(mirroring.Refused, match="release_json_changed"):
+        mirroring.run(row.pk)
+    critical = open_alerts(mirroring.REFUSED_ALERT)
+    assert len(critical) == 1 and "release_json_changed" in critical[0].text
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.FAILED and row.release_json_sha256 == "b" * 64  # B's record kept
+
+
 def test_the_api_refuses_a_mirror_request_while_a_run_is_under_way(manager, monkeypatch):
     sent = []
     monkeypatch.setattr(tasks.mirror_release, "delay", lambda release_id: sent.append(release_id))
