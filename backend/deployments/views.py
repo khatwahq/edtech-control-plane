@@ -11,7 +11,8 @@
 | ``/api/deployments/<id>/reconcile/`` | | re-run a lost or unclear one (step-up ``deploy.reconcile``) |
 
 Reading needs ``deploy.uat`` or ``deploy.live`` and a client reader; rows are scoped with ``for_user`` and limited to
-the clients the reader may see. Nothing here returns deploy.sh's output."""
+the clients the reader may see. The client's GET also lists the releases it may receive (``eligible_releases``:
+``prechecks.eligible_releases``), for the deploy screen's picker. Nothing here returns deploy.sh's output."""
 
 from __future__ import annotations
 
@@ -24,11 +25,12 @@ from rest_framework.views import APIView
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import services
+from . import prechecks, services
 from .models import DEPLOY_READERS, DeployJob, Deployment, DeploymentStep
 from .serializers import (
     ConfirmSerializer,
     DeploymentSerializer,
+    EligibleReleaseSerializer,
     EmptySerializer,
     JobSerializer,
     RequestSerializer,
@@ -65,7 +67,7 @@ def _deployments(user):
     return (
         Deployment.objects.for_user(user, _readers(user)[0])
         .filter(client__in=_clients(user).values("pk"))
-        .select_related("server", "release")
+        .select_related("server", "release", "client", "job__requested_by")
     )
 
 
@@ -95,7 +97,8 @@ class ClientJobsView(_View):
         client = self._client(request, pk)
         jobs = DeployJob.objects.for_user(request.user, _readers(request.user)[0]).filter(client=client)
         jobs = list(jobs.select_related("release", "requested_by")[:50])
-        return Response({"results": _job_data(request.user, jobs)})
+        releases = EligibleReleaseSerializer(prechecks.eligible_releases(client), many=True).data
+        return Response({"results": _job_data(request.user, jobs), "eligible_releases": releases})
 
     def post(self, request, pk):
         data = _valid(RequestSerializer, request)

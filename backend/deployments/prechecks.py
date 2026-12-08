@@ -193,6 +193,31 @@ def check(permissions: dict, client: Client, server: Server, release: Release, *
     return kind
 
 
+def eligible_releases(client: Client, limit: int = 50) -> list[Release]:
+    """The releases ``client`` may receive, for the deploy screen's picker (PR 3g): the client's own checks (decision
+    23) and the release rows of the table above (available, mirrored and built for the client, staging-verified for a
+    customer, not above the pin), highest version first. Read only. The person's permission and the server rows (the
+    version order, health, backup, busy) are checked when a deployment is requested."""
+    try:
+        _check_client(client)
+    except CheckRefused:
+        return []
+    # guard: unscoped-ok: the candidate releases; each passes the release pre-checks below before it is listed
+    candidates = Release.objects.filter(
+        withdrawn=False, integrity_alert=False, prerelease=False, mirror_state=MirrorState.MIRRORED
+    )
+    eligible = []
+    for release in sorted((r for r in candidates if semver(r.tag)), key=lambda r: semver(r.tag), reverse=True):
+        try:
+            _check_release(client, release)
+        except CheckRefused:
+            continue
+        eligible.append(release)
+        if len(eligible) >= limit:
+            break
+    return eligible
+
+
 def check_reconcile(permissions: dict, client: Client, server: Server, release: Release) -> None:
     """A reconcile re-run (WORKFLOWS.md §2.4) of the original's target: the person, the client, the server and the
     channel are checked again, and so is the release (``_check_release``): a re-run pulls and switches to it again, so

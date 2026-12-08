@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Bell, Boxes, Building2, KeyRound, LayoutDashboard, PackageCheck, ScrollText, Server, Users,
+  Activity, BarChart3, Bell, Boxes, Building2, KeyRound, LayoutDashboard, PackageCheck, Rocket, ScrollText, Server, Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -29,6 +29,7 @@ export const auditReaders = ["audit.view"];
 export const clientReaders = ["clients.view", "clients.manage"];
 export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
 export const releaseReaders = ["releases.view", "releases.manage"];
+export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLOY_READERS
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
 export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_READERS: no server or client key opens it
 // features.manage only (design/phase-3.md §3.3): packaging is a business function; no read-only access for other roles
@@ -48,6 +49,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Servers", to: "/servers", icon: Server, anyPermission: serverReaders },
       { label: "Fleet status", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { label: "Releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
+      { label: "Deployments", to: "/deployments", icon: Rocket, anyPermission: deployReaders },
       { label: "Alerts", to: "/alerts", icon: Bell, anyPermission: alertReaders },
     ],
   },

@@ -28,7 +28,7 @@ export const ATTENTION_TEXT: Record<"integrity_alert" | "withdrawn", string> = {
   withdrawn: "This release was withdrawn after it was linked here.",
 };
 
-/** The server's update-eligibility reason, as a sentence. Display only: nothing enforces it before Phase 3. */
+/** The server's update-eligibility reason, as a sentence. The deploy engine enforces it (PR 3f). */
 export const ELIGIBILITY_TEXT: Record<string, string> = {
   support_active: "Support is active: this client may receive updates.",
   policy_continue: "Support has ended, and the contract says to keep updating: this client may receive updates.",
