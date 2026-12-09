@@ -4,8 +4,10 @@
   an owner). Contact data is read only through the audited, throttled reveal, which needs ``crm.manage``.
 - ``crm.assign`` is ``all`` only: assignment is a grant (SECURITY_AND_PERMISSIONS.md §6.1 rule 10), checked on every
   path with the three checks of §4.1.
-- ``crm.erase`` (erasure on request, with a step-up at each use) and ``pipeline.configure`` (editing stages, lost
-  reasons and sources) are registered now and built by later PRs.
+- ``crm.erase`` (erasure on request, with a step-up at each use) is registered now and built by a later PR.
+- ``pipeline.configure`` (``all`` only): adding, renaming, reordering, recolouring, deactivating and reactivating
+  stages, lost reasons and sources (PR C7, ``crm.pipeline``). Its holders also read the pipeline
+  (``/api/crm/options/``).
 """
 
 PERMISSIONS = [
@@ -24,6 +26,5 @@ PERMISSIONS = [
     {
         "key": "pipeline.configure",
         "label": "Edit the sales pipeline: stages, lost reasons and sources",
-        "reserved": "editing stages, lost reasons and sources is PR C7 (docs/design/crm.md §2.2), waiting for CQ1/CQ2",
     },
 ]

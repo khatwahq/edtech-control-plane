@@ -1,7 +1,7 @@
 import { readFrontendFile } from "@/test/files";
 
 import {
-  ACTIVITY_KIND_TEXT, CRM_REFUSAL_TEXT, FOLLOWUP_KIND_TEXT, FOLLOWUP_STATUS_TEXT, LOGGED_KINDS, OUTCOMES, OUTCOME_TEXT,
+  ACTIVITY_KIND_TEXT, CRM_REFUSAL_TEXT, PIPELINE_REFUSAL_TEXT, FOLLOWUP_KIND_TEXT, FOLLOWUP_STATUS_TEXT, LOGGED_KINDS, OUTCOMES, OUTCOME_TEXT,
   crmErrorText,
 } from "./codes";
 
@@ -9,6 +9,7 @@ import {
 const SERVICES = readFrontendFile("../backend/crm/services.py");
 const EXCEPTIONS = readFrontendFile("../backend/crm/exceptions.py");
 const MODELS = readFrontendFile("../backend/crm/models.py");
+const PIPELINE = readFrontendFile("../backend/crm/pipeline.py");
 
 function refusalCodes(text: string): string[] {
   return [...text.matchAll(/\b(?:AuditedConflict|Conflict|Forbidden|Invalid|NotFound|VersionRequired)\([\s\S]*?,\s*"([a-z_]+)",?\s*\)/g)].map((match) => match[1]!);
@@ -31,6 +32,12 @@ describe("CRM codes in plain words", () => {
     expect(refusalCodes(SERVICES)).toEqual(expect.arrayContaining(["duplicate_contact", "assign_exceeds_actor", "prospect_lost", "not_lost"]));
     expect(EXCEPTIONS).toContain('"stale_version"');
     expect(choices(block(MODELS, /class ActivityKind\b/))).toContain("stage_changed");
+  });
+
+  it("covers every refusal of the Pipeline settings (PR C7)", () => {
+    const codes = [...refusalCodes(PIPELINE), "stale_version", "version_required"];
+    expect(codes).toEqual(expect.arrayContaining(["system_stage", "last_open_stage", "order_mismatch", "name_taken"]));
+    expect([...new Set(codes)].filter((code) => !Object.hasOwn(PIPELINE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
   it("covers every refusal of the CRM's services and exceptions", () => {

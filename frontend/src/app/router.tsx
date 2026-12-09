@@ -1,7 +1,8 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, releaseReaders,
+  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, pipelineReaders,
+  releaseReaders,
   roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -18,6 +19,7 @@ import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { LegacyCrmRedirect } from "@/features/crm/LegacyCrmRedirect";
 import { FollowUpsPage } from "@/features/crm/FollowUpsPage";
+import { PipelineSettingsPage } from "@/features/crm/PipelineSettingsPage";
 import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
@@ -95,6 +97,8 @@ export const routes: RouteObject[] = [
                 children: [
                   { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
                   { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
+                  // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
+                  { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
                 ],
               },

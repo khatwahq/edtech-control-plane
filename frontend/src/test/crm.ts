@@ -9,19 +9,19 @@ export const MASKED = "+20 10• ••• ••01";
 
 export const OPTIONS: CrmOptions = {
   stages: [
-    { slug: "new", name: "New", order: 1, color: "neutral", kind: "open", is_active: true, is_system: false },
-    { slug: "contacted", name: "Contacted", order: 2, color: "info", kind: "open", is_active: true, is_system: false },
-    { slug: "qualified", name: "Qualified", order: 3, color: "primary", kind: "open", is_active: true, is_system: false },
-    { slug: "converted", name: "Converted", order: 8, color: "success", kind: "won", is_active: true, is_system: true },
-    { slug: "lost", name: "Lost", order: 9, color: "danger", kind: "lost", is_active: true, is_system: true },
+    { id: "r1", version: 1, slug: "new", name: "New", order: 1, color: "neutral", kind: "open", is_active: true, is_system: false },
+    { id: "r2", version: 1, slug: "contacted", name: "Contacted", order: 2, color: "info", kind: "open", is_active: true, is_system: false },
+    { id: "r3", version: 1, slug: "qualified", name: "Qualified", order: 3, color: "primary", kind: "open", is_active: true, is_system: false },
+    { id: "r4", version: 1, slug: "converted", name: "Converted", order: 8, color: "success", kind: "won", is_active: true, is_system: true },
+    { id: "r5", version: 1, slug: "lost", name: "Lost", order: 9, color: "danger", kind: "lost", is_active: true, is_system: true },
   ],
   lost_reasons: [
-    { slug: "price", name: "Price", order: 1, requires_description: false, is_active: true },
-    { slug: "other", name: "Other", order: 2, requires_description: true, is_active: true },
+    { id: "r6", version: 1, slug: "price", name: "Price", order: 1, requires_description: false, is_active: true },
+    { id: "r7", version: 1, slug: "other", name: "Other", order: 2, requires_description: true, is_active: true },
   ],
   sources: [
-    { slug: "referral", name: "Referral", order: 1, is_active: true },
-    { slug: "website", name: "Website", order: 2, is_active: true },
+    { id: "r8", version: 1, slug: "referral", name: "Referral", order: 1, is_active: true },
+    { id: "r9", version: 1, slug: "website", name: "Website", order: 2, is_active: true },
   ],
 };
 

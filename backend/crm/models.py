@@ -1,8 +1,10 @@
 """Prospects and their pipeline (docs/design/crm.md §2; DATA_MODEL.md, "CRM prospects as built").
 
-- ``Stage``, ``LostReason`` and ``Source`` are reference data, seeded by a migration (§2.2). Editing them is PR C7.
-  The two system stages, ``converted`` (kind ``won``) and ``lost`` (kind ``lost``), always exist, and the code relies
-  on their slugs. A prospect points at its stage BY SLUG, so the database itself checks the rules tied to them.
+- ``Stage``, ``LostReason`` and ``Source`` are reference data, seeded by a migration (§2.2) and edited by holders of
+  ``pipeline.configure`` (PR C7, ``crm.pipeline``): added, renamed, reordered, recoloured, deactivated and reactivated,
+  never deleted; each edit names the row's ``version``. The two system stages, ``converted`` (kind ``won``) and
+  ``lost`` (kind ``lost``), always exist, stay active and last (order ``SYSTEM_ORDER``), and the code relies on their
+  slugs. A prospect points at its stage BY SLUG, so the database itself checks the rules tied to them.
 - ``Prospect``: the person being sold to. ``own`` = the prospects whose ``assignee`` is the user (§4.1). Phone,
   WhatsApp and email are stored only encrypted under DATA_KEK (``vault.services.encrypt``, AAD
   ``crm_prospect|<row id>|<field>|<key version>``), each with a keyed digest for exact search and duplicates (purpose
@@ -41,6 +43,9 @@ from fleet.models import Client
 PROSPECT_READERS = ("crm.view", "crm.manage")
 CONTACT_FIELDS = ("phone", "whatsapp", "email")
 WON, LOST = "converted", "lost"  # the system stages' slugs
+# The system stages' fixed places, after every open stage (open stages are numbered 10, 20, ... and at most
+# ``crm.pipeline.LIST_MAX`` exist), so the board and the pills show them last whatever the open stages' order.
+SYSTEM_ORDER = {WON: 1000, LOST: 1010}
 
 
 class ReferenceQuerySet(ScopedQuerySet):
@@ -77,7 +82,7 @@ class Stage(BaseModel):
     kind = models.CharField(max_length=4, choices=Kind.choices, default=Kind.OPEN)
     is_active = models.BooleanField(default=True)
     is_system = models.BooleanField(default=False)
-
+    version = models.PositiveIntegerField(default=1)  # every edit names it (PR C7)
     objects = ScopedManager.from_queryset(ReferenceQuerySet)()
 
     class Meta:
@@ -102,7 +107,7 @@ class LostReason(BaseModel):
     order = models.PositiveSmallIntegerField()
     requires_description = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
-
+    version = models.PositiveIntegerField(default=1)  # every edit names it (PR C7)
     objects = ScopedManager.from_queryset(ReferenceQuerySet)()
 
     class Meta:
@@ -117,7 +122,7 @@ class Source(BaseModel):
     name = models.CharField(max_length=80)
     order = models.PositiveSmallIntegerField()
     is_active = models.BooleanField(default=True)
-
+    version = models.PositiveIntegerField(default=1)  # every edit names it (PR C7)
     objects = ScopedManager.from_queryset(ReferenceQuerySet)()
 
     class Meta:
