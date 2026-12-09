@@ -28,15 +28,19 @@ import {
 import { looksLikeContact, maySearchAsYouType, shortTime } from "./format";
 import { FollowUpStatusPill, StageBadge } from "./look";
 import { AssignDialog } from "./PipelineDialogs";
+import { ProspectsBoard, ViewToggle } from "./ProspectsBoard";
 import { ProspectEditor } from "./ProspectForm";
 
 // Only list filters, never a contact: a phone number or an email address goes through the POST lookup (§2.6, §7).
+// `view` is the table/board toggle (PR C4): in the URL, never in browser storage.
 const FILTERS = [
   "search", "stage", "assignee", "source", "subject", "next", "lost_reason", "include_closed",
-  "created_from", "created_to", "activity_from", "activity_to", "sort",
+  "created_from", "created_to", "activity_from", "activity_to", "sort", "view",
 ] as const;
 type Values = Record<(typeof FILTERS)[number], string>;
-type DrawerField = Exclude<keyof Values, "search" | "sort">;
+type DrawerField = Exclude<keyof Values, "search" | "sort" | "view">;
+/** What the board leaves out of the list's filters: its columns are the stages, and it has no pages of its own. */
+const NOT_ON_BOARD = ["stage", "include_closed"] as const;
 
 /** The columns the server sorts by (§7: last activity, next follow-up, created, name), as its `sort` names them. */
 const SORTABLE: Record<string, string> = {
@@ -86,6 +90,9 @@ function NextFollowUp({ prospect }: { prospect: Prospect }) {
  * filter drawer and the sort (in the URL), the table paged by the server (50 at most), and Assign for the selected rows
  * (crm.assign only; a lost row cannot be selected). No phone or email column, no export, no bulk delete, no "select all
  * matching".
+ *
+ * `?view=board` shows the same prospects as a board (PR C4, ProspectsBoard): the search, the lookup and the drawer
+ * apply to it too; the pills and the selection do not (its columns are the stages).
  */
 export function ProspectsPage() {
   const me = useMe();
@@ -94,6 +101,8 @@ export function ProspectsPage() {
   const canAssign = hasPermission(me, "crm.assign", "all");
   const readsAll = hasPermission(me, "crm.view", "all") || hasPermission(me, "crm.manage", "all");
   const { values, page, apply, setPage } = useFilterSet(FILTERS);
+  const board = values.view === "board";
+  const manageAll = hasPermission(me, "crm.manage", "all");
   const options = useGetCrmOptionsQuery().currentData;
   const people = useGetAssigneesQuery(undefined, { skip: !readsAll && !canAssign }).currentData?.results;
 
@@ -120,11 +129,16 @@ export function ProspectsPage() {
     setLookup(null); setFound(null); setLookupError(null);
   }
 
-  const filters: ProspectFilters = { ...values, page };
-  const prospects = useGetProspectsQuery(filters, { skip: lookup !== null });
+  const listValues: Omit<Values, "view"> = { ...values };
+  delete (listValues as Partial<Values>).view;
+  const filters: ProspectFilters = { ...listValues, page };
+  const prospects = useGetProspectsQuery(filters, { skip: lookup !== null || board });
   // the pills' counts: the search and the drawer apply; the pills' own filters (stage, next, "Mine") do not
-  const countFilters: ProspectFilters = { ...values, stage: "", next: "", include_closed: "", sort: "", assignee: values.assignee === "me" ? "" : values.assignee };
-  const counts = useGetProspectCountsQuery(countFilters).currentData;
+  const countFilters: ProspectFilters = { ...listValues, stage: "", next: "", include_closed: "", sort: "", assignee: values.assignee === "me" ? "" : values.assignee };
+  const counts = useGetProspectCountsQuery(countFilters, { skip: board }).currentData;
+  // the board: the same search and drawer filters on every column; its column counts take "Mine" and the next status
+  const boardFilters: ProspectFilters = { ...listValues, stage: "", include_closed: "" };
+  const boardCounts = useGetProspectCountsQuery({ ...boardFilters, sort: "", board: "true" }, { skip: !board || lookup !== null }).currentData;
 
   const rows: Prospect[] = useMemo(
     () => (lookup !== null ? found ?? [] : prospects.currentData?.results ?? []),
@@ -147,7 +161,7 @@ export function ProspectsPage() {
     { value: "converted", name: "Converted", count: counts?.stages.converted, filter: { stage: "converted", next: "", assignee: keep } },
   ];
 
-  const filterGroups: FilterGroup<DrawerField>[] = [
+  const allGroups: FilterGroup<DrawerField>[] = [
     {
       title: "Pipeline",
       fields: [
@@ -177,6 +191,10 @@ export function ProspectsPage() {
       ],
     },
   ];
+  // on the board the columns are the stages: no stage filter, and Lost and Converted are always there
+  const filterGroups = board
+    ? allGroups.map((group) => ({ ...group, fields: group.fields.filter((field) => !(NOT_ON_BOARD as readonly string[]).includes(field.name)) }))
+    : allGroups;
   const drawerValues = Object.fromEntries(filterGroups.flatMap((group) => group.fields)
     .flatMap((field) => ("to" in field ? [field.name, field.to] : [field.name]))
     .map((name) => [name, values[name]])) as Record<DrawerField, string>;
@@ -225,11 +243,19 @@ export function ProspectsPage() {
   const filtered = Boolean(values.search || Object.values(drawerValues).some(Boolean));
   const empty = lookup === null && !filtered && prospects.currentData?.count === 0 && pillOf(values) === "open";
   const sorting = sortingOf(values.sort);
+  const emptyState = (
+    <EmptyState icon={Contact} title="No prospects yet"
+      description={canManage ? "Add the first prospect: a teacher you are talking to." : "Prospects assigned to you show here."}
+      action={canManage ? <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} /> : undefined} />
+  );
+  // a card may be dragged by a crm.manage holder who may manage it: at scope all any, at own only their own
+  const canDrag = (prospect: Prospect) => manageAll || (canManage && prospect.assignee === me?.id);
+  const boardTotal = boardCounts && Object.values(boardCounts.stages).reduce((sum, count) => sum + count, 0);
 
   return (
     <section className="container min-w-0">
       <PageHeader title="Prospects" />
-      <div className="mt-4">
+      {!board && <div className="mt-4">
         <StatusPills aria-label="Prospect views" selectedStage={lookup !== null ? "" : pillOf(values)}
           onStageChange={(value) => {
             const pill = pills.find((candidate) => candidate.value === value);
@@ -238,14 +264,20 @@ export function ProspectsPage() {
             apply(pill.filter);
           }}
           stages={pills.map(({ value, name, count }) => ({ value, name, count }))} />
-      </div>
+      </div>}
 
       <div className="flex flex-col h-full">
         <ListToolbar aria-label="Search prospects" placeholder="Name or brand; a phone or email: press Enter"
           value={lookup ?? values.search} onSearch={(text) => void search(text)}
           searchAsYouType={maySearchAsYouType}
           actions={canManage && <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} />}
-          filter={<FilterDrawer groups={filterGroups} values={drawerValues} onApply={apply} count={prospects.currentData?.count} />} />
+          filter={(
+            <>
+              <FilterDrawer groups={filterGroups} values={drawerValues} onApply={apply} count={board ? (lookup !== null ? rows.length : boardTotal) : prospects.currentData?.count} />
+              <ViewToggle board={board}
+                onChange={(next) => apply(next ? { view: "board", stage: "", include_closed: "" } : { view: "" })} />
+            </>
+          )} />
         {lookup !== null && (
           <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
             <Contact className="h-4 w-4" aria-hidden="true" />
@@ -256,11 +288,11 @@ export function ProspectsPage() {
             <div className="basis-full"><FormError message={lookupError ? crmErrorText(lookupError) : null} /></div>
           </div>
         )}
-        {empty ? (
-          <EmptyState icon={Contact} title="No prospects yet"
-            description={canManage ? "Add the first prospect: a teacher you are talking to." : "Prospects assigned to you show here."}
-            action={canManage ? <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} /> : undefined} />
-        ) : (
+        {board ? (
+          <ProspectsBoard key={JSON.stringify(boardFilters)} stages={stages ?? []} filters={boardFilters} counts={boardCounts}
+            found={lookup !== null ? found ?? [] : null} canDrag={canDrag}
+            empty={lookup === null && !filtered ? emptyState : undefined} />
+        ) : empty ? emptyState : (
           <CrmDataTable label="Prospects" noun="prospects" data={rows} columns={columns} getRowId={(prospect) => prospect.id}
             selectable={canAssign} canSelect={selectable} rowLabel={(prospect) => prospect.name} selection={selection} onSelectionChange={setSelection}
             sorting={sorting}
@@ -278,7 +310,7 @@ export function ProspectsPage() {
         )}
       </div>
 
-      {canAssign && (
+      {canAssign && !board && (
         <SelectionBar count={chosen.length} noun={["prospect", "prospects"]} onClear={() => setSelection({})}>
           <AssignDialog bulk prospects={chosen} onDone={() => setSelection({})} />
         </SelectionBar>

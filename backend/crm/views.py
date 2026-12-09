@@ -7,7 +7,7 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | --- | --- | --- | --- |
 | ``/api/crm/options/`` | crm.view, crm.manage or crm.assign | | |
 | ``/api/crm/prospects/`` | crm.view or crm.manage | crm.manage (create) | |
-| ``/api/crm/prospects/counts/`` (PR C3, the pills) | crm.view or crm.manage | | |
+| ``/api/crm/prospects/counts/`` (C3, the pills; ``board=true``: C4, the board) | crm.view or crm.manage | | |
 | ``/api/crm/assignees/`` (PR C3, the picker) | crm.assign, or a reader at scope all | | |
 | ``/api/crm/prospects/<id>/`` | crm.view or crm.manage | | crm.manage |
 | ``/api/crm/prospects/<id>/stage/``, ``lost/``, ``reopen/`` | | crm.manage | |
@@ -294,10 +294,15 @@ class ProspectCountsView(_ProspectView):
     """The list's pill counts in one answer (§6, §7), on the caller's scoped queryset (§9.2), never on all prospects.
     The search and the drawer's filters apply (``ProspectListView.narrow``); the pills' own filters (stage, next
     follow-up status, closed stages) do not, since each pill sets them. ``stages``: every stage's slug with its count;
-    ``open``: "All open"; ``mine``: open and assigned to the caller; ``no_next_step``: open with no open follow-up."""
+    ``open``: "All open"; ``mine``: open and assigned to the caller; ``no_next_step``: open with no open follow-up.
+
+    ``board=true`` (PR C4, the board's column headers): the board has no pills, its columns are the stages, so the
+    drawer's next follow-up status applies to the counts too, as it does to each column's cards."""
 
     def get(self, request):
         rows = ProspectListView.narrow(request, visible(request.user)).order_by()
+        if request.query_params.get("board") == "true" and (wanted := request.query_params.get("next")):
+            rows = _next_status(rows, wanted, timezone.now())
         by_stage = dict(rows.values_list("stage_id").annotate(n=Count("id")).values_list("stage_id", "n"))
         # guard: unscoped-ok: reference data (the pipeline's stages), the same for every CRM reader
         stages = {slug: by_stage.get(slug, 0) for slug in Stage.objects.values_list("slug", flat=True)}
