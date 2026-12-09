@@ -1337,6 +1337,19 @@ backend adds two reads.
   under the action tried. The sheet shows Reopen alone, and the list never selects a lost row. A converted prospect is
   not affected.
 
+### 6.2w As built in phase 4 PR C4 (crm: the board)
+
+docs/design/crm.md §6, PR C4. No new permission, no new env key, no new endpoint.
+
+- **The board** (`/crm?view=board`) reads what the list reads: each column is `GET /api/crm/prospects/?stage=<slug>`
+  (the caller's `for_user` queryset, at most 50 cards a page), its header is `counts/?board=true` (the same scoped
+  counts, with the drawer's next follow-up status applied as well). A card carries no phone or email.
+- **Moving a card** is `POST …/stage/` (`crm.manage`, version checked, audited as C1 built it). A drop on Lost opens
+  the lost-reason dialog (`…/lost/`). Converted is never a drop target, and a lost or converted card cannot be
+  dragged. Only a `crm.manage` holder sees drag handles: at scope `own`, only on the cards assigned to them. The
+  backend still decides every move.
+- **The table/board choice** is in the URL (`view=board`), never in `localStorage` or `sessionStorage`.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |

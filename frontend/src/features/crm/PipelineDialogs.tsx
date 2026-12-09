@@ -107,9 +107,24 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
 /**
  * Mark lost (the Deal CRM's cancel reason on an action): a lost reason, and a description when the reason asks for
  * one. Open follow-ups are cancelled with it. crm.manage only.
+ *
+ * On the sheet it has its own "Mark lost" button. The board opens it itself on a drop into Lost (the Deal CRM's
+ * `closed-by-modal.tsx` on a drop into Closed): it passes `open`, hears every close through `onOpenChange`, and
+ * `onLost` once the prospect is lost.
  */
-export function LostDialog({ prospect }: { prospect: ProspectDetail }) {
-  const [open, setOpen] = useState(false);
+export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
+  prospect: Pick<Prospect, "id" | "name" | "version">;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onLost?: () => void;
+}) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = shown !== undefined;
+  const open = controlled ? shown : ownOpen;
+  const setOpen = (next: boolean) => {
+    if (!controlled) setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [reason, setReason] = useState("");
   const [description, setDescription] = useState("");
   const [version, setVersion] = useState(prospect.version);
@@ -129,15 +144,24 @@ export function LostDialog({ prospect }: { prospect: ProspectDetail }) {
       if (current !== undefined) setVersion(current);
       return;
     }
+    onLost?.();
     setOpen(false);
     toast.success("Prospect marked lost.");
+  }
+
+  // a board drop opens it without its trigger: start from the prospect as it is now
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (controlled && open && openedFor !== prospect.id) {
+    setOpenedFor(prospect.id); setError(null); setReason(""); setDescription(""); setVersion(prospect.version);
+  } else if (controlled && !open && openedFor !== null) {
+    setOpenedFor(null);
   }
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
       setError(null); setReason(""); setDescription(""); setVersion(prospect.version); setOpen(next);
     }}>
-      <DialogTrigger asChild><Button variant="destructive">Mark lost</Button></DialogTrigger>
+      {!controlled && <DialogTrigger asChild><Button variant="destructive">Mark lost</Button></DialogTrigger>}
       {open && (
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader><DialogTitle>Mark {prospect.name} lost</DialogTitle></DialogHeader>
