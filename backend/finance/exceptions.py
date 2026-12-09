@@ -30,6 +30,13 @@ class Conflict(FinanceError):
     status_code = status.HTTP_409_CONFLICT
 
 
+class AuditedConflict(Conflict):
+    """A 409 that is also recorded as refused (``audit.refusals`` reads ``audited``): a money write refused by the
+    panel's own state, e.g. issuing while the issuing flag is off (``issuing_disabled``)."""
+
+    audited = True
+
+
 class VersionRequired(FinanceError):
     status_code = status.HTTP_428_PRECONDITION_REQUIRED
 

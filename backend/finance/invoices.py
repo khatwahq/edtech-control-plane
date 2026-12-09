@@ -1,0 +1,884 @@
+"""Invoices and credit notes (design/finance.md §1.2, §4, §9.2, §11.3), PR F5a. No screen (F7), no delivery (F9).
+
+**Drafts.** The beat on the 3rd (06:00 Cairo) builds one draft per client with a contract version in force during the
+month that just closed (``generate_drafts``); a ``finance.manage`` holder builds or rebuilds one on purpose, with a
+fresh step-up (``finance.invoice``). Lines: the base fee of each version in force (pro rata by days), its commission
+when ``finance.commission`` gives one (else the reason is kept on the draft), and the client's open adjustments. No
+tax line (§11.3). At most one invoice that is not void per (client, month): a partial unique index. The beat rebuilds
+a draft only if no person adjusted it; an adjusted draft whose lines would change is marked ``newer_data`` instead.
+An issued invoice is never rebuilt.
+
+**Issue** (``finance.manage``, step-up ``finance.invoice``): refused while ``FINANCE_ISSUING_ENABLED`` is off (409
+``issuing_disabled``). Gives the next gapless number of the year (``INV-<year>-0001``) from a counter row locked in
+the same transaction, so a failed issue never burns a number; the due date (``issued_on`` + the contract version's
+payment terms, or the Settings' value, copied onto the invoice); and the snapshot: the issued content as canonical
+JSON with a random 32-byte salt, whose SHA-256 goes into ``finance.invoice_issued`` in the hash-chained audit log
+(``manage.py finance_verify_invoices`` re-hashes every snapshot against it).
+
+**Void** (keeps its number) and **credit notes** (``CN-<year>-0001``; their sum never above the invoice's total):
+``finance.manage``, step-up, a reason (kept on the row; the audit gets a code or nothing). **Adjustments**: a signed
+amount with a reason added to a draft, the same way.
+
+**Overdue** (``sweep_overdue``, daily): an issued invoice whose ``due_on`` has passed becomes ``overdue``; the API
+exposes ``days_overdue``. Payments carry no invoice link (PR F4), so no invoice is ever marked paid here and the
+sweep cannot tell a paid one: allocation is the owner's to decide (reported with this PR). The warnings and the
+suspension proposal are F6.
+
+Audit events carry ids, numbers, hashes, codes and flags: **never an amount** (§7.3).
+
+Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the ``Client`` row (step 2b), the invoice, the
+adjustments, the counter, then the session (step 3), the step-up, the writes and the audit event (last). The counter
+is taken after every check, so a refused issue never holds it.
+"""
+
+from __future__ import annotations
+
+import calendar
+import hashlib
+import json
+import secrets
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from accounts import services as accounts
+from audit import services as audit
+from fleet.models import Client
+from monitoring.models import BusinessDay
+from rbac import services as rbac
+
+from . import commission, finance_settings, monthly
+from . import monthly_schema as schema
+from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
+from .models import (
+    MANAGE,
+    REASON_MAX,
+    Adjustment,
+    CommissionTerms,
+    Contract,
+    ContractVersion,
+    CreditNote,
+    DocumentCounter,
+    Invoice,
+    InvoiceLine,
+    MonthlyReport,
+)
+from .serializers import MAX_MINOR
+from .server_costs import cairo_today, exponent
+
+PURPOSE = "finance.invoice"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
+INVOICE_SCHEMA = "edtech-invoice/1"
+CREDIT_NOTE_SCHEMA = "edtech-credit-note/1"
+SALT_BYTES = 32
+Status = Invoice.Status
+Kind = InvoiceLine.Kind
+LIVE = (Status.ISSUED, Status.OVERDUE)  # issued and not void
+
+
+def issuing_enabled() -> bool:
+    """The issuing flag (``FINANCE_ISSUING_ENABLED``, on by default; §11.3): off only if the accountant asks."""
+    return getattr(settings, "FINANCE_ISSUING_ENABLED", True) is True
+
+
+# --- the month's contract versions -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Segment:
+    version: ContractVersion
+    first: date
+    last: date
+
+    @property
+    def days(self) -> int:
+        return (self.last - self.first).days + 1
+
+
+def month_last(period: date) -> date:
+    return period.replace(day=calendar.monthrange(period.year, period.month)[1])
+
+
+def segments(client: Client, period: date) -> list[Segment]:
+    """The client's contract versions in force during the month, each with its days in it, in date order."""
+    last = month_last(period)
+    # guard: unscoped-ok: system read of the client's contracts by the service that bills them
+    contracts = list(Contract.objects.filter(client=client))
+    found = []
+    for contract in contracts:
+        # guard: unscoped-ok: the versions of the client's contract, read by the service that bills them
+        versions = list(ContractVersion.objects.filter(contract=contract).order_by("starts_on"))
+        for index, version in enumerate(versions):
+            version.contract = contract
+            successor = versions[index + 1] if index + 1 < len(versions) else None
+            end = successor.starts_on - timedelta(days=1) if successor else contract.ends_on
+            first = max(version.starts_on, period)
+            stop = min(end, last) if end is not None else last
+            if first <= stop:
+                found.append(Segment(version, first, stop))
+    return sorted(found, key=lambda s: s.first)
+
+
+def accepted_report(client: Client, period: date) -> MonthlyReport | None:
+    # guard: unscoped-ok: the client's accepted report of the month, read by the service that bills it
+    return MonthlyReport.objects.filter(client=client, period=period, state=MonthlyReport.State.ACCEPTED).first()
+
+
+def report_days(report: MonthlyReport) -> list[dict]:
+    """The report's paid orders per day, from the exact bytes its server signed."""
+    return schema.parse(bytes(report.payload))["days"]
+
+
+def student_count(client: Client, period: date, source: str | None) -> int | None:
+    """The chosen count (``students_total`` or ``active_30d``) on the month's last day that has one for the client
+    (design/finance.md §11.1), from the agent's daily business numbers; None when no day of the month has it."""
+    if source not in ("students_total", "active_30d"):
+        return None
+    within = {"client": client, "day__gte": period, "day__lte": month_last(period), f"{source}__isnull": False}
+    # guard: unscoped-ok: system read of one number by the commission calculation; never shown without permission
+    days = BusinessDay.objects.filter(**within)
+    return days.order_by("-day").values_list(source, flat=True).first()
+
+
+def _terms(version: ContractVersion) -> commission.Terms | None:
+    # guard: unscoped-ok: the commission terms of a version the service bills
+    row = CommissionTerms.objects.filter(contract_version=version).first()
+    if row is None:
+        return None
+    return commission.Terms(
+        model=row.model,
+        currency=row.currency,
+        rate_bp=row.rate_bp,
+        minimum_minor=row.minimum_minor,
+        cap_minor=row.cap_minor,
+        bands=row.bands,
+        tiers=row.tiers,
+    )
+
+
+# --- building a draft ------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Proposal:
+    version: ContractVersion
+    currency: str
+    first: date
+    last: date
+    lines: list[dict]
+    notes: list[str]
+    report: MonthlyReport | None
+
+
+def _open_adjustments(client: Client, currency: str) -> list[Adjustment]:
+    # guard: unscoped-ok: the client's adjustments not yet carried by an issued invoice, read by the service
+    rows = Adjustment.objects.filter(client=client, currency=currency).exclude(invoice__status__in=LIVE)
+    return list(rows.order_by("created_at", "id"))
+
+
+def propose(client: Client, period: date) -> Proposal | None:
+    """What the month's draft holds now, or None when no contract version was in force in the month."""
+    spans = segments(client, period)
+    if not spans:
+        return None
+    newest = spans[-1].version
+    currency = newest.currency
+    month_days = calendar.monthrange(period.year, period.month)[1]
+    report = accepted_report(client, period)
+    days = report_days(report) if report is not None else None
+    settings_row = finance_settings.current()
+    source = settings_row.student_count_source
+    count = student_count(client, period, source)
+    lines, notes, used_report = [], [], False
+    for span in spans:
+        version = span.version
+        if version.currency != currency:  # two currencies are never added: the older version's days are left out
+            notes.append(commission.CURRENCY_DIFFERS)
+            continue
+        if version.base_fee_minor is not None:
+            lines.append(
+                {
+                    "kind": Kind.BASE_FEE,
+                    "description": f"Base fee, {version.plan}, {span.first:%Y-%m-%d} to {span.last:%Y-%m-%d}",
+                    "amount_minor": commission.pro_rata(version.base_fee_minor, span.days, month_days),
+                    "basis": {"version_id": str(version.pk), "days": span.days, "month_days": month_days},
+                }
+            )
+        month = commission.Month(
+            first=span.first,
+            last=span.last,
+            month_days=month_days,
+            contract_currency=currency,
+            days=days,
+            student_count=count,
+            count_source=source,
+        )
+        terms = _terms(version)
+        result = commission.compute(terms, month)
+        if result.amount_minor is None:
+            notes.append(result.reason)
+            continue
+        basis = {"version_id": str(version.pk), **result.basis}
+        if terms.model not in (commission.FLAT,) and report is not None:
+            basis.update({"report_id": str(report.pk), "report_version": report.version})
+            used_report = True
+        lines.append(
+            {
+                "kind": Kind.COMMISSION,
+                "description": f"Commission, {span.first:%Y-%m-%d} to {span.last:%Y-%m-%d}",
+                "amount_minor": result.amount_minor,
+                "basis": basis,
+            }
+        )
+    for adjustment in _open_adjustments(client, currency):
+        lines.append(_adjustment_line(adjustment))
+    return Proposal(
+        version=newest,
+        currency=currency,
+        first=spans[0].first,
+        last=spans[-1].last,
+        lines=lines,
+        notes=sorted(set(notes)),
+        report=report if used_report else None,
+    )
+
+
+def _adjustment_line(adjustment: Adjustment) -> dict:
+    return {
+        "kind": Kind.ADJUSTMENT,
+        "description": "Adjustment",
+        "amount_minor": adjustment.amount_minor,
+        "basis": {"adjustment_id": str(adjustment.pk)},
+        "adjustment": adjustment,
+    }
+
+
+def _lines_of(invoice: Invoice) -> list[InvoiceLine]:
+    # guard: unscoped-ok: the lines of the invoice the service holds locked
+    return list(InvoiceLine.objects.filter(invoice=invoice).order_by("position"))
+
+
+def _same(invoice: Invoice, proposal: Proposal) -> bool:
+    held = [(line.kind, line.amount_minor, line.basis) for line in _lines_of(invoice)]
+    wanted = [(line["kind"], line["amount_minor"], line["basis"]) for line in proposal.lines]
+    return held == wanted and invoice.commission_notes == proposal.notes
+
+
+def _write_lines(invoice: Invoice, lines: list[dict]) -> None:
+    # guard: unscoped-ok: the lines of the locked draft, replaced by the service that builds it
+    InvoiceLine.objects.filter(invoice=invoice).delete()
+    for position, line in enumerate(lines, 1):
+        # guard: unscoped-ok: system write under the invoice lock
+        InvoiceLine.objects.create(
+            invoice=invoice,
+            position=position,
+            kind=line["kind"],
+            description=line["description"][:200],
+            amount_minor=line["amount_minor"],
+            basis=line["basis"],
+            adjustment=line.get("adjustment"),
+        )
+    total = sum(line["amount_minor"] for line in lines)
+    invoice.subtotal_minor = total
+    invoice.total_minor = total  # no tax line (§11.3)
+
+
+def _apply(invoice: Invoice, proposal: Proposal) -> None:
+    invoice.contract_version = proposal.version
+    invoice.currency = proposal.currency
+    invoice.period_start = proposal.first
+    invoice.period_end = proposal.last
+    invoice.monthly_report = proposal.report
+    invoice.commission_notes = proposal.notes
+    invoice.newer_data = False
+    invoice.built_at = timezone.now()
+
+
+def _lock_client(pk) -> Client:
+    # guard: unscoped-ok: the client the caller named, locked (step 2b); finance.manage or the beat (scope all)
+    client = Client.objects.select_for_update(no_key=True).filter(pk=pk).first()
+    if client is None:
+        raise NotFound("This client does not exist.", "not_found")
+    return client
+
+
+def _held(client: Client, period: date) -> Invoice | None:
+    # guard: unscoped-ok: the client's invoice of the month that is not void, locked after the client
+    return Invoice.objects.select_for_update().filter(client=client, period=period).exclude(status=Status.VOID).first()
+
+
+def _drafted(actor, request, invoice: Invoice, *, rebuilt: bool) -> None:
+    audit.record(
+        "finance.invoice_drafted",
+        actor=actor,
+        target_type="invoice",
+        target_id=invoice.pk,
+        request=request,
+        details={
+            "invoice_id": str(invoice.pk),
+            "client_id": str(invoice.client_id),
+            "period": f"{invoice.period:%Y-%m}",
+            "rebuilt": rebuilt,
+            "commission_line": any(line.kind == Kind.COMMISSION for line in _lines_of(invoice)),
+            "commission_notes": list(invoice.commission_notes),
+        },
+    )
+
+
+def _create(client: Client, period: date, proposal: Proposal) -> Invoice:
+    invoice = Invoice(client=client, period=period, subtotal_minor=0, total_minor=0)
+    _apply(invoice, proposal)
+    try:
+        with transaction.atomic():  # a savepoint: a draft made meanwhile is a 409
+            invoice.save()
+    except IntegrityError:
+        raise Conflict("This month already has an invoice.", "invoice_exists") from None
+    _write_lines(invoice, proposal.lines)
+    invoice.save()
+    return invoice
+
+
+def _rebuild(invoice: Invoice, proposal: Proposal) -> None:
+    _apply(invoice, proposal)
+    _write_lines(invoice, proposal.lines)
+    invoice.version += 1
+    invoice.save()
+
+
+def build_for_system(client_id, period: date) -> str:
+    """The beat's step for one client: ``created``, ``rebuilt``, ``marked`` (an adjusted draft that would change),
+    ``unchanged``, ``issued`` (left alone) or ``none`` (no contract version in the month)."""
+    with transaction.atomic(), audit.batch():
+        client = _lock_client(client_id)
+        proposal = propose(client, period)
+        held = _held(client, period)
+        if held is not None and held.status != Status.DRAFT:
+            return "issued"
+        if proposal is None:
+            return "none"
+        if held is None:
+            invoice = _create(client, period, proposal)
+            _drafted(audit.SYSTEM, None, invoice, rebuilt=False)
+            return "created"
+        if _same(held, proposal):
+            return "unchanged"
+        if held.edited_at is not None:
+            if not held.newer_data:
+                held.newer_data = True
+                held.version += 1
+                held.save()
+            return "marked"
+        _rebuild(held, proposal)
+        _drafted(audit.SYSTEM, None, held, rebuilt=True)
+        return "rebuilt"
+
+
+def generate_drafts(period: date | None = None) -> dict[str, int]:
+    """Beat, on the 3rd (Cairo): the month that just closed, for every client that owes a report for it (a contract
+    version in force in the month, not archived). Idempotent: a second run changes nothing."""
+    period = period or monthly.previous_month(monthly.month_start(cairo_today()))
+    counts: dict[str, int] = {}
+    for client in monthly.expected_clients(period):
+        outcome = build_for_system(client.pk, period)
+        counts[outcome] = counts.get(outcome, 0) + 1
+    return counts
+
+
+# --- the permission, before anything else ---------------------------------------------------------------------------
+# A write view calls these before it validates the request or looks an invoice up, so a caller without
+# finance.manage gets 403 (audited as refused), never a 400 or a 404. The service checks again under its locks.
+
+
+def _require(permissions: dict) -> None:
+    if MANAGE not in permissions:
+        raise Forbidden(f"You need the {MANAGE} permission.", "permission_denied")
+
+
+def _gate(actor) -> None:
+    _require(rbac.effective_permissions(actor))
+
+
+@audit.refusals("finance.invoice_drafted", target_type="invoice")
+def may_build(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+@audit.refusals("finance.adjustment_added", target_type="invoice")
+def may_adjust(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+@audit.refusals("finance.invoice_issued", target_type="invoice")
+def may_issue(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+@audit.refusals("finance.invoice_voided", target_type="invoice")
+def may_void(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+@audit.refusals("finance.credit_note_issued", target_type="invoice")
+def may_credit(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+# --- shared steps of a person's write -------------------------------------------------------------------------------
+
+
+def _step_up(actor, request) -> None:
+    rbac.require_session(actor, request)
+    accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
+
+
+def _check_version(seen: int | None, current: int) -> None:
+    if seen is None:
+        raise VersionRequired("Name the version this change was made on.", "version_required")
+    if seen != current:
+        raise StaleVersion()
+
+
+def _locked_invoice(invoice_id) -> tuple[Client, Invoice]:
+    # guard: unscoped-ok: the invoice the caller named; the caller holds finance.manage (scope all)
+    client_id = Invoice.objects.filter(pk=invoice_id).values_list("client_id", flat=True).first()
+    if client_id is None:
+        raise NotFound("This invoice does not exist.", "not_found")
+    client = _lock_client(client_id)
+    # guard: unscoped-ok: the invoice named, locked after its client
+    return client, Invoice.objects.select_for_update().get(pk=invoice_id)
+
+
+def _reason(value) -> str:
+    text = (value or "").strip()
+    if not text:
+        raise Invalid("Give the reason.", "reason_required")
+    if len(text) > REASON_MAX:
+        raise Invalid(f"At most {REASON_MAX} characters.", "too_long")
+    return text
+
+
+def _amount(value, *, signed: bool) -> int:
+    if type(value) is not int or value == 0 or abs(value) > MAX_MINOR or (not signed and value < 0):
+        raise Invalid("Give the amount as a whole number of minor units, not zero.", "invalid_amount")
+    return value
+
+
+# --- build or rebuild a draft (a person) ----------------------------------------------------------------------------
+
+
+@audit.refusals("finance.invoice_drafted", target_type="invoice")
+def build_draft(actor, *, client_id, period: date, request=None) -> Invoice:
+    """The month's draft for a client, built now. A month that already has an invoice: 409 (``draft_exists``, rebuild
+    it instead; ``already_issued``)."""
+    if not isinstance(period, date) or period.day != 1:
+        raise Invalid("Give a month.", "invalid_period")
+    if period >= monthly.month_start(cairo_today()):
+        raise Invalid("Only a closed month is invoiced.", "period_open")
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        client = _lock_client(client_id)
+        held = _held(client, period)
+        if held is not None:
+            code = "draft_exists" if held.status == Status.DRAFT else "already_issued"
+            error = Conflict("This month already has an invoice.", code)
+            error.extra = {"invoice": str(held.pk)}
+            raise error
+        proposal = propose(client, period)
+        if proposal is None:
+            raise Conflict("No contract version was in force in this month.", "no_contract")
+        _step_up(actor, request)
+        invoice = _create(client, period, proposal)
+        _drafted(actor, request, invoice, rebuilt=False)
+    return invoice
+
+
+@audit.refusals("finance.invoice_drafted", target_type="invoice")
+def rebuild_draft(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
+    """Rebuilds a draft from the newest data, on purpose (an adjusted one too: its adjustments are open, so they come
+    back as lines). An issued invoice is never rebuilt (409 ``not_a_draft``)."""
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        client, invoice = _locked_invoice(invoice_id)
+        _check_version(version, invoice.version)
+        if invoice.status != Status.DRAFT:
+            raise Conflict("Only a draft is rebuilt.", "not_a_draft")
+        proposal = propose(client, invoice.period)
+        if proposal is None:
+            raise Conflict("No contract version was in force in this month.", "no_contract")
+        _step_up(actor, request)
+        _rebuild(invoice, proposal)
+        _drafted(actor, request, invoice, rebuilt=True)
+    return invoice
+
+
+# --- adjustments ----------------------------------------------------------------------------------------------------
+
+
+@audit.refusals("finance.adjustment_added", target_type="invoice")
+def adjust(actor, invoice_id, *, amount_minor, reason: str, version: int | None, request=None) -> Invoice:
+    """Adds a signed amount, with a reason, to a draft (design/finance.md §4.1): stored as an open adjustment of the
+    client, so a rebuild keeps it. The draft counts as edited: the beat no longer rebuilds it."""
+    amount = _amount(amount_minor, signed=True)
+    reason = _reason(reason)
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        client, invoice = _locked_invoice(invoice_id)
+        _check_version(version, invoice.version)
+        if invoice.status != Status.DRAFT:
+            raise Conflict("Only a draft takes an adjustment.", "not_a_draft")
+        _step_up(actor, request)
+        # guard: unscoped-ok: system write under the client and invoice locks
+        adjustment = Adjustment.objects.create(
+            client=client, amount_minor=amount, currency=invoice.currency, reason=reason, created_by=actor
+        )
+        lines = [_as_dict(line) for line in _lines_of(invoice)] + [_adjustment_line(adjustment)]
+        _write_lines(invoice, lines)
+        invoice.edited_by = actor
+        invoice.edited_at = timezone.now()
+        invoice.version += 1
+        invoice.save()
+        audit.record(
+            "finance.adjustment_added",
+            actor=actor,
+            target_type="invoice",
+            target_id=invoice.pk,
+            request=request,
+            details={"adjustment_id": str(adjustment.pk), "client_id": str(client.pk), "invoice_id": str(invoice.pk)},
+        )
+    return invoice
+
+
+def _as_dict(line: InvoiceLine) -> dict:
+    return {
+        "kind": line.kind,
+        "description": line.description,
+        "amount_minor": line.amount_minor,
+        "basis": line.basis,
+        "adjustment": line.adjustment,
+    }
+
+
+# --- numbers and snapshots ------------------------------------------------------------------------------------------
+
+
+def next_number(series: str, year: int) -> str:
+    """The next number of a gapless series in a year, e.g. ``INV-2027-0001``. The counter row is locked until the
+    caller's transaction ends: a rolled-back issue gives its number back."""
+    try:
+        with transaction.atomic():  # a savepoint: the year's first number, made once
+            DocumentCounter.objects.get_or_create(series=series, year=year)  # guard: unscoped-ok: system counter
+    except IntegrityError:
+        pass
+    # guard: unscoped-ok: the series' counter, locked in the issuing transaction
+    counter = DocumentCounter.objects.select_for_update().get(series=series, year=year)
+    counter.last += 1
+    counter.save(update_fields=["last"])
+    return f"{series}-{year}-{counter.last:04d}"
+
+
+def canonical(document: dict) -> str:
+    """One text per document: sorted keys, no spaces, ASCII only."""
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def _salt() -> str:
+    """32 random bytes, so the audited hash of a small invoice cannot be searched back to its amount (§4.3)."""
+    return secrets.token_bytes(SALT_BYTES).hex()
+
+
+def _client_part(client: Client) -> dict:
+    return {"id": str(client.pk), "name": client.name, "slug": client.slug}
+
+
+def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dict:
+    version = invoice.contract_version
+    report = invoice.monthly_report
+    return {
+        "schema": INVOICE_SCHEMA,
+        "number": invoice.number,
+        "issued_on": invoice.issued_on.isoformat(),
+        "due_on": invoice.due_on.isoformat(),
+        "payment_terms_days": invoice.payment_terms_days,
+        "client": _client_part(client),
+        "contract": {"id": str(version.contract_id), "version_id": str(version.pk), "version": version.version},
+        "period": f"{invoice.period:%Y-%m}",
+        "period_start": invoice.period_start.isoformat(),
+        "period_end": invoice.period_end.isoformat(),
+        "currency": invoice.currency,
+        "exponent": exponent(invoice.currency),
+        "lines": [
+            {"kind": line.kind, "description": line.description, "amount_minor": line.amount_minor, "basis": line.basis}
+            for line in lines
+        ],
+        "subtotal_minor": invoice.subtotal_minor,
+        "total_minor": invoice.total_minor,
+        "report": (
+            {"id": str(report.pk), "version": report.version, "payload_sha256": report.payload_sha256}
+            if report is not None
+            else None
+        ),
+        "salt": _salt(),
+    }
+
+
+# --- issue ----------------------------------------------------------------------------------------------------------
+
+
+def _payment_terms(invoice: Invoice) -> int:
+    """The contract version's payment terms, else the Settings' value now (copied onto the invoice)."""
+    days = invoice.contract_version.payment_terms_days
+    return days if days is not None else finance_settings.current().payment_terms_days
+
+
+@audit.refusals("finance.invoice_issued", target_type="invoice")
+def issue(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
+    """Issues a draft: its number, due date and snapshot. Never by the beat."""
+    if not issuing_enabled():
+        raise AuditedConflict("Issuing invoices is switched off on this panel.", "issuing_disabled")
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        client, invoice = _locked_invoice(invoice_id)
+        _check_version(version, invoice.version)
+        if invoice.status != Status.DRAFT:
+            raise Conflict("This invoice has been issued already.", "not_a_draft")
+        lines = _lines_of(invoice)
+        if not lines:
+            raise Conflict("This draft has no line.", "empty_invoice")
+        if invoice.total_minor < 0:
+            raise Conflict("The total is below zero: change the adjustments first.", "negative_total")
+        carried = [line.adjustment_id for line in lines if line.adjustment_id is not None]
+        # guard: unscoped-ok: the draft's adjustments, locked so two drafts cannot both carry one
+        held = list(Adjustment.objects.select_for_update(of=("self",)).filter(pk__in=carried).select_related("invoice"))
+        if any(row.invoice is not None and row.invoice.status != Status.VOID for row in held):
+            raise Conflict("An adjustment of this draft is on another invoice now: rebuild the draft.", "stale_draft")
+        _step_up(actor, request)
+        today = cairo_today()
+        invoice.number = next_number(DocumentCounter.Series.INVOICE, today.year)
+        invoice.issued_on = today
+        invoice.payment_terms_days = _payment_terms(invoice)
+        invoice.due_on = today + timedelta(days=invoice.payment_terms_days)
+        invoice.issued_by = actor
+        invoice.issued_at = timezone.now()
+        invoice.snapshot = canonical(_snapshot(invoice, client, lines))
+        invoice.snapshot_sha256 = sha256_hex(invoice.snapshot)
+        invoice.status = Status.ISSUED
+        invoice.newer_data = False
+        invoice.version += 1
+        invoice.save()
+        for row in held:
+            row.invoice = invoice
+            row.save(update_fields=["invoice", "updated_at"])
+        report = invoice.monthly_report
+        audit.record(
+            "finance.invoice_issued",
+            actor=actor,
+            target_type="invoice",
+            target_id=invoice.pk,
+            request=request,
+            details={
+                "invoice_id": str(invoice.pk),
+                "client_id": str(client.pk),
+                "number": invoice.number,
+                "period": f"{invoice.period:%Y-%m}",
+                "snapshot_sha256": invoice.snapshot_sha256,
+                "report_id": str(report.pk) if report is not None else None,
+                "report_version": report.version if report is not None else None,
+            },
+        )
+    return invoice
+
+
+# --- void and credit notes ------------------------------------------------------------------------------------------
+
+
+@audit.refusals("finance.invoice_voided", target_type="invoice")
+def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | None, request=None) -> Invoice:
+    """Voids an issued or overdue invoice: it keeps its number, shown as void, never reused. An invoice with a credit
+    note is not voided (409 ``has_credit_notes``). Payments carry no invoice link yet (F4), so a paid invoice cannot
+    be told apart here: the person checks the client's payments first."""
+    reason = _reason(reason)
+    if reason_code not in Invoice.VoidReason.values:
+        raise Invalid("Choose a known reason.", "invalid_reason_code")
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        client, invoice = _locked_invoice(invoice_id)
+        _check_version(version, invoice.version)
+        if invoice.status == Status.VOID:
+            raise Conflict("This invoice is void already.", "already_void")
+        if invoice.status not in LIVE:
+            raise Conflict("Only an issued invoice is voided; a draft is rebuilt.", "not_issued")
+        # guard: unscoped-ok: whether the locked invoice has a credit note
+        if CreditNote.objects.filter(invoice=invoice).exists():
+            raise Conflict("This invoice has a credit note: credit the rest instead.", "has_credit_notes")
+        _step_up(actor, request)
+        invoice.status = Status.VOID
+        invoice.voided_by = actor
+        invoice.voided_at = timezone.now()
+        invoice.void_reason = reason
+        invoice.void_reason_code = reason_code
+        invoice.version += 1
+        invoice.save()
+        audit.record(
+            "finance.invoice_voided",
+            actor=actor,
+            target_type="invoice",
+            target_id=invoice.pk,
+            request=request,
+            details={
+                "invoice_id": str(invoice.pk),
+                "client_id": str(client.pk),
+                "number": invoice.number,
+                "reason_kind": reason_code,
+            },
+        )
+    return invoice
+
+
+def credited(invoice: Invoice) -> int:
+    # guard: unscoped-ok: the sum of an invoice's credit notes, for a reader the caller checked
+    return sum(CreditNote.objects.filter(invoice=invoice).values_list("amount_minor", flat=True))
+
+
+@audit.refusals("finance.credit_note_issued", target_type="invoice")
+def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None, request=None) -> CreditNote:
+    """Issues a credit note against an issued invoice (the only way to reduce one): its own gapless number, a reason
+    and a salted snapshot. The invoice's credit notes never add up to more than its total (409
+    ``credit_exceeds_total``, checked under the invoice's lock)."""
+    amount = _amount(amount_minor, signed=False)
+    reason = _reason(reason)
+    if not issuing_enabled():
+        raise AuditedConflict("Issuing invoices is switched off on this panel.", "issuing_disabled")
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        client, invoice = _locked_invoice(invoice_id)
+        _check_version(version, invoice.version)
+        if invoice.status not in LIVE:
+            raise Conflict("Only an issued invoice takes a credit note.", "not_issued")
+        if credited(invoice) + amount > invoice.total_minor:
+            raise Conflict("The credit notes would exceed the invoice's total.", "credit_exceeds_total")
+        _step_up(actor, request)
+        today = cairo_today()
+        number = next_number(DocumentCounter.Series.CREDIT_NOTE, today.year)
+        snapshot = canonical(
+            {
+                "schema": CREDIT_NOTE_SCHEMA,
+                "number": number,
+                "issued_on": today.isoformat(),
+                "invoice": {"id": str(invoice.pk), "number": invoice.number},
+                "client": _client_part(client),
+                "currency": invoice.currency,
+                "exponent": exponent(invoice.currency),
+                "amount_minor": amount,
+                "reason": reason,
+                "salt": _salt(),
+            }
+        )
+        # guard: unscoped-ok: system write under the client and invoice locks
+        note = CreditNote.objects.create(
+            invoice=invoice,
+            number=number,
+            issued_on=today,
+            amount_minor=amount,
+            currency=invoice.currency,
+            reason=reason,
+            snapshot=snapshot,
+            snapshot_sha256=sha256_hex(snapshot),
+            issued_by=actor,
+        )
+        invoice.version += 1
+        invoice.save()
+        audit.record(
+            "finance.credit_note_issued",
+            actor=actor,
+            target_type="invoice",
+            target_id=invoice.pk,
+            request=request,
+            details={
+                "credit_note_id": str(note.pk),
+                "number": number,
+                "invoice_id": str(invoice.pk),
+                "invoice_number": invoice.number,
+                "snapshot_sha256": note.snapshot_sha256,
+            },
+        )
+    return note
+
+
+# --- overdue --------------------------------------------------------------------------------------------------------
+
+
+def days_overdue(invoice: Invoice, today: date | None = None) -> int:
+    """Days since ``due_on`` for an issued or overdue invoice (overdue from the day after it, §4.5); else 0."""
+    if invoice.status not in LIVE or invoice.due_on is None:
+        return 0
+    return max(0, ((today or cairo_today()) - invoice.due_on).days)
+
+
+def sweep_overdue(today: date | None = None) -> int:
+    """Daily: every issued invoice whose due date has passed becomes ``overdue``. Nothing is sent here (F6)."""
+    today = today or cairo_today()
+    moved = 0
+    # guard: unscoped-ok: system sweep by the beat; nothing is shown
+    due = list(Invoice.objects.filter(status=Status.ISSUED, due_on__lt=today).values_list("pk", flat=True))
+    for pk in due:
+        with transaction.atomic(), audit.batch():
+            # guard: unscoped-ok: the invoice the sweep found, locked
+            invoice = Invoice.objects.select_for_update().filter(pk=pk, status=Status.ISSUED).first()
+            if invoice is None:
+                continue
+            invoice.status = Status.OVERDUE
+            invoice.version += 1
+            invoice.save()
+            audit.record(
+                "finance.invoice_overdue",
+                actor=audit.SYSTEM,
+                target_type="invoice",
+                target_id=invoice.pk,
+                details={"invoice_id": str(invoice.pk), "client_id": str(invoice.client_id), "number": invoice.number},
+            )
+            moved += 1
+    return moved
+
+
+# --- checking the issued snapshots again (manage.py finance_verify_invoices) ----------------------------------------
+
+
+@dataclass(frozen=True)
+class Verified:
+    checked: int
+    failures: list[str]  # "<kind> <number>: <problem>"
+
+
+def verify_issued() -> Verified:
+    """Every issued invoice and credit note: the snapshot's SHA-256 against the row, and the issuing event in the
+    hash-chained audit log with the same hash. Prints numbers and problems only, never an amount."""
+    failures, checked = [], 0
+    # guard: unscoped-ok: the host command reads every issued invoice; it prints numbers and problems only
+    for row in Invoice.objects.exclude(status=Status.DRAFT).order_by("issued_at", "id").iterator():
+        checked += 1
+        if sha256_hex(row.snapshot) not in (row.snapshot_sha256,):
+            failures.append(f"invoice {row.number}: the snapshot does not match its SHA-256")
+        elif not audit.recorded("finance.invoice_issued", invoice_id=row.pk, snapshot_sha256=row.snapshot_sha256):
+            failures.append(f"invoice {row.number}: no matching finance.invoice_issued event in the audit log")
+    # guard: unscoped-ok: the host command reads every credit note; it prints numbers and problems only
+    for note in CreditNote.objects.order_by("created_at", "id").iterator():
+        checked += 1
+        if sha256_hex(note.snapshot) not in (note.snapshot_sha256,):
+            failures.append(f"credit note {note.number}: the snapshot does not match its SHA-256")
+        elif not audit.recorded(
+            "finance.credit_note_issued", credit_note_id=note.pk, snapshot_sha256=note.snapshot_sha256
+        ):
+            failures.append(f"credit note {note.number}: no matching finance.credit_note_issued event in the audit log")
+    return Verified(checked, failures)

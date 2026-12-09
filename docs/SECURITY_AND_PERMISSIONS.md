@@ -680,7 +680,7 @@ Added after review:
 | `clients.go_live` (uat → live) | all, own | **yes** |
 | `contacts.view` / `contacts.edit`, `notes.view` / `notes.create`, `todos.manage` | all, own | |
 | `finance.view` (a client's contract, plan and commission terms, and its payments (F4); invoices later; never its sales without `clients.business_metrics`) | all | |
-| `finance.manage` (contracts, versions, commission terms; later drafts, issue, void, credit notes, adjustments, rates) | all | **yes** |
+| `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |
 | `finance.record_payment` (record a payment or a refund, or reverse one; reads payments back) | all | |
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; reserved until F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
@@ -1349,6 +1349,36 @@ docs/design/crm.md §6, PR C4. No new permission, no new env key, no new endpoin
   dragged. Only a `crm.manage` holder sees drag handles: at scope `own`, only on the cards assigned to them. The
   backend still decides every move.
 - **The table/board choice** is in the URL (`view=board`), never in `localStorage` or `sessionStorage`.
+
+### 6.2x As built in PR F5a (finance: Settings, commission, invoices; no screen; design/finance.md §1.2, §3, §4, §11)
+
+No new permission. New step-up purposes `finance.settings` and `finance.invoice`; new env key
+`FINANCE_ISSUING_ENABLED` (a boolean, on by default).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the Settings (`GET /api/finance/settings/`) | `finance.view` or `finance.manage` | — |
+| change the Settings (`PATCH /api/finance/settings/`) | `finance.manage` + step-up `finance.settings` | checked first (403, audited); closed input; the version (428, 409 `stale_version`); default terms: not `tiered` (400 `commission_model_retired`), bands checked (400 `invalid_bands`, `bands_not_student_band`); day counts 1–365. A change that changes nothing spends no step-up |
+| read invoices (`GET /api/finance/invoices/`, `/api/finance/invoices/<id>/`) | `finance.view` or `finance.manage`, through `for_user` | a commission line's amount and basis, the totals that would reveal it and the snapshot need `clients.business_metrics` too (else `"commission": "hidden"`) |
+| build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one invoice per month (409 `draft_exists`, `already_issued`); only a draft is rebuilt (409 `not_a_draft`); the version |
+| add an adjustment to a draft (`…/adjustments/`) | `finance.manage` + step-up `finance.invoice` | a whole, signed, non-zero amount and a reason (400); a draft (409 `not_a_draft`); the version |
+| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); its adjustments not carried meanwhile (409 `stale_draft`); the version |
+| void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); the version |
+| issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); the version |
+
+- **Immutable once issued** (model and database triggers, finance migration 0009): an issued invoice keeps every
+  column but its status (issued → overdue, issued/overdue → void), the void's fields and its version; its lines never
+  change; credit notes never change; a counter only moves up by one. A void keeps its number.
+- **Snapshot.** Issuing and crediting store the document as canonical JSON with a random 32-byte salt; its SHA-256 is
+  in `finance.invoice_issued` / `finance.credit_note_issued` in the hash-chained audit log, and
+  `manage.py finance_verify_invoices` re-hashes every snapshot against it.
+- **Audit** (never an amount, a rate or a free text): `finance.settings_changed` (field names), `finance.invoice_drafted`,
+  `finance.adjustment_added`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version),
+  `finance.invoice_voided` (number, `reason_kind`), `finance.credit_note_issued`, `finance.invoice_overdue` (the daily
+  sweep). `finance.commission_terms_set` gains `from_settings`.
+- **Grants (FQ8).** The four finance permissions are granted like any other through the roles API: an Owner can put
+  each into a role and give it (`finance.manage`: step-up and the 24 h wait); a non-Owner cannot grant one they do not
+  hold (rule 3). Tested in `tests/finance/test_finance_grants.py`.
 
 ### 6.3 Default roles at first install (4)
 
