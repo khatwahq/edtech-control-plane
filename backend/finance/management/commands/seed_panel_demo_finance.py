@@ -14,7 +14,9 @@ Everything through finance's own services, with a step-up proof for each write t
 
 Only the seed's own rows (the Supervisor's ruling on demo seeds): it works on the clients the seed made (their notes
 are the seed's mark) and nothing else, and marks its contracts (``DEMO-SEED-C-..``) and payments (a ``DEMO-SEED-``
-reference and the mark in the note).
+reference and the mark in the note). It issues only an invoice it built in the same run (then numbered
+``DEMO-SEED-...``); any other invoice of one of its clients' months, or a payment of someone else's with one of its
+references, is left alone and reported.
 
 Not seeded, and why:
 
@@ -153,8 +155,13 @@ class Command(BaseCommand):
             client = self.clients.get(number)
             if client is None:
                 continue
-            # guard: unscoped-ok: the seed's own rows, by their reference
-            held = Payment.objects.filter(client=client, kind=kind, reference=reference, note=MARK).count()
+            # guard: unscoped-ok: the seed's own client's payments with the seed's reference
+            same = Payment.objects.filter(client=client, reference=reference)
+            if same.exclude(note=MARK).exists():  # someone else's payment holds the reference: left alone
+                if f"payment ({reference})" not in self.context.skipped:
+                    self.context.skipped.append(f"payment ({reference})")
+                continue
+            held = same.filter(kind=kind).count()
             if held >= 1 + int(separate):  # the second, confirmed one is the duplicate
                 continue
             self._prove(payments.PURPOSE)
@@ -188,14 +195,19 @@ class Command(BaseCommand):
                 continue
             # guard: unscoped-ok: the seed's own client's invoice of the month
             invoice = Invoice.objects.filter(client=client, period=period).exclude(status=Invoice.Status.VOID).first()
-            if invoice is None:
+            made = invoice is None
+            if made:
                 self._prove(invoices.PURPOSE)
                 invoice = invoices.build_draft(
                     self.context.actor, client_id=client.pk, period=period, request=self.context.request
                 )
                 self.context.count("invoices")
-            if days is not None and invoice.status == Invoice.Status.DRAFT:
-                self._overdue(client, invoice, days, reserved, proposal_days)
+            if days is None or invoice.number == reserved:  # a draft is all it needs, or issued by an earlier run
+                continue
+            if not made:  # an invoice this run did not build and the seed did not number: someone's, left alone
+                self.context.skipped.append(f"invoice ({client.name}, {period:%Y-%m})")
+                continue
+            self._overdue(client, invoice, days, reserved, proposal_days)
 
     def _overdue(self, client, invoice, days: int, number: str, proposal_days: int) -> None:
         """Issued as ``invoices.issue`` does, but due ``days`` ago and with a reserved number (module docstring); then

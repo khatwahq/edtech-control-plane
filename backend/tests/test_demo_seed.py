@@ -203,6 +203,57 @@ def test_rows_it_did_not_make_stay_byte_unchanged_after_two_runs(settings, clock
     assert "nothing new" in second  # the seed made its own rows around them, once
 
 
+def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
+    """A person's draft and an issued invoice for a seed client and month, and a payment holding a seed reference: never
+    issued, rewritten or adopted by a later run, and reported."""
+    from django.utils import timezone
+
+    from finance.models import Invoice, Payment
+
+    ours = list(Invoice.objects.filter(number__startswith="DEMO-SEED-").order_by("number"))  # guard: unscoped-ok
+    assert len(ours) == 2
+    now = timezone.now()
+    # the seed's two are set aside (void, as a person voids one), so the month is free for someone else's invoice
+    for invoice in ours:
+        invoice.status, invoice.voided_at, invoice.void_reason = "void", now, "test"
+        invoice.save()
+    shared = ("client", "contract_version", "period", "period_start", "period_end", "currency", "subtotal_minor",
+              "total_minor")  # fmt: skip
+    draft, issued = ours
+    strangers = [
+        Invoice.objects.create(**{f: getattr(draft, f) for f in shared}, built_at=now),  # guard: unscoped-ok: test
+        Invoice.objects.create(  # guard: unscoped-ok: test setup
+            **{f: getattr(issued, f) for f in shared},
+            built_at=now,
+            status="issued",
+            number="INV-2026-0042",
+            issued_on=issued.issued_on,
+            due_on=issued.due_on,
+            issued_at=now,
+            snapshot="{}",
+            snapshot_sha256="0" * 64,
+        ),
+        Payment.objects.create(  # guard: unscoped-ok: test setup
+            client=draft.client,
+            kind="payment",
+            method="bank_transfer",
+            amount_minor=100,
+            currency="EGP",
+            received_on=draft.period,
+            reference="DEMO-SEED-PAY-0002",
+            note="A real payment.",
+            recorded_at=now,
+            recorded_by=seeded.user,
+        ),
+    ]
+    before = snapshot(strangers)
+    out = run() + run()
+    assert snapshot(strangers) == before
+    for invoice in ours:
+        assert f"invoice ({invoice.client.name}, {invoice.period:%Y-%m})" in out
+    assert "payment (DEMO-SEED-PAY-0002)" in out
+
+
 def test_the_seed_session_is_revoked_and_staff_cannot_sign_in(seeded):
     from accounts.models import StaffUser, UserSession
 

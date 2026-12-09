@@ -51,11 +51,13 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.management import call_command
+from django.db import transaction
 from django.test import RequestFactory
 from django.utils import timezone
 
 from accounts import services as accounts
 from accounts.models import StaffUser, UserSession
+from audit import services as audit
 from deployments.models import DeployJob, Deployment, DeploymentStep
 from features import services as features
 from features.models import ChosenPackage, Package
@@ -459,7 +461,8 @@ def seed(stdout=None) -> Context:
         raise demo.Unmarked(names)
     context = open_context(owner)
     try:
-        call_command(PARTS[0], context=context, stdout=stdout)  # roles and staff first: the CRM assigns to them
+        with transaction.atomic(), audit.batch():  # each part whole or not at all (its events last)
+            call_command(PARTS[0], context=context, stdout=stdout)  # roles and staff first: the CRM assigns to them
         demo.seed()  # the status pages and the business numbers (``seed_status_demo``'s own rows)
         clients = _clients(context)
         servers = _servers(context, clients)
@@ -467,8 +470,10 @@ def seed(stdout=None) -> Context:
         _packages(context, clients)
         _deployments(context, clients, servers, found)
         _acknowledge(context)
-        call_command(PARTS[1], context=context, stdout=stdout)
-        call_command(PARTS[2], context=context, stdout=stdout)
+        with transaction.atomic(), audit.batch():
+            call_command(PARTS[1], context=context, stdout=stdout)
+        with transaction.atomic(), audit.batch():
+            call_command(PARTS[2], context=context, stdout=stdout)
         _archive(context, clients)
     finally:
         close_context(context)
