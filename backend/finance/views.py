@@ -93,6 +93,7 @@ def _terms_data(terms: CommissionTerms | None) -> dict | None:
         "model": terms.model,
         "rate_bp": terms.rate_bp,
         "tiers": terms.tiers,
+        "bands": terms.bands,
         "minimum_minor": terms.minimum_minor,
         "cap_minor": terms.cap_minor,
         "base": terms.base,
@@ -179,6 +180,7 @@ class ContractListView(_FinanceView):
             number=data["number"],
             first=dict(data["first_version"]),
             terms=_terms(data),
+            from_settings=data.get("commission_from_settings", False),
             request=request._request,
         )
         return Response(_one(request, contract.pk), status=status.HTTP_201_CREATED)
@@ -236,11 +238,18 @@ class ContractVersionsView(_ContractWrite):
         version = data.pop("version", None)
         terms = _terms(data)
         data.pop("commission_terms", None)
+        from_settings = data.pop("commission_from_settings", False)
         return self._write(
             request,
             pk,
             lambda contract: services.add_version(
-                request.user, contract, data=data, terms=terms, version=version, request=request._request
+                request.user,
+                contract,
+                data=data,
+                terms=terms,
+                from_settings=from_settings,
+                version=version,
+                request=request._request,
             ),
         )
 

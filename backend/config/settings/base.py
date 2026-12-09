@@ -110,6 +110,9 @@ SIGN_KEK = env_str("SIGN_KEK", "")
 # design/signer.md §5: a risky features file (a removal, a suspend or un-suspend, a rotation) waits this long, timed by
 # the signer from its own clock. 60 minutes unless set; never less than 60 in production (prod.py).
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
+# finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
+# later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
+FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
@@ -314,6 +317,16 @@ CELERY_BEAT_SCHEDULE = {
     "finance-server-cost-months": {
         "task": "finance.tasks.compute_server_cost_months",
         "schedule": crontab(minute=0, hour=1, day_of_month=2),
+    },
+    # finance (design/finance.md §4.1, PR F5a): the month's invoice drafts on the 3rd at 06:00 (Cairo), after the
+    # monthly report is due; never issued by the job. Then daily: issued invoices past their due date become overdue.
+    "finance-invoice-drafts": {
+        "task": "finance.tasks.generate_invoice_drafts",
+        "schedule": crontab(minute=0, hour=6, day_of_month=3),
+    },
+    "finance-overdue-invoices": {
+        "task": "finance.tasks.sweep_overdue_invoices",
+        "schedule": crontab(minute=30, hour=6),
     },
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other

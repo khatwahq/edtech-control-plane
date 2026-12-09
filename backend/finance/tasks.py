@@ -2,7 +2,7 @@
 
 from celery import shared_task
 
-from . import monthly, server_costs
+from . import invoices, monthly, server_costs
 
 
 @shared_task(ignore_result=True)
@@ -17,3 +17,17 @@ def compute_server_cost_months() -> None:
     """Beat, on the 2nd of each month (Cairo): every server's cost for the month that just closed (design/finance.md
     §1.6). A re-run replaces the month's rows, so a second run the same day changes nothing."""
     server_costs.compute_month(server_costs.last_closed_month(), actor="system")
+
+
+@shared_task(ignore_result=True)
+def generate_invoice_drafts() -> None:
+    """Beat, on the 3rd of each month at 06:00 (Cairo): one draft per client for the month that just closed
+    (design/finance.md §4.1). Idempotent: an issued invoice and an adjusted draft are left as they are."""
+    invoices.generate_drafts()
+
+
+@shared_task(ignore_result=True)
+def sweep_overdue_invoices() -> None:
+    """Beat, daily (Cairo): issued invoices whose due date has passed become overdue (design/finance.md §4.5). The
+    warnings and the suspension proposal are F6."""
+    invoices.sweep_overdue()

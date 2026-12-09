@@ -85,6 +85,6 @@ $$;
 
 
 class Migration(migrations.Migration):
-    dependencies = [("finance", "0008_report_candidates")]
+    dependencies = [("finance", "0010_report_candidates")]
 
     operations = [migrations.RunSQL(FORWARD, BACKWARD)]

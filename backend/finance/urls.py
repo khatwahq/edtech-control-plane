@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cost_views, payment_views, views
+from . import cost_views, invoice_views, payment_views, views
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -40,5 +40,26 @@ urlpatterns = [
         "finance/payments/<uuid:pk>/reverse/",
         payment_views.PaymentReverseView.as_view(),
         name="finance-payment-reverse",
+    ),
+    # Settings and invoices (PR F5a): an issued invoice is never changed or deleted; a void keeps its number
+    path("finance/settings/", invoice_views.SettingsView.as_view(), name="finance-settings"),
+    path("finance/invoices/", invoice_views.InvoiceListView.as_view(), name="finance-invoices"),
+    path("finance/invoices/<uuid:pk>/", invoice_views.InvoiceDetailView.as_view(), name="finance-invoice"),
+    path(
+        "finance/invoices/<uuid:pk>/rebuild/",
+        invoice_views.InvoiceRebuildView.as_view(),
+        name="finance-invoice-rebuild",
+    ),
+    path(
+        "finance/invoices/<uuid:pk>/adjustments/",
+        invoice_views.InvoiceAdjustView.as_view(),
+        name="finance-invoice-adjustments",
+    ),
+    path("finance/invoices/<uuid:pk>/issue/", invoice_views.InvoiceIssueView.as_view(), name="finance-invoice-issue"),
+    path("finance/invoices/<uuid:pk>/void/", invoice_views.InvoiceVoidView.as_view(), name="finance-invoice-void"),
+    path(
+        "finance/invoices/<uuid:pk>/credit-notes/",
+        invoice_views.InvoiceCreditView.as_view(),
+        name="finance-invoice-credit-notes",
     ),
 ]

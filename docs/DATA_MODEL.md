@@ -230,6 +230,22 @@ refused (409 `support_before_contract`).
 | --- | --- | --- |
 | `finance.Payment` | → Client (`PROTECT`), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on (a Cairo day, not in the future; a reversal's: the day it was recorded), reference (100 characters, empty: none), note (500 characters), reverses (→ Payment, one-to-one), reason (a reversal's, 500 characters), duplicate_confirmed, duplicate_reason (`separate_payment`/`other`), recorded_by, recorded_at | **immutable from creation** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; finance migration 0007). Unique (client, method, reference) when a reference is given. A reversal names the row it cancels, with a reason and no reference, and copies its amount, currency and method (an insert trigger); a row is reversed at most once and a reversal never. Recorded against a client only: no invoice link until F5, and one payment will pay one invoice (no allocation table). No receipt file |
 
+### Settings, invoices and credit notes as built (PR F5a; design/finance.md §1.2, §3, §4, §11)
+
+`CommissionTerms` gains the model `student_band` (`model` widened to 12 characters) and `bands` (≤ 10
+`{from_students, rate_bp|null}`, the first from 1, strictly increasing; a null rate is "negotiated per contract": the
+terms' own `rate_bp` is then the contract's rate). `tiered` stays readable for stored rows and is refused for new terms
+(400 `commission_model_retired`). `flat` uses `minimum_minor` as its fee.
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `finance.FinanceSettings` | one row; commission_model, commission_rate_bp, commission_minimum_minor, commission_bands, commission_currency (all null: no default), student_count_source (`active_30d`/`students_total`, null until FQ14), payment_terms_days (14, 1–365), overdue_proposal_days (30, 1–365), updated_by, version | made on first read. A new contract version may copy the default terms (`commission_from_settings`); an explicit body overrides it; a later change never reaches a copied version |
+| `finance.Invoice` | → Client, → ContractVersion (the newest in force in the month), period (first day), period_start/period_end (the month's days under contract), number (null while draft; `INV-<year>-0001`), status (`draft`/`issued`/`overdue`/`void`), currency, subtotal_minor, total_minor, → MonthlyReport (null), commission_notes (reason codes), newer_data, edited_by/at, built_at, issued_on, due_on, payment_terms_days (copied at issue), snapshot (the exact salted JSON text), snapshot_sha256, issued_by/at, voided_by/at, void_reason, void_reason_code, version | at most one non-void invoice per (client, period) (partial unique index). Once issued nothing changes but the moves issued → overdue and issued/overdue → void (model and trigger, finance migration 0009); only a draft is deleted. No tax column or line (§11.3). No `paid` status: payments carry no invoice link (F4) |
+| `finance.InvoiceLine` | → Invoice, position, kind (`base_fee`/`commission`/`adjustment`), description (a fixed template), amount_minor, basis (flat JSON), → Adjustment | written, changed or deleted only while the invoice is a draft (trigger) |
+| `finance.Adjustment` | → Client, amount_minor (signed, not zero), currency, reason (500), → Invoice (the issued one that carried it), created_by | open until an issued invoice carries it (open again if that invoice is voided); never changed otherwise or deleted (model and trigger) |
+| `finance.CreditNote` | → Invoice, number (`CN-<year>-0001`), issued_on, amount_minor (> 0), currency, reason (500), snapshot, snapshot_sha256, issued_by | immutable from creation (model and trigger); an invoice's credit notes never add up to more than its total (checked under the invoice's lock) |
+| `finance.DocumentCounter` | series (`INV`/`CN`), year, last | one row per series and year, locked in the issuing transaction; only moves up by one (trigger), so a failed issue never burns a number |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3
@@ -293,8 +309,8 @@ detected ─► fetching ─► validating ─┬─► available ──► with
                                      └─► fetching (network retry ×5, then not_deployable + warning)
 ```
 
-Per-client deployability is derived: frontend + dashboard digests for the client, images mirrored, and for
-`customer` clients `staging_verified_at` is set (a verified deployment on an `internal` client, decision 3).
+Per-client deployability is derived: frontend + dashboard digests for the client, and images mirrored. There is no
+staging gate (decision 39): `staging_verified_at`, if recorded, is informational only and never refuses a deploy.
 
 ### 2.3 Deployment
 

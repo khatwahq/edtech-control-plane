@@ -22,7 +22,7 @@ from .conftest import add_version, create, events, make_client, terms
 
 pytestmark = pytest.mark.django_db
 
-COMMISSION_NUMBERS = ("rate_bp", "tiers", "minimum_minor", "cap_minor")
+COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor")
 
 
 def test_no_commission_number_has_a_default_in_the_model_or_the_database():
@@ -60,14 +60,22 @@ def _version(contract_id) -> ContractVersion:
         (None, False),  # no terms: no commission
         ({"model": "percent", "base": "paid_orders", "currency": "XXX"}, False),
         ({"model": "hybrid", "minimum_minor": 50_000, "base": "paid_orders", "currency": "XXX"}, False),
+        # flat: the minimum is the month's fee (PR F5a), so it is the number the model needs
+        ({"model": "flat", "base": "paid_orders", "currency": "XXX"}, False),
         (
             {"model": "flat", "minimum_minor": 50_000, "cap_minor": 60_000, "base": "paid_orders", "currency": "XXX"},
-            False,
+            True,
         ),
-        ({"model": "tiered", "tiers": [], "base": "paid_orders", "currency": "XXX"}, False),
+        ({"model": "student_band", "bands": [], "base": "paid_orders", "currency": "XXX"}, False),
+        ({"model": "student_band", "base": "paid_orders", "currency": "XXX"}, False),
         (terms(), True),
         (
-            {"model": "tiered", "tiers": [{"from_minor": 0, "rate_bp": 1}], "base": "paid_orders", "currency": "XXX"},
+            {
+                "model": "student_band",
+                "bands": [{"from_students": 1, "rate_bp": None}],
+                "base": "paid_orders",
+                "currency": "XXX",
+            },
             True,
         ),
         ({"model": "percent", "rate_bp": 0, "base": "paid_orders", "currency": "XXX"}, True),  # a rate of 0 is a rate

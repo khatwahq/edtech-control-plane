@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('finance', '0007_payment_triggers'),
+        ('finance', '0009_invoice_triggers'),
         ('fleet', '0008_server_cost_history'),
     ]
 

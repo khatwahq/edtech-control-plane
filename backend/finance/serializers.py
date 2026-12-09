@@ -7,7 +7,19 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import CURRENCY, MAX_BASIS_POINTS, NOTE_MAX, REFERENCE_MAX, CommissionTerms, ContractVersion, Payment
+from .models import (
+    CURRENCY,
+    MAX_BASIS_POINTS,
+    MAX_DAYS_SETTING,
+    NOTE_MAX,
+    REASON_MAX,
+    REFERENCE_MAX,
+    CommissionTerms,
+    ContractVersion,
+    FinanceSettings,
+    Invoice,
+    Payment,
+)
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units (design/finance.md §2.2)
 
@@ -46,6 +58,7 @@ class TermsInput(Closed):
     model = serializers.ChoiceField(CommissionTerms.Model.choices)
     rate_bp = WholeNumber(min_value=0, max_value=MAX_BASIS_POINTS, required=False, allow_null=True)
     tiers = serializers.ListField(child=serializers.DictField(), required=False, allow_null=True)
+    bands = serializers.ListField(child=serializers.DictField(), required=False, allow_null=True)
     minimum_minor = _minor(required=False, allow_null=True)
     cap_minor = _minor(required=False, allow_null=True)
     base = serializers.ChoiceField(CommissionTerms.Base.choices)
@@ -62,16 +75,28 @@ class VersionInput(Closed):
     signed_on = serializers.DateField(required=False, allow_null=True)
 
 
+class StrictBoolean(serializers.BooleanField):
+    """A JSON true or false only (DRF's BooleanField also takes "yes", 1 and "true")."""
+
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            self.fail("invalid", input=data)
+        return data
+
+
 class CreateContractSerializer(Closed):
     client = serializers.UUIDField()
     number = serializers.CharField(max_length=40)
     first_version = VersionInput()
     commission_terms = TermsInput(required=False, allow_null=True)
+    # copy the Settings' default commission terms (design/finance.md §11.1); an explicit commission_terms overrides
+    commission_from_settings = StrictBoolean(required=False)
 
 
 class AddVersionSerializer(VersionInput):
     version = _version()
     commission_terms = TermsInput(required=False, allow_null=True)
+    commission_from_settings = StrictBoolean(required=False)
 
 
 class EndContractSerializer(Closed):
@@ -92,15 +117,6 @@ class TrustKeySerializer(KeyChangeSerializer):
 # --- payments (PR F4) ------------------------------------------------------------------------------------------------
 
 
-class StrictBoolean(serializers.BooleanField):
-    """A JSON true or false only (DRF's BooleanField also takes "yes", 1 and "true")."""
-
-    def to_internal_value(self, data):
-        if type(data) is not bool:
-            self.fail("invalid", input=data)
-        return data
-
-
 class RecordPaymentSerializer(Closed):
     kind = serializers.ChoiceField([Payment.Kind.PAYMENT, Payment.Kind.REFUND])
     method = serializers.ChoiceField(Payment.Method.choices)
@@ -115,6 +131,55 @@ class RecordPaymentSerializer(Closed):
 
 class ReversePaymentSerializer(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX)
+
+
+# --- Settings and invoices (PR F5a) ----------------------------------------------------------------------------------
+
+
+def _days():
+    return WholeNumber(min_value=1, max_value=MAX_DAYS_SETTING, required=False)
+
+
+class DefaultTermsInput(Closed):
+    """The Settings' default commission terms: a model, and any of its numbers (what is not given stays not set)."""
+
+    model = serializers.ChoiceField(CommissionTerms.Model.choices)
+    rate_bp = WholeNumber(min_value=0, max_value=MAX_BASIS_POINTS, required=False, allow_null=True)
+    minimum_minor = _minor(required=False, allow_null=True)
+    bands = serializers.ListField(child=serializers.DictField(), required=False, allow_null=True)
+    currency = _currency(required=False, allow_null=True)
+
+
+class SettingsInput(Closed):
+    version = _version()
+    commission_terms = DefaultTermsInput(required=False, allow_null=True)
+    student_count_source = serializers.ChoiceField(FinanceSettings.CountSource.choices, required=False, allow_null=True)
+    payment_terms_days = _days()
+    overdue_proposal_days = _days()
+
+
+class BuildDraftSerializer(Closed):
+    client = serializers.UUIDField()
+    period = serializers.RegexField(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+class InvoiceVersionSerializer(Closed):
+    version = _version()
+
+
+class AdjustSerializer(InvoiceVersionSerializer):
+    amount_minor = WholeNumber(min_value=-MAX_MINOR, max_value=MAX_MINOR)  # signed; zero is refused by the service
+    reason = serializers.CharField(max_length=REASON_MAX)
+
+
+class VoidSerializer(InvoiceVersionSerializer):
+    reason = serializers.CharField(max_length=REASON_MAX)
+    reason_code = serializers.ChoiceField(Invoice.VoidReason.choices)
+
+
+class CreditSerializer(InvoiceVersionSerializer):
+    amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+    reason = serializers.CharField(max_length=REASON_MAX)
 
 
 class ResolveConflictSerializer(Closed):
