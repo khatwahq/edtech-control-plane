@@ -272,7 +272,8 @@ describe("Pipeline settings: drag to reorder", () => {
     await waitFor(() => expect(error).toHaveBeenCalledWith(PIPELINE_REFUSAL_TEXT.stale_version));
     expect(sent).toHaveLength(1);
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/crm/options/").length).toBe(before + 1));
-    expect(rowNames(await screen.findByRole("list", { name: "Stages" }))).toEqual(["New", "Reached", "Qualified"]);
+    // the reloaded list: the order as it was, with the other person's rename
+    await waitFor(() => expect(rowNames(screen.getByRole("list", { name: "Stages" }))).toEqual(["New", "Reached", "Qualified"]));
   });
 
   it("a reader gets no handle to drag", async () => {
