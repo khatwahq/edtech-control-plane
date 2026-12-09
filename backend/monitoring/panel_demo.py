@@ -1,0 +1,460 @@
+"""The local demo of the whole panel (``manage.py seed_panel_demo``, docs/DEVELOPMENT.md, "Panel demo seed"): every
+page and tab of a LOCAL panel filled with realistic, made-up data. Development only: the command refuses unless
+``DEBUG`` is on and the settings are not the production ones, and nothing is written then.
+
+**Who acts.** The demo Owner that already exists in the dev database (``DEMO_OWNER_EMAIL``, else the first active
+Owner): no user's password or TOTP is created or changed. The apps' services ask for a live session of the person
+acting and, for the sensitive writes, a fresh step-up proof. The seed opens ONE session for the Owner with
+``accounts.services.create_session`` (its secret is never shown, so no browser can use it), writes each step-up proof
+on that session just before the service that spends it (``Context.prove``: the one direct write on the sign-in path;
+the code a person types is what the seed cannot have), and revokes the session at the end
+(``accounts.services.revoke``).
+
+**Through the apps' own services**, so every audit event, version and trigger is the one a person's action makes.
+Direct writes only where no service can make the row, each named here:
+
+- ``Context.prove``: the step-up proof (above);
+- the status demo of ``monitoring.demo`` (samples, health, alerts, business numbers; its own docstring says why);
+- releases (``_releases``): the poll's service also writes the poll's own state, a row the seed did not create;
+- deployments (``_deployments``): a deployment through the service needs a release mirrored by skopeo from a registry
+  and a dry-run over SSH. The demo writes finished deployments only (never an active one, so no worker picks one up);
+- the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why).
+
+**Only its own rows** (the Supervisor's ruling on demo seeds, APPROVALS "Platform #180"). Every row the seed makes
+has a natural key with a reserved name (``Sample Client 01``, ``sample-srv-01``, ``demo-seed-staff1@...``) AND a mark
+it sets itself: ``MARK`` in a ``notes``, ``description`` or ``note`` field, or, for a model without one, a reserved
+form of its key (a release's URL under ``RELEASE_URL``, a deployment's reason, a contract's number on a marked client).
+A row with the key but not the mark is never adopted, changed or reused: it is left alone and reported
+(``Context.skipped``), and whatever would hang on it is not seeded. The demo Owner is only the actor: read, never
+changed. Shared rows the seed did not create are not touched either: the finance Settings (one row for the panel), the
+invoice number counter (so no invoice is issued) and the release poll's state (so releases are written directly).
+
+**Idempotent.** A row of the seed's own is left as it is, so a second run creates nothing new. The status demo replaces
+its own rows with the same number of rows; the audit log grows by the session and the business-source events each run.
+
+**Made up only.** Names ``Sample ...``, e-mail addresses ``@example.test``, phones ``+20 100 000 0xxx``, domains
+``*.example.test``, addresses from the documentation ranges. Nothing is contacted.
+
+The parts whose services live in another app are that app's own commands (``seed_panel_demo_staff``,
+``seed_panel_demo_crm``, ``seed_panel_demo_finance``), called here with this context: an app reaches another only
+through its services and models.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.core.management import call_command
+from django.test import RequestFactory
+from django.utils import timezone
+
+from accounts import services as accounts
+from accounts.models import StaffUser, UserSession
+from deployments.models import DeployJob, Deployment, DeploymentStep
+from features import services as features
+from features.models import ChosenPackage, Package
+from fleet import services as fleet
+from fleet.models import Client, ClientContact, Server
+from notifications import services as alerts
+from notifications.models import Alert
+from rbac import services as rbac
+from releases import services as releases
+from releases.models import Release
+
+from . import demo
+
+OWNER_ENV = "DEMO_OWNER_EMAIL"
+USER_AGENT = "seed_panel_demo (local demo seed)"
+PARTS = ("seed_panel_demo_staff", "seed_panel_demo_crm", "seed_panel_demo_finance")
+# The seed's mark: in the notes, description or note of every row it makes that has such a field. Editing it away
+# makes the row a stranger's: the seed then leaves it alone.
+MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
+# Every audit event of the seed carries a request id with this prefix: the tag of the rows that have no field for MARK
+# (a CRM pipeline row is the seed's when the event that created it is the seed's).
+REQUEST_PREFIX = "demo-seed-"
+RELEASE_URL = "https://github.com/demo-seed-invalid/sample-platform/releases/tag/"  # a release's mark (no notes field)
+FOREIGN = object()  # ``Context.mine``: a row with the seed's key that the seed did not make
+
+
+def allowed() -> bool:
+    """The guard of ``seed_status_demo``, exactly: DEBUG on and not the production settings."""
+    module = getattr(settings, "SETTINGS_MODULE", "") or ""
+    return bool(settings.DEBUG) and not module.endswith(".prod")
+
+
+class NoOwner(Exception):
+    """No demo Owner to act as: the seed writes nothing."""
+
+
+def find_owner() -> StaffUser:
+    email = os.environ.get(OWNER_ENV, "").strip()
+    owners = rbac.active_owners().filter(activated_at__isnull=False).order_by("created_at", "pk")
+    owner = owners.filter(email__iexact=email).first() if email else owners.first()
+    if owner is None:
+        raise NoOwner(email)
+    return owner
+
+
+@dataclass
+class Context:
+    """What every part acts with: the Owner, a request carrying the seed's session, and today (Cairo)."""
+
+    actor: StaffUser
+    request: object
+    session: UserSession
+    today: date
+    made: dict = field(default_factory=dict)  # area -> rows created this run
+    skipped: list = field(default_factory=list)  # rows with a seed key that the seed did not make: left alone
+
+    def mine(self, model, what: str, key: dict, marked):
+        """The seed's own row with this natural key, None when there is none, or ``FOREIGN`` (reported, left alone)
+        when a row has the key but not the mark (``marked(row)`` is false)."""
+        row = model._base_manager.filter(**key).first()  # guard: unscoped-ok: the seed's own key, checked for its mark
+        if row is None or marked(row):
+            return row
+        self.skipped.append(f"{what} ({', '.join(str(value) for value in key.values())})")
+        return FOREIGN
+
+    def prove(self, purpose: str) -> None:
+        """A step-up proof for ``purpose`` on the seed's own session, spent by the next service that asks for it."""
+        if purpose not in accounts.STEP_UP_PURPOSES:
+            raise ValueError(f"unknown step-up purpose {purpose!r}")
+        # guard: unscoped-ok: the seed's own session row (development only, refused otherwise)
+        UserSession.objects.filter(pk=self.session.pk, revoked_at__isnull=True).update(
+            step_up_at=timezone.now(), step_up_purpose=purpose
+        )
+
+    def count(self, area: str, number: int = 1) -> None:
+        if number:
+            self.made[area] = self.made.get(area, 0) + number
+
+
+def open_context(owner: StaffUser) -> Context:
+    request = RequestFactory().post("/", REMOTE_ADDR="127.0.0.1", HTTP_USER_AGENT=USER_AGENT)
+    request.server_request_id = request.request_id = f"{REQUEST_PREFIX}{uuid.uuid4().hex}"
+    session = accounts.create_session(owner, request, UserSession.Stage.FULL, mfa_at=timezone.now())
+    request.user = owner
+    return Context(owner, request, session, timezone.localdate())
+
+
+def close_context(context: Context) -> None:
+    accounts.revoke(context.session, "demo_seed_done")
+
+
+# --- clients and servers ---------------------------------------------------------------------------------------------
+
+CLIENTS = (
+    # number, stage, archived at the end
+    ("01", Client.Stage.LIVE, False),
+    ("02", Client.Stage.LIVE, False),
+    ("03", Client.Stage.UAT, False),
+    ("04", Client.Stage.UAT, False),
+    ("05", Client.Stage.LIVE, True),
+)
+SERVERS = (
+    # number, client number (None: unassigned), plan, two costs (the second is the current one; None: no cost)
+    ("01", "01", "VPS M", (Decimal("18.50"), Decimal("21.00"))),
+    ("02", "02", "VPS L", (Decimal("32.00"), Decimal("29.90"))),
+    ("03", "03", "VPS S", (Decimal("9.90"), Decimal("11.40"))),
+    ("04", "04", "VPS S", (Decimal("9.90"), Decimal("9.90"))),
+    ("05", None, "VPS M", (Decimal("18.50"), Decimal("16.00"))),
+    ("06", None, "VPS XL", None),
+)
+
+
+def client_slug(number: str) -> str:
+    return f"sample-client-{number}"
+
+
+def _clients(context: Context) -> dict[str, Client]:
+    found = {}
+    for number, stage, _archived in CLIENTS:
+        slug = client_slug(number)
+        client = context.mine(Client, "client", {"slug": slug}, lambda row: row.notes == MARK)
+        if client is None:
+            client = context.mine(Client, "client", {"domain": f"{slug}.example.test"}, lambda row: False)
+        if client is FOREIGN:
+            continue
+        if client is None:
+            client = fleet.create_client(
+                context.actor,
+                data={
+                    "name": f"Sample Client {number}",
+                    "slug": slug,
+                    "kind": Client.Kind.CUSTOMER,
+                    "stage": stage,
+                    "domain": f"{slug}.example.test",
+                    "notes": MARK,
+                },
+                request=context.request,
+            )
+            context.count("clients")
+        # guard: unscoped-ok: the seed's own row, by its key
+        if not ClientContact.objects.filter(client=client).exists() and client.status == Client.Status.ACTIVE:
+            client.refresh_from_db()
+            fleet.add_contact(
+                context.actor,
+                client,
+                data={
+                    "name": f"Sample Contact {number}",
+                    "email": f"contact{number}@example.test",
+                    "phone": f"+20 100 000 0{100 + int(number)}",
+                    "role_label": "Operations",
+                },
+                version=client.version,
+                request=context.request,
+            )
+            context.count("contacts")
+        found[number] = client
+    return found
+
+
+def _archive(context: Context, clients: dict[str, Client]) -> None:
+    for number, _stage, archived in CLIENTS:
+        if number not in clients:
+            continue
+        client = Client.objects.get(pk=clients[number].pk)  # guard: unscoped-ok: the seed's own row
+        if archived and client.status != Client.Status.ARCHIVED:
+            fleet.archive_client(context.actor, client, version=client.version, request=context.request)
+            context.count("clients archived")
+
+
+def _servers(context: Context, clients: dict[str, Client]) -> dict[str, Server]:
+    found = {}
+    for number, owner, plan, costs in SERVERS:
+        label = f"sample-srv-{number}"
+        server = context.mine(Server, "server", {"label": label}, lambda row: row.notes == MARK)
+        if server is FOREIGN or (owner is not None and owner not in clients):
+            continue
+        if server is None:
+            data = {
+                "label": label,
+                "provider": "Sample Cloud",
+                "region": "Frankfurt",
+                "plan": plan,
+                "os": "Ubuntu 24.04 LTS",
+                "vcpu": {"VPS S": 2, "VPS M": 4, "VPS L": 6, "VPS XL": 8}[plan],
+                "ram_mb": {"VPS S": 4096, "VPS M": 8192, "VPS L": 16384, "VPS XL": 32768}[plan],
+                "disk_gb": {"VPS S": 80, "VPS M": 160, "VPS L": 320, "VPS XL": 640}[plan],
+                "notes": MARK,
+            }
+            if owner is not None:
+                data["client"] = clients[owner].pk
+            server = fleet.create_server(context.actor, data=data, request=context.request)
+            context.count("servers")
+            for amount in costs or ():  # two changes: the server's cost history has an earlier and a current row
+                server.refresh_from_db()
+                fleet.set_cost(
+                    context.actor,
+                    server,
+                    changes={"cost_amount": amount, "cost_currency": "EUR", "cost_period": Server.CostPeriod.MONTH},
+                    version=server.version,
+                    request=context.request,
+                )
+        found[number] = server
+    return found
+
+
+# --- releases, packages and deployments ------------------------------------------------------------------------------
+
+RELEASES = ("v1.6.0", "v1.7.0", "v1.8.0", demo.VERSION, "v1.9.0", "v2.0.0-rc.1")
+WITHDRAWN = "v1.7.0"
+PINNED = ("02", demo.VERSION)
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha1(f"sample-platform {text}".encode(), usedforsecurity=False).hexdigest()
+
+
+def _releases(context: Context, clients: dict[str, Client]) -> dict[str, Release]:
+    """Written directly (module docstring), as a poll would record them; the withdrawal and the pin by the services."""
+    start = datetime(2026, 6, 2, 9, 0, tzinfo=UTC)
+    found = {}
+    for index, tag in enumerate(RELEASES):
+        release = context.mine(Release, "release", {"tag": tag}, lambda row: row.html_url.startswith(RELEASE_URL))
+        if release is FOREIGN:
+            continue
+        if release is None:
+            # guard: unscoped-ok: development data only (module docstring)
+            release = Release.objects.create(
+                tag=tag,
+                commit_sha=_sha(tag),
+                published_at=start + timedelta(days=28 * index),
+                prerelease="-" in tag,
+                html_url=RELEASE_URL + tag,
+            )
+            context.count("releases")
+        found[tag] = release
+    withdrawn = found.get(WITHDRAWN)
+    if withdrawn is not None and not withdrawn.withdrawn:
+        releases.withdraw(context.actor, withdrawn, version=withdrawn.version, request=context.request)
+    if PINNED[0] not in clients or PINNED[1] not in found:
+        return found
+    client = Client.objects.get(pk=clients[PINNED[0]].pk)  # guard: unscoped-ok: the seed's own row
+    if client.pinned_release_id is None:
+        fleet.set_pin(
+            context.actor, client, release_id=found[PINNED[1]].pk, version=client.version, request=context.request
+        )
+    return found
+
+
+PACKAGES = (
+    ("Sample Starter", "Exams and reports for a small start.", ["exams", "reports"]),
+    (
+        "Sample Standard",
+        "What most clients run.",
+        ["interactive_questions", "exams", "online_sales", "student_tracking", "reports"],
+    ),
+    ("Sample Complete", "Every feature the platform offers.", None),
+    ("Sample Legacy", "An older offer, archived.", ["exams"]),
+)
+CHOICES = {"01": "Sample Standard", "02": "Sample Complete", "03": "Sample Starter", "04": "Sample Standard"}
+
+
+def _packages(context: Context, clients: dict[str, Client]) -> None:
+    every = [feature.key for feature in features.catalog.choosable()]
+    for name, description, keys in PACKAGES:
+        package = context.mine(Package, "package", {"name__iexact": name}, lambda row: row.description.endswith(MARK))
+        if package is FOREIGN:
+            continue
+        if package is None:
+            context.prove(features.PURPOSE)
+            package = features.create_package(
+                context.actor, name=name, description=f"{description} {MARK}", features=keys or every,
+                request=context.request,
+            )  # fmt: skip
+            context.count("packages")
+        if name == "Sample Legacy" and package.archived_at is None:
+            context.prove(features.PURPOSE)
+            features.archive_package(context.actor, package, version=package.version, request=context.request)
+    for number, name in CHOICES.items():
+        client = clients.get(number)
+        # guard: unscoped-ok: the seed's own package, by its key and mark
+        package = Package.objects.filter(name=name, description__endswith=MARK).first()
+        if client is None or package is None:
+            continue
+        if ChosenPackage.objects.filter(client=client).exists():  # guard: unscoped-ok: the seed's own client's
+            continue
+        context.prove(features.PURPOSE)
+        features.choose(
+            context.actor, client, package_id=package.pk, reason="Chosen for the local demo.", version=0,
+            request=context.request,
+        )  # fmt: skip
+        context.count("client packages")
+
+
+DEPLOYMENTS = (
+    # client, server, release, state, kind, from version, minutes ago
+    ("01", "01", "v1.8.0", Deployment.State.VERIFIED, Deployment.Kind.FIRST, "", 60 * 24 * 40),
+    ("02", "02", "v1.8.0", Deployment.State.VERIFIED, Deployment.Kind.FIRST, "", 60 * 24 * 38),
+    ("02", "02", demo.VERSION, Deployment.State.VERIFIED, Deployment.Kind.UPDATE, "v1.8.0", 60 * 24 * 9),
+    ("01", "01", demo.VERSION, Deployment.State.FAILED_NOTHING_CHANGED, Deployment.Kind.UPDATE, "v1.8.0", 60 * 24 * 6),
+    ("03", "03", "v1.9.0", Deployment.State.DRY_RUN_FAILED, Deployment.Kind.FIRST, "", 60 * 24 * 3),
+    ("04", "04", "v1.9.0", Deployment.State.CANCELLED, Deployment.Kind.FIRST, "", 60 * 26),
+    ("03", "03", "v1.9.0", Deployment.State.EXPIRED, Deployment.Kind.FIRST, "", 60 * 5),
+)
+DONE_STEPS = ("preflight", "pull", "backup", "migrate", "switch", "verify")
+
+
+def _deployments(context: Context, clients: dict, servers: dict, found: dict[str, Release]) -> None:
+    """Finished deployments, written directly (see the module docstring): a job each, done, with its steps."""
+    now = timezone.now()
+    for index, (client_no, server_no, tag, state, kind, from_version, minutes) in enumerate(DEPLOYMENTS, start=1):
+        reason = f"Sample deployment {index:02d}: {tag}. {MARK}"
+        if DeployJob.objects.filter(reason=reason).exists():  # guard: unscoped-ok: the seed's own row, by its mark
+            continue
+        at = now - timedelta(minutes=minutes)
+        client, server, release = clients.get(client_no), servers.get(server_no), found.get(tag)
+        if client is None or server is None or release is None:
+            continue
+        # guard: unscoped-ok: development data only (module docstring); a real job comes through the service
+        job = DeployJob.objects.create(
+            client=client, release=release, requested_by=context.actor, reason=reason, state=DeployJob.State.DONE
+        )
+        ran = state not in (Deployment.State.DRY_RUN_FAILED, Deployment.State.CANCELLED, Deployment.State.EXPIRED)
+        # guard: unscoped-ok: development data only, as above
+        row = Deployment.objects.create(
+            job=job,
+            client=client,
+            server=server,
+            release=release,
+            kind=kind,
+            stage=client.stage,
+            state=state,
+            approval_rule=Deployment.ApprovalRule.NOT_REQUIRED,
+            confirmed_by=context.actor if ran else None,
+            confirmed_at=at + timedelta(minutes=4) if ran else None,
+            from_version=from_version,
+            expected_version=tag if ran else "",
+            dry_run_at=at + timedelta(minutes=2),
+            dry_run_result="ok" if state != Deployment.State.DRY_RUN_FAILED else "disk_low",
+            exit_status=(0 if state == Deployment.State.VERIFIED else 3) if ran else None,
+            result=state if ran else "",
+            running_version=tag if state == Deployment.State.VERIFIED else from_version,
+            refusal="" if ran or state != Deployment.State.DRY_RUN_FAILED else "disk_low",
+            started_at=at + timedelta(minutes=5) if ran else None,
+            finished_at=at + timedelta(minutes=12) if ran else None,
+            settled_at=at + timedelta(minutes=12 if ran else 31),
+        )
+        steps = [(DeploymentStep.Phase.DRY_RUN, "preflight", "ok" if ran else "failed")]
+        if ran:
+            failed = state != Deployment.State.VERIFIED
+            steps += [(DeploymentStep.Phase.RUN, name, "ok") for name in DONE_STEPS[: 3 if failed else None]]
+            if failed:
+                steps.append((DeploymentStep.Phase.RUN, "migrate", "failed"))
+        for seq, (phase, name, status) in enumerate(steps, start=1):
+            # guard: unscoped-ok: development data only, as above
+            DeploymentStep.objects.create(
+                deployment=row,
+                phase=phase,
+                seq=seq,
+                step=name,
+                status=status,
+                exit_status=0 if status == "ok" else 1,
+                duration_ms=1200 * seq,
+            )
+        context.count("deployments")
+
+
+def _acknowledge(context: Context) -> None:
+    """One open alert of a status-demo server acknowledged, so the alerts page shows both states."""
+    # guard: unscoped-ok: the status demo's own servers, by their mark
+    demo_servers = list(Server.objects.filter(notes=demo.MARK).values_list("pk", flat=True))
+    # guard: unscoped-ok: the status demo's own alerts (development data)
+    open_alerts = Alert.objects.filter(resolved_at__isnull=True, subject_id__in=demo_servers)
+    alert = open_alerts.filter(acknowledged_at__isnull=True).order_by("opened_at", "id").first()
+    if alert is not None and not open_alerts.exclude(acknowledged_at=None).exists():
+        alerts.acknowledge(context.actor, alert, version=alert.version, request=context.request)
+
+
+# --- the whole seed --------------------------------------------------------------------------------------------------
+
+
+def seed(stdout=None) -> Context:
+    """Every area, in order. Raises ``NoOwner`` or ``demo.Unmarked`` before writing anything."""
+    owner = find_owner()
+    names = demo.unmarked()
+    if names:
+        raise demo.Unmarked(names)
+    context = open_context(owner)
+    try:
+        call_command(PARTS[0], context=context, stdout=stdout)  # roles and staff first: the CRM assigns to them
+        demo.seed()  # the status pages and the business numbers (``seed_status_demo``'s own rows)
+        clients = _clients(context)
+        servers = _servers(context, clients)
+        found = _releases(context, clients)
+        _packages(context, clients)
+        _deployments(context, clients, servers, found)
+        _acknowledge(context)
+        call_command(PARTS[1], context=context, stdout=stdout)
+        call_command(PARTS[2], context=context, stdout=stdout)
+        _archive(context, clients)
+    finally:
+        close_context(context)
+    return context

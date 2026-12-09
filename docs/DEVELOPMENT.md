@@ -88,6 +88,47 @@ docker compose -f docker-compose.dev.yml exec backend python manage.py seed_stat
 current. Without it the values go stale after three minutes, which also shows the stale badges. The business numbers
 stay as seeded either way: run the command again (on a later day, say) to move them on.
 
+### Panel demo seed (`seed_panel_demo`)
+
+**LOCAL ONLY. Never run it, or the browser sweep below, against the shared host or any production panel.**
+
+`seed_panel_demo` fills every page and tab of a local panel with realistic, made-up data, so no demo shows an empty
+table, chart, list or tab. Run it after every demo refresh. It is idempotent: a second run creates nothing new.
+
+- It refuses unless `DJANGO_DEBUG=true` and the settings are not `prod` (the guard of `seed_status_demo`). It writes
+  nothing then.
+- It acts as the demo Owner that already exists: the Owner named by `DEMO_OWNER_EMAIL`, or else the first active
+  Owner. It creates and changes no password and no TOTP. With no Owner, it says how to create one and writes nothing.
+- It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
+  finished deployments, roles and five staff users, leads, follow-ups, the pipeline, finance settings, contracts,
+  payments and invoices. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  `*.example.test`, and addresses come from the documentation ranges.
+- It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
+  revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
+  not seeded (a monthly-report conflict, an overdue invoice, a signed features file, a suspended client, a converted
+  lead).
+
+```sh
+docker compose -f docker-compose.dev.yml exec backend python manage.py seed_panel_demo
+```
+
+**Seed coverage.** `backend/tests/demo_coverage.json` maps every route of `frontend/src/app/router.tsx`, and every tab
+on its pages, to the API reads that fill them. In CI, `backend/tests/test_demo_seed.py` seeds an empty database and
+checks that each read returns at least one row. A route with no entry in the map fails the test. So a new page ships
+with its seed, or with a written exemption in the map.
+
+**Browser sweep (not in CI).** `frontend/scripts/demo-seed-coverage.mjs` opens every page and tab in the map, in a
+headless Chrome on your machine. It lists each page that shows the panel's empty state, a "No …" text or a table
+with no row, and exits 1 if it finds any. It refuses any `--base` that is not this machine. Sign in to the local
+panel, then copy that tab's cookie header (DevTools → Application → Cookies) into `PANEL_COOKIE`:
+
+```sh
+cd frontend
+PANEL_COOKIE='__Host-cp_session=…' node scripts/demo-seed-coverage.mjs --base http://localhost:5177
+```
+
+It needs Chrome (`CHROME_PATH` overrides where to find it) and no npm package.
+
 ## Production compose versus development compose
 
 | | `docker-compose.dev.yml` (your machine) | `deploy/compose.prod.yml` (the server, deploy/RUNBOOK.md) |

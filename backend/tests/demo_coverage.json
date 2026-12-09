@@ -1,0 +1,119 @@
+{
+  "_about": "THE map of the panel's pages and tabs to the API reads that fill them (seed_panel_demo; docs/DEVELOPMENT.md, 'Panel demo seed'). Every route of frontend/src/app/router.tsx has an entry: tests/test_demo_seed.py fails for a route without one, and checks that after the seed each read returns at least one row. A read is 'path' or {'path', 'check'}: 'check' names the fields that must be non-empty (dots go deeper); without it, the 'results' list, the list, or the object itself. '{name}' in a path or a page is an id from 'params'. An 'exempt' entry says why its page has no read of its own. frontend/scripts/demo-seed-coverage.mjs visits the same pages in a browser.",
+  "params": {
+    "client": {"from": "clients/?search=sample-client-01", "field": "id"},
+    "business_client": {"from": "clients/?search=demo-northwind", "field": "id"},
+    "contract_client": {"from": "finance/contracts/?client={client}", "field": "client.id"},
+    "server": {"from": "servers/?search=demo-", "field": "id"},
+    "status_server": {"from": "servers/?search=demo-northwind-1", "field": "id"},
+    "deployment": {"from": "deployments/", "field": "id"},
+    "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"}
+  },
+  "routes": {
+    "/login": {"exempt": "signed out: the sign-in form"},
+    "/enrol": {"exempt": "signed out: TOTP enrolment from a link"},
+    "/forgot-password": {"exempt": "signed out: a form"},
+    "/reset-password": {"exempt": "signed out: a form opened from a link"},
+    "/": {
+      "page": "/",
+      "api": ["clients/?page_size=1", "servers/?page_size=1", "releases/?page_size=1", "audit/"]
+    },
+    "/account": {"page": "/account", "api": ["me/", "auth/sessions/"]},
+    "/account/security": {"exempt": "redirects to /account"},
+    "/clients": {
+      "page": "/clients",
+      "api": ["clients/"],
+      "tabs": {
+        "details": {"page": "/clients?client={client}", "api": ["clients/{client}/"]},
+        "contacts": {"page": "/clients?client={client}&tab=contacts", "api": [{"path": "clients/{client}/", "check": ["contacts"]}]},
+        "releases": {"page": "/clients?client={client}&tab=releases", "api": ["releases/"]},
+        "package": {"page": "/clients?client={client}&tab=package", "api": [{"path": "clients/{client}/package/", "check": ["chosen_package"]}, "features/packages/"]},
+        "features-file": {"exempt": "a features file is signed by the signer with SIGN_KEK, which a local demo does not hold; the tab shows the chosen set and an empty file list"},
+        "deployments": {"page": "/clients?client={client}&tab=deployments", "api": ["clients/{client}/deployments/"]}
+      }
+    },
+    "/servers": {
+      "page": "/servers",
+      "api": ["servers/"],
+      "tabs": {"details": {"page": "/servers?server={server}", "api": ["servers/{server}/"]}}
+    },
+    "/fleet/status": {"page": "/fleet/status", "api": [{"path": "monitoring/fleet/", "check": ["results", "summary.servers"]}]},
+    "/fleet/servers/:id/status": {
+      "page": "/fleet/servers/{status_server}/status",
+      "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.overview"]}, {"path": "servers/{status_server}/status/history/?range=24h", "check": ["series.cpu_pct"]}],
+      "tabs": {
+        "overview": {"page": "/fleet/servers/{status_server}/status?tab=overview", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.overview"]}]},
+        "infrastructure": {"page": "/fleet/servers/{status_server}/status?tab=infrastructure", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.infrastructure"]}]},
+        "database": {"page": "/fleet/servers/{status_server}/status?tab=database", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.database"]}]},
+        "app": {"page": "/fleet/servers/{status_server}/status?tab=app", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.app"]}, {"path": "servers/{status_server}/status/routes/", "check": ["results"]}]},
+        "errors": {"page": "/fleet/servers/{status_server}/status?tab=errors", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.errors"]}]},
+        "security": {"page": "/fleet/servers/{status_server}/status?tab=security", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.security"]}]},
+        "backups": {"page": "/fleet/servers/{status_server}/status?tab=backups", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.backups"]}]},
+        "deploy": {"page": "/fleet/servers/{status_server}/status?tab=deploy", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.deploy"]}]},
+        "jobs": {"page": "/fleet/servers/{status_server}/status?tab=jobs", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.jobs"]}]},
+        "runtime": {"page": "/fleet/servers/{status_server}/status?tab=runtime", "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.runtime"]}]},
+        "limits": {"page": "/fleet/servers/{status_server}/status?tab=limits", "api": [{"path": "servers/{status_server}/limits/", "check": ["results"]}]}
+      }
+    },
+    "/releases": {"page": "/releases", "api": ["releases/"]},
+    "/deployments": {"page": "/deployments", "api": ["deployments/"]},
+    "/deployments/:id": {"page": "/deployments/{deployment}", "api": [{"path": "deployments/{deployment}/", "check": ["steps"]}]},
+    "/alerts": {"page": "/alerts", "api": ["alerts/"]},
+    "/business": {"page": "/business", "api": ["business/clients/"]},
+    "/clients/:clientId/business": {
+      "page": "/clients/{business_client}/business",
+      "api": [{"path": "clients/{business_client}/business/", "check": ["days"]}],
+      "tabs": {
+        "days": {"page": "/clients/{business_client}/business", "api": [{"path": "clients/{business_client}/business/", "check": ["days"]}]},
+        "months": {"page": "/clients/{business_client}/business?range=months", "api": [{"path": "clients/{business_client}/business/", "check": ["months"]}]}
+      }
+    },
+    "/crm/leads": {"page": "/crm/leads", "api": ["crm/prospects/", {"path": "crm/prospects/counts/", "check": ["stages"]}, "crm/assignees/"]},
+    "/crm/leads/:id": {
+      "page": "/crm/leads/{prospect}",
+      "api": ["crm/prospects/{prospect}/"],
+      "tabs": {
+        "history": {"page": "/crm/leads/{prospect}?tab=history", "api": ["crm/prospects/{prospect}/timeline/"]},
+        "follow-ups": {"page": "/crm/leads/{prospect}?tab=follow-ups", "api": ["crm/prospects/{prospect}/follow-ups/"]},
+        "notes": {"page": "/crm/leads/{prospect}?tab=notes", "api": ["crm/prospects/{prospect}/timeline/?kind=note"]}
+      }
+    },
+    "/crm/follow-ups": {
+      "page": "/crm/follow-ups",
+      "api": ["crm/follow-ups/", {"path": "crm/follow-ups/counts/", "check": ["tabs.overdue", "tabs.today", "tabs.upcoming"]}],
+      "tabs": {
+        "overdue": {"page": "/crm/follow-ups?tab=overdue", "api": ["crm/follow-ups/?tab=overdue"]},
+        "today": {"page": "/crm/follow-ups?tab=today", "api": ["crm/follow-ups/?tab=today"]},
+        "upcoming": {"page": "/crm/follow-ups?tab=upcoming", "api": ["crm/follow-ups/?tab=upcoming"]}
+      }
+    },
+    "/crm": {"exempt": "redirects to /crm/leads (links from before the rename)"},
+    "/crm/:id": {"exempt": "redirects to /crm/leads/:id (links from before the rename)"},
+    "/finance/conflicts/:id": {"exempt": "a conflict needs two monthly reports signed with a server's Ed25519 key, and no app module may import the signing API (import-linter, cryptography contract): not seeded until the owner decides"},
+    "/packages": {"page": "/packages", "api": ["features/packages/", "features/catalog/"]},
+    "/finance/contracts": {
+      "page": "/finance/contracts",
+      "api": ["finance/contracts/"],
+      "tabs": {
+        "in_force": {"page": "/finance/contracts?state=in_force", "api": ["finance/contracts/"]},
+        "upcoming": {"page": "/finance/contracts?state=upcoming", "api": ["finance/contracts/"]},
+        "ended": {"page": "/finance/contracts?state=ended", "api": ["finance/contracts/"]}
+      }
+    },
+    "/finance/contracts/:clientId": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
+    "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
+    "/staff": {"page": "/staff", "api": ["users/"]},
+    "/pipeline": {
+      "page": "/pipeline",
+      "api": [{"path": "crm/options/", "check": ["stages", "lost_reasons", "sources"]}],
+      "tabs": {
+        "stages": {"page": "/pipeline?tab=stages", "api": [{"path": "crm/options/", "check": ["stages"]}]},
+        "lost-reasons": {"page": "/pipeline?tab=lost-reasons", "api": [{"path": "crm/options/", "check": ["lost_reasons"]}]},
+        "sources": {"page": "/pipeline?tab=sources", "api": [{"path": "crm/options/", "check": ["sources"]}]}
+      }
+    },
+    "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: never changed by the seed, so only its defaults are checked", "api": [{"path": "finance/settings/", "check": ["payment_terms_days"]}]},
+    "/audit": {"page": "/audit", "api": ["audit/"]},
+    "*": {"exempt": "the not-found page"}
+  }
+}

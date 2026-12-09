@@ -1,0 +1,317 @@
+"""``seed_panel_demo``, the local demo of the whole panel (monitoring.panel_demo; docs/DEVELOPMENT.md, "Panel demo
+seed"): refused outside development with nothing written, idempotent, made-up data only, and the seed coverage check:
+after one run on an empty database, every read behind a page or tab of the panel's router returns at least one row.
+
+The page map is ``tests/demo_coverage.json`` (one place). A route added to frontend/src/app/router.tsx without an entry
+there fails ``test_every_route_of_the_router_is_in_the_map``: a new page ships with its seed, or with a written
+exemption."""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+from django.apps import apps
+from django.core.management import CommandError, call_command
+
+from monitoring import panel_demo
+from tests.guards import scanners
+from tests.rbac.conftest import sign_in
+
+clock = __import__("tests.accounts.conftest", fromlist=["clock"]).clock  # the shared fixture
+
+pytestmark = pytest.mark.django_db
+MAP = json.loads((Path(__file__).parent / "demo_coverage.json").read_text())
+ROUTER = scanners.FRONTEND_SRC / "app" / "router.tsx"
+# Rows a run always adds, by design: its audit events, its own (revoked) session, the alerts' messages.
+GROWING = {"audit.auditevent", "audit.auditchainhead", "accounts.usersession", "notifications.notification"}
+FORBIDDEN = re.compile(
+    r"academy|school|institut|college|universit|tamleha|mally|madrasa|akadem|captain|saeed|sa3id", re.I
+)
+
+
+def counts() -> dict:
+    return {
+        model._meta.label_lower: model._base_manager.count()  # guard: unscoped-ok: test
+        for model in apps.get_models()
+        if model._meta.label_lower not in GROWING
+    }
+
+
+def run(command: str = "seed_panel_demo", **options) -> str:
+    out = io.StringIO()
+    call_command(command, stdout=out, **options)
+    return out.getvalue()
+
+
+# --- the guard -------------------------------------------------------------------------------------------------------
+
+
+def test_it_refuses_without_debug_and_writes_nothing(settings, clock):
+    sign_in(clock, "owner@example.test", owner=True)
+    settings.DEBUG = False
+    before = counts()
+    with pytest.raises(CommandError, match="runs only in development"):
+        run()
+    assert counts() == before
+
+
+def test_it_refuses_the_production_settings_even_with_debug(settings, clock):
+    sign_in(clock, "owner@example.test", owner=True)
+    settings.DEBUG = True
+    settings.SETTINGS_MODULE = "config.settings.prod"
+    before = counts()
+    with pytest.raises(CommandError, match="runs only in development"):
+        run()
+    assert counts() == before
+
+
+@pytest.mark.parametrize("part", panel_demo.PARTS)
+def test_a_part_alone_is_refused(settings, part):
+    settings.DEBUG = True
+    before = counts()
+    with pytest.raises(CommandError, match="Run seed_panel_demo"):
+        run(part)
+    assert counts() == before
+
+
+# No override flag (the Supervisor's ruling, APPROVALS "Platform #180"): every option the command could be given, alone
+# or together, still meets the guard. The command has none of its own, and refuses one it does not know.
+FLAGS = [[], ["--force"], ["--allow-production"], ["--yes"], ["--no-input"], ["--context", "x"], ["--skip-checks"],
+         ["--verbosity", "3"], ["--force", "--allow-production", "--skip-checks", "--verbosity", "0"]]  # fmt: skip
+REFUSALS = [(False, "config.settings.dev"), (False, "config.settings.prod"), (True, "config.settings.prod")]
+
+
+@pytest.mark.parametrize("flags", FLAGS, ids=lambda flags: " ".join(flags) or "none")
+@pytest.mark.parametrize(("debug", "module"), REFUSALS, ids=["no-debug", "prod-no-debug", "prod-debug"])
+def test_no_flag_gets_past_the_guard(settings, clock, flags, debug, module):
+    sign_in(clock, "owner@example.test", owner=True)
+    settings.DEBUG, settings.SETTINGS_MODULE = debug, module
+    before = counts()
+    with pytest.raises(CommandError):
+        call_command("seed_panel_demo", *flags, stdout=io.StringIO())
+    assert counts() == before
+
+
+def test_the_command_has_no_option_of_its_own():
+    from django.core.management.base import BaseCommand
+
+    from monitoring.management.commands.seed_panel_demo import Command
+
+    def options(command) -> set[str]:
+        return {o for action in command.create_parser("manage.py", "x")._actions for o in action.option_strings}
+
+    assert options(Command()) == options(BaseCommand())
+
+
+def test_without_an_owner_it_says_what_to_do_and_writes_nothing(settings):
+    settings.DEBUG = True
+    before = counts()
+    with pytest.raises(CommandError, match="create_owner"):
+        run()
+    assert counts() == before
+
+
+def test_it_acts_as_the_owner_named_by_the_environment(settings, clock, monkeypatch):
+    sign_in(clock, "first.owner@example.test", owner=True)
+    named = sign_in(clock, "named.owner@example.test", owner=True)
+    monkeypatch.setenv(panel_demo.OWNER_ENV, "named.owner@example.test")
+    assert panel_demo.find_owner() == named.user
+    monkeypatch.setenv(panel_demo.OWNER_ENV, "nobody@example.test")
+    with pytest.raises(panel_demo.NoOwner):
+        panel_demo.find_owner()
+
+
+# --- one seeded database ---------------------------------------------------------------------------------------------
+
+
+def snapshot(rows) -> list[dict]:
+    """Every column of each row, as the database holds it."""
+    return [type(row)._base_manager.filter(pk=row.pk).values().get() for row in rows]  # guard: unscoped-ok: test
+
+
+def owner_state(user) -> tuple:
+    from rbac.models import UserRole
+
+    roles = list(UserRole.objects.filter(user=user).order_by("pk").values())  # guard: unscoped-ok: test
+    return snapshot([user]), roles
+
+
+@pytest.fixture
+def seeded(settings, clock):
+    settings.DEBUG = True
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    before = owner_state(owner.user)
+    run()
+    assert owner_state(owner.user) == before  # the Owner is only the actor: no password, TOTP or role changed
+    return owner
+
+
+def test_a_second_run_creates_nothing_new(seeded):
+    before = counts()
+    out = run()
+    assert counts() == before
+    assert "nothing new" in out
+
+
+def test_rows_it_did_not_make_stay_byte_unchanged_after_two_runs(settings, clock):
+    """Rows with the seed's names or keys but not its mark: never adopted, changed or reused, and reported."""
+    from accounts.models import StaffUser
+    from crm.models import FollowUp, ProspectActivity, Source
+    from features.models import Package
+    from rbac.models import UserRole
+    from tests.accounts.conftest import make_user
+    from tests.crm.conftest import make_prospect
+    from tests.fleet.conftest import make_client, make_release, make_server
+    from tests.rbac.conftest import make_role
+
+    settings.DEBUG = True
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    strangers = [
+        make_client(name="Sample Client 01", slug="sample-client-01", notes="Someone's real notes."),
+        make_server(label="sample-srv-05", notes="Someone's server."),
+        make_release("v1.9.0"),
+        Package.objects.create(name="Sample Starter", features=[]),  # guard: unscoped-ok: test setup
+        make_role({"clients.view": "all"}, name="Sample Sales"),
+        make_user("demo-seed-staff3@example.test")[0],  # not the seed's name
+        make_prospect(owner.user, name="Sample Prospect 03", notes="A real lead."),
+        make_prospect(owner.user, name="Another Lead", phone="+20 100 000 0204"),  # the seed's lead 04's phone
+        # guard: unscoped-ok: test setup
+        Source.objects.create(slug="sample_partner_network_demo", name="Sample Partner Network (demo)", order=50),
+    ]
+    before = snapshot(strangers), owner_state(owner.user)
+    first, second = run(), run()
+    out = first + second
+    assert (snapshot(strangers), owner_state(owner.user)) == before
+    for what in ("client (sample-client-01)", "server (sample-srv-05)", "release (v1.9.0)", "package (Sample Starter)",
+                 "role (Sample Sales)", "staff user (demo-seed-staff3@example.test)", "lead (Sample Prospect 03)",
+                 "lead (Sample Prospect 04: another lead holds its contact)",
+                 "pipeline source (Sample Partner Network (demo))"):  # fmt: skip
+        assert what in out
+    # nothing hangs on them either
+    client, role, staff3, lead = strangers[0], strangers[4], strangers[5], strangers[6]
+    assert not client.servers.exists() and not client.contacts.exists()
+    assert not UserRole.objects.filter(role=role).exists() and not UserRole.objects.filter(user=staff3).exists()
+    assert (
+        not ProspectActivity.objects.filter(prospect=lead).exists()
+        and not FollowUp.objects.filter(prospect=lead).exists()
+    )
+    assert StaffUser.objects.filter(email__iexact="demo-seed-staff3@example.test").count() == 1
+    assert "nothing new" in second  # the seed made its own rows around them, once
+
+
+def test_the_seed_session_is_revoked_and_staff_cannot_sign_in(seeded):
+    from accounts.models import StaffUser, UserSession
+
+    sessions = UserSession.objects.filter(user_agent=panel_demo.USER_AGENT)  # guard: unscoped-ok: test
+    assert sessions.exists() and not sessions.filter(revoked_at__isnull=True).exists()
+    staff = StaffUser.objects.filter(email__endswith="@example.test").exclude(pk=seeded.user.pk)  # guard: unscoped-ok
+    assert staff.count() == 5
+    assert not any(user.has_usable_password() or user.totp_ciphertext for user in staff)
+
+
+def _get(actor, path: str):
+    response = actor.get("/api/" + path)
+    assert response.status_code == 200, (path, response.status_code, response.content[:300])
+    return response.json()
+
+
+def _dig(value, dotted: str):
+    for part in dotted.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _rows(body, checks: list[str] | None):
+    if checks:
+        return {name: _dig(body, name) for name in checks}
+    if isinstance(body, dict) and "results" in body:
+        return {"results": body["results"]}
+    return {"body": body}
+
+
+def _empty(value) -> bool:
+    return value is None or value == 0 or value == "" or value in ([], {})
+
+
+def _params(actor) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for name, rule in MAP["params"].items():
+        body = _get(actor, _fill(rule["from"], found))
+        rows = body["results"] if isinstance(body, dict) and "results" in body else body
+        assert rows, f"no row for the page parameter {name}: {rule['from']}"
+        found[name] = str(_dig(rows[0], rule["field"]))
+    return found
+
+
+def _fill(text: str, params: dict[str, str]) -> str:
+    return re.sub(r"\{(\w+)\}", lambda match: quote(params[match.group(1)], safe=""), text).replace(" ", "%20")
+
+
+def _reads(entry: dict):
+    yield from entry.get("api", [])
+    for tab in entry.get("tabs", {}).values():
+        yield from tab.get("api", [])
+
+
+def test_every_page_and_tab_shows_data(seeded):
+    params = _params(seeded)
+    empty, texts = [], []
+    for route, entry in MAP["routes"].items():
+        for read in _reads(entry):
+            path, checks = (read, None) if isinstance(read, str) else (read["path"], read.get("check"))
+            body = _get(seeded, _fill(path, params))
+            texts.append(json.dumps(body))
+            empty += [f"{route}: {path} -> {name}" for name, value in _rows(body, checks).items() if _empty(value)]
+    assert empty == []
+    assert FORBIDDEN.search(" ".join(texts)) is None
+
+
+def test_every_tab_of_the_contracts_page_has_a_contract(seeded):
+    from django.utils import timezone
+
+    today = timezone.localdate().isoformat()
+    rows = _get(seeded, "finance/contracts/")["results"]
+    ended = [row for row in rows if row["ends_on"] is not None]
+    upcoming = [row for row in rows if row["ends_on"] is None and row["versions"][0]["starts_on"] > today]
+    in_force = [row for row in rows if row["ends_on"] is None and row["versions"][0]["starts_on"] <= today]
+    assert ended and upcoming and in_force
+    assert any(len(row["versions"]) > 1 for row in in_force)
+
+
+def test_the_owner_has_follow_ups_overdue_due_today_and_upcoming(seeded):
+    tabs = _get(seeded, "crm/follow-ups/counts/")["tabs"]
+    assert all(tabs[name] for name in ("overdue", "today", "upcoming")), tabs
+
+
+# --- the map follows the router --------------------------------------------------------------------------------------
+
+
+def router_paths(source: str) -> set[str]:
+    paths = {"/" + match for match in re.findall(r'\bpath:\s*"([^"]+)"', source)}
+    if re.search(r"\bindex:\s*true", source):
+        paths.add("/")
+    return {"*" if path == "/*" else path.replace("//", "/") for path in paths}
+
+
+@pytest.mark.skipif(not ROUTER.is_file(), reason="the frontend is not mounted (dev container); CI checks it")
+def test_every_route_of_the_router_is_in_the_map():
+    routes = router_paths(ROUTER.read_text())
+    assert routes - set(MAP["routes"]) == set(), "add the new page to tests/demo_coverage.json, with its seed"
+    assert set(MAP["routes"]) - routes == set(), "tests/demo_coverage.json names a route the router no longer has"
+
+
+def test_the_route_guard_reads_paths_and_the_index():
+    source = '{ index: true, element: <A /> },\n{ path: "crm/leads/:id", element: <B /> },\n{ path: "*" }'
+    assert router_paths(source) == {"/", "/crm/leads/:id", "*"}
+
+
+def test_every_entry_has_reads_or_a_reason():
+    for route, entry in MAP["routes"].items():
+        assert entry.get("api") or entry.get("exempt"), route
+        for tab, value in entry.get("tabs", {}).items():
+            assert value.get("api") or value.get("exempt"), f"{route} tab {tab}"
