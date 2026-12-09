@@ -20,6 +20,7 @@
     },
     "/account": {"page": "/account", "api": ["me/", "auth/sessions/"]},
     "/account/security": {"exempt": "redirects to /account"},
+    "/clients/:clientId": {"page": "/clients/{client}", "note": "a redirect to /clients?client=<id> (the suspension proposal's link, PR F6)", "api": ["clients/{client}/"]},
     "/clients": {
       "page": "/clients",
       "api": ["clients/"],

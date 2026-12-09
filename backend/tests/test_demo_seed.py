@@ -291,6 +291,32 @@ def test_the_owner_has_follow_ups_overdue_due_today_and_upcoming(seeded):
 # --- the map follows the router --------------------------------------------------------------------------------------
 
 
+def _alert_kinds(actor) -> set[str]:
+    body = _get(actor, "alerts/?subject_type=client&page_size=200")
+    return {row["kind"] for row in body["results"]}
+
+
+def test_overdue_invoices_raise_the_warning_for_finance_and_the_proposal_for_owners_only(seeded, clock):
+    """What the Alerts-page shots need (PR F6): the Owner sees a suspension proposal and the day-1 warning; a
+    ``finance.view`` holder sees the warning, never the proposal; a non-Owner without finance sees neither."""
+    from finance.models import Invoice
+    from rbac.models import Role
+
+    overdue = Invoice.objects.filter(
+        status=Invoice.Status.OVERDUE, number__startswith="DEMO-SEED-"
+    )  # guard: unscoped-ok
+    assert overdue.count() == 2
+    assert {"finance.suspension_proposal", "finance.invoice_overdue"} <= _alert_kinds(seeded)
+    finance = sign_in(clock, "finance.reader@example.test", {"finance.view": "all"})
+    assert "finance.invoice_overdue" in _alert_kinds(finance)
+    assert "finance.suspension_proposal" not in _alert_kinds(finance)
+    support = sign_in(clock, "support.reader@example.test", {"alerts.view": "all", "clients.view": "all"})
+    assert not {"finance.suspension_proposal", "finance.invoice_overdue"} & _alert_kinds(support)
+    # the seed's roles carry the same split, for the people the main session signs in for the shots
+    roles = {role.name: set(role.grants.values_list("permission", flat=True)) for role in Role.objects.all()}
+    assert "finance.view" in roles["Sample Finance"] and "finance.view" not in roles["Sample Support"]
+
+
 def router_paths(source: str) -> set[str]:
     paths = {"/" + match for match in re.findall(r'\bpath:\s*"([^"]+)"', source)}
     if re.search(r"\bindex:\s*true", source):

@@ -6,7 +6,9 @@ Everything through finance's own services, with a step-up proof for each write t
   rate, upcoming, and ended;
 - payments: two of the same reference (the second confirmed as a separate payment: the duplicate warning), another
   payment and a refund;
-- draft invoices of the last closed month;
+- invoices: a draft of the last closed month, and two overdue ones with their alerts (PR F6): one overdue a day
+  (the "invoice overdue" warning, for ``finance.view`` holders and Owners) and one overdue past the Settings'
+  proposal days (the suspension proposal, for Owners only);
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
   month on), for the seed's clients only.
 
@@ -18,11 +20,14 @@ Not seeded, and why:
 
 - the finance Settings: one row for the whole panel, which the seed did not create and so never changes (the Settings
   page shows the payment terms and the proposal days it has);
-- an issued invoice: issuing takes the next number of the panel's invoice counter, a row the seed does not own;
+- an invoice issued through ``invoices.issue``: it takes the next number of the panel's invoice counter (a row the
+  seed does not own) and is due from today, never in the past. The two overdue invoices are drafts built by the
+  service, then issued directly (``_overdue``: the one direct write here) as ``issue`` would, with dates in the past
+  and a reserved number (``DEMO-SEED-0001``) instead of the counter's, and moved to overdue as the daily sweep does;
+  their alerts come from the sweep's own step (``overdue.raise_alerts``), for those two invoices only;
 - monthly reports and their conflict (``/finance/conflicts/:id``): a report is accepted only when signed with the
   sending server's Ed25519 key, and no app module may import the signing API (the import-linter contract on
   ``cryptography``). Seeding one needs that contract to name a demo module: the owner's decision, not this seed's;
-- an overdue invoice: none is issued (above); and an issued one is due at least a day after the day it is issued.
 """
 
 import argparse
@@ -32,7 +37,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from finance import invoices, monthly, payments, services
+from finance import finance_settings, invoices, monthly, overdue, payments, services
 from finance.models import VIEW, Contract, ContractVersion, Invoice, MonthlyReport, Payment
 from fleet.models import Client
 from notifications import services as alerts
@@ -41,7 +46,7 @@ from notifications.models import Severity, Subject
 CURRENCY = "EGP"
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no notes)
-REFERENCE = "DEMO-SEED-"  # a payment's reserved reference
+REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
 BANDS = [
     {"from_students": 1, "rate_bp": 600},
     {"from_students": 150, "rate_bp": 450},
@@ -176,17 +181,53 @@ class Command(BaseCommand):
             self.context.count("payments")
 
     def _invoices(self) -> None:
-        period = months(self.month, -1)
-        for number in ("01", "02"):
+        proposal_days = finance_settings.current().overdue_proposal_days
+        rows = (
+            # client, period, days overdue (None: left a draft), the reserved number
+            ("01", months(self.month, -1), None, None),
+            ("02", months(self.month, -1), 1, f"{REFERENCE}0001"),
+            ("01", months(self.month, -2), proposal_days + 3, f"{REFERENCE}0002"),
+        )
+        for number, period, days, reserved in rows:
             client = self.clients.get(number)
             if client is None:
                 continue
             # guard: unscoped-ok: the seed's own client's invoice of the month
-            if Invoice.objects.filter(client=client, period=period).exists():
-                continue
-            self._prove(invoices.PURPOSE)
-            invoices.build_draft(self.context.actor, client_id=client.pk, period=period, request=self.context.request)
-            self.context.count("invoices")
+            invoice = Invoice.objects.filter(client=client, period=period).exclude(status=Invoice.Status.VOID).first()
+            if invoice is None:
+                self._prove(invoices.PURPOSE)
+                invoice = invoices.build_draft(
+                    self.context.actor, client_id=client.pk, period=period, request=self.context.request
+                )
+                self.context.count("invoices")
+            if days is not None and invoice.status == Invoice.Status.DRAFT:
+                self._overdue(client, invoice, days, reserved, proposal_days)
+
+    def _overdue(self, client, invoice, days: int, number: str, proposal_days: int) -> None:
+        """Issued as ``invoices.issue`` does, but due ``days`` ago and with a reserved number (module docstring); then
+        overdue as the sweep makes it, with the sweep's own alerts for this invoice."""
+        today = self.context.today
+        lines = invoices._lines_of(invoice)
+        if not lines or invoice.total_minor < 0:
+            return
+        terms = invoices._payment_terms(invoice)
+        invoice.number = number
+        invoice.due_on = today - timedelta(days=days)
+        invoice.issued_on = invoice.due_on - timedelta(days=terms)
+        invoice.payment_terms_days = terms
+        invoice.issued_by = self.context.actor
+        invoice.issued_at = timezone.now()
+        invoice.snapshot = invoices.canonical(invoices._snapshot(invoice, client, lines))
+        invoice.snapshot_sha256 = invoices.sha256_hex(invoice.snapshot)
+        invoice.status = Invoice.Status.ISSUED
+        invoice.newer_data = False
+        invoice.version += 1
+        invoice.save()
+        invoice.status = Invoice.Status.OVERDUE
+        invoice.version += 1
+        invoice.save()
+        overdue.raise_alerts(invoice, today=today, proposal_days=proposal_days)
+        self.context.count("overdue invoices")
 
     def _missing(self) -> None:
         """The hourly check's warning (``monthly.check_missing``), opened for the seed's own clients only."""

@@ -96,17 +96,25 @@ stay as seeded either way: run the command again (on a later day, say) to move t
 table, chart, list or tab. Run it after every demo refresh. It is idempotent: a second run creates nothing new.
 
 - It refuses unless `DJANGO_DEBUG=true` and the settings are not `prod` (the guard of `seed_status_demo`). It writes
-  nothing then.
+  nothing then. There is no flag to override this.
 - It acts as the demo Owner that already exists: the Owner named by `DEMO_OWNER_EMAIL`, or else the first active
-  Owner. It creates and changes no password and no TOTP. With no Owner, it says how to create one and writes nothing.
+  Owner. It only reads that Owner: no password, TOTP or role is created or changed. With no Owner, it says how to
+  create one and writes nothing.
+- It writes only rows it created. Each one has a reserved name or key (`Sample …`, `sample-srv-…`,
+  `demo-seed-staff…@example.test`, `DEMO-SEED-…`) and a mark the seed sets itself (a note, or its audit tag). Any
+  other row with the same name is left alone and listed in the command's output. It never changes the finance
+  Settings, the invoice counter or the release poll's state.
 - It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
-  finished deployments, roles and five staff users, leads, follow-ups, the pipeline, finance settings, contracts,
-  payments and invoices. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  finished deployments, roles and five staff users, leads, follow-ups, the pipeline, contracts, payments and
+  invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
+  overdue past the proposal days (the suspension proposal, for Owners only). The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
-  not seeded (a monthly-report conflict, an overdue invoice, a signed features file, a suspended client, a converted
-  lead).
+  not seeded (a monthly-report conflict, a signed features file, a suspended client, a converted lead).
+- For a look at the Alerts page as someone other than the Owner: `demo-seed-staff3@example.test` (role
+  `Sample Finance`, with `finance.view`) and `demo-seed-staff4@example.test` (`Sample Support`, without it) are
+  invited, not activated. Open their invitation link from the backend's console mail and set them up yourself.
 
 ```sh
 docker compose -f docker-compose.dev.yml exec backend python manage.py seed_panel_demo
