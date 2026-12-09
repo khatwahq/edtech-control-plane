@@ -331,7 +331,8 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   (`remote.services`). With the release key pinned (`RELEASE_SIGNERS`, worker env, public), the signature must
   verify (SSHSIG, `edtech-release-v1`, `releases.release_signature`) before anything is stored; a pair that does not
   is fetched once more (the platform uploads release.json, then the .sig), then the run fails
-  (`release_signature_mismatch`, warning). Without the key the pair is stored `signature_unverified`. A later
+  (`release_signature_mismatch`, warning); on the 3rd consecutive failing run of the same release, the critical
+  integrity alert `release_signature_persistently_invalid` (a stored pair resets the count). Without the key the pair is stored `signature_unverified`. A later
   different file is refused, except the platform's build-client change agreed with the platform: the new pair
   verifies with the pinned key, and compared as parsed JSON exactly one client was added or replaced, everything else
   equal and `skipped_clients` only losing that client (audited `releases.release_json_changed`; a replaced client also

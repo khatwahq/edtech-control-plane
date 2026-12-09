@@ -80,6 +80,8 @@ class Release(BaseModel):
     release_signature = models.CharField(
         max_length=20, choices=SignatureState.choices, blank=True, default=SignatureState.NONE
     )
+    # consecutive mirror runs whose pair failed to verify with the pinned key (releases.mirroring); 0 after a success
+    signature_failures = models.PositiveSmallIntegerField(default=0)
     mirror_state = models.CharField(max_length=10, choices=MirrorState.choices, blank=True, default=MirrorState.NONE)
     mirrored_at = models.DateTimeField(null=True, blank=True)
     # The run under way (releases.mirroring): set when a run starts, cleared when it ends. Only the run that holds it

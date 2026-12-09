@@ -457,10 +457,8 @@ def test_a_replaced_client_is_accepted_with_a_warning_and_the_old_and_new_digest
     assert warning.severity == "warning" and "client-x" in warning.text
 
 
-def test_a_replaced_client_whose_images_the_registry_holds_never_overwrites_a_tag(configured, key):
-    """Rule 3 holds for a replaced client too: Zot keeps the version tag on the old digest (immutable tags), so the
-    run is refused and nothing of the new pair is stored."""
-    github, _ = configured
+def _rebuilt(github, key, *, other_tag=None):
+    """client-a mirrored, then re-published with client-a rebuilt (new digests) and signed with the key."""
     make_client(slug="client-a")
     first = release_json(("client-a",))
     row, old_body = _mirrored(github, key, first)
@@ -468,14 +466,104 @@ def test_a_replaced_client_whose_images_the_registry_holds_never_overwrites_a_ta
     second["images"]["clients"]["client-a"] = client_entry("client-a", "client-a-rebuilt")
     new_body = body_of(second)
     github.serve(new_body, sig=key.sign(new_body))
-    with pytest.raises(mirroring.Refused, match="tag_exists"):
+    return row, old_body
+
+
+def test_a_verified_rebuild_of_a_mirrored_client_is_refused_as_a_warning_that_someone_must_act(configured, key):
+    """Rule 3 holds (Zot keeps the version tag on the old digest: never overwritten, nothing of the new pair stored),
+    but a verified one-client rebuild is the platform's normal flow: a WARNING, never the integrity alert."""
+    github, skopeo = configured
+    row, old_body = _rebuilt(github, key)
+    with pytest.raises(mirroring.Refused, match=mirroring.REBUILT_NEEDS_ACTION) as caught:
         mirroring.run(row.pk)
+    assert caught.value.repository == "edtech/edtech-frontend-client-a" and not caught.value.integrity
     row.refresh_from_db()
     assert bytes(row.release_json) == old_body and not events("releases.release_json_changed")
+    assert row.mirror_state == MirrorState.REFUSED
     # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
     assert ReleaseImage.objects.get(release=row, repository="edtech/edtech-frontend-client-a").digest == dig(
         "frontend-client-a"
     )
+    assert skopeo.registry[("edtech/edtech-frontend-client-a", TAG)] == dig("frontend-client-a")
+    assert not open_alerts(mirroring.REFUSED_ALERT)
+    (warning,) = open_alerts(mirroring.REBUILT_ALERT)
+    assert warning.severity == "warning" and "rebuilt" in warning.text and "keeps the old image" in warning.text
+    (event,) = events("release.mirror_refused")[-1:]
+    assert event.details["refusal"] == mirroring.REBUILT_NEEDS_ACTION and event.details["integrity"] is False
+
+
+def test_any_other_tag_conflict_during_a_rebuild_stays_critical(configured, key):
+    """The rebuilt client is not the obstacle: another repository's tag holds another digest."""
+    github, skopeo = configured
+    row, _ = _rebuilt(github, key)
+    skopeo.registry[("edtech/edtech-backend", TAG)] = dig("someone-else")
+    with pytest.raises(mirroring.Refused, match="tag_exists"):
+        mirroring.run(row.pk)
+    assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
+    assert not open_alerts(mirroring.REBUILT_ALERT)
+
+
+def test_a_tag_conflict_without_a_rebuild_stays_critical(configured, key):
+    github, skopeo = configured
+    make_client(slug="client-a")
+    row, _ = _mirrored(github, key, release_json(("client-a",)))
+    skopeo.registry[("edtech/edtech-frontend-client-a", TAG)] = dig("someone-else")
+    with pytest.raises(mirroring.Refused, match="tag_exists"):
+        mirroring.run(row.pk)
+    assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
+    assert not open_alerts(mirroring.REBUILT_ALERT)
+
+
+# --- a signature that keeps failing ----------------------------------------------------------------------------------
+
+
+def test_a_signature_failing_on_three_runs_in_a_row_is_critical_and_a_success_resets_the_count(
+    configured, key, no_pause
+):
+    github, _ = configured
+    body = body_of(release_json(()))
+    github.serve(body, sig=TestKey().sign(body))  # never verifies with the pinned key
+    row = make_release()
+    for run_number in (1, 2):
+        with pytest.raises(mirror.MirrorError, match=mirroring.SIGNATURE_MISMATCH):
+            mirroring.run(row.pk)
+        row.refresh_from_db()
+        # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+        assert row.signature_failures == run_number and not open_alerts(mirroring.REFUSED_ALERT)
+        assert open_alerts(mirroring.FAILED_ALERT)[0].severity == "warning"  # the upload race: a warning
+    with pytest.raises(mirror.MirrorError, match=mirroring.SIGNATURE_MISMATCH):
+        mirroring.run(row.pk)
+    (critical,) = open_alerts(mirroring.REFUSED_ALERT)
+    assert critical.severity == "critical" and "3 mirror runs in a row" in critical.text
+    with pytest.raises(mirror.MirrorError):
+        mirroring.run(row.pk)  # a fourth: the same alert, seen again, never a second one nor silence
+    (again,) = open_alerts(mirroring.REFUSED_ALERT)
+    assert again.pk == critical.pk
+    row.refresh_from_db()
+    assert row.signature_failures == 4
+    github.serve(body, sig=key.sign(body))  # the pair verifies again
+    mirroring.run(row.pk)
+    row.refresh_from_db()
+    # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+    assert row.signature_failures == 0 and row.release_signature == SignatureState.VERIFIED
+
+
+def test_the_count_starts_again_after_a_success(configured, key, no_pause):
+    github, _ = configured
+    body = body_of(release_json(()))
+    row = make_release()
+    for _ in range(2):
+        github.serve(body, sig=TestKey().sign(body))
+        with pytest.raises(mirror.MirrorError):
+            mirroring.run(row.pk)
+    github.serve(body, sig=key.sign(body))
+    mirroring.run(row.pk)
+    for _ in range(2):
+        github.serve(body, sig=TestKey().sign(body))
+        with pytest.raises(mirror.MirrorError):
+            mirroring.run(row.pk)
+    row.refresh_from_db()
+    assert row.signature_failures == 2 and not open_alerts(mirroring.REFUSED_ALERT)
 
 
 def test_the_comparison_is_of_parsed_json_not_bytes(configured, key):

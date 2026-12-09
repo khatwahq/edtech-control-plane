@@ -11,8 +11,10 @@ The ``Release`` row can be written by ``web``, so the mirror trusts only its **t
    - **The signature.** With the release key pinned (``RELEASE_SIGNERS``, releases.release_signature) a signature
      must verify before anything is stored (``verified``). One that does not is the platform's upload race
      (build-client uploads release.json, then the .sig): fetched once more after a pause, then the run fails as
-     ``release_signature_mismatch`` (a warning, never the integrity alert). Without the key the pair is stored as
-     fetched (``signature_unverified``); a release with no .sig is stored ``unsigned``.
+     ``release_signature_mismatch`` (a warning). Failing on :data:`SIGNATURE_FAILURES_CRITICAL` consecutive runs is no
+     longer a race: the critical integrity alert ``release_signature_persistently_invalid`` (``signature_failures`` on
+     the row; a stored pair resets it). Without the key the pair is stored as fetched (``signature_unverified``); a
+     release with no .sig is stored ``unsigned``.
    - **A re-published release.json** (the sha256 differs from the stored one) is accepted only when the key is pinned,
      the new pair verifies, and :func:`client_change` finds the platform's one-client change (one slug added or
      replaced, everything else equal as parsed JSON): audited ``releases.release_json_changed``; a REPLACED client
@@ -33,8 +35,10 @@ The ``Release`` row can be written by ``web``, so the mirror trusts only its **t
    from Zot; a difference → refused, critical alert.
 
 The images of an added or replaced client are copied like the others (rule 3 included: a tag Zot already holds with
-another digest is never overwritten). Only then are the pair, its sha256 and the digests recorded (``ReleaseImage``),
-in one transaction, and the release marked ``mirrored``, with the audit event
+another digest is never overwritten). When that tag is the only obstacle of a verified rebuild of one client, the run
+is refused as ``release_client_rebuilt_needs_action``, a WARNING that someone must act, not the integrity alert.
+Only then are the pair, its sha256 and the digests recorded (``ReleaseImage``), in one transaction, and the release
+marked ``mirrored``, with the audit event
 ``release.mirrored``; a refusal or a failure is ``release.mirror_refused`` (a fixed ``refusal`` code; ``integrity``
 says whether a mirror rule refused it). Details are flat: the tag, repositories and digests; never a credential.
 A failure (network, configuration) opens a warning alert; a refusal by a rule opens a critical one, one per cause.
@@ -81,11 +85,18 @@ from .models import MirrorState, Release, ReleaseImage, SignatureState
 logger = logging.getLogger(__name__)
 HOST, SYSTEM = audit.HOST, audit.SYSTEM
 REFUSED_ALERT, FAILED_ALERT = "release.mirror_refused", "release.mirror_failed"
+SIGNATURE_MISMATCH = "release_signature_mismatch"
+PERSISTENTLY_INVALID = "release_signature_persistently_invalid"
+REBUILT_NEEDS_ACTION = "release_client_rebuilt_needs_action"
 REBUILT_ALERT = "release.client_rebuilt"  # a warning: a re-published release.json replaced one client's images
 # The platform's build-client uploads release.json, then release.json.sig (``gh release upload --clobber``): for a
 # moment a new file can sit beside the old signature. A pair that does not verify is fetched once more after this
 # pause, then the run fails as ``release_signature_mismatch`` (a warning, never the integrity alert).
 SIGNATURE_RETRY_SECONDS = 10
+# The race resolves within a run or the next; a release whose pair fails to verify on this many consecutive runs is
+# treated as tampering: the critical integrity alert (``release_signature_persistently_invalid``), opened once, then
+# seen again on each further failing run. A run that stores the pair resets the count.
+SIGNATURE_FAILURES_CRITICAL = 3
 _SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _HEX64 = re.compile(r"sha256:[0-9a-f]{64}")
 # what an audit detail may repeat of a refused value: the panel's own repository paths and digests only
@@ -98,11 +109,14 @@ STALE_AFTER = HARD_LIMIT + timedelta(minutes=2)
 
 
 class Refused(Exception):
-    """A mirror rule refused the run (critical alert), or the release cannot be mirrored (``integrity`` False)."""
+    """A mirror rule refused the run (critical alert), or the release cannot be mirrored (``integrity`` False; with
+    ``warning`` a warning alert says what someone must do)."""
 
-    def __init__(self, code: str, *, integrity: bool = True, repository: str = "", digest: str = ""):
+    def __init__(
+        self, code: str, *, integrity: bool = True, repository: str = "", digest: str = "", warning: bool = False
+    ):
         super().__init__(code)
-        self.code, self.integrity = code, integrity
+        self.code, self.integrity, self.warning = code, integrity, warning
         self.repository = repository if _SAFE_REPOSITORY.fullmatch(repository or "") else ""
         self.digest = digest if _HEX64.fullmatch(digest or "") else ""
 
@@ -339,14 +353,32 @@ def _finish_refused(release: Release, actor, exc: Exception, run_id=None) -> Non
     details = {"release_id": str(release.pk), "tag": release.tag, "integrity": integrity}
     if isinstance(exc, Refused):
         details.update(repository=exc.repository, digest=exc.digest)
-    with transaction.atomic():
+    # audit.batch: a run can open two alerts (a failure's warning and the persistent-signature critical one), each
+    # recording its own event; the batch appends every event at the end, so the head lock stays the last lock
+    with transaction.atomic(), audit.batch():
         # guard: unscoped-ok: the mirror job locks the release it ran for (a system action)
         row = Release.objects.select_for_update(no_key=True).get(pk=release.pk)
         current = _holds(row, run_id)
+        fields = []
         if current:
             row.mirror_state = MirrorState.REFUSED if isinstance(exc, Refused) else MirrorState.FAILED
             row.mirror_run_id = row.mirror_started_at = None
-            row.save(update_fields=["mirror_state", "mirror_run_id", "mirror_started_at", "updated_at"])
+            fields += ["mirror_state", "mirror_run_id", "mirror_started_at"]
+        if code in (SIGNATURE_MISMATCH,):
+            row.signature_failures += 1
+            fields.append("signature_failures")
+        if fields:
+            row.save(update_fields=[*fields, "updated_at"])
+        if code in (SIGNATURE_MISMATCH,) and row.signature_failures >= SIGNATURE_FAILURES_CRITICAL:
+            _alert(
+                release,
+                REFUSED_ALERT,
+                Severity.CRITICAL,
+                f"The signature of release {release.tag} has failed to verify with the pinned release key on "
+                f"{row.signature_failures} mirror runs in a row. This is no longer an upload in progress: treat the "
+                "release on GitHub as tampered with, and do not deploy it until the developer has checked it.",
+                cause=PERSISTENTLY_INVALID,
+            )
         if integrity:
             where = f" ({exc.repository})" if exc.repository else ""
             _alert(
@@ -356,6 +388,17 @@ def _finish_refused(release: Release, actor, exc: Exception, run_id=None) -> Non
                 f"The mirror of release {release.tag} was refused: {code}{where}. Nothing was overwritten; check the "
                 "release on GitHub and the registry before deploying it.",
                 cause=code,
+            )
+        elif isinstance(exc, Refused) and exc.warning:
+            _alert(
+                release,
+                REBUILT_ALERT,
+                Severity.WARNING,
+                f"Release {release.tag}: a client's image ({exc.repository}) was rebuilt by the platform under the "
+                "same version, signed with the release key. The registry keeps the old image under that version's tag "
+                "(tags are never overwritten), so the panel did not store the new release.json and keeps the old "
+                "image until someone acts.",
+                cause=f"{code}:{exc.repository}",
             )
         elif current and not isinstance(exc, Refused):
             _alert(
@@ -420,6 +463,7 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
         row.release_json_sig = fetched.pair.signature
         row.release_signature = fetched.verification
         row.release_json_sha256 = fetched.sha256
+        row.signature_failures = 0
         row.mirror_state = MirrorState.MIRRORED
         row.mirrored_at = now
         row.mirror_run_id = row.mirror_started_at = None
@@ -429,6 +473,7 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
                 "release_json_sig",
                 "release_signature",
                 "release_json_sha256",
+                "signature_failures",
                 "mirror_state",
                 "mirrored_at",
                 "mirror_run_id",
@@ -522,7 +567,7 @@ def _fetch_pair(release: Release, key: bytes | None) -> tuple[mirror.Pair, str]:
             return pair, verification
         if attempt == 1:
             time.sleep(SIGNATURE_RETRY_SECONDS)
-    raise mirror.MirrorError("release_signature_mismatch")
+    raise mirror.MirrorError(SIGNATURE_MISMATCH)
 
 
 def _decide(release: Release, key: bytes | None) -> Fetched:
@@ -560,6 +605,18 @@ def _decide(release: Release, key: bytes | None) -> Fetched:
     )
 
 
+def _rebuilt_needs_action(exc: Refused, change: Change | None) -> Refused:
+    """A verified one-client rebuild (the platform's normal way to ship a fixed client image) whose only obstacle is
+    the registry's existing version tag of that client: refused as before (tags are never overwritten), but a WARNING
+    that someone must act (``release_client_rebuilt_needs_action``), not the integrity alert. Every other refusal is
+    returned as it is."""
+    if exc.code not in ("tag_exists",) or change is None or change.kind not in ("replaced",):
+        return exc
+    if exc.repository not in {f"edtech/edtech-{app}-{change.slug}" for app in ("frontend", "dashboard")}:
+        return exc
+    return Refused(REBUILT_NEEDS_ACTION, integrity=False, repository=exc.repository, digest=exc.digest, warning=True)
+
+
 def run(release_id, actor=SYSTEM) -> Outcome:
     """Mirrors one release (see the module's text). ``actor``: ``"system"`` (the task) or ``"host"`` (a command).
     Returns the outcome; raises :class:`Refused` or ``mirror.MirrorError`` after recording them. The task's soft time
@@ -584,7 +641,10 @@ def run(release_id, actor=SYSTEM) -> Outcome:
         images, skipped = plan(fetched.pair.release_json, release.tag, owner, set(clients))
         outcome = Outcome(release.tag, images, skipped_clients=skipped, verification=fetched.verification)
         outcome.changed = fetched.change
-        _copy_all(images, release.tag, outcome)
+        try:
+            _copy_all(images, release.tag, outcome)
+        except Refused as exc:
+            raise _rebuilt_needs_action(exc, fetched.change) from None
         _finish_mirrored(release, actor, outcome, clients, fetched, run_id)
     except (Refused, mirror.MirrorError) as exc:
         _finish_refused(release, actor, exc, run_id)

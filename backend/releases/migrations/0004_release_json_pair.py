@@ -27,6 +27,11 @@ class Migration(migrations.Migration):
             name='release_signature',
             field=models.CharField(blank=True, choices=[('', 'None'), ('unsigned', 'Unsigned'), ('verified', 'Verified'), ('signature_unverified', 'Unverified')], default='', max_length=20),
         ),
+        migrations.AddField(
+            model_name='release',
+            name='signature_failures',
+            field=models.PositiveSmallIntegerField(default=0),
+        ),
         migrations.AddConstraint(
             model_name='release',
             constraint=models.CheckConstraint(condition=models.Q(('release_json__isnull', True), models.Q(django.db.models.lookups.GreaterThan(django.db.models.functions.text.Length('release_json'), 0), django.db.models.lookups.LessThanOrEqual(django.db.models.functions.text.Length('release_json'), 1048576)), _connector='OR'), name='releases_release_json_bounded'),
