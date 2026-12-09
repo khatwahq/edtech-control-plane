@@ -2,3 +2,7 @@
 # backend/tests/accounts/test_recovery.py), committed in ca3312b. Not a real credential and not derived from any secret.
 # The line was changed in a later commit so the working tree no longer matches; this ignores only that one finding in history.
 ca3312bdaf20873c888e15668cb12f80d6ba51ff:backend/tests/accounts/test_recovery.py:generic-api-key:275
+# The sha256 of the shared deploy-frame vector's made-up token.txt (a public test file copied from the platform, PR 182),
+# written after the word "token" in backend/tests/remote/conftest.py in e4a17b3. A checksum, not a credential; the line
+# was rewritten in the next commit so the working tree no longer matches; this ignores only that one finding in history.
+e4a17b38cec93c92bcc1a13493bfd3ac79d3a4fd:backend/tests/remote/conftest.py:generic-api-key:28

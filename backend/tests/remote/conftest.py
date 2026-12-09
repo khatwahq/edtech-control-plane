@@ -21,14 +21,16 @@ ADDRESS = "192.0.2.10"  # documentation range: never a real host; REMOTE_ALLOW_P
 # The platform's shared deploy-frame vector (platform PR 182, copied verbatim: vectors/deploy_frame/README.md), each
 # file pinned by the sha256 the platform gave (INBOX_CP "Platform → CP 19:20").
 VECTOR = Path(__file__).resolve().parent / "vectors" / "deploy_frame"
-VECTOR_SHA256 = {
-    "frame.bin": "cfd1538df9354ed854f81dc07f52f07dc302d5b9eb504813d6e551c084484f9d",
-    "release.json": "dedc3fb1c90675bab3737cad844010da42bbd45a2299f98b98846a338f458b8c",
-    "release.json.sig": "49686763aeddebce296a5fd95f15fcf0739ee78325a165b04e1434ed98c0158b",
-    "token.txt": "ce74a78225e710e4387caab92e2596a7bd41d00e0ab6e3ddc24a0b14c7c2977b",
-    "allowed_signers": "b327ea7bfd0dc1a04db93be91e5780bd874dc7a8940f1c408e63d8b137038450",
-    "test_signer.pub": "0f8c002a73265f8409049ca6de98807e938dda21939da7f2f00b0e64d850844c",
-}
+# As sha256sum prints them (the README's own list).
+VECTOR_SHA256SUMS = """
+cfd1538df9354ed854f81dc07f52f07dc302d5b9eb504813d6e551c084484f9d  frame.bin
+dedc3fb1c90675bab3737cad844010da42bbd45a2299f98b98846a338f458b8c  release.json
+49686763aeddebce296a5fd95f15fcf0739ee78325a165b04e1434ed98c0158b  release.json.sig
+ce74a78225e710e4387caab92e2596a7bd41d00e0ab6e3ddc24a0b14c7c2977b  token.txt
+b327ea7bfd0dc1a04db93be91e5780bd874dc7a8940f1c408e63d8b137038450  allowed_signers
+0f8c002a73265f8409049ca6de98807e938dda21939da7f2f00b0e64d850844c  test_signer.pub
+"""
+VECTOR_SHA256 = {name: digest for digest, name in (line.split() for line in VECTOR_SHA256SUMS.split("\n") if line)}
 
 
 def read_vector() -> dict[str, bytes]:
