@@ -7,6 +7,7 @@ import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { QueryError } from "@/components/ui/query-error";
@@ -167,16 +168,14 @@ function UseVersionDialog({ conflict, column, close }: { conflict: Conflict; col
             </div>
           ) : null}
           <DialogFooter className="gap-2 pt-2 border-t">
-            <button type="button" onClick={close}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
+            <Button type="button" variant="outline" onClick={close}>
               Cancel
-            </button>
-            <button type="button" onClick={() => void confirm()} disabled={state.isLoading || Boolean(error)}
-              className="px-6 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 shadow-lg shadow-primary/20">
-              <span className="flex items-center gap-2">
-                <CheckCircle className="h-4 w-4" aria-hidden="true" />{state.isLoading ? "Resolving…" : "Use this version"}
-              </span>
-            </button>
+            </Button>
+            <Button type="button" onClick={() => void confirm()} disabled={state.isLoading || Boolean(error)}
+              className="space-x-2 shadow-lg shadow-primary/20">
+              <CheckCircle className="h-4 w-4" aria-hidden="true" />
+              <span>{state.isLoading ? "Resolving…" : "Use this version"}</span>
+            </Button>
           </DialogFooter>
         </div>
       </DialogContent>
@@ -301,11 +300,11 @@ export function ConflictPage() {
                     </div>
                   </div>
                   {open && canResolve && (column.kept || column.side.state === "open") && (
-                    <button type="button" onClick={() => setPicked(column)} disabled={outdated && !column.kept}
+                    <Button type="button" variant="secondary" onClick={() => setPicked(column)} disabled={outdated && !column.kept}
                       aria-label={`Use this version: ${column.title}`}
-                      className="w-full py-2 px-3 rounded-lg text-sm font-medium transition-colors bg-gray-100 text-gray-700 hover:bg-primary hover:text-white disabled:opacity-50 disabled:hover:bg-gray-100 disabled:hover:text-gray-700">
+                      className="w-full hover:bg-primary hover:text-white">
                       Use this version
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
