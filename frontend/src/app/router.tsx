@@ -1,7 +1,8 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, packageManagers, pipelineReaders, releaseReaders,
+  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, pipelineReaders,
+  releaseReaders,
   roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -23,9 +24,13 @@ import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
+import { ClientContractsPage } from "@/features/finance/ClientContractsPage";
+import { ContractsPage } from "@/features/finance/ContractsPage";
+import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
+import { ConflictPage } from "@/features/finance/ConflictPage";
 import { FleetStatusPage } from "@/features/status/FleetStatusPage";
 import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
@@ -63,7 +68,7 @@ export const routes: RouteObject[] = [
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
               { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
               { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },
-              { path: "alerts", element: <RequirePermission anyOf={alertReaders}><AlertsPage /></RequirePermission> },
+              { path: "alerts", element: <RequirePermission anyOf={alertPageReaders}><AlertsPage /></RequirePermission> },
               // Business (decision 21): clients.business_metrics only, no server or client permission needed
               { path: "business", element: <RequirePermission anyOf={businessReaders}><BusinessPage /></RequirePermission> },
               // the sales CRM (phase 4): crm.view or crm.manage, as the API asks
@@ -73,12 +78,20 @@ export const routes: RouteObject[] = [
               // the old "Prospects" paths (before the rename to Leads): old links and bookmarks still land
               { path: "crm", element: <LegacyCrmRedirect /> },
               { path: "crm/:id", element: <LegacyCrmRedirect /> },
+              // a conflicting monthly report (FQ12): finance.view itself, as the API asks; reached from its alert's link
+              { path: "finance/conflicts/:id", element: <RequirePermission permission="finance.view"><ConflictPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               {
                 path: "clients/:clientId/business",
                 element: <RequirePermission anyOf={businessReaders}><ClientBusinessPage /></RequirePermission>,
               },
-              // Admin, in the Settings area
+              // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
+              { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              {
+                path: "finance/contracts/:clientId",
+                element: <RequirePermission anyOf={financeReaders}><ClientContractsPage /></RequirePermission>,
+              },
+              // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
                 children: [
@@ -86,6 +99,7 @@ export const routes: RouteObject[] = [
                   { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
+                  { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
                 ],
               },
               // The audit log is its own page, in the look of the CRM's Activity page

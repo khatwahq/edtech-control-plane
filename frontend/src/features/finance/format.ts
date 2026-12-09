@@ -1,0 +1,156 @@
+/**
+ * Finance's numbers in words and back (design/finance.md §9.5): amounts are whole minor units and rates whole basis
+ * points (a basis point is a hundredth of a percent), turned into text and parsed back with string and integer steps only, never a float. No rate,
+ * fee or band has a default here: an empty field is sent as not set (null), as the API stores it (§3.3).
+ */
+
+// The currencies whose minor unit is not the hundredth (backend finance/server_costs.py ZERO_DECIMALS, THREE_DECIMALS).
+const ZERO_DECIMALS = new Set(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"]);
+const THREE_DECIMALS = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]);
+
+/** The decimals of `currency`'s minor unit. */
+export function exponent(currency: string): number {
+  if (ZERO_DECIMALS.has(currency)) return 0;
+  if (THREE_DECIMALS.has(currency)) return 3;
+  return 2;
+}
+
+export const CURRENCY_RE = /^[A-Z]{3}$/;
+const MAX_MINOR = 10 ** 13; // the API's bound on an amount (finance/serializers.py MAX_MINOR)
+const MAX_BP = 10_000; // 100 %: a bound, never a rate
+
+function grouped(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/** "EGP 1,500.00" from 150000 minor units; "—" when not set. */
+export function formatMinor(minor: number | null | undefined, currency: string | null | undefined): string {
+  if (minor === null || minor === undefined) return "—";
+  const places = currency ? exponent(currency) : 2;
+  const digits = String(Math.abs(minor)).padStart(places + 1, "0");
+  const whole = digits.slice(0, digits.length - places);
+  const fraction = places ? `.${digits.slice(digits.length - places)}` : "";
+  return `${currency ?? ""} ${minor < 0 ? "-" : ""}${grouped(whole)}${fraction}`.trim();
+}
+
+/** An amount typed in the currency's main unit ("1500", "1500.5", "1,500.50"), as whole minor units. */
+export function parseAmount(text: string, currency: string): { minor: number | null; error?: string } {
+  const value = text.trim().replace(/,/g, "");
+  if (!value) return { minor: null };
+  const places = exponent(currency);
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!match) return { minor: null, error: "Write an amount in digits, with a dot before any decimals." };
+  const fraction = match[2] ?? "";
+  if (fraction.length > places) {
+    return { minor: null, error: places ? `${currency} has ${places} decimal places at most.` : `${currency} has no decimal places.` };
+  }
+  const minor = Number(`${match[1]}${fraction.padEnd(places, "0")}`);
+  if (!Number.isSafeInteger(minor) || minor > MAX_MINOR) return { minor: null, error: "This amount is too large." };
+  return { minor };
+}
+
+/** The text an amount field starts with for a stored amount ("" when not set). */
+export function amountText(minor: number | null | undefined, currency: string): string {
+  if (minor === null || minor === undefined) return "";
+  return formatMinor(minor, currency).replace(/^[A-Z]{3} /, "").replace(/,/g, "");
+}
+
+/** "7.5 %" from 750 basis points; "—" when not set. */
+export function formatRate(bp: number | null | undefined): string {
+  if (bp === null || bp === undefined) return "—";
+  return `${rateText(bp)} %`;
+}
+
+/** The text a rate field starts with for a stored rate ("7.5" for 750 bp; "" when not set). */
+export function rateText(bp: number | null | undefined): string {
+  if (bp === null || bp === undefined) return "";
+  const whole = Math.trunc(bp / 100);
+  const rest = String(bp % 100).padStart(2, "0").replace(/0+$/, "");
+  return rest ? `${whole}.${rest}` : String(whole);
+}
+
+/** A percentage typed with at most two decimals ("7.5"), as whole basis points (750). */
+export function parseRate(text: string): { bp: number | null; error?: string } {
+  const value = text.trim().replace(/\s*%$/, "");
+  if (!value) return { bp: null };
+  const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return { bp: null, error: "Write a percentage in digits, with at most two decimals." };
+  const bp = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  if (bp > MAX_BP) return { bp: null, error: "A rate is at most 100 %." };
+  return { bp };
+}
+
+/** A whole number of students or days typed in a field; null when empty, NaN when not a whole number. */
+export function parseWhole(text: string): number | null {
+  const value = text.trim();
+  if (!value) return null;
+  return /^\d{1,9}$/.test(value) ? Number(value) : Number.NaN;
+}
+
+/** The commission models (backend finance/models.py CommissionTerms.Model), in the words of design/finance.md §11.1. */
+export const MODEL_TEXT: Record<string, string> = {
+  student_band: "Student bands",
+  flat: "Flat monthly fee",
+  hybrid: "Minimum or percent",
+  percent: "Percent of sales",
+  tiered: "Tiered (retired)",
+};
+
+/** The models a new default or new terms may use, in the owner's order; tiered is retired (commission_model_retired). */
+export const NEW_MODELS = ["student_band", "flat", "hybrid", "percent"] as const;
+
+/** What each model takes, in words (a hint under the model). */
+export const MODEL_HINT: Record<string, string> = {
+  student_band: "The month's paid orders times the rate of the band the client's student count falls in.",
+  flat: "A fixed fee each month, whatever the sales.",
+  hybrid: "The larger of the minimum and the month's paid orders times the rate.",
+  percent: "The month's paid orders times the rate.",
+  tiered: "Retired: kept readable for old contracts; new terms cannot use it.",
+};
+
+/** The student count a band is chosen by (backend FinanceSettings.CountSource); FQ14 is open, so it may be unset. */
+export const COUNT_SOURCE_TEXT: Record<string, string> = {
+  active_30d: "Active students (30 days)",
+  students_total: "Total students",
+};
+
+export const BILLING_PERIOD_TEXT: Record<string, string> = { month: "Monthly" };
+
+/** The minimum's name for a model: the flat model's minimum is its monthly fee. */
+export function minimumLabel(model: string): string {
+  return model === "flat" ? "Monthly fee" : "Minimum per month";
+}
+
+/** Which numbers a model uses (design/finance.md §11.1). */
+export function modelUses(model: string): { rate: boolean; minimum: boolean; bands: boolean } {
+  return {
+    rate: model === "percent" || model === "hybrid" || model === "student_band",
+    minimum: model === "flat" || model === "hybrid",
+    bands: model === "student_band",
+  };
+}
+
+/** Commission terms in one line for a table cell: the model and the numbers it uses. */
+export function termsLine(terms: { model: string; rate_bp: number | null; minimum_minor: number | null; bands: unknown[] | null } | null, currency: string): string {
+  if (!terms) return "No commission terms";
+  const uses = modelUses(terms.model);
+  const parts = [MODEL_TEXT[terms.model] ?? terms.model];
+  if (uses.bands) parts.push(terms.bands?.length ? `${terms.bands.length} ${terms.bands.length === 1 ? "band" : "bands"}` : "no bands");
+  if (uses.rate && terms.model !== "student_band") parts.push(terms.rate_bp === null ? "rate not set" : formatRate(terms.rate_bp));
+  if (uses.minimum) parts.push(terms.minimum_minor === null ? `${minimumLabel(terms.model).toLowerCase()} not set` : `${minimumLabel(terms.model).toLowerCase()} ${formatMinor(terms.minimum_minor, currency)}`);
+  return parts.join(" · ");
+}
+
+/** "sha256:21fe31df…" → "21fe31dfa154": enough to tell two keys or two payloads apart on screen. */
+export function short(value: string): string {
+  return value.replace(/^sha256:/, "").slice(0, 12);
+}
+
+/** (FQ12) Integer minor units with an explicit exponent, no currency label, by string arithmetic (never a float): 31337, 2 → "313.37". */
+export function formatMinorUnits(minor: number, exponent: number): string {
+  const negative = minor < 0;
+  const digits = String(Math.abs(minor)).padStart(exponent + 1, "0");
+  const whole = exponent ? digits.slice(0, -exponent) : digits;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${negative ? "-" : ""}${grouped}${exponent ? `.${digits.slice(-exponent)}` : ""}`;
+}

@@ -57,6 +57,9 @@ function Stat({ icon, name, value, detail, tone }: {
   );
 }
 
+/** What the page shows, in one line (owner, F5b): its numbers come from each platform's own reports. */
+const BUSINESS_SUBTITLE = "Daily students, orders and sales per client, from each platform's reports";
+
 /**
  * The Business section's list (decision 21): the clients whose business page this person may open, with the last day
  * that has numbers. Needs clients.business_metrics only; it shows no server or contact detail.
@@ -66,7 +69,7 @@ export function BusinessPage() {
   const clients = currentData?.results;
   return (
     <div className="container min-w-0 space-y-6">
-      <PageHeader title="Business numbers" />
+      <PageHeader title="Business numbers" subtitle={BUSINESS_SUBTITLE} />
       {error ? (
         <QueryError title="Could not load the clients" error={error} retry={refetch} />
       ) : !clients ? (

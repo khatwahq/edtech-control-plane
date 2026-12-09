@@ -1315,7 +1315,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | Action | Who | Server checks |
 | --- | --- | --- |
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
-| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); a reference unique per client and method (409 `duplicate_reference`, never overridden); without a reference, no payment or refund of the same amount, currency and method within 7 days (409 `possible_duplicate`) unless `confirm_duplicate` with a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
+| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
@@ -1426,6 +1426,33 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 - **Grants (FQ8).** The four finance permissions are granted like any other through the roles API: an Owner can put
   each into a role and give it (`finance.manage`: step-up and the 24 h wait); a non-Owner cannot grant one they do not
   hold (rule 3). Tested in `tests/finance/test_finance_grants.py`.
+
+### 6.2y As built in PR FQ12 (finance: resolve a conflicting monthly report; decision 44, design/finance.md §2.4)
+
+No new permission, no new env key. New step-up purpose `finance.report_resolve`; new table
+`finance_monthlyreportcandidate` (finance migrations 0010, 0011); alerts gain a `link` (notifications migration 0003).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list the open conflicts (`GET /api/finance/conflicts/`), read one side by side (`GET /api/finance/conflicts/<report id>/`) | `finance.view` itself (403 without it, whatever else is held), through `for_user` | a side's totals are a client's sales: shown only with `clients.business_metrics` too (`totals_visible`) |
+| resolve (`POST /api/finance/conflicts/<report id>/resolve/`) | `finance.view` + `finance.manage` + step-up `finance.report_resolve` | checked first (403, audited); closed input; the conflict's version (428, 409 `stale_version`); still open (409 `conflict_closed`); a known open choice (400 `unknown_choice`); a candidate only while no higher version is held (409 `conflict_outdated`) and its key not revoked since (409 `candidate_key_revoked`). The step-up is spent only on a resolution that happens |
+
+- **Kept, not discarded.** A same-version report with other bytes that passed the trusted key's signature and the
+  schema is stored as a candidate (distinct bytes only, at most 5 per client, month and version; past that refused
+  unkept). The ingest still answers `409 version_conflict`. Candidates are append-only (model, queryset and database
+  triggers): only the state moves, once, `open` to `chosen` or `rejected`.
+- **No conflict can be muted.** Each kept candidate opens its own critical alert (audience `finance.view`), so a later,
+  different conflict is never folded into one already open; a newer version no longer closes a conflict alert; only
+  the resolution does. Bytes a person already decided on are refused again with no new alert.
+- **Choosing a candidate** makes a new `MonthlyReport` row from its bytes (the daily check run again) that
+  `supersedes` the kept row, which becomes `rejected` (stored, no longer holding its version). An issued invoice is
+  never changed (§2.4); the screen and the audit say whether the month is invoiced.
+- **Audit** (never an amount): `finance.monthly_report_candidate_kept` (ids, period, version, both SHA-256),
+  `finance.monthly_report_conflict_resolved` (ids, period, version, the choice, the SHA-256 of every side, `invoiced`);
+  a chosen candidate's row also gets `finance.monthly_report_accepted` (with `candidate_id`), so
+  `finance_verify_reports` still checks it.
+- **An alert's link** is a path of this panel only (`^/[a-z0-9_-][a-z0-9/_-]*$`, checked by the service and a
+  database constraint), used in the alert sheet and its messages; never a URL to another host.
 
 ### 6.3 Default roles at first install (4)
 

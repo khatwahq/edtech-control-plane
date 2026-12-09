@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, Layers, Settings, ShieldCheck } from "lucide-react";
+import { BriefcaseBusiness, Landmark, Layers, Settings, ShieldCheck } from "lucide-react";
 import { Link } from "react-router";
 
 import { BrandMark } from "@/components/brand/BrandMark";
@@ -20,7 +20,9 @@ export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false, counts }: 
   const isOpen = !collapsed;
   const visibleGroups = visibleNavGroups(me, groups);
   const adminPages = visibleGroups.find((group) => group.label === "Admin")?.items ?? [];
-  const firstAdminPage = adminPages[0];
+  // Settings opens the first Settings page this person may open (Roles, Staff, then Finance settings), else the first
+  // Admin page (the audit log).
+  const firstSettingsPage = settingsPages(me, groups)[0] ?? adminPages[0];
   const brand = <Link to="/" aria-label={PRODUCT_LABEL}><BrandMark sidebar showLabel={isOpen} /></Link>;
   return (
     <TooltipProvider delayDuration={200}>
@@ -35,11 +37,11 @@ export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false, counts }: 
             <SidebarItem item={HOME_ITEM} showLabel={isOpen} />
             {visibleGroups.map((group) => <CollapsibleItem
               key={group.label} group={group} isOpen={isOpen} counts={counts}
-              icon={group.label === "Admin" ? ShieldCheck : group.label === "Business" ? BriefcaseBusiness : Layers}
+              icon={group.label === "Admin" ? ShieldCheck : group.label === "Business" ? BriefcaseBusiness : group.label === "Finance" ? Landmark : Layers}
             />)}
           </div>
-          {firstAdminPage && <div className="pb-5">
-            <SidebarItem item={{ label: "Settings", to: firstAdminPage.to, icon: Settings }} showLabel={isOpen}
+          {firstSettingsPage && <div className="pb-5">
+            <SidebarItem item={{ label: "Settings", to: firstSettingsPage.to, icon: Settings }} showLabel={isOpen}
               matches={settingsPages(me, groups).map((page) => page.to)} />
           </div>}
         </nav>

@@ -1,6 +1,6 @@
 import {
-  Activity, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, GitBranch, KeyRound, LayoutDashboard, PackageCheck, Rocket, ScrollText,
-  Server, Users, type LucideIcon,
+  Activity, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard, PackageCheck,
+  Rocket, ScrollText, Server, SlidersHorizontal, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -35,6 +35,9 @@ export const serverReaders = ["servers.view", "servers.manage", "servers.set_hos
 export const releaseReaders = ["releases.view", "releases.manage"];
 export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLOY_READERS
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
+// Who opens the Alerts page: the API's HoldsAny(*ALERT_READERS, *AUDIENCES). A holder of an audience permission only
+// (finance.view) sees just the alerts meant for that audience, such as a conflicting monthly report (FQ12).
+export const alertPageReaders = [...alertReaders, "finance.view"];
 export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_READERS: no server or client key opens it
 // features.manage only (design/phase-3.md §3.3): packaging is a business function; no read-only access for other roles
 export const packageManagers = ["features.manage"];
@@ -43,12 +46,17 @@ export const crmReaders = ["crm.view", "crm.manage"];
 // the Pipeline settings (PR C7): those who may read the pipeline (crm OptionsView); only pipeline.configure edits it
 export const pipelineReaders = ["pipeline.configure", ...crmReaders, "crm.assign"];
 export const FOLLOW_UPS_PATH = "/crm/follow-ups";
+// finance (docs/design/finance.md §7.1): the readers its contracts and Settings answer (finance READERS); finance.manage
+// reads back what it writes. A contract's own terms need nothing more; no other permission opens these pages.
+export const financeReaders = ["finance.view", "finance.manage"];
+export const FINANCE_SETTINGS_PATH = "/finance/settings";
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
 
 /**
- * The panel's sections (DECISIONS.md decision 21): Operations, Business, Admin. Feature PRs add their pages to a group with the
- * permissions that open them. Business holds the clients' business numbers (clients.business_metrics only).
+ * The panel's sections (DECISIONS.md decision 21): Operations, Business, Finance, Admin. Feature PRs add their pages to a group
+ * with the permissions that open them. Business holds the clients' business numbers (clients.business_metrics only);
+ * Finance the clients' contracts and the finance Settings (finance.view or finance.manage).
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -59,7 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Fleet status", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { label: "Releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
       { label: "Deployments", to: "/deployments", icon: Rocket, anyPermission: deployReaders },
-      { label: "Alerts", to: "/alerts", icon: Bell, anyPermission: alertReaders },
+      { label: "Alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
     ],
   },
   {
@@ -70,6 +78,13 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "My follow-ups", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders, sentenceCase: true },
       { label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { label: "Feature packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
+    ],
+  },
+  {
+    label: "Finance",
+    items: [
+      { label: "Contracts", to: "/finance/contracts", icon: Handshake, anyPermission: financeReaders },
+      { label: "Finance settings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
     ],
   },
   {
@@ -103,9 +118,13 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
     .filter((group) => group.items.length > 0);
 }
 
-/** The Admin pages shown inside the Settings area (the audit log has its own page, like the CRM's Activity page). */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline"];
+/**
+ * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
+ * CRM's Activity page), the CRM's pipeline and the finance Settings.
+ */
+export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
-  return (visibleNavGroups(me, groups).find((group) => group.label === "Admin")?.items ?? []).filter((item) => SETTINGS_PATHS.includes(item.to));
+  const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
+  return SETTINGS_PATHS.flatMap((path) => open.filter((item) => item.to === path));
 }

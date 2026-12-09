@@ -11,7 +11,7 @@ at install (FQ8 is the owner's).
   amount and the invoice totals that reveal it also need ``clients.business_metrics`` (decision 33).
 - ``finance.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write): contracts,
   contract versions and their commission terms (F1); the finance Settings, invoice drafts, adjustments, issue, void
-  and credit notes (F5a); rates later.
+  and credit notes (F5a); with ``finance.view``, resolve a conflicting monthly report (FQ12); rates later.
 - ``finance.record_payment``: record a client's payment or refund, or reverse one, with a fresh step-up for every write
   (F4); it also reads the payments back.
 - ``finance.revenue``: registered now so the catalog is complete; reserved until the PR that uses it (F8).
@@ -28,8 +28,8 @@ PERMISSIONS = [
     {
         "key": "finance.manage",
         "label": (
-            "Record a client's contracts and commission terms, change the finance settings, and build, issue, void "
-            "or credit invoices"
+            "Record a client's contracts and commission terms, change the finance settings, build, issue, void "
+            "or credit invoices, and resolve a conflicting monthly report"
         ),
         "dangerous": True,
     },

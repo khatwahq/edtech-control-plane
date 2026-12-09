@@ -45,6 +45,10 @@ describe("Business numbers", () => {
     const user = userEvent.setup();
     const { fetch, router } = renderApp("/business", meWith("clients.business_metrics"), serve());
     expect(await screen.findByRole("link", { name: "Business numbers" })).toBeInTheDocument();
+    // the owner's one-line explanation of the page (F5b): it stays under Business, not Finance
+    expect(screen.getByRole("heading", { name: "Business numbers", level: 2 }).closest("section"))
+      .toHaveTextContent("Daily students, orders and sales per client, from each platform's reports");
+    expect(within(screen.getByRole("region", { name: "Business" })).getByRole("link", { name: "Business numbers" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Servers" })).toBeNull();
     await user.click(await screen.findByRole("link", { name: "Client A" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/clients/c1/business"));

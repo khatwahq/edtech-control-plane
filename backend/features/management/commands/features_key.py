@@ -7,7 +7,7 @@
     ... features_key rotate --all                # one per client whose server installed a panel file
     ... features_key show
     ... features_key retire <fingerprint>
-    ... features_key add-external <public key>   # the owner's old public key, verify-only (§6.4)
+    ... features_key add-external -- <public key>   # the owner's old public key, verify-only (§6.4)
     ... features_key mac-retired <fingerprint>   # record that the owner destroyed the Mac key (§6.4 step 4)
 
 It prints public keys and fingerprints only. The private key is generated inside ``features.signer``, encrypted with
