@@ -515,17 +515,20 @@ the services as in step 7 (ports only `127.0.0.1:<PORT>->8090/tcp`). Run step 12
 certificate need nothing: they do not change with the panel's code. If the developer says a commit changed
 `deploy/nginx/panel.conf.template`, they will give you the exact steps.
 
-**A panel installed before the hop secret existed** (its nginx site has no `X-Panel-Proxy-Secret` line): do "The hop
-secret on an installed panel" below **before** this update. The new edge refuses every request without the secret,
-and check-env stops the update (`FIX: PANEL_PROXY_SECRET is required with PANEL_MODE=proxy`) until `deploy/.env` has
-one.
+**A panel installed before the hop secret existed** (its nginx site has no `X-Panel-Proxy-Secret` line): run the update
+block above once. It stops at check-env (`FIX: PANEL_PROXY_SECRET is required with PANEL_MODE=proxy`, then `UPDATE
+STOPPED`): the new code, with `deploy/scripts/add-proxy-secret.sh`, is now checked out, and the running services and the
+database are unchanged. Then do "The hop secret on an installed panel" below, which ends by running the same update
+again.
 
 ### The hop secret on an installed panel
 
-Once, on a panel that already runs in proxy mode, in this order: the secret into `deploy/.env`, then into nginx (the
-old edge simply passes the extra header on, so nothing breaks meanwhile), then the update that makes the edge require
-it. certbot already edited the panel's site file, so the line is **added** to it (after the `X-Forwarded-Proto` line,
-in each `location` that proxies to the panel), not rendered again.
+Once, on a panel that already runs in proxy mode, in this order: the secret into `deploy/.env`, then into nginx (the old
+edge simply passes the extra header on, so nothing breaks meanwhile), then the update that makes the edge require it.
+`add-proxy-secret.sh` comes with the update's commit, so a panel installed before it first runs the update block once
+and lets it stop at check-env (`UPDATE STOPPED`, nothing running changed; the paragraph above); steps 1 and 2 then use
+the checked-out script. certbot already edited the panel's site file, so the line is **added** to it (after the
+`X-Forwarded-Proto` line, in each `location` that proxies to the panel), not rendered again.
 
 1. The secret (as in step 5; it is never shown):
    ```sh
@@ -559,7 +562,7 @@ in each `location` that proxies to the panel), not rendered again.
    **You should see:** `test is successful`, then `active`. If `nginx -t` failed, put each file back without reloading:
    `cp -p /root/control-plane-panel.conf.before-hop-secret /etc/nginx/sites-available/control-plane-panel.conf` (and
    the same for the registry's), then `nginx -t`, and send the error lines to the developer.
-3. The update to the commit you were given (the block above), then the checks of step 7's last three lines and step 12.
+3. The update to the commit you were given (the block above; the same commit again if it stopped at check-env), then the checks of step 7's last three lines and step 12.
    The loopback port must now say `without the hop secret: 421`, and `https://<domain>/` must work as before. Then
    `rm /root/control-plane-*.conf.before-hop-secret`.
 
