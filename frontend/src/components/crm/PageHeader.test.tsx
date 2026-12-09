@@ -15,4 +15,13 @@ describe("PageHeader", () => {
     expect(image).toHaveAttribute("aria-hidden", "true");
     expect(container.querySelectorAll("section")).toHaveLength(1);
   });
+
+  it("shows a one-line subtitle under the title only when a page gives one", () => {
+    const { rerender } = render(<PageHeader title="Business numbers" subtitle="What this page shows" />);
+    const banner = screen.getByRole("heading", { name: "Business numbers", level: 2 }).closest("section")!;
+    expect(banner).toHaveTextContent("Business numbersWhat this page shows");
+    expect(screen.getByText("What this page shows").tagName).toBe("P");
+    rerender(<PageHeader title="Business numbers" />);
+    expect(screen.queryByText("What this page shows")).toBeNull();
+  });
 });

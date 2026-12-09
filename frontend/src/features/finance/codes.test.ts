@@ -1,0 +1,77 @@
+import { readFrontendFile, readSources } from "@/test/files";
+
+import { FINANCE_REFUSAL_TEXT, financeErrorText } from "./codes";
+import { COUNT_SOURCE_TEXT, MODEL_TEXT, NEW_MODELS } from "./format";
+
+/** finance's codes, read from the backend (CI checks out the whole repository; npm test runs in frontend/). */
+const SERVICES = readFrontendFile("../backend/finance/services.py");
+const SETTINGS = readFrontendFile("../backend/finance/finance_settings.py");
+const EXCEPTIONS = readFrontendFile("../backend/finance/exceptions.py");
+const MODELS = readFrontendFile("../backend/finance/models.py");
+
+function refusalCodes(text: string): string[] {
+  return [...text.matchAll(/\b(?:AuditedConflict|Conflict|Forbidden|Invalid|NotFound|VersionRequired)\([\s\S]*?,\s*"([a-z_]+)",?\s*\)/g)].map((match) => match[1]!);
+}
+
+function choices(text: string, start: RegExp): string[] {
+  const from = text.search(start);
+  expect(from).toBeGreaterThanOrEqual(0);
+  const rest = text.slice(from);
+  const block = rest.slice(0, rest.search(/\n\n/));
+  return [...block.matchAll(/^\s+[A-Z_0-9]+ = "([a-z_0-9]+)"/gm)].map((match) => match[1]!);
+}
+
+describe("finance codes in plain words", () => {
+  it("reads the backend's codes (the scan bites)", () => {
+    expect(refusalCodes(SERVICES)).toEqual(expect.arrayContaining(["commission_model_retired", "version_overlap", "no_default_terms", "invalid_bands"]));
+    expect(refusalCodes(SETTINGS)).toEqual(expect.arrayContaining(["invalid_days", "invalid_currency", "version_required"]));
+    expect(EXCEPTIONS).toContain('"stale_version"');
+  });
+
+  it("covers every refusal of the contract and Settings writes", () => {
+    const codes = [...refusalCodes(SERVICES), ...refusalCodes(SETTINGS), ...refusalCodes(EXCEPTIONS), "stale_version", "version_required"];
+    expect([...new Set(codes)].filter((code) => !Object.hasOwn(FINANCE_REFUSAL_TEXT, code))).toEqual([]);
+  });
+
+  it("names every commission model and student count, and offers no retired model for new terms", () => {
+    const models = choices(MODELS, /class Model\(models\.TextChoices\):\n\s+PERCENT/);
+    expect(models).toEqual(expect.arrayContaining(["percent", "flat", "tiered", "hybrid", "student_band"]));
+    expect(models.filter((model) => !Object.hasOwn(MODEL_TEXT, model))).toEqual([]);
+    expect([...NEW_MODELS].sort()).toEqual(models.filter((model) => model !== "tiered").sort());
+    const sources = choices(MODELS, /class CountSource\(/);
+    expect(sources).toEqual(["active_30d", "students_total"]);
+    expect(sources.filter((source) => !Object.hasOwn(COUNT_SOURCE_TEXT, source))).toEqual([]);
+  });
+
+  it("writes each refusal in words, never the code", () => {
+    for (const [code, text] of Object.entries(FINANCE_REFUSAL_TEXT)) {
+      if (code.includes("_")) expect(text).not.toContain(code);
+      expect(text).toMatch(/^[A-Z].*\.$/);
+    }
+    expect(financeErrorText({ status: 400, code: "something_new", message: "Server words.", fields: {} })).toBe("Server words.");
+    expect(financeErrorText({ status: 400, code: "constructor", message: "Server words.", fields: {} })).toBe("Server words.");
+  });
+});
+
+/**
+ * No default rate (design/finance.md §3.3, backend tests/finance/test_no_default_rate.py): the panel never writes a
+ * rate, a fee, a minimum or a band rate of its own. A rate-named value is never set from a number written in the code.
+ */
+const RATE_DEFAULT = /\b(rate|rate_bp|minimum|minimum_minor|fee|base_fee_minor|cap_minor|bp)\s*[:=]\s*["'`]?\d/;
+
+export function rateDefaults(text: string): number[] {
+  return text.split("\n").flatMap((line, index) => (RATE_DEFAULT.test(line) ? [index + 1] : []));
+}
+
+describe("no default rate in the finance screens", () => {
+  const shipped = readSources([".ts", ".tsx"]).filter(([file]) => file.startsWith("src/features/finance/") && !/\.test\.tsx?$/.test(file));
+
+  it("scans the finance sources, and the scan bites", () => {
+    expect(shipped.length).toBeGreaterThanOrEqual(6);
+    expect(rateDefaults('const draft = { rate: "7.5" };\nminimum_minor: 100,\nconst ok = { from: "1", rate: "" };')).toEqual([1, 2]);
+  });
+
+  it("finds none", () => {
+    expect(shipped.flatMap(([file, text]) => rateDefaults(text).map((line) => `${file}:${line}`))).toEqual([]);
+  });
+});

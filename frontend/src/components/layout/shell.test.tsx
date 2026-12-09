@@ -45,6 +45,26 @@ describe("app shell", () => {
     expect(nav.getByRole("region", { name: "Admin" })).toBeVisible();
   });
 
+  it.each([
+    [["finance.view"], "/finance/settings", ["Finance"]],
+    [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Business", "Finance", "Admin"]],
+  ])("shows the Finance group to finance readers (%j); Settings opens the first Settings page", async (keys, target, groups) => {
+    renderApp("/account", meWith(...keys));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    const finance = within(nav.getByRole("region", { name: "Finance" }));
+    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/finance/contracts", "/finance/settings"]);
+    expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
+    // Finance sits between Business and Admin
+    expect(nav.getAllByRole("region").map((region) => within(region).getAllByRole("button")[0]!.getAttribute("aria-label"))).toEqual(groups);
+  });
+
+  it("hides the Finance group from everyone without a finance permission", async () => {
+    renderApp("/account", meWith("clients.view", "clients.business_metrics", "servers.costs"));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.queryByRole("region", { name: "Finance" })).toBeNull();
+    expect(nav.getByRole("region", { name: "Business" })).toBeVisible();
+  });
+
   it("hides Settings when the user cannot open any Admin page", async () => {
     renderApp("/account", meWith("clients.view"));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));

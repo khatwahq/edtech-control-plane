@@ -74,6 +74,22 @@ describe("Clients page: gating", () => {
   });
 });
 
+describe("Clients page: the client's contracts link", () => {
+  it.each([
+    [["clients.view"], false],
+    [["clients.view", "finance.view"], true],
+  ])("links the client's contracts page only for a finance reader (%j)", async (keys, shown) => {
+    const user = userEvent.setup();
+    const { fetch } = renderApp("/clients", meWith(...keys), serve());
+    const panel = await openClient(user);
+    await panel.findByRole("tab", { name: "Details" });
+    const link = panel.queryByRole("link", { name: "Contracts" });
+    expect(Boolean(link)).toBe(shown);
+    if (link) expect(link).toHaveAttribute("href", "/finance/contracts/c1");
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
+  });
+});
+
 describe("Clients page: the business source warning", () => {
   it("a client reader sees the warning on the sheet, with no business number and no business request", async () => {
     const user = userEvent.setup();
