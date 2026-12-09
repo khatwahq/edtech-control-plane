@@ -169,7 +169,8 @@ describe("Prospects list: columns, pills and counts", () => {
     await user.click(screen.getByRole("button", { name: "Sort by Next follow-up" }));
     await waitFor(() => expect(router.state.location.search).toBe("?sort=next_follow_up"));
     await waitFor(() => expect(urlsOf(fetch)).toContain("GET /api/crm/prospects/?sort=next_follow_up"));
-    await user.click(screen.getByRole("button", { name: "Sort by Next follow-up" }));
+    // the re-sorted page may still be loading: wait for its header again
+    await user.click(await screen.findByRole("button", { name: "Sort by Next follow-up" }));
     await waitFor(() => expect(router.state.location.search).toBe("?sort=-next_follow_up"));
   });
 
