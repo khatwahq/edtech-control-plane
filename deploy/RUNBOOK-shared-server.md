@@ -515,19 +515,20 @@ the services as in step 7 (ports only `127.0.0.1:<PORT>->8090/tcp`). Run step 12
 certificate need nothing: they do not change with the panel's code. If the developer says a commit changed
 `deploy/nginx/panel.conf.template`, they will give you the exact steps.
 
-**A panel installed before the hop secret existed** (its nginx site has no `X-Panel-Proxy-Secret` line): run the
-update block above once. It stops at check-env (`FIX: PANEL_PROXY_SECRET is required with PANEL_MODE=proxy`, exit 6):
-the new code, with `deploy/scripts/add-proxy-secret.sh`, is now checked out, and the running services and the database
-are unchanged. Then do "The hop secret on an installed panel" below, which ends by running the same update again.
+**A panel installed before the hop secret existed** (its nginx site has no `X-Panel-Proxy-Secret` line): run the update
+block above once. It stops at check-env (`FIX: PANEL_PROXY_SECRET is required with PANEL_MODE=proxy`, then `UPDATE
+STOPPED`): the new code, with `deploy/scripts/add-proxy-secret.sh`, is now checked out, and the running services and the
+database are unchanged. Then do "The hop secret on an installed panel" below, which ends by running the same update
+again.
 
 ### The hop secret on an installed panel
 
-Once, on a panel that already runs in proxy mode, in this order: the secret into `deploy/.env`, then into nginx (the
-old edge simply passes the extra header on, so nothing breaks meanwhile), then the update that makes the edge require
-it. `add-proxy-secret.sh` comes with the update's commit, so a panel installed before it first runs the update block
-once and lets it stop at check-env (exit 6, nothing running changed; the paragraph above); steps 1 and 2 then use the
-checked-out script. certbot already edited the panel's site file, so the line is **added** to it (after the `X-Forwarded-Proto` line,
-in each `location` that proxies to the panel), not rendered again.
+Once, on a panel that already runs in proxy mode, in this order: the secret into `deploy/.env`, then into nginx (the old
+edge simply passes the extra header on, so nothing breaks meanwhile), then the update that makes the edge require it.
+`add-proxy-secret.sh` comes with the update's commit, so a panel installed before it first runs the update block once
+and lets it stop at check-env (`UPDATE STOPPED`, nothing running changed; the paragraph above); steps 1 and 2 then use
+the checked-out script. certbot already edited the panel's site file, so the line is **added** to it (after the
+`X-Forwarded-Proto` line, in each `location` that proxies to the panel), not rendered again.
 
 1. The secret (as in step 5; it is never shown):
    ```sh
