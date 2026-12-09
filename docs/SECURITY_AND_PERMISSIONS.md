@@ -86,7 +86,22 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
   - **The proxy chain**: `client --HTTPS--> host nginx --HTTP, loopback--> Caddy --> gunicorn / SPA`. Two proxies.
   - **Client address**: each hop writes the address it saw itself, and each hop believes only the hop before it.
     1. host nginx **replaces** `X-Forwarded-For` (and `X-Real-IP`) with `$remote_addr`, the client's TCP address, and
-       sets `X-Forwarded-Proto` to its own scheme. Whatever the client sent in those headers is dropped here.
+       sets `X-Forwarded-Proto` to its own scheme. Whatever the client sent in those headers is dropped here. It also
+       sets the **hop secret** `X-Panel-Proxy-Secret: <PANEL_PROXY_SECRET>` (replacing any client value), from a site
+       file only root can read.
+    1a. **The hop check** (`deploy/edge/Caddyfile.proxy`, first in the site's one `route`): Caddy refuses with
+       `421 Misdirected Request` every request whose `X-Panel-Proxy-Secret` is not exactly `PANEL_PROXY_SECRET`,
+       before the allowlist, any forwarded header or any upstream is looked at, on every host it serves (panel, hooks,
+       registry). It never falls back to the TCP peer instead: every caller of the loopback port arrives from the same
+       gateway, so they would all share one address. It then removes the header, so Django, Zot and their logs never
+       see it. A secret shorter than 32 characters (or empty) matches nothing, so a missing secret refuses every
+       request; `check-env.sh` (and so `update.sh`) refuses proxy mode without a good one (32 to 256 of
+       `[A-Za-z0-9_-]`, at least 10 different characters; `deploy/scripts/add-proxy-secret.sh` makes 64 hex). Caddy's
+       `header` matcher compares with an ordinary string comparison, not a constant-time one. Accepted: the listener
+       is loopback-only, Go compares strings in machine words (no per-character early exit to time), and one HTTP
+       request's jitter (tens of microseconds) dwarfs any difference; a caller that could measure it is a process on
+       the host, and root there can read the secret anyway. Standalone mode is unchanged: its edge has no hop check
+       and trusts no proxy.
     2. Caddy trusts exactly one peer (`trusted_proxies static <PANEL_WEB_GATEWAY>/32`, `trusted_proxies_strict`): the
        host side of its published port. A connection from the host's 127.0.0.1 reaches the container from the gateway
        of the panel's `web` network (Docker's port forwarder), never from 127.0.0.1 itself, so that gateway, pinned
@@ -104,20 +119,21 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
     address. Both are covered: `backend/tests/accounts/test_network_lockout.py` (the two-proxy chain, a forged entry,
     two clients) and `deploy/smoke/smoke-proxy.sh`, which runs the real site file in an nginx container in front of the
     real proxy-mode stack and checks the published ports (127.0.0.1:PORT only), the headers, two simulated clients with
-    forged headers counted on their own addresses, and an untrusted peer refused.
-  - **Known weakness: any local process can forge the client address.** Anything that can open a connection to
-    `127.0.0.1:PANEL_LOCAL_PORT` on the host arrives from the gateway and is believed. That is **any process on the
-    server, any user, not only root**: the other systems' code, a `network_mode: host` container, or an SSRF in one of
-    the other sites that lets an attacker set headers. Such a caller sends its own `X-Forwarded-For` and
-    `X-Forwarded-Proto` and Django believes them. That **bypasses the login lockout and the per-IP throttles** (a new address on every
-    attempt) **and the `PANEL_ALLOWED_IPS` allowlist** (any allowed address can be claimed). It does not bypass the
-    password, TOTP or any permission check, and the port is not reachable from outside (loopback bind). **This is
-    accepted for the shared test server only. The permanent panel runs standalone** (deploy/RUNBOOK.md: its own server,
-    where the edge trusts no proxy). The mitigation, recorded under "Before first real use" in PHASES.md: host nginx
-    sends a secret header that Caddy requires before it trusts the forwarded headers, or nginx reaches Caddy over a unix
-    socket that only nginx's user can open. Containers of the other systems sit on other Docker networks, which Docker
-    isolates from the panel's; a container on the panel's own `web` network is an untrusted peer (the smoke test's
-    step 6).
+    forged headers counted on their own addresses, an untrusted peer refused, and a host process without the hop secret
+    refused.
+  - **Local processes cannot forge the client address any more** (closed by the hop check, 1a). Before it, anything
+    that could open `127.0.0.1:PANEL_LOCAL_PORT` on the host (any process of any user, a `network_mode: host`
+    container, an SSRF in another site) arrived from the gateway, was believed, and so could send its own
+    `X-Forwarded-For` / `X-Forwarded-Proto` and get around the login lockout, the per-IP throttles and the
+    `PANEL_ALLOWED_IPS` allowlist. Now such a caller gets 421 unless it knows `PANEL_PROXY_SECRET`, which lives only in
+    `deploy/.env` (mode 0600) and the root-only nginx site files: what remains is root on the host, which can read
+    `deploy/.env` and the database anyway (decision 46). Containers of the other systems sit on other Docker networks,
+    which Docker isolates from the panel's; a container on the panel's own `web` network is an untrusted peer (its
+    forwarded headers are replaced even with the secret). Tested by `deploy/smoke/smoke-edge-proxy.sh` (CI job
+    "edge (proxy mode hop check)": the real edge image; no secret, an empty, wrong, longer, shorter or wildcard one on
+    each host refused; the right one believed and removed before the upstream; an edge started without a good secret
+    refusing everything), `deploy/smoke/smoke-proxy.sh` steps 6 and 7 (the whole chain: a peer and a host process
+    without the secret refused and never counted by the lockout) and `backend/tests/test_proxy_hop_secret.py`.
   - **HSTS and headers**: set once, as on a standalone server. nginx adds no security header (and certbot is run without
     `--hsts`); Caddy adds HSTS only when nginx said the client used HTTPS (`X-Forwarded-Proto: https` from the trusted
     peer) and the response carries none; Django and the SPA image set the rest. `X-Forwarded-Proto: https` from nginx is
