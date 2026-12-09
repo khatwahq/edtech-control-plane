@@ -13,7 +13,7 @@ from Q5 are the setup-script comment and Q10 (ufw source restriction).
 | Former question | Settled by |
 | --- | --- |
 | Approval rule for live deploys | decision 15; rules in SECURITY_AND_PERMISSIONS.md §6.1 rule 11 |
-| UAT and Live on one server | decision 3: one stack that flips; staging server first. P7 withdrawn |
+| UAT and Live on one server | decision 3: one stack that flips. P7 withdrawn. No staging gate for customer deploys (decision 39) |
 | First-install role set | 4 roles (SECURITY_AND_PERMISSIONS.md §6.3); 3 more in the Later list |
 | Q1 Registry | decision 34 ([design/registry.md](design/registry.md), D1–D6 as recommended) |
 | deploy.sh and a dropped SSH session | platform PR #37 (head `44c8518`), **merged** into main as `12bec79` (P1); re-test against it in phase 2.5 |
@@ -97,7 +97,7 @@ a separate small log host that accepts appends only.
 
 The first client's server has no edtech-ops, HEALTH_TOKEN last recorded unset, `/root/backups`, no swap, no off-site backup
 (platform:SERVER_CONTRACT.md §11). **Rec.:** phase 3, BREAK_GLASS.md §5 + the report token (decision 33; it replaces HEALTH_TOKEN and the heartbeat key) + restic, set to `ready`
-directly (it already runs v1.0.0), then 2 weeks of dry-runs before the first panel deploy. That client is a **UAT** client
+directly (it already runs v1.0.0). The 2 weeks of dry-runs before the first panel deploy are dropped (decision 39). That client is a **UAT** client
 (`Client.stage = uat`): demo data, no real students. The first-live-client gate (SECURITY_AND_PERMISSIONS.md §4.4) applies when
 any client's stage becomes `live`, the first client included.
 

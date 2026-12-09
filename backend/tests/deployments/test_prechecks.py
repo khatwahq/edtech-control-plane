@@ -8,14 +8,14 @@ from datetime import date, timedelta
 import pytest
 from django.utils import timezone
 
-from deployments.models import DeployJob, Deployment
+from deployments.models import Deployment
 from features import catalog
 from fleet.models import Client, Server
 from monitoring.models import BackupRun, ServerHealth
 from releases.models import ReleaseImage
 from tests.remote.conftest import OTHER_PIN
 
-from .conftest import ask, events, make_client, make_release, ready_server, sign_in
+from .conftest import ask, events, make_release, ready_server, sign_in
 
 
 def _refused(response, want, status=409):
@@ -91,16 +91,20 @@ def test_a_server_of_another_client_is_refused(deployer, clock, world):
     _refused(ask(deployer, clock, world, servers=[other]), "server_not_of_client")
 
 
-def test_a_customer_needs_the_release_verified_on_a_staging_client(deployer, clock, world):
+def test_a_customer_is_deployed_to_with_no_internal_verified_deployment(deployer, clock, world):
+    """No staging gate (decision 39): a customer client gets a release no internal client has verified."""
     _update(Client, world.client, kind="customer")
-    _refused(ask(deployer, clock, world), "release_not_staging_verified")
-    staging = make_client(kind="internal")
-    staged_server = ready_server(client=staging)
-    job = DeployJob.objects.create(client=staging, release=world.release, requested_by=deployer.user, reason="x",
-                                   state="done")  # fmt: skip
-    Deployment.objects.create(job=job, client=staging, server=staged_server, release=world.release, kind="update",
-                              stage="uat", state="verified")  # fmt: skip
-    assert ask(deployer, clock, world, step_up=False).status_code == 202
+    assert not Deployment.objects.filter(release=world.release, client__kind="internal").exists()
+    response = ask(deployer, clock, world)
+    assert response.status_code == 202, response.content
+    assert response.json()["deployments"][0]["state"] == "dry_running"
+
+
+@pytest.mark.parametrize("want", sorted(CASES))
+def test_a_customer_is_still_refused_by_every_other_pre_check(deployer, clock, world, want):
+    _update(Client, world.client, kind="customer")
+    CASES[want](world)
+    _refused(ask(deployer, clock, world), want)
 
 
 def test_a_live_client_is_refused_until_the_gate(clock, world):

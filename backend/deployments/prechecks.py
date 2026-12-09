@@ -10,7 +10,6 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``release_not_available`` | the release is withdrawn, alerted, a pre-release, or its tag is not ``vX.Y.Z`` |
 | ``release_not_mirrored`` | its images are not in the panel's registry (``mirror_state`` is not ``mirrored``) |
 | ``release_not_built_for_client`` | no mirrored backend, frontend or dashboard image of it for this client |
-| ``release_not_staging_verified`` | a customer client, and no verified deployment of it on an internal client |
 | ``above_pin`` | above the client's pinned release (decision 7) |
 | ``server_not_of_client``, ``server_archived``, ``server_state`` | the server is the client's, in service |
 | ``host_key_not_pinned``, ``host_hold``, ``no_ssh_key`` | the channel can be used (decision 25, §2.1) |
@@ -20,6 +19,9 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent reported for less than 26 h) |
 | ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
 | ``client_busy``, ``server_busy`` | another active job for the client, or deployment or delivery on the server |
+
+No staging gate (decision 39, amending decision 3): a customer client is deployed to directly, with no verified
+deployment of the release on an internal client first. Testing on an internal client is our own practice.
 
 A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks only.
 
@@ -51,7 +53,6 @@ FEATURES_DAYS = 10
 _MESSAGES = {
     "live_gate_closed": "Live clients cannot be deployed to until the image-integrity gate (P10) is in place.",
     "release_not_mirrored": "This release is not in the panel's registry yet: mirror it first.",
-    "release_not_staging_verified": "Verify this release on the internal staging client first.",
     "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
     "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
     "10 or more days left.",
@@ -116,13 +117,6 @@ def _check_release(client: Client, release: Release) -> None:
     images = set(ReleaseImage.objects.filter(release=release).values_list("app", "client_id"))
     if not {("backend", None), ("frontend", client.pk), ("dashboard", client.pk)} <= images:
         refuse("release_not_built_for_client")
-    if client.kind == Client.Kind.CUSTOMER:
-        # guard: unscoped-ok: whether the release was verified on an internal (staging) client (decision 3)
-        staged = Deployment.objects.filter(
-            release=release, client__kind=Client.Kind.INTERNAL, state=Deployment.State.VERIFIED
-        )
-        if not staged.exists():
-            refuse("release_not_staging_verified")
     pin = client.pinned_release.tag if client.pinned_release_id else None
     if pin is not None and (semver(pin) is None or semver(release.tag) > semver(pin)):
         refuse("above_pin")
@@ -208,8 +202,8 @@ def check(permissions: dict, client: Client, server: Server, release: Release, *
 
 def eligible_releases(client: Client, limit: int = 50) -> list[Release]:
     """The releases ``client`` may receive, for the deploy screen's picker (PR 3g): the client's own checks (decision
-    23) and the release rows of the table above (available, mirrored and built for the client, staging-verified for a
-    customer, not above the pin), highest version first. Read only. The person's permission and the server rows (the
+    23) and the release rows of the table above (available, mirrored and built for the client, not above the pin; no
+    staging gate, decision 39), highest version first. Read only. The person's permission and the server rows (the
     version order, health, backup, busy) are checked when a deployment is requested."""
     try:
         _check_client(client)
