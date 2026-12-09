@@ -46,57 +46,80 @@ http://127.0.0.1:2080 {
 }
 
 http://:8090 {
-	# The client reached host nginx over HTTPS (nginx sets X-Forwarded-Proto from its own scheme, and only the trusted
-	# peer's value survives here): HSTS then, once, unless the upstream set it.
-	@https header X-Forwarded-Proto https
-	header @https ?Strict-Transport-Security "max-age={$PANEL_HSTS_SECONDS}"
-	header -Server
+	# One route: every directive below runs in the order written. Left to itself, Caddy sorts directives (`handle`
+	# before `respond`, `request_header` before both), and the hop check must come before everything else.
+	route {
+		# The client reached host nginx over HTTPS (nginx sets X-Forwarded-Proto from its own scheme, and only the
+		# trusted peer's value survives here): HSTS then, once, unless the upstream set it. Both header lines act on the
+		# response, so they apply to the refusals below too.
+		@https header X-Forwarded-Proto https
+		header @https ?Strict-Transport-Security "max-age={$PANEL_HSTS_SECONDS}"
+		header -Server
 
-	@hooks host {$HOOKS_DOMAIN}
-	handle @hooks {
-		request_body {
-			max_size 64KB
+		# 1. The hop check (docs/SECURITY_AND_PERMISSIONS.md §2, "Shared server"): only host nginx knows
+		#    PANEL_PROXY_SECRET and sends it on every request. Anything else that connects to the loopback port (another
+		#    process on the host arrives from the same gateway address as nginx) is refused here with 421, before the
+		#    allowlist, a forwarded header or Django is looked at. Never a fallback to the TCP peer: every caller here is
+		#    the gateway, so they would all share one address. An exact match (`header` with a value without "*"); a
+		#    secret shorter than 32 characters (or empty) matches nothing, so a missing secret refuses every request.
+		@untrusted_hop not {
+			header X-Panel-Proxy-Secret "{$PANEL_PROXY_SECRET}"
+			expression `size("{$PANEL_PROXY_SECRET}") >= 32`
 		}
-		# route keeps this order: Caddy would otherwise sort respond before reverse_proxy
-		route {
-			request_body /hooks/monthly/ {
-				max_size 32KB
-			}
-			reverse_proxy /hooks/report/ backend:8000
-			reverse_proxy /hooks/monthly/ backend:8000
-			respond 404 {
-				close
-			}
+		respond @untrusted_hop "Misdirected Request" 421 {
+			close
 		}
-	}
+		# 2. Neither Django, Zot nor any log ever sees the secret.
+		request_header -X-Panel-Proxy-Secret
 
-	@registry host {$REGISTRY_DOMAIN}
-	handle @registry {
 		request_body {
 			max_size 1MB
 		}
-		request_header -X-Zot-Api-Client
-		request_header -Cookie
-		route {
-			reverse_proxy /v2/* zot:5000
-			respond 404 {
-				close
+
+		@hooks host {$HOOKS_DOMAIN}
+		handle @hooks {
+			request_body {
+				max_size 64KB
+			}
+			# route keeps this order: Caddy would otherwise sort respond before reverse_proxy
+			route {
+				request_body /hooks/monthly/ {
+					max_size 32KB
+				}
+				reverse_proxy /hooks/report/ backend:8000
+				reverse_proxy /hooks/monthly/ backend:8000
+				respond 404 {
+					close
+				}
 			}
 		}
-	}
 
-	request_body {
-		max_size 1MB
-	}
-
-	route {
-		# Optional IP allowlist, on the real client address (client_ip honours only the trusted peer's header).
-		@not_allowed not client_ip {$PANEL_ALLOWED_IPS}
-		respond @not_allowed "Forbidden" 403 {
-			close
+		@registry host {$REGISTRY_DOMAIN}
+		handle @registry {
+			request_body {
+				max_size 1MB
+			}
+			request_header -X-Zot-Api-Client
+			request_header -Cookie
+			route {
+				reverse_proxy /v2/* zot:5000
+				respond 404 {
+					close
+				}
+			}
 		}
 
-		reverse_proxy /api/* backend:8000
-		reverse_proxy spa:8080
+		handle {
+			route {
+				# Optional IP allowlist, on the real client address (client_ip honours only the trusted peer's header).
+				@not_allowed not client_ip {$PANEL_ALLOWED_IPS}
+				respond @not_allowed "Forbidden" 403 {
+					close
+				}
+
+				reverse_proxy /api/* backend:8000
+				reverse_proxy spa:8080
+			}
+		}
 	}
 }

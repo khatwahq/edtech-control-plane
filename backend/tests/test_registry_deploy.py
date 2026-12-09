@@ -79,7 +79,7 @@ def test_the_edge_serves_the_registry_api_only_without_the_allowlist_sessions_or
         block = text[start:]
     else:
         start = text.index("@registry host {$REGISTRY_DOMAIN}")
-        block = text[start : text.index("\n\t}\n", text.index("handle @registry")) + 3]
+        block = text[start : text.index("\n\t\t}\n", text.index("handle @registry")) + 4]
     assert "reverse_proxy /v2/* zot:5000" in block and "respond 404" in block
     assert "request_header -X-Zot-Api-Client" in block and "request_header -Cookie" in block
     assert re.search(r"max_size 1MB", block)
@@ -91,7 +91,7 @@ def test_the_host_nginx_template_rate_limits_and_serves_v2_only():
     assert "limit_req_zone $binary_remote_addr zone=control_plane_registry" in text
     assert "limit_req zone=control_plane_registry" in text and "client_max_body_size 1m;" in text
     assert "server_name ${REGISTRY_DOMAIN};" in text and "location /v2/ {" in text and "return 404;" in text
-    assert set(re.findall(r"\$\{([A-Z_]+)\}", text)) == {"REGISTRY_DOMAIN", "PANEL_LOCAL_PORT"}
+    assert set(re.findall(r"\$\{([A-Z_]+)\}", text)) == {"REGISTRY_DOMAIN", "PANEL_LOCAL_PORT", "PANEL_PROXY_SECRET"}
 
 
 def test_htpasswd_is_never_committed():

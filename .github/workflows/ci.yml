@@ -167,6 +167,20 @@ jobs:
           test "$(docker exec spa id -u)" != 0
           node scripts/verify-spa.mjs --url http://127.0.0.1:8080/
 
+  edge-proxy:
+    name: edge (proxy mode hop check)
+    needs: changes
+    # !cancelled(): a FAILED `changes` job leaves the output empty, and then these jobs run (a skip would count as a pass)
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The proxy-mode edge refuses every request without the hop secret and strips it (real edge image)
+        run: deploy/smoke/smoke-edge-proxy.sh
+
   dependency-audit:
     name: dependency audit (pip-audit, npm audit)
     needs: changes

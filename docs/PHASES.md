@@ -157,17 +157,14 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 ### From: Proxy mode on a shared server, PR #22 (recorded 2026-12-04)
 
-- Proxy mode trusts every local process: anything on the server that can reach `127.0.0.1:PANEL_LOCAL_PORT` can set
-  `X-Forwarded-For` and bypass the login lockout, the per-IP throttles and the IP allowlist
-  (SECURITY_AND_PERMISSIONS.md §2, "Shared server"). This is accepted for the shared **test** server only; the
-  permanent panel runs standalone (deploy/RUNBOOK.md). Before proxy mode serves real use, do one of:
-  - host nginx sends a secret header (a random value from `deploy/.env`, rendered into the site file mode 0600 or read
-    from an nginx include only root can read) and `Caddyfile.proxy` trusts `X-Forwarded-*` only on requests that carry
-    it, otherwise it uses the TCP peer; or
-  - nginx reaches Caddy over a unix socket in a directory only nginx's user and the edge's uid can open, with no TCP
-    port published at all.
-  Then add a smoke check where a local process without the secret (or the socket) forges `X-Forwarded-For` and is
-  counted on its own address.
+- ~~Proxy mode trusts every local process~~: **done in PR #93** (the secret-header option). Host nginx sends
+  `X-Panel-Proxy-Secret: <PANEL_PROXY_SECRET>` (from `deploy/.env`, rendered into root-only site files); the edge
+  (`Caddyfile.proxy`) refuses every request without it with 421, before the allowlist or any forwarded header is read
+  (never a fallback to the TCP peer, which every local caller shares), and removes it before Django. check-env and
+  `update.sh` refuse proxy mode without a good secret. Tested by `deploy/smoke/smoke-edge-proxy.sh` (CI) and
+  `smoke-proxy.sh` steps 6 and 7 (a host process without the secret is refused and never counted).
+  SECURITY_AND_PERMISSIONS.md §2, "Shared server". On the live shared server the owner applies it once:
+  deploy/RUNBOOK-shared-server.md, "The hop secret on an installed panel" (secret, then nginx, then the update).
 
 ### From: Deployment readiness (recorded 2026-12-04)
 
@@ -1080,8 +1077,7 @@ An independent read-only review (fresh-context subagent) of `a8a9fd6..ce7fd9b` f
 
 An independent read-only review (fresh-context subagent) of `9ff9a07..e0be002` found no BLOCKER. Still open:
 
-- **Host processes are trusted proxies:** see "Before first real use" (the PR #22 entry there: the secret header or
-  the unix socket).
+- ~~**Host processes are trusted proxies**~~: done in PR #93 (the hop secret; "Before first real use").
 - **The gateway assumption.** It holds for iptables Docker 28/29 with the userland proxy on and off (hairpin
   MASQUERADE), and is less certain with the nftables backend. The smoke test ran on Docker Desktop, so runbook step
   12's audit-IP check is the proof on Linux and stays mandatory. Left: only a Linux server can prove it.
