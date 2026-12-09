@@ -293,7 +293,7 @@ describe("the CRM screens follow the pipeline", () => {
 
   it("the list shows a renamed stage, hides an inactive empty stage's pill, still names an inactive source on a lead", async () => {
     const options = changed();
-    renderApp("/crm/leads", LEAD, crmServer((request, url) => (url.pathname === "/api/crm/options/" ? Response.json(options) : undefined)));
+    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/options/" ? Response.json(options) : undefined)));
     const pills = within(await screen.findByRole("group", { name: "Lead views" }));
     expect(await pills.findByRole("button", { name: /Reached/ })).toBeVisible();
     expect(pills.queryByRole("button", { name: /Qualified/ })).toBeNull(); // inactive, and no lead in it (COUNTS)
