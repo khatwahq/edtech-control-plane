@@ -512,8 +512,19 @@ _register("finance.contract_ended", "Contract end recorded", "client_id", "reaso
 _register(
     "finance.monthly_report_accepted", "Monthly report accepted (signed by the server's trusted key)", "client_id",
     "server_id", "report_id", "period", "version", "supersedes_version", "payload_sha256", "check", "late",
+    "candidate_id",
 )  # fmt: skip
 _register("finance.monthly_report_refused", "Monthly report refused (nothing of it kept)", "server_id", "period")
+# a conflicting report of a held version (FQ12, decision 44): kept as a candidate until a person resolves the conflict
+_register(
+    "finance.monthly_report_candidate_kept", "Conflicting monthly report kept for a person to resolve", "client_id",
+    "server_id", "candidate_id", "period", "version", "payload_sha256", "kept_payload_sha256",
+)  # fmt: skip
+_register(
+    "finance.monthly_report_conflict_resolved", "Monthly report conflict resolved by a person", "client_id", "period",
+    "version", "chosen", "report_id", "kept_payload_sha256", "candidate_payload_sha256", "chosen_payload_sha256",
+    "invoiced",
+)  # fmt: skip
 _register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",

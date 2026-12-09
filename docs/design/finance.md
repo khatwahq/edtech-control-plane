@@ -224,7 +224,9 @@ key per server and reuses everything else of the agent's channel.
 - **Same `(client, period, version)` and the same bytes:** `204`, nothing changes (an agent resend is harmless).
 - **Same `(client, period, version)` and different bytes:** refused `409 version_conflict`, counted, and a **critical**
   alert "monthly report conflict" for the client (two different reports claim the same version: a broken agent or a
-  forgery). The first one stays.
+  forgery). The first one stays. Since FQ12 (decision 44), the other bytes are kept as a candidate once the signature
+  and the schema pass, each with its own alert, and a `finance.manage` holder resolves the conflict on the "Resolve
+  conflict" screen (step-up, audited); nothing closes it by itself (SECURITY_AND_PERMISSIONS.md §6.2y).
 - **A higher version:** a correction. Accepted; the older version becomes `superseded` and stays stored. If an
   invoice already cites the older version, the invoice is **not** changed: the finance page shows "report corrected
   after invoicing" with the difference, and a `finance.manage` holder decides on a credit note or an adjustment line on
@@ -459,7 +461,8 @@ They replace catalog v0's planned `contracts.*`, `subscriptions.*` and `payments
 ### 7.2 Step-up (fresh TOTP, single use) for every money write
 
 Purposes: `finance.contract` (new contract version or terms), `finance.issue` (issue an invoice or a credit note),
-`finance.void`, `finance.adjust`, `finance.payment` (record or reverse), `finance.fx`, `finance.report_key` (trust,
+`finance.void`, `finance.adjust`, `finance.payment` (record or reverse), `finance.fx`, `finance.report_resolve`
+(choose between conflicting monthly reports, FQ12), `finance.report_key` (trust,
 retire, revoke). Drafts are not money writes and need no step-up. Every write carries the object's version (`428`,
 `409 stale_version`), as elsewhere.
 

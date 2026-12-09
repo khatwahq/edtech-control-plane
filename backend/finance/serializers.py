@@ -180,3 +180,11 @@ class VoidSerializer(InvoiceVersionSerializer):
 class CreditSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     reason = serializers.CharField(max_length=REASON_MAX)
+
+
+class ResolveConflictSerializer(Closed):
+    """FQ12: ``choice`` is ``"kept"`` (the report already held) or one open candidate's id; ``version`` the conflict's
+    version the person decided on (missing: 428; stale: 409)."""
+
+    choice = serializers.CharField(max_length=36)
+    version = _version()
