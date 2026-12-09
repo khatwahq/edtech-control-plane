@@ -86,7 +86,8 @@ describe("the deploy screen's codes cover the backend's", () => {
     expect(precheckCodes).toContain("features_file_not_confirmed");
     expect(precheckCodes).toContain("support_ended_policy_stop");
     expect(precheckCodes).toContain("permission_denied");
-    expect(precheckCodes.size).toBeGreaterThanOrEqual(24);
+    expect(precheckCodes.size).toBeGreaterThanOrEqual(23);  // 23 since release_not_staging_verified (decision 39)
+    expect(precheckCodes).not.toContain("release_not_staging_verified");
     expect(exitCodes).toContain("rollback_failed");
     expect(exitCodes).toContain("dry_run_ok");
     expect(exitCodes).toContain("unexpected_exit");

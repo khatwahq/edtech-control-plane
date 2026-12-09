@@ -19,8 +19,9 @@ this design needs are numbered **P1…P10** in §14; this repository changes not
 | 7 | store `release_json` + sha256, images, migrations, changelog | — |
 | 8 | `release.mirror` (worker, mirror account) under the mirror rules (SECURITY_AND_PERMISSIONS.md §4.3): re-fetch `release.json` from GitHub itself (never from the `Release` row), accept only `ghcr.io/<platform owner>/<expected repo>@sha256:…` refs, copy each image **by digest** to `registry.<cp-domain>/edtech/…:vX.Y.Z`, read the digest back, compare; never overwrite an existing tag | network: `mirror_state = failed`, warning, retry ×3. Foreign ref, sha256 mismatch with the stored row, or a tag with another digest: refused, critical, no retry |
 
-A changed digest for a published tag is refused, with a critical alert. A customer client can deploy a release only after
-it has been verified on the internal staging client (decision 3; `Release.staging_verified_at`).
+A changed digest for a published tag is refused, with a critical alert. A customer client is deployed to directly: a
+release needs no verification on an internal client first (decision 39, amending decision 3).
+Testing on an internal client is our own practice, not a pre-check.
 
 ## 2. Deploy (one client)
 
@@ -35,7 +36,7 @@ A user with `deploy.uat` (client `stage = uat`, or a first deploy of a client th
 | Check | Update (`Server.state = ready`) | First deploy (`awaiting_first_deploy`) |
 | --- | --- | --- |
 | permission | `deploy.<stage>` covering the client, effective (not in a grant delay, not suspended) | `deploy.uat`; `deploy.live` if the client's `stage = live` (replacement server) |
-| release | `available`, not withdrawn, client deployable, mirrored, staging-verified (customer clients) | same |
+| release | `available`, not withdrawn, client deployable, mirrored (no staging gate, decision 39) | same |
 | support policy | never > `pinned_version`; after `ends_on`: `stop_updates` → refused, `keep_updating` → allowed up to the pin (decision 7) | same (a SupportPeriod exists from the contract stage) |
 | version | > `current_version` (equal only as a reconcile re-run; older → refused: deploy.sh has no downgrade guard yet, P5) | no current version: skipped |
 | migrations | any `incompatible`/`unreviewed` in the releases of (current, target] → blocked; `needs-review` shown | the gate only reports on an empty DB (platform:MIGRATION_POLICY.md); shown, not blocking |

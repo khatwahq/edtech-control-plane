@@ -309,8 +309,8 @@ detected ─► fetching ─► validating ─┬─► available ──► with
                                      └─► fetching (network retry ×5, then not_deployable + warning)
 ```
 
-Per-client deployability is derived: frontend + dashboard digests for the client, images mirrored, and for
-`customer` clients `staging_verified_at` is set (a verified deployment on an `internal` client, decision 3).
+Per-client deployability is derived: frontend + dashboard digests for the client, and images mirrored. There is no
+staging gate (decision 39): `staging_verified_at`, if recorded, is informational only and never refuses a deploy.
 
 ### 2.3 Deployment
 
