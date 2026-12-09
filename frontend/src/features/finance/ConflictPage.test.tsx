@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { apiError, meWith } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import { formatMinor, short } from "./format";
+import { formatMinorUnits, short } from "./format";
 import type { Conflict } from "./financeApi";
 
 /** Invented data only: "Client A", made-up amounts in XXX, made-up hashes. */
@@ -115,10 +115,10 @@ describe("Resolve conflict: the comparison", () => {
   });
 
   it("formats minor units without floats", () => {
-    expect(formatMinor(31337, 2)).toBe("313.37");
-    expect(formatMinor(5, 2)).toBe("0.05");
-    expect(formatMinor(123456789, 3)).toBe("123,456.789");
-    expect(formatMinor(-1000, 0)).toBe("-1,000");
+    expect(formatMinorUnits(31337, 2)).toBe("313.37");
+    expect(formatMinorUnits(5, 2)).toBe("0.05");
+    expect(formatMinorUnits(123456789, 3)).toBe("123,456.789");
+    expect(formatMinorUnits(-1000, 0)).toBe("-1,000");
     expect(short("sha256:0123456789abcdef")).toBe("0123456789ab");
   });
 });
