@@ -76,6 +76,8 @@ export interface ClientDeployments {
   results: DeployJob[];
   /** The releases this client may receive (the server's pre-checks of the release and the client). */
   eligible_releases: EligibleRelease[];
+  /** The pre-checks' warnings of the client's servers in service, by server id (only those with one): codes of WARNING_TEXT. */
+  server_warnings: Record<string, string[]>;
 }
 
 export interface DeployRequest {

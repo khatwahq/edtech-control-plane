@@ -499,7 +499,11 @@ def claim_run(deployment_id) -> Claim | None:
             return None
         now = timezone.now()
         _set(row, S.RUNNING, started_at=now, mute_until=now + RUN_LIMIT + MUTE_AFTER)
-        _event(row, "deployment.started", {})
+        # went ahead with the pre-checks' warning (GAP 9): a server without the agent, its backups unseen
+        unverified = row.kind != Deployment.Kind.RECONCILE and prechecks.BACKUP_UNVERIFIED in prechecks.warnings(
+            row.server
+        )
+        _event(row, "deployment.started", {"backup_unverified_no_agent": unverified})
         return Claim(row.pk, row.server_id, row.release_id, row.client.slug)
 
 

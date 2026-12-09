@@ -455,7 +455,7 @@ _register(
 _register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
 _register("deployment.run_requested", "Deployment run asked for", *_D)
 _register("deployment.cancelled", "Deployment cancelled before its run", *_D, "previous_state")
-_register("deployment.started", "Deployment run started on the server", *_D)
+_register("deployment.started", "Deployment run started on the server", *_D, "backup_unverified_no_agent")
 _register(
     "deployment.finished", "Deployment run finished (or ended without a run)", *_D, "state", "result", "exit_status",
     "lost", "running_version",

@@ -50,6 +50,7 @@ const ELIGIBLE: ClientDeployments = {
     { id: "r2", tag: "v1.2.0", published_at: "2026-12-07T10:00:00Z" },
     { id: "r1", tag: "v1.1.0", published_at: null },
   ],
+  server_warnings: {},
 };
 
 type Handler = (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>;
@@ -125,7 +126,7 @@ describe("Deploy on a client", () => {
 
   it("says so when no release may go to the client", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, undefined, { results: [], eligible_releases: [] }));
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, undefined, { results: [], eligible_releases: [], server_warnings: {} }));
     const dialog = await openDeployDialog(user);
     expect(dialog.getByText(/No release can go to this client now/)).toBeInTheDocument();
     expect(dialog.getByText(/No release can go to this client now/).textContent).not.toMatch(/staging/);  // decision 39
@@ -198,6 +199,41 @@ describe("Deploy on a client", () => {
     await user.type(dialog.getByRole("textbox", { name: "Reason" }), "monthly update");
     await user.click(dialog.getByRole("button", { name: "Request deployment" }));
     expect(await dialog.findByText("The server has no successful nightly backup in the last 26 hours.")).toBeInTheDocument();
+  });
+
+  it("warns on a server without the monitoring agent, and the request still goes ahead", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const warned = { ...ELIGIBLE, server_warnings: { s1: ["backup_unverified_no_agent"] } };
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") return new Response(null, { status: 204 });
+      if (url.pathname === "/api/clients/c1/deployments/" && request.method === "POST") {
+        bodies.push(await request.json());
+        return Response.json({ id: "j1", deployments: [deployment({ state: "dry_running", steps: undefined })] }, { status: 202 });
+      }
+      if (url.pathname === "/api/deployments/d1/") return Response.json(deployment({ state: "dry_running", steps: [] }));
+      return undefined;
+    }, warned));
+    const dialog = await openDeployDialog(user);
+    const text = "This server has no monitoring agent yet, so the panel cannot see its nightly backups. deploy.sh takes " +
+      "its own backup before it changes anything.";
+    const server = await dialog.findByRole("checkbox", { name: /server-one/ });
+    expect(dialog.getByRole("note")).toHaveTextContent(text);
+    expect(server).toHaveAccessibleDescription(text);
+    await chooseOption(user, dialog.getByRole("combobox", { name: /Release/ }), /^v1\.2\.0/);
+    await user.click(server);
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "first deploy");
+    await user.click(dialog.getByRole("button", { name: "Request deployment" }));
+    await waitFor(() => expect(bodies).toEqual([{ release: "r2", servers: ["s1"], reason: "first deploy" }]));
+  });
+
+  it("shows no warning on a server whose agent reports", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT));
+    const dialog = await openDeployDialog(user);
+    const server = await dialog.findByRole("checkbox", { name: /server-one/ });
+    expect(dialog.queryByRole("note")).toBeNull();
+    expect(server).not.toHaveAccessibleDescription();
   });
 
   it("a live client: the live gate is closed, said plainly, and there is no form", async () => {
