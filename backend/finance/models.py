@@ -456,7 +456,7 @@ class MonthlyReportCandidate(BaseModel):
     per (client, period, version), and at most ``MAX_CANDIDATES`` of them.
 
     Append-only like the other finance tables: the content never changes and nothing is deleted (the model, its
-    queryset and the triggers of migration 0009). Only ``state`` moves, once, from ``open`` to ``chosen`` or
+    queryset and the triggers of migration 0011). Only ``state`` moves, once, from ``open`` to ``chosen`` or
     ``rejected``, through the resolution."""
 
     class State(models.TextChoices):

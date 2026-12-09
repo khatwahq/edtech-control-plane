@@ -438,7 +438,7 @@ def _conflict_data(user, kept: MonthlyReport) -> dict:
         MonthlyReportCandidate.objects.for_user(user, VIEW)
         .filter(client_id=kept.client_id, period=kept.period, version=kept.version)
         .select_related("signer")
-        .order_by("received_at", "id")
+        .order_by("received_at", "created_at", "id")
     )
     if not candidates:
         raise NotFound
@@ -454,8 +454,9 @@ def _conflict_data(user, kept: MonthlyReport) -> dict:
         MonthlyReport.objects.for_user(user, VIEW).filter(supersedes=kept).values_list("pk", flat=True).first()
     )
     sales = BUSINESS in rbac.effective_permissions(user)
-    is_open = kept.state != MonthlyReport.State.REJECTED and any(
-        row.state == MonthlyReportCandidate.State.OPEN for row in candidates
+    is_open = kept.state != MonthlyReport.State.REJECTED and (
+        any(row.state == MonthlyReportCandidate.State.OPEN for row in candidates)
+        or bool(conflicts.open_alerts(kept.client_id, kept))
     )
     return {
         "id": str(kept.pk),
@@ -466,6 +467,7 @@ def _conflict_data(user, kept: MonthlyReport) -> dict:
         "version": conflicts.conflict_version(candidates),
         "newer_version": newer,  # set: a higher version settled the numbers; only "keep" is left
         "replaced_by": str(replaced_by) if replaced_by and kept.state == MonthlyReport.State.REJECTED else None,
+        "invoiced": conflicts.invoiced(kept.client_id, kept.period),  # an issued invoice is never changed (§2.4)
         "totals_visible": sales,
         "kept": _side(kept, sales),
         "candidates": [_side(row, sales) for row in candidates],

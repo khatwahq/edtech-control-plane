@@ -23,6 +23,7 @@ import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
+import { ConflictPage } from "@/features/finance/ConflictPage";
 import { FleetStatusPage } from "@/features/status/FleetStatusPage";
 import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
@@ -66,6 +67,8 @@ export const routes: RouteObject[] = [
               // the sales CRM (phase 4): crm.view or crm.manage, as the API asks
               { path: "crm", element: <RequirePermission anyOf={crmReaders}><ProspectsPage /></RequirePermission> },
               { path: "crm/:id", element: <RequirePermission anyOf={crmReaders}><ProspectPage /></RequirePermission> },
+              // a conflicting monthly report (FQ12): finance.view itself, as the API asks; reached from its alert's link
+              { path: "finance/conflicts/:id", element: <RequirePermission permission="finance.view"><ConflictPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               {
                 path: "clients/:clientId/business",

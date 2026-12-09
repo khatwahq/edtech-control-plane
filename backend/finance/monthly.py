@@ -327,8 +327,8 @@ def _keep_candidate(server, client, signer, envelope, report, kept, digest_hex, 
     bytes are already a candidate (the same alert, seen again), were already decided on (no new alert: a person chose
     another report over these bytes), or the version already has ``MAX_CANDIDATES`` (refused unkept, its own alert)."""
     period, version = report["period"], report["version"]
-    # guard: unscoped-ok: the version's candidates, locked by the ingest that writes them (after the reports)
     candidates = list(
+        # guard: unscoped-ok: the version's candidates, locked by the ingest that writes them (after the reports)
         MonthlyReportCandidate.objects.select_for_update()
         .filter(client=client, period=period, version=version)
         .order_by("received_at", "id")

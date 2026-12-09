@@ -8,7 +8,7 @@ import type { Alert, AlertDetail } from "./alertsApi";
 
 const DOWN: Alert = {
   id: "a1", kind: "health.down", severity: "critical", subject_type: "server", subject_id: "s1",
-  text: "Server example-1 is down", state: "open", opened_at: "2026-12-05T10:00:00Z", last_seen_at: "2026-12-05T10:05:00Z",
+  text: "Server example-1 is down", link: "", state: "open", opened_at: "2026-12-05T10:00:00Z", last_seen_at: "2026-12-05T10:05:00Z",
   times_seen: 3, resolved_at: null, acknowledged_by: null, acknowledged_by_name: null, acknowledged_at: null, version: 1,
   delivery_failed: false,
 };
@@ -115,6 +115,31 @@ describe("Alerts page", () => {
     expect(await panel.findByText("9")).toBeInTheDocument(); // the current state, from the 409, no second read
     await user.click(confirm.getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(sent).toEqual([{ version: 1 }, { version: 2 }]));
+  });
+
+  it("a conflict alert links to its Resolve conflict screen; a link that is not a panel path is not shown", async () => {
+    const user = userEvent.setup();
+    const conflict = { ...DETAIL, kind: "finance.report_conflict", text: "Two reports claim one version", link: "/finance/conflicts/r1" };
+    const { router } = renderApp("/alerts", meWith("alerts.view", "finance.view"), serve((_request, url) => {
+      if (url.pathname === "/api/alerts/a1/") return Response.json(conflict);
+      if (url.pathname === "/api/alerts/a2/") return Response.json({ ...TLS, link: "//elsewhere.example/x", delivery: {} });
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("button", { name: "Server example-1 is down" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Two reports claim one version" }));
+    const link = panel.getByRole("link", { name: "Resolve conflict" });
+    expect(link).toHaveAttribute("href", "/finance/conflicts/r1");
+    await user.click(link);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/finance/conflicts/r1"));
+  });
+
+  it("never follows an alert link that is not a path of this panel", async () => {
+    const user = userEvent.setup();
+    renderApp("/alerts", meWith("alerts.view"), serve((_request, url) =>
+      url.pathname === "/api/alerts/a2/" ? Response.json({ ...TLS, link: "//elsewhere.example/x", delivery: {} }) : undefined));
+    await user.click(await screen.findByRole("button", { name: TLS.text }));
+    const panel = within(await screen.findByRole("dialog", { name: TLS.text }));
+    expect(panel.queryByRole("link")).toBeNull();
   });
 
   it("offers no way to open, resolve, delete or export an alert", async () => {
