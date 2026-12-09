@@ -6,6 +6,9 @@ from . import views
 urlpatterns = [
     path("crm/options/", views.OptionsView.as_view(), name="crm-options"),
     path("crm/prospects/", views.ProspectListView.as_view(), name="crm-prospects"),
+    # PR C3: the list's pill counts and the assignee picker
+    path("crm/prospects/counts/", views.ProspectCountsView.as_view(), name="crm-prospects-counts"),
+    path("crm/assignees/", views.AssigneesView.as_view(), name="crm-assignees"),
     path("crm/prospects/assign/", views.ProspectBulkAssignView.as_view(), name="crm-prospects-assign"),
     path("crm/prospects/lookup/", views.ProspectLookupView.as_view(), name="crm-prospects-lookup"),
     path("crm/prospects/<uuid:pk>/", views.ProspectDetailView.as_view(), name="crm-prospect"),

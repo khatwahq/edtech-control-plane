@@ -366,10 +366,12 @@ def test_an_activity_cannot_complete_another_prospects_follow_up(sales):
     assert _activities(mine) == []
 
 
-def test_a_lost_prospect_takes_activities_but_no_stage_move_and_no_next_follow_up(sales):
+def test_a_lost_prospect_takes_no_activity_no_stage_move_and_no_next_follow_up(sales):
+    """A lost prospect allows only Reopen (test_lost.py covers every path)."""
     prospect = make_prospect(sales.user)
     sales.send("post", f"/api/crm/prospects/{prospect.pk}/lost/", {"reason": "price", "version": 1})
-    assert _log(sales, prospect, kind="call", outcome="busy").status_code == 201
+    plain = _log(sales, prospect, kind="call", outcome="busy")
+    assert (plain.status_code, error_of(plain)) == (409, "prospect_lost")
     moved = _log(sales, prospect, kind="call", outcome="busy", stage="contacted", version=2)
     assert (moved.status_code, error_of(moved)) == (409, "prospect_lost")
     tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
@@ -378,6 +380,7 @@ def test_a_lost_prospect_takes_activities_but_no_stage_move_and_no_next_follow_u
     )
     assert (nxt.status_code, error_of(nxt)) == (409, "prospect_lost")
     assert FollowUp.objects.filter(prospect=prospect).count() == 0  # guard: unscoped-ok: test
+    assert [a.kind for a in _activities(prospect)] == ["lost"]
 
 
 def test_a_viewer_cannot_log(clock):

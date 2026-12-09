@@ -1,0 +1,288 @@
+import type { RowSelectionState, SortingState } from "@tanstack/react-table";
+import { Contact, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router";
+
+import { CrmDataTable, type ColumnDef } from "@/components/crm/CrmDataTable";
+import { FilterDrawer, type FilterGroup } from "@/components/crm/FilterDrawer";
+import { ListToolbar } from "@/components/crm/ListToolbar";
+import { PageHeader } from "@/components/crm/PageHeader";
+import { SelectionBar } from "@/components/crm/SelectionBar";
+import { StatusPills } from "@/components/crm/StatusPills";
+import { ViewButton } from "@/components/crm/ViewButton";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FormError } from "@/components/ui/field";
+import { QueryError } from "@/components/ui/query-error";
+import { RelativeDay } from "@/components/ui/when";
+import { hasPermission } from "@/features/auth/permissions";
+import { useMe } from "@/features/auth/useMe";
+import { formatExact, formatInstantDay } from "@/lib/datetime";
+import { useFilterSet } from "@/lib/useFilterSet";
+
+import { crmErrorText } from "./codes";
+import {
+  type Prospect, type ProspectFilters, useGetAssigneesQuery, useGetCrmOptionsQuery, useGetProspectCountsQuery,
+  useGetProspectsQuery, useLookupProspectsMutation,
+} from "./crmApi";
+import { looksLikeContact, maySearchAsYouType, shortTime } from "./format";
+import { FollowUpStatusPill, StageBadge } from "./look";
+import { AssignDialog } from "./PipelineDialogs";
+import { ProspectEditor } from "./ProspectForm";
+
+// Only list filters, never a contact: a phone number or an email address goes through the POST lookup (§2.6, §7).
+const FILTERS = [
+  "search", "stage", "assignee", "source", "subject", "next", "lost_reason", "include_closed",
+  "created_from", "created_to", "activity_from", "activity_to", "sort",
+] as const;
+type Values = Record<(typeof FILTERS)[number], string>;
+type DrawerField = Exclude<keyof Values, "search" | "sort">;
+
+/** The columns the server sorts by (§7: last activity, next follow-up, created, name), as its `sort` names them. */
+const SORTABLE: Record<string, string> = {
+  name: "name", next_follow_up: "next_follow_up", last_activity_at: "last_activity_at", created_at: "created_at",
+};
+
+/**
+ * Below this window width Source and Subject start hidden (the Columns menu shows them again), so "Next follow-up" fits
+ * beside the sidebar without scrolling sideways (the Supervisor's 01:35 fix: at 1440 it was cut at the edge).
+ */
+const WIDE = 1600;
+
+/** A lost prospect allows only Reopen (docs/design/crm.md §2.2): it is never selected for a bulk assignment. */
+const selectable = (prospect: Prospect) => prospect.stage !== "lost";
+
+function sortingOf(sort: string): SortingState {
+  if (!sort) return [];
+  const desc = sort.startsWith("-");
+  return [{ id: desc ? sort.slice(1) : sort, desc }];
+}
+
+/**
+ * Which pill a URL is: a stage, or one of the views across stages ("All open", "Mine", "No next step"). A next
+ * follow-up status other than "none" chosen in the drawer is no pill.
+ */
+function pillOf({ stage, assignee, next }: Values): string {
+  if (stage) return next ? "" : stage;
+  if (next === "none") return "none";
+  if (next) return "";
+  return assignee === "me" ? "mine" : "open";
+}
+
+function NextFollowUp({ prospect }: { prospect: Prospect }) {
+  const next = prospect.next_follow_up;
+  if (!next) return <span className="text-gray-500">No next step</span>;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <FollowUpStatusPill status={next.status} />
+      <span className="text-xs text-gray-500"><RelativeDay value={next.due_on} />{next.due_time ? `, ${shortTime(next.due_time)}` : ""}</span>
+    </div>
+  );
+}
+
+/**
+ * Prospects (`/crm`; docs/design/crm.md §6, §7), the Deal CRM's AllLeads and MyLeads: the hero, the pills with the
+ * server's scoped counts, the search (name and brand; a phone or email is an exact POST lookup, never in the URL), the
+ * filter drawer and the sort (in the URL), the table paged by the server (50 at most), and Assign for the selected rows
+ * (crm.assign only; a lost row cannot be selected). No phone or email column, no export, no bulk delete, no "select all
+ * matching".
+ */
+export function ProspectsPage() {
+  const me = useMe();
+  const navigate = useNavigate();
+  const canManage = hasPermission(me, "crm.manage");
+  const canAssign = hasPermission(me, "crm.assign", "all");
+  const readsAll = hasPermission(me, "crm.view", "all") || hasPermission(me, "crm.manage", "all");
+  const { values, page, apply, setPage } = useFilterSet(FILTERS);
+  const options = useGetCrmOptionsQuery().currentData;
+  const people = useGetAssigneesQuery(undefined, { skip: !readsAll && !canAssign }).currentData?.results;
+
+  // the lookup: its value stays in this component's state, its answer too; neither reaches the URL or the store
+  const [lookup, setLookup] = useState<string | null>(null);
+  const [found, setFound] = useState<Prospect[] | null>(null);
+  const [lookupError, setLookupError] = useState<unknown>(null);
+  const [runLookup, lookupState] = useLookupProspectsMutation();
+  async function search(text: string) {
+    if (!looksLikeContact(text)) {
+      setLookup(null); setFound(null); setLookupError(null);
+      apply({ search: text });
+      return;
+    }
+    setLookup(text); setFound(null); setLookupError(null);
+    if (values.search) apply({ search: "" });
+    const request = runLookup(text.includes("@") ? { email: text } : { phone: text });
+    const result = await request;
+    request.reset(); // neither the number nor the answer is kept in the store
+    if (result.error) setLookupError(result.error);
+    else setFound(result.data.results);
+  }
+  function clearLookup() {
+    setLookup(null); setFound(null); setLookupError(null);
+  }
+
+  const filters: ProspectFilters = { ...values, page };
+  const prospects = useGetProspectsQuery(filters, { skip: lookup !== null });
+  // the pills' counts: the search and the drawer apply; the pills' own filters (stage, next, "Mine") do not
+  const countFilters: ProspectFilters = { ...values, stage: "", next: "", include_closed: "", sort: "", assignee: values.assignee === "me" ? "" : values.assignee };
+  const counts = useGetProspectCountsQuery(countFilters).currentData;
+
+  const rows: Prospect[] = useMemo(
+    () => (lookup !== null ? found ?? [] : prospects.currentData?.results ?? []),
+    [lookup, found, prospects.currentData],
+  );
+  const [selection, setSelection] = useState<RowSelectionState>({});
+  const listKey = JSON.stringify([values, page, lookup]);
+  useEffect(() => setSelection({}), [listKey]);
+  const chosen = rows.filter((prospect) => selection[prospect.id] && selectable(prospect));
+
+  const stages = options?.stages;
+  const openStages = (stages ?? []).filter((stage) => stage.kind === "open" && (stage.is_active || (counts?.stages[stage.slug] ?? 0) > 0));
+  const keep = values.assignee === "me" ? "" : values.assignee;
+  const pills = [
+    { value: "open", name: "All open", count: counts?.open, filter: { stage: "", next: "", assignee: keep } },
+    { value: "mine", name: "Mine", count: counts?.mine, filter: { stage: "", next: "", assignee: "me" } },
+    { value: "none", name: "No next step", count: counts?.no_next_step, filter: { stage: "", next: "none", assignee: keep } },
+    ...openStages.map((stage) => ({ value: stage.slug, name: stage.name, count: counts?.stages[stage.slug], filter: { stage: stage.slug, next: "", assignee: keep } })),
+    { value: "lost", name: "Lost", count: counts?.stages.lost, filter: { stage: "lost", next: "", assignee: keep } },
+    { value: "converted", name: "Converted", count: counts?.stages.converted, filter: { stage: "converted", next: "", assignee: keep } },
+  ];
+
+  const filterGroups: FilterGroup<DrawerField>[] = [
+    {
+      title: "Pipeline",
+      fields: [
+        { name: "stage", label: "Stage", placeholder: "Any open stage", options: (stages ?? []).map((stage) => [stage.slug, stage.name]) },
+        { name: "include_closed", label: "Lost and converted", placeholder: "Not included", options: [["true", "Included"]] },
+        { name: "lost_reason", label: "Lost reason", placeholder: "Any reason", options: (options?.lost_reasons ?? []).map((reason) => [reason.slug, reason.name]) },
+      ],
+    },
+    {
+      title: "People and source",
+      fields: [
+        {
+          name: "assignee", label: "Assignee", placeholder: "Anyone",
+          // a person or "unassigned" only at scope all (§7); under own every visible prospect is the caller's
+          options: readsAll ? [["me", "Me"], ["unassigned", "Unassigned"], ...(people ?? []).filter((person) => person.id !== me?.id).map((person) => [person.id, person.name] as [string, string])] : [["me", "Me"]],
+        },
+        { name: "source", label: "Source", placeholder: "Any source", options: (options?.sources ?? []).map((source) => [source.slug, source.name]) },
+        { name: "subject", label: "Subject", placeholder: "Part of the subject", kind: "text" },
+      ],
+    },
+    {
+      title: "Follow-ups and dates",
+      fields: [
+        { name: "next", label: "Next follow-up", placeholder: "Any", options: [["none", "No next step"], ["upcoming", "Upcoming"], ["due", "Due"], ["overdue", "Overdue"]] },
+        { name: "created_from", to: "created_to", label: "Created between", kind: "daterange" },
+        { name: "activity_from", to: "activity_to", label: "Last activity between", kind: "daterange" },
+      ],
+    },
+  ];
+  const drawerValues = Object.fromEntries(filterGroups.flatMap((group) => group.fields)
+    .flatMap((field) => ("to" in field ? [field.name, field.to] : [field.name]))
+    .map((name) => [name, values[name]])) as Record<DrawerField, string>;
+
+  const columns = useMemo<ColumnDef<Prospect, unknown>[]>(() => [
+    {
+      id: "name",
+      accessorFn: (prospect) => prospect.name,
+      meta: { label: "Name" },
+      header: "Name",
+      cell: ({ row: { original: prospect } }) => (
+        <div className="text-left w-40 font-medium">
+          <Link to={`/crm/${prospect.id}`} className="text-primary hover:underline break-words">{prospect.name}</Link>
+        </div>
+      ),
+    },
+    { id: "brand", accessorFn: (prospect) => prospect.brand_name || "—", meta: { label: "Brand", hideable: true }, header: "Brand", enableSorting: false },
+    {
+      id: "stage", meta: { label: "Stage", hideable: true }, header: "Stage", enableSorting: false,
+      cell: ({ row: { original: prospect } }) => <StageBadge slug={prospect.stage} stages={stages} />,
+    },
+    { id: "assignee", accessorFn: (prospect) => prospect.assignee_name ?? "Unassigned", meta: { label: "Assignee", hideable: true }, header: "Assignee", enableSorting: false },
+    {
+      id: "source", meta: { label: "Source", hideable: true, hiddenBelow: WIDE }, header: "Source", enableSorting: false,
+      accessorFn: (prospect) => options?.sources.find((source) => source.slug === prospect.source)?.name ?? prospect.source ?? "—",
+    },
+    { id: "subject", accessorFn: (prospect) => prospect.subject || "—", meta: { label: "Subject", hideable: true, hiddenBelow: WIDE }, header: "Subject", enableSorting: false },
+    {
+      id: "next_follow_up", accessorFn: (prospect) => prospect.next_follow_up?.due_on ?? "", meta: { label: "Next follow-up", hideable: true }, header: "Next follow-up",
+      cell: ({ row: { original: prospect } }) => <NextFollowUp prospect={prospect} />,
+    },
+    {
+      id: "last_activity_at", accessorFn: (prospect) => prospect.last_activity_at ?? "", meta: { label: "Last activity", hideable: true }, header: "Last activity",
+      cell: ({ row: { original: prospect } }) => <span className="whitespace-nowrap">{prospect.last_activity_at ? formatExact(prospect.last_activity_at) : "—"}</span>,
+    },
+    {
+      id: "created_at", accessorFn: (prospect) => prospect.created_at, meta: { label: "Created", hideable: true }, header: "Created",
+      cell: ({ row: { original: prospect } }) => <span className="whitespace-nowrap">{formatInstantDay(prospect.created_at)}</span>,
+    },
+    {
+      id: "actions", header: "Actions", enableSorting: false,
+      cell: ({ row }) => <ViewButton onClick={() => void navigate(`/crm/${row.original.id}`)} />,
+    },
+  ], [stages, options, navigate]);
+
+  const filtered = Boolean(values.search || Object.values(drawerValues).some(Boolean));
+  const empty = lookup === null && !filtered && prospects.currentData?.count === 0 && pillOf(values) === "open";
+  const sorting = sortingOf(values.sort);
+
+  return (
+    <section className="container min-w-0">
+      <PageHeader title="Prospects" />
+      <div className="mt-4">
+        <StatusPills aria-label="Prospect views" selectedStage={lookup !== null ? "" : pillOf(values)}
+          onStageChange={(value) => {
+            const pill = pills.find((candidate) => candidate.value === value);
+            if (!pill) return;
+            clearLookup();
+            apply(pill.filter);
+          }}
+          stages={pills.map(({ value, name, count }) => ({ value, name, count }))} />
+      </div>
+
+      <div className="flex flex-col h-full">
+        <ListToolbar aria-label="Search prospects" placeholder="Name or brand; a phone or email: press Enter"
+          value={lookup ?? values.search} onSearch={(text) => void search(text)}
+          searchAsYouType={maySearchAsYouType}
+          actions={canManage && <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} />}
+          filter={<FilterDrawer groups={filterGroups} values={drawerValues} onApply={apply} count={prospects.currentData?.count} />} />
+        {lookup !== null && (
+          <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+            <Contact className="h-4 w-4" aria-hidden="true" />
+            <span>{lookupState.isLoading ? "Looking up the exact phone number or email…" : "Exact match on a phone number or email, among the prospects you may see."}</span>
+            <Button variant="ghost" size="sm" className="ms-auto h-7 space-x-1" onClick={clearLookup}>
+              <X className="h-3.5 w-3.5" aria-hidden="true" /><span>Clear</span>
+            </Button>
+            <div className="basis-full"><FormError message={lookupError ? crmErrorText(lookupError) : null} /></div>
+          </div>
+        )}
+        {empty ? (
+          <EmptyState icon={Contact} title="No prospects yet"
+            description={canManage ? "Add the first prospect: a teacher you are talking to." : "Prospects assigned to you show here."}
+            action={canManage ? <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} /> : undefined} />
+        ) : (
+          <CrmDataTable label="Prospects" noun="prospects" data={rows} columns={columns} getRowId={(prospect) => prospect.id}
+            selectable={canAssign} canSelect={selectable} rowLabel={(prospect) => prospect.name} selection={selection} onSelectionChange={setSelection}
+            sorting={sorting}
+            onSortingChange={(next) => {
+              const first = next[0];
+              apply({ sort: first && SORTABLE[first.id] ? `${first.desc ? "-" : ""}${SORTABLE[first.id]}` : "" });
+            }}
+            loading={lookup !== null ? found === null && !lookupError : !prospects.currentData && !prospects.isError}
+            fetching={lookup !== null ? lookupState.isLoading : prospects.isFetching}
+            error={lookup === null && prospects.isError && <QueryError title="Could not load prospects" error={prospects.error} retry={prospects.refetch} />}
+            count={lookup !== null ? rows.length : prospects.currentData?.count}
+            page={lookup !== null ? 1 : page} onPage={setPage}
+            hasPrevious={lookup === null && Boolean(prospects.currentData?.previous)}
+            hasNext={lookup === null && Boolean(prospects.currentData?.next)} />
+        )}
+      </div>
+
+      {canAssign && (
+        <SelectionBar count={chosen.length} noun={["prospect", "prospects"]} onClear={() => setSelection({})}>
+          <AssignDialog bulk prospects={chosen} onDone={() => setSelection({})} />
+        </SelectionBar>
+      )}
+    </section>
+  );
+}

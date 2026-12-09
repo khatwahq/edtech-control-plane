@@ -7,6 +7,8 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | --- | --- | --- | --- |
 | ``/api/crm/options/`` | crm.view, crm.manage or crm.assign | | |
 | ``/api/crm/prospects/`` | crm.view or crm.manage | crm.manage (create) | |
+| ``/api/crm/prospects/counts/`` (PR C3, the pills) | crm.view or crm.manage | | |
+| ``/api/crm/assignees/`` (PR C3, the picker) | crm.assign, or a reader at scope all | | |
 | ``/api/crm/prospects/<id>/`` | crm.view or crm.manage | | crm.manage |
 | ``/api/crm/prospects/<id>/stage/``, ``lost/``, ``reopen/`` | | crm.manage | |
 | ``/api/crm/prospects/<id>/assign/`` | | crm.assign | |
@@ -29,15 +31,18 @@ duplicate check is recorded as refused. There is no DELETE: a prospect is lost, 
 
 from __future__ import annotations
 
-from django.db.models import F, Q
+from datetime import date
+
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.exceptions import NotFound, Throttled, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, Throttled, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models import StaffUser
 from core.querysets import ALL
 from rbac import services as rbac
 
@@ -47,9 +52,12 @@ from .exceptions import StaleVersion
 from .models import (
     CONTACT_FIELDS,
     DONE,
+    DUE,
     LOST,
     OPEN_STATUSES,
+    OVERDUE,
     PROSPECT_READERS,
+    UPCOMING,
     WON,
     ActivityKind,
     FollowUp,
@@ -65,12 +73,15 @@ from .throttles import ContactThrottle
 SEARCH_MAX = 100
 # the list's sorts (§7); a prospect with no activity yet sorts last either way
 SORTS = {
-    "created_at": F("created_at").asc(),
-    "-created_at": F("created_at").desc(),
-    "name": F("name").asc(),
-    "-name": F("name").desc(),
-    "last_activity_at": F("last_activity_at").asc(nulls_last=True),
-    "-last_activity_at": F("last_activity_at").desc(nulls_last=True),
+    "created_at": (F("created_at").asc(),),
+    "-created_at": (F("created_at").desc(),),
+    "name": (F("name").asc(),),
+    "-name": (F("name").desc(),),
+    "last_activity_at": (F("last_activity_at").asc(nulls_last=True),),
+    "-last_activity_at": (F("last_activity_at").desc(nulls_last=True),),
+    # the next open follow-up's due date and time (``with_next_followup``); a prospect with none sorts last
+    "next_follow_up": (F("next_due_on").asc(nulls_last=True), F("next_due_time").asc(nulls_first=True)),
+    "-next_follow_up": (F("next_due_on").desc(nulls_last=True), F("next_due_time").desc(nulls_last=True)),
 }
 
 
@@ -106,7 +117,7 @@ def reader_key(user) -> str:
 
 
 def visible(user):
-    return Prospect.objects.for_user(user, reader_key(user)).select_related("assignee")
+    return Prospect.objects.for_user(user, reader_key(user)).select_related("assignee", "created_by")
 
 
 def _throttle(request, view) -> None:
@@ -157,27 +168,91 @@ def _sets_contact(data: dict) -> bool:
     return any(data.get(field) for field in CONTACT_FIELDS)
 
 
+NEXT_STATUSES = ("none", UPCOMING, DUE, OVERDUE)
+DATE_FILTERS = {  # a Cairo date, inclusive on both ends (§7: created between, last activity between)
+    "created_from": "created_at__date__gte",
+    "created_to": "created_at__date__lte",
+    "activity_from": "last_activity_at__date__gte",
+    "activity_to": "last_activity_at__date__lte",
+}
+
+
+def _open_followups():
+    # guard: unscoped-ok: a correlated subquery over the follow-ups of prospects already narrowed by for_user
+    return FollowUp.objects.filter(prospect=OuterRef("pk")).open()
+
+
+def with_next_followup(prospects):
+    """Each prospect's next open follow-up (the earliest due: by date, an untimed one first), as ``next_due_on`` and
+    ``next_due_time``, for the list's column and its sort."""
+    earliest = _open_followups().order_by("due_on", F("due_time").asc(nulls_first=True), "created_at", "id")
+    return prospects.annotate(
+        next_due_on=Subquery(earliest.values("due_on")[:1]),
+        next_due_time=Subquery(earliest.values("due_time")[:1]),
+    )
+
+
+def _next_status(prospects, wanted: str, now):
+    """§7's "next follow-up status": ``none`` (no open follow-up: "No next step"), ``overdue`` (one is overdue),
+    ``due`` (one is due, none overdue) or ``upcoming`` (every open one is still upcoming)."""
+    if wanted not in NEXT_STATUSES:
+        raise ValidationError({"next": [f"One of {', '.join(NEXT_STATUSES)}."]})
+    has = {status: Exists(_open_followups().filter(status_filter(status, now))) for status in (DUE, OVERDUE)}
+    if wanted == "none":
+        return prospects.filter(~Exists(_open_followups()))
+    if wanted == OVERDUE:
+        return prospects.filter(has[OVERDUE])
+    if wanted == DUE:
+        return prospects.filter(has[DUE] & ~has[OVERDUE])
+    return prospects.filter(Exists(_open_followups()) & ~has[DUE] & ~has[OVERDUE])
+
+
+def _date(name: str, value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValidationError({name: ["A date, YYYY-MM-DD."]}) from None
+
+
 class ProspectListView(_ProspectView):
-    def get(self, request):
+    @classmethod
+    def narrow(cls, request, prospects):
+        """The search and the drawer's filters that are not the pills' own (§7): source, assignee, subject, lost
+        reason, created between, last activity between. Every one runs on the caller's scoped queryset."""
         params = request.query_params
-        prospects = visible(request.user)
-        if stage := params.get("stage"):
-            prospects = prospects.filter(stage_id=stage)
-        elif params.get("include_closed") != "true":
-            prospects = prospects.exclude(stage_id__in=[WON, LOST])  # §6: lost and converted have their own pills
         if source := params.get("source"):
             prospects = prospects.filter(source_id=source)
         if assignee := params.get("assignee"):
-            prospects = self._by_assignee(request, prospects, assignee)
+            prospects = cls._by_assignee(request, prospects, assignee)
         if search := params.get("search", "").strip()[:SEARCH_MAX]:
             prospects = prospects.filter(Q(name__icontains=search) | Q(brand_name__icontains=search))
+        if subject := params.get("subject", "").strip()[:SEARCH_MAX]:
+            prospects = prospects.filter(subject__icontains=subject)
+        if reason := params.get("lost_reason"):
+            prospects = prospects.filter(lost_reason_id=reason)
+        for name, lookup in DATE_FILTERS.items():
+            if value := params.get(name):
+                prospects = prospects.filter(**{lookup: _date(name, value)})
+        return prospects
+
+    def get(self, request):
+        params = request.query_params
+        prospects = self.narrow(request, visible(request.user))
+        if stage := params.get("stage"):
+            prospects = prospects.filter(stage_id=stage)
+        elif params.get("include_closed") != "true" and not params.get("lost_reason"):
+            prospects = prospects.exclude(stage_id__in=[WON, LOST])  # §6: lost and converted have their own pills
+        now = timezone.now()
+        if wanted := params.get("next"):
+            prospects = _next_status(prospects, wanted, now)
         sort = params.get("sort", "-created_at")
         if sort not in SORTS:
             raise ValidationError({"sort": [f"One of {', '.join(SORTS)}."]})
-        prospects = prospects.order_by(SORTS[sort], "id")
+        prospects = with_next_followup(prospects).order_by(*SORTS[sort], "id")
         paginator = Pages()
         page = paginator.paginate_queryset(prospects, request, view=self)
-        return paginator.get_paginated_response(s.ProspectSerializer(page, many=True).data)
+        rows = s.ProspectSerializer(page, many=True, context={"now": now}).data
+        return paginator.get_paginated_response(rows)
 
     @staticmethod
     def _by_assignee(request, prospects, assignee: str):
@@ -206,6 +281,44 @@ class ProspectListView(_ProspectView):
         # guard: unscoped-ok: the row this request just created (the creator may have assigned it away)
         created = Prospect.objects.select_related("assignee").get(pk=prospect.pk)
         return Response(s.ProspectSerializer(created).data, status=status.HTTP_201_CREATED)
+
+
+class ProspectCountsView(_ProspectView):
+    """The list's pill counts in one answer (§6, §7), on the caller's scoped queryset (§9.2), never on all prospects.
+    The search and the drawer's filters apply (``ProspectListView.narrow``); the pills' own filters (stage, next
+    follow-up status, closed stages) do not, since each pill sets them. ``stages``: every stage's slug with its count;
+    ``open``: "All open"; ``mine``: open and assigned to the caller; ``no_next_step``: open with no open follow-up."""
+
+    def get(self, request):
+        rows = ProspectListView.narrow(request, visible(request.user)).order_by()
+        by_stage = dict(rows.values_list("stage_id").annotate(n=Count("id")).values_list("stage_id", "n"))
+        # guard: unscoped-ok: reference data (the pipeline's stages), the same for every CRM reader
+        stages = {slug: by_stage.get(slug, 0) for slug in Stage.objects.values_list("slug", flat=True)}
+        open_rows = rows.exclude(stage_id__in=[WON, LOST])
+        totals = open_rows.aggregate(
+            open=Count("id"),
+            mine=Count("id", filter=Q(assignee=request.user)),
+            no_next_step=Count("id", filter=~Exists(_open_followups())),
+        )
+        return _no_store(Response({"stages": stages, **totals}))
+
+
+class AssigneesView(APIView):
+    """The people a prospect can be assigned to (they hold ``crm.view`` now: check 2 of §4.1), for the Assign dialog
+    and the drawer's person filter: id and name only. For ``crm.assign`` holders and readers at scope ``all`` (who may
+    filter by a person, §7); the service checks every assignment again."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS, "crm.assign")]
+
+    def get(self, request):
+        held = rbac.effective_permissions(request.user)
+        if held.get("crm.assign") != ALL and held.get(reader_key(request.user)) != ALL:
+            raise PermissionDenied
+        # guard: unscoped-ok: staff names for a picker, to crm.assign holders and readers at scope all only
+        people = StaffUser.objects.filter(is_active=True).order_by("name", "id")
+        rows = [person for person in people if "crm.view" in rbac.effective_permissions(person)]
+        return _no_store(Response({"results": s.AssigneeSerializer(rows, many=True).data}))
 
 
 class ProspectDetailView(_ProspectView):
@@ -317,8 +430,10 @@ class ProspectLookupView(_ProspectView):
         _throttle(request, self)
         field, value = ("email", data["email"]) if data.get("email") else ("phone", data["phone"])
         found = services.find_by_contact(field, value).values_list("pk", flat=True)
-        rows = visible(request.user).filter(pk__in=list(found)).order_by("-created_at", "id")[: Pages.page_size]
-        return _no_store(Response({"results": s.ProspectSerializer(rows, many=True).data}))
+        rows = with_next_followup(visible(request.user).filter(pk__in=list(found)))
+        rows = rows.order_by("-created_at", "id")[: Pages.page_size]
+        context = {"now": timezone.now()}
+        return _no_store(Response({"results": s.ProspectSerializer(rows, many=True, context=context).data}))
 
 
 class ProspectRevealView(_ProspectView):

@@ -42,6 +42,12 @@ so ``own`` would not show it to them). Reassigning a prospect moves its open fol
 assignee to the new one, in the same transaction; marking it lost cancels its open follow-ups.
 
 Audit details of activities and follow-ups: ids, kinds and flags only, never an activity's text or a follow-up's title.
+
+**A lost prospect allows only Reopen** (§2.2: ``lost`` → reopen is its one transition). Editing it, logging an activity
+or a note on it, setting a follow-up on it, assigning it (one, or in a bulk assignment, which is then refused as a
+whole) and revealing its contacts answer 409 ``prospect_lost``, recorded as refused. The refusal comes after the
+authorization checks and the version check, on the locked row, before anything is written. Moving its stage or marking
+it lost again answers 409 ``prospect_lost`` as before (not recorded). A converted prospect is not affected.
 """
 
 from __future__ import annotations
@@ -61,7 +67,7 @@ from core.querysets import ALL, OWN
 from rbac import services as rbac
 
 from . import contacts
-from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
+from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     BODY_MAX,
     CONTACT_FIELDS,
@@ -324,6 +330,7 @@ def update_prospect(actor, prospect: Prospect, *, changes: dict, version: int | 
         prospect = _lock([prospect.pk])[prospect.pk]
         _require_manage(permissions, actor, prospect)
         _check_version(version, prospect.version)
+        _require_not_lost(prospect)
         rbac.require_session(actor, request)
         fields = sorted(name for name in TEXT_FIELDS if name in changes and getattr(prospect, name) != changes[name])
         if "source" in changes and (changes["source"] or None) != prospect.source_id:
@@ -473,6 +480,8 @@ def assign(actor, items: list[tuple], *, assignee_id, bulk: bool = False, reques
                 _check_rule_3(permissions, actor, held, prospect)
         for pk, prospect in rows.items():
             _check_version(versions[pk], prospect.version)
+        for prospect in rows.values():
+            _require_not_lost(prospect)  # one lost prospect refuses the whole request
         new_id = target.pk if target else None
         # step 2a, after every prospect: the open follow-ups assigned to the previous assignee move with them (§2.4)
         moves = Q()
@@ -525,11 +534,9 @@ def reveal(actor, prospect: Prospect, *, field: str, request=None) -> str:
         raise ValidationError({"field": [f"One of {', '.join(CONTACT_FIELDS)}."]})
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
-        # guard: unscoped-ok: the prospect the view found through for_user; scope checked again just below
-        prospect = Prospect.objects.filter(pk=prospect.pk).first()
-        if prospect is None:
-            raise NotFound("This prospect no longer exists.", "not_found")
+        prospect = _lock([prospect.pk])[prospect.pk]
         _require_manage(permissions, actor, prospect)
+        _require_not_lost(prospect)  # to call a lost prospect back, reopen it first (§2.2)
         rbac.require_session(actor, request)
         value = contacts.unseal(prospect, field)
         if value is None:
@@ -615,6 +622,7 @@ def log_activity(
             _check_version(version, prospect.version)
         if done is not None:
             _check_version(completes[1], done.version)
+        _require_not_lost(prospect)
         now = timezone.now()
         values = _check_activity(data, now)
         if stage is not None:
@@ -624,7 +632,6 @@ def log_activity(
             _require_followup_open(done)
         if next_followup is not None:
             followup_values = _check_followup(next_followup, now)
-            _require_not_lost(prospect)
         rbac.require_session(actor, request)
         activity = _append_activity(actor, prospect, values, request)
         if stage is not None:
@@ -646,8 +653,9 @@ def add_note(actor, prospect: Prospect, *, body: str, request=None) -> ProspectA
 
 
 def _require_not_lost(prospect: Prospect) -> None:
+    """A lost prospect allows only Reopen: every other write on it, and the reveal, is refused and recorded."""
     if prospect.stage_id == LOST:
-        raise Conflict("This prospect is lost: reopen it first.", "prospect_lost")
+        raise AuditedConflict("This prospect is lost: reopen it first.", "prospect_lost")
 
 
 def _require_followup_open(followup: FollowUp) -> None:
@@ -744,8 +752,8 @@ def set_followup(actor, prospect: Prospect, *, data: dict, request=None) -> Foll
         prospect = _lock([prospect.pk])[prospect.pk]
         _require_manage(permissions, actor, prospect)
         assignee = _followup_assignee(permissions, actor, prospect, target)
-        values = _check_followup(data, timezone.now())
         _require_not_lost(prospect)
+        values = _check_followup(data, timezone.now())
         rbac.require_session(actor, request)
         return _create_followup(actor, prospect, assignee, values, request)
 

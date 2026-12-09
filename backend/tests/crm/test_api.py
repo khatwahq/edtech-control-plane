@@ -82,7 +82,7 @@ def test_no_crm_route_takes_a_contact_in_its_url():
     from tests.guards.runtime_checks import _walk
 
     paths = [path for path, _ in _walk(get_resolver().url_patterns) if "crm/" in path]
-    assert len(paths) == 18  # C1: 10; C2: 8 (timeline, activities, notes, follow-ups and their actions)
+    assert len(paths) == 20  # C1: 10; C2: 8 (timeline, activities, notes, follow-ups and their actions); C3: 2
     assert [path for path in paths if any(word in path for word in ("phone", "whatsapp", "email"))] == []
 
 
