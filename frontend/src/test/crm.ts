@@ -1,5 +1,6 @@
 import type { Me } from "@/lib/api/api";
 import type { CrmOptions, FollowUp, Prospect, ProspectDetail, Activity } from "@/features/crm/crmApi";
+import type { FollowUpCounts, FollowUpReminders } from "@/features/crm/followUpsApi";
 
 /** Invented CRM test data: "Sample Prospect" names and +20 100 000 xxxx numbers, never a real person's. */
 
@@ -73,6 +74,15 @@ export const FOLLOW_UPS: FollowUp[] = [
   },
 ];
 
+/** "My follow-ups" (PR C5): the pills' counts and the strip from 9 Dec 2026 (a Wednesday), today first. */
+export const FOLLOW_UP_COUNTS: FollowUpCounts = {
+  tabs: { overdue: 1, today: 2, upcoming: 4, done: 7 },
+  days: ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15"]
+    .map((date, index) => ({ date, count: [2, 1, 0, 0, 3, 0, 0][index]!, today: index === 0 })),
+};
+
+export const NO_REMINDERS: FollowUpReminders = { attention: 0, to_remind: [] };
+
 export const PEOPLE = { results: [{ id: "u1", name: "Op Erator" }, { id: "u2", name: "Sample Seller" }] };
 
 /** A staff user with these CRM permissions, each at its scope. */
@@ -100,6 +110,12 @@ export function crmServer(override: (request: Request, url: URL) => Response | u
       return Response.json({ count: rows.length, next: null, previous: null, results: rows });
     }
     if (get && url.pathname === "/api/crm/prospects/p1/follow-ups/") return Response.json({ results: FOLLOW_UPS });
+    if (get && url.pathname === "/api/crm/follow-ups/reminders/") return Response.json(NO_REMINDERS);
+    if (get && url.pathname === "/api/crm/follow-ups/counts/") return Response.json(FOLLOW_UP_COUNTS);
+    if (get && url.pathname === "/api/crm/follow-ups/") {
+      const rows = url.searchParams.get("tab") === "done" ? [FOLLOW_UPS[1]!] : [FOLLOW_UPS[0]!];
+      return Response.json({ count: rows.length, next: null, previous: null, results: rows });
+    }
     if (url.pathname === "/api/auth/logout/") return new Response(null, { status: 204 });
     return undefined;
   };

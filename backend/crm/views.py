@@ -20,6 +20,9 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/prospects/<id>/follow-ups/`` (PR C2) | crm.view or crm.manage | crm.manage | |
 | ``/api/crm/follow-ups/`` ("My follow-ups", PR C2) | crm.view or crm.manage | | |
 | ``/api/crm/follow-ups/<id>/complete/``, ``reschedule/``, ``cancel/`` (PR C2) | | crm.manage | |
+| ``/api/crm/follow-ups/counts/`` (PR C5, the pills and the 7-day strip) | crm.view or crm.manage | | |
+| ``/api/crm/follow-ups/reminders/`` (PR C5, the sidebar badge and the toasts) | crm.view or crm.manage | | |
+| ``/api/crm/follow-ups/<id>/reminded/`` (PR C5, mine only) | | crm.view or crm.manage | |
 
 Activities and follow-ups follow their prospect: found through ``for_user`` under the same reader permission, so one
 of a prospect the caller may not see answers 404. No answer about them carries a contact.
@@ -52,11 +55,13 @@ from .exceptions import StaleVersion
 from .models import (
     CONTACT_FIELDS,
     DONE,
+    DONE_TAB,
     DUE,
     LOST,
     OPEN_STATUSES,
     OVERDUE,
     PROSPECT_READERS,
+    TABS,
     UPCOMING,
     WON,
     ActivityKind,
@@ -67,6 +72,8 @@ from .models import (
     Source,
     Stage,
     status_filter,
+    strip_days,
+    tab_filter,
 )
 from .throttles import ContactThrottle
 
@@ -593,10 +600,28 @@ class ProspectFollowUpsView(_ProspectView):
         return _no_store(Response(_followups([row], request)[0], status=status.HTTP_201_CREATED))
 
 
+def _assigned_rows(request):
+    """The follow-ups "My follow-ups" lists, before its status, tab or day: ``?assignee=`` ``me`` (default); at scope
+    ``all`` also ``anyone`` or a staff user's id ("Overdue, everyone", §5.3). Always within the caller's scope."""
+    rows = visible_followups(request.user)
+    assignee = request.query_params.get("assignee", "me")
+    if assignee == "me":
+        return rows.filter(assignee=request.user)
+    if rbac.effective_permissions(request.user).get(reader_key(request.user)) != ALL:
+        raise ValidationError({"assignee": ["Only 'me' at your scope."]})
+    if assignee == "anyone":
+        return rows
+    try:
+        return rows.filter(assignee_id=s.serializers.UUIDField().to_internal_value(assignee))
+    except s.serializers.ValidationError:
+        raise ValidationError({"assignee": ["'me', 'anyone' or a staff user's id."]}) from None
+
+
 class MyFollowUpsView(APIView):
     """ "My follow-ups" (§5.3): the follow-ups assigned to the caller on prospects the caller may see. ``?status=``
-    ``open`` (default: upcoming, due and overdue), ``upcoming``, ``due``, ``overdue``, ``done`` or ``cancelled``.
-    ``?assignee=`` ``me`` (default); at scope ``all`` also ``anyone`` or a staff user's id ("Overdue, everyone")."""
+    ``open`` (default: upcoming, due and overdue), ``upcoming``, ``due``, ``overdue``, ``done`` or ``cancelled``;
+    or (PR C5) ``?tab=`` ``overdue``, ``today``, ``upcoming`` or ``done`` (``tab_filter``), or ``?day=`` a date: the
+    open ones due that Cairo day (the 7-day strip). ``?assignee=`` as ``_assigned_rows``."""
 
     def get_permissions(self):
         return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
@@ -604,19 +629,16 @@ class MyFollowUpsView(APIView):
     def get(self, request):
         params = request.query_params
         now = timezone.now()
-        rows = visible_followups(request.user)
-        assignee = params.get("assignee", "me")
-        if assignee == "me":
-            rows = rows.filter(assignee=request.user)
-        elif rbac.effective_permissions(request.user).get(reader_key(request.user)) != ALL:
-            raise ValidationError({"assignee": ["Only 'me' at your scope."]})
-        elif assignee != "anyone":
-            try:
-                rows = rows.filter(assignee_id=s.serializers.UUIDField().to_internal_value(assignee))
-            except s.serializers.ValidationError:
-                raise ValidationError({"assignee": ["'me', 'anyone' or a staff user's id."]}) from None
+        rows = _assigned_rows(request)
         wanted = params.get("status", "open")
-        if wanted == "open":
+        if day := params.get("day"):
+            rows = rows.open().filter(due_on=_date("day", day)).order_by(*FollowUp._meta.ordering)
+        elif tab := params.get("tab"):
+            if tab not in TABS:
+                raise ValidationError({"tab": ["One of overdue, today, upcoming, done."]})
+            rows = rows.filter(tab_filter(tab, now))
+            rows = rows.order_by("-done_at", "-id") if tab == DONE_TAB else rows.order_by(*FollowUp._meta.ordering)
+        elif wanted == "open":
             rows = rows.open().order_by(*FollowUp._meta.ordering)
         elif wanted in (*OPEN_STATUSES, DONE, "cancelled"):
             rows = rows.filter(status_filter(wanted, now))
@@ -627,6 +649,68 @@ class MyFollowUpsView(APIView):
         paginator = Pages()
         page = paginator.paginate_queryset(rows, request, view=self)
         return _no_store(paginator.get_paginated_response(_followups(page, request)))
+
+
+def followup_counts(rows, now) -> dict:
+    """The tab counts and the 7-day strip of ``rows`` (already scoped and narrowed to an assignee), at ``now``: each
+    open tab and ``done`` as ``tab_filter`` decides it; each strip day the open follow-ups due that Cairo day."""
+    tabs = rows.aggregate(**{tab: Count("id", filter=tab_filter(tab, now)) for tab in TABS})
+    days = strip_days(now)
+    by_day = dict(
+        rows.open()
+        .filter(due_on__gte=days[0], due_on__lte=days[-1])
+        .order_by()
+        .values_list("due_on")
+        .annotate(n=Count("id"))
+    )
+    strip = [{"date": day.isoformat(), "count": by_day.get(day, 0), "today": day == days[0]} for day in days]
+    return {"tabs": tabs, "days": strip}
+
+
+class FollowUpCountsView(APIView):
+    """ "My follow-ups" pills and its 7-day strip (PR C5), with the list's ``?assignee=``: counted on the caller's
+    scoped follow-ups only, never on all of them (§7, §9.2)."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        return _no_store(Response(followup_counts(_assigned_rows(request), timezone.now())))
+
+
+REMIND_MAX = 5  # at most this many toasts from one poll
+
+
+class FollowUpRemindersView(APIView):
+    """The sidebar's poll (PR C5, §5.2), for the caller only: ``attention``, how many of MY follow-ups are due or
+    overdue (the badge), and ``to_remind``, my due ones whose toast no panel has shown yet (``reminded_at`` empty), at
+    most five, earliest first. The client marks each reminded (``reminded/``) before it shows a toast."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        now = timezone.now()
+        mine = visible_followups(request.user).filter(assignee=request.user)
+        attention = mine.filter(status_filter(DUE, now) | status_filter(OVERDUE, now)).count()
+        due = mine.filter(status_filter(DUE, now), reminded_at__isnull=True).order_by(*FollowUp._meta.ordering)
+        rows = list(due[:REMIND_MAX])
+        return _no_store(Response({"attention": attention, "to_remind": _followups(rows, request)}))
+
+
+class FollowUpRemindedView(APIView):
+    """Marks one of MY follow-ups reminded (PR C5): ``{"show": true}`` for the first caller only, ``false`` for every
+    later one (another tab, another device, a retry). A follow-up of someone else, or of a prospect the caller may not
+    see, answers 404. Not audited: not a security event."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def post(self, request, pk):
+        followup = visible_followups(request.user).filter(pk=pk, assignee=request.user).first()
+        if followup is None:
+            raise NotFound
+        return _no_store(Response({"show": services.mark_reminded(request.user, followup)}))
 
 
 class _FollowUpWrite(APIView):

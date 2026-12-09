@@ -2,12 +2,17 @@ import { useEffect, useState } from "react";
 import { Outlet } from "react-router";
 
 import { useMe } from "@/features/auth/useMe";
+import { useFollowUpReminders } from "@/features/crm/useFollowUpReminders";
 
 import { Header } from "./Header";
+import { FOLLOW_UPS_PATH, visibleNavItems } from "./navigation";
 import { Sidebar } from "./Sidebar";
 
 export function AppShell() {
   const me = useMe();
+  // the in-app reminders poll only while "My follow-ups" is shown to this user; they also show each due one's toast
+  const followUps = visibleNavItems(me).some((item) => item.to === FOLLOW_UPS_PATH);
+  const attention = useFollowUpReminders(followUps);
   const [isSidebarOpen, setIsSidebarOpen] = useState(
     () => !window.matchMedia?.("(max-width: 1024px)").matches,
   );
@@ -33,7 +38,8 @@ export function AppShell() {
 
   return (
     <section className="min-h-screen">
-      <Sidebar me={me} collapsed={!isSidebarOpen} />
+      <Sidebar me={me} collapsed={!isSidebarOpen}
+        counts={{ [FOLLOW_UPS_PATH]: { value: attention, label: `${attention} due or overdue` } }} />
       <Header me={me} isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
       <main className={`transition-all duration-300 ${isSidebarOpen ? "pl-64" : "pl-20"} py-16`}>
         <Outlet context={me} />
