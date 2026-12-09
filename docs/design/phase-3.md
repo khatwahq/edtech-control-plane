@@ -396,7 +396,16 @@ client (DATA_MODEL.md, `client_suspended`).
 for example a suspend of a client the panel shows as `suspended` whose server is not suspended, or an un-suspend of
 an `active` client whose server is. It is the same §4 action with the same ceremony (`clients.suspend`, a written
 reason, step-up, all Owners notified, Telegram); the status stays or becomes the target, and the new file settles
-the difference (§3.5).
+the difference (§3.5). Another example (PR #27 re-verify): with no verified installed payload, a server that reports
+not suspended and a client that is `active` leave a hold only through an un-suspend of the already-active client,
+which needs `clients.suspend`; a `features.manage` holder without it cannot return such a client to its package.
+
+**As built (PR 3i):** SECURITY_AND_PERMISSIONS.md §6.2o, PHASES.md "From: Phase 3 PR 3i". The status changes only
+through these actions (409 `use_suspend_action` on a plain edit); one undecided action per client at a time.
+"The client's current package" is, as built, its **newest signed file's set** (the latest intent: a file signed after
+the installed or confirmed one, even one not yet confirmed or one that failed), falling back to the base when there is
+no newer file: a pending change never blocks a suspension, and the un-suspension restores that change rather than the
+older confirmed set (PR 3i review; `features.signer.intent_of`).
 
 ### 4.2 What a suspended platform does (decision 29)
 
@@ -432,7 +441,10 @@ server is outside this design's protection, as everywhere else.
 - If delivery fails, the client shows **"suspension pending"** with an alert, and the panel retries. It reports a
   suspension as done only on the installer's `installed` result and, once §3.6 (2) exists, the server reporting
   `suspended: true`.
-- Audit: `client.suspended` / `client.unsuspended` (reason, file version, actor), plus §3.7's file events.
+- Audit: `client.suspended` / `client.unsuspended` (reason, file version, actor), plus §3.7's file events. As built:
+  the reason's text is never audited (`reason_given`; the text stays on the signing request and in the Owners'
+  notice), and the file version, known only after the signer's hold, is in `features.file_signed` (same request id)
+  and in `client.suspension_confirmed` (request, kind, file version) when every server installed it.
 
 ## 5. One-click deploy of a tagged release (C1)
 

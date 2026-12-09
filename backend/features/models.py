@@ -30,6 +30,7 @@ from fleet.models import Client
 
 PERMISSION = "features.manage"
 SIGN = "features.sign"  # decision 36 (S1): turn a client's chosen set into a signed file
+SUSPEND = "clients.suspend"  # design/phase-3.md §4 (PR 3i): a suspend or un-suspend request
 READERS = (PERMISSION, SIGN)  # who may read requests and files (with a client reader)
 
 
@@ -141,10 +142,11 @@ class SigningKey(BaseModel):
 class SigningRequest(BaseModel):
     """A request to sign a features file for a client (design/signer.md §4). ``web`` writes it (a person's ``sign``,
     after a fresh step-up checked at that moment); the system writes ``renewal``; the host command ``features_key
-    rotate`` writes ``rotation`` (P-ROT, design/signer.md §6.2); ``suspend`` and ``unsuspend`` come with the CLIENT LOCK
-    epic's suspension, 3i). The Celery argument is its id only. The signer
-    re-reads it, re-checks everything (``features.signer``) and alone writes ``hold_started_at``, ``risky``, the
-    outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a step-up)."""
+    rotate`` writes ``rotation`` (P-ROT, design/signer.md §6.2); ``suspend`` and ``unsuspend`` are written by the
+    suspension (``features.suspension``, PR 3i), with the client's status, in one transaction. The Celery argument is
+    its id only. The signer re-reads it, re-checks everything (``features.signer``) and alone writes
+    ``hold_started_at``, ``risky``, the outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a
+    step-up)."""
 
     class Kind(models.TextChoices):
         SIGN = "sign"
@@ -196,7 +198,9 @@ class SigningRequest(BaseModel):
 class FeatureFile(BaseModel):
     """A signed features file (design/phase-3.md §3.5): the exact bytes the platform verifies (``content``: signed,
     not secret), their sha256 and what they say. Written by the signer only, with its ``SignEvent``, in one
-    transaction. ``version`` is unique per client and always increases. ``signed`` until 3h delivers it."""
+    transaction. ``version`` is unique per client and always increases. ``signed`` until it is delivered
+    (``deployments.delivery``, PR 3h): ``delivered`` once an installer saw it, ``confirmed`` once every server of the
+    client in service confirmed it (older files ``superseded``), ``failed`` when an installer refused it."""
 
     class State(models.TextChoices):
         SIGNED = "signed"
@@ -312,6 +316,8 @@ class SignEvent(BaseModel):
         ROTATION_CONFIRMED = "features.rotation_confirmed"
         ROTATION_FAILED = "features.rotation_failed"
         ROTATION_FINISHED = "features.rotation_finished"
+        RENEWAL_REQUESTED = "features.renewal_requested"  # the host command features_renew (PR 3h)
+        MAC_KEY_RETIRED = "features.mac_key_retired"  # features_key mac-retired (design/signer.md §6.4 step 4)
 
     class Actor(models.TextChoices):
         HOST = "host"

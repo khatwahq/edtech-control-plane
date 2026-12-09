@@ -2,6 +2,7 @@
 
 import ast
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -119,6 +120,7 @@ def test_catalog_is_exactly_what_is_built():
         "clients.view",
         "clients.manage",
         "clients.business_metrics",
+        "clients.suspend",
         "servers.view",
         "servers.manage",
         "monitoring.limits",
@@ -134,6 +136,15 @@ def test_catalog_is_exactly_what_is_built():
         "deploy.uat",
         "deploy.live",
         "deploy.approve",
+        "crm.view",
+        "crm.manage",
+        "crm.assign",
+        "crm.erase",
+        "pipeline.configure",
+        "finance.view",
+        "finance.manage",
+        "finance.record_payment",
+        "finance.revenue",
     }
 
 
@@ -582,7 +593,8 @@ def probe(address, domain):
 
 
 # 14. the features signer (decision 36): SIGN_KEK is read in exactly one module, and the Ed25519 API for features files
-# is imported by features.signer only (remote.keys has it for the SSH keys)
+# is imported by features.signer only (remote.keys has it for the SSH keys, finance.report_signature to verify the
+# monthly report)
 
 
 def _settings_module(path) -> bool:
@@ -609,6 +621,14 @@ def test_only_the_signer_imports_the_ed25519_api():
     assert importers == s.ED25519_IMPORTERS
 
 
+def test_finance_verifies_monthly_reports_and_never_holds_a_private_key():
+    """design/finance.md §2.3: the panel only verifies; a report key's private half never exists in the panel."""
+    source = _read(s.BACKEND_ROOT / "finance" / "report_signature.py")
+    assert "Ed25519PublicKey" in source and "PrivateKey" not in source and ".sign(" not in source
+    for path in s.finance_python_files():
+        assert "Ed25519PrivateKey" not in _read(path), path
+
+
 def test_proof_sign_kek_and_ed25519_guards_catch_bad_examples():
     assert s.reads_sign_kek("from django.conf import settings\nx = settings.SIGN_KEK\n")
     assert s.reads_sign_kek("import os\nx = os.environ.get('SIGN_KEK')\n")
@@ -617,3 +637,74 @@ def test_proof_sign_kek_and_ed25519_guards_catch_bad_examples():
     assert s.imports_ed25519("from cryptography.hazmat.primitives.asymmetric import ed25519\n")
     assert s.imports_ed25519("import cryptography.hazmat.primitives.asymmetric.ed25519 as e\n")
     assert not s.imports_ed25519("from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n")
+
+
+# finance: integers of minor units, and no rate the contract does not carry (design/finance.md §3.3, §9.5) --------
+
+
+def test_finance_has_no_float():
+    files = list(s.finance_python_files())
+    assert any(p.name == "models.py" for p in files) and any("migrations" in p.parts for p in files)
+    assert [v for path in files for v in s.scan_finance_floats(_read(path), path)] == []
+
+
+def test_server_cost_history_has_no_float():
+    """The server cost history lives in fleet (written by its cost endpoint, PR F3) and feeds finance's cost per month:
+    the same rule as finance, on its model, its writer and its migrations."""
+    fleet = s.BACKEND_ROOT / "fleet"
+    migrations = sorted((fleet / "migrations").glob("000[78]_server_cost_*.py"))
+    files = [fleet / "models.py", fleet / "services.py", *migrations]
+    assert len(files) == 4 and all(path.is_file() for path in files), files
+    assert [v for path in files for v in s.scan_finance_floats(_read(path), path)] == []
+
+
+def test_finance_writes_no_rate_and_settings_hold_none():
+    from django.conf import settings
+
+    files = list(s.finance_python_files())
+    assert [v for path in files for v in s.scan_finance_literal_rates(_read(path), path)] == []
+    assert [name for name in dir(settings) if re.search(r"COMMISSION|FINANCE|RATE_BP", name)] == []
+
+
+def test_proof_finance_float_guard_catches_bad_examples():
+    bad = (
+        "x = 0.5\n"
+        "y = float(amount)\n"
+        "class M(models.Model):\n"
+        "    a = models.FloatField()\n"
+        "from django.db.models import FloatField\n"
+        "b = FloatField()\n"
+    )
+    lines = sorted(int(v.split(":")[1]) for v in s.scan_finance_floats(bad, Path("finance/bad.py")))
+    assert lines == [1, 2, 4, 6], lines
+    assert s.scan_finance_floats("x = 5\ny = Decimal(amount)\nz = int(v)\n", Path("finance/ok.py")) == []
+
+
+def test_proof_finance_rate_guard_catches_bad_examples():
+    bad = (
+        "rate_bp = 500\n"  # 1
+        "DEFAULT_COMMISSION_RATE: int = 250\n"  # 2
+        "rate_bp = models.PositiveIntegerField(default=500, null=True)\n"  # 3
+        "fields = [('rate_bp', models.PositiveIntegerField(default=500))]\n"  # 4
+        "CommissionTerms.objects.create(rate_bp=500)\n"  # 5
+        "terms = {'rate_bp': 500}\n"  # 6
+        "rate = data.get('rate_bp', 500)\n"  # 7
+        "rate = terms.rate_bp or 500\n"  # 8
+        "rate = 500 if terms.rate_bp is None else terms.rate_bp\n"  # 9
+        "minimum_minor = 100000\n"  # 10
+        "tiers = [{'from_minor': 0, 'rate_bp': 300}]\n"  # 11
+        "rate = getattr(terms, 'rate_bp', 500)\n"  # 12
+    )
+    lines = sorted({int(v.split(":")[1]) for v in s.scan_finance_literal_rates(bad, Path("finance/bad.py"))})
+    assert lines == list(range(1, 13)), lines
+    ok = (
+        "MAX_BASIS_POINTS = 10_000\n"
+        "rate_bp = WholeNumber(min_value=0, max_value=MAX_BASIS_POINTS, required=False, allow_null=True)\n"
+        "version = models.PositiveIntegerField(default=1)\n"
+        "MAX_TIERS = 10\n"
+        "c = models.CheckConstraint(condition=Q(rate_bp__lte=MAX_BASIS_POINTS) | Q(cap_minor__gte=0), name='n')\n"
+        "q = models.Q(('minimum_minor__gte', 0), ('rate_bp__lte', 10000), _connector='OR')\n"
+        "rate = terms.rate_bp\n"
+        "if terms.rate_bp is None:\n    pass\n"
+    )
+    assert s.scan_finance_literal_rates(ok, Path("finance/ok.py")) == []

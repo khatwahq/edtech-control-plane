@@ -52,9 +52,14 @@ STEP_UP_PURPOSES = {
     "features.manage": "create, edit, archive or restore a feature package, or choose a client's package",
     "features.sign": "ask the signer to sign a client's chosen features set (decision 36)",
     "features.hold_cancel": "cancel a held or waiting features signing request (Owner; decision 36)",
+    "features.deliver": "deliver a client's signed features file to its servers over SSH (PR 3h)",
+    "clients.suspend": "suspend or un-suspend a client (PR 3i)",
     "deploy.request": "request a deployment of a release to a client's servers (PR 3f)",
     "deploy.confirm": "confirm a deployment after its dry-run, typing the client's slug (PR 3f)",
     "deploy.reconcile": "re-run a lost or unclear deployment (PR 3f)",
+    "finance.contract": "record a client's contract, a new contract version or its end (design/finance.md §7.2)",
+    "finance.report_key": "trust, retire or revoke a server's monthly report key (design/finance.md §2.3, §7.2)",
+    "finance.payment": "record a client's payment or refund, or reverse one (design/finance.md §1.3, §7.2)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 

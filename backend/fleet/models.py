@@ -9,8 +9,12 @@ Rows are archived, never deleted through the application. Every edit names the `
 
 from __future__ import annotations
 
+from datetime import date
+from zoneinfo import ZoneInfo
+
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
@@ -294,6 +298,95 @@ class MaintenanceWindow(BaseModel):
             ),
             models.CheckConstraint(condition=Q(planned_end__gt=models.F("started_at")), name="fleet_maintenance_ends"),
         ]
+
+
+# --- a server's cost history (design/finance.md §1.6, PR F3) ----------------------------------------------------------
+
+CAIRO = ZoneInfo("Africa/Cairo")  # the business calendar: a change takes effect on a Cairo day
+COST_HISTORY_READERS = ("servers.costs", "finance.view")  # who may read it (the views narrow servers.costs further)
+
+
+def cairo_day(moment) -> date:
+    """The Cairo calendar day of an aware ``moment``."""
+    return timezone.localdate(moment, CAIRO)
+
+
+class CostHistoryAppendOnly(Exception):
+    """An attempt to change or delete a row of a server's cost history."""
+
+
+class ServerCostChangeQuerySet(ScopedQuerySet):
+    """Append-only: no update and no delete through any queryset (the database refuses them too, migration 0008)."""
+
+    scope_permissions = frozenset(COST_HISTORY_READERS)
+
+    def update(self, **kwargs):
+        raise CostHistoryAppendOnly("a server's cost history is never updated: record a new change")
+
+    def delete(self):
+        raise CostHistoryAppendOnly("a server's cost history is never deleted")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise CostHistoryAppendOnly("a server's cost history is never updated: record a new change")
+
+    def update_or_create(self, *args, **kwargs):
+        raise CostHistoryAppendOnly("a server's cost history is never updated: record a new change")
+
+    def _raw_delete(self, using):
+        raise CostHistoryAppendOnly("a server's cost history is never deleted")
+
+
+class ServerCostChange(BaseModel):
+    """One change of what a server costs, from ``effective_on`` (a Cairo day) until the next change (design/finance.md
+    §1.6). **Append-only**: the model, its queryset and database triggers (migration 0008) refuse every update and
+    delete. Written only by ``services.set_cost`` (the existing ``POST /api/servers/<id>/cost/``), in the same
+    transaction as the server's three cost fields; migration 0008 recorded one row per server that existed then, from
+    its cost at that time, dated the server's creation (Cairo).
+
+    The three cost fields are copied exactly as the server holds them (``amount``: decimal, 2 places; null: no cost
+    from that day). The conversion to minor units of the currency happens once, in finance's ``ServerCostMonth``,
+    where the one rounding of a row happens (design/finance.md §9.5). ``provider`` and ``plan`` are copied from the
+    server at the time. ``sequence`` is 1, 2, ... per server (the database checks it, and that ``effective_on`` never
+    goes back), so two changes on one day keep their order: the later one is in force from that day."""
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="cost_changes")
+    sequence = models.PositiveIntegerField()
+    effective_on = models.DateField()
+    amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, blank=True, default="")
+    period = models.CharField(max_length=5, choices=Server.CostPeriod.choices, blank=True, default="")
+    provider = models.CharField(max_length=100, blank=True, default="")
+    plan = models.CharField(max_length=100, blank=True, default="")
+    # null: recorded by the migration's backfill, not by a person
+    changed_by = models.ForeignKey(
+        "accounts.StaffUser", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    objects = ScopedManager.from_queryset(ServerCostChangeQuerySet)()
+
+    class Meta:
+        ordering = ["server_id", "sequence"]
+        constraints = [
+            models.UniqueConstraint(fields=["server", "sequence"], name="fleet_cost_change_sequence"),
+            models.CheckConstraint(condition=Q(sequence__gte=1), name="fleet_cost_change_sequence_positive"),
+            models.CheckConstraint(
+                condition=Q(amount__isnull=True, currency="", period="")
+                | (Q(amount__isnull=False, amount__gte=0) & ~Q(currency="") & ~Q(period="")),
+                name="fleet_cost_change_complete",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.server_id} #{self.sequence}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise CostHistoryAppendOnly("a server's cost history is never updated: record a new change")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise CostHistoryAppendOnly("a server's cost history is never deleted")
 
 
 class ServerCredentialQuerySet(ScopedQuerySet):

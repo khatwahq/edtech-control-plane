@@ -114,5 +114,6 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "deploy.request": "Request a deployment of a release to a client's servers",
   "deploy.confirm": "Confirm a deployment after its dry-run",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",
+  "features.deliver": "Deliver a features file to a client's servers",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };

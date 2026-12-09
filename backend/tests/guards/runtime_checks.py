@@ -33,6 +33,9 @@ UNAUTHENTICATED_ALLOWLIST: dict[str, str] = {
     "an invitation the invited email and a new password",
     "/hooks/report/": "the agent's report (observability O2): a per-server report token, stored hashed, checked "
     "before the body is read; 204 or an error code, nothing read back (design/observability.md §5)",
+    "/hooks/monthly/": "the signed monthly report (design/finance.md §2.1): the same per-server report token and "
+    "source-address rule as /hooks/report/, then an Ed25519 signature by the server's trusted key; 204 or an error "
+    "code, nothing read back",
 }
 
 METHODS = ("get", "head", "options", "post", "put", "patch", "delete", "trace")

@@ -17,7 +17,7 @@ counters, and nothing in it must survive a restart.
         ┌────────────┴─────────────────────────────────────────┐
         │ edge: Caddy (TLS) on the control-plane VPS           │
         │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
-        │  hooks.<domain>     /hooks/github/ , /hooks/report/  (public, signed or token)
+        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/  (public, signed or token)
         │  registry.<domain>  Zot image registry               (public, client servers pull)
         │  portal.<domain>    Teacher Panel (later)            (public, client users)
         └────────────┬─────────────────────────────────────────┘
@@ -47,12 +47,12 @@ so code review stays mandatory.
 | `rbac` | permission catalog (code), `Role`, `RolePermission`, `UserRole`, grant and separation-of-duty rules | — |
 | `audit` | `AuditEvent` (append-only, hash-chained), `audit.record()`, the off-host shipper | nothing else writes the table |
 | `crm` | `Client`, `Contact`, `PipelineStage`, `Note`, `Todo`, `Activity`, `Reminder` | servers, money |
-| `commercial` | `Contract`, `SupportPeriod` (policy + pin), `Subscription`, `Payment` (manual) | gateways (decision 5) |
+| `finance` (replaces the planned `commercial`; design/finance.md) | `Contract`, `ContractVersion` and `CommissionTerms` (append-only, PR F1); later the monthly report, invoices, payments (manual), server cost history and the revenue dashboard (PRs F2 to F8). Writes only its own tables and, through `fleet.services`, the client's mirrored contract dates. `SupportPeriod` stays with `fleet` (`support_until`, `support_policy`) | gateways (decision 5); any outbound call (decision 18); suspending a client (it only proposes one: it never imports `features`, `remote` or `deployments`, import-linter) |
 | `fleet` | `Server`, `ServerCredential`, `HealthSample`, `BackupSignal`, `ServerFileSet` | SSH itself |
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
 | `deployments` | `DeployJob`, `Deployment`, `DeploymentStep`, `DeployEvent` (built in phase 3 PR 3f): pre-checks, the deploy state machine, exit-code map, verify and reconcile. Its ssh-side tasks are `remote.deploy_jobs` (the ssh-worker), which call it; it never imports `remote` (import-linter) | opening SSH; seeing the registry password |
-| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly three functions: `deploy`, `dry_run`, `bootstrap`; a fourth, `install_features` (decision 25), is **TODO(3h)**, not built (PHASES.md). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
+| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly four functions: `deploy`, `dry_run`, `bootstrap` and `install_features` (decision 25, PR 3h). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
@@ -138,8 +138,8 @@ plane has its own whitelist too, so a bug on one side alone is not enough.
   (reconcile, WORKFLOWS.md §2.4), and reads each run's output. Reading the files by
   hand is a human task ([BREAK_GLASS.md](BREAK_GLASS.md) §3). A reconcile uses only `dry_run` and `deploy`, so the surface below stays
   `{deploy, dry_run, bootstrap}`. Decision 25 adds one function, `install_features` (`features install`, the signed
-  file on stdin, design/phase-3.md §3.6). **TODO(3h): `install_features` is not built** (PR 3e left it out, with no
-  stub): when it is added, the tests below cover it too.
+  file on stdin, design/phase-3.md §3.6), built in PR 3h: the literal command with no argument, the file's bytes
+  (at most 65 536) from the database on stdin, and only the one result line read back. The tests below cover it.
 - SSH library: `asyncssh` 2.24.2, pinned with hashes (PR 3e), imported only by `remote/transport.py` (an
   import-linter contract and the network guard). Host key pinned per server, Ed25519 only; the address and pin are
   re-read from the database at connect time. No pin, a running 1-hour hold (SECURITY_AND_PERMISSIONS.md §4.1) or a
@@ -181,6 +181,7 @@ audit event**, whatever the result.
 | Identity | a GitHub App on the platform repo only: `contents: read`, `metadata: read`; webhook event `release`. GHCR read for the mirror: see OPEN_QUESTIONS.md Q4 |
 | Webhook | `POST https://hooks.<domain>/hooks/github/`; verify `X-Hub-Signature-256` with `hmac.compare_digest` on the raw body **before** parsing; reject → 401 + audit; drop repeated `X-GitHub-Delivery`; body ≤ 1 MB; only enqueues `release.sync(tag)`, returns 202 |
 | Agent report (as built, O2) | `POST https://<HOOKS_DOMAIN>/hooks/report/` (the edge serves only this path on that host, bodies ≤ 64 KB, no IP allowlist); a per-server report token checked before the body, from the server's registered IP only; one live report per server per 50 s, and 600 a minute in total for requests without a valid token, in Django; a strict schema; `204` with no body (design/observability.md §5, SECURITY_AND_PERMISSIONS.md §6.2g). O3: each live report is evaluated against the alert rules (design/observability.md §6.3) inside the same transaction. O5: the business values of a report from the client's business source server go to `BusinessDay` only (read with `clients.business_metrics`), never to the sample or `ServerHealth` |
+| Monthly report (as built, F2) | `POST https://<HOOKS_DOMAIN>/hooks/monthly/` (the edge serves it next to `/hooks/report/`, bodies ≤ 32 KB); the agent's report token and source rule, then 10 requests per server an hour; an Ed25519 signature by the server's trusted report key over `edtech-monthly/1\n` + the payload, kept as signed; a strict schema of integer minor units; `204` with no body. Inbound only: no new outbound destination (design/finance.md §2, SECURITY_AND_PERMISSIONS.md §6.2q) |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
 ## 6. Notifications

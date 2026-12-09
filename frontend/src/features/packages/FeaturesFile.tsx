@@ -21,13 +21,19 @@ import { formatExact } from "@/lib/datetime";
 
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
-import { refusalText } from "./refusals";
+import { deliveryText, refusalText } from "./refusals";
+import { fileStateLabel } from "./fileStateLabel";
 import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
 import {
+  type Deliveries,
+  type Delivery,
+  type DeliveryServer,
   type FeatureFile,
   type RequestState,
   type SigningRequest,
   useCancelSigningRequestMutation,
+  useDeliverFileMutation,
+  useGetDeliveriesQuery,
   useGetFeatureFilesQuery,
   useGetSignableQuery,
   useGetSigningRequestsQuery,
@@ -50,13 +56,6 @@ const STATE_VARIANTS: Record<RequestState, "secondary" | "orange" | "success" | 
   cancelled: "silver",
 };
 
-const FILE_STATE_LABELS: Record<string, string> = {
-  signed: "Signed, not delivered",
-  delivered: "Delivered",
-  confirmed: "Confirmed by the server",
-  superseded: "Superseded",
-  failed: "Failed",
-};
 
 /** A request still undecided: the lists are re-read every few seconds until the signer decides it. */
 const UNDECIDED: RequestState[] = ["pending", "held"];
@@ -90,7 +89,7 @@ export function RequestStateText({ row }: { row: SigningRequest }) {
         </span>
       );
     case "signed":
-      return <span>Signed <RelativeTime value={row.decided_at} now={now} />. Not delivered yet: delivery comes with 3h.</span>;
+      return <span>Signed <RelativeTime value={row.decided_at} now={now} />. Its delivery is shown in the signed files below.</span>;
     case "refused":
       return <span>Refused: {refusalText(row.refusal)}</span>;
     case "cancelled":
@@ -171,7 +170,7 @@ function SignDialog({ clientId, clientName, catalog }: { clientId: string; clien
           <DialogDescription>
             The panel&apos;s signer signs the chosen set into a features file. A file that removes a feature or changes
             suspension waits in a hold first, every Owner is told, and any Owner may cancel it. You will be asked for a
-            fresh code from your authenticator app. Nothing is delivered to the client&apos;s server yet.
+            fresh code from your authenticator app. Delivering the signed file to the client&apos;s servers is a separate step.
           </DialogDescription>
           <SignForm clientId={clientId} catalog={catalog} onDone={() => setOpen(false)} />
         </DialogContent>
@@ -291,12 +290,101 @@ function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
   ];
 }
 
+/** The deliveries of a file to a server, newest first. */
+function deliveriesOf(deliveries: Deliveries | undefined, fileId: string, serverId: string): Delivery[] {
+  return (deliveries?.results ?? [])
+    .filter((row) => row.file === fileId && row.server === serverId)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+const DELIVERY_VARIANTS: Record<Delivery["state"], "secondary" | "orange" | "success" | "destructive" | "silver"> = {
+  queued: "secondary",
+  running: "secondary",
+  confirmed: "success",
+  refused: "destructive",
+  unknown: "orange",
+  failed: "destructive",
+};
+
+/** One server's delivery of one file, in words: the newest attempt decides, and it says why when it did not confirm. */
+export function DeliveryState({ row, now, version }: { row: Delivery | undefined; now: Date; version: number }) {
+  if (!row) return <span className="text-muted-foreground">Not delivered</span>;
+  let label: string;
+  let detail: ReactNode = null;
+  switch (row.state) {
+    case "queued":
+    case "running":
+      label = "Delivering";
+      break;
+    case "confirmed":
+      label = `Confirmed v${row.reported_version ?? version}`;
+      detail = row.confirmed_via === "report" ? "Confirmed by the server's report." : null;
+      break;
+    case "refused":
+      label = row.result === "server_cannot_receive_features" ? "Server cannot receive yet" : "Refused";
+      detail = row.result === "server_cannot_receive_features" ? deliveryText(row.result) : (
+        <>{deliveryText(row.result)}{row.installer_reason ? <> Reason given: <code>{row.installer_reason}</code>.</> : null}</>
+      );
+      break;
+    case "unknown":
+      label = "Unknown";
+      detail = deliveryText(row.result);
+      break;
+    default:
+      label = "Failed";
+      detail = deliveryText(row.result);
+  }
+  return (
+    <>
+      <Badge variant={DELIVERY_VARIANTS[row.state] ?? "secondary"}>{label}</Badge>
+      {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
+      <span className="block text-xs text-muted-foreground" title={row.requested_by ?? undefined}>
+        {TRIGGER_LABELS[row.trigger]}, <RelativeTime value={row.finished_at ?? row.started_at ?? row.created_at} now={now} />
+      </span>
+    </>
+  );
+}
+
+const TRIGGER_LABELS: Record<Delivery["trigger"], string> = {
+  manual: "Sent by a person",
+  renewal: "Sent by the renewal",
+  renewal_retry: "Sent again by the renewal",
+  hold_release: "Sent when its hold ended",
+  suspension_retry: "Sent again until the suspension is done",
+};
+
+/** What a server reports of its own file; nothing when it reports none (the agent does not report it everywhere yet). */
+function Reported({ server }: { server: DeliveryServer }) {
+  const reported = server.reported;
+  if (!reported) return null;
+  const days = reported.days_left;
+  return (
+    <li>
+      <span className="font-medium">{server.label}</span> reports version <span className="tabular-nums">{reported.version}</span>
+      {reported.valid ? "" : ", not valid"}
+      {reported.suspended ? ", suspended" : ""}
+      {days !== null ? <>, <span className="tabular-nums">{days}</span> {days === 1 ? "day" : "days"} left</> : null}.
+    </li>
+  );
+}
+
+/** The newest file the Deliver button may send: signed or delivered, not a rotation's, not yet confirmed everywhere. */
+function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined): { file: FeatureFile; servers: DeliveryServer[] } | undefined {
+  const newest = [...files].sort((a, b) => b.version - a.version)[0];
+  if (!newest || newest.rotation || !["signed", "delivered"].includes(newest.state) || !deliveries) return undefined;
+  const servers = deliveries.servers;
+  const open = servers.filter((server) => deliveriesOf(deliveries, newest.id, server.id)[0]?.state !== "confirmed");
+  const busy = servers.some((server) => ["queued", "running"].includes(deliveriesOf(deliveries, newest.id, server.id)[0]?.state ?? ""));
+  return open.length > 0 && !busy ? { file: newest, servers: open } : undefined;
+}
+
 /**
- * The files list in the client sheet, condensed the same way: "File" holds the version, its state, the package and
- * the enabled feature count; "Validity" holds when it was issued, when it expires and the signing key (short; the
- * whole fingerprint on hover).
+ * The files list in the client sheet, condensed to two columns for the sheet's width: "File" holds the version, its
+ * state, the package, the enabled feature count, when it was issued, when it expires and the signing key (short; the
+ * whole fingerprint on hover); "Delivery" holds, per server of the client in service, its newest delivery of the file
+ * and what the server reports of its own file.
  */
-function fileColumns(now: Date): ColumnDef<FeatureFile, unknown>[] {
+function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<FeatureFile, unknown>[] {
   return [
     {
       id: "file", accessorKey: "version", meta: { label: "File" }, header: "File",
@@ -304,31 +392,125 @@ function fileColumns(now: Date): ColumnDef<FeatureFile, unknown>[] {
         const file = row.original;
         const count = file.enabled.length;
         return (
-          <div className="max-w-[12rem] space-y-1">
+          <div className="min-w-[10rem] max-w-[13rem] space-y-1">
             <p className="font-medium">Version <span className="tabular-nums">{file.version}</span></p>
-            <p className="text-xs">{FILE_STATE_LABELS[file.state] ?? file.state}</p>
+            <p className="text-xs">{fileStateLabel(file, deliveries)}</p>
             <p className="text-xs text-muted-foreground">
               {file.package_name ? `${file.package_name}, version ${file.package_version}` : "A custom set"}
               {" · "}<span className="tabular-nums">{count}</span> {count === 1 ? "feature" : "features"}
             </p>
+            <p className="text-xs">Issued <RelativeTime value={file.issued_at} now={now} /></p>
+            <p className="text-xs">Expires <RelativeTime value={file.expires_at} now={now} /></p>
+            <p className="whitespace-nowrap text-xs">Key <code title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
           </div>
         );
       },
     },
     {
-      id: "validity", accessorKey: "issued_at", meta: { label: "Validity", hideable: true }, header: "Validity",
+      id: "delivery", accessorKey: "state", meta: { label: "Delivery", hideable: true }, header: "Delivery",
+      enableSorting: false,
       cell: ({ row }) => {
         const file = row.original;
+        if (!deliveries) return <span className="text-xs text-muted-foreground">—</span>;
+        if (file.rotation) return <span className="text-xs text-muted-foreground">A key rotation&apos;s file: not delivered from here.</span>;
+        const servers = deliveries.servers;
+        if (servers.length === 0) return <span className="text-xs text-muted-foreground">No server in service.</span>;
+        const old = file.state === "superseded" || file.state === "failed";
         return (
-          <div className="space-y-1 text-xs">
-            <p>Issued <RelativeTime value={file.issued_at} now={now} /></p>
-            <p>Expires <RelativeTime value={file.expires_at} now={now} /></p>
-            <p className="whitespace-nowrap">Key <code title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
-          </div>
+          <ul className="w-[13rem] space-y-2 whitespace-normal break-words pe-3 text-sm">
+            {servers.map((server) => {
+              const newest = deliveriesOf(deliveries, file.id, server.id)[0];
+              return (
+                <li key={server.id} aria-label={`Delivery to ${server.label}`}>
+                  <span className="block text-xs font-medium">{server.label}</span>
+                  {old && !newest ? <span className="text-xs text-muted-foreground">—</span> : <DeliveryState row={newest} now={now} version={file.version} />}
+                </li>
+              );
+            })}
+          </ul>
         );
       },
     },
   ];
+}
+
+/**
+ * "Deliver": sends the newest signed file to every server of the client in service that has not confirmed it, over
+ * SSH, as ``features install``. The server checks the file itself; the panel only reads its one result line.
+ * features.sign, with a fresh code (step-up purpose features.deliver).
+ */
+function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clientName: string; servers: DeliveryServer[] }) {
+  const [open, setOpen] = useState(false);
+  const [deliver, { isLoading }] = useDeliverFileMutation();
+  const [error, setError] = useState<unknown>(null);
+  async function confirm() {
+    setError(null);
+    const result = await deliver(file.id);
+    if ("error" in result && result.error) {
+      setError(result.error);
+      return;
+    }
+    setOpen(false);
+    toast.success(`Version ${file.version} is on its way to ${clientName}'s servers.`);
+  }
+  return (
+    <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
+      <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Deliver</Button></DialogTrigger>
+      {open && (
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
+          <DialogDescription>
+            The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
+            the signature and the version itself, installs the file and answers with one result line. You will be asked
+            for a fresh code from your authenticator app.
+          </DialogDescription>
+          <ul className="space-y-1 text-sm" aria-label="Servers">
+            {servers.map((server) => <li key={server.id}><span className="font-medium">{server.label}</span></li>)}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            A server whose connection ends before it answers shows Unknown and is not sent the file again automatically.
+          </p>
+          <FormError message={error ? describeApiError(error) : null} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" disabled={isLoading} onClick={() => void confirm()}>Deliver</Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+/** The confirmed file's days left: what the panel knows the servers run. */
+function ConfirmedSummary({ deliveries }: { deliveries: Deliveries }) {
+  const confirmed = deliveries.confirmed;
+  if (!confirmed) return <p className="text-muted-foreground">No features file is confirmed on this client&apos;s servers yet.</p>;
+  const days = confirmed.days_left;
+  return (
+    <p>
+      <span className="font-medium">Confirmed file:</span> version <span className="tabular-nums">{confirmed.version}</span>,{" "}
+      <span className={days <= 10 ? "font-medium text-orange-700" : undefined}>
+        <span className="tabular-nums">{days}</span> {days === 1 ? "day" : "days"} left
+      </span>{" "}
+      (expires <time dateTime={confirmed.expires_at}>{formatExact(confirmed.expires_at)}</time>, Cairo time). It is renewed
+      automatically when 10 days are left.
+    </p>
+  );
+}
+
+/** The confirmed file's days left, and what each server reports of its own file (when it reports it). */
+function DaysLeft({ deliveries }: { deliveries: Deliveries }) {
+  const reporting = deliveries.servers.filter((server) => server.reported);
+  return (
+    <div className="space-y-1">
+      <ConfirmedSummary deliveries={deliveries} />
+      {reporting.length > 0 && (
+        <ul aria-label="What the servers report" className="text-xs text-muted-foreground">
+          {reporting.map((server) => <Reported key={server.id} server={server} />)}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function ListHeading({ id, children }: { id: string; children: ReactNode }) {
@@ -337,7 +519,8 @@ function ListHeading({ id, children }: { id: string; children: ReactNode }) {
 
 /**
  * The client sheet's Features file tab (features.manage or features.sign, and a client reader): the latest signing
- * request's state, held banners, "Sign features file" for holders of features.sign, and the requests and files lists.
+ * request's state, held banners, "Sign features file" for holders of features.sign, the requests and files lists, each
+ * file's delivery per server, and "Deliver" (features.sign) for the newest signed file.
  * No list has an export, and no file's bytes are ever fetched (decision 22).
  */
 export function FeaturesFileSection({ clientId, clientName, archived }: { clientId: string; clientName: string; archived: boolean }) {
@@ -347,11 +530,14 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
   const [poll, setPoll] = useState(0);
   const requests = useGetSigningRequestsQuery(clientId, { pollingInterval: poll });
   const files = useGetFeatureFilesQuery(clientId, { pollingInterval: poll });
+  const deliveries = useGetDeliveriesQuery(clientId, { pollingInterval: poll });
   const rows = useMemo(() => requests.currentData?.results ?? [], [requests.currentData]);
   const undecided = rows.some((row) => UNDECIDED.includes(row.state));
-  useEffect(() => setPoll(undecided ? POLL_MS : 0), [undecided]);
+  const delivering = (deliveries.currentData?.results ?? []).some((row) => row.state === "queued" || row.state === "running");
+  useEffect(() => setPoll(undecided || delivering ? POLL_MS : 0), [undecided, delivering]);
   const requestCols = useMemo(() => requestColumns(new Date()), [requests.currentData]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fileCols = useMemo(() => fileColumns(new Date()), [files.currentData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fileCols = useMemo(() => fileColumns(new Date(), deliveries.currentData), [files.currentData, deliveries.currentData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toDeliver = canSign && !archived ? deliverable(files.currentData?.results ?? [], deliveries.currentData) : undefined;
   const latest = rows[0];
   const held = rows.filter((row) => row.state === "held");
   return (
@@ -362,8 +548,16 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
       </div>
       <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-        <p>The panel&apos;s signer turns the chosen package into a signed features file. Delivery to the client&apos;s server comes with 3h: a signed file is not on the server yet.</p>
+        <p>
+          The panel&apos;s signer turns the chosen package into a signed features file, and the panel delivers it to the
+          client&apos;s servers over SSH. A file counts as confirmed only once every server in service has confirmed it.
+        </p>
       </div>
+      {deliveries.error ? (
+        <QueryError title="Could not load the deliveries" error={deliveries.error} retry={deliveries.refetch} />
+      ) : deliveries.currentData ? (
+        <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
+      ) : null}
       {requests.error ? (
         <QueryError title="Could not load the signing requests" error={requests.error} retry={requests.refetch} />
       ) : !requests.currentData ? <Spinner /> : (
@@ -386,7 +580,12 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
         </>
       )}
       <div className="space-y-2" role="group" aria-labelledby="signed-files-heading">
-        <ListHeading id="signed-files-heading">Signed files</ListHeading>
+        <div className="flex flex-wrap items-center gap-2">
+          <ListHeading id="signed-files-heading">Signed files</ListHeading>
+          {toDeliver && (
+            <div className="ms-auto"><DeliverDialog file={toDeliver.file} clientName={clientName} servers={toDeliver.servers} /></div>
+          )}
+        </div>
         {files.error ? <QueryError title="Could not load the signed files" error={files.error} retry={files.refetch} /> : (
           <CrmDataTable label="Signed files" noun="files" data={files.currentData?.results ?? []} columns={fileCols} getRowId={(row) => row.id}
             loading={!files.currentData} fetching={false} count={files.currentData?.results.length ?? 0} page={1} hasNext={false} hasPrevious={false} onPage={() => undefined} stickyFooter={false} />

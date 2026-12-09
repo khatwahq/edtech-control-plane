@@ -1,6 +1,7 @@
 from django.urls import include, path
 
 from core import views as core_views
+from finance import views as finance_views
 from monitoring import views as monitoring_views
 
 handler404 = "core.views.not_found"
@@ -17,6 +18,10 @@ urlpatterns = [
     path("api/", include("monitoring.urls")),
     path("api/", include("features.urls")),
     path("api/", include("deployments.urls")),
+    path("api/", include("crm.urls")),
+    path("api/", include("finance.urls")),
     # the agent's reports (design/observability.md §5): served on the hooks host only (deploy/edge/Caddyfile)
     path("hooks/report/", monitoring_views.report, name="hooks-report"),
+    # the signed monthly report (design/finance.md §2.1): the same host, token and source rule, its own path
+    path("hooks/monthly/", finance_views.monthly_report, name="hooks-monthly"),
 ]

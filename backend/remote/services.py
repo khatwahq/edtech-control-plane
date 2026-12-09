@@ -1,9 +1,10 @@
-"""``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run`` and ``bootstrap`` (ARCHITECTURE.md §4,
-design/phase-3.md §2). Runs only in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is
-refused before it reads a key.
+"""``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap`` and ``install_features``
+(ARCHITECTURE.md §4, design/phase-3.md §2, §3.6). Runs only in the ssh-worker, the one process with ``SSH_KEK``;
+anywhere else every call is refused before it reads a key.
 
 Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
-else). No function takes a command, a host or a version string: the version is the ``Release`` row's tag, the address
+else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin). No
+function takes a command, a host or a version string: the version is the ``Release`` row's tag, the address
 and the host-key pin are read from the ``Server`` row **at connect time** (review note 14), and the command is built
 by ``remote.actions`` from an enum and checked values, then checked again against the dispatcher's own pattern.
 
@@ -44,6 +45,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
+from features.models import FeatureFile
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
 from releases.models import Release
@@ -52,12 +54,17 @@ from vault import services as vault
 from . import actions, transport
 from .actions import BootstrapMode, RemoteAction
 
-__all__ = ["bootstrap", "deploy", "dry_run"]
+__all__ = ["bootstrap", "deploy", "dry_run", "install_features"]
 
 logger = logging.getLogger(__name__)
 
 SSH_PORT = 22  # the servers' sshd port (platform:SERVER_CONTRACT.md §3); the throwaway-container test changes it
-TIMEOUTS = {RemoteAction.DEPLOY: 25 * 60, RemoteAction.DRY_RUN: 5 * 60, RemoteAction.BOOTSTRAP: 25 * 60}
+TIMEOUTS = {
+    RemoteAction.DEPLOY: 25 * 60,
+    RemoteAction.DRY_RUN: 5 * 60,
+    RemoteAction.BOOTSTRAP: 25 * 60,
+    RemoteAction.INSTALL_FEATURES: 2 * 60,
+}
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
 PASSWORD_MIN, PASSWORD_MAX = 16, 256
@@ -253,7 +260,7 @@ def _dispatch(server_id, release_id, action: str, stdin: bytes | None, password=
     return result
 
 
-# --- the surface: exactly these three ------------------------------------------------------------------------------
+# --- the surface: exactly these four -------------------------------------------------------------------------------
 
 
 def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
@@ -265,6 +272,41 @@ def dry_run(server_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
     """``ssh edtech-ops@<server> deploy <release tag> --dry-run``, stdin closed. After an exit 0 with a server's new
     (rotated) key, the key it replaced is destroyed."""
     return _dispatch(server_id, release_id, RemoteAction.DRY_RUN, b"")
+
+
+def _features_file(file_id, server_client_id) -> tuple[bytes, str]:
+    """The signed file's bytes (checked: bounded) and its version, for the server's own client only."""
+    # guard: unscoped-ok: the ssh-worker re-reads the file it was asked to deliver (a system action)
+    row = FeatureFile.objects.filter(pk=file_id).values("client_id", "content", "version").first()
+    if row is None:
+        raise RemoteRefused("file_not_found")
+    if server_client_id is None or row["client_id"] != server_client_id:
+        raise RemoteRefused("file_not_for_server")
+    try:
+        return actions.check_features_stdin(bytes(row["content"])), str(row["version"])
+    except actions.InvalidArgument:
+        raise RemoteRefused("file_too_large") from None
+
+
+def install_features(server_id: uuid.UUID, file_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> features install``, the signed features file (at most 65 536 bytes) on stdin, then
+    stdin closed (design/phase-3.md §3.6). The command is the literal: no argument. The file must be the server's own
+    client's. Returns the outcome; the delivery engine reads only its one JSON result line
+    (``deployments.delivery``)."""
+    action, version = RemoteAction.INSTALL_FEATURES, ""
+    try:
+        _require_ssh_worker()
+        command = actions.features_install_command()
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        # guard: unscoped-ok: the server's client, to check the file belongs to it
+        client_id = Server.objects.filter(pk=server_id).values_list("client_id", flat=True).first()
+        stdin, version = _features_file(file_id, client_id)
+        result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
+    except RemoteRefused as exc:
+        _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, version, result=result)
+    return result
 
 
 def _owners_bootstrap(label: str, mode: str, outcome: str) -> tuple[str, str]:

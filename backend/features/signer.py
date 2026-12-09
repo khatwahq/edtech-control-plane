@@ -10,9 +10,10 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
 
 1. re-reads the request, refuses it if a decision is recorded for it (cancelled, signed or refused: the append-only
    audit log or its own outbox, never the row's state, which ``web`` can write back; ``recorded_decision``), and
-   re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and
-   holds ``features.sign``; the step-up was fresh **when the request was made**; every key is in the catalog and
-   released; the client is not archived and not on hold; the ``suspended_mode`` rule; the pending rule; the size;
+   re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and holds ``features.sign``
+   (``clients.suspend`` for a suspend or un-suspend); the step-up was fresh **when the request was made**; every key
+   is in the catalog and released; the client is not archived and not on hold; the ``suspended_mode`` rule; the
+   pending rule; the size;
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
@@ -62,7 +63,7 @@ from vault import services as vault
 
 from . import catalog
 from .exceptions import Invalid
-from .models import SIGN, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
+from .models import SIGN, SUSPEND, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
 
 logger = logging.getLogger("features.signer")
 
@@ -419,8 +420,9 @@ def record_hold(client: Client, reason: str) -> None:
 
 
 def installed_file(client: Client) -> bytes | None:
-    """The file the client's server reports as installed (its envelope, from the detailed health answer, §3.6 (2)), or
-    None. **3h plugs in here**: delivery and the health read are not built, so today no server reports one."""
+    """The file the client's server reports as installed (its envelope, §3.6 (2)), or None. PR 3h delivers and confirms
+    files, but no server reports its installed envelope (the agent's report carries the version and expiry only), so
+    today this is always None and the base is the newest confirmed file."""
     return None
 
 
@@ -460,6 +462,39 @@ def base_of(client: Client) -> Base:
     return Base("confirmed", tuple(data["enabled"]), data["version"], data["expires_at"], key.fingerprint)
 
 
+def removed_by_newer(client: Client, base: Base) -> list[str]:
+    """The base's modules that a newer file of the client left out (PR 3h review). A file newer than the base is one
+    that failed (the pending rule refuses while one waits): no server holds it, but it is the person's latest choice. A
+    renewal re-signs the base's set, so it would bring such a module back with a version above that choice: it is
+    refused instead, and a person signs the set they want (with its hold when it removes something)."""
+    if base.enabled is None:
+        return []
+    # guard: unscoped-ok: the client's files newer than its base, under the client's lock
+    newer = FeatureFile.objects.filter(client=client, version__gt=base.version).values_list("enabled", flat=True)
+    left_out = {key for enabled in newer for key in base.enabled if key not in enabled and key != SUSPENDED_MODE}
+    return [key for key in base.enabled if key in left_out]
+
+
+def intent_of(client: Client, base: Base) -> tuple[str, ...] | None:
+    """The set a suspend or un-suspend starts from (PR 3i review): the client's latest intent. That is its newest file
+    newer than the base that no confirmed file superseded, in any other state (signed, delivered, or failed: no server
+    may hold a failed file, but it is the person's latest choice, as ``removed_by_newer`` treats it for renewals),
+    verified again (never the ``enabled`` column); else the base's set; None when the client has neither. A suspension
+    is never refused for a pending change: it is built on top of it, so its un-suspension restores that change and
+    never silently brings back (or drops) a module the newer file changed."""
+    # guard: unscoped-ok: the client's newest file above its base, under the client's lock
+    newer = FeatureFile.objects.filter(client=client, version__gt=base.version).exclude(
+        state=FeatureFile.State.SUPERSEDED
+    )
+    newest = newer.order_by("-version").first()
+    if newest is None:
+        return base.enabled
+    verified = verify_genuine(bytes(newest.content), client.slug)
+    if verified is None:
+        raise Refusal("base_not_genuine", alert=True)  # a file of the panel that does not verify: something wrote it
+    return tuple(verified[0]["enabled"])
+
+
 # --- the re-checks (design/phase-3.md §3.5; design/signer.md §4, §5) --------------------------------------------------
 
 
@@ -480,8 +515,10 @@ def _check_requester(req: SigningRequest) -> None:
         raise Refusal("requester_inactive")
     if not user.has_totp:
         raise Refusal("requester_not_enrolled")
-    # TODO(3i): a suspend or un-suspend re-checks clients.suspend (design/phase-3.md §4) once that permission exists.
-    if SIGN not in rbac.effective_permissions(user):
+    # a suspend or un-suspend needs clients.suspend (design/phase-3.md §3.5, §4.1); every other person's request
+    # features.sign (decision 36)
+    needed = SUSPEND if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) else SIGN
+    if needed not in rbac.effective_permissions(user):
         raise Refusal("requester_lacks_permission")
     step_up_at, made_at = req.step_up_at, req.created_at
     window = timedelta(seconds=settings.ACCOUNTS["STEP_UP_SECONDS"])
@@ -601,18 +638,24 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     if req.kind in (Kind.RENEWAL,):
         if base.enabled is None:
             raise Refusal("nothing_to_renew")
+        if removed_by_newer(client, base):
+            raise Refusal("newer_file_removed", alert=True)
         _product(base.enabled)
-        enabled = list(base.enabled)  # a renewal never changes enabled
+        enabled, compared = list(base.enabled), base.enabled  # a renewal never changes enabled
     else:
         if req.kind in (Kind.SUSPEND,) and not suspended:
             raise Refusal("client_not_suspended")
         if req.kind in (Kind.UNSUSPEND,) and suspended:
             raise Refusal("client_suspended")
-        source = (
-            base.enabled if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) and base.enabled is not None else req.features
-        )
+        if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND):
+            # the latest intent, re-read here under the client's lock (never the request's list), and what the hold
+            # notice measures "removes" against: a suspension changes nothing but suspended_mode
+            compared = intent_of(client, base)
+            source = compared if compared is not None else req.features
+        else:
+            compared, source = base.enabled, req.features
         enabled = catalog.ordered([*_product(source), *([SUSPENDED_MODE] if suspended else [])])
-    removed = [key for key in (base.enabled or ()) if key not in enabled and key != SUSPENDED_MODE]
+    removed = [key for key in (compared or ()) if key not in enabled and key != SUSPENDED_MODE]
     changes_suspension = base.enabled is not None and base.suspended != (SUSPENDED_MODE in enabled)
     risky = req.kind in (Kind.SUSPEND, Kind.UNSUSPEND, Kind.ROTATION) or bool(removed) or changes_suspension
     return Plan(enabled, risky, base, removed)
@@ -998,6 +1041,8 @@ def renew_due(now: datetime | None = None) -> int:
                 continue  # the next signing for this client is refused with the alert
             if base.enabled is None or base.expires_at - int(now.timestamp()) > RENEW_AT.total_seconds():
                 continue
+            if removed_by_newer(client, base):
+                continue  # never re-adds what a newer file removed; the renewal alerts of 3h stay open
             # guard: unscoped-ok: an undecided renewal of this client already waits
             if SigningRequest.objects.filter(client=client, kind=Kind.RENEWAL, state__in=("pending", "held")).exists():
                 continue
@@ -1009,6 +1054,71 @@ def renew_due(now: datetime | None = None) -> int:
         sign(req.pk)
         due += 1
     return due
+
+
+def renew_client(slug: str) -> SigningRequest:
+    """The host command ``features_renew <slug>`` (PR 3h): one renewal for one client now, whatever its days left: the
+    same re-checks and the same re-signing as ``renew_due`` (the verified base's set, only version, issued_at and
+    expires_at change). Recorded as ``features.renewal_requested`` (actor ``system``). The default worker delivers the
+    signed file like any renewal. Refused (``Refusal``) for an unknown or archived client, a client with nothing to
+    renew, a renewal already waiting, or a newer file waiting for its confirmation."""
+    with transaction.atomic():
+        # guard: unscoped-ok: the client the Owner named on the host
+        client_id = Client.objects.filter(slug=slug).values_list("pk", flat=True).first()
+        if client_id is None:
+            raise Refusal("unknown_client")
+        # guard: unscoped-ok: the client's row lock (the signer's lock order)
+        client = Client.objects.select_for_update(no_key=True).get(pk=client_id)
+        if client.status == Client.Status.ARCHIVED:
+            raise Refusal("client_archived")
+        base = base_of(client)
+        if base.enabled is None:
+            raise Refusal("nothing_to_renew")
+        # guard: unscoped-ok: an undecided renewal of this client already waits
+        if SigningRequest.objects.filter(client=client, kind=Kind.RENEWAL, state__in=UNDECIDED).exists():
+            raise Refusal("request_pending")
+        # guard: unscoped-ok: a newer file waits for its confirmation: its delivery is retried, not re-signed
+        if FeatureFile.objects.filter(client=client, state__in=("signed", "delivered")).exists():
+            raise Refusal("file_pending")
+        if removed_by_newer(client, base):
+            raise Refusal("newer_file_removed")
+        # guard: unscoped-ok: the host's renewal request (no person: design/phase-3.md §3.5)
+        req = SigningRequest.objects.create(client=client, kind=Kind.RENEWAL, features=list(base.enabled))
+        _event(
+            "features.renewal_requested",
+            actor="system",
+            target_type="client",
+            target_ref=client.pk,
+            details={"request_id": req.pk, "via": "host"},
+        )
+    sign(req.pk)
+    req.refresh_from_db()
+    return req
+
+
+FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def record_mac_retired(fingerprint: str) -> None:
+    """``features_key mac-retired <fingerprint>`` (design/signer.md §6.4 step 4): records in the audit trail that the
+    owner destroyed his old (Mac) key. It changes nothing else: the panel never held that key. A fingerprint that is
+    one of the panel's own keys (active, next, retired or revoked) is refused: only a verify-only ``external`` key, or
+    one the panel never stored, can be the Mac key."""
+    value = (fingerprint or "").strip()
+    if not FINGERPRINT.fullmatch(value):
+        raise Refusal("bad_fingerprint")
+    with transaction.atomic():
+        # guard: unscoped-ok: whether the fingerprint is one of the panel's own keys (host command)
+        row = SigningKey.objects.filter(fingerprint=value).first()
+        if row is not None and row.state not in (SigningKey.State.EXTERNAL,):
+            raise Refusal("panel_key")
+        _event(
+            "features.mac_key_retired",
+            actor="host",
+            target_type="signing_key",
+            target_ref=row.pk if row is not None else uuid.uuid5(uuid.NAMESPACE_URL, f"features-mac-key:{value}"),
+            details={"fingerprint": value},
+        )
 
 
 # --- P-ROT: rotation requests (host) and what happens after delivery (3h calls these) --------------------------------

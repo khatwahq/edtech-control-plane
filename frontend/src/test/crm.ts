@@ -1,0 +1,106 @@
+import type { Me } from "@/lib/api/api";
+import type { CrmOptions, FollowUp, Prospect, ProspectDetail, Activity } from "@/features/crm/crmApi";
+
+/** Invented CRM test data: "Sample Prospect" names and +20 100 000 xxxx numbers, never a real person's. */
+
+export const PHONE = "+201000000001";
+export const MASKED = "+20 10• ••• ••01";
+
+export const OPTIONS: CrmOptions = {
+  stages: [
+    { slug: "new", name: "New", order: 1, color: "neutral", kind: "open", is_active: true, is_system: false },
+    { slug: "contacted", name: "Contacted", order: 2, color: "info", kind: "open", is_active: true, is_system: false },
+    { slug: "qualified", name: "Qualified", order: 3, color: "primary", kind: "open", is_active: true, is_system: false },
+    { slug: "converted", name: "Converted", order: 8, color: "success", kind: "won", is_active: true, is_system: true },
+    { slug: "lost", name: "Lost", order: 9, color: "danger", kind: "lost", is_active: true, is_system: true },
+  ],
+  lost_reasons: [
+    { slug: "price", name: "Price", order: 1, requires_description: false, is_active: true },
+    { slug: "other", name: "Other", order: 2, requires_description: true, is_active: true },
+  ],
+  sources: [
+    { slug: "referral", name: "Referral", order: 1, is_active: true },
+    { slug: "website", name: "Website", order: 2, is_active: true },
+  ],
+};
+
+export const PROSPECT: Prospect = {
+  id: "p1", name: "Sample Prospect 1", brand_name: "Sample Brand", subject: "Physics", stage: "new", source: "referral",
+  assignee: "u1", assignee_name: "Op Erator", lost_reason: null, last_activity_at: "2026-12-08T10:00:00Z",
+  next_follow_up: { due_on: "2026-12-07", due_time: null, status: "overdue" },
+  version: 3, created_at: "2026-12-01T08:00:00Z", updated_at: "2026-12-08T10:00:00Z",
+};
+
+export const DETAIL: ProspectDetail = {
+  ...PROSPECT,
+  notes: "Teaches two groups.",
+  lost_description: "",
+  lost_at: null,
+  created_by: "u1",
+  created_by_name: "Op Erator",
+  converted_client: null,
+  converted_at: null,
+  contacts: { phone: MASKED, whatsapp: null, email: "s•••@example.test" },
+};
+
+export const COUNTS = { stages: { new: 4, contacted: 2, qualified: 0, converted: 1, lost: 3 }, open: 6, mine: 2, no_next_step: 1 };
+
+export const ACTIVITIES: Activity[] = [
+  {
+    id: "a2", kind: "call", outcome: "answered", occurred_at: "2026-12-08T10:00:00Z", duration_minutes: 12,
+    body: "Interested in a demo.", author: "u1", author_name: "Op Erator", from_stage: "", to_stage: "", assignee: null,
+    assignee_name: null, previous_assignee: null, previous_assignee_name: null, created_at: "2026-12-08T10:00:00Z",
+  },
+  {
+    id: "a1", kind: "stage_changed", outcome: "", occurred_at: "2026-12-02T10:00:00Z", duration_minutes: null, body: "",
+    author: "u1", author_name: "Op Erator", from_stage: "new", to_stage: "contacted", assignee: null, assignee_name: null,
+    previous_assignee: null, previous_assignee_name: null, created_at: "2026-12-02T10:00:00Z",
+  },
+];
+
+export const NOTE: Activity = { ...ACTIVITIES[0]!, id: "n1", kind: "note", outcome: "", duration_minutes: null, body: "Prefers evenings." };
+
+export const FOLLOW_UPS: FollowUp[] = [
+  {
+    id: "f1", prospect: "p1", prospect_name: "Sample Prospect 1", kind: "call", title: "Call back about the demo",
+    due_on: "2026-12-07", due_time: "14:00:00", status: "overdue", assignee: "u1", assignee_name: "Op Erator",
+    done_at: null, cancelled_at: null, version: 2,
+  },
+  {
+    id: "f0", prospect: "p1", prospect_name: "Sample Prospect 1", kind: "whatsapp", title: "Send the price list",
+    due_on: "2026-12-01", due_time: null, status: "done", assignee: "u1", assignee_name: "Op Erator",
+    done_at: "2026-12-01T09:00:00Z", cancelled_at: null, version: 3,
+  },
+];
+
+export const PEOPLE = { results: [{ id: "u1", name: "Op Erator" }, { id: "u2", name: "Sample Seller" }] };
+
+/** A staff user with these CRM permissions, each at its scope. */
+export function crmUser(permissions: Record<string, "all" | "own">): Me {
+  return { id: "u1", email: "op@example.test", name: "Op Erator", permissions };
+}
+
+export const READER = crmUser({ "crm.view": "all" });
+export const SALES = crmUser({ "crm.view": "own", "crm.manage": "own" });
+export const LEAD = crmUser({ "crm.view": "all", "crm.manage": "all", "crm.assign": "all" });
+
+/** Every response the CRM screens ask for, for one prospect; `override` answers first. */
+export function crmServer(override: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
+  return async (request: Request, url: URL) => {
+    const answer = await override(request, url);
+    if (answer) return answer;
+    const get = request.method === "GET";
+    if (get && url.pathname === "/api/crm/options/") return Response.json(OPTIONS);
+    if (get && url.pathname === "/api/crm/assignees/") return Response.json(PEOPLE);
+    if (get && url.pathname === "/api/crm/prospects/counts/") return Response.json(COUNTS);
+    if (get && url.pathname === "/api/crm/prospects/") return Response.json({ count: 1, next: null, previous: null, results: [PROSPECT] });
+    if (get && url.pathname === "/api/crm/prospects/p1/") return Response.json(DETAIL);
+    if (get && url.pathname === "/api/crm/prospects/p1/timeline/") {
+      const rows = url.searchParams.get("kind") === "note" ? [NOTE] : ACTIVITIES;
+      return Response.json({ count: rows.length, next: null, previous: null, results: rows });
+    }
+    if (get && url.pathname === "/api/crm/prospects/p1/follow-ups/") return Response.json({ results: FOLLOW_UPS });
+    if (url.pathname === "/api/auth/logout/") return new Response(null, { status: 204 });
+    return undefined;
+  };
+}

@@ -71,6 +71,25 @@ def check_set(features) -> list[str]:
     return catalog.ordered(features)
 
 
+def current_features(client: Client) -> tuple[list[str], int | None, int | None] | None:
+    """The product keys a suspend or un-suspend asks for, and the package (id and version) they came from: the client's
+    newest signed file's set without ``suspended_mode`` (the latest intent: signed, delivered, confirmed or failed;
+    never one a confirmed file superseded), else the chosen package's; None when the client has neither. The signer
+    reads the same source again under its locks (``signer.intent_of``)."""
+    # guard: unscoped-ok: the client's newest file, read under its lock (system read for the request)
+    files = FeatureFile.objects.filter(client=client).exclude(state=FeatureFile.State.SUPERSEDED)
+    newest = files.order_by("-version").first()
+    if newest is not None:
+        keys = [key for key in newest.enabled if key != "suspended_mode"]
+        if keys:
+            return keys, newest.package_id, newest.package_version
+    # guard: unscoped-ok: the client's chosen package, read under the client's lock
+    choice = ChosenPackage.objects.filter(client=client).first()
+    if choice is not None and choice.features:
+        return list(choice.features), choice.package_id, choice.package_version
+    return None
+
+
 # --- helpers ---------------------------------------------------------------------------------------------------------
 
 

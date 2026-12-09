@@ -18,7 +18,7 @@ import { FormError } from "./field";
  * see. The refusal stays in the dialog with the current record in the cache (the page behind shows it); confirming
  * again is a new decision, made on the version the refusal reported.
  */
-export function ConfirmAction({ trigger, title, description, confirmLabel, success, danger, version, run }: {
+export function ConfirmAction({ trigger, title, description, confirmLabel, success, danger, version, run, describe = describeApiError, size = "sm" }: {
   trigger: string;
   title: string;
   description: ReactNode;
@@ -27,6 +27,10 @@ export function ConfirmAction({ trigger, title, description, confirmLabel, succe
   danger?: boolean;
   version: number;
   run: (version: number) => Promise<{ error?: unknown }>;
+  /** A refusal in words: a feature with its own codes (the CRM) passes its map; the panel's usual words otherwise. */
+  describe?: (error: unknown) => string;
+  /** The trigger's size: sm in a side sheet's header, the default in a page's action bar. */
+  size?: "sm" | "default";
 }) {
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(version);
@@ -51,12 +55,12 @@ export function ConfirmAction({ trigger, title, description, confirmLabel, succe
   return (
     <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
       <AlertDialogTrigger asChild>
-        <Button variant={danger ? "destructive" : "outline"} size="sm">{trigger}</Button>
+        <Button variant={danger ? "destructive" : "outline"} size={size}>{trigger}</Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription asChild><div className="space-y-2">{description}</div></AlertDialogDescription>
-        <div className="mt-3"><FormError message={error ? describeApiError(error) : null} /></div>
+        <div className="mt-3"><FormError message={error ? describe(error) : null} /></div>
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
           <AlertDialogCancel asChild><Button variant="outline">Cancel</Button></AlertDialogCancel>
           <Button variant={danger ? "destructive" : "default"} disabled={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
