@@ -2,10 +2,12 @@
 # "The image registry"). Not needed until the first deploy through the panel (PR 3f): until then nothing pulls.
 #
 # A NEW file of its own, like panel.conf.template: rendered to /etc/nginx/sites-available/control-plane-registry.conf
-# and enabled by one symlink. Rendered with only the two variables named:
+# and enabled by one symlink. Rendered with only the three variables named, into a file only root can read (it holds
+# the hop secret, PANEL_PROXY_SECRET: the panel's edge refuses every request without it, as in panel.conf.template):
 #
-#   REGISTRY_DOMAIN=... PANEL_LOCAL_PORT=8090 envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT}' \
-#       < deploy/nginx/registry.conf.template > /etc/nginx/sites-available/control-plane-registry.conf
+#   (umask 077; REGISTRY_DOMAIN=... PANEL_LOCAL_PORT=8090 PANEL_PROXY_SECRET=... \
+#       envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' \
+#       < deploy/nginx/registry.conf.template > /etc/nginx/sites-available/control-plane-registry.conf)
 #
 # Then `certbot --nginx -d <REGISTRY_DOMAIN>` adds the HTTPS listener and its certificate in this block only (its own
 # certificate, as on a standalone server). No IP allowlist: client servers pull from changing addresses, each request
@@ -39,6 +41,10 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # The hop secret (deploy/.env PANEL_PROXY_SECRET): the panel's edge refuses (421) every request without it, so
+        # another process on this host that connects to the loopback port cannot pass for nginx. Replaces any value a
+        # client sent. This file holds a secret: mode 0600, root only.
+        proxy_set_header X-Panel-Proxy-Secret "${PANEL_PROXY_SECRET}";
 
         # Image layers are large: stream them, and give a slow pull time.
         proxy_buffering off;
