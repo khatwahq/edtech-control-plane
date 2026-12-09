@@ -35,8 +35,9 @@ while read -r name; do
     rc=0
     env_read "$env_file" "$name" || rc=$?
     [ "$rc" -ne 2 ] || problem "$name $ENV_PROBLEM"
-    # The shared-server runbook reads these two as plain text (env-value.sh): no quotes.
-    if [ "$rc" -eq 0 ] && [ "$ENV_QUOTED" -eq 1 ] && { [ "$name" = PANEL_DOMAIN ] || [ "$name" = PANEL_LOCAL_PORT ]; }; then
+    # The shared-server runbook reads these three as plain text (env-value.sh): no quotes.
+    if [ "$rc" -eq 0 ] && [ "$ENV_QUOTED" -eq 1 ] \
+        && { [ "$name" = PANEL_DOMAIN ] || [ "$name" = PANEL_LOCAL_PORT ] || [ "$name" = PANEL_PROXY_SECRET ]; }; then
         problem "$name is written in quotes; write it without quotes"
     fi
 done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$env_file" | sort -u)
@@ -199,6 +200,23 @@ case "$panel_mode" in
     "" | standalone | proxy) ;;
     *) problem "PANEL_MODE must be empty, standalone or proxy" ;;
 esac
+# The hop secret (proxy mode only; docs/SECURITY_AND_PERMISSIONS.md §2, "Shared server"): host nginx sends it on every
+# request and the edge refuses every request without it. Required in proxy mode, 32 to 256 characters of [A-Za-z0-9_-]
+# (they need no quoting in nginx, Caddy or an env file), not a repeated pattern; unused on a standalone server.
+proxy_secret="$(value_of PANEL_PROXY_SECRET || true)"
+if [ "$panel_mode" = proxy ]; then
+    if [ -z "$proxy_secret" ]; then
+        problem "PANEL_PROXY_SECRET is required with PANEL_MODE=proxy (make one: openssl rand -hex 32)"
+    # (length tested apart: a {32,256} bound is past the regex repeat limit of some platforms)
+    elif ! [[ "$proxy_secret" =~ ^[A-Za-z0-9_-]+$ ]] || [ "${#proxy_secret}" -lt 32 ] || [ "${#proxy_secret}" -gt 256 ]; then
+        problem "PANEL_PROXY_SECRET must be 32 to 256 letters, digits, '-' or '_' (make one: openssl rand -hex 32)"
+    elif [ "$(printf '%s' "$proxy_secret" | fold -w1 | sort -u | wc -l)" -lt 10 ]; then
+        problem "PANEL_PROXY_SECRET is not random enough (fewer than 10 different characters; make one: openssl rand -hex 32)"
+    fi
+elif [ -n "$proxy_secret" ]; then
+    echo "NOTE: PANEL_PROXY_SECRET is set but unused: it matters only with PANEL_MODE=proxy."
+fi
+unset proxy_secret
 local_port="$(value_of PANEL_LOCAL_PORT || true)"
 if [ -n "$local_port" ] && ! { [[ "$local_port" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$local_port" -le 65535 ]; }; then
     problem "PANEL_LOCAL_PORT must be a port number from 1000 to 65535 (default 8090)"

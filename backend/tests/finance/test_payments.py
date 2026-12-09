@@ -1,7 +1,8 @@
 """Payments through the API (design/finance.md §1.3, §7, §9.3; PR F4): finance.record_payment and a fresh, single-use
 step-up for every write, checked before the request is read; reads with finance.view or finance.record_payment; the
-two duplicate checks and the confirmed override; reversal once only, never of a reversal; and audit events that carry
-no amount, no reference and no free text. Amounts are made up, in ``XXX``."""
+duplicate warnings (decision 45: kind plus a normalised reference; without one, the amount rule for payments and the
+kind for refunds; reversed rows never count) and their confirmed override; reversal once only, never of a reversal;
+and audit events that carry no amount, no reference and no free text. Amounts are made up, in ``XXX``."""
 
 from __future__ import annotations
 
@@ -290,29 +291,82 @@ def test_the_service_refuses_anything_but_a_positive_int(recorder, amount):
 # --- duplicates (§9.3) -----------------------------------------------------------------------------------------------
 
 
-def test_a_reference_is_unique_per_client_and_method(clock, recorder):
+def test_a_repeated_reference_ignoring_case_and_spaces_is_a_warning_at_any_time(clock, recorder):
+    client = make_client()
+    first = paid(recorder, clock, client, reference="TRX-9 AB", received_on=day(-400))
+    # another method, another amount, more than a year later: only the kind and the normalised reference count
+    later = {"reference": "  trx-9ab ", "method": "instapay", "amount_minor": 1, "received_on": day(-1)}
+    response = pay(recorder, clock, client, **later)
+    assert response.status_code == 409 and response.json()["code"] == "duplicate_reference"
+    assert response.json()["payments"] == [first["id"]]
+    assert "Another payment with the same reference was received on " + day(-400) in response.json()["message"]
+    assert "trx" not in response.content.decode().lower()  # the warning never repeats the reference
+    assert stored() == 1
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "trx\u00a0-\u20039ab",  # a no-break space and an em space between
+        "\uff34\uff32\uff38-9ab",  # full-width letters: NFKC reads them as TRX
+        "TRX-\n9\tAB",
+    ],
+)
+def test_references_compare_after_nfkc_whitespace_removal_and_casefold(clock, recorder, reference):
+    client = make_client()
+    paid(recorder, clock, client, reference="TRX-9 AB")
+    assert pay(recorder, clock, client, reference=reference).json()["code"] == "duplicate_reference"
+
+
+def test_normalised_reference():
+    assert payments.normalised_reference(" Stra\u00dfe 1 ") == payments.normalised_reference("STRASSE1") == "strasse1"
+    assert payments.normalised_reference("\uff21\u3000b") == "ab"
+    assert payments.normalised_reference("A-1") != payments.normalised_reference("A1")  # only spaces and case
+
+
+def test_a_reference_warning_is_recorded_when_confirmed_with_a_reason_code(clock, recorder):
     client = make_client()
     first = paid(recorder, clock, client, reference="TRX-9")
     recorder.step_up(clock, PURPOSE)
-    later = body(reference="TRX-9", amount_minor=1, received_on=day(-30))
-    again = recorder.send("post", client_payments(client), later)
-    assert again.status_code == 409 and again.json()["code"] == "duplicate_reference"
-    assert again.json()["payments"] == [first["id"]]
-    confirmed = recorder.send(
-        "post",
-        client_payments(client),
-        body(reference="TRX-9", confirm_duplicate=True, duplicate_reason="separate_payment"),
-    )
-    assert confirmed.status_code == 409 and confirmed.json()["code"] == "duplicate_reference"  # never overridden
-    assert stored() == 1
-    # the refusals before the write kept the proof: another method, or another client, records
-    assert recorder.send("post", client_payments(client), body(reference="TRX-9", method="instapay")).status_code == 201
+    missing = recorder.send("post", client_payments(client), body(reference="trx- 9", confirm_duplicate=True))
+    assert missing.status_code == 400 and missing.json()["code"] == "duplicate_reason_required"
+    unconfirmed = recorder.send("post", client_payments(client), body(reference="trx- 9", duplicate_reason="other"))
+    assert unconfirmed.status_code == 409 and unconfirmed.json()["code"] == "duplicate_reference"
+    assert stored() == 1  # the refusals before the write kept the proof
+    confirmed = body(reference="trx- 9", confirm_duplicate=True, duplicate_reason="separate_payment")
+    response = recorder.send("post", client_payments(client), confirmed)
+    assert response.status_code == 201, response.content
+    second = response.json()
+    assert second["reference"] == "trx- 9"  # stored as typed, trimmed
+    assert second["duplicate_confirmed"] is True and second["duplicate_reason"] == "separate_payment"
+    recorded = [e for e in events("finance.payment_recorded") if e.outcome == "success"]
+    assert [e.details["payment_id"] for e in recorded] == [first["id"], second["id"]]
+    assert recorded[1].details["duplicate_confirmed"] is True
+    assert recorded[1].details["duplicate_reason"] == "separate_payment"
+    assert recorded[1].details["has_reference"] is True and "reference" not in recorded[1].details
+
+
+def test_the_same_reference_on_another_kind_or_client_is_not_a_duplicate(clock, recorder):
+    client = make_client()
+    paid(recorder, clock, client, reference="TRX-9")
+    assert pay(recorder, clock, client, kind="refund", reference="TRX-9").status_code == 201
+    assert pay(recorder, clock, client, reference="TRX-10").status_code == 201
     assert pay(recorder, clock, make_client(), reference="TRX-9").status_code == 201
-    assert stored() == 3
+    refund = pay(recorder, clock, client, kind="refund", reference="trx-9", amount_minor=7)  # refunds: kind only
+    assert refund.status_code == 409 and refund.json()["code"] == "duplicate_reference"
+    assert "Another refund with the same reference" in refund.json()["message"]
 
 
-def test_the_database_keeps_a_reference_once_per_client_and_method(recorder):
-    from django.db import IntegrityError, transaction
+def test_a_reversed_payment_with_the_reference_is_not_a_duplicate(clock, recorder):
+    client = make_client()
+    first = paid(recorder, clock, client, reference="TRX-9", received_on=day(-3))
+    assert reverse(recorder, clock, first["id"]).status_code == 201
+    again = paid(recorder, clock, client, reference="trx-9", received_on=day(-3))  # recorded again, on the right day
+    assert again["duplicate_confirmed"] is False
+    assert pay(recorder, clock, client, reference="TRX-9").json()["payments"] == [again["id"]]  # the live one counts
+
+
+def test_the_database_allows_a_repeated_reference(recorder):
     from django.utils import timezone
 
     client = make_client()
@@ -328,8 +382,8 @@ def test_the_database_keeps_a_reference_once_per_client_and_method(recorder):
         "recorded_at": timezone.now(),
     }
     Payment.objects.create(**row)  # guard: unscoped-ok: test
-    with pytest.raises(IntegrityError), transaction.atomic():
-        Payment.objects.create(**row)  # guard: unscoped-ok: test
+    Payment.objects.create(**row, duplicate_confirmed=True, duplicate_reason="separate_payment")  # guard: unscoped-ok
+    assert stored() == 2
 
 
 @pytest.mark.parametrize("offset", [-7, 0, 7])
@@ -339,6 +393,7 @@ def test_the_same_amount_without_a_reference_within_7_days_is_a_possible_duplica
     response = pay(recorder, clock, client, received_on=day(-10 + offset))
     assert response.status_code == 409 and response.json()["code"] == "possible_duplicate"
     assert response.json()["payments"] == [first["id"]] and stored() == 1
+    assert "250000" not in response.json()["message"]  # the warning never repeats the amount
 
 
 @pytest.mark.parametrize(
@@ -349,17 +404,47 @@ def test_the_same_amount_without_a_reference_within_7_days_is_a_possible_duplica
         {"amount_minor": 250_001},
         {"currency": "XTS"},
         {"method": "cash"},
+        {"kind": "refund"},
     ],
 )
-def test_a_different_amount_currency_method_or_week_is_not_a_duplicate(clock, recorder, change):
+def test_a_different_amount_currency_method_kind_or_week_is_not_a_duplicate(clock, recorder, change):
     client = make_client()
     paid(recorder, clock, client, received_on=day(-10))
     assert pay(recorder, clock, client, **change).status_code == 201
 
 
-def test_another_clients_payment_is_not_a_duplicate(clock, recorder):
-    paid(recorder, clock, make_client())
-    assert pay(recorder, clock, make_client()).status_code == 201
+def test_a_payment_with_a_reference_does_not_match_one_without_by_amount(clock, recorder):
+    client = make_client()
+    paid(recorder, clock, client, reference="TRX-9")
+    assert pay(recorder, clock, client, reference="TRX-10").status_code == 201  # same amount, another reference
+    # without a reference, the amount rule still sees payments that had one
+    assert pay(recorder, clock, client).json()["code"] == "possible_duplicate"
+
+
+@pytest.mark.parametrize("offset", [-7, 0, 7])
+def test_a_refund_without_a_reference_matches_any_refund_within_7_days_whatever_the_amount(clock, recorder, offset):
+    client = make_client()
+    first = paid(recorder, clock, client, kind="refund", received_on=day(-10))
+    change = {"amount_minor": 1, "currency": "XTS", "method": "cash"}
+    response = pay(recorder, clock, client, kind="refund", received_on=day(-10 + offset), **change)
+    assert response.status_code == 409 and response.json()["code"] == "possible_duplicate"
+    assert response.json()["payments"] == [first["id"]]
+    assert response.json()["message"].startswith("Another refund was received on " + day(-10))
+
+
+@pytest.mark.parametrize("received", [-18, -2])
+def test_a_refund_outside_the_7_days_is_not_a_duplicate(clock, recorder, received):
+    client = make_client()
+    paid(recorder, clock, client, kind="refund", received_on=day(-10))
+    assert pay(recorder, clock, client, kind="refund", received_on=day(received)).status_code == 201
+
+
+def test_another_clients_payment_or_refund_is_not_a_duplicate(clock, recorder):
+    one, two = make_client(), make_client()
+    paid(recorder, clock, one)
+    paid(recorder, clock, one, kind="refund")
+    assert pay(recorder, clock, two).status_code == 201
+    assert pay(recorder, clock, two, kind="refund").status_code == 201
 
 
 def test_a_possible_duplicate_is_recorded_when_confirmed_with_a_reason_code(clock, recorder):
@@ -388,17 +473,55 @@ def test_a_possible_duplicate_is_recorded_when_confirmed_with_a_reason_code(cloc
     assert noted.status_code == 201 and noted.json()["duplicate_reason"] == "other"
 
 
+def test_a_confirmed_refund_records_its_reason(clock, recorder):
+    client = make_client()
+    paid(recorder, clock, client, kind="refund")
+    refund = paid(recorder, clock, client, kind="refund", amount_minor=3, confirm_duplicate=True,
+                  duplicate_reason="other", note="Second part of the refund")  # fmt: skip
+    assert refund["duplicate_confirmed"] is True and refund["duplicate_reason"] == "other"
+    event = [e for e in events("finance.refund_recorded") if e.outcome == "success"][-1]
+    assert event.details["duplicate_confirmed"] is True and event.details["duplicate_reason"] == "other"
+
+
 def test_a_confirmation_without_a_duplicate_stores_no_flag(clock, recorder):
     payment = paid(recorder, clock, make_client(), confirm_duplicate=True, duplicate_reason="separate_payment")
     assert payment["duplicate_confirmed"] is False and payment["duplicate_reason"] is None
 
 
-def test_a_reversal_is_not_counted_as_a_duplicate(clock, recorder):
+def test_a_confirmation_with_a_reference_and_no_match_stores_no_flag(clock, recorder):
+    client = make_client()
+    paid(recorder, clock, client, reference="TRX-1")
+    refund = paid(
+        recorder,
+        clock,
+        client,
+        kind="refund",
+        amount_minor=3,
+        reference="trx-2",
+        confirm_duplicate=True,
+        duplicate_reason="other",
+        note="Not a duplicate",
+    )
+    payment = paid(
+        recorder, clock, client, reference="trx-3", confirm_duplicate=True, duplicate_reason="separate_payment"
+    )
+    for row in (refund, payment):
+        assert row["duplicate_confirmed"] is False and row["duplicate_reason"] is None
+
+
+def test_a_reversed_payment_and_its_reversal_are_not_counted_as_duplicates(clock, recorder):
     client = make_client()
     first = paid(recorder, clock, client, received_on=day(-20))
     assert reverse(recorder, clock, first["id"]).status_code == 201  # dated today, same amount and method
-    assert pay(recorder, clock, client, received_on=day(-24)).status_code == 409  # the payment itself still counts
-    assert pay(recorder, clock, client, received_on=day(0)).status_code == 201  # the reversal does not
+    assert pay(recorder, clock, client, received_on=day(-24)).status_code == 201  # the reversed payment does not
+    assert pay(recorder, clock, client, received_on=day(0)).status_code == 201  # nor the reversal
+
+
+def test_a_reversed_refund_is_not_counted(clock, recorder):
+    client = make_client()
+    first = paid(recorder, clock, client, kind="refund", received_on=day(-2))
+    assert reverse(recorder, clock, first["id"]).status_code == 201
+    assert pay(recorder, clock, client, kind="refund", amount_minor=9).status_code == 201
 
 
 # --- reverse ---------------------------------------------------------------------------------------------------------
@@ -525,7 +648,11 @@ def test_no_finance_event_carries_an_amount_a_reference_or_free_text(clock, reco
     reverse(recorder, clock, first["id"], reason="REASON-SECRETIVE")
     viewer.step_up(clock, PURPOSE)
     viewer.send("post", client_payments(client), body(amount_minor=97_531))  # refused: audited as refused
-    pay(recorder, clock, client, amount_minor=424_242, reference="REF-SECRETIVE")  # 409, nothing written
+    kept = paid(recorder, clock, client, amount_minor=424_242, method="wallet", reference="REF-SECRETIVE-2")
+    warned = pay(recorder, clock, client, amount_minor=424_242, reference="ref-secretive-2")  # 409, nothing written
+    assert warned.json()["payments"] == [kept["id"]] and "SECRETIVE" not in warned.content.decode().upper()
+    paid(recorder, clock, client, amount_minor=424_242, reference="ref secretive 2", confirm_duplicate=True,
+         duplicate_reason="separate_payment")  # fmt: skip
 
     # every finance.* event in the log, refusals included
     recorded = list(AuditEvent.objects.filter(action__startswith="finance."))  # guard: unscoped-ok: test

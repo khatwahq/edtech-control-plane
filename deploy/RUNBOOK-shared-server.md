@@ -31,6 +31,12 @@ How a request reaches the panel (docs/SECURITY_AND_PERMISSIONS.md §2, "Shared s
 browser --HTTPS 443--> host nginx (certbot's certificate) --HTTP--> 127.0.0.1:8090 --> panel edge (Caddy) --> API / SPA
 ```
 
+Every other process on this server can open `127.0.0.1:8090` too, and arrives from the same address as nginx. So nginx
+adds a **hop secret** to every request it forwards (`X-Panel-Proxy-Secret`, the value of `PANEL_PROXY_SECRET` in
+`deploy/.env`, written into the panel's nginx site files, which only root can read). The panel's edge refuses every
+request without it (`421 Misdirected Request`) before it looks at anything else, and removes it before the API sees the
+request. Only then does it believe the client address and scheme nginx forwarded.
+
 ---
 
 ## 0. Before you start (on your computer)
@@ -191,16 +197,20 @@ Fill these lines (after the `=`, no spaces, no quotes unless the comment above t
 - `TELEGRAM_BOT_TOKEN=` and `TELEGRAM_CHAT_ID=`: the alert bot and its private group or channel (RUNBOOK.md step 9
   says how to get them). The backend does not start without both.
 - Only if step 2 told you to: `PANEL_LOCAL_PORT=`, `PANEL_WEB_SUBNET=`, `PANEL_WEB_GATEWAY=`.
+- Leave `PANEL_PROXY_SECRET=` empty: the next command fills it.
 
-Leave the generated lines as they are. Save (`Ctrl+O`, `Enter`, `Ctrl+X`), then:
+Leave the generated lines as they are. Save (`Ctrl+O`, `Enter`, `Ctrl+X`), then make the hop secret (64 random hex
+characters, the same as `openssl rand -hex 32`; it is written into the file and never shown) and check the file:
 
 ```sh
+deploy/scripts/add-proxy-secret.sh
 deploy/scripts/check-env.sh
 grep -c '^PANEL_MODE=proxy$' deploy/.env
 ```
 
-**You should see:** `OK: /opt/control-plane/deploy/.env is complete.`, then `1`. Otherwise fix each named line and run
-the check again.
+**You should see:** `Added (value not shown): PANEL_PROXY_SECRET`, then
+`OK: /opt/control-plane/deploy/.env is complete.`, then `1`. Otherwise fix each named line and run the check again.
+(`FIX: PANEL_PROXY_SECRET ...`: delete that line with `nano`, then run `add-proxy-secret.sh` again.)
 
 ## 6. Keep an offline copy of deploy/.env (do not skip)
 
@@ -221,7 +231,10 @@ if PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) && D=$(deploy/scrip
   docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d
   sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
   ss -ltn | grep -E "[:.]$PORT\b"
-  curl -sS -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
+  curl -sS -o /dev/null -w 'without the hop secret: %{http_code}\n' -H "Host: $D" "http://127.0.0.1:$PORT/api/health/"
+  # the secret goes to curl on stdin (printf is a shell builtin): never on a command line other users could list
+  printf 'header = "X-Panel-Proxy-Secret: %s"\n' "$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET)" \
+    | curl -sS -K - -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
 fi
 ```
 
@@ -231,7 +244,7 @@ in the block runs (fix the line, then run the block again).
 **You should see:** `panel port 8090` (or the port you set); `Built` lines; migrate's `OK` lines (or
 `No migrations to apply.`); seven services `Up`, healthy except `beat`, and ports **only** on `edge`:
 `127.0.0.1:<PORT>->8090/tcp` (never `0.0.0.0`, never 80 or 443); one `ss` line listening on `127.0.0.1:<PORT>`; then
-`{"status":"ok"}`. (`<PORT>` is the number printed on the first line; inside the container the edge always uses 8090.)
+`without the hop secret: 421` (anything on the server that is not nginx is refused); then `{"status":"ok"}`. (`<PORT>` is the number printed on the first line; inside the container the edge always uses 8090.)
 
 If `up` fails with `port is already allocated` or `Pool overlaps`: nothing else was changed. Run
 `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml down` (no `-v`), pick another port or subnet as
@@ -252,21 +265,27 @@ docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backe
 Render the template into a **new** file (the `test ! -e` refuses to overwrite anything), enable it, and **test before
 reloading**:
 
+The file holds the hop secret, so it is created readable by root only (`umask 077`, then `chmod 600`; nginx reads its
+configuration as root). The secret travels from `deploy/.env` to `envsubst` in the environment, never on a command line.
+
 ```sh
 cd /opt/control-plane
 D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) \
 && PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
+&& SECRET=$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET) \
 && test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
-&& PANEL_DOMAIN="$D" PANEL_LOCAL_PORT="$PORT" envsubst '${PANEL_DOMAIN} ${PANEL_LOCAL_PORT}' \
-     < deploy/nginx/panel.conf.template > /etc/nginx/sites-available/control-plane-panel.conf \
-&& chmod 644 /etc/nginx/sites-available/control-plane-panel.conf \
+&& (umask 077; PANEL_DOMAIN="$D" PANEL_LOCAL_PORT="$PORT" PANEL_PROXY_SECRET="$SECRET" \
+     envsubst '${PANEL_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' \
+     < deploy/nginx/panel.conf.template > /etc/nginx/sites-available/control-plane-panel.conf) \
+&& chmod 600 /etc/nginx/sites-available/control-plane-panel.conf \
 && grep -E '^\s*(server_name|proxy_pass)' /etc/nginx/sites-available/control-plane-panel.conf \
+&& grep -c 'X-Panel-Proxy-Secret "[0-9a-f]\{64\}";' /etc/nginx/sites-available/control-plane-panel.conf \
 && ln -s /etc/nginx/sites-available/control-plane-panel.conf /etc/nginx/sites-enabled/control-plane-panel.conf \
 && nginx -t
 ```
 
 **You should see:** `server_name panel.<ip-dashed>.sslip.io;`, `proxy_pass http://127.0.0.1:<PORT>;` (8090 unless
-you set `PANEL_LOCAL_PORT`), then
+you set `PANEL_LOCAL_PORT`), `1` (the hop secret line; its value is not printed), then
 `nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` and `... test is successful`.
 
 - **Only if the test is successful**, reload (a reload keeps every open connection of the other sites). First check
@@ -346,11 +365,15 @@ more nginx site, exactly like step 9, from `deploy/nginx/registry.conf.template`
 no IP allowlist, only `/v2/`, at most 1 MB per request, and a per-address rate limit of 10 requests a second with a
 burst of 40):
 
+The file holds the hop secret too: root only.
+
 ```sh
 set -a; . deploy/.env; set +a
-REGISTRY_DOMAIN="$REGISTRY_DOMAIN" PANEL_LOCAL_PORT="${PANEL_LOCAL_PORT:-8090}" \
-  envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT}' < deploy/nginx/registry.conf.template \
-  > /etc/nginx/sites-available/control-plane-registry.conf
+(umask 077; REGISTRY_DOMAIN="$REGISTRY_DOMAIN" PANEL_LOCAL_PORT="${PANEL_LOCAL_PORT:-8090}" \
+  PANEL_PROXY_SECRET="$PANEL_PROXY_SECRET" \
+  envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' < deploy/nginx/registry.conf.template \
+  > /etc/nginx/sites-available/control-plane-registry.conf)
+chmod 600 /etc/nginx/sites-available/control-plane-registry.conf
 ln -s /etc/nginx/sites-available/control-plane-registry.conf /etc/nginx/sites-enabled/control-plane-registry.conf
 nginx -t && systemctl reload nginx
 certbot --nginx -d "$REGISTRY_DOMAIN"
@@ -492,6 +515,62 @@ the services as in step 7 (ports only `127.0.0.1:<PORT>->8090/tcp`). Run step 12
 certificate need nothing: they do not change with the panel's code. If the developer says a commit changed
 `deploy/nginx/panel.conf.template`, they will give you the exact steps.
 
+**A panel installed before the hop secret existed** (its nginx site has no `X-Panel-Proxy-Secret` line): run the update
+block above once. It stops at check-env (`FIX: PANEL_PROXY_SECRET is required with PANEL_MODE=proxy`, then `UPDATE
+STOPPED`): the new code, with `deploy/scripts/add-proxy-secret.sh`, is now checked out, and the running services and the
+database are unchanged. Then do "The hop secret on an installed panel" below, which ends by running the same update
+again.
+
+### The hop secret on an installed panel
+
+Once, on a panel that already runs in proxy mode, in this order: the secret into `deploy/.env`, then into nginx (the old
+edge simply passes the extra header on, so nothing breaks meanwhile), then the update that makes the edge require it.
+`add-proxy-secret.sh` comes with the update's commit, so a panel installed before it first runs the update block once
+and lets it stop at check-env (`UPDATE STOPPED`, nothing running changed; the paragraph above); steps 1 and 2 then use
+the checked-out script. certbot already edited the panel's site file, so the line is **added** to it (after the
+`X-Forwarded-Proto` line, in each `location` that proxies to the panel), not rendered again.
+
+1. The secret (as in step 5; it is never shown):
+   ```sh
+   cd /opt/control-plane
+   deploy/scripts/add-proxy-secret.sh && deploy/scripts/check-env.sh
+   ```
+   **You should see:** `Added (value not shown): PANEL_PROXY_SECRET`, then `OK: ...`. Make a new offline copy of
+   `deploy/.env` (step 6).
+2. Into the panel's nginx site (and the registry's, if you installed it), each file kept root-only, with a backup copy
+   kept outside `sites-enabled`:
+   ```sh
+   cd /opt/control-plane
+   for f in /etc/nginx/sites-available/control-plane-panel.conf /etc/nginx/sites-available/control-plane-registry.conf; do
+     [ -e "$f" ] || continue
+     if grep -q 'X-Panel-Proxy-Secret' "$f"; then echo "ALREADY THERE: $f"; continue; fi
+     cp -p "$f" "/root/$(basename "$f").before-hop-secret" && chmod 600 "$f" "/root/$(basename "$f").before-hop-secret" \
+     && SECRET=$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET) \
+     && SECRET="$SECRET" awk '{ print } /^[[:space:]]*proxy_set_header X-Forwarded-Proto \$scheme;/ {
+          match($0, /^[[:space:]]*/); printf "%sproxy_set_header X-Panel-Proxy-Secret \"%s\";\n", substr($0, 1, RLENGTH), ENVIRON["SECRET"] }' \
+          "/root/$(basename "$f").before-hop-secret" > "$f" \
+     && echo "$f: $(grep -c 'X-Panel-Proxy-Secret "[0-9a-f]\{64\}";' "$f") line(s), mode $(stat -c %a "$f")"
+   done
+   nginx -t
+   ```
+   **You should see:** for the panel's file `1 line(s), mode 600` (the registry's too, if installed), then `test is
+   successful`. Only then, after checking with the server's owner as in step 9 that nobody has pending nginx edits in
+   another site's file:
+   ```sh
+   nginx -t && systemctl reload nginx && systemctl is-active nginx
+   ```
+   **You should see:** `test is successful`, then `active`. If `nginx -t` failed, put each file back without reloading:
+   `cp -p /root/control-plane-panel.conf.before-hop-secret /etc/nginx/sites-available/control-plane-panel.conf` (and
+   the same for the registry's), then `nginx -t`, and send the error lines to the developer.
+3. The update to the commit you were given (the block above; the same commit again if it stopped at check-env), then the checks of step 7's last three lines and step 12.
+   The loopback port must now say `without the hop secret: 421`, and `https://<domain>/` must work as before. Then
+   `rm /root/control-plane-*.conf.before-hop-secret`.
+
+To **rotate** the secret later: delete the `PANEL_PROXY_SECRET=` line from `deploy/.env`, run
+`deploy/scripts/add-proxy-secret.sh`, replace the value in each site file as in 2 (remove the old line first), reload
+nginx, then `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d edge`. Requests fail with 421
+between the nginx reload and the edge's restart (seconds).
+
 `UPDATE STOPPED` and going back: as in `deploy/RUNBOOK.md` step 18, with both `-f` files in every compose command.
 
 If it stopped at **check-env** (`FIX: ...` lines), the new code is already checked out, including the new
@@ -570,6 +649,8 @@ first (step 14), and keep your offline `deploy/.env`. Each block names only the 
 | step 8 | `proxies 1` | `PANEL_MODE`/the second `-f` file is missing: you started compose.prod.yml alone; `down` it (no `-v`) and redo step 7 |
 | step 9 | `nginx -t` fails | the undo block in step 9; nothing was reloaded |
 | step 9 | `502 Bad Gateway` | the panel is not running on `127.0.0.1:$PORT` (`PANEL_LOCAL_PORT`, default 8090): step 7's `ps` and `ss` |
+| step 7, 9, 12 | `421` / `Misdirected Request` through nginx | nginx does not send the hop secret, or a different one: the site file's `X-Panel-Proxy-Secret` line must hold `PANEL_PROXY_SECRET` of `deploy/.env` (step 9; "The hop secret on an installed panel") |
+| step 7 | `without the hop secret: 200` | stop: the edge does not check the secret; tell the developer |
 | step 10 | `STOP: the panel's nginx site is not enabled` | certbot did not run; redo step 9, then step 10 |
 | step 10 | certbot error | it changed nothing; read its message (DNS, rate limit); try again later |
 | step 12 | your sign-in shows `127.0.0.1` or a `172.` address | stop; tell the developer (the lockout would key on the proxy) |

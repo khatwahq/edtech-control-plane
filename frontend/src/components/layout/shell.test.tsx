@@ -46,7 +46,8 @@ describe("app shell", () => {
   });
 
   it.each([
-    [["finance.view"], "/finance/settings", ["Finance"]],
+    // finance.view alone also opens Alerts (Operations): its finance alerts (#86)
+    [["finance.view"], "/finance/settings", ["Operations", "Finance"]],
     [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Business", "Finance", "Admin"]],
   ])("shows the Finance group to finance readers (%j); Settings opens the first Settings page", async (keys, target, groups) => {
     renderApp("/account", meWith(...keys));

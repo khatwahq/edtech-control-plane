@@ -22,6 +22,7 @@ _PROTECTED_TABLES = (
     "finance_commissionterms",
     "finance_monthlyreport",
     "finance_monthlyreportrefusal",
+    "finance_monthlyreportcandidate",
     "finance_payment",
     "finance_invoice",
     "finance_invoiceline",

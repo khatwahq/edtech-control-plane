@@ -17,6 +17,7 @@ from Q5 are the setup-script comment and Q10 (ufw source restriction).
 | First-install role set | 4 roles (SECURITY_AND_PERMISSIONS.md §6.3); 3 more in the Later list |
 | Q1 Registry | decision 34 ([design/registry.md](design/registry.md), D1–D6 as recommended) |
 | deploy.sh and a dropped SSH session | platform PR #37 (head `44c8518`), **merged** into main as `12bec79` (P1); re-test against it in phase 2.5 |
+| FQ13 Payment duplicate checks ([design/finance.md](design/finance.md) §9.3) | **closed**: decision 45 and the Supervisor's answers of 2026-12-09 (a warning by kind plus a normalised reference, at any time; without a reference the amount rule for payments and the kind for refunds, within 7 days; reversed rows never count) |
 
 ## Q1. Registry: Zot with per-deploy pull passwords (**settled by decision 34**, 2026-12-08; design/registry.md)
 

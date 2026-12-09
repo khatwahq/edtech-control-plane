@@ -18,6 +18,10 @@ urlpatterns = [
     path(
         "finance/report-keys/<uuid:pk>/revoke/", views.ReportKeyRevokeView.as_view(), name="finance-report-key-revoke"
     ),
+    # conflicting monthly reports (FQ12): read with finance.view; resolved with finance.manage too, never deleted
+    path("finance/conflicts/", views.ConflictListView.as_view(), name="finance-conflicts"),
+    path("finance/conflicts/<uuid:pk>/", views.ConflictDetailView.as_view(), name="finance-conflict"),
+    path("finance/conflicts/<uuid:pk>/resolve/", views.ConflictResolveView.as_view(), name="finance-conflict-resolve"),
     # server cost (PR F3): read-only; the cost itself is written by POST /api/servers/<id>/cost/
     path(
         "finance/servers/<uuid:pk>/cost-history/",

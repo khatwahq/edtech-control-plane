@@ -1,6 +1,6 @@
 import { readFrontendFile, readSources } from "@/test/files";
 
-import { FINANCE_REFUSAL_TEXT, financeErrorText } from "./codes";
+import { CONFLICT_REFUSAL_TEXT, conflictErrorText, FINANCE_REFUSAL_TEXT, financeErrorText } from "./codes";
 import { COUNT_SOURCE_TEXT, MODEL_TEXT, NEW_MODELS } from "./format";
 
 /** finance's codes, read from the backend (CI checks out the whole repository; npm test runs in frontend/). */
@@ -73,5 +73,27 @@ describe("no default rate in the finance screens", () => {
 
   it("finds none", () => {
     expect(shipped.flatMap(([file, text]) => rateDefaults(text).map((line) => `${file}:${line}`))).toEqual([]);
+  });
+});
+
+/** (FQ12) The conflict resolution's codes, read from the backend (CI checks out the whole repository). */
+const SERVICE = readFrontendFile("../backend/finance/conflicts.py");
+
+
+describe("conflict refusals in plain words", () => {
+  it("reads the backend's codes (the scan bites)", () => {
+    expect(refusalCodes(SERVICE)).toEqual(expect.arrayContaining(["conflict_outdated", "conflict_closed", "unknown_choice"]));
+    expect(EXCEPTIONS).toContain('"stale_version"');
+  });
+
+  it("covers every refusal of the resolution", () => {
+    const codes = [...refusalCodes(SERVICE), "stale_version"];
+    expect([...new Set(codes)].filter((code) => !Object.hasOwn(CONFLICT_REFUSAL_TEXT, code))).toEqual([]);
+  });
+
+  it("says conflict_outdated and stale_version each in their own words, and falls back for the rest", () => {
+    expect(conflictErrorText({ status: 409, code: "conflict_outdated" })).toMatch(/newer version/);
+    expect(conflictErrorText({ status: 409, code: "stale_version" })).toMatch(/while you were deciding/);
+    expect(conflictErrorText({ status: 500, code: "server_error" })).not.toBe("");
   });
 });

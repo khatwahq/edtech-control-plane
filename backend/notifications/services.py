@@ -52,6 +52,7 @@ from .models import (
     ALERT_READERS,
     AUDIENCES,
     KIND_PATTERN,
+    LINK_PATTERN,
     MAX_BODY,
     MAX_TEXT,
     RANK,
@@ -69,6 +70,7 @@ BACKOFF_CAP = timedelta(minutes=30)
 SWEEP_LIMIT = 100
 CHANNEL_FAILING = "notifications.channel_failing"
 _KIND = re.compile(KIND_PATTERN)
+_LINK = re.compile(LINK_PATTERN)
 _E = Notification.Error
 FINAL_AT_ONCE = {_E.NOT_CONFIGURED}  # retrying cannot help: fail now (production refuses to start without it)
 
@@ -122,7 +124,7 @@ def _body(alert: Alert, event: str) -> str:
         "resolved": "This alert has cleared.",
     }[event]
     lines = [what, "", alert.text, "", f"Kind: {alert.kind}", f"Opened: {alert.opened_at:%Y-%m-%d %H:%M %Z}"]
-    lines += ["", f"See it in the panel: {settings.PUBLIC_BASE_URL}/alerts"]
+    lines += ["", f"See it in the panel: {settings.PUBLIC_BASE_URL}{alert.link or '/alerts'}"]
     return "\n".join(lines)[:MAX_BODY]
 
 
@@ -164,9 +166,13 @@ def _kick(ids: list) -> None:
         transaction.on_commit(run)
 
 
-def _clean(kind: str, severity: str, subject_type: str, subject_id, text: str, audience: str = "") -> str:
+def _clean(
+    kind: str, severity: str, subject_type: str, subject_id, text: str, audience: str = "", link: str = ""
+) -> str:
     if audience not in ("", *AUDIENCES):
         raise ValueError(f"unknown alert audience {audience!r}")
+    if link and not _LINK.fullmatch(link):
+        raise ValueError("an alert's link is a path of the panel, like '/finance/conflicts/<id>'")
     if not isinstance(kind, str) or len(kind) > 64 or not _KIND.fullmatch(kind):
         raise ValueError("an alert kind looks like 'area.condition'")
     if severity not in Severity.values:
@@ -192,12 +198,15 @@ def open_alert(
     text: str,
     dedupe: str | None = None,
     audience: str = "",
+    link: str = "",
 ) -> Alert:
     """Opens the alert, or records that its condition was seen again (and escalates it if ``severity`` is higher).
     Idempotent and safe under concurrency: two callers opening the same ``dedupe`` at once get one alert and one set
     of messages. Runs in the caller's transaction when there is one. ``audience``: a permission of
-    ``models.AUDIENCES`` when only its holders and Owners may see the alert (kept from the first opening)."""
-    text = _clean(kind, severity, subject_type, subject_id, text, audience)
+    ``models.AUDIENCES`` when only its holders and Owners may see the alert (kept from the first opening). ``link``: a
+    path of the panel where the condition is handled, shown with the alert and in its messages (kept from the first
+    opening too)."""
+    text = _clean(kind, severity, subject_type, subject_id, text, audience, link)
     dedupe = (dedupe or default_dedupe(kind, subject_type, subject_id))[:200]
     with transaction.atomic(), audit.batch():
         alert = _locked_open(dedupe)
@@ -213,6 +222,7 @@ def open_alert(
                         dedupe=dedupe,
                         text=text,
                         audience=audience,
+                        link=link,
                     )
             except IntegrityError:
                 alert = _locked_open(dedupe)  # the other one committed first: this is a repeat of it

@@ -117,5 +117,6 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "features.deliver": "Deliver a features file to a client's servers",
   "finance.contract": "Record a client's contract, a new contract version or its end",
   "finance.settings": "Change the finance settings",
+  "finance.report_resolve": "Choose the right one of two conflicting monthly reports",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };

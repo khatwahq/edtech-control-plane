@@ -339,6 +339,10 @@ class MonthlyReport(BaseModel):
     supersedes this one and both stay. Kept for the life of the client. A report signed by a key revoked later is
     marked (``signer_revoked``), never deleted.
 
+    ``rejected`` (FQ12, decision 44): a person resolving a conflict chose another report of this version (a
+    ``MonthlyReportCandidate``); a new row holds the chosen bytes and ``supersedes`` this one. The rejected row stays
+    stored, and no longer holds its (client, period, version).
+
     ``totals``: the parsed totals, integers of minor units per currency and method. ``daily_check`` compares the days
     with the agent's daily business numbers (§2.6): a mark, never a block; ``mismatch_days`` are shown only to holders
     of ``finance.view`` and ``clients.business_metrics``."""
@@ -346,6 +350,7 @@ class MonthlyReport(BaseModel):
     class State(models.TextChoices):
         ACCEPTED = "accepted"
         SUPERSEDED = "superseded"
+        REJECTED = "rejected"
 
     class Check(models.TextChoices):
         OK = "ok"
@@ -377,7 +382,12 @@ class MonthlyReport(BaseModel):
     class Meta:
         ordering = ["client_id", "period", "version"]
         constraints = [
-            models.UniqueConstraint(fields=["client", "period", "version"], name="finance_report_version_once"),
+            # a rejected row (its conflict resolved for another report of its version) no longer holds the version
+            models.UniqueConstraint(
+                fields=["client", "period", "version"],
+                condition=~Q(state="rejected"),
+                name="finance_report_version_once",
+            ),
             models.UniqueConstraint(
                 fields=["client", "period"], condition=Q(state="accepted"), name="finance_report_one_accepted"
             ),
@@ -413,6 +423,86 @@ class MonthlyReportRefusal(models.Model):
 
     def __str__(self) -> str:
         return f"{self.server_id} {self.code}"
+
+
+class CandidateQuerySet(ScopedQuerySet):
+    """Listed with ``finance.view`` only: a candidate's totals are a client's business numbers (FQ12)."""
+
+    scope_permissions = frozenset((VIEW,))
+
+    def update(self, **kwargs):
+        raise AppendOnlyError("a report candidate's state moves only through the conflict resolution")
+
+    def delete(self):
+        raise AppendOnlyError("report candidates are never deleted")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise AppendOnlyError("a report candidate's state moves only through the conflict resolution")
+
+    def update_or_create(self, *args, **kwargs):
+        raise AppendOnlyError("a report candidate's state moves only through the conflict resolution")
+
+    def _raw_delete(self, using):
+        raise AppendOnlyError("report candidates are never deleted")
+
+
+MAX_CANDIDATES = 5  # distinct conflicting reports kept per (client, period, version); past that, refused unkept
+
+
+class MonthlyReportCandidate(BaseModel):
+    """A second report of a version already held, with other bytes (FQ12, decision 44): kept, so a person with
+    ``finance.manage`` can compare both and choose (``finance.conflicts``); the ingest still answers ``409
+    version_conflict``. Stored only after the trusted key's signature and the schema have passed, only distinct bytes
+    per (client, period, version), and at most ``MAX_CANDIDATES`` of them.
+
+    Append-only like the other finance tables: the content never changes and nothing is deleted (the model, its
+    queryset and the triggers of migration 0011). Only ``state`` moves, once, from ``open`` to ``chosen`` or
+    ``rejected``, through the resolution."""
+
+    class State(models.TextChoices):
+        OPEN = "open"
+        CHOSEN = "chosen"
+        REJECTED = "rejected"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")  # the sender
+    period = models.DateField()  # the month's first day
+    version = models.PositiveIntegerField()
+    payload = models.BinaryField(max_length=32 * 1024)
+    payload_sha256 = models.CharField(max_length=64)
+    signature = models.BinaryField(max_length=64)
+    signer = models.ForeignKey(ReportSigningKey, on_delete=models.PROTECT, related_name="candidates")
+    received_at = models.DateTimeField()
+    totals = models.JSONField(default=list)  # as MonthlyReport.totals
+    state = models.CharField(max_length=8, choices=State.choices, default=State.OPEN)
+
+    objects = ScopedManager.from_queryset(CandidateQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "period", "version", "received_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client", "period", "version", "payload_sha256"], name="finance_candidate_bytes_once"
+            ),
+            models.CheckConstraint(condition=Q(version__gte=1), name="finance_candidate_version_positive"),
+            models.CheckConstraint(condition=Q(period__day=1), name="finance_candidate_period_first_day"),
+            models.CheckConstraint(
+                condition=Q(state__in=["open", "chosen", "rejected"]), name="finance_candidate_state_known"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.client_id} {self.period:%Y-%m} v{self.version} candidate"
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            kwargs["force_insert"] = True
+        elif set(kwargs.get("update_fields") or ()) - {"state", "updated_at"} or not kwargs.get("update_fields"):
+            raise AppendOnlyError("a report candidate keeps its content: only its state moves")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("a report candidate is never deleted")
 
 
 # --- server cost per month (design/finance.md §1.6, §1.7; PR F3) -----------------------------------------------------
@@ -552,7 +642,7 @@ class Payment(BaseModel):
     class DuplicateReason(models.TextChoices):
         """Why a person recorded a payment the panel took for a possible duplicate (§9.3): a code, never an amount."""
 
-        SEPARATE_PAYMENT = "separate_payment"  # a second payment of the same amount, really received
+        SEPARATE_PAYMENT = "separate_payment"  # really a second payment or refund, not the same one twice
         OTHER = "other"  # explained in the note
 
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="finance_payments")
@@ -577,11 +667,6 @@ class Payment(BaseModel):
     class Meta:
         ordering = ["client_id", "-received_on", "-recorded_at", "id"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["client", "method", "reference"],
-                condition=~Q(reference=""),
-                name="finance_payment_reference_once",
-            ),
             models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_payment_amount_positive"),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_payment_currency_iso"),
             models.CheckConstraint(

@@ -5,7 +5,8 @@ import { PageHeader } from "@/components/crm/PageHeader";
 import { StatusPills } from "@/components/crm/StatusPills";
 import { ViewButton } from "@/components/crm/ViewButton";
 import { SheetContent } from "@/components/ui/sheet";
-import { Info, TriangleAlert } from "lucide-react";
+import { ArrowRight, Info, TriangleAlert } from "lucide-react";
+import { Link } from "react-router";
 import { useMemo, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -80,6 +81,11 @@ const DELIVERY_LABEL: Record<DeliveryState, string> = {
   failed: "not delivered",
   cancelled: "cancelled (the person may no longer read alerts)",
 };
+
+/** An alert's link is a path of this panel only (the server checks it too): never "//", a scheme or another host. */
+function isPanelPath(link: string | undefined): link is string {
+  return Boolean(link) && /^\/[a-z0-9_-][a-z0-9/_-]*$/.test(link!);
+}
 
 function When({ value, empty = "—" }: { value: string | null; empty?: string }) {
   if (!value) return <>{empty}</>;
@@ -169,6 +175,12 @@ function AlertSheet({ id, canAck, close, returnFocus }: {
                 </div>
               ))}
             </dl>
+            {isPanelPath(alert.link) && (
+              <Link to={alert.link} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+                {alert.kind === "finance.report_conflict" ? "Resolve conflict" : "Open where it is handled"}
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            )}
             <section aria-label="Delivery" className="space-y-1">
               <h3 className="text-sm font-semibold text-gray-900">Messages</h3>
               <Delivery alert={alert} />
