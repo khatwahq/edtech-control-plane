@@ -90,10 +90,10 @@ const columnKeys: KeyboardCoordinateGetter = (event, { context: { collisionRect,
 };
 
 const announcements: Announcements = {
-  onDragStart: ({ active }) => `Picked up ${prospectOf(active)?.name ?? "the prospect"}. Left and Right choose a stage, Space drops it there, Escape cancels.`,
+  onDragStart: ({ active }) => `Picked up ${prospectOf(active)?.name ?? "the lead"}. Left and Right choose a stage, Space drops it there, Escape cancels.`,
   onDragOver: ({ active, over }) => {
     const prospect = prospectOf(active);
-    const name = prospect?.name ?? "The prospect";
+    const name = prospect?.name ?? "The lead";
     const stage = stageOf(over);
     if (!stage) return `${name} is not over a stage.`;
     // the first "over" comes with the pick-up and would replace its words: say both
@@ -103,16 +103,16 @@ const announcements: Announcements = {
   onDragEnd: ({ active, over }) => {
     const prospect = prospectOf(active);
     const stage = stageOf(over);
-    const name = prospect?.name ?? "The prospect";
+    const name = prospect?.name ?? "The lead";
     if (!stage || stage.slug === prospect?.stage) return `${name} was not moved.`;
     if (stage.kind === "lost") return `${name} was dropped on ${stage.name}: choose the lost reason.`;
     return `${name} was dropped on ${stage.name}.`;
   },
-  onDragCancel: ({ active }) => `Moving ${prospectOf(active)?.name ?? "the prospect"} was cancelled. It stays where it was.`,
+  onDragCancel: ({ active }) => `Moving ${prospectOf(active)?.name ?? "the lead"} was cancelled. It stays where it was.`,
 };
 
 const screenReaderInstructions = {
-  draggable: "To move this prospect to another stage, press Space, then Left or Right to choose the stage, and Space again to drop it there. Escape cancels.",
+  draggable: "To move this lead to another stage, press Space, then Left or Right to choose the stage, and Space again to drop it there. Escape cancels.",
 };
 
 /**
@@ -271,7 +271,7 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
       <header className="flex items-center justify-between gap-2 px-3 py-3">
         <div className="flex items-center gap-2 min-w-0">
           <TonePill tone={stage.color}>{stage.name}</TonePill>
-          {count === undefined ? <Skeleton className="h-4 w-5" /> : <span className="text-sm font-medium text-gray-600" aria-label={`${count} ${count === 1 ? "prospect" : "prospects"}`}>{count}</span>}
+          {count === undefined ? <Skeleton className="h-4 w-5" /> : <span className="text-sm font-medium text-gray-600" aria-label={`${count} ${count === 1 ? "lead" : "leads"}`}>{count}</span>}
         </div>
         {collapsible && (
           <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-gray-600" aria-expanded={shown} aria-controls={listId}
@@ -283,11 +283,11 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
       </header>
       {collapsible && (
         <p className="px-3 -mt-1 pb-2 text-xs text-gray-500">
-          {stage.kind === "lost" ? "Read-only. Drop a card here to mark it lost." : "Read-only. Only a conversion moves a prospect here."}
+          {stage.kind === "lost" ? "Read-only. Drop a card here to mark it lost." : "Read-only. Only a conversion moves a lead here."}
         </p>
       )}
       {shown && (
-        <div id={listId} role="list" aria-label={`${stage.name} prospects`} className="space-y-2.5 px-3 pb-3 min-h-[80px]">
+        <div id={listId} role="list" aria-label={`${stage.name} leads`} className="space-y-2.5 px-3 pb-3 min-h-[80px]">
           {arrivals.map((item) => (
             <ProspectCard key={item.prospect.id} prospect={item.prospect} edge={edge} draggable={draggable(item.prospect)} />
           ))}
@@ -296,7 +296,7 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
             : Array.from({ length: pages }, (_, index) => (
               <ColumnPage key={index + 1} stage={stage.slug} page={index + 1} filters={filters} moves={moves} edge={edge} draggable={draggable} />
             ))}
-          {count === 0 && <p className="py-4 text-center text-xs text-gray-500">No prospects</p>}
+          {count === 0 && <p className="py-4 text-center text-xs text-gray-500">No leads</p>}
           {found === null && last.currentData?.next && (
             <Button variant="ghost" className="w-full h-9 text-sm text-gray-600 hover:bg-gray-100 font-normal" disabled={last.isFetching}
               aria-label={`Show more in ${stage.name}`} onClick={() => setPages(pages + 1)}>
@@ -339,7 +339,7 @@ function ProspectCard({ prospect, edge, draggable }: { prospect: Prospect; edge:
     <div ref={setNodeRef} role="listitem" data-board-card={prospect.id} {...(draggable ? listeners : {})} className={cn(isDragging && "opacity-50")}>
       <CardBody prospect={prospect} edge={edge} draggable={draggable}
         handle={draggable && (
-          <Button variant="ghost" size="icon" ref={setActivatorNodeRef} {...attributes} aria-roledescription="draggable prospect"
+          <Button variant="ghost" size="icon" ref={setActivatorNodeRef} {...attributes} aria-roledescription="draggable lead"
             aria-label={`Move ${prospect.name}`} className="-m-1 h-6 w-6 shrink-0 text-gray-400 hover:text-gray-700 cursor-grab">
             <GripVertical className="h-4 w-4" aria-hidden="true" />
           </Button>
@@ -365,7 +365,7 @@ function CardBody({ prospect, edge, draggable = false, lifted = false, handle }:
       <CardContent className="p-3">
         <div className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
-            <Link to={`/crm/${prospect.id}`} className="font-semibold text-sm text-gray-900 hover:text-primary break-words min-w-0">
+            <Link to={`/crm/leads/${prospect.id}`} className="font-semibold text-sm text-gray-900 hover:text-primary break-words min-w-0">
               {prospect.name}
             </Link>
             {handle}

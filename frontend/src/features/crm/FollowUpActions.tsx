@@ -100,7 +100,7 @@ export function FollowUpActions({ followUp }: { followUp: FollowUp }) {
         <DoneAndLog followUp={followUp} />
         <RescheduleDialog followUp={followUp} />
         <ConfirmAction trigger="Cancel" title={`Cancel “${followUp.title}”?`} confirmLabel="Cancel follow-up"
-          success="Follow-up cancelled." description={<p>It stays on the prospect as cancelled.</p>} version={followUp.version}
+          success="Follow-up cancelled." description={<p>It stays on the lead as cancelled.</p>} version={followUp.version}
           describe={crmErrorText} run={(version) => cancel({ id: followUp.id, version })} />
       </div>
       <FormError message={error ? (isStale(error) ? "Someone else changed this follow-up meanwhile. It has been reloaded: try again." : crmErrorText(error)) : null} />

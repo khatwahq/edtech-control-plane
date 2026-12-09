@@ -63,7 +63,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Business",
     items: [
-      { label: "Prospects", to: "/crm", icon: Contact, anyPermission: crmReaders, except: [FOLLOW_UPS_PATH] },
+      { label: "Leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
       // its badge counts my due and overdue follow-ups (Sidebar, useFollowUpReminders)
       { label: "My follow-ups", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders, sentenceCase: true },
       { label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },

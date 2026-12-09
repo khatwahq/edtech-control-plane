@@ -50,7 +50,7 @@ export function FollowUpItem({ followUp, canManage, showAssignee }: {
         </div>
       </div>
       <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
-        <Link to={`/crm/${encodeURIComponent(followUp.prospect)}`}
+        <Link to={`/crm/leads/${encodeURIComponent(followUp.prospect)}`}
           className="flex items-center space-x-3 text-gray-600 text-sm hover:text-primary transition-colors">
           <CircleUser className="w-5 h-5" aria-hidden="true" />
           <span className="font-medium">{followUp.prospect_name}</span>
