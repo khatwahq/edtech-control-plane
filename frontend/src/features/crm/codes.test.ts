@@ -11,7 +11,7 @@ const EXCEPTIONS = readFrontendFile("../backend/crm/exceptions.py");
 const MODELS = readFrontendFile("../backend/crm/models.py");
 
 function refusalCodes(text: string): string[] {
-  return [...text.matchAll(/\b(?:Conflict|Forbidden|Invalid|NotFound|VersionRequired)\([\s\S]*?,\s*"([a-z_]+)",?\s*\)/g)].map((match) => match[1]!);
+  return [...text.matchAll(/\b(?:AuditedConflict|Conflict|Forbidden|Invalid|NotFound|VersionRequired)\([\s\S]*?,\s*"([a-z_]+)",?\s*\)/g)].map((match) => match[1]!);
 }
 
 function block(text: string, start: RegExp): string {

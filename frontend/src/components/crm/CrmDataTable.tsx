@@ -31,8 +31,9 @@ const ROW_CHECKBOX = "h-4 w-4 rounded border border-gray-300 bg-white shadow-non
 export type { ColumnDef } from "@tanstack/react-table";
 
 /**
- * Column metadata: the name shown in the Columns menu, whether the column can be hidden, and classes for the column's
- * body cells (e.g. `text-center` for a number, so it sits under its header, which is centred).
+ * Column metadata: the name shown in the Columns menu, whether the column can be hidden, classes for the column's body
+ * cells (e.g. `text-center` for a number, so it sits under its header, which is centred), and `hiddenBelow`: a viewport
+ * width (px) under which a hideable column starts hidden, so the columns after it fit; the Columns menu shows it again.
  */
 declare module "@tanstack/react-table" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -40,6 +41,7 @@ declare module "@tanstack/react-table" {
     label: string;
     hideable?: boolean;
     className?: string;
+    hiddenBelow?: number;
   }
 }
 
@@ -57,6 +59,19 @@ function HeaderContent<T>({ header }: { header: Header<T, unknown> }) {
         : <ArrowUpDown className="ml-2 h-4 w-4" />}
     </Button>
   ) : flexRender(header.column.columnDef.header, header.getContext());
+}
+
+/**
+ * The columns hidden when the table first shows: those whose `hiddenBelow` is wider than the window then. Decided once:
+ * afterwards the person's choices in the Columns menu stand (kept in this page's state only, never in the browser).
+ */
+function initialVisibility<T>(columns: ColumnDef<T, unknown>[]): VisibilityState {
+  const hidden: VisibilityState = {};
+  for (const column of columns) {
+    const below = column.meta?.hideable ? column.meta.hiddenBelow : undefined;
+    if (column.id && below && window.matchMedia?.(`(max-width: ${below - 1}px)`).matches) hidden[column.id] = false;
+  }
+  return hidden;
 }
 
 function ariaSort(header: Header<unknown, unknown>) {
@@ -91,6 +106,7 @@ function SortableHeader<T>({ header, dragging }: { header: Header<T, unknown>; d
 export function CrmDataTable<T>({
   label, data, columns, getRowId, selectable = false, rowLabel, error, loading, fetching, selection, onSelectionChange,
   page, count, onPage, hasNext, hasPrevious, noun, stickyFooter = true, sorting: serverSorting, onSortingChange,
+  canSelect,
 }: {
   label: string;
   data: T[];
@@ -98,6 +114,8 @@ export function CrmDataTable<T>({
   getRowId: (row: T) => string;
   /** Adds a checkbox column; the caller shows what can be done with the selected rows. */
   selectable?: boolean;
+  /** Whether a row may be selected (default: every row); a row that may not shows a disabled checkbox. */
+  canSelect?: (row: T) => boolean;
   /** Each row's name, for its checkbox's accessible name ("Select Client A"). */
   rowLabel?: (row: T) => string;
   loading: boolean;
@@ -126,7 +144,7 @@ export function CrmDataTable<T>({
 }) {
   const [ownSorting, setSorting] = useState<SortingState>([]);
   const sorting = serverSorting ?? ownSorting;
-  const [visibility, setVisibility] = useState<VisibilityState>({});
+  const [visibility, setVisibility] = useState<VisibilityState>(() => initialVisibility(columns));
   const [ownSelection, setOwnSelection] = useState<RowSelectionState>({});
   const [columnOrder, setColumnOrder] = useState<ColumnOrderState>([]);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -147,7 +165,7 @@ export function CrmDataTable<T>({
     ),
     cell: ({ row }) => (
       <Checkbox className={ROW_CHECKBOX} aria-label={`Select ${rowLabel ? rowLabel(row.original) : row.id}`} checked={row.getIsSelected()}
-        onCheckedChange={(checked) => row.toggleSelected(checked === true)} />
+        disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked === true)} />
     ),
   };
 
@@ -157,7 +175,7 @@ export function CrmDataTable<T>({
     getRowId,
     state: { sorting, columnVisibility: visibility, rowSelection, columnOrder },
     onColumnOrderChange: setColumnOrder,
-    enableRowSelection: selectable,
+    enableRowSelection: selectable && canSelect ? (row) => canSelect(row.original) : selectable,
     manualSorting: serverSorting !== undefined,
     enableMultiSort: serverSorting === undefined,
     onSortingChange: (updater) => {

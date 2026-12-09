@@ -43,6 +43,15 @@ const SORTABLE: Record<string, string> = {
   name: "name", next_follow_up: "next_follow_up", last_activity_at: "last_activity_at", created_at: "created_at",
 };
 
+/**
+ * Below this window width Source and Subject start hidden (the Columns menu shows them again), so "Next follow-up" fits
+ * beside the sidebar without scrolling sideways (the Supervisor's 01:35 fix: at 1440 it was cut at the edge).
+ */
+const WIDE = 1600;
+
+/** A lost prospect allows only Reopen (docs/design/crm.md §2.2): it is never selected for a bulk assignment. */
+const selectable = (prospect: Prospect) => prospect.stage !== "lost";
+
 function sortingOf(sort: string): SortingState {
   if (!sort) return [];
   const desc = sort.startsWith("-");
@@ -75,7 +84,8 @@ function NextFollowUp({ prospect }: { prospect: Prospect }) {
  * Prospects (`/crm`; docs/design/crm.md §6, §7), the Deal CRM's AllLeads and MyLeads: the hero, the pills with the
  * server's scoped counts, the search (name and brand; a phone or email is an exact POST lookup, never in the URL), the
  * filter drawer and the sort (in the URL), the table paged by the server (50 at most), and Assign for the selected rows
- * (crm.assign only). No phone or email column, no export, no bulk delete, no "select all matching".
+ * (crm.assign only; a lost row cannot be selected). No phone or email column, no export, no bulk delete, no "select all
+ * matching".
  */
 export function ProspectsPage() {
   const me = useMe();
@@ -123,7 +133,7 @@ export function ProspectsPage() {
   const [selection, setSelection] = useState<RowSelectionState>({});
   const listKey = JSON.stringify([values, page, lookup]);
   useEffect(() => setSelection({}), [listKey]);
-  const chosen = rows.filter((prospect) => selection[prospect.id]);
+  const chosen = rows.filter((prospect) => selection[prospect.id] && selectable(prospect));
 
   const stages = options?.stages;
   const openStages = (stages ?? []).filter((stage) => stage.kind === "open" && (stage.is_active || (counts?.stages[stage.slug] ?? 0) > 0));
@@ -190,10 +200,10 @@ export function ProspectsPage() {
     },
     { id: "assignee", accessorFn: (prospect) => prospect.assignee_name ?? "Unassigned", meta: { label: "Assignee", hideable: true }, header: "Assignee", enableSorting: false },
     {
-      id: "source", meta: { label: "Source", hideable: true }, header: "Source", enableSorting: false,
+      id: "source", meta: { label: "Source", hideable: true, hiddenBelow: WIDE }, header: "Source", enableSorting: false,
       accessorFn: (prospect) => options?.sources.find((source) => source.slug === prospect.source)?.name ?? prospect.source ?? "—",
     },
-    { id: "subject", accessorFn: (prospect) => prospect.subject || "—", meta: { label: "Subject", hideable: true }, header: "Subject", enableSorting: false },
+    { id: "subject", accessorFn: (prospect) => prospect.subject || "—", meta: { label: "Subject", hideable: true, hiddenBelow: WIDE }, header: "Subject", enableSorting: false },
     {
       id: "next_follow_up", accessorFn: (prospect) => prospect.next_follow_up?.due_on ?? "", meta: { label: "Next follow-up", hideable: true }, header: "Next follow-up",
       cell: ({ row: { original: prospect } }) => <NextFollowUp prospect={prospect} />,
@@ -252,7 +262,7 @@ export function ProspectsPage() {
             action={canManage ? <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} /> : undefined} />
         ) : (
           <CrmDataTable label="Prospects" noun="prospects" data={rows} columns={columns} getRowId={(prospect) => prospect.id}
-            selectable={canAssign} rowLabel={(prospect) => prospect.name} selection={selection} onSelectionChange={setSelection}
+            selectable={canAssign} canSelect={selectable} rowLabel={(prospect) => prospect.name} selection={selection} onSelectionChange={setSelection}
             sorting={sorting}
             onSortingChange={(next) => {
               const first = next[0];

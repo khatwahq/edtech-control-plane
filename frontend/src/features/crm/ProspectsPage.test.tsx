@@ -5,6 +5,8 @@ import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { COUNTS, LEAD, PHONE, PROSPECT, READER, SALES, crmServer, crmUser } from "@/test/crm";
 import { renderApp } from "@/test/renderApp";
 
+import type { Prospect } from "./crmApi";
+
 function urlsOf(fetch: Parameters<typeof requestsOf>[0]) {
   return requestsOf(fetch).join("\n");
 }
@@ -55,6 +57,53 @@ describe("Prospects list: columns, pills and counts", () => {
     expect(within(row).getByText("Sample Brand")).toBeVisible();
     expect(within(row).getByText("Referral")).toBeVisible();
     expect(within(row).getByText("New")).toBeVisible();
+  });
+
+  it("below 1600 px Source and Subject start hidden, so Next follow-up fits; the Columns menu shows them again", async () => {
+    const user = userEvent.setup();
+    const widths: string[] = [];
+    vi.stubGlobal("matchMedia", (query: string) => {
+      widths.push(query);
+      return { matches: query === "(max-width: 1599px)", media: query, addEventListener() {}, removeEventListener() {} };
+    });
+    try {
+      renderApp("/crm", LEAD, crmServer());
+      const table = await screen.findByRole("table", { name: "Prospects" });
+      await within(table).findByRole("link", { name: "Sample Prospect 1" });
+      const headers = () => within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
+      expect(headers().some((header) => header.includes("Source") || header.includes("Subject"))).toBe(false);
+      for (const name of ["Name", "Brand", "Stage", "Assignee", "Next follow-up", "Last activity", "Created"]) {
+        expect(headers().some((header) => header.includes(name))).toBe(true);
+      }
+      expect(widths).toContain("(max-width: 1599px)");
+      await user.click(screen.getByRole("button", { name: "Columns" }));
+      const source = await screen.findByRole("menuitemcheckbox", { name: "Source" });
+      expect(source).not.toBeChecked();
+      expect(screen.getByRole("menuitemcheckbox", { name: "Subject" })).not.toBeChecked();
+      expect(screen.getByRole("menuitemcheckbox", { name: "Next follow-up" })).toBeChecked();
+      await user.click(source);
+      await user.click(screen.getByRole("menuitemcheckbox", { name: "Subject" }));
+      await user.keyboard("{Escape}");
+      expect(headers().some((header) => header.includes("Source"))).toBe(true);
+      expect(headers().some((header) => header.includes("Subject"))).toBe(true);
+      expect(within(table).getByText("Referral")).toBeVisible();
+      expect(within(table).getByText("Physics")).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("at 1600 px and wider every column starts shown", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
+    try {
+      renderApp("/crm", LEAD, crmServer());
+      const table = await screen.findByRole("table", { name: "Prospects" });
+      await within(table).findByRole("link", { name: "Sample Prospect 1" });
+      const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
+      for (const name of ["Source", "Subject", "Next follow-up"]) expect(headers.some((header) => header.includes(name))).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("pills carry the server's scoped counts; Mine and a stage change the list, never the counts' own filters", async () => {
@@ -246,6 +295,40 @@ describe("Prospects list: bulk assign (crm.assign only)", () => {
     const dialog = await selectAndOpen(user);
     await user.click(dialog.getByRole("button", { name: "Assign" }));
     expect(await dialog.findByText(/that you don't have yourself/)).toBeVisible();
+  });
+
+  it("a lost row cannot be selected, and select-all leaves it out", async () => {
+    const user = userEvent.setup();
+    const lost: Prospect = { ...PROSPECT, id: "p2", name: "Sample Prospect 2", stage: "lost", lost_reason: "price", next_follow_up: null };
+    const bodies: unknown[] = [];
+    renderApp("/crm?include_closed=true", LEAD, crmServer(async (request, url) => {
+      if (url.pathname === "/api/crm/prospects/" && request.method === "GET") return Response.json(page([PROSPECT, lost]));
+      if (url.pathname === "/api/crm/prospects/assign/") {
+        bodies.push(await request.json());
+        return Response.json({ assigned: 1 });
+      }
+      return undefined;
+    }));
+    expect(await screen.findByRole("checkbox", { name: "Select Sample Prospect 2" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Select Sample Prospect 1" })).toBeEnabled();
+    await user.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
+    expect(screen.getByRole("checkbox", { name: "Select Sample Prospect 2" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select all rows on this page" })).toBeChecked();
+    const bar = within(screen.getByRole("region", { name: "Selected rows" }));
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["1 prospect selected", "Assign"]);
+    await user.click(bar.getByRole("button", { name: "Assign" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Assign 1 prospect" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Assign to" }), "Sample Seller");
+    await user.click(dialog.getByRole("button", { name: "Assign" }));
+    await waitFor(() => expect(bodies).toEqual([{ assignee: "u2", items: [{ id: "p1", version: 3 }] }]));
+  });
+
+  it("a prospect marked lost meanwhile: the bulk assignment's 409 is said in words", async () => {
+    const user = userEvent.setup();
+    renderApp("/crm", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/assign/" ? apiError(409, "prospect_lost") : undefined)));
+    const dialog = await selectAndOpen(user);
+    await user.click(dialog.getByRole("button", { name: "Assign" }));
+    expect(await dialog.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
   });
 
   it("no export, no bulk delete, no select-all-matching", async () => {

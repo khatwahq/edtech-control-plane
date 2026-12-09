@@ -47,18 +47,68 @@ describe("Prospect sheet: what each person may do", () => {
     expect(screen.queryByRole("button", { name: /convert/i })).toBeNull();
   });
 
-  it("a lead gets Assign too, and a lost prospect offers Reopen instead of Mark lost", async () => {
-    open(LEAD, (request, url) => (url.pathname === "/api/crm/prospects/p1/" && request.method === "GET"
-      ? Response.json({ ...DETAIL, stage: "lost", lost_reason: "price", lost_at: "2026-12-08T10:00:00Z" }) : undefined));
+  it("a lead gets Assign too", async () => {
+    open(LEAD);
     const bar = await toolbar();
-    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log activity", "Edit", "Assign", "Reopen"]);
-    expect(screen.getByText("Price")).toBeVisible();
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log activity", "Edit", "Assign", "Mark lost"]);
   });
 
   it("crm.assign alone: Assign only", async () => {
     open(crmUser({ "crm.view": "all", "crm.assign": "all" }));
     const bar = await toolbar();
     expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Assign"]);
+  });
+});
+
+const LOST = { ...DETAIL, stage: "lost", lost_reason: "price", lost_at: "2026-12-08T10:00:00Z" };
+const lostSheet: Handler = (request, url) => (url.pathname === "/api/crm/prospects/p1/" && request.method === "GET" ? Response.json(LOST) : undefined);
+
+describe("Prospect sheet: a lost prospect allows only Reopen", () => {
+  it("the action bar shows Reopen alone, even to a lead holding every CRM permission, and no Show", async () => {
+    open(LEAD, lostSheet);
+    const bar = await toolbar();
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Reopen"]);
+    expect(screen.getByText("Price")).toBeVisible();
+    expect(screen.getByText(MASKED)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
+  });
+
+  it("the tabs are read-only: no Done, Reschedule or Cancel on follow-ups, and no new note", async () => {
+    const user = userEvent.setup();
+    open(LEAD, lostSheet);
+    await user.click(await screen.findByRole("tab", { name: "Follow-ups" }));
+    expect(await screen.findAllByRole("article")).not.toHaveLength(0);
+    for (const name of ["Done", "Reschedule", "Cancel"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Notes" }));
+    expect(await screen.findByText("Prefers evenings.")).toBeVisible();
+    expect(screen.queryByLabelText("New note")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
+  });
+
+  it("crm.assign alone: no action at all on a lost prospect", async () => {
+    open(crmUser({ "crm.view": "all", "crm.assign": "all" }), lostSheet);
+    expect(await screen.findByRole("heading", { name: "Sample Prospect 1", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("toolbar", { name: "Prospect actions" })).toBeNull();
+  });
+
+  it("a page opened before someone marked it lost: the server's 409 is said in words", async () => {
+    const user = userEvent.setup();
+    open(SALES, (request, url) => (url.pathname === "/api/crm/prospects/p1/" && request.method === "PATCH" ? apiError(409, "prospect_lost") : undefined));
+    await user.click((await toolbar()).getByRole("button", { name: "Edit" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit Sample Prospect 1" }));
+    await user.clear(dialog.getByLabelText("Subject"));
+    await user.type(dialog.getByLabelText("Subject"), "Chemistry");
+    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    expect(await dialog.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
+  });
+
+  it("the same for a new note", async () => {
+    const user = userEvent.setup();
+    open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/notes/" ? apiError(409, "prospect_lost") : undefined));
+    await user.click(await screen.findByRole("tab", { name: "Notes" }));
+    await user.type(await screen.findByLabelText("New note"), "Called back.");
+    await user.click(screen.getByRole("button", { name: "Add note" }));
+    expect(await screen.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
   });
 });
 

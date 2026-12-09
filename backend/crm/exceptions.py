@@ -26,6 +26,13 @@ class Conflict(CrmError):
     status_code = status.HTTP_409_CONFLICT
 
 
+class AuditedConflict(Conflict):
+    """A 409 that is also recorded as refused (``audit.refusals`` reads ``audited``): a write tried on a prospect in a
+    state that allows only another action (a lost prospect allows only Reopen)."""
+
+    audited = True
+
+
 class NotFound(CrmError):
     status_code = status.HTTP_404_NOT_FOUND
 

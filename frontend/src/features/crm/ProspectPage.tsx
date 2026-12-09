@@ -349,7 +349,8 @@ function Header({ prospect, stages }: { prospect: ProspectDetail; stages: Stage[
 /**
  * The prospect sheet (`/crm/<id>`), the Deal CRM's LeadProfile: the action bar (Log activity, Edit, Assign, Mark lost
  * or Reopen), the avatar header, the details grid with the masked contacts, and the History, Follow-ups and Notes tabs.
- * Conversion is PR C6 and is not offered here.
+ * A lost prospect allows only Reopen (§2.2; the server refuses the rest with 409 `prospect_lost`): no other action, no
+ * Show, and read-only tabs. Conversion is PR C6 and is not offered here.
  */
 export function ProspectPage() {
   const { id = "" } = useParams();
@@ -376,6 +377,8 @@ export function ProspectPage() {
 
   const lost = data.stage === "lost";
   const converted = data.stage === "converted";
+  const canWork = canManage && !lost; // a lost prospect: Reopen only
+  const actions = canWork || (canAssign && !lost) || (canManage && lost);
   const reason = options?.lost_reasons.find((item) => item.slug === data.lost_reason)?.name ?? data.lost_reason;
   const source = options?.sources.find((item) => item.slug === data.source)?.name ?? data.source;
   return (
@@ -383,12 +386,12 @@ export function ProspectPage() {
       <Link to="/crm" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />Prospects
       </Link>
-      {(canManage || canAssign) && (
+      {actions && (
         <div role="toolbar" aria-label="Prospect actions" className="flex w-full flex-wrap justify-end gap-2">
-          {canManage && <LogActivityDialog prospect={data} />}
-          {canManage && <ProspectEditor prospect={data} />}
-          {canAssign && <AssignDialog prospects={[data]} />}
-          {canManage && !lost && !converted && <LostDialog prospect={data} />}
+          {canWork && <LogActivityDialog prospect={data} />}
+          {canWork && <ProspectEditor prospect={data} />}
+          {canAssign && !lost && <AssignDialog prospects={[data]} />}
+          {canWork && !converted && <LostDialog prospect={data} />}
           {canManage && lost && (
             <ConfirmAction trigger="Reopen" size="default" title={`Reopen ${data.name}?`} confirmLabel="Reopen"
               success="Prospect reopened." version={data.version} describe={crmErrorText}
@@ -415,7 +418,7 @@ export function ProspectPage() {
           )}
           {(["phone", "whatsapp", "email"] as const).map((field) => (
             <DetailItem key={field} icon={field === "email" ? Mail : field === "phone" ? Phone : MessageCircle} label={CONTACT_LABEL[field]}>
-              <ContactValue prospectId={data.id} field={field} masked={data.contacts[field]} canReveal={canManage} />
+              <ContactValue prospectId={data.id} field={field} masked={data.contacts[field]} canReveal={canWork} />
             </DetailItem>
           ))}
         </ul>
@@ -431,10 +434,10 @@ export function ProspectPage() {
           <Timeline prospectId={data.id} stages={stages} />
         </TabsContent>
         <TabsContent value="follow-ups" className="bg-white rounded-lg p-6">
-          <FollowUps prospectId={data.id} canManage={canManage} />
+          <FollowUps prospectId={data.id} canManage={canWork} />
         </TabsContent>
         <TabsContent value="notes" className="bg-white rounded-lg p-6">
-          {canManage && <AddNote prospectId={data.id} />}
+          {canWork && <AddNote prospectId={data.id} />}
           <Timeline prospectId={data.id} kind="note" stages={stages} />
         </TabsContent>
       </Tabs>
