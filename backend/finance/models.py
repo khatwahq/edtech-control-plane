@@ -642,7 +642,7 @@ class Payment(BaseModel):
     class DuplicateReason(models.TextChoices):
         """Why a person recorded a payment the panel took for a possible duplicate (§9.3): a code, never an amount."""
 
-        SEPARATE_PAYMENT = "separate_payment"  # a second payment of the same amount, really received
+        SEPARATE_PAYMENT = "separate_payment"  # really a second payment or refund, not the same one twice
         OTHER = "other"  # explained in the note
 
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="finance_payments")
@@ -667,11 +667,6 @@ class Payment(BaseModel):
     class Meta:
         ordering = ["client_id", "-received_on", "-recorded_at", "id"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["client", "method", "reference"],
-                condition=~Q(reference=""),
-                name="finance_payment_reference_once",
-            ),
             models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_payment_amount_positive"),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_payment_currency_iso"),
             models.CheckConstraint(
