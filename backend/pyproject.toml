@@ -79,6 +79,12 @@ source_modules = ["fleet"]
 forbidden_modules = ["crm"]
 
 [[tool.importlinter.contracts]]
+name = "fleet never imports finance (design/finance.md §1; F3 review): finance reads fleet's clients, servers and cost history, never the reverse"
+type = "forbidden"
+source_modules = ["fleet"]
+forbidden_modules = ["finance"]
+
+[[tool.importlinter.contracts]]
 name = "crm is data only: no network, mail or SSH client, no remote, no deployments (phase 4; decision 18)"
 type = "forbidden"
 source_modules = ["crm"]
