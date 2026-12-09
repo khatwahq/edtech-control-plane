@@ -171,6 +171,8 @@ describe("Pipeline settings: add, rename and recolour", () => {
     expect(sent.map((write) => write.body.version)).toEqual([1, 4]);
     // the colour someone else set meanwhile is kept: only the name this person typed is sent again
     expect(sent[1]!.body).toEqual({ version: 4, name: "Fit" });
+    // the list refetches after the save: wait for the renamed row before reading it
+    await screen.findByRole("heading", { level: 3, name: "Fit" });
     expect(within(rowOf("Fit")).getByText("Blue")).toBeVisible();
   });
 
