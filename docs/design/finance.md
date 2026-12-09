@@ -60,7 +60,7 @@ writes only its own tables. Every money amount is an **integer in minor units** 
 | --- | --- | --- |
 | `Contract` | → Client (`PROTECT`), number (a free reference from the signed paper, 40 characters, unique per client), ends_on (null: open-ended; set once, when the agreement ends, with a reason and step-up), created_by | one per signed agreement; its terms live in its versions |
 | `ContractVersion` | → Contract, version (1, 2, …), starts_on (a version's end is its successor's `starts_on` minus one day, derived, never stored; the contract's end is `Contract.ends_on`), plan (a commercial name, 100 characters), → features `Package` (nullable: the package the plan is meant to give; display only), base_fee_minor (≥ 0, null: none), currency, billing_period (`month`), payment_terms_days (null until FQ7 is answered), effective_from, signed_on, created_by, supersedes (→ ContractVersion) | **append-only**: a change is a new version with its own `effective_from`; no update and no delete through the application (a model guard and a database trigger, as for the audit table). At most one version in force on any date: versions of a contract have strictly increasing `starts_on` (a unique constraint per contract and a check that a new version starts after the newest), so a new version simply closes the previous one. A version whose `effective_from` has passed can be replaced only by a newer version, never removed |
-| `CommissionTerms` | → ContractVersion (one-to-one, nullable side: absent means no commission), model (`percent`/`flat`/`tiered`/`hybrid`, §3), rate_bp (basis points, integer, null), tiers (a list of `{from_minor, rate_bp}`, at most 10, strictly increasing), minimum_minor, cap_minor (both nullable), base (`paid_orders`; a second base only if FQ2 adds one), currency | part of the version: it changes only with a new version. **No default anywhere**: no rate in code, settings or a migration. A version without terms, or terms whose rate is null, produces **no commission line** (§3.3) |
+| `CommissionTerms` | → ContractVersion (one-to-one, nullable side: absent means no commission), model (`percent`/`flat`/`tiered`/`hybrid`, §3), rate_bp (basis points, integer, null), tiers (a list of `{from_minor, rate_bp}`, at most 10, strictly increasing), minimum_minor, cap_minor (both nullable), base (`paid_orders`; a second base only if FQ2 adds one), currency | part of the version: it changes only with a new version. **No default in code or a migration** (§11: a default in panel Settings, empty until the Owner enters it, is copied into a new version). A version without terms, or terms whose rate is null, produces **no commission line** (§3.3) |
 
 **The fleet fields.** `Client.contract_start` and `contract_end` (phase 2 PR 2a) stay. From F1 they become read-only
 mirrors of the version in force, written by the finance service in the same transaction; a direct edit is refused
@@ -392,7 +392,7 @@ Recommendation: **14 days** of payment terms, and a suspension proposal after **
 
 - **Day 1 overdue:** a warning "invoice overdue" to finance recipients (§7.4): client name and invoice number, never an
   amount.
-- **N days overdue** (FQ7; no default): a **proposal** alert to every Owner: "consider suspending <client>: invoice
+- **N days overdue** (FQ7; Settings, default 30 days, §11.2): a **proposal** alert to every Owner: "consider suspending <client>: invoice
   <number> is N days overdue", with a link to the client's suspend action (PR 3i). In-app and email; not Telegram
   (decision 12 keeps Telegram for critical technical alerts).
 - **Never automatic.** Nothing in `finance` calls the suspend service, signs a features file or changes
@@ -497,9 +497,9 @@ the owner approves before and after screenshots.
 | F3 | **Server cost history**: `ServerCostChange` from the cost endpoint, backfill, `ServerCostMonth` job, `FxRate` table (empty) | no | yes | F1 |
 | F4 | **Payments**: record, reversal, duplicate checks (§9.3), allocation decision | no | yes | F1 |
 | F5 | **Settings and invoices** (re-scoped by §11): `FinanceSettings` (the default commission terms, payment terms 14, overdue-proposal days 30), the per-client choice of terms, the commission calculators (flat, minimum-or-percent, percent, the student-band share), draft generation, adjustments, credit notes, void, gapless counters, issuing, snapshot and its hash, `finance_verify_invoices`, overdue sweep; **the Settings screen** (finance defaults) and the permission grant check | **yes** (Settings) | yes (FQ14 only decides the band model's student count; until then that model gives no line) | F1, F2, F4 |
-| F6 | **Overdue alerts and the suspension proposal**, the recipient permission on alert kinds, dismissal | no | the mechanism yes; N days waits for FQ7 (no default: no proposal until set) | F5, 3a |
+| F6 | **Overdue alerts and the suspension proposal**, the recipient permission on alert kinds, dismissal | no | yes: N days from Settings (default 30, §11.2) | F5, 3a |
 | F7 | **The client's finance page**: tabs Contract, Plan, Servers, Releases, Transactions, Invoices, Payments; record-payment and issue dialogs with step-up | **yes** | yes | F1–F5 |
-| F8 | **Revenue dashboard** | **yes** | per-currency yes; the converted margin waits for FQ4 | F3, F5 |
+| F8 | **Revenue dashboard** | **yes** | yes: the converted margin from a monthly rate entered by hand (FQ4 (1), §11.4) | F3, F5 |
 | F9 | **Invoice delivery**: an email whose body is the invoice (§11, FQ6 (1)) | yes (a screenshot of the email) | yes | F5 |
 
 **Platform PRs** (the platform repository's own, proposed here):
@@ -587,6 +587,9 @@ Each is also in `QUESTIONS.md` under "For Moataz (morning, 9 Dec): FINANCE", wit
 | FQ9 | An audit right in the contract against under-reporting by a server's root | yes, a clause in new contracts |
 | FQ10 | Confirm three choices this note made: the minimum is pro-rated by days in a partial month (§3.2); payments are immutable from creation (a reversal row instead; DATA_MODEL said editable for 24 h); the planned `commercial` app becomes `finance`, and contracts and payments move from phase 4 to the Revenue phase | confirm all three |
 | FQ11 | Finance critical alerts (report conflict) go to Telegram: decision 12's examples are technical; confirm business alerts may go there too | yes, to Owners only |
+| FQ12 | Who closes a "conflicting monthly reports" alert (added 9 Dec) | answered: §11.4 |
+| FQ13 | Payment duplicate checks (added 9 Dec) | answered: §11.4 |
+| FQ14 | Which student count picks the band: (a) active students 30 d, total students, the higher, or a new signed report field; (b) the band edges; (c) whether Settings start with the owner's example rates (added 9 Dec, open) | (a) active students (30 days) on the month's last reported day, a signed field later; (b) each band starts at its lower number; (c) empty, entered by the Owner |
 
 ## 11. The owner's answers (Moataz, 2026-12-09, through the Supervisor)
 
@@ -599,7 +602,7 @@ These replace the recommendations above where they differ. Decision numbers are 
   Settings never changes a signed version. It can be edited per contract. **No number lives in code or a migration**:
   the default starts empty, and the Owner enters it on the Settings screen (FQ14 c).
 - **The models offered:**
-  1. **Student-band revenue share (new; the owner's default).** The month's base (§3.2: gross paid orders from the
+  1. **Student-band revenue share (new; the model the owner wants as the default, entered in Settings, not seeded).** The month's base (§3.2: gross paid orders from the
      accepted report) times the rate of the band the client's student count falls in. The WHOLE base is taken at that
      one rate; a band is not marginal. Bands are a list of `{from_students, rate_bp}`, at most 10, strictly increasing,
      each band starting at its lower number (FQ14 b).
@@ -647,6 +650,7 @@ value at issue time is copied onto the invoice.
 
 - **FQ3:** refunds reduce the month they are made in, never below zero (§3.4). Platform refunds come later.
 - **FQ4:** invoice in the contract's currency, with a monthly rate entered by hand (§6.3).
+- **Reading the defaults:** `finance.view` reads Settings, including the default terms; only `finance.manage` changes them.
 - **FQ8:** the finance permissions are normal grantable permissions. At install, only the Owner has them; the Owner
   grants them to anyone through the users screen. F5 adds a test that each finance permission can be granted there.
 - **FQ9:** an audit-right clause in new contracts. This is contract text; nothing is built.
