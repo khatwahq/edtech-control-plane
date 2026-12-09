@@ -48,8 +48,9 @@ const SORTABLE: Record<string, string> = {
 };
 
 /**
- * Below this window width Source and Subject start hidden (the Columns menu shows them again), so "Next follow-up" fits
- * beside the sidebar without scrolling sideways (the Supervisor's 01:35 fix: at 1440 it was cut at the edge).
+ * Below this window width Source, Subject and Created start hidden (the Columns menu shows them again), so the list fits
+ * beside the sidebar without scrolling sideways (the Supervisor's 01:35 fix: at 1440 "Next follow-up" was cut at the
+ * edge; 14:20: then "Created" was).
  */
 const WIDE = 1600;
 
@@ -231,7 +232,7 @@ export function ProspectsPage() {
       cell: ({ row: { original: prospect } }) => <span className="whitespace-nowrap">{prospect.last_activity_at ? formatExact(prospect.last_activity_at) : "—"}</span>,
     },
     {
-      id: "created_at", accessorFn: (prospect) => prospect.created_at, meta: { label: "Created", hideable: true }, header: "Created",
+      id: "created_at", accessorFn: (prospect) => prospect.created_at, meta: { label: "Created", hideable: true, hiddenBelow: WIDE }, header: "Created",
       cell: ({ row: { original: prospect } }) => <span className="whitespace-nowrap">{formatInstantDay(prospect.created_at)}</span>,
     },
     {
