@@ -10,6 +10,9 @@
 #   - The `web` network has a fixed subnet: its gateway is the host side of the published port, the ONE peer the edge
 #     trusts for X-Forwarded-For (deploy/edge/Caddyfile.proxy). Pick a subnet no other network on the server uses.
 #   - Django counts two proxies (host nginx, then Caddy) when it reads the client address.
+#   - The edge answers only requests that carry PANEL_PROXY_SECRET in X-Panel-Proxy-Secret, which host nginx adds to
+#     every request (deploy/nginx/panel.conf.template); everything else on the loopback port gets 421. An empty or
+#     short value refuses every request; check-env.sh (and so update.sh) refuses to go on without a good one.
 # Unchanged: postgres and redis publish nothing, every resource limit and hardening option, the image digests.
 name: control-plane-panel
 
@@ -21,6 +24,9 @@ services:
       - "127.0.0.1:${PANEL_LOCAL_PORT:-8090}:8090"
     environment:
       PANEL_PROXY_PEER: ${PANEL_WEB_GATEWAY:-172.30.247.1}/32
+      # Proxy mode only: the standalone edge never gets it. Not `:?`: backup.sh reads this file too, and a backup must
+      # not stop over the edge's setting. Empty, the edge refuses every request (deploy/edge/Caddyfile.proxy).
+      PANEL_PROXY_SECRET: ${PANEL_PROXY_SECRET:-}
     # No privileged port inside the container any more.
     sysctls: !reset {}
 
