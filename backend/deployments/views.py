@@ -9,10 +9,16 @@
 | ``/api/deployments/<id>/run/`` | | the requester queues the run |
 | ``/api/deployments/<id>/cancel/`` | | cancel before the run starts |
 | ``/api/deployments/<id>/reconcile/`` | | re-run a lost or unclear one (step-up ``deploy.reconcile``) |
+| ``/api/clients/<id>/features/deliveries/`` | the client's features deliveries, servers and days left (PR 3h) | |
+| ``/api/features/files/<id>/deliver/`` | | deliver the newest file (step-up ``features.deliver``) |
+| ``/api/clients/<id>/suspension/`` | the client's suspension state, "suspension pending" included (PR 3i) | |
 
 Reading needs ``deploy.uat`` or ``deploy.live`` and a client reader; rows are scoped with ``for_user`` and limited to
 the clients the reader may see. The client's GET also lists the releases it may receive (``eligible_releases``:
-``prechecks.eligible_releases``), for the deploy screen's picker. Nothing here returns deploy.sh's output."""
+``prechecks.eligible_releases``), for the deploy screen's picker. The features delivery routes need
+``features.manage`` or ``features.sign`` (to read) and ``features.sign`` (to deliver), with a client reader. Nothing
+here returns deploy.sh's output, a features file's bytes or the installer's output. The suspension route needs a client
+reader only: the status badge and the suspend dialog read it (the actions are ``features``' suspend and unsuspend)."""
 
 from __future__ import annotations
 
@@ -22,13 +28,16 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from features import services as features_services
+from features.models import FeatureFile, SigningRequest
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import prechecks, services
-from .models import DEPLOY_READERS, DeployJob, Deployment, DeploymentStep
+from . import delivery, prechecks, services, suspension
+from .models import DEPLOY_READERS, FEATURES_READERS, DeployJob, Deployment, DeploymentStep, FeatureDelivery
 from .serializers import (
     ConfirmSerializer,
+    DeliverySerializer,
     DeploymentSerializer,
     EligibleReleaseSerializer,
     EmptySerializer,
@@ -162,3 +171,130 @@ class ReconcileView(_One):
         _valid(EmptySerializer, request)
         row = services.reconcile(request.user, self._row(request, pk), request=request._request)
         return self._answer(request, row.pk, status.HTTP_202_ACCEPTED)
+
+
+# --- features delivery (PR 3h) ----------------------------------------------------------------------------------------
+
+
+def _features_reader(user) -> str:
+    held = rbac.effective_permissions(user)
+    return next((key for key in FEATURES_READERS if key in held), FEATURES_READERS[0])
+
+
+def _reported(server_id) -> dict | None:
+    reported = delivery.reported_features(server_id)
+    if reported is None:
+        return None
+    return {
+        "version": reported.version,
+        "valid": reported.valid,
+        "expires_at": reported.expires_at,
+        "days_left": delivery.days_left(reported.expires_at),
+        "suspended": reported.suspended,
+    }
+
+
+class _FeaturesView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*FEATURES_READERS), _Holds(*CLIENT_READERS)]
+
+    def _client(self, request, pk) -> Client:
+        client = _clients(request.user).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        return client
+
+    def _deliveries(self, request, client: Client):
+        rows = FeatureDelivery.objects.for_user(request.user, _features_reader(request.user)).filter(client=client)
+        return rows.select_related("server", "requested_by")
+
+
+class ClientDeliveriesView(_FeaturesView):
+    def get(self, request, pk):
+        client = self._client(request, pk)
+        rows = list(self._deliveries(request, client)[:200])
+        files = FeatureFile.objects.for_user(request.user, _features_reader(request.user)).filter(client=client)
+        confirmed = files.filter(state=FeatureFile.State.CONFIRMED).order_by("-version").first()
+        servers = delivery.in_service(client.pk).order_by("label")  # labels only, of a client the reader may see
+        return Response(
+            {
+                "servers": [
+                    {"id": str(server.pk), "label": server.label, "status": server.status,
+                     "reported": _reported(server.pk)}
+                    for server in servers
+                ],
+                "confirmed": None
+                if confirmed is None
+                else {
+                    "file": str(confirmed.pk),
+                    "version": confirmed.version,
+                    "expires_at": confirmed.expires_at,
+                    "days_left": delivery.days_left(confirmed.expires_at),
+                },
+                "results": DeliverySerializer(rows, many=True).data,
+            }
+        )  # fmt: skip
+
+
+class FileDeliverView(_FeaturesView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(delivery.SIGN), _Holds(*CLIENT_READERS)]
+
+    def post(self, request, pk):
+        _valid(EmptySerializer, request)
+        clients = _clients(request.user).values("pk")
+        file = FeatureFile.objects.for_user(request.user, delivery.SIGN).filter(pk=pk, client__in=clients).first()
+        if file is None:
+            raise NotFound
+        rows = delivery.request(request.user, file, request=request._request)
+        ids = [row.pk for row in rows]
+        answer = self._deliveries(request, file.client).filter(pk__in=ids)
+        return Response({"results": DeliverySerializer(answer, many=True).data}, status=status.HTTP_202_ACCEPTED)
+
+
+# --- the suspension's state (PR 3i; design/phase-3.md §4.4) ---------------------------------------------------------
+
+
+class ClientSuspensionView(APIView):
+    """What the status badge and the suspend dialog show: the state (``deployments.suspension``), the last suspend or
+    un-suspend (kind, state, refusal, the end of its hold), its file's version and state, how many servers in service
+    installed it, which ones report the other state, and whether the client has a set to sign and a support group link
+    (only whether it is set: never the link). Never a reason, a person, a file's bytes or a key."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*CLIENT_READERS)]
+
+    def get(self, request, pk):
+        client = _clients(request.user).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        state = suspension.state_of(client)
+        row, file = state.request, state.file
+        undecided = (SigningRequest.State.PENDING, SigningRequest.State.HELD)
+        return Response(
+            {
+                "client": str(client.pk),
+                "status": client.status,
+                "version": client.version,
+                "state": state.state,
+                "request": None
+                if row is None
+                else {
+                    "id": str(row.pk),
+                    "kind": row.kind,
+                    "state": row.state,
+                    "refusal": row.refusal,
+                    "created_at": row.created_at,
+                    "hold_ends_at": suspension.hold_ends_at(row),
+                },
+                "file": None if file is None else {"version": file.version, "state": file.state},
+                "confirmed_version": state.confirmed_version,
+                "servers": state.servers,
+                "servers_installed": state.servers_installed,
+                "servers_reporting": state.servers_reporting,
+                "servers_disagreeing": state.servers_disagreeing,
+                "waiting": row is not None and row.state in undecided,
+                "has_set": features_services.current_features(client) is not None,
+                "support_link_set": bool(client.support_whatsapp_url),
+            }
+        )

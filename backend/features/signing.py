@@ -168,6 +168,10 @@ def _record(row: SignEvent) -> None:
         audit.record("features.rotation_failed", **common)
     elif row.action in (SignEvent.Action.ROTATION_FINISHED,):
         audit.record("features.rotation_finished", **common)
+    elif row.action in (SignEvent.Action.RENEWAL_REQUESTED,):
+        audit.record("features.renewal_requested", **common)
+    elif row.action in (SignEvent.Action.MAC_KEY_RETIRED,):
+        audit.record("features.mac_key_retired", **common)
     else:  # a value the model does not allow: never dropped silently
         raise ValueError(f"unknown sign event {row.action!r}")
 

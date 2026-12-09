@@ -240,12 +240,13 @@ def _append(events: list[dict]) -> None:
 
 def security_refusal(exc: BaseException) -> str | None:
     """The refusal code of a security-relevant refusal, else None: a 403 (escalation, not a subset, own account or
-    role, Owner-only, step-up required), a 401 (the session ended) or a 409 ``stale_version`` (a version conflict)."""
+    role, Owner-only, step-up required), a 401 (the session ended), a 409 ``stale_version`` (a version conflict), or
+    any refusal its exception marks ``audited`` (e.g. crm's write on a lost prospect)."""
     if not isinstance(exc, APIException):
         return None
     code = str(getattr(exc, "code", "") or exc.default_code)
     # guard: not-a-secret: compares an API error code to a fixed literal
-    if exc.status_code in (401, 403) or code == "stale_version":
+    if exc.status_code in (401, 403) or code == "stale_version" or getattr(exc, "audited", False) is True:
         return code
     return None
 

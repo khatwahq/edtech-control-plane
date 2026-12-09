@@ -1,0 +1,31 @@
+from django.urls import path
+
+from . import views
+
+# No DELETE route: a prospect is lost, converted or (PR C8) erased, never deleted.
+urlpatterns = [
+    path("crm/options/", views.OptionsView.as_view(), name="crm-options"),
+    path("crm/prospects/", views.ProspectListView.as_view(), name="crm-prospects"),
+    # PR C3: the list's pill counts and the assignee picker
+    path("crm/prospects/counts/", views.ProspectCountsView.as_view(), name="crm-prospects-counts"),
+    path("crm/assignees/", views.AssigneesView.as_view(), name="crm-assignees"),
+    path("crm/prospects/assign/", views.ProspectBulkAssignView.as_view(), name="crm-prospects-assign"),
+    path("crm/prospects/lookup/", views.ProspectLookupView.as_view(), name="crm-prospects-lookup"),
+    path("crm/prospects/<uuid:pk>/", views.ProspectDetailView.as_view(), name="crm-prospect"),
+    path("crm/prospects/<uuid:pk>/stage/", views.ProspectStageView.as_view(), name="crm-prospect-stage"),
+    path("crm/prospects/<uuid:pk>/lost/", views.ProspectLostView.as_view(), name="crm-prospect-lost"),
+    path("crm/prospects/<uuid:pk>/reopen/", views.ProspectReopenView.as_view(), name="crm-prospect-reopen"),
+    path("crm/prospects/<uuid:pk>/assign/", views.ProspectAssignView.as_view(), name="crm-prospect-assign"),
+    path("crm/prospects/<uuid:pk>/reveal/", views.ProspectRevealView.as_view(), name="crm-prospect-reveal"),
+    # PR C2: the timeline, activities and notes, follow-ups. No route edits or deletes an activity (append-only).
+    path("crm/prospects/<uuid:pk>/timeline/", views.ProspectTimelineView.as_view(), name="crm-prospect-timeline"),
+    path("crm/prospects/<uuid:pk>/activities/", views.ProspectActivitiesView.as_view(), name="crm-prospect-activities"),
+    path("crm/prospects/<uuid:pk>/notes/", views.ProspectNotesView.as_view(), name="crm-prospect-notes"),
+    path("crm/prospects/<uuid:pk>/follow-ups/", views.ProspectFollowUpsView.as_view(), name="crm-prospect-followups"),
+    path("crm/follow-ups/", views.MyFollowUpsView.as_view(), name="crm-followups"),
+    path("crm/follow-ups/<uuid:pk>/complete/", views.FollowUpCompleteView.as_view(), name="crm-followup-complete"),
+    path(
+        "crm/follow-ups/<uuid:pk>/reschedule/", views.FollowUpRescheduleView.as_view(), name="crm-followup-reschedule"
+    ),
+    path("crm/follow-ups/<uuid:pk>/cancel/", views.FollowUpCancelView.as_view(), name="crm-followup-cancel"),
+]

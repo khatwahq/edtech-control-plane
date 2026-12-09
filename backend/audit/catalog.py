@@ -136,6 +136,36 @@ _register("host.recover_owner", "Owner recovered on the host", "sign_in_reset", 
 _register("host.make_owner", "Staff user made an Owner on the host", "roles_before")
 _register("host.remove_owner", "Owner moved to another role on the host", "role_after")
 
+# --- suspension (design/phase-3.md §4.4; PR 3i): ids, the status codes, the set's catalog keys and versions; never the
+# reason's text (``reason_given``: the reason stays on the signing request and in the Owners' notice). The file version
+# is known once the signer signed it after its hold: ``client.suspension_confirmed`` names it, with the request, when
+# every server in service installed it (``features.file_signed`` carries it too, with the same request id).
+_register(
+    "client.suspended",
+    "Client suspended: a features file with suspended mode asked for",
+    "request_id",
+    "previous_status",
+    "restores_agreement",
+    "features",
+    "reason_given",
+)
+_register(
+    "client.unsuspended",
+    "Client un-suspended: a features file without suspended mode asked for",
+    "request_id",
+    "previous_status",
+    "restores_agreement",
+    "features",
+    "reason_given",
+)
+_register(
+    "client.suspension_confirmed",
+    "Client's suspension or un-suspension confirmed by every server in service",
+    "request_id",
+    "kind",
+    "file_version",
+)
+
 # --- fleet: clients, contacts and servers (data only) ----------------------------------------------------------------
 # Only ids and the NAMES of changed fields: never a value, a name, contact details, a host name, an address or notes.
 # support_whatsapp: "set" or "cleared" only. The link itself is a join credential and never in the audit log.
@@ -187,7 +217,7 @@ _register(
 _register("server.ssh_key_destroyed", "Server SSH key destroyed", "credential_id", "kind", "fingerprint", "reason")
 _register(
     "remote.command_run",
-    "Fixed command run on a server over SSH (deploy or dry-run)",
+    "Fixed command run on a server over SSH (deploy, dry-run or features install)",
     "command",
     "version",
     "exit_status",
@@ -338,6 +368,31 @@ _register(
     "clients",
 )
 
+# features delivery (PR 3h; design/phase-3.md §3.6, §3.7): ids, versions, the file's sha256, the installer's parsed
+# result (status, version, reason code); never the file, stdin or the installer's raw output.
+_DLV = ("delivery_id", "file_id", "server_id", "version")
+_register("features.delivery_requested", "Features file delivery requested", *_DLV, "trigger")
+_register(
+    "features.file_delivered", "Features file sent to a server (features install), with the installer's result", *_DLV,
+    "sha256", "trigger", "state", "result", "installer_reason", "reported_status", "reported_version", "exit_status",
+    "lost",
+)  # fmt: skip
+_register("features.file_confirmed", "Features file confirmed by a server", *_DLV, "via", "file_state")
+_register(
+    "features.file_mismatch", "Features file not confirmed: the server reported another file (critical)", *_DLV,
+    "sha256", "reported_version", "reported_sha256",
+)  # fmt: skip
+_register("features.file_renewed", "Features file renewed and confirmed (system)", *_DLV, "expires_at")
+_register(
+    "features.file_expired_unconfirmed", "Features file expired before it was confirmed: failed (system)", "file_id",
+    "version", "expires_at",
+)  # fmt: skip
+_register("features.renewal_failed", "Features renewal delivery not confirmed (retried hourly)", *_DLV, "result")
+_register(
+    "features.renewal_requested", "Features renewal asked for from the host (features_renew)", "request_id", "via"
+)
+_register("features.mac_key_retired", "The owner's old (Mac) features key recorded as destroyed (host)", "fingerprint")
+
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.
 _register("release.poll", "Releases polled from GitHub", "new", "unchanged", "ignored", "alerts")
@@ -415,3 +470,78 @@ _register("deployment.reconcile_requested", "Reconcile re-run of a lost or uncle
           "reconciles_id")  # fmt: skip
 _register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
           "result", "reported")  # fmt: skip
+
+# --- crm: prospects (phase 4 PR C1; docs/design/crm.md §4.3) --------------------------------------------------------
+# Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.
+# A refused reveal or duplicate check (the contact throttle) is recorded as refused with ``refusal`` "throttled".
+_register(
+    "crm.prospect_created", "Prospect created", "assignee_id", "source", "stage", "contacts",
+)  # fmt: skip
+_register("crm.prospect_updated", "Prospect edited", "fields")
+_register(
+    "crm.prospect_assigned", "Prospect assigned, reassigned or unassigned", "assignee_id", "previous_assignee_id",
+    "bulk", "followups_moved",
+)  # fmt: skip
+_register("crm.stage_changed", "Prospect moved to another stage", "from_stage", "to_stage")
+_register("crm.prospect_lost", "Prospect marked lost", "reason", "from_stage", "description_given")
+_register("crm.prospect_reopened", "Lost prospect reopened", "to_stage")
+_register("crm.contact_revealed", "Prospect contact shown in clear (the field only)", "field")
+# PR C2: activities and follow-ups (§2.3, §2.4). Ids, kinds and flags only: never an activity's text or a follow-up's
+# title. The target is the prospect.
+_register("crm.activity_logged", "Activity or note logged on a prospect", "activity_id", "kind")
+_register("crm.followup_set", "Follow-up set on a prospect", "followup_id", "assignee_id", "kind")
+_register("crm.followup_done", "Follow-up done", "followup_id", "activity_id")
+_register("crm.followup_rescheduled", "Follow-up rescheduled", "followup_id", "timed")
+_register("crm.followup_cancelled", "Follow-up cancelled (automatic: the prospect was marked lost)", "followup_id",
+          "automatic")  # fmt: skip
+# --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
+# Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
+# (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).
+_register("finance.contract_created", "Contract recorded for a client", "client_id", "client_dates_changed")
+_register(
+    "finance.contract_version_created", "Contract version recorded (append-only)", "client_id", "contract_id", "version"
+)
+_register(
+    "finance.commission_terms_set", "Commission terms recorded on a contract version", "version_id", "model",
+    "has_rate",
+)  # fmt: skip
+_register("finance.contract_ended", "Contract end recorded", "client_id", "reason_given", "client_dates_changed")
+
+# --- finance: the signed monthly report (design/finance.md §2, §7.3; PR F2) -------------------------------------------
+# Ids, a period, a version, a hash, a fingerprint and a mark: NEVER an amount or a count from a report.
+_register(
+    "finance.monthly_report_accepted", "Monthly report accepted (signed by the server's trusted key)", "client_id",
+    "server_id", "report_id", "period", "version", "supersedes_version", "payload_sha256", "check", "late",
+)  # fmt: skip
+_register("finance.monthly_report_refused", "Monthly report refused (nothing of it kept)", "server_id", "period")
+_register(
+    "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
+    "fingerprint", "rotation",
+)  # fmt: skip
+_register(
+    "finance.report_key_trusted", "Monthly report key trusted by a person", "server_id", "fingerprint",
+    "retired_fingerprints",
+)  # fmt: skip
+_register("finance.report_key_retired", "Monthly report key retired", "server_id", "fingerprint")
+_register(
+    "finance.report_key_revoked", "Monthly report key revoked (its reports marked)", "server_id", "fingerprint",
+    "reports_marked",
+)  # fmt: skip
+# server cost per month (PR F3): the month and how many rows were written, never an amount
+_register("finance.cost_months_computed", "Server cost per month computed (beat or host command)", "month", "rows")
+
+# --- finance: payments (design/finance.md §1.3, §7.3, §9.3; PR F4) ---------------------------------------------------
+# Ids, the kind, the method and flags: NEVER an amount, a bank reference or a free text (the note and a reversal's
+# reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
+_register(
+    "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
+    "has_reference", "duplicate_confirmed", "duplicate_reason",
+)  # fmt: skip
+_register(
+    "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
+    "has_reference", "duplicate_confirmed", "duplicate_reason",
+)  # fmt: skip
+_register(
+    "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
+    "client_id", "kind", "reversed_kind", "method", "reason_given",
+)  # fmt: skip

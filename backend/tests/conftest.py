@@ -9,21 +9,37 @@ def _clear_cache():
     cache.clear()
 
 
-# The audit tables refuse TRUNCATE (audit migration 0002). A transactional test ends with Django's flush, which
-# truncates every table: in the TEST database only, flush disables those triggers around its TRUNCATE and puts the
-# genesis chain head back. Production code never flushes, and nothing outside tests changes the triggers.
+# The audit tables, finance's contract and monthly report tables, crm's activities and a server's cost history refuse
+# TRUNCATE (audit migration 0002, finance migrations 0002, 0004 and 0007, crm migration 0004, fleet migration 0008). A
+# transactional test ends with Django's flush, which truncates every table: in the TEST database only, flush disables
+# those triggers around its TRUNCATE and puts the genesis chain head back. Production code never flushes, and nothing
+# outside tests changes the triggers.
 _AUDIT_TABLES = ("audit_auditevent", "audit_auditchainhead")
+_PROTECTED_TABLES = (
+    *_AUDIT_TABLES,
+    "finance_contract",
+    "finance_contractversion",
+    "finance_commissionterms",
+    "finance_monthlyreport",
+    "finance_monthlyreportrefusal",
+    "finance_payment",
+    "crm_prospectactivity",
+    "fleet_servercostchange",
+)
 
 
 def _flush_with_audit(original):
     def sql_flush(self, style, tables, *, reset_sequences=False, allow_cascade=False):
         statements = original(self, style, tables, reset_sequences=reset_sequences, allow_cascade=allow_cascade)
-        if not set(_AUDIT_TABLES) & set(tables):
+        protected = [table for table in _PROTECTED_TABLES if table in set(tables)]
+        if not protected:
             return statements
-        off = [f"ALTER TABLE {table} DISABLE TRIGGER USER;" for table in _AUDIT_TABLES]
-        on = [f"ALTER TABLE {table} ENABLE TRIGGER USER;" for table in _AUDIT_TABLES]
-        head = "INSERT INTO audit_auditchainhead (id, seq, hash) VALUES (1, 0, '" + "0" * 64 + "');"
-        return [*off, *statements, head, *on]
+        off = [f"ALTER TABLE {table} DISABLE TRIGGER USER;" for table in protected]
+        on = [f"ALTER TABLE {table} ENABLE TRIGGER USER;" for table in protected]
+        head = []
+        if "audit_auditchainhead" in protected:
+            head = ["INSERT INTO audit_auditchainhead (id, seq, hash) VALUES (1, 0, '" + "0" * 64 + "');"]
+        return [*off, *statements, *head, *on]
 
     return sql_flush
 

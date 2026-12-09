@@ -13,7 +13,7 @@ import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
 import { type ClientDetail, type ClientInput, useCreateClientMutation, useUpdateClientMutation } from "./fleetApi";
-import { CLIENT_STATUS_LABELS, KIND_LABELS, POLICY_LABELS, options } from "./labels";
+import { KIND_LABELS, POLICY_LABELS, options } from "./labels";
 import { SUPPORT_LINK_HINT, SUPPORT_LINK_MAX, supportLinkError } from "./supportLink";
 import { type Draft, toPayload, useVersionedDraft, withoutKeys } from "./versionedDraft";
 
@@ -33,7 +33,6 @@ function toDraft(client?: ClientDetail): Draft {
     slug: client?.slug ?? "",
     kind: client?.kind ?? "customer",
     support_policy: client?.support_policy ?? "stop",
-    status: client?.status ?? "active",
     support_until: client?.support_until ?? "",
     contract_start: client?.contract_start ?? "",
     contract_end: client?.contract_end ?? "",
@@ -62,7 +61,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
     if (linkError) return; // shown under the field; the server refuses it too
     if (!editing) {
       // a new client is always active, in UAT; empty optional fields are left to the server's defaults
-      const filled = Object.fromEntries(Object.entries(withoutKeys(draft, ["status"])).filter(([, value]) => value));
+      const filled = Object.fromEntries(Object.entries(draft).filter(([, value]) => value));
       const result = await create(withSupportLink(toPayload(filled, { dates: DATES })) as ClientInput & { name: string; slug: string });
       if (result.error) setError(result.error);
       else { toast.success("Client created."); onDone(); }
@@ -107,10 +106,6 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
       {fieldError("support_whatsapp_url")}
       <LabeledSelect label="Kind" value={draft.kind ?? ""} onValueChange={(value) => set("kind")({ target: { value } })}
           options={options(KIND_LABELS).map(([value, label]) => ({ value, label }))} />
-        {editing && base.status !== "archived" && (
-          <LabeledSelect label="Status" value={draft.status ?? ""} onValueChange={(value) => set("status")({ target: { value } })}
-            options={(["active", "suspended"] as const).map((value) => ({ value, label: CLIENT_STATUS_LABELS[value] }))} />
-        )}
       <LabeledSelect label="Support policy" hint="What happens after support ends (decision 17: stop by default)."
         value={draft.support_policy ?? ""} onValueChange={(value) => set("support_policy")({ target: { value } })}
         options={options(POLICY_LABELS).map(([value, label]) => ({ value, label }))} />

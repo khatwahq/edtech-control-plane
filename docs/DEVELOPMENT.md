@@ -277,7 +277,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
 | audit writers | outside `audit/`, any name of `AuditEvent`/`AuditChainHead` or SQL on their tables (other apps call `audit.services.record`); inside `audit/`, a write (`save`, `create`, `update`, `delete`, `bulk_*`, a model constructor, SQL that writes the tables) anywhere but `audit.services._append`. At run time the model, its queryset and the database triggers refuse every change; the lock-order guard (step 5 below) refuses a lock after the head lock |
 | network code | an import of a network client (`socket`, `ssl`, `http`, `urllib.request`, `urllib3`, `requests`, `httpx`, `aiohttp`, `smtplib`, `ftplib`, `xmlrpc`, SSH clients, …, also through `__import__` or `importlib.import_module` with a literal) in any backend module but `releases/github.py`, since phase 3 PR 3a `notifications/telegram.py` (the Telegram channel, decision 12), since observability O1 `monitoring/probes.py` (the client servers' outside probe; its own scan refuses name resolution, URL-level clients, weakened certificate checks and credential headers, and needs `target()` before any connection), and since phase 3 PR 3e `remote/transport.py` (the SSH client, `asyncssh`; reached only through `remote/services.py`) (`manage.py`, `config`, every app and any package added later; tests excluded); `urllib.parse` is allowed. An import-linter contract enforces the same for the top-level packages. Email goes through Django's mail backend. Decision 18 |
-| no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash), `fleet.ssh_host_key_fingerprint` (public), and `monitoring.key_id` and `monitoring.secret_sha256` (a report token's public id and the one-way hash of its random secret, O2). One named model exception, and only one (a test checks the list): `fleet.ServerCredential`, the per-server SSH keys encrypted with `SSH_KEK` (decision 25, PR 3e). Decision 17 |
+| no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash), `fleet.ssh_host_key_fingerprint` (public), and `monitoring.key_id` and `monitoring.secret_sha256` (a report token's public id and the one-way hash of its random secret, O2). Since phase 4 PR C1, `crm`'s `phone_*`, `whatsapp_*` and `email_*` `key_version`, `nonce` and `ciphertext` (a prospect's contacts: personal data encrypted under `DATA_KEK`, not credentials; docs/design/crm.md §2.6). One named model exception, and only one (a test checks the list): `fleet.ServerCredential`, the per-server SSH keys encrypted with `SSH_KEK` (decision 25, PR 3e). Decision 17 |
 | settings | DRF not deny-by-default or not throttled; cookies not `__Host-`, Secure, HttpOnly (session), SameSite=Strict; missing security headers; wildcard hosts; a CORS app or `django.contrib.admin` installed; `.env.example` must boot dev and be refused by prod |
 
 **What the guards cannot see.** They are heuristics with known gaps, not proofs:
@@ -319,7 +319,7 @@ which the reviewer checks.
 
 **import-linter** (`backend/pyproject.toml`) enforces only the contracts it really has: `core` and `vault` import no
 business app; apps never import `config`; nothing imports `subprocess`, `pty` or `paramiko`, and only
-`remote.transport` imports `asyncssh`; only `remote.services` imports `remote.transport`. The services/models rule
+`remote.transport` imports `asyncssh`; only `remote.services` imports `remote.transport`. `fleet` never imports `crm` (phase 4), and `crm` imports no network client, `remote` or `deployments`. The services/models rule
 between apps is **not** an import-linter contract: the custom scanner above checks it. Extend both whenever an app is
 added.
 
@@ -352,6 +352,12 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    invitation inserts its own row. Host commands may then take a stronger lock on a row they already hold.
 2. **rbac rows**: `UserRole` rows (the Owner role's rows on host paths, then the target's own), then `Role` rows, by id.
    `update_role` locks the permanent Owner `Role` first to serialize shared-role edits.
+2a. **crm rows** (phase 4 PR C1): `Prospect` rows by ascending id (`FOR NO KEY UPDATE`), then (PR C2) `FollowUp`
+   rows by ascending id, only of prospects already locked. A crm path takes no rbac row. An assignment locks the
+   assignee's account row with the actor's at step 1 (so a role change of the assignee waits for it, or is seen by
+   it), then the prospects, then their open follow-ups that move with them; a follow-up naming an assignee locks that
+   account row at step 1 too. Activities are only inserted (append-only), never locked. The conversion (PR C6) takes the prospect here and then
+   fleet's `Client` (step 2b), never the other way round.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
    the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
 2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent
@@ -431,6 +437,10 @@ autocommit updates that lock one row and wait for nothing while holding it, so t
 | alerts: open, escalate, resolve (system) | Alert (the open one of its dedupe, or the inserted row) → audit head |
 | alerts: deliver (worker, beat) | Notification (skip locked) → (a failing or recovered channel: its Alert) → audit head |
 | alerts: acknowledge | actor account → Alert → actor session → audit head |
+| crm: prospect create | actor account (+ a chosen assignee's) → actor session → audit head |
+| crm: prospect edit, stage, lost, reopen | actor account → Prospect → actor session → audit head |
+| crm: assign, bulk assign | actor account + the assignee's (by id) → Prospect rows (by id) → actor session → audit head |
+| crm: reveal | actor account → actor session → audit head |
 
 **The actor is read again under its row.** Every role and lifecycle operation decides on the actor as it is after step
 1 (`lock_actor`: active and activated, permissions recomputed then), never on the request's copy, and confirms the

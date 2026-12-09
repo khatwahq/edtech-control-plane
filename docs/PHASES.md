@@ -389,25 +389,26 @@ older version of a package and the per-client re-apply; the Packages page and th
   (backend/tests/features/vector/). Still open from it:
   - **TODO(3d screens).** The sign action, the held requests (with the Owner's cancel) and the files on the client
     sheet, with before/after screenshots. The API is in place.
-  - **TODO(3h). The installed payload.** `features.signer.installed_file` returns nothing until 3h reads the server's
-    features state; until then the base of the risky check is the newest **confirmed** file, and nothing confirms a
-    file yet, so a client gets one file (the next is refused `file_pending`) until 3h's confirmation exists.
-  - **TODO(3h). Releasing a hold** (`FeaturesHold`): needs the server's features version from the health answer
-    (design/signer.md §5). Until then a held client stays held.
-  - **TODO(3h). Delivery and confirmation** (`FeatureFile.state` `delivered`/`confirmed`/`superseded`).
+  - **Still open after 3h. The installed payload.** `features.signer.installed_file` still returns nothing: no server
+    report carries the installed envelope, only its version, expiry and state. The base of the risky check stays the
+    newest **confirmed** file, which 3h's delivery now confirms.
+  - **Still open after 3h. Releasing a restore hold** (`FeaturesHold`): needs the installed envelope from the server
+    (design/signer.md §5). Until then a held client stays held; `features_hold` releases by hand.
+  - **Done in PR 3h. Delivery and confirmation** (`FeatureFile.state` `delivered`/`confirmed`/`superseded`; see
+    "From: Phase 3 PR 3h" below).
   - **Done (P-ROT, panel side; backend only).** `features_key rotate --client <slug> | --all` writes `rotation`
     requests. The signer holds each one for 1 h, then signs, in one transaction, the rotation file
     (`edtech-features-rotation/1`, by the `active` key; `features.RotationFile`) and the paired features file (the
     client's current set, by the `next` key), linked to the request. The `next` key signs nothing else. The state
     changes after delivery are built as service functions: `mark_rotation_delivered`, `confirm_rotation`,
     `fail_rotation`, and `finish_rotation` (`next` becomes `active`, the old key `retired`). design/signer.md §6.5.
-  - **TODO(3h). Delivering a rotation.** Install the pair in one `features install` call, rotation first. Call
+  - **TODO (after 3h; P-ROT Q7(b)). Delivering a rotation.** Install the pair in one `features install` call, rotation first. Call
     `mark_rotation_delivered` and `confirm_rotation` with the health answer's trusted fingerprint, then the paired
     file's own confirmation; call `fail_rotation` when the install is refused. Call `finish_rotation` once every server
     confirmed. Until 3h, a rotation request ends as a signed pair that nothing delivers, and the client gets no other
     file meanwhile (`rotation_in_progress`): use `fail_rotation` from a Django shell in the signer to free it.
-  - **TODO(3i). Suspend and un-suspend** are signer kinds already (held, re-checked), but no API creates them yet, and
-    the signer checks `features.sign` for them; 3i gives them `clients.suspend`.
+  - **Done in PR 3i. Suspend and un-suspend**: the actions create them (`features.suspension`), and the signer checks
+    `clients.suspend` for them (see "From: Phase 3 PR 3i" below).
 - **Platform item (decision 36, S-V1). The shared test vector.** The platform must add the same vector to its own
   tests: the public key, `features.json` and `features-one-byte-changed.json` from this repo's
   `backend/tests/features/vector/`, signed by the Ed25519 key whose seed is `sha256(b"edtech-features test vector
@@ -425,9 +426,9 @@ older version of a package and the per-client re-apply; the Packages page and th
   it must accept `features-new-key.json` and refuse S-V1's `features.json`. A features signature must never verify as
   a rotation, nor the reverse. The panel's port of its rules (`tests/features/platform_verifier.py`) follows P-ROT.md
   §4.1's order; when the platform's `verify_rotation` lands, the port is changed to match it exactly.
-- **TODO(3d/3h). Days left, confirmation and the file version are not built** (§3.4, decision 30(d)): they need
-  signed files, delivery and the server's features state (§3.6). The client sheet and the clients list show none of
-  them yet; the clients list's sort by days left comes with them.
+- **Partly done in PR 3h. Days left, confirmation and the file version** (§3.4, decision 30(d)): the Features file
+  tab shows the confirmed file's days left, each server's delivery and what each server reports. **TODO:** the
+  clients list shows none of them yet, nor sorts by days left.
 - **TODO(3h). Applying creates a signing request.** Today choosing or re-applying a package only records it. When the
   signer exists, a choice becomes a signing request, the client records which package (and version) its current file
   came from, and a bulk re-apply (one step-up, purpose `features.bulk_apply`, §3.3) can be added.
@@ -437,18 +438,66 @@ older version of a package and the per-client re-apply; the Packages page and th
   refused; a package that a client is meant to have cannot be archived; core keys are forced into every package, but
   no catalog key is core today (§3.8 item 2 keeps the core outside the catalog).
 
+### From: Phase 3 PR 3i, suspending a client (recorded 2026-12-08)
+
+**Built (panel half):** the dangerous permission `clients.suspend` and its step-up purpose; Suspend and Un-suspend
+(`POST /api/clients/<id>/suspend/`, `…/unsuspend/`: a reason, a step-up, the client's version; the status and the
+signing request in one transaction; every Owner told; the critical `clients.suspension_pending` alert with Telegram);
+the signer re-checks `clients.suspend` for them; "Suspension pending" / "Un-suspension pending" until every server in
+service installed the file and none reports the other state (`deployments.suspension`, `GET
+/api/clients/<id>/suspension/`), with the file sent again every hour (`suspension_retry`); `client.suspended`,
+`client.unsuspended`, `client.suspension_confirmed`; the status is no longer a plain edit (409 `use_suspend_action`);
+the client sheet's badge, note and dialogs. design/phase-3.md §4; SECURITY_AND_PERMISSIONS.md §6.2o.
+
+- **Not built (out of scope):** the platform's suspended mode, latch and marker (P2, §4.3); the support link's delivery
+  to the platform (Q12); any platform change; automatic suspension from finance (later, with FINANCE, as a proposal
+  only). Until P2 and the installer ship, every server answers 126, so a suspended client shows "Suspension pending".
+- **To confirm:**
+  - every suspend and un-suspend waits the signer's 1-hour hold (design/signer.md §5, unchanged): the status changes at
+    once (deploys stop at once), the file only after the hold;
+  - the set is the newest confirmed file's set, else the chosen package (the signer itself uses its verified base);
+    a client with neither is refused (`no_features_set`), so a client that never had a package cannot be suspended;
+  - a cancelled or refused suspend leaves the status as the action set it: the client stays "Suspension pending"
+    until a suspend (restoring agreement) or an un-suspend settles it. Cancelling does not roll the status back;
+  - one undecided suspend or un-suspend per client (`suspension_waiting`); a new one is allowed once the last is
+    signed, even while its file is still being delivered;
+  - the explicit Owner-picked set of §3.5 for a held client with no verified installed payload is not built: the §4
+    action signs the set above;
+  - restoring an archived client brings it back `suspended` when its last action was a suspend; an archived client's
+    pending alert is resolved (nothing is delivered to it);
+  - the action's alert keeps its first text while open; the reading (and the sheet's note) says why it is pending.
+
+### From: Phase 3 PR 3h, features delivery (recorded 2026-12-08)
+
+**Built:** `remote.install_features` (`features install`, the file on stdin); `deployments.FeatureDelivery` (one per
+file and server; queued, running, confirmed, refused, unknown, failed) and its `DeliveryEvent` outbox; the Deliver
+action (`features.sign`, step-up `features.deliver`); automatic delivery of a renewal (retried hourly until confirmed,
+the same bytes) and of a file signed after its hold; the renewal alerts (1 h after the 10-days point, at 3 days left,
+expired); `features_renew <slug>` and `features_key mac-retired <fingerprint>`; the Delivery column on the Features
+file tab. The deliveries live in `deployments` (the jobs and pre-checks the deploy engine already has).
+
+- **Not built (out of scope):** delivering a rotation file with its first new-key file in one call (P-ROT Q7(b), and
+  §6.4 step 2's install over SSH); the support WhatsApp link's delivery (platform Q12); any platform change.
+- **To confirm:** the installer's refusal reasons (shown as sent); the server's report of its file (today
+  `release.features` in the agent's report, read in both shapes, and absent on most servers); a file confirmed only
+  once every server in service confirmed it; a file is `failed` only once an installer refused it and every server in
+  service has answered that it does not hold it (none confirmed, queued, running, unknown or mismatched), or it
+  expired unconfirmed; a renewal re-signs the newest confirmed file's set and is refused (`newer_file_removed`) when a
+  newer failed file left a module out of it; the server's report (no sha256) confirms only a lost delivery of the
+  client's newest deliverable file, never on a server that mismatched it, and closes no mismatch alert.
+
 ### From: Phase 3 PR 3e, the SSH channel (recorded 2026-12-07)
 
-**3e is done except `install_features`.** Built: `remote` with exactly `deploy`, `dry_run` and `bootstrap`; the
+**3e is done** (`install_features` came with 3h). Built: `remote` with exactly `deploy`, `dry_run` and `bootstrap`; the
 `ssh-worker` (own container and Celery queue `ssh`, the only holder of `SSH_KEK`); `fleet.ServerCredential` with the
 credential guard's one named exception; per-server Ed25519 keys (`manage.py ssh_key`, in the ssh-worker); host-key
 pinning that fails closed with the critical alert `server.host_key_mismatch`; the 1-hour hold and the Owner's revert;
 the bootstrap key's fixed command and its 24 h destruction by beat; the argv corpus; a throwaway-container SSH test
 (docs/DEVELOPMENT.md).
 
-- **TODO(3h): `remote.install_features`** (decision 25; design/phase-3.md §3.6, `features install` with the signed
-  file on stdin). Not built and not stubbed: add it with 3h's delivery, with its own argv-corpus cases, and change
-  `tests/remote/test_surface_and_argv.py`, which today asserts the surface is exactly the three functions.
+- **Done in PR 3h: `remote.install_features`** (decision 25; design/phase-3.md §3.6, `features install` with the
+  signed file on stdin), with its argv-corpus cases; `tests/remote/test_surface_and_argv.py` asserts the four
+  functions.
 - **Done in PR 3f. The deploy engine wraps `remote`.** The tasks are `remote/deploy_jobs.py` (import-linter keeps
   `remote.tasks` away from the SSH client); `deployments.services.claim_run` re-checks the person, the approval rule,
   the pre-checks and the per-client serialization under the client's row lock (instead of a `server:<id>` lock; the

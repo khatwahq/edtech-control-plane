@@ -47,8 +47,10 @@ from .models import (
     ClientContact,
     MaintenanceWindow,
     Server,
+    ServerCostChange,
     ServerCredential,
     SshEvent,
+    cairo_day,
     in_service_server_ids,
 )
 from .validators import RESERVED_SLUGS
@@ -241,6 +243,11 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
             raise Conflict("Restore the client before editing it.", "archived")
         if changes.get("status") == Client.Status.ARCHIVED:
             raise ValidationError({"status": ["Archive the client with the archive action."]})
+        if "status" in changes and changes["status"] != client.status:
+            # a suspension signs a features file in the same transaction (design/phase-3.md §4.1): never a plain edit
+            raise Conflict(
+                "Suspend or un-suspend the client with its Suspend action (clients.suspend).", "use_suspend_action"
+            )
         _check_dates(
             {
                 name: changes.get(name, getattr(client, name))
@@ -248,6 +255,11 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
             }
         )
         fields = _changed(client, changes, CLIENT_FIELDS)
+        if set(fields) & set(CONTRACT_DATES) and _has_finance_contract(client):
+            raise Conflict(
+                "The contract dates follow the client's contract in Finance: change the contract there.",
+                "contract_managed_by_finance",
+            )
         rbac.require_session(actor, request)
         if "domain" in fields:
             _check_domain(changes["domain"], client.pk)
@@ -271,6 +283,18 @@ def update_client(actor, client: Client, *, changes: dict, version: int | None, 
     return client
 
 
+def _restored_status(client: Client) -> str:
+    """A restored client comes back active, or suspended when its last suspend or un-suspend was a suspend: an
+    archive never lifts a suspension (``suspended_mode`` follows the status only, design/phase-3.md §3.5)."""
+    from features.models import SigningRequest
+
+    kinds = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+    # guard: unscoped-ok: the client's last suspend or un-suspend, read under its lock to restore its status
+    last = SigningRequest.objects.filter(client=client, kind__in=kinds).order_by("-created_at").first()
+    suspended = last is not None and last.kind in (SigningRequest.Kind.SUSPEND,)
+    return Client.Status.SUSPENDED if suspended else Client.Status.ACTIVE
+
+
 def _set_client_status(actor, client: Client, version, request, *, archive: bool) -> Client:
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
@@ -284,7 +308,7 @@ def _set_client_status(actor, client: Client, version, request, *, archive: bool
                 "already_archived" if archive else "not_archived",
             )
         rbac.require_session(actor, request)
-        client.status = Client.Status.ARCHIVED if archive else Client.Status.ACTIVE
+        client.status = Client.Status.ARCHIVED if archive else _restored_status(client)
         client.version += 1
         client.save(update_fields=["status", "version", "updated_at"])
         if archive:
@@ -318,6 +342,38 @@ def archive_client(actor, client: Client, *, version: int | None, request=None) 
 @audit.refusals("clients.restored", target_type="client", target_arg="client")
 def restore_client(actor, client: Client, *, version: int | None, request=None) -> Client:
     return _set_client_status(actor, client, version, request, archive=False)
+
+
+# --- the contract dates, mirrored from finance (design/finance.md §1.1) -----------------------------------------------
+
+CONTRACT_DATES = ("contract_start", "contract_end")
+
+
+def _has_finance_contract(client: Client) -> bool:
+    """True once the client has a contract in finance: from then on its contract dates are finance's read-only mirror
+    (409 ``contract_managed_by_finance`` on a direct edit). Read through the relation's name: fleet imports no finance
+    code."""
+    # guard: unscoped-ok: asks only whether the locked client has a contract row; nothing is shown
+    return Client.objects.filter(pk=client.pk, finance_contracts__isnull=False).exists()
+
+
+def mirror_contract_dates(client: Client, *, start, end) -> bool:
+    """Writes the client's ``contract_start`` and ``contract_end`` from its contract in finance. Only finance calls it,
+    inside its own write's transaction and with ``client`` locked (step 2b) by it; the caller's audit event covers the
+    change. Raises the version when a date changes, so an edit made on the old dates is stale. ``Conflict
+    support_before_contract`` when the client's support end would precede the new start (the database refuses it
+    too). Returns True when a date changed."""
+    if start is not None and client.support_until is not None and client.support_until < start:
+        raise Conflict(
+            "The client's support end is before this contract's start: change the support end first.",
+            "support_before_contract",
+        )
+    if (client.contract_start, client.contract_end) == (start, end):
+        return False
+    client.contract_start, client.contract_end = start, end
+    client.version += 1
+    client.save(update_fields=[*CONTRACT_DATES, "version", "updated_at"])
+    return True
 
 
 # --- contacts: personal data, written only under their client's row, which they version -------------------------------
@@ -992,7 +1048,11 @@ def record_deployed(server_id, release_id) -> bool:
 @audit.refusals("servers.cost_updated", target_type="server", target_arg="server")
 def set_cost(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
     """Sets or clears what a server costs (all three fields, or none): ``servers.costs``, with the server found through
-    the caller's own server read permission (design/observability.md §7.3). The audit keeps field names only."""
+    the caller's own server read permission (design/observability.md §7.3). The audit keeps field names only.
+
+    Each change is also appended to the server's cost history (``ServerCostChange``, design/finance.md §1.6), in this
+    transaction: in force from today (Cairo), with the provider and plan the server has now. A failure of either
+    write leaves both unchanged."""
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.costs")
@@ -1008,6 +1068,7 @@ def set_cost(actor, server: Server, *, changes: dict, version: int | None, reque
             setattr(server, name, changes[name])
         server.version += 1
         server.save(update_fields=[*fields, "version", "updated_at"])
+        _append_cost_change(server, actor)
         _record(
             "servers.cost_updated",
             request,
@@ -1017,6 +1078,23 @@ def set_cost(actor, server: Server, *, changes: dict, version: int | None, reque
             details={"fields": fields},
         )
     return server
+
+
+def _append_cost_change(server: Server, actor) -> ServerCostChange:
+    """The server's new cost, appended to its history (``server`` is locked, so the sequence cannot be taken twice)."""
+    # guard: unscoped-ok: the history of the server this transaction holds locked
+    newest = ServerCostChange.objects.filter(server=server).order_by("-sequence").values_list("sequence", flat=True)
+    return ServerCostChange.objects.create(
+        server=server,
+        sequence=(newest.first() or 0) + 1,
+        effective_on=cairo_day(timezone.now()),
+        amount=server.cost_amount,
+        currency=server.cost_currency,
+        period=server.cost_period,
+        provider=server.provider,
+        plan=server.plan,
+        changed_by=actor,
+    )
 
 
 def open_window(server: Server) -> MaintenanceWindow | None:

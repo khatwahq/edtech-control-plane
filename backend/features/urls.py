@@ -21,4 +21,7 @@ urlpatterns = [
     path("clients/<uuid:pk>/features/files/", views.ClientFilesView.as_view(), name="features-client-files"),
     path("features/requests/<uuid:pk>/", views.RequestDetailView.as_view(), name="features-request"),
     path("features/requests/<uuid:pk>/cancel/", views.RequestCancelView.as_view(), name="features-request-cancel"),
+    # suspension (PR 3i): the state is read from deployments' /api/clients/<id>/suspension/
+    path("clients/<uuid:pk>/suspend/", views.ClientSuspendView.as_view(), name="features-client-suspend"),
+    path("clients/<uuid:pk>/unsuspend/", views.ClientUnsuspendView.as_view(), name="features-client-unsuspend"),
 ]

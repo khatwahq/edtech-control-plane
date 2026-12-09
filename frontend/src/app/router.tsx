@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertReaders, auditReaders, businessReaders, clientReaders, deployReaders, packageManagers, releaseReaders, roleReaders, serverReaders,
+  alertReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, packageManagers, releaseReaders, roleReaders, serverReaders,
   staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -16,6 +16,8 @@ import { LoginPage } from "@/features/auth/LoginPage";
 import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
+import { ProspectPage } from "@/features/crm/ProspectPage";
+import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
@@ -61,6 +63,9 @@ export const routes: RouteObject[] = [
               { path: "alerts", element: <RequirePermission anyOf={alertReaders}><AlertsPage /></RequirePermission> },
               // Business (decision 21): clients.business_metrics only, no server or client permission needed
               { path: "business", element: <RequirePermission anyOf={businessReaders}><BusinessPage /></RequirePermission> },
+              // the sales CRM (phase 4): crm.view or crm.manage, as the API asks
+              { path: "crm", element: <RequirePermission anyOf={crmReaders}><ProspectsPage /></RequirePermission> },
+              { path: "crm/:id", element: <RequirePermission anyOf={crmReaders}><ProspectPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               {
                 path: "clients/:clientId/business",

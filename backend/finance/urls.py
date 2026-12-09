@@ -1,0 +1,40 @@
+from django.urls import path
+
+from . import cost_views, payment_views, views
+
+# No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
+urlpatterns = [
+    path("finance/contracts/", views.ContractListView.as_view(), name="finance-contracts"),
+    path("finance/contracts/<uuid:pk>/", views.ContractDetailView.as_view(), name="finance-contract"),
+    path("finance/contracts/<uuid:pk>/versions/", views.ContractVersionsView.as_view(), name="finance-versions"),
+    path("finance/contracts/<uuid:pk>/end/", views.ContractEndView.as_view(), name="finance-contract-end"),
+    # F2: read only; reports arrive on the hooks host (config/urls.py, /hooks/monthly/) and are never changed here
+    path("finance/monthly-reports/", views.MonthlyReportListView.as_view(), name="finance-monthly-reports"),
+    path("finance/report-keys/", views.ReportKeyListView.as_view(), name="finance-report-keys"),
+    path("finance/report-keys/<uuid:pk>/trust/", views.ReportKeyTrustView.as_view(), name="finance-report-key-trust"),
+    path(
+        "finance/report-keys/<uuid:pk>/retire/", views.ReportKeyRetireView.as_view(), name="finance-report-key-retire"
+    ),
+    path(
+        "finance/report-keys/<uuid:pk>/revoke/", views.ReportKeyRevokeView.as_view(), name="finance-report-key-revoke"
+    ),
+    # server cost (PR F3): read-only; the cost itself is written by POST /api/servers/<id>/cost/
+    path(
+        "finance/servers/<uuid:pk>/cost-history/",
+        cost_views.ServerCostHistoryView.as_view(),
+        name="finance-server-cost-history",
+    ),
+    path("finance/cost-months/", cost_views.CostMonthsView.as_view(), name="finance-cost-months"),
+    # payments (PR F4): never changed or deleted; a mistake is undone by a reversal
+    path(
+        "finance/clients/<uuid:pk>/payments/",
+        payment_views.ClientPaymentsView.as_view(),
+        name="finance-client-payments",
+    ),
+    path("finance/payments/<uuid:pk>/", payment_views.PaymentDetailView.as_view(), name="finance-payment"),
+    path(
+        "finance/payments/<uuid:pk>/reverse/",
+        payment_views.PaymentReverseView.as_view(),
+        name="finance-payment-reverse",
+    ),
+]

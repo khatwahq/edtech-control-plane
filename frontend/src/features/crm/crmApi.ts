@@ -1,0 +1,272 @@
+import { api } from "@/lib/api/api";
+import type { ApiError } from "@/lib/api/errors";
+import type { Page } from "@/features/fleet/fleetApi";
+
+/**
+ * The sales CRM's API (docs/design/crm.md, PRs C1–C4). No answer here carries a prospect's contact in clear except
+ * the reveal's, and that one is never kept in the cache: the caller reads it and resets the request at once (§2.6).
+ * A phone number or email address is only ever sent in a POST body (the lookup, a create or an edit), never in a URL.
+ */
+
+export type StageKind = "open" | "won" | "lost";
+export type StageColor = "neutral" | "info" | "primary" | "warning" | "success" | "danger";
+export type FollowUpStatus = "upcoming" | "due" | "overdue" | "done" | "cancelled";
+export type ContactField = "phone" | "whatsapp" | "email";
+
+export interface Stage {
+  slug: string;
+  name: string;
+  order: number;
+  color: StageColor;
+  kind: StageKind;
+  is_active: boolean;
+  is_system: boolean;
+}
+
+export interface LostReason {
+  slug: string;
+  name: string;
+  order: number;
+  requires_description: boolean;
+  is_active: boolean;
+}
+
+export interface Source {
+  slug: string;
+  name: string;
+  order: number;
+  is_active: boolean;
+}
+
+export interface CrmOptions {
+  stages: Stage[];
+  lost_reasons: LostReason[];
+  sources: Source[];
+}
+
+/** A prospect in the list: no contact data at all. */
+export interface Prospect {
+  id: string;
+  name: string;
+  brand_name: string;
+  subject: string;
+  stage: string;
+  source: string | null;
+  assignee: string | null;
+  assignee_name: string | null;
+  lost_reason: string | null;
+  last_activity_at: string | null;
+  /** The earliest open follow-up's day, time and status; never its title. Null: "No next step". */
+  next_follow_up: { due_on: string; due_time: string | null; status: FollowUpStatus } | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The sheet: each contact MASKED ("+20 10• ••• ••34"), or null when not set. "Show" is its own audited request. */
+export interface ProspectDetail extends Prospect {
+  notes: string;
+  lost_description: string;
+  lost_at: string | null;
+  created_by: string;
+  created_by_name: string;
+  converted_client: string | null;
+  converted_at: string | null;
+  contacts: Record<ContactField, string | null>;
+}
+
+export interface Activity {
+  id: string;
+  kind: string;
+  outcome: string;
+  occurred_at: string;
+  duration_minutes: number | null;
+  body: string;
+  author: string | null;
+  author_name: string | null;
+  from_stage: string;
+  to_stage: string;
+  assignee: string | null;
+  assignee_name: string | null;
+  previous_assignee: string | null;
+  previous_assignee_name: string | null;
+  created_at: string;
+}
+
+export interface FollowUp {
+  id: string;
+  prospect: string;
+  prospect_name: string;
+  kind: string;
+  title: string;
+  due_on: string;
+  due_time: string | null;
+  status: FollowUpStatus;
+  assignee: string;
+  assignee_name: string;
+  done_at: string | null;
+  cancelled_at: string | null;
+  version: number;
+}
+
+export interface Counts {
+  stages: Record<string, number>;
+  open: number;
+  mine: number;
+  no_next_step: number;
+}
+
+export interface Assignee {
+  id: string;
+  name: string;
+}
+
+/** The list's filters as the URL keeps them (never a contact: those go through the POST lookup). */
+export type ProspectFilters = Partial<Record<
+  | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort"
+  | "created_from" | "created_to" | "activity_from" | "activity_to"
+  // the counts only: "true" for the board's column headers, where the next follow-up status applies too (PR C4)
+  | "board",
+  string
+>> & { page?: number };
+
+export interface ProspectInput {
+  name?: string;
+  brand_name?: string;
+  subject?: string;
+  source?: string | null;
+  notes?: string;
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+}
+
+export interface FollowUpInput {
+  kind: string;
+  title: string;
+  due_on: string;
+  due_time?: string | null;
+}
+
+export interface ActivityInput {
+  kind: string;
+  outcome?: string;
+  occurred_at?: string;
+  duration_minutes?: number | null;
+  body?: string;
+  stage?: string;
+  version?: number;
+  completes?: { id: string; version: number };
+  next_follow_up?: FollowUpInput;
+}
+
+function query(path: string, filters: Record<string, string | number | undefined>) {
+  const params = new URLSearchParams();
+  for (const [key, raw] of Object.entries(filters)) {
+    const value = raw === undefined ? "" : String(raw);
+    if (!value || (key === "page" && value === "1")) continue;
+    params.set(key, value);
+  }
+  const search = params.toString();
+  return search ? `${path}?${search}` : path;
+}
+
+const id = (value: string) => encodeURIComponent(value);
+const prospectPath = (prospectId: string) => `crm/prospects/${id(prospectId)}/`;
+
+// Dialogs show their own errors; a write refreshes what it changed only once the server accepted it.
+const write = {
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined) => (error ? [] : ["Prospects" as const]),
+};
+
+export const crmApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getCrmOptions: build.query<CrmOptions, void>({ query: () => "crm/options/" }),
+    getAssignees: build.query<{ results: Assignee[] }, void>({ query: () => "crm/assignees/", providesTags: ["Prospects"] }),
+    getProspects: build.query<Page<Prospect>, ProspectFilters>({
+      query: (filters) => query("crm/prospects/", filters),
+      providesTags: ["Prospects"],
+    }),
+    getProspectCounts: build.query<Counts, ProspectFilters>({
+      query: (filters) => query("crm/prospects/counts/", filters),
+      providesTags: ["Prospects"],
+    }),
+    getProspect: build.query<ProspectDetail, string>({ query: prospectPath, providesTags: ["Prospects"] }),
+    getTimeline: build.query<Page<Activity>, { prospectId: string; kind?: string; page?: number }>({
+      query: ({ prospectId, kind, page }) => query(`${prospectPath(prospectId)}timeline/`, { kind, page }),
+      providesTags: ["Prospects"],
+    }),
+    getProspectFollowUps: build.query<{ results: FollowUp[] }, string>({
+      query: (prospectId) => `${prospectPath(prospectId)}follow-ups/`,
+      providesTags: ["Prospects"],
+    }),
+    /** The phone or email travels in the body, never in the URL (decision 20). Throttled with the reveal. */
+    lookupProspects: build.mutation<{ results: Prospect[] }, { phone: string } | { email: string }>({
+      query: (body) => ({ url: "crm/prospects/lookup/", method: "POST", body }),
+      extraOptions: { silent: true },
+    }),
+    /** One contact in clear, audited and throttled. The caller keeps it in component state only and resets this. */
+    revealContact: build.mutation<{ field: ContactField; value: string }, { prospectId: string; field: ContactField }>({
+      query: ({ prospectId, field }) => ({ url: `${prospectPath(prospectId)}reveal/`, method: "POST", body: { field } }),
+      extraOptions: { silent: true },
+    }),
+    createProspect: build.mutation<Prospect, ProspectInput & { name: string; assignee?: string | null }>({
+      query: (body) => ({ url: "crm/prospects/", method: "POST", body }),
+      ...write,
+    }),
+    updateProspect: build.mutation<ProspectDetail, ProspectInput & { id: string; version: number }>({
+      query: ({ id: prospectId, ...body }) => ({ url: prospectPath(prospectId), method: "PATCH", body }),
+      ...write,
+    }),
+    /** The board's move between open stages (PR C4), version checked: a 409 leaves the prospect where it was. */
+    changeStage: build.mutation<ProspectDetail | null, { id: string; version: number; stage: string }>({
+      query: ({ id: prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}stage/`, method: "POST", body }),
+      ...write,
+    }),
+    markLost: build.mutation<ProspectDetail, { id: string; version: number; reason: string; description?: string }>({
+      query: ({ id: prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}lost/`, method: "POST", body }),
+      ...write,
+    }),
+    reopenProspect: build.mutation<ProspectDetail, { id: string; version: number }>({
+      query: ({ id: prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}reopen/`, method: "POST", body }),
+      ...write,
+    }),
+    assignProspect: build.mutation<ProspectDetail | null, { id: string; version: number; assignee: string | null }>({
+      query: ({ id: prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}assign/`, method: "POST", body }),
+      ...write,
+    }),
+    bulkAssign: build.mutation<{ assigned: number }, { assignee: string | null; items: { id: string; version: number }[] }>({
+      query: (body) => ({ url: "crm/prospects/assign/", method: "POST", body }),
+      ...write,
+    }),
+    logActivity: build.mutation<unknown, ActivityInput & { prospectId: string }>({
+      query: ({ prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}activities/`, method: "POST", body }),
+      ...write,
+    }),
+    addNote: build.mutation<Activity, { prospectId: string; body: string }>({
+      query: ({ prospectId, body }) => ({ url: `${prospectPath(prospectId)}notes/`, method: "POST", body: { body } }),
+      ...write,
+    }),
+    completeFollowUp: build.mutation<FollowUp, { id: string; version: number }>({
+      query: ({ id: followUpId, version }) => ({ url: `crm/follow-ups/${id(followUpId)}/complete/`, method: "POST", body: { version } }),
+      ...write,
+    }),
+    cancelFollowUp: build.mutation<FollowUp, { id: string; version: number }>({
+      query: ({ id: followUpId, version }) => ({ url: `crm/follow-ups/${id(followUpId)}/cancel/`, method: "POST", body: { version } }),
+      ...write,
+    }),
+    rescheduleFollowUp: build.mutation<FollowUp, { id: string; version: number; due_on: string; due_time: string | null }>({
+      query: ({ id: followUpId, ...body }) => ({ url: `crm/follow-ups/${id(followUpId)}/reschedule/`, method: "POST", body }),
+      ...write,
+    }),
+  }),
+});
+
+export const {
+  useGetCrmOptionsQuery, useGetAssigneesQuery, useGetProspectsQuery, useGetProspectCountsQuery, useGetProspectQuery,
+  useGetTimelineQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
+  useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
+  useAssignProspectMutation, useBulkAssignMutation, useLogActivityMutation, useAddNoteMutation,
+  useCompleteFollowUpMutation, useCancelFollowUpMutation, useRescheduleFollowUpMutation,
+} = crmApi;

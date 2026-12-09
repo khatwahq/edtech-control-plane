@@ -1,0 +1,103 @@
+import { describeApiError } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
+
+/**
+ * Every code the CRM's API refuses a request with (backend crm/services.py, crm/exceptions.py), in plain words. A test
+ * (codes.test.ts) reads those files and fails when a code there has no sentence here. None of them repeats a value the
+ * person typed: the duplicate check says only that one exists (docs/design/crm.md §9.2).
+ */
+export const CRM_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "You don't have the CRM permission for this prospect.",
+  assign_exceeds_actor: "You can't give someone access to this prospect that you don't have yourself.",
+  assignee_cannot_see: "This person can't be given this prospect: they can't see it (they need the permission to view prospects).",
+  duplicate_contact: "A prospect with this phone number or email address already exists. Ask a sales lead to find it.",
+  already_converted: "This prospect is converted: its stage is final.",
+  prospect_lost: "This prospect is lost. Reopen it first.",
+  not_lost: "Only a lost prospect can be reopened.",
+  no_open_stage: "The pipeline has no active open stage. Ask an Owner to set the pipeline up.",
+  followup_closed: "This follow-up is already done or cancelled.",
+  contact_not_set: "This prospect has no such contact any more. Reload the page.",
+  not_found: "This prospect no longer exists, or it is no longer assigned to you. Reload the page.",
+  stale_version: "Someone else changed this prospect meanwhile, so nothing was saved. Reload to see their change, then try again.",
+  version_required: "This page is out of date. Reload it and try again.",
+  throttled: "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.",
+};
+
+/** The sentence for a refusal of a CRM request: the CRM's own words first, then the panel's usual ones. */
+export function crmErrorText(error: unknown): string {
+  const code = (error as Partial<ApiError> | null)?.code;
+  return code && Object.hasOwn(CRM_REFUSAL_TEXT, code) ? CRM_REFUSAL_TEXT[code]! : describeApiError(error);
+}
+
+export function isStale(error: unknown): boolean {
+  return (error as Partial<ApiError> | null)?.code === "stale_version";
+}
+
+/** A follow-up's derived status (backend crm/models.py UPCOMING, DUE, OVERDUE, DONE, CANCELLED). */
+export const FOLLOWUP_STATUS_TEXT: Record<string, string> = {
+  upcoming: "Upcoming",
+  due: "Due",
+  overdue: "Overdue",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+/** Every activity kind (backend crm/models.py ActivityKind): what people log, then what the services record. */
+export const ACTIVITY_KIND_TEXT: Record<string, string> = {
+  call: "Call",
+  whatsapp: "WhatsApp",
+  meeting: "Meeting",
+  demo: "Demo",
+  note: "Note",
+  created: "Prospect added",
+  stage_changed: "Stage changed",
+  assigned: "Assigned",
+  lost: "Marked lost",
+  reopened: "Reopened",
+  converted: "Converted",
+  erased: "Personal data erased",
+};
+
+/** Every outcome of a logged activity (backend crm/models.py OUTCOMES). */
+export const OUTCOME_TEXT: Record<string, string> = {
+  answered: "Answered",
+  no_answer: "No answer",
+  busy: "Busy",
+  wrong_number: "Wrong number",
+  replied: "Replied",
+  no_reply: "No reply",
+  sent: "Sent",
+  held: "Held",
+  no_show: "No show",
+  rescheduled: "Rescheduled",
+  cancelled: "Cancelled",
+};
+
+/** A follow-up's kind (backend crm/models.py FollowUp.Kind). */
+export const FOLLOWUP_KIND_TEXT: Record<string, string> = {
+  call: "Call",
+  whatsapp: "WhatsApp",
+  meeting: "Meeting",
+  demo: "Demo",
+  other: "Other",
+};
+
+/** The kinds a person logs and their fixed outcomes (backend crm/models.py PEOPLE_KINDS and OUTCOMES). */
+export const LOGGED_KINDS = ["call", "whatsapp", "meeting", "demo", "note"] as const;
+export const OUTCOMES: Record<string, string[]> = {
+  call: ["answered", "no_answer", "busy", "wrong_number"],
+  whatsapp: ["replied", "no_reply", "sent"],
+  meeting: ["held", "no_show", "rescheduled", "cancelled"],
+  demo: ["held", "no_show", "rescheduled", "cancelled"],
+};
+export const TIMED_KINDS = ["call", "meeting", "demo"];
+
+export const CONTACT_LABEL: Record<"phone" | "whatsapp" | "email", string> = {
+  phone: "Phone",
+  whatsapp: "WhatsApp",
+  email: "Email",
+};
+
+export function textOf(map: Record<string, string>, code: string | null | undefined): string {
+  return code && Object.hasOwn(map, code) ? map[code]! : code || "—";
+}

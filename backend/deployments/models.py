@@ -226,3 +226,115 @@ class DeployEvent(BaseModel):
 
     def __str__(self) -> str:
         return self.action
+
+
+# --- features delivery (PR 3h; design/phase-3.md §3.6) ----------------------------------------------------------------
+
+FEATURES_READERS = ("features.manage", "features.sign")
+
+
+class DeliveryQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(FEATURES_READERS)
+
+
+class FeatureDelivery(BaseModel):
+    """One delivery of one signed features file to one server: ``ssh edtech-ops@<server> features install`` with the
+    file on stdin (``remote.install_features``), like a deployment's run. ``trigger`` says who asked: a person
+    (``manual``, ``features.sign`` and a step-up), the renewal (``renewal``, and ``renewal_retry`` every hour until it
+    is confirmed) or the end of a signing hold (``hold_release``; for a suspend or un-suspend file, then
+    ``suspension_retry`` every hour until it is confirmed, PR 3i). Only the installer's one result line is kept, parsed
+    (``result``, ``reported_*``): never its raw output, never the file (``FeatureFile.content`` keeps it).
+
+    ``queued`` → ``running`` → ``confirmed`` (installed or unchanged with the expected version and sha256, or the
+    server's report of that version after a lost session), ``refused`` (nothing installed: a pre-check, the channel, the
+    dispatcher's 126 or the installer's refusal), ``unknown`` (the session was lost: never retried, except by the
+    renewal's hourly retry, a new delivery of the same bytes) or ``failed`` (a result that is not the expected one, or
+    a delivery that never started)."""
+
+    class Trigger(models.TextChoices):
+        MANUAL = "manual"
+        RENEWAL = "renewal"
+        RENEWAL_RETRY = "renewal_retry"
+        HOLD_RELEASE = "hold_release"
+        SUSPENSION_RETRY = "suspension_retry"  # PR 3i: a suspend or un-suspend file, again every hour until confirmed
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        CONFIRMED = "confirmed"
+        REFUSED = "refused"
+        UNKNOWN = "unknown"
+        FAILED = "failed"
+
+    file = models.ForeignKey("features.FeatureFile", on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    trigger = models.CharField(max_length=16, choices=Trigger.choices)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    # the person's session the delivery was asked in: the ssh-worker's claim needs it still live
+    requester_session = models.ForeignKey(
+        "accounts.UserSession", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    state = models.CharField(max_length=10, choices=State.choices, default=State.QUEUED, db_index=True)
+    result = models.CharField(max_length=48, blank=True)  # a stable code (deployments.delivery)
+    installer_reason = models.CharField(max_length=40, blank=True)  # the installer's refusal reason, checked, as sent
+    reported_status = models.CharField(max_length=10, blank=True)  # installed, unchanged or refused
+    reported_version = models.BigIntegerField(null=True, blank=True)
+    reported_sha256 = models.CharField(max_length=64, blank=True)
+    exit_status = models.IntegerField(null=True, blank=True)
+    lost = models.BooleanField(default=False)
+    confirmed_via = models.CharField(max_length=10, blank=True)  # "installer" or "report"
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(DeliveryQuerySet)()
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"],
+                condition=Q(state__in=["queued", "running"]),
+                name="deployments_one_active_delivery_per_server",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"delivery {self.pk}: {self.state}"
+
+
+class DeliveryEvent(BaseModel):
+    """What the ssh-worker did with a delivery, waiting for the default worker (``delivery.chain_events``), like
+    ``DeployEvent``: one audit event per row and, when ``alert_kind`` is set, the alert. Never stdin or output."""
+
+    class Action(models.TextChoices):
+        DELIVERED = "features.file_delivered"
+        CONFIRMED = "features.file_confirmed"
+        MISMATCH = "features.file_mismatch"
+        RENEWED = "features.file_renewed"
+        RENEWAL_FAILED = "features.renewal_failed"
+
+    action = models.CharField(max_length=40, choices=Action.choices)
+    delivery = models.ForeignKey(FeatureDelivery, on_delete=models.PROTECT, related_name="+")
+    outcome = models.CharField(max_length=8, default="success")
+    details = models.JSONField(default=dict, blank=True)
+    alert_kind = models.CharField(max_length=64, blank=True)
+    alert_severity = models.CharField(max_length=8, blank=True)
+    alert_text = models.CharField(max_length=500, blank=True)
+    alert_dedupe = models.CharField(max_length=200, blank=True)
+    chained_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(DeliveryQuerySet)()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["created_at"], condition=Q(chained_at__isnull=True), name="deployments_dlvevt_pending")
+        ]
+
+    def __str__(self) -> str:
+        return self.action

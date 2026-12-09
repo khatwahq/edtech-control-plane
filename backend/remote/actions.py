@@ -6,10 +6,10 @@ the result is checked again against the form the server accepts, so a bug in one
 - ``deploy vX.Y.Z`` and ``deploy vX.Y.Z --dry-run``: exactly the platform dispatcher's own pattern
   (``edtech-ops-dispatch``: ``^deploy (v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))( --dry-run)?$``, at
   most 64 characters); anything else there exits 126, the second layer;
-- ``bash /root/edtech-bootstrap/bootstrap.sh <mode> <slug> <domain>``: the one bootstrap form (WORKFLOWS.md §4).
-
-``install_features`` (``features install``) is not built: the platform's dispatcher does not accept it yet
-(design/phase-3.md §7.1 item 3; PHASES.md, "3e").
+- ``bash /root/edtech-bootstrap/bootstrap.sh <mode> <slug> <domain>``: the one bootstrap form (WORKFLOWS.md §4);
+- ``features install``: the literal, with no argument (design/phase-3.md §3.6, PR 3h). The signed features file goes on
+  stdin, at most ``FEATURES_STDIN_MAX`` bytes. A dispatcher that does not know it answers 126 (every server today: the
+  platform has not shipped the installer, §7.1 item 3).
 """
 
 from __future__ import annotations
@@ -33,6 +33,10 @@ BOOTSTRAP_FORM = re.compile(
     r"bash /root/edtech-bootstrap/bootstrap\.sh (run|harden|close) [a-z0-9]+(-[a-z0-9]+)* [a-z0-9-]+(\.[a-z0-9-]+)+"
 )
 
+FEATURES_INSTALL = "features install"
+FEATURES_INSTALL_FORM = re.compile(r"features install")  # the second check: exactly the literal, nothing after it
+FEATURES_STDIN_MAX = 65_536  # the platform's limit for a features file (design/phase-3.md §3.1)
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -43,6 +47,7 @@ class RemoteAction(models.TextChoices):
     DEPLOY = "deploy"
     DRY_RUN = "dry_run"
     BOOTSTRAP = "bootstrap"
+    INSTALL_FEATURES = "install_features"
 
 
 class BootstrapMode(models.TextChoices):
@@ -108,3 +113,19 @@ def bootstrap_command(mode, slug: str, domain: str) -> str:
     if not BOOTSTRAP_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
+
+
+def features_install_command() -> str:
+    """``features install``: no argument at all, so nothing a caller passes can reach the command line."""
+    command = FEATURES_INSTALL
+    if not FEATURES_INSTALL_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def check_features_stdin(value) -> bytes:
+    """The signed file as stdin: bytes, not empty, at most ``FEATURES_STDIN_MAX``. Its content is the installer's to
+    verify; the panel checks only that it is a bounded byte string."""
+    if not isinstance(value, bytes) or not 0 < len(value) <= FEATURES_STDIN_MAX:
+        raise InvalidArgument("features file")
+    return value

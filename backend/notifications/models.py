@@ -24,6 +24,10 @@ from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 
 ALERT_READERS = ("alerts.view", "alerts.ack")
+# An alert may be meant for the holders of one permission only, and Owners: its ``audience`` (design/finance.md §7.4,
+# so an operator never sees a client's payment state). Such an alert is shown in-app and emailed only to them, never to
+# the other alert readers, and never sent to Telegram (one shared chat that no permission can narrow; FQ11).
+AUDIENCES = ("finance.view",)
 KIND_PATTERN = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
 MAX_TEXT = 500  # characters of an alert's text
 MAX_BODY = 3500  # characters of a message body (Telegram allows 4096)
@@ -45,7 +49,7 @@ class Subject(models.TextChoices):
 
 
 class AlertQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(ALERT_READERS)
+    scope_permissions = frozenset(ALERT_READERS + AUDIENCES)
 
 
 class Alert(BaseModel):
@@ -55,6 +59,7 @@ class Alert(BaseModel):
     subject_id = models.UUIDField(null=True, blank=True)  # the server's or client's id; empty for the panel
     dedupe = models.CharField(max_length=200)
     text = models.CharField(max_length=MAX_TEXT)
+    audience = models.CharField(max_length=64, blank=True, default="")  # "": every alert reader; else AUDIENCES
     opened_at = models.DateTimeField(default=timezone.now)
     last_seen_at = models.DateTimeField(default=timezone.now)
     times_seen = models.PositiveIntegerField(default=1)
@@ -87,6 +92,9 @@ class Alert(BaseModel):
                 name="notifications_alert_ack_both_or_neither",
             ),
             models.CheckConstraint(condition=Q(kind__regex=KIND_PATTERN), name="notifications_alert_kind_shape"),
+            models.CheckConstraint(
+                condition=Q(audience__in=["", *AUDIENCES]), name="notifications_alert_audience_known"
+            ),
         ]
 
     def __str__(self) -> str:
@@ -94,7 +102,7 @@ class Alert(BaseModel):
 
 
 class NotificationQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(ALERT_READERS)  # the delivery state shown with an alert
+    scope_permissions = frozenset(ALERT_READERS + AUDIENCES)  # the delivery state shown with an alert
 
 
 class Notification(BaseModel):

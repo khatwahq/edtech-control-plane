@@ -525,6 +525,8 @@ APPS = {
     "remote",
     "features",
     "deployments",
+    "crm",
+    "finance",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
@@ -890,6 +892,14 @@ ALLOWED_CREDENTIAL_LIKE_FIELDS = {
     # rebuilt from them (design/observability.md §11, decision 33)
     ("monitoring", "key_id"),
     ("monitoring", "secret_sha256"),
+    # phase 4 PR C1 (docs/design/crm.md §2.6): a prospect's phone, WhatsApp and email, which are personal data, not
+    # credentials, encrypted under DATA_KEK like a TOTP seed (vault.services.encrypt): which ring key, the nonce, the
+    # ciphertext. Their keyed digests are named *_digest and need no exception.
+    *(
+        ("crm", f"{contact}_{part}")
+        for contact in ("phone", "whatsapp", "email")
+        for part in ("key_version", "nonce", "ciphertext")
+    ),
 }
 _CREDENTIAL_NAME = re.compile(
     r"pass|secret|token|private|credential|cert|otp|seed|cookie|pem|nonce|cipher|hmac|apikey|api_key|access_key"
@@ -1141,7 +1151,8 @@ def scan_probe_targets(source: str, rel: str = PROBES_PATH) -> list[str]:
 # (the per-server SSH keys) only; import-linter keeps the rest of ``cryptography`` to those two and ``vault.services``.
 
 SIGN_KEK_READERS = {"features/signer.py"}
-ED25519_IMPORTERS = {"features/signer.py", "remote/keys.py"}
+# finance.report_signature verifies the monthly report's signature and never signs (design/finance.md §2.3)
+ED25519_IMPORTERS = {"features/signer.py", "remote/keys.py", "finance/report_signature.py"}
 _ED25519 = "cryptography.hazmat.primitives.asymmetric.ed25519"
 
 
@@ -1167,3 +1178,110 @@ def imports_ed25519(source: str) -> bool:
         if isinstance(node, ast.Import) and any(alias.name.startswith(_ED25519) for alias in node.names):
             return True
     return False
+
+
+# --- finance: integers only, and no rate the contract does not carry (design/finance.md §3.3, §9.5) ------------------
+
+FINANCE_ROOT = BACKEND_ROOT / "finance"
+# A name that holds a commission number: a rate, basis points, tiers, a minimum or a cap.
+_RATE_NAME = re.compile(r"rate|(^|_)bp($|_)|commission|tier|minimum|cap_minor", re.I)
+
+
+def finance_python_files() -> Iterator[Path]:
+    """Every module of the finance app, its migrations included (a default in a migration is a default too)."""
+    for path in backend_python_files():
+        if FINANCE_ROOT in path.parents:
+            yield path
+
+
+def scan_finance_floats(source: str, path: Path) -> list[str]:
+    """Money is integers of minor units (and Decimal for arithmetic): a float literal, ``float(...)`` or a
+    ``FloatField`` in finance is a violation."""
+    violations = []
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        hit = None
+        if isinstance(node, ast.Constant) and type(node.value) is float:
+            hit = f"the float literal {node.value!r}"
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "float":
+            hit = "float(...)"
+        elif (isinstance(node, ast.Name) and node.id == "FloatField") or (
+            isinstance(node, ast.Attribute) and node.attr == "FloatField"
+        ):
+            hit = "a FloatField"
+        if hit:
+            violations.append(f"{_rel(path)}:{node.lineno}: {hit} in finance (money is integers of minor units)")
+    return violations
+
+
+def _number(node: ast.AST | None) -> bool:
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float)
+
+
+def _rate_named(node: ast.AST | None) -> bool:
+    """A rate-named value. Bounds are not rates: a ``MAX_`` constant, a Django lookup (``rate_bp__lte``) or a
+    validator's ``min_value``/``max_value``."""
+    name = getattr(node, "id", None) or getattr(node, "attr", None) or getattr(node, "value", None)
+    if isinstance(name, str) and (name.startswith("MAX_") or "__" in name):
+        return False
+    if isinstance(node, ast.Name):
+        return bool(_RATE_NAME.search(node.id))
+    if isinstance(node, ast.Attribute):
+        return bool(_RATE_NAME.search(node.attr))
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return bool(_RATE_NAME.search(node.value))
+    return False
+
+
+def _default_number(call: ast.AST) -> bool:
+    return isinstance(call, ast.Call) and any(k.arg == "default" and _number(k.value) for k in call.keywords)
+
+
+def scan_finance_literal_rates(source: str, path: Path) -> list[str]:
+    """No rate (or minimum, cap, tier) is written in finance's code: a commission number comes only from a contract's
+    terms. Flags a number assigned to, defaulted for, passed as, keyed as or used as a fallback for a rate-named
+    value: ``rate_bp = 500``, ``rate_bp = Field(default=500)``, ``("rate_bp", Field(default=500))`` (a migration),
+    ``f(rate_bp=500)``, ``{"rate_bp": 500}``, ``x.get("rate_bp", 500)``, ``terms.rate_bp or 500`` and
+    ``500 if terms.rate_bp is None else ...``."""
+    violations: list[str] = []
+
+    def flag(node: ast.AST, what: str) -> None:
+        violations.append(f"{_rel(path)}:{node.lineno}: {what} in finance (no default rate: design/finance.md §3.3)")
+
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        if isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(_rate_named(t) for t in targets) and (_number(node.value) or _default_number(node.value)):
+                flag(node, "a literal rate")
+        elif isinstance(node, ast.Tuple) and len(node.elts) >= 2 and _rate_named(node.elts[0]):
+            if _number(node.elts[1]) or _default_number(node.elts[1]):
+                flag(node, "a literal rate")
+        elif isinstance(node, ast.Call):
+            for keyword in node.keywords:
+                if keyword.arg and _rate_named(ast.Constant(keyword.arg)) and _number(keyword.value):
+                    flag(node, f"a literal {keyword.arg}")
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("get", "setdefault", "getattr")
+                and len(node.args) >= 2
+                and _rate_named(node.args[0])
+                and _number(node.args[1])
+            ) or (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 3
+                and _rate_named(node.args[1])
+                and _number(node.args[2])
+            ):
+                flag(node, "a fallback rate")
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if key is not None and _rate_named(key) and _number(value):
+                    flag(node, "a literal rate")
+        elif isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+            if any(_rate_named(v) for v in node.values) and any(_number(v) for v in node.values):
+                flag(node, "a fallback rate")
+        elif isinstance(node, ast.IfExp):
+            names = [sub for sub in ast.walk(node.test) if _rate_named(sub)]
+            if names and (_number(node.body) or _number(node.orelse)):
+                flag(node, "a fallback rate")
+    return violations

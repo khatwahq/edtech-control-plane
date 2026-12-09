@@ -70,10 +70,10 @@ every account that existed before. No Invitation table: SECURITY_AND_PERMISSIONS
 | *transitions* | code in v0: the allowed moves and their checks (§2.1) | editable transitions are in the Later list |
 | `Client` | slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`, = platform `clients/<slug>`), name, legal_name, kind (`customer`/`internal`), → pipeline_stage, stage (`uat`/`live`, null before the first deploy), live_approval (`auto`/`always_two`/`single`, default `auto`), live_approval_pending, live_approval_effective_at, live_approval_requested_by → StaffUser, account_manager → StaffUser, assignees (M2M), domain, archived_at | `kind=internal` = our staging server (decision 3). `live_approval`: decision 15; set only with `clients.live_approval` (Owner), any change effective 24 h later (rule 11) |
 | `Contact` | → Client, name, role, phone, email, is_primary | personal data, scoped like the client |
-| `Contract` | → Client, number, signed_at, starts_on, ends_on, amount, currency, document, status | |
+| `Contract` | replaced by finance's `Contract` and `ContractVersion` (design/finance.md §1.1; as built: "Finance as built" below) | |
 | `SupportPeriod` | → Client, → Contract (nullable), starts_on, ends_on, after_end (`stop_updates`/`keep_updating`), pinned_version (nullable) | decision 7; built in phase 2 because deploys need it |
-| `Subscription` | → Client, plan, amount, currency, period, starts_on, renews_on, status | |
-| `Payment` | → Client, → Subscription/Contract (nullable), kind (`payment`/`refund`/`adjustment`), amount, currency, paid_on, method, reference, recorded_by, receipt | manual (decision 5); immutable after 24 h |
+| `Subscription` | replaced by the plan on a `ContractVersion` (design/finance.md §1.1) | |
+| `Payment` | replaced by finance's `Payment` (design/finance.md §1.3; PR F4): immutable from creation, a reversal row instead of an edit (FQ10 confirms), no receipt file | manual (decision 5) |
 | `Note`, `Todo`, `Reminder` | as named; Reminder → target (generic), remind_at, → StaffUser, sent_at | |
 | `Activity` | → Client, at, actor, verb, object (generic), summary | the per-client timeline. **Separate from the audit log**: see below |
 
@@ -118,7 +118,7 @@ The rows above are the design. PR 2a builds clients and servers as data only (no
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Client` | name, slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`), kind (`customer`/`internal`), stage (`uat`/`live`, default `uat`; read-only in the API), status (`active`/`suspended`/`archived`), support_policy (`stop`/`continue`, default `stop`), support_until, contract_start, contract_end (dates, optional), notes (1000 characters), version | `support_until` and `contract_end` may not precede `contract_start` (validation and database checks). Archived, never deleted; archived clients are hidden from lists unless asked for. The pinned release: see "Clients and servers linked to releases" below |
+| `Client` | name, slug (unique, `^[a-z0-9]+(-[a-z0-9]+)*$`), kind (`customer`/`internal`), stage (`uat`/`live`, default `uat`; read-only in the API), status (`active`/`suspended`/`archived`; `suspended` and back only through the suspend actions, PR 3i), support_policy (`stop`/`continue`, default `stop`), support_until, contract_start, contract_end (dates, optional), notes (1000 characters), version | `support_until` and `contract_end` may not precede `contract_start` (validation and database checks). Once the client has a contract in finance (PR F1), `contract_start` and `contract_end` are finance's read-only mirror: a direct edit answers 409 `contract_managed_by_finance` ("Finance as built" below). Archived, never deleted; archived clients are hidden from lists unless asked for. The pinned release: see "Clients and servers linked to releases" below |
 | `ClientContact` | → Client, name, email, phone, role_label | personal data: shown with the client's permissions, never in the audit log. Written only under the client's row lock; a contact change raises the client's version. Removing a contact deletes it |
 | `Server` | label (unique, slug form), provider, region, address (an IP address or a fully qualified host name), os, vcpu, ram_mb, disk_gb, status (`planned` → `provisioned` → `ready` → `decommissioned`, forward only, `decommissioned` reachable from any status and terminal), renewal_date, ssh_host_key_fingerprint (public, OpenSSH `SHA256:` form), notes, → Client (nullable: inventory), archived_at, version | a server belongs to at most one client; a client may have several. Assignable only to a client that is not archived. The server of a `live` client that is `active` cannot be taken off it, decommissioned or archived (409 `client_live`) until the client is suspended or archived. After `planned`, only `servers.set_host_key` changes the address or the fingerprint |
 
@@ -188,6 +188,48 @@ O1 adds entered inventory facts to fleet and the outside probe. Reported facts a
 | --- | --- | --- |
 | `Client` (added) | support_whatsapp_url (64 characters, null = not set; never "", a check constraint) | `https://chat.whatsapp.com/<invite code>` only (20 to 24 letters and digits). Set or cleared with `clients.manage` on the client's version; read on the client's detail by any client reader. Audited as `clients.created`/`clients.updated` with `support_whatsapp: "set"`/`"cleared"`, never the link: a join credential for the support group (SECURITY_AND_PERMISSIONS.md §6.2k) |
 
+### CRM prospects as built (phase 4 PR C1, app `crm`; docs/design/crm.md §2)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Stage` | slug (unique, fixed), name, order, color (`neutral`, `info`, `primary`, `warning`, `success`, `danger`), kind (`open`/`won`/`lost`), is_active, is_system | seeded (the note's neutral default): `new`, `contacted`, `qualified`, `demo_scheduled`, `demo_done`, `offer_sent`, `negotiating`, then the system stages `converted` (won) and `lost`. A check constraint: exactly those two are not open, keep their slugs and stay active. Editing is PR C7 |
+| `LostReason` | slug, name, order, requires_description, is_active | seeded: `not_interested`, `price`, `chose_other_provider`, `no_response`, `not_a_fit`, `timing`, `other` (requires a description) |
+| `Source` | slug, name, order, is_active | seeded: `referral`, `facebook`, `instagram`, `whatsapp`, `website`, `event`, `outreach`, `other` |
+| `Prospect` | name, brand_name, subject, → Source (by slug), notes, → Stage (by slug), → assignee (StaffUser, nullable: the `own` owner field), → created_by, → LostReason (by slug), lost_description, lost_at, → converted_client (`fleet.Client`, unique), converted_at, → converted_by, phone / whatsapp / email (each `*_key_version`, `*_nonce`, `*_ciphertext` under DATA_KEK and a keyed `*_digest`), version | check constraints: the lost reason and time exactly on the `lost` stage (and no description elsewhere); the converted client and time exactly on `converted` (so nothing reaches `converted` before the conversion, PR C6); each contact stored whole or not at all. `PROTECT` everywhere: never deleted. `fleet` keeps no field pointing back |
+| `Prospect` (PR C2) | last_activity_at (null until the first activity) | the newest `occurred_at` of an activity a person logged (system rows do not count); written with it, without raising the version; the list sorts by it (no activity last) |
+| `ProspectActivity` (PR C2) | → Prospect, kind (`call`, `whatsapp`, `meeting`, `demo`, `note`; system: `created`, `stage_changed`, `assigned`, `lost`, `reopened`, `converted`, `erased`), outcome (fixed per kind), occurred_at, duration_minutes (calls, meetings, demos: 1–1440), body (2000 characters, plain text), → author, from_stage / to_stage (slugs), → assignee / previous_assignee (system rows) | **append-only**: no update or delete through the model, its queryset or any database client (triggers, crm migration 0004). Check constraints: the outcome belongs to the kind; a person's kind has an author; a duration only on calls, meetings and demos. `occurred_at` up to 30 days back, never ahead (the service). `own` through `prospect__assignee` |
+| `FollowUp` (PR C2) | → Prospect, → assignee, kind (`call`, `whatsapp`, `meeting`, `demo`, `other`), title (200 characters), due_on (a Cairo date), due_time (Cairo wall time, optional), → created_by, done_at + → done_by + → done_activity, cancelled_at + → cancelled_by, version | the status is derived, never stored: `done`, `cancelled`, or `upcoming` / `due` (its Cairo day; a timed one from 30 minutes before its time) / `overdue` (after its Cairo day; a timed one from 30 minutes after). Check constraints: done and cancelled each recorded with who and when, never both; a title. A partial index on open follow-ups by (assignee, due_on). `own` through `prospect__assignee` |
+### Finance as built (PR F1, app `finance`; design/finance.md §1.1)
+
+F1 builds the contract part only: no invoice, payment, monthly report, server cost or dashboard yet (PRs F2 to F8).
+Every amount is an integer of minor units with an ISO 4217 code; rates are integer basis points; no float exists in
+the app (a guard test).
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Contract` | → Client (`PROTECT`), number (40 characters, the reference on the signed paper, unique per client), ends_on (null: open-ended), end_reason (500 characters), ended_by, ended_at, created_by, version | one per signed agreement; its terms live in its versions. Created with its first version. `ends_on` is set once, with a reason and a step-up, on or after its newest version's start. A client's contracts never overlap (a new one starts after every earlier one has ended). Never deleted; a database trigger keeps its client, its number and its end once set |
+| `ContractVersion` | → Contract, version (1, 2, …), starts_on, plan (100 characters), → features `Package` (nullable, display only), base_fee_minor (≥ 0, null: none), currency, billing_period (`month`), payment_terms_days (null: no code sets it until FQ7 is answered), signed_on, supersedes (→ the previous version), created_by | **append-only**: no update or delete through the model, its queryset or any database client (triggers refuse UPDATE, DELETE and TRUNCATE). Unique (contract, version) and (contract, starts_on); an insert trigger accepts only the next number starting strictly after the newest version, so one version is in force on any day. A version's end is derived, never stored: the day before its successor's start, else the contract's `ends_on` |
+| `CommissionTerms` | → ContractVersion (one-to-one; absent: no commission), model (`percent`/`flat`/`tiered`/`hybrid`), rate_bp (0–10 000, null), tiers (≤ 10 `{from_minor, rate_bp}`, strictly increasing, tiered only), minimum_minor, cap_minor (≥ 0, null; cap ≥ minimum), base (`paid_orders`), currency, created_by | written with its version and append-only like it. **No default**: no rate, minimum, cap or tier in code, settings, fixtures or migrations (guard tests). Terms without a rate (no `rate_bp` and no tier) mean no commission line (`finance.models.commission_terms_in_force`) |
+
+**The client's dates.** `Client.contract_start` and `contract_end` mirror the client's newest contract (its first
+version's start and its end), written by the finance service through `fleet.services.mirror_contract_dates` in the
+same transaction, raising the client's version. A contract that would start after the client's `support_until` is
+refused (409 `support_before_contract`).
+
+### Server cost history as built (PR F3; design/finance.md §1.6, §1.7, §9.5)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `fleet.ServerCostChange` | → Server (`PROTECT`), sequence (1, 2, … per server), effective_on (a Cairo day), amount (decimal, 2 places, null: no cost from that day), currency, period (`month`/`year`), provider, plan (copied from the server), changed_by (null: the backfill) | **append-only** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; an insert must be the next sequence and not before the newest change). Written by `POST /api/servers/<id>/cost/` in the same transaction as the server's fields; fleet migration 0008 backfilled one row per server from its cost then, dated its creation (Cairo). The amount is the server field's exact copy: the conversion to minor units happens once, in the month row |
+| `finance.ServerCostMonth` | → Server, month (first day), → Client (null: inventory), provider, plan, amount_minor, currency, days_counted | one row per server, month and currency (unique). Computed for a closed Cairo month (beat on the 2nd, or `finance_cost_months --month`); a re-run replaces the month's rows in one transaction. A yearly cost is one twelfth a month; a change inside the month counts by days (from the server's creation through its archive day); one `ROUND_HALF_UP` rounding per row, in the currency's minor unit. The client is the server's client when the month is computed (no assignment history yet) |
+| `finance.FxRate` | month, from_currency, to_currency, rate (decimal, 10 places), entered_by, source_note (100 characters) | **the table only, empty**: no API, no screen, no code writes it; rates are entered by hand later, only if FQ4 asks for a converted margin |
+
+### Payments as built (PR F4; design/finance.md §1.3, §9.3)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `finance.Payment` | → Client (`PROTECT`), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on (a Cairo day, not in the future; a reversal's: the day it was recorded), reference (100 characters, empty: none), note (500 characters), reverses (→ Payment, one-to-one), reason (a reversal's, 500 characters), duplicate_confirmed, duplicate_reason (`separate_payment`/`other`), recorded_by, recorded_at | **immutable from creation** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; finance migration 0007). Unique (client, method, reference) when a reference is given. A reversal names the row it cancels, with a reason and no reference, and copies its amount, currency and method (an insert trigger); a row is reversed at most once and a reversal never. Recorded against a client only: no invoice link until F5, and one payment will pay one invoice (no allocation table). No receipt file |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3
@@ -218,7 +260,7 @@ decides how the two combine when a deployment is requested.
 unless `include_archived=true`, searched by name; `truncated` is true when more matched. Open to client and server
 readers (the server pages need names); it never carries contacts, notes, dates or the slug.
 
-Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Subscription/Payment/Note/Todo/Activity`,
+Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* Contact/Contract/SupportPeriod/Payment/Note/Todo/Activity`,
 `Release 1─* ReleaseImage/ReleaseMigration`, `Server 1─* ServerCredential/Deployment`, `Deployment 1─* DeploymentStep`, `Deployment 1─2 Job`,
 `Deployment 0─* Approval`, `StaffUser *─* Role` via `UserRole`.
 

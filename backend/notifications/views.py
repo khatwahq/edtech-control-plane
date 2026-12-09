@@ -8,12 +8,17 @@ Alerts are opened and resolved by the code that watches each condition, never th
 | ``/api/alerts/<id>/`` | alerts.view or alerts.ack (with the delivery state of its messages) | |
 | ``/api/alerts/<id>/acknowledge/`` | | alerts.ack (with ``version``) |
 
+An alert with an audience (``models.AUDIENCES``, e.g. the finance alerts) is listed only to the holders of that
+permission and to Owners; a holder of such a permission without an alert permission reaches these routes and sees only
+those alerts (design/finance.md §7.4).
+
 List filters: ``state`` (``active``: open or acknowledged; ``open``; ``acknowledged``; ``resolved``), ``severity``,
 ``subject_type``, ``search`` (in the text). Each alert also says whether any of its messages failed for good.
 """
 
 from __future__ import annotations
 
+from django.db.models import Q
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
@@ -25,7 +30,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import ALERT_READERS, Alert, Notification, Severity, Subject
+from .models import ALERT_READERS, AUDIENCES, Alert, Notification, Severity, Subject
 
 STATES = {
     "active": {"resolved_at__isnull": True},
@@ -52,7 +57,18 @@ class HoldsAny(BasePermission):
 
 def _reader_key(user) -> str:
     held = rbac.effective_permissions(user)
-    return next((key for key in ALERT_READERS if key in held), ALERT_READERS[0])
+    return next((key for key in (*ALERT_READERS, *AUDIENCES) if key in held), ALERT_READERS[0])
+
+
+def _visible(user, key: str):
+    """The alerts ``user`` may see through ``key``: with an alert permission every alert without an audience, and
+    those of the audiences the user holds (an Owner: all of them); with an audience permission only, those alone."""
+    held = rbac.effective_permissions(user)
+    audiences = list(AUDIENCES) if rbac.is_owner(user) else [a for a in AUDIENCES if a in held]
+    rows = Alert.objects.for_user(user, key)
+    if key in ALERT_READERS:
+        return rows.filter(Q(audience="") | Q(audience__in=audiences))
+    return rows.filter(audience__in=audiences)
 
 
 def _choice(params, name: str, allowed) -> str | None:
@@ -77,12 +93,12 @@ def _with_delivery(user, key: str, alerts: list[Alert]) -> list[dict]:
 class _AlertsView(APIView):
     def get_permissions(self):
         if self.request.method in SAFE_METHODS:
-            return [IsAuthenticated(), HoldsAny(*ALERT_READERS)]
+            return [IsAuthenticated(), HoldsAny(*ALERT_READERS, *AUDIENCES)]
         return [IsAuthenticated(), HoldsAny("alerts.ack")]
 
     def _alert(self, request, pk, key: str | None = None) -> Alert:
         key = key or _reader_key(request.user)
-        alert = Alert.objects.for_user(request.user, key).select_related("acknowledged_by").filter(pk=pk).first()
+        alert = _visible(request.user, key).select_related("acknowledged_by").filter(pk=pk).first()
         if alert is None:
             raise NotFound
         return alert
@@ -92,7 +108,7 @@ class AlertListView(_AlertsView):
     def get(self, request):
         params = request.query_params
         key = _reader_key(request.user)
-        alerts = Alert.objects.for_user(request.user, key).select_related("acknowledged_by")
+        alerts = _visible(request.user, key).select_related("acknowledged_by")
         if state := _choice(params, "state", STATES):
             alerts = alerts.filter(**STATES[state])
         if severity := _choice(params, "severity", Severity.values):

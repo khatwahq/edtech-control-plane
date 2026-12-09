@@ -282,7 +282,9 @@ class ClientCreateSerializer(_ClientFields):
 
 
 class ClientUpdateSerializer(_ClientFields):
-    # 'archived' only through the archive action; the stage only through the uat -> live transition (not built yet)
+    # 'archived' only through the archive action; 'suspended' and back only through the suspend actions (409
+    # use_suspend_action: design/phase-3.md §4.1); the stage only through the uat -> live transition (not built yet).
+    # Kept so that the current status sent back unchanged is accepted.
     status = serializers.ChoiceField(choices=[Client.Status.ACTIVE, Client.Status.SUSPENDED], required=False)
     version = _version()
 
