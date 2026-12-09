@@ -488,6 +488,27 @@ def test_a_confirmation_without_a_duplicate_stores_no_flag(clock, recorder):
     assert payment["duplicate_confirmed"] is False and payment["duplicate_reason"] is None
 
 
+def test_a_confirmation_with_a_reference_and_no_match_stores_no_flag(clock, recorder):
+    client = make_client()
+    paid(recorder, clock, client, reference="TRX-1")
+    refund = paid(
+        recorder,
+        clock,
+        client,
+        kind="refund",
+        amount_minor=3,
+        reference="trx-2",
+        confirm_duplicate=True,
+        duplicate_reason="other",
+        note="Not a duplicate",
+    )
+    payment = paid(
+        recorder, clock, client, reference="trx-3", confirm_duplicate=True, duplicate_reason="separate_payment"
+    )
+    for row in (refund, payment):
+        assert row["duplicate_confirmed"] is False and row["duplicate_reason"] is None
+
+
 def test_a_reversed_payment_and_its_reversal_are_not_counted_as_duplicates(clock, recorder):
     client = make_client()
     first = paid(recorder, clock, client, received_on=day(-20))
