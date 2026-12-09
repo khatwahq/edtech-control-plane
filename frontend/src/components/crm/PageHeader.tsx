@@ -15,13 +15,17 @@ interface IProps {
  */
 export const PageHeader = ({ title, sentenceCase, subtitle }: IProps) => {
   return (
-    <section className="relative bg-gradient-to-r from-primary via-brand-light to-brand-soft rounded-[20px] h-32 flex justify-start items-center p-10 overflow-hidden mt-4">
+    // With a subtitle the banner grows to fit it on a narrow screen (at least the usual h-32), and the picture, which
+    // would sit under the wrapped text there, is left out below the sm breakpoint.
+    <section className={`relative bg-gradient-to-r from-primary via-brand-light to-brand-soft rounded-[20px] flex justify-start items-center overflow-hidden mt-4 ${
+      subtitle ? "min-h-32 px-6 py-6 sm:p-10" : "h-32 p-10"
+    }`}>
       <div className="relative z-10 min-w-0">
         <h2 className={`text-3xl font-medium text-white ${sentenceCase ? "" : "capitalize"}`}>{title}</h2>
         {subtitle && <p className="mt-2 max-w-xl text-sm text-white/90">{subtitle}</p>}
       </div>
 
-      <img src={campusUrl} alt="" aria-hidden="true" className="w-[420px] absolute -bottom-3 right-5 pointer-events-none select-none" />
+      <img src={campusUrl} alt="" aria-hidden="true" className={`w-[420px] absolute -bottom-3 right-5 pointer-events-none select-none ${subtitle ? "max-sm:hidden" : ""}`} />
     </section>
   );
 };

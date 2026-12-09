@@ -21,6 +21,9 @@ describe("PageHeader", () => {
     const banner = screen.getByRole("heading", { name: "Business numbers", level: 2 }).closest("section")!;
     expect(banner).toHaveTextContent("Business numbersWhat this page shows");
     expect(screen.getByText("What this page shows").tagName).toBe("P");
+    // it grows to fit the subtitle on a narrow screen, where the picture is left out
+    expect(banner).toHaveClass("min-h-32");
+    expect(banner.querySelector("img")).toHaveClass("max-sm:hidden");
     rerender(<PageHeader title="Business numbers" />);
     expect(screen.queryByText("What this page shows")).toBeNull();
   });
