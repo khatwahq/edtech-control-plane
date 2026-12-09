@@ -5,7 +5,7 @@
     "business_client": {"from": "clients/?search=demo-northwind", "field": "id"},
     "contract_client": {"from": "finance/contracts/?client={client}", "field": "client.id"},
     "server": {"from": "servers/?search=demo-", "field": "id"},
-    "status_server": {"from": "servers/?search=demo-northwind-1", "field": "id"},
+    "status_server": {"from": "servers/?search=demo-bluebird-1", "field": "id"},
     "deployment": {"from": "deployments/", "field": "id"},
     "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"}
   },
@@ -113,7 +113,7 @@
         "sources": {"page": "/pipeline?tab=sources", "api": [{"path": "crm/options/", "check": ["sources"]}]}
       }
     },
-    "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: never changed by the seed, so only its defaults are checked", "api": [{"path": "finance/settings/", "check": ["payment_terms_days"]}]},
+    "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: never changed by the seed, so only its defaults are checked", "sweep_allows": ["No default yet."], "api": [{"path": "finance/settings/", "check": ["payment_terms_days"]}]},
     "/audit": {"page": "/audit", "api": ["audit/"]},
     "*": {"exempt": "the not-found page"}
   }

@@ -94,7 +94,9 @@ const open = async (path) => {
   }
 };
 
-// The empty states of the panel: the EmptyState component (a dashed box with a heading), a "No ..." text, an empty table.
+// The empty states of the panel: the EmptyState component (a dashed box with a heading), a "No ... ." sentence outside a
+// table (not a value such as an outcome "No reply", nor a table cell "No numbers yet"), an empty table. A route's
+// "sweep_allows" in the map lists the texts that page shows by design (each with its reason there).
 const EMPTY = `(() => {
   const found = [];
   for (const box of document.querySelectorAll("main div.border-dashed")) {
@@ -103,7 +105,7 @@ const EMPTY = `(() => {
   }
   for (const node of document.querySelectorAll("main p, main h2, main h3, main td, main li, main span")) {
     const text = node.textContent.trim();
-    if (node.children.length === 0 && /^No [a-z]/.test(text)) found.push("text: " + text.slice(0, 80));
+    if (node.children.length === 0 && /^No [a-z].*[.]$/s.test(text) && !node.closest("table")) found.push("text: " + text.slice(0, 80));
   }
   for (const table of document.querySelectorAll("main table")) {
     const rows = table.tBodies.length ? [...table.tBodies].reduce((sum, body) => sum + body.rows.length, 0) : 0;
@@ -128,12 +130,13 @@ try {
   }
   const pages = [];
   for (const [route, entry] of Object.entries(map.routes)) {
-    if (entry.page) pages.push([route, entry.page]);
-    for (const [tab, value] of Object.entries(entry.tabs ?? {})) if (value.page) pages.push([`${route} tab ${tab}`, value.page]);
+    const allows = entry.sweep_allows ?? [];
+    if (entry.page) pages.push([route, entry.page, allows]);
+    for (const [tab, value] of Object.entries(entry.tabs ?? {})) if (value.page) pages.push([`${route} tab ${tab}`, value.page, allows]);
   }
-  for (const [label, path] of pages) {
+  for (const [label, path, allows] of pages) {
     await open(fill(path));
-    const empties = await evaluate(EMPTY);
+    const empties = (await evaluate(EMPTY)).filter((what) => !allows.some((text) => what.includes(text)));
     console.log(`${empties.length ? "EMPTY" : "ok   "} ${label} (${fill(path)})${empties.length ? ": " + empties.join("; ") : ""}`);
     if (empties.length) failed.push(label);
   }
