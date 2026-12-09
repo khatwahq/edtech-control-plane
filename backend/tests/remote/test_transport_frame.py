@@ -151,9 +151,13 @@ def test_a_server_that_reads_one_line_and_exits_is_a_normal_result(server):
     assert json.loads(result.lines[-1]) == {"status": "not_pinned", "token_bytes": len(TOKEN)}
 
 
-def test_a_server_that_reads_nothing_is_a_normal_result(server):
-    result = server.run("none", largest_frame())
-    assert (result.exit_status, result.lost) == (0, False) and result.lines == ['{"status":"dry-run"}']
+def test_a_server_that_reads_nothing_is_a_normal_result_even_when_it_ends_before_the_first_write(server):
+    """The remote may exit and close the channel before the client writes a byte (a race: about one run in ten here
+    before ``transport._feed``; CI saw it as ``lost``). Every run must still give the exit status and the output."""
+    frame = largest_frame()
+    for _ in range(40):
+        result = server.run("none", frame)
+        assert (result.exit_status, result.lost) == (0, False) and result.lines == ['{"status":"dry-run"}']
 
 
 def test_a_large_output_before_any_read_does_not_deadlock_the_frame(server):
