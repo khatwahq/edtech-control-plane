@@ -75,9 +75,7 @@ PARTS = ("seed_panel_demo_staff", "seed_panel_demo_crm", "seed_panel_demo_financ
 # The seed's mark: in the notes, description or note of every row it makes that has such a field. Editing it away
 # makes the row a stranger's: the seed then leaves it alone.
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
-# Every audit event of the seed carries a request id with this prefix: the tag of the rows that have no field for MARK
-# (a CRM pipeline row is the seed's when the event that created it is the seed's).
-REQUEST_PREFIX = "demo-seed-"
+REQUEST_PREFIX = "demo-seed-"  # the request id of every audit event the seed writes (the log shows what it did)
 RELEASE_URL = "https://github.com/demo-seed-invalid/sample-platform/releases/tag/"  # a release's mark (no notes field)
 FOREIGN = object()  # ``Context.mine``: a row with the seed's key that the seed did not make
 
@@ -109,6 +107,7 @@ class Context:
     request: object
     session: UserSession
     today: date
+    terms: dict = field(default_factory=dict)  # the finance part's commission terms (``TERMS``)
     made: dict = field(default_factory=dict)  # area -> rows created this run
     skipped: list = field(default_factory=list)  # rows with a seed key that the seed did not make: left alone
 
@@ -140,11 +139,27 @@ def open_context(owner: StaffUser) -> Context:
     request.server_request_id = request.request_id = f"{REQUEST_PREFIX}{uuid.uuid4().hex}"
     session = accounts.create_session(owner, request, UserSession.Stage.FULL, mfa_at=timezone.now())
     request.user = owner
-    return Context(owner, request, session, timezone.localdate())
+    return Context(owner, request, session, timezone.localdate(), TERMS)
 
 
 def close_context(context: Context) -> None:
     accounts.revoke(context.session, "demo_seed_done")
+
+
+# Made-up commission terms of the demo's contracts, handed to the finance part: finance's own code holds no rate
+# (design/finance.md §3.3, a static guard), so they live here, with the rest of the demo's made-up data.
+_BANDS = [
+    {"from_students": 1, "rate_bp": 600},
+    {"from_students": 150, "rate_bp": 450},
+    {"from_students": 600, "rate_bp": 300},
+]
+_BASE = {"base": "paid_orders", "currency": "EGP"}
+TERMS = {
+    "first": {"model": "student_band", "bands": _BANDS, **_BASE},
+    "later": {"model": "student_band", "bands": [{"from_students": 1, "rate_bp": 550}, *_BANDS[1:]], **_BASE},
+    "percent": {"model": "percent", "rate_bp": 800, **_BASE},
+    "flat": {"model": "flat", "minimum_minor": 60_000, **_BASE},
+}
 
 
 # --- clients and servers ---------------------------------------------------------------------------------------------

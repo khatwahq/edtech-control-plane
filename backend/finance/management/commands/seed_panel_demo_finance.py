@@ -47,12 +47,6 @@ CURRENCY = "EGP"
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no notes)
 REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
-BANDS = [
-    {"from_students": 1, "rate_bp": 600},
-    {"from_students": 150, "rate_bp": 450},
-    {"from_students": 600, "rate_bp": 300},
-]
-LATER_BANDS = [{"from_students": 1, "rate_bp": 550}, *BANDS[1:]]
 
 
 def allowed() -> bool:
@@ -78,8 +72,8 @@ class Command(BaseCommand):
         self.context = context
         self.month = monthly.month_start(context.today)
         # guard: unscoped-ok: the seed's own clients, by their keys and mark
-        own = Client.objects.filter(slug__startswith="sample-client-", notes=MARK, status=Client.Status.ACTIVE)
-        self.clients = {client.slug[-2:]: client for client in own}
+        own = Client.objects.filter(slug__startswith="sample-client-", notes=MARK)
+        self.clients = {client.slug[-2:]: client for client in own if client.status == Client.Status.ACTIVE}
         self._contracts()
         self._payments()
         self._invoices()
@@ -106,18 +100,18 @@ class Command(BaseCommand):
 
     def _contracts(self) -> None:
         actor, request, month = self.context.actor, self.context.request, self.month
+        terms = self.context.terms  # the demo's made-up commission terms: finance's code holds no rate (§3.3)
         plans = (
             # client, first version, its terms, a later version and its terms (or None), the end (or None)
             ("01", self._version(months(month, -14), "Standard", 450_000, "Sample Standard"),
-             {"model": "student_band", "bands": BANDS, "base": "paid_orders", "currency": CURRENCY},
+             terms["first"],
              (self._version(months(month, -2), "Standard plus", 520_000, "Sample Complete"),
-              {"model": "student_band", "bands": LATER_BANDS,
-               "base": "paid_orders", "currency": CURRENCY}), None),
+              terms["later"]), None),
             ("02", self._version(months(month, -6), "Complete", 780_000, "Sample Complete"),
-             {"model": "percent", "rate_bp": 800, "base": "paid_orders", "currency": CURRENCY}, None, None),
+             terms["percent"], None, None),
             ("03", self._version(months(month, 1), "Starter", 250_000, "Sample Starter"), None, None, None),
             ("04", self._version(months(month, -10), "Starter", 250_000, "Sample Starter"),
-             {"model": "flat", "minimum_minor": 60_000, "base": "paid_orders", "currency": CURRENCY}, None,
+             terms["flat"], None,
              months(month, -3) - timedelta(days=1)),
         )  # fmt: skip
         for number, first, terms, later, ends in plans:
@@ -161,7 +155,7 @@ class Command(BaseCommand):
                 continue
             # guard: unscoped-ok: the seed's own rows, by their reference
             held = Payment.objects.filter(client=client, kind=kind, reference=reference, note=MARK).count()
-            if held >= (2 if separate else 1):
+            if held >= 1 + int(separate):  # the second, confirmed one is the duplicate
                 continue
             self._prove(payments.PURPOSE)
             payments.record(

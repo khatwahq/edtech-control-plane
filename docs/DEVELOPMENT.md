@@ -128,11 +128,12 @@ with its seed, or with a written exemption in the map.
 **Browser sweep (not in CI).** `frontend/scripts/demo-seed-coverage.mjs` opens every page and tab in the map, in a
 headless Chrome on your machine. It lists each page that shows the panel's empty state, a "No …" text or a table
 with no row, and exits 1 if it finds any. It refuses any `--base` that is not this machine. Sign in to the local
-panel, then copy that tab's cookie header (DevTools → Application → Cookies) into `PANEL_COOKIE`:
+panel, then copy that tab's cookie header (DevTools → Application → Cookies) into `PANEL_COOKIE`, and its
+`navigator.userAgent` into `PANEL_USER_AGENT` (a session is bound to its browser):
 
 ```sh
 cd frontend
-PANEL_COOKIE='__Host-cp_session=…' node scripts/demo-seed-coverage.mjs --base http://localhost:5177
+PANEL_COOKIE='__Host-cp_session=…' PANEL_USER_AGENT='Mozilla/5.0 …' node scripts/demo-seed-coverage.mjs --base http://localhost:5177
 ```
 
 It needs Chrome (`CHROME_PATH` overrides where to find it) and no npm package.

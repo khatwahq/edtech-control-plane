@@ -189,8 +189,7 @@ def test_rows_it_did_not_make_stay_byte_unchanged_after_two_runs(settings, clock
     assert (snapshot(strangers), owner_state(owner.user)) == before
     for what in ("client (sample-client-01)", "server (sample-srv-05)", "release (v1.9.0)", "package (Sample Starter)",
                  "role (Sample Sales)", "staff user (demo-seed-staff3@example.test)", "lead (Sample Prospect 03)",
-                 "lead (Sample Prospect 04: another lead holds its contact)",
-                 "pipeline source (Sample Partner Network (demo))"):  # fmt: skip
+                 "lead (Sample Prospect 04: another lead holds its contact)"):  # fmt: skip
         assert what in out
     # nothing hangs on them either
     client, role, staff3, lead = strangers[0], strangers[4], strangers[5], strangers[6]

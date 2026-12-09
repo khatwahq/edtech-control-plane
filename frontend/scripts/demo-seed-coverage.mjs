@@ -6,7 +6,8 @@
 // It visits every page and tab of backend/tests/demo_coverage.json (the same map the backend test checks) in a headless
 // Chrome, and lists each one that renders an empty state: the panel's EmptyState, a "No ..." text, or a table with no
 // row. Exits 1 if it finds any, 2 if it cannot run. PANEL_COOKIE is the cookie header of a signed-in tab of that panel
-// (DevTools > Application > Cookies); the script never signs in and sends nothing but page loads and GETs.
+// (DevTools > Application > Cookies); the script never signs in and sends nothing but page loads and GETs. A session
+// is bound to its browser's user agent, so set PANEL_USER_AGENT to that tab's `navigator.userAgent` as well.
 //
 // No dependency: it drives Chrome over the DevTools protocol with Node's own WebSocket. CHROME_PATH overrides where
 // Chrome is found.
@@ -72,6 +73,7 @@ const { targetId } = await send("Target.createTarget", { url: "about:blank" });
 const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
 const page = (method, params) => send(method, params, sessionId);
 await page("Network.enable");
+if (process.env.PANEL_USER_AGENT) await page("Network.setUserAgentOverride", { userAgent: process.env.PANEL_USER_AGENT });
 for (const part of cookie.split(";")) {
   const at = part.indexOf("=");
   if (at < 1) continue;
