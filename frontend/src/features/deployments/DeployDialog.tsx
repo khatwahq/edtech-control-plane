@@ -63,8 +63,7 @@ function DeployForm({ client, releases, onDone }: { client: ClientDetail; releas
   if (!releases.length) {
     return (
       <p className="text-sm text-muted-foreground">
-        No release can go to this client now: none is available, mirrored and built for it, staging-verified where it
-        must be, and at or below its pin.
+        No release can go to this client now: none is available, mirrored and built for it, and at or below its pin.
       </p>
     );
   }

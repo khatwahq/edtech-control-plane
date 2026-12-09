@@ -128,6 +128,7 @@ describe("Deploy on a client", () => {
     renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, undefined, { results: [], eligible_releases: [] }));
     const dialog = await openDeployDialog(user);
     expect(dialog.getByText(/No release can go to this client now/)).toBeInTheDocument();
+    expect(dialog.getByText(/No release can go to this client now/).textContent).not.toMatch(/staging/);  // decision 39
     expect(dialog.queryByRole("button", { name: "Request deployment" })).toBeNull();
   });
 
@@ -304,6 +305,15 @@ describe("The deployment page", () => {
     expect(checks.getByText("First deploy: the server runs no version yet.")).toBeInTheDocument();
     expect(checks.getAllByText(": passed").length).toBe(7);
     expect(checks.getAllByText(": skipped").length).toBe(2);
+  });
+
+  it("names no staging check, and still explains a past deployment refused by the retired staging code", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "cancelled", refusal: "release_not_staging_verified" })).handler);
+    const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
+    expect(checks.getByText("The release is available, mirrored, built for the client and within the pin")).toBeInTheDocument();
+    expect(checks.queryByText(/verified on staging/)).toBeNull();
+    expect(checks.getByText("Checked again before the run")).toBeInTheDocument();
+    expect(checks.getByText("Verify this release on the internal staging client first.")).toBeInTheDocument();
   });
 
   it("confirm needs the exact slug and sends step-up deploy.confirm; the requester's session note shows while it waits", async () => {

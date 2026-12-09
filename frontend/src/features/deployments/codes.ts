@@ -23,6 +23,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   release_not_available: "This release is withdrawn, under an integrity alert, a pre-release, or not a plain vX.Y.Z tag.",
   release_not_mirrored: "This release is not in the panel's registry yet: mirror it first.",
   release_not_built_for_client: "This release has no images built for this client in the panel's registry.",
+  // no longer raised (decision 39): kept because past deployments or audit rows may carry it
   release_not_staging_verified: "Verify this release on the internal staging client first.",
   above_pin: "This release is above the release the client is pinned to.",
   unknown_release: "That release does not exist.",
@@ -219,6 +220,7 @@ export const FINAL_STATES = new Set([
 /**
  * Refusals the ssh-worker's claim records without an alert (deployments.services.claim_run: the requester and the
  * pre-checks again). A refusal by the SSH channel or the registry while the run starts raises a critical alert.
+ * release_not_staging_verified is no longer raised (decision 39): kept so a past deployment's refusal stays quiet.
  */
 export const QUIET_REFUSALS = new Set([
   "requester_inactive", "requester_not_enrolled", "requester_session_ended", "approval_missing", "client_busy",

@@ -19,8 +19,8 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 | T6 | Code execution in `worker` (or the whole host) | **an arbitrary image deployed to every server**; with the host, also SSH key and features signing key theft (with the signing key, any flags file for any client; accepted, decision 26) | The worker holds the mirror (push) account and DB write. It can push any image under a release tag, with whatever labels deploy.sh expects, and queue deploys of it. **deploy.sh checks labels only**, so that image runs on every server it reaches, with the client's database and media. Closed only by the image-integrity gate (§4.4, P6 or P10), required **before the first live client**. Until then it is limited by: immutable tags (§4.3), per-server keys + `from=` pin (§4.2), edtech-ops running only `deploy vX.Y.Z` and `features install` (no shell), the shipped audit log, fleet key revocation ([BREAK_GLASS.md](BREAK_GLASS.md) §4). **The signer (decision 36; design/signer.md §7):** `worker` alone cannot sign (no `SIGN_KEK`) or skip a hold, but it can drop or delay the hold notices, so a removal asked with a stolen `features.sign` session may go unnoticed for its hour (accepted until the notices also come from a second path; the held requests are listed by the API for the later screens). The `signer` container or the host can sign anything, including a rotation to its own key (P-ROT is built on the panel: §6.2l), which outlives a rebuild of the panel until an Owner fixes each server as root: the largest risk, by design (K1) |
 | — | **Summary** | **T5 and T6 are different** | `web` alone (T5): any genuine mirrored release to any server, and any validly signed flags file for any client (accepted, decision 26); nothing else. `worker` or host (T6): an **arbitrary** image to every server, until the integrity gate ships. What holds in both: the server runs only deploy.sh; deploy.sh's migration gate, health check and automatic rollback; the shipped audit log; break-glass |
 | T7 | Compromised client server attacks the control plane | lateral movement | the only credentials on a server are: during a deploy, the pull password for its own three repositories (revoked at the end, §4.3); and the server's report token (decision 33), which can only post aggregate reports for that server, and only from that server's registered address (design/observability.md §5). No path from a server to the panel beyond the ingest endpoint, bounded by observability.md §5 |
-| T8 | Forged webhook / malicious release | untrusted code | HMAC before parsing; `release.json` re-fetched from the API; stable releases only; digests; staging first (decision 3); a human picks the version |
-| T9 | Compromised GitHub / CI | a "valid" malicious release | platform branch protection; staging, then UAT, then live with approval. The image-integrity gate (§4.4) does **not** help here: under option B, whoever controls GitHub Actions (or the signing environment's reviewers) signs any `release.json`, and deploy.sh accepts it. Narrowed only by the signing environment's required reviewers (PHASES.md gate) |
+| T8 | Forged webhook / malicious release | untrusted code | HMAC before parsing; `release.json` re-fetched from the API; stable releases only; digests; a human picks the version |
+| T9 | Compromised GitHub / CI | a "valid" malicious release | platform branch protection; UAT, then live with approval (a test on our own internal client first is our practice, not a deploy-path gate: decision 39). The image-integrity gate (§4.4) does **not** help here: under option B, whoever controls GitHub Actions (or the signing environment's reviewers) signs any `release.json`, and deploy.sh accepts it. Narrowed only by the signing environment's required reviewers (PHASES.md gate) |
 | T10 | Secrets in logs, errors, backups | key exposure | write-only secret fields; a log redaction filter; backups hold ciphertext only; KEKs stored separately |
 | T11 | Lost control plane | no deploys or monitoring | servers keep running; [BREAK_GLASS.md](BREAK_GLASS.md); restore (OPEN_QUESTIONS.md Q2) |
 
@@ -680,7 +680,7 @@ Added after review:
 | `clients.go_live` (uat → live) | all, own | **yes** |
 | `contacts.view` / `contacts.edit`, `notes.view` / `notes.create`, `todos.manage` | all, own | |
 | `finance.view` (a client's contract, plan and commission terms, and its payments (F4); invoices later; never its sales without `clients.business_metrics`) | all | |
-| `finance.manage` (contracts, versions, commission terms; later drafts, issue, void, credit notes, adjustments, rates) | all | **yes** |
+| `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |
 | `finance.record_payment` (record a payment or a refund, or reverse one; reads payments back) | all | |
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; reserved until F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
@@ -1375,6 +1375,36 @@ CQ7 (no email, no beat job).
   data). Rescheduling a follow-up, or moving it with its prospect to another assignee, clears the mark.
 - **No browser storage.** Which follow-ups this tab already asked about is kept in memory only; nothing in
   `localStorage` or `sessionStorage`.
+
+### 6.2x As built in PR F5a (finance: Settings, commission, invoices; no screen; design/finance.md §1.2, §3, §4, §11)
+
+No new permission. New step-up purposes `finance.settings` and `finance.invoice`; new env key
+`FINANCE_ISSUING_ENABLED` (a boolean, on by default).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the Settings (`GET /api/finance/settings/`) | `finance.view` or `finance.manage` | — |
+| change the Settings (`PATCH /api/finance/settings/`) | `finance.manage` + step-up `finance.settings` | checked first (403, audited); closed input; the version (428, 409 `stale_version`); default terms: not `tiered` (400 `commission_model_retired`), bands checked (400 `invalid_bands`, `bands_not_student_band`); day counts 1–365. A change that changes nothing spends no step-up |
+| read invoices (`GET /api/finance/invoices/`, `/api/finance/invoices/<id>/`) | `finance.view` or `finance.manage`, through `for_user` | a commission line's amount and basis, the totals that would reveal it and the snapshot need `clients.business_metrics` too (else `"commission": "hidden"`) |
+| build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one invoice per month (409 `draft_exists`, `already_issued`); only a draft is rebuilt (409 `not_a_draft`); the version |
+| add an adjustment to a draft (`…/adjustments/`) | `finance.manage` + step-up `finance.invoice` | a whole, signed, non-zero amount and a reason (400); a draft (409 `not_a_draft`); the version |
+| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); its adjustments not carried meanwhile (409 `stale_draft`); the version |
+| void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); the version |
+| issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); the version |
+
+- **Immutable once issued** (model and database triggers, finance migration 0009): an issued invoice keeps every
+  column but its status (issued → overdue, issued/overdue → void), the void's fields and its version; its lines never
+  change; credit notes never change; a counter only moves up by one. A void keeps its number.
+- **Snapshot.** Issuing and crediting store the document as canonical JSON with a random 32-byte salt; its SHA-256 is
+  in `finance.invoice_issued` / `finance.credit_note_issued` in the hash-chained audit log, and
+  `manage.py finance_verify_invoices` re-hashes every snapshot against it.
+- **Audit** (never an amount, a rate or a free text): `finance.settings_changed` (field names), `finance.invoice_drafted`,
+  `finance.adjustment_added`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version),
+  `finance.invoice_voided` (number, `reason_kind`), `finance.credit_note_issued`, `finance.invoice_overdue` (the daily
+  sweep). `finance.commission_terms_set` gains `from_settings`.
+- **Grants (FQ8).** The four finance permissions are granted like any other through the roles API: an Owner can put
+  each into a role and give it (`finance.manage`: step-up and the 24 h wait); a non-Owner cannot grant one they do not
+  hold (rule 3). Tested in `tests/finance/test_finance_grants.py`.
 
 ### 6.3 Default roles at first install (4)
 
