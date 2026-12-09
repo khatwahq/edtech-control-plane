@@ -58,7 +58,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Business",
     items: [
-      { label: "Prospects", to: "/crm", icon: Contact, anyPermission: crmReaders },
+      { label: "Leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
       { label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { label: "Feature packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
     ],

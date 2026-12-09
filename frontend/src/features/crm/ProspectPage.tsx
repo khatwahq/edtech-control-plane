@@ -368,7 +368,7 @@ export function ProspectPage() {
     const missing = (prospect.error as Partial<ApiError>).status === 404;
     return (
       <section className="container my-5">
-        <QueryError title={missing ? "This prospect does not exist, or it is not yours to see" : "Could not load this prospect"}
+        <QueryError title={missing ? "This lead does not exist, or it is not yours to see" : "Could not load this lead"}
           error={prospect.error} retry={prospect.refetch} />
       </section>
     );
@@ -383,18 +383,18 @@ export function ProspectPage() {
   const source = options?.sources.find((item) => item.slug === data.source)?.name ?? data.source;
   return (
     <section className="container my-5 min-w-0">
-      <Link to="/crm" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />Prospects
+      <Link to="/crm/leads" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />Leads
       </Link>
       {actions && (
-        <div role="toolbar" aria-label="Prospect actions" className="flex w-full flex-wrap justify-end gap-2">
+        <div role="toolbar" aria-label="Lead actions" className="flex w-full flex-wrap justify-end gap-2">
           {canWork && <LogActivityDialog prospect={data} />}
           {canWork && <ProspectEditor prospect={data} />}
           {canAssign && !lost && <AssignDialog prospects={[data]} />}
           {canWork && !converted && <LostDialog prospect={data} />}
           {canManage && lost && (
             <ConfirmAction trigger="Reopen" size="default" title={`Reopen ${data.name}?`} confirmLabel="Reopen"
-              success="Prospect reopened." version={data.version} describe={crmErrorText}
+              success="Lead reopened." version={data.version} describe={crmErrorText}
               description={<p>It goes back to the first open stage, and its lost reason is cleared.</p>}
               run={(version) => reopen({ id: data.id, version })} />
           )}
@@ -402,7 +402,7 @@ export function ProspectPage() {
       )}
       <Header prospect={data} stages={stages} />
       <div className="bg-white w-full p-6 rounded-md">
-        <ul aria-label="Prospect details" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+        <ul aria-label="Lead details" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
           <DetailItem icon={Tag} label="Stage"><StageBadge slug={data.stage} stages={stages} /></DetailItem>
           <DetailItem icon={User} label="Assignee">{data.assignee_name ?? "Unassigned"}</DetailItem>
           <DetailItem icon={Target} label="Source">{source ?? "—"}</DetailItem>
@@ -425,7 +425,7 @@ export function ProspectPage() {
         <NotesBlock text={data.notes} />
       </div>
       <Tabs value={tab} onValueChange={setTab} className="mt-5">
-        <TabsList aria-label="Prospect sections" className={TAB_LIST}>
+        <TabsList aria-label="Lead sections" className={TAB_LIST}>
           <TabsTrigger value="history" className={TAB}>History</TabsTrigger>
           <TabsTrigger value="follow-ups" className={TAB}>Follow-ups</TabsTrigger>
           <TabsTrigger value="notes" className={TAB}>Notes</TabsTrigger>

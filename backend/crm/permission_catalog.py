@@ -9,16 +9,16 @@
 """
 
 PERMISSIONS = [
-    {"key": "crm.view", "label": "View prospects (without contact data)", "scopes": ("all", "own")},
+    {"key": "crm.view", "label": "View leads (without contact data)", "scopes": ("all", "own")},
     {
         "key": "crm.manage",
-        "label": "Create and edit prospects, move their stage, mark them lost or reopen them, reveal their contacts",
+        "label": "Create and edit leads, move their stage, mark them lost or reopen them, reveal their contacts",
         "scopes": ("all", "own"),
     },
-    {"key": "crm.assign", "label": "Assign, reassign and unassign prospects (also in bulk)"},
+    {"key": "crm.assign", "label": "Assign, reassign and unassign leads (also in bulk)"},
     {
         "key": "crm.erase",
-        "label": "Erase a prospect's personal data on request (step-up at each use)",
+        "label": "Erase a lead's personal data on request (step-up at each use)",
         "reserved": "erasure on request is built by PR C8 (docs/design/crm.md §2.7), waiting for CQ4",
     },
     {

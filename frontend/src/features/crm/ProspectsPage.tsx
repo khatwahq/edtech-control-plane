@@ -207,7 +207,7 @@ export function ProspectsPage() {
       header: "Name",
       cell: ({ row: { original: prospect } }) => (
         <div className="text-left w-40 font-medium">
-          <Link to={`/crm/${prospect.id}`} className="text-primary hover:underline break-words">{prospect.name}</Link>
+          <Link to={`/crm/leads/${prospect.id}`} className="text-primary hover:underline break-words">{prospect.name}</Link>
         </div>
       ),
     },
@@ -236,7 +236,7 @@ export function ProspectsPage() {
     },
     {
       id: "actions", header: "Actions", enableSorting: false,
-      cell: ({ row }) => <ViewButton onClick={() => void navigate(`/crm/${row.original.id}`)} />,
+      cell: ({ row }) => <ViewButton onClick={() => void navigate(`/crm/leads/${row.original.id}`)} />,
     },
   ], [stages, options, navigate]);
 
@@ -244,9 +244,9 @@ export function ProspectsPage() {
   const empty = lookup === null && !filtered && prospects.currentData?.count === 0 && pillOf(values) === "open";
   const sorting = sortingOf(values.sort);
   const emptyState = (
-    <EmptyState icon={Contact} title="No prospects yet"
-      description={canManage ? "Add the first prospect: a teacher you are talking to." : "Prospects assigned to you show here."}
-      action={canManage ? <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} /> : undefined} />
+    <EmptyState icon={Contact} title="No leads yet"
+      description={canManage ? "Add the first lead: a teacher you are talking to." : "Leads assigned to you show here."}
+      action={canManage ? <ProspectEditor onCreated={(created) => void navigate(`/crm/leads/${created}`)} /> : undefined} />
   );
   // a card may be dragged by a crm.manage holder who may manage it: at scope all any, at own only their own
   const canDrag = (prospect: Prospect) => manageAll || (canManage && prospect.assignee === me?.id);
@@ -254,9 +254,9 @@ export function ProspectsPage() {
 
   return (
     <section className="container min-w-0">
-      <PageHeader title="Prospects" />
+      <PageHeader title="Leads" />
       {!board && <div className="mt-4">
-        <StatusPills aria-label="Prospect views" selectedStage={lookup !== null ? "" : pillOf(values)}
+        <StatusPills aria-label="Lead views" selectedStage={lookup !== null ? "" : pillOf(values)}
           onStageChange={(value) => {
             const pill = pills.find((candidate) => candidate.value === value);
             if (!pill) return;
@@ -267,10 +267,10 @@ export function ProspectsPage() {
       </div>}
 
       <div className="flex flex-col h-full">
-        <ListToolbar aria-label="Search prospects" placeholder="Name or brand; a phone or email: press Enter"
+        <ListToolbar aria-label="Search leads" placeholder="Name or brand; a phone or email: press Enter"
           value={lookup ?? values.search} onSearch={(text) => void search(text)}
           searchAsYouType={maySearchAsYouType}
-          actions={canManage && <ProspectEditor onCreated={(created) => void navigate(`/crm/${created}`)} />}
+          actions={canManage && <ProspectEditor onCreated={(created) => void navigate(`/crm/leads/${created}`)} />}
           filter={(
             <>
               <FilterDrawer groups={filterGroups} values={drawerValues} onApply={apply} count={board ? (lookup !== null ? rows.length : boardTotal) : prospects.currentData?.count} />
@@ -281,7 +281,7 @@ export function ProspectsPage() {
         {lookup !== null && (
           <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
             <Contact className="h-4 w-4" aria-hidden="true" />
-            <span>{lookupState.isLoading ? "Looking up the exact phone number or email…" : "Exact match on a phone number or email, among the prospects you may see."}</span>
+            <span>{lookupState.isLoading ? "Looking up the exact phone number or email…" : "Exact match on a phone number or email, among the leads you may see."}</span>
             <Button variant="ghost" size="sm" className="ms-auto h-7 space-x-1" onClick={clearLookup}>
               <X className="h-3.5 w-3.5" aria-hidden="true" /><span>Clear</span>
             </Button>
@@ -293,7 +293,7 @@ export function ProspectsPage() {
             found={lookup !== null ? found ?? [] : null} canDrag={canDrag}
             empty={lookup === null && !filtered ? emptyState : undefined} />
         ) : empty ? emptyState : (
-          <CrmDataTable label="Prospects" noun="prospects" data={rows} columns={columns} getRowId={(prospect) => prospect.id}
+          <CrmDataTable label="Leads" noun="leads" data={rows} columns={columns} getRowId={(prospect) => prospect.id}
             selectable={canAssign} canSelect={selectable} rowLabel={(prospect) => prospect.name} selection={selection} onSelectionChange={setSelection}
             sorting={sorting}
             onSortingChange={(next) => {
@@ -302,7 +302,7 @@ export function ProspectsPage() {
             }}
             loading={lookup !== null ? found === null && !lookupError : !prospects.currentData && !prospects.isError}
             fetching={lookup !== null ? lookupState.isLoading : prospects.isFetching}
-            error={lookup === null && prospects.isError && <QueryError title="Could not load prospects" error={prospects.error} retry={prospects.refetch} />}
+            error={lookup === null && prospects.isError && <QueryError title="Could not load leads" error={prospects.error} retry={prospects.refetch} />}
             count={lookup !== null ? rows.length : prospects.currentData?.count}
             page={lookup !== null ? 1 : page} onPage={setPage}
             hasPrevious={lookup === null && Boolean(prospects.currentData?.previous)}
@@ -311,7 +311,7 @@ export function ProspectsPage() {
       </div>
 
       {canAssign && !board && (
-        <SelectionBar count={chosen.length} noun={["prospect", "prospects"]} onClear={() => setSelection({})}>
+        <SelectionBar count={chosen.length} noun={["lead", "leads"]} onClear={() => setSelection({})}>
           <AssignDialog bulk prospects={chosen} onDone={() => setSelection({})} />
         </SelectionBar>
       )}

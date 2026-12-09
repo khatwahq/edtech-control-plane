@@ -74,7 +74,7 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
       if (canAssign && draft.assignee !== ME) body.assignee = draft.assignee || null;
       const result = await create(body);
       if (result.error) setError(result.error);
-      else { toast.success("Prospect added."); onDone(result.data.id); }
+      else { toast.success("Lead added."); onDone(result.data.id); }
       return;
     }
     const result = await update({ id: base.id, version: base.version, ...payload(changes) });
@@ -84,7 +84,7 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
       if (current) form.rebase(current); // someone else's change is shown, this person's edits stay on top
       return;
     }
-    toast.success("Prospect updated.");
+    toast.success("Lead updated.");
     onDone();
   }
 
@@ -135,7 +135,7 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
       <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />
       <DialogFooter>
         <Button type="submit" disabled={saving || !draft.name?.trim() || (editing && !changed)}>
-          {editing ? "Save changes" : "Add prospect"}
+          {editing ? "Save changes" : "Add lead"}
         </Button>
       </DialogFooter>
     </form>
@@ -149,16 +149,16 @@ export function ProspectEditor({ prospect, onCreated }: { prospect?: ProspectDet
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         {prospect ? <Button type="button">Edit</Button>
-          : <Button type="button" size="lg"><SquarePlus className="w-4 h-4 mr-2" /><span>New prospect</span></Button>}
+          : <Button type="button" size="lg"><SquarePlus className="w-4 h-4 mr-2" /><span>New lead</span></Button>}
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{prospect ? `Edit ${prospect.name}` : "New prospect"}</DialogTitle>
+            <DialogTitle>{prospect ? `Edit ${prospect.name}` : "New lead"}</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">
             {prospect ? "Saved on the version you opened; if someone else changed it meanwhile you will see their change first."
-              : "A new prospect starts at the first stage of the pipeline."}
+              : "A new lead starts at the first stage of the pipeline."}
           </DialogDescription>
           <ProspectFormBody prospect={prospect} onDone={(created) => { setOpen(false); if (created) onCreated?.(created); }} />
         </DialogContent>
