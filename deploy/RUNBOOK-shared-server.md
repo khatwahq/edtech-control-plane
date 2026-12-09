@@ -19,10 +19,11 @@ use `deploy/RUNBOOK.md` instead.
 
 Words used below:
 
-- **`<domain>`**: the panel's hostname, here `panel.213-199-62-206.sslip.io`. It is set once in `deploy/.env` (step 5);
-  the commands read it from there as `$D`.
+- **`<domain>`**: the panel's hostname, for example `panel.<ip-dashed>.sslip.io`, where `<ip-dashed>` is the
+  server's IPv4 address with dashes instead of dots (sslip.io answers with the address written in the name). It is set
+  once in `deploy/.env` (step 5); the commands read it from there as `$D`.
 - **`<commit>`**: the full 40-character commit hash you were told to install (merged on `main`, CI green).
-- **`<your-user>`**, **`<server-ip>`**: your login on the server and its IPv4 address (here `213.199.62.206`).
+- **`<your-user>`**, **`<server-ip>`**: your login on the server and its IPv4 address.
 
 How a request reaches the panel (docs/SECURITY_AND_PERMISSIONS.md §2, "Shared server"):
 
@@ -35,11 +36,11 @@ browser --HTTPS 443--> host nginx (certbot's certificate) --HTTP--> 127.0.0.1:80
 ## 0. Before you start (on your computer)
 
 ```sh
-dig +short A panel.213-199-62-206.sslip.io
-dig +short AAAA panel.213-199-62-206.sslip.io
+dig +short A panel.<ip-dashed>.sslip.io
+dig +short AAAA panel.<ip-dashed>.sslip.io
 ```
 
-**You should see:** `213.199.62.206` on the first line, nothing for the second. (sslip.io answers with the address
+**You should see:** `<server-ip>` on the first line, nothing for the second. (sslip.io answers with the address
 written in the name; there is no DNS record to create.)
 
 Have ready: your SMTP details (host, port, login, password, sender address), the platform repository as `owner/name`
@@ -179,10 +180,10 @@ nano deploy/.env
 Fill these lines (after the `=`, no spaces, no quotes unless the comment above the line says otherwise):
 
 - `PANEL_MODE=proxy` (this is what makes the backup script and the checks use proxy mode).
-- `PANEL_DOMAIN=panel.213-199-62-206.sslip.io`
-- `HOOKS_DOMAIN=hooks.panel.213-199-62-206.sslip.io` (the agents' report host; the host nginx site for it comes with
+- `PANEL_DOMAIN=panel.<ip-dashed>.sslip.io`
+- `HOOKS_DOMAIN=hooks.panel.<ip-dashed>.sslip.io` (the agents' report host; the host nginx site for it comes with
   the first agent, docs/PHASES.md O2b. Until then nothing reaches it and it costs nothing.)
-- `REGISTRY_DOMAIN=registry.panel.213-199-62-206.sslip.io` (the image registry, decision 34; its host nginx site is
+- `REGISTRY_DOMAIN=registry.panel.<ip-dashed>.sslip.io` (the image registry, decision 34; its host nginx site is
   added before the first deploy through the panel: "The image registry" below.)
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`, and `EMAIL_PORT=` if not 587. A
   password with `$`, `#`, a space or `"` goes in single quotes: `EMAIL_HOST_PASSWORD='...'`.
@@ -264,7 +265,7 @@ D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) \
 && nginx -t
 ```
 
-**You should see:** `server_name panel.213-199-62-206.sslip.io;`, `proxy_pass http://127.0.0.1:<PORT>;` (8090 unless
+**You should see:** `server_name panel.<ip-dashed>.sslip.io;`, `proxy_pass http://127.0.0.1:<PORT>;` (8090 unless
 you set `PANEL_LOCAL_PORT`), then
 `nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` and `... test is successful`.
 
@@ -276,7 +277,7 @@ you set `PANEL_LOCAL_PORT`), then
   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$D/api/health/"
   /root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"
   ```
-  **You should see:** `test is successful`, then `active`; `301 https://panel.213-199-62-206.sslip.io/api/health/` (the panel itself sends plain
+  **You should see:** `test is successful`, then `active`; `301 https://panel.<ip-dashed>.sslip.io/api/health/` (the panel itself sends plain
   HTTP to HTTPS; there is no certificate yet, that is step 10); `OTHER SITES UNCHANGED`.
 - **If the test failed**, **undo** without reloading anything (nothing was reloaded, so the running nginx never loaded
   the panel's file):
@@ -321,7 +322,7 @@ you see `STOP: ...`, do step 9 again (with its checks) before this step.
 certbot may ask for an email or the terms only if this server never used it before (answer them); it must not ask
 which names to include (`-d` names exactly one). Do **not** add `--hsts`: the panel sends HSTS itself, once.
 
-**You should see:** `Successfully deployed certificate for panel.213-199-62-206.sslip.io to
+**You should see:** `Successfully deployed certificate for panel.<ip-dashed>.sslip.io to
 /etc/nginx/sites-enabled/control-plane-panel.conf` and `Congratulations!`. certbot edits **only** that file (it adds the
 443 listener, the certificate lines and the HTTP-to-HTTPS redirect), tests nginx and reloads it itself. Then:
 
@@ -332,7 +333,7 @@ certbot certificates 2>/dev/null | grep 'Certificate Name' | diff /root/panel-ce
 systemctl list-timers certbot.timer --no-pager | grep -c certbot
 ```
 
-**You should see:** `test is successful`; exactly one added line, `> Certificate Name: panel.213-199-62-206.sslip.io`;
+**You should see:** `test is successful`; exactly one added line, `> Certificate Name: panel.<ip-dashed>.sslip.io`;
 `OTHER SITES UNCHANGED`; `1` (the existing renewal timer renews this certificate too; nothing to add).
 
 If certbot fails (for example a rate limit), it changes nothing: the site stays on HTTP only until you run it again.
@@ -370,7 +371,7 @@ docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml exec backe
 It asks for a password twice (12+ characters; not shown while you type).
 
 **You should see:** `Open this single-use link and enter your email and password to enrol TOTP:` and a link starting
-with `https://panel.213-199-62-206.sslip.io/enrol#`. Open it on your computer within 30 minutes, sign in, scan the QR
+with `https://panel.<ip-dashed>.sslip.io/enrol#`. Open it on your computer within 30 minutes, sign in, scan the QR
 code, save the recovery codes in your password manager. Then `clear && tmux clear-history`.
 
 ## 12. Verify
@@ -392,7 +393,7 @@ fi
 
 **You should see**, line by line:
 
-- `301 https://panel.213-199-62-206.sslip.io/` (certbot's redirect from HTTP)
+- `301 https://panel.<ip-dashed>.sslip.io/` (certbot's redirect from HTTP)
 - `{"status":"ok"}`
 - `1` and `1` (HSTS exactly once on the page and on the API)
 - `strict-transport-security: max-age=300` and `content-security-policy: default-src 'self'; script-src 'self'; ...`
@@ -506,7 +507,7 @@ cd /opt/control-plane
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml ps
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --tail 100 backend
 docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml logs --since 1h
-grep -F 'panel.213-199-62-206.sslip.io' /var/log/nginx/access.log | tail -20
+grep -F 'panel.<ip-dashed>.sslip.io' /var/log/nginx/access.log | tail -20
 ```
 
 ## 18. Removing the panel completely (the other systems stay as they are)
@@ -524,9 +525,9 @@ first (step 14), and keep your offline `deploy/.env`. Each block names only the 
    `ln -s /etc/nginx/sites-available/control-plane-panel.conf /etc/nginx/sites-enabled/` and ask for help.)
 2. The certificate, this domain only (after the site is gone, so nginx never points at a missing file):
    ```sh
-   certbot delete --cert-name panel.213-199-62-206.sslip.io
+   certbot delete --cert-name panel.<ip-dashed>.sslip.io
    ```
-   **You should see:** `Deleted all files relating to certificate panel.213-199-62-206.sslip.io.`
+   **You should see:** `Deleted all files relating to certificate panel.<ip-dashed>.sslip.io.`
 3. The containers, the panel's networks and volumes, and the images it built:
    ```sh
    cd /opt/control-plane

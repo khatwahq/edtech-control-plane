@@ -40,11 +40,18 @@ def test_the_pin_and_the_client_checks_narrow_the_list(deployer, world):
     assert _tags(deployer.get(f"/api/clients/{world.client.pk}/deployments/")) == []
 
 
-def test_a_customer_client_lists_only_staging_verified_releases(deployer, world):
+def test_a_customer_client_lists_every_release_that_passes_the_other_checks(deployer, world):
+    """No staging gate (decision 39): a customer lists a release no internal client has verified."""
     customer = make_client(kind=Client.Kind.CUSTOMER, slug="client-b", domain="client-b.example.com")
     mirrored(world.release, customer)
-    assert _tags(deployer.get(f"/api/clients/{customer.pk}/deployments/")) == []
-    assert [r.tag for r in prechecks.eligible_releases(world.client)] == ["v1.1.0"]
+    newer = new_release("v1.2.0", mirror_state="mirrored")
+    mirrored(newer, customer)
+    new_release("v1.3.0", mirror_state="mirrored")  # no image built for this customer: still not listed
+    mirrored(new_release("v1.4.0", mirror_state="mirrored", withdrawn=True), customer)  # withdrawn: not listed
+    assert _tags(deployer.get(f"/api/clients/{customer.pk}/deployments/")) == ["v1.2.0", "v1.1.0"]
+    assert [r.tag for r in prechecks.eligible_releases(customer)] == ["v1.2.0", "v1.1.0"]
+    Client.objects.filter(pk=customer.pk).update(pinned_release=world.release)
+    assert _tags(deployer.get(f"/api/clients/{customer.pk}/deployments/")) == ["v1.1.0"]
 
 
 def test_the_list_needs_a_deploy_reader(world, clock):
