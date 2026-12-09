@@ -134,3 +134,7 @@ delivered payload** (proposed: `support_whatsapp_url`, a string or null, in what
 epic), kept out of its logs because the link lets anyone join the group; and (b) **the alert UI**: the staff
 dashboard's alert shows "contact Khatwa Support" with that link, and shows nothing when it is null. Which file carries
 it (the signed features file or its own) is decided with 3h. Nothing is sent before then.
+
+**Answered (platform, 2026-12-09):** the signed features file carries it, as the optional top-level payload field
+`support_whatsapp_url`, OMITTED when there is no link (not null), read by the platform only after the signature with
+the same rule as `fleet.validators.SUPPORT_WHATSAPP`. The panel's signer emits it (design/phase-3.md §3.1).

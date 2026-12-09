@@ -985,8 +985,12 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
 
 - **Audit:** `clients.created` / `clients.updated` list the field name and add `support_whatsapp: "set"` or
   `"cleared"`. The link itself is never in the audit log, a log line, an error message or a Celery argument.
-- **Nothing sends it anywhere yet**: no task, no server, no call to WhatsApp. The panel shows it as selectable text,
-  never as a link it would open, and the CSP is unchanged.
+- **It goes to the client's servers only inside the signed features file**: the signer adds it as the top-level
+  payload field `support_whatsapp_url` when it is set and passes the same rule at signing time, and omits the field
+  otherwise (never `""` or null); a stored value that fails the rule is left out, and `features.file_signed` records
+  `support_whatsapp: "omitted_invalid"` (else `"included"` or `"not_set"`), never the link. The Features file screen
+  says only "Support link: included" or "not included". No task argument carries it and nothing calls WhatsApp. The
+  panel shows it as selectable text, never as a link it would open, and the CSP is unchanged.
 
 ### 6.2l As built in phase 3 PR 3d-2 (the features signer, backend; decision 36)
 

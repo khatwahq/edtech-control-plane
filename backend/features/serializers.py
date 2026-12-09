@@ -140,6 +140,8 @@ class SigningRequestSerializer(StrictModelSerializer):
 class FeatureFileSerializer(StrictModelSerializer):
     package_name = serializers.SerializerMethodField()  # the files list shows the package by name
     rotation = serializers.SerializerMethodField()  # a rotation's paired file: never delivered by the Deliver button
+    # whether the signed payload carries the client's support WhatsApp link: yes or no, never the link
+    support_link_included = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = FeatureFile
@@ -158,6 +160,7 @@ class FeatureFileSerializer(StrictModelSerializer):
             "state",
             "signer_fingerprint",
             "rotation",
+            "support_link_included",
             "created_at",
         ]
         read_only_fields = fields

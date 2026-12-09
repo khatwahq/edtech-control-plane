@@ -296,7 +296,8 @@ _register(
 
 # --- the features signer (decision 36, design/signer.md §4): web records the request and the cancel; the worker chains
 # the signer's own events (features.SignEvent). Ids, versions, key lists, fingerprints and the file's sha256; never a
-# signature, a private key, a whole file or a reason's text.
+# signature, a private key, a whole file or a reason's text. ``features.file_signed``'s ``support_whatsapp`` is what
+# became of the client's support link ("included", "not_set" or "omitted_invalid"), never the link (a join credential).
 _register(
     "features.sign_requested",
     "Signing of a client's features set requested",
@@ -322,6 +323,7 @@ _register(
     "fingerprint",
     "sha256",
     "risky",
+    "support_whatsapp",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
 _register(

@@ -18,7 +18,11 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
    (``web`` cannot write a hold that the signer accepts); there is no early release;
-4. signs with the one ``active`` key: version ``max(last + 1, now)``, ``issued_at`` now, ``expires_at`` + 30 days;
+4. signs with the one ``active`` key: version ``max(last + 1, now)``, ``issued_at`` now, ``expires_at`` + 30 days,
+   and the client's support WhatsApp link as it is now, when it is set and valid (``support_link_of``; omitted
+   otherwise, so a file without one is byte-for-byte the five-field form). Every features file takes the link as it
+   is when it is signed, a renewal and a rotation's paired file too: the one field besides version, issued_at and
+   expires_at that they may change;
 5. writes the ``FeatureFile`` and a ``SignEvent`` in one transaction (the default worker chains it into the audit log).
 
 A ``rotation`` request (P-ROT, design/signer.md §6.1, §6.2; created by the host command ``features_key rotate``) is
@@ -58,6 +62,7 @@ from django.utils import timezone
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
 from fleet.models import Client
+from fleet.validators import SUPPORT_WHATSAPP, SUPPORT_WHATSAPP_MAX_LENGTH
 from rbac import services as rbac
 from vault import services as vault
 
@@ -73,6 +78,11 @@ SIGNING_PREFIX = b"edtech-features/1\n"
 MAX_FILE_BYTES = 64 * 1024
 MAX_INT = 2**63 - 1
 LIFETIME = timedelta(days=30)
+# The optional top-level payload field the platform reads after the signature (INBOX_CP "Platform -> CP 21:40", 2):
+# the client's support WhatsApp group link. No link: the field is OMITTED (never "" or null). The value rule is the
+# panel's fleet/validators.py SUPPORT_WHATSAPP and its length cap, the same rule the platform reads it with.
+SUPPORT_LINK_FIELD = "support_whatsapp_url"
+LINK_INCLUDED, LINK_NOT_SET, LINK_OMITTED_INVALID = "included", "not_set", "omitted_invalid"
 # --- P-ROT: the rotation file (agreed with the platform, Supervisor 16:40; P-ROT.md §4.1) ----------------------------
 ROTATION_FORMAT = "edtech-features-rotation/1"
 ROTATION_PREFIX = b"edtech-features-rotation/1\n"  # its own domain: a features signature never verifies as a rotation
@@ -227,15 +237,45 @@ def verify_genuine(raw: bytes, client_slug: str) -> tuple[dict, SigningKey] | No
     return None
 
 
-def build_file(private: Ed25519PrivateKey, *, client: str, version: int, issued_at: int, expires_at: int, enabled):
+def build_file(
+    private: Ed25519PrivateKey,
+    *,
+    client: str,
+    version: int,
+    issued_at: int,
+    expires_at: int,
+    enabled,
+    support_whatsapp_url: str | None = None,
+):
     """The platform's exact envelope (``feature_file.sign``): compact sorted payload JSON, the signature over the
-    prefix and those bytes, the envelope with an indent of 2 and a final newline."""
-    payload = json.dumps(
-        {"client": client, "version": version, "issued_at": issued_at, "expires_at": expires_at, "enabled": enabled},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
+    prefix and those bytes, the envelope with an indent of 2 and a final newline. ``support_whatsapp_url`` None leaves
+    the field out, so the payload is exactly the five-field form (the committed vector); the caller passes only a link
+    that ``support_link_of`` accepted."""
+    fields = {
+        "client": client,
+        "version": version,
+        "issued_at": issued_at,
+        "expires_at": expires_at,
+        "enabled": enabled,
+    }
+    if support_whatsapp_url is not None:
+        fields[SUPPORT_LINK_FIELD] = support_whatsapp_url
+    payload = json.dumps(fields, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return _envelope(FORMAT, private.sign(SIGNING_PREFIX + payload), payload)
+
+
+def support_link_of(client: Client) -> tuple[str | None, str]:
+    """The client's support WhatsApp link for the payload, read now (under the client's lock), and what became of it:
+    ``(link, "included")`` when it is set and passes the panel's rule (``fleet.validators.SUPPORT_WHATSAPP``, at most
+    ``SUPPORT_WHATSAPP_MAX_LENGTH``); ``(None, "not_set")`` when there is none; ``(None, "omitted_invalid")`` when a
+    stored value fails the rule (the model validates on save, so only a write around it): left out, never a refusal.
+    The link is a join credential: only the outcome is ever audited or logged, never the value."""
+    value = client.support_whatsapp_url
+    if value is None or value == "":
+        return None, LINK_NOT_SET
+    if isinstance(value, str) and len(value) <= SUPPORT_WHATSAPP_MAX_LENGTH and SUPPORT_WHATSAPP.match(value):
+        return value, LINK_INCLUDED
+    return None, LINK_OMITTED_INVALID
 
 
 def _envelope(fmt: str, signature: bytes, payload: bytes) -> bytes:
@@ -792,10 +832,19 @@ def _write_file(
     now_s = int(now.timestamp())
     version = next_version(client, now_s)
     expires_s = now_s + int(LIFETIME.total_seconds())
+    link, link_outcome = support_link_of(client)
+    if link_outcome in (LINK_OMITTED_INVALID,):
+        logger.warning("client %s: its stored support link is not a valid invite link; left out of the file", client.pk)
     content = build_file(
-        private, client=client.slug, version=version, issued_at=now_s, expires_at=expires_s, enabled=the_plan.enabled
+        private,
+        client=client.slug,
+        version=version,
+        issued_at=now_s,
+        expires_at=expires_s,
+        enabled=the_plan.enabled,
+        support_whatsapp_url=link,
     )
-    del private
+    del private, link
     if len(content) > MAX_FILE_BYTES:
         raise Refusal("too_large")
     if read_signed_payload(content, b64url_decode(key.public_key)) is None:
@@ -834,6 +883,7 @@ def _write_file(
             "fingerprint": key.fingerprint,
             "sha256": row.sha256,
             "risky": the_plan.risky,
+            "support_whatsapp": link_outcome,  # included, not_set or omitted_invalid: never the link
         },
     )
     return row

@@ -20,6 +20,10 @@ Field names avoid ``key``/``keys``: the credential-name guard reads them as secr
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
@@ -231,6 +235,18 @@ class FeatureFile(BaseModel):
     class Meta:
         ordering = ["-version", "id"]
         constraints = [models.UniqueConstraint(fields=["client", "version"], name="features_file_version_unique")]
+
+    @property
+    def support_link_included(self) -> bool:
+        """Whether the signed payload carries the client's support WhatsApp link (``support_whatsapp_url``), read from
+        the file's own bytes, for the Features file screen. Only yes or no: the link is a join credential and is never
+        shown here. Display only: no signature is checked (the signer checked its own output before keeping it)."""
+        try:
+            text = json.loads(bytes(self.content).decode("utf-8"))["payload"]
+            payload = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode("utf-8"))
+        except (KeyError, TypeError, ValueError, RecursionError, binascii.Error):
+            return False
+        return isinstance(payload, dict) and isinstance(payload.get("support_whatsapp_url"), str)
 
 
 class RotationFile(BaseModel):

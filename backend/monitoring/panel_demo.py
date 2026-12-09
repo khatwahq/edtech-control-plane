@@ -185,6 +185,14 @@ SERVERS = (
 )
 
 
+# Sample Client 01's support WhatsApp group link: made up (22 letters and digits; no such group). It goes into the
+# features files the signer signs for that client (``support_whatsapp_url``), so the demo shows "Support link:
+# included" on one client and "not included" on the others. Set when the seed creates the client, never on a row it
+# did not make.
+SUPPORT_LINK_CLIENT = "01"
+SUPPORT_LINK = "https://chat.whatsapp.com/SampleDemoInvite000001"
+
+
 def client_slug(number: str) -> str:
     return f"sample-client-{number}"
 
@@ -208,6 +216,7 @@ def _clients(context: Context) -> dict[str, Client]:
                     "stage": stage,
                     "domain": f"{slug}.example.test",
                     "notes": MARK,
+                    **({"support_whatsapp_url": SUPPORT_LINK} if number in (SUPPORT_LINK_CLIENT,) else {}),
                 },
                 request=context.request,
             )
