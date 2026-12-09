@@ -20,13 +20,19 @@ agent's channel, inbound only (decision 18: the panel calls nothing). Verified i
    and ignored; a higher one supersedes the newest, which stays stored. No invoice exists yet (F5); when one does, a
    correction never changes it (§2.4).
 
-Any refusal stores **nothing of the body**: a ``MonthlyReportRefusal`` row and a refused audit event, the code only.
-The answer is ``204`` with no body, ``401`` with none, or ``{"code": ...}``: never an echo of the input. Nothing of a
-request is logged; amounts are never in the audit log or an alert.
+**A conflict** (FQ12, decision 44): the other bytes are kept as a ``MonthlyReportCandidate`` (distinct bytes only, at
+most ``MAX_CANDIDATES`` per version; past that, refused unkept), each with its own critical alert, so a second,
+different conflict is never folded into an alert already open. The answer stays ``409 version_conflict``. Nothing here
+closes a conflict alert, not even a newer version: only a person resolving it does (``finance.conflicts``). Bytes a
+person has already decided on (a rejected candidate or report) are refused again with no new alert.
+
+Any other refusal stores **nothing of the body**: a ``MonthlyReportRefusal`` row and a refused audit event, the code
+only. The answer is ``204`` with no body, ``401`` with none, or ``{"code": ...}``: never an echo of the input. Nothing
+of a request is logged; amounts are never in the audit log or an alert.
 
 After acceptance, ``daily_check`` compares the report's days with the agent's daily business numbers: a mark, never a
-block. Lock order: the ``Client`` row (step 2b), the client's ``MonthlyReport`` rows of the period, then the alerts
-(step 2d) and the audit events (``audit.batch``).
+block. Lock order: the ``Client`` row (step 2b), the client's ``MonthlyReport`` rows of the period, the version's
+``MonthlyReportCandidate`` rows, then the alerts (step 2d) and the audit events (``audit.batch``).
 """
 
 from __future__ import annotations
@@ -49,7 +55,15 @@ from notifications.models import Severity, Subject
 
 from . import monthly_schema as schema
 from . import report_signature
-from .models import VIEW, ContractVersion, MonthlyReport, MonthlyReportRefusal, ReportSigningKey
+from .models import (
+    MAX_CANDIDATES,
+    VIEW,
+    ContractVersion,
+    MonthlyReport,
+    MonthlyReportCandidate,
+    MonthlyReportRefusal,
+    ReportSigningKey,
+)
 
 PATH = "monthly"  # the counters of this path of the agent's channel
 PER_HOUR = 10  # monthly requests per server an hour (§2.1)
@@ -237,12 +251,14 @@ def _store(server, client, signer, envelope: dict, report: dict, now: datetime) 
     payload = envelope["payload"]
     digest_hex = hashlib.sha256(payload).hexdigest()
     # guard: unscoped-ok: the client's reports of the period, locked by the ingest that writes them
-    held = list(MonthlyReport.objects.select_for_update().filter(client=client, period=period).order_by("version"))
+    locked = list(MonthlyReport.objects.select_for_update().filter(client=client, period=period).order_by("version"))
+    held = [row for row in locked if row.state != MonthlyReport.State.REJECTED]
     same = next((row for row in held if row.version == version), None)
     if same is not None:
         if same.payload_sha256 in (digest_hex,):
             return NO_CONTENT  # a resend of the bytes already held: nothing changes
-        _conflict(server, client, period)
+        rejected = {row.payload_sha256 for row in locked if row.version == version and row not in held}
+        _keep_candidate(server, client, signer, envelope, report, same, digest_hex, rejected, now)
         return _refuse(server, "version_conflict", now, period, status=409)
     newest = held[-1] if held else None
     if newest is not None and version < newest.version:
@@ -287,7 +303,7 @@ def _store(server, client, signer, envelope: dict, report: dict, now: datetime) 
         },
     )
     alerts.resolve_alert(_dedupe(MISSING, client.pk, period))
-    alerts.resolve_alert(_dedupe(CONFLICT, client.pk, period))  # a newer version settles the conflicting one
+    # A conflict alert stays open: a newer version does not say which report of the older one was right (FQ12).
     return NO_CONTENT
 
 
@@ -295,20 +311,91 @@ def _dedupe(kind: str, client_id, period: date) -> str:
     return f"{kind}:{client_id}:{period:%Y-%m}"
 
 
-def _conflict(server: Server, client: Client, period: date) -> None:
+def conflict_dedupe_prefix(client_id, period: date, version: int) -> str:
+    """Every conflict alert of one (client, period, version) starts with this: one per kept candidate, one for the
+    ones refused past the limit. The resolution closes them all."""
+    return f"{_dedupe(CONFLICT, client_id, period)}:v{version}:"
+
+
+def conflict_link(report: MonthlyReport) -> str:
+    """The panel's "Resolve conflict" screen of the report kept for a version."""
+    return f"/finance/conflicts/{report.pk}"
+
+
+def _keep_candidate(server, client, signer, envelope, report, kept, digest_hex, rejected, now) -> None:
+    """A second report of a held version with other bytes (FQ12): kept as a candidate with its own alert, unless its
+    bytes are already a candidate (the same alert, seen again), were already decided on (no new alert: a person chose
+    another report over these bytes), or the version already has ``MAX_CANDIDATES`` (refused unkept, its own alert)."""
+    period, version = report["period"], report["version"]
+    # guard: unscoped-ok: the version's candidates, locked by the ingest that writes them (after the reports)
+    candidates = list(
+        MonthlyReportCandidate.objects.select_for_update()
+        .filter(client=client, period=period, version=version)
+        .order_by("received_at", "id")
+    )
+    if digest_hex in rejected:
+        return
+    known = next((row for row in candidates if row.payload_sha256 in (digest_hex,)), None)
+    if known is not None:
+        if known.state == MonthlyReportCandidate.State.OPEN:
+            _conflict(server, client, kept, f"{known.pk}", len(candidates))
+        return
+    if len(candidates) >= MAX_CANDIDATES:
+        _conflict(server, client, kept, "more", len(candidates), over=True)
+        return
+    # guard: unscoped-ok: system write by the ingest; signed by a trusted key and parsed (steps 3 to 5)
+    row = MonthlyReportCandidate.objects.create(
+        client=client,
+        server=server,
+        period=period,
+        version=version,
+        payload=envelope["payload"],
+        payload_sha256=digest_hex,
+        signature=envelope["signature"],
+        signer=signer,
+        received_at=now,
+        totals=schema.stored_totals(report),
+    )
+    audit.record(
+        "finance.monthly_report_candidate_kept",
+        actor=audit.SYSTEM,
+        target_type="client",
+        target_id=client.pk,
+        details={
+            "client_id": str(client.pk),
+            "server_id": str(server.pk),
+            "candidate_id": str(row.pk),
+            "period": f"{period:%Y-%m}",
+            "version": version,
+            "payload_sha256": digest_hex,
+            "kept_payload_sha256": kept.payload_sha256,
+        },
+    )
+    _conflict(server, client, kept, f"{row.pk}", len(candidates) + 1)
+
+
+def _conflict(server: Server, client: Client, kept: MonthlyReport, key: str, count: int, *, over=False) -> None:
     """Two different reports claim one version: a broken agent or a forgery. Critical, for finance readers and Owners
-    only, in-app and email; not Telegram until the owner answers FQ11 (the audience keeps it off Telegram)."""
+    only, in-app and email; not Telegram until the owner answers FQ11 (the audience keeps it off Telegram). One alert
+    per kept candidate (``key``), so each new one is sent; it links to the screen where a person resolves it."""
+    period = kept.period
+    what = (
+        f"More than {MAX_CANDIDATES} different monthly reports of client {client.name} for {period:%Y-%m} claim "
+        f"version {kept.version}: the ones past {MAX_CANDIDATES} are refused and not kept."
+        if over
+        else f"Two different monthly reports of client {client.name} for {period:%Y-%m} claim version "
+        f"{kept.version} ({count} other report{'s' if count != 1 else ''} kept so far): the first one counts until a "
+        "finance manager resolves the conflict."
+    )
     alerts.open_alert(
         CONFLICT,
         Severity.CRITICAL,
         subject_type=Subject.CLIENT,
         subject_id=client.pk,
-        dedupe=_dedupe(CONFLICT, client.pk, period),
+        dedupe=f"{conflict_dedupe_prefix(client.pk, period, kept.version)}{key}",
         audience=VIEW,
-        text=(
-            f"Two different monthly reports of client {client.name} for {period:%Y-%m} claim the same version: the "
-            f"first one is kept. A broken agent or a forged report; check server {server.label}."
-        ),
+        link=conflict_link(kept),
+        text=f"{what} A broken agent or a forged report; check server {server.label}.",
     )
 
 

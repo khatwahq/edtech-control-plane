@@ -10,7 +10,8 @@ at install (FQ8 is the owner's).
   later. Never a client's sales: a report's totals and mismatch days, and later the commission base and amount,
   also need ``clients.business_metrics`` (decision 33).
 - ``finance.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write): contracts,
-  contract versions and their commission terms (F1); drafts, issue, void, credit notes, adjustments, rates later.
+  contract versions and their commission terms (F1); with ``finance.view``, resolve a conflicting monthly report
+  (FQ12); drafts, issue, void, credit notes, adjustments, rates later.
 - ``finance.record_payment``: record a client's payment or refund, or reverse one, with a fresh step-up for every write
   (F4); it also reads the payments back.
 - ``finance.revenue``: registered now so the catalog is complete; reserved until the PR that uses it (F8).
@@ -26,7 +27,10 @@ PERMISSIONS = [
     },
     {
         "key": "finance.manage",
-        "label": "Record a client's contracts, contract versions and commission terms",
+        "label": (
+            "Record a client's contracts, contract versions and commission terms, and resolve a conflicting monthly "
+            "report"
+        ),
         "dangerous": True,
     },
     {

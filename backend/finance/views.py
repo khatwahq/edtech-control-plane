@@ -11,14 +11,19 @@
 | ``/api/finance/report-keys/<id>/trust/`` | | trust a pending key (its fingerprint, compared) |
 | ``/api/finance/report-keys/<id>/retire/`` | | retire the trusted key |
 | ``/api/finance/report-keys/<id>/revoke/`` | | revoke a key; its reports are marked |
+| ``/api/finance/conflicts/`` | the open conflicts: a version with other reports kept beside it (FQ12) | |
+| ``/api/finance/conflicts/<report id>/`` | the kept report and its candidates, side by side | |
+| ``/api/finance/conflicts/<report id>/resolve/`` | | keep the report, or use a candidate instead |
 | ``POST /hooks/monthly/`` | | the signed monthly report (the agent's report token, ``monthly``) |
 
 Reading contracts and reports needs ``finance.view`` (or ``finance.manage``), through ``for_user``. A report's totals
 and its mismatch days are the client's sales: shown only with ``clients.business_metrics`` as well (decision 33 (3)).
 Report keys are read by finance readers and ``servers.secrets`` holders. Writing a contract needs ``finance.manage``
 and a fresh step-up (``finance.contract``); a key change needs an Owner or ``servers.secrets`` and a fresh step-up
-(``finance.report_key``). Each write view checks the permission first, before it reads the request or looks anything
-up (a refused caller gets 403, audited, never a 400 or a 404); the service checks again under its locks.
+(``finance.report_key``). The conflicts need ``finance.view`` itself (403 without it, whatever else is held); resolving
+one also needs ``finance.manage`` and a fresh step-up (``finance.report_resolve``). Each write view checks the
+permission first, before it reads the request or looks anything up (a refused caller gets 403, audited, never a 400 or
+a 404); the service checks again under its locks.
 """
 
 from __future__ import annotations
@@ -36,15 +41,17 @@ from rest_framework.views import APIView
 
 from rbac import services as rbac
 
-from . import monthly, report_keys, services
+from . import conflicts, monthly, report_keys, services
 from .exceptions import StaleVersion
 from .models import (
     KEY_READERS,
     READERS,
+    VIEW,
     CommissionTerms,
     Contract,
     ContractVersion,
     MonthlyReport,
+    MonthlyReportCandidate,
     ReportSigningKey,
     version_end,
 )
@@ -53,6 +60,7 @@ from .serializers import (
     CreateContractSerializer,
     EndContractSerializer,
     KeyChangeSerializer,
+    ResolveConflictSerializer,
     TrustKeySerializer,
 )
 
@@ -384,6 +392,137 @@ class ReportKeyRevokeView(_KeyChange):
 
     def change(self, request, pk, data):
         return report_keys.revoke(request.user, pk, version=data.get("version"), request=request._request)
+
+
+# --- conflicting monthly reports (FQ12, decision 44) ------------------------------------------------------------------
+
+
+class _HoldsView(BasePermission):
+    """``finance.view`` itself, for every method: a conflict shows business numbers, and only its holders are alerted.
+    A write then also needs ``finance.manage`` (the service, audited)."""
+
+    def has_permission(self, request, view):
+        return VIEW in rbac.effective_permissions(request.user)
+
+
+class _ConflictView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _HoldsView()]
+
+
+def _side(row, sales: bool) -> dict:
+    data = {
+        "id": str(row.pk),
+        "state": row.state,
+        "server": str(row.server_id),
+        "received_at": row.received_at,
+        "signed_by": row.signer.fingerprint,
+        "payload_sha256": row.payload_sha256,
+    }
+    if sales:  # a client's sales: finance.view AND business_metrics, as for every report (decision 33 (3))
+        data["totals"] = row.totals
+    return data
+
+
+def _conflict_data(user, kept: MonthlyReport) -> dict:
+    candidates = list(
+        MonthlyReportCandidate.objects.for_user(user, VIEW)
+        .filter(client_id=kept.client_id, period=kept.period, version=kept.version)
+        .select_related("signer")
+        .order_by("received_at", "id")
+    )
+    if not candidates:
+        raise NotFound
+    newer = (
+        MonthlyReport.objects.for_user(user, VIEW)
+        .filter(client_id=kept.client_id, period=kept.period, version__gt=kept.version)
+        .exclude(state=MonthlyReport.State.REJECTED)
+        .order_by("-version")
+        .values_list("version", flat=True)
+        .first()
+    )
+    replaced_by = (
+        MonthlyReport.objects.for_user(user, VIEW).filter(supersedes=kept).values_list("pk", flat=True).first()
+    )
+    sales = BUSINESS in rbac.effective_permissions(user)
+    is_open = kept.state != MonthlyReport.State.REJECTED and any(
+        row.state == MonthlyReportCandidate.State.OPEN for row in candidates
+    )
+    return {
+        "id": str(kept.pk),
+        "client": {"id": str(kept.client_id), "name": kept.client.name, "slug": kept.client.slug},
+        "period": f"{kept.period:%Y-%m}",
+        "report_version": kept.version,
+        "state": "open" if is_open else "resolved",
+        "version": conflicts.conflict_version(candidates),
+        "newer_version": newer,  # set: a higher version settled the numbers; only "keep" is left
+        "replaced_by": str(replaced_by) if replaced_by and kept.state == MonthlyReport.State.REJECTED else None,
+        "totals_visible": sales,
+        "kept": _side(kept, sales),
+        "candidates": [_side(row, sales) for row in candidates],
+    }
+
+
+def _kept(user, pk) -> MonthlyReport:
+    row = MonthlyReport.objects.for_user(user, VIEW).select_related("client", "signer").filter(pk=pk).first()
+    if row is None:
+        raise NotFound
+    return row
+
+
+class ConflictListView(_ConflictView):
+    def get(self, request):
+        rows = (
+            MonthlyReportCandidate.objects.for_user(request.user, VIEW)
+            .filter(state=MonthlyReportCandidate.State.OPEN)
+            .order_by("received_at", "id")
+        )
+        groups: dict = {}
+        for row in rows[:1000]:
+            entry = groups.setdefault((row.client_id, row.period, row.version), [0, row.received_at])
+            entry[0] += 1
+        reports = MonthlyReport.objects.for_user(request.user, VIEW).select_related("client")
+        results = []
+        for (client_id, period, version), (count, first) in list(groups.items())[:200]:
+            kept = (
+                reports.filter(client_id=client_id, period=period, version=version)
+                .exclude(state=MonthlyReport.State.REJECTED)
+                .first()
+            )
+            if kept is None:
+                continue
+            results.append(
+                {
+                    "id": str(kept.pk),
+                    "client": {"id": str(kept.client_id), "name": kept.client.name, "slug": kept.client.slug},
+                    "period": f"{period:%Y-%m}",
+                    "report_version": version,
+                    "open_candidates": count,
+                    "first_received_at": first,
+                }
+            )
+        return Response({"results": results})
+
+
+class ConflictDetailView(_ConflictView):
+    def get(self, request, pk):
+        return Response(_conflict_data(request.user, _kept(request.user, pk)))
+
+
+class ConflictResolveView(_ConflictView):
+    def post(self, request, pk):
+        conflicts.may_resolve(request.user, request=request._request)
+        data = _valid(ResolveConflictSerializer, request)
+        try:
+            conflicts.resolve(
+                request.user, pk, choice=data["choice"], version=data.get("version"), request=request._request
+            )
+        except StaleVersion as exc:
+            kept = MonthlyReport.objects.for_user(request.user, VIEW).filter(pk=pk).first()
+            if kept is not None:
+                exc.extra = {"version": _conflict_data(request.user, kept)["version"]}
+            raise
+        return Response(_conflict_data(request.user, _kept(request.user, pk)))
 
 
 @csrf_exempt  # no session, no cookie: the agent's report token is the only credential (design/finance.md §2.1)

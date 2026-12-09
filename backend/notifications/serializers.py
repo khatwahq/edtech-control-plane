@@ -30,6 +30,7 @@ class AlertSerializer(StrictModelSerializer):
             "subject_type",
             "subject_id",
             "text",
+            "link",
             "state",
             "opened_at",
             "last_seen_at",
