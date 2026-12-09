@@ -1048,6 +1048,38 @@ class CreditNote(BaseModel):
         raise InvoiceChangeError("a credit note is never deleted")
 
 
+class ProposalDismissal(BaseModel):
+    """An Owner set aside the suspension proposal of an overdue invoice (design/finance.md §5; PR F6), with a reason
+    (kept here, never audited: it is free text). The proposal comes back ``finance.overdue.RETURN_AFTER_DAYS`` days
+    after ``dismissed_on`` if the invoice is still overdue. Immutable from creation (the model and a database
+    trigger); never deleted."""
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="proposal_dismissals")
+    alert_id = models.UUIDField()  # the proposal alert set aside (notifications owns it)
+    dismissed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    dismissed_on = models.DateField()  # the Cairo day
+    reason = models.CharField(max_length=REASON_MAX)
+
+    objects = ScopedManager.from_queryset(FinanceQuerySet)()
+
+    class Meta:
+        ordering = ["invoice_id", "dismissed_on", "created_at"]
+        constraints = [models.CheckConstraint(condition=~Q(reason=""), name="finance_proposal_dismissal_reason")]
+        indexes = [models.Index(fields=["invoice", "dismissed_on"], name="finance_dismissal_invoice")]
+
+    def __str__(self) -> str:
+        return f"{self.invoice_id} {self.dismissed_on}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise InvoiceChangeError("a dismissal never changes")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise InvoiceChangeError("a dismissal is never deleted")
+
+
 class DocumentCounter(models.Model):
     """The last number given in one gapless series and calendar year (``INV``, ``CN``; design/finance.md §4.2). Locked
     (``SELECT ... FOR UPDATE``) in the issuing transaction, so a failed issue rolls the number back with it."""

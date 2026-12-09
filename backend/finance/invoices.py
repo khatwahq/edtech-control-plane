@@ -21,8 +21,9 @@ amount with a reason added to a draft, the same way.
 
 **Overdue** (``sweep_overdue``, daily): an issued invoice whose ``due_on`` has passed becomes ``overdue``; the API
 exposes ``days_overdue``. Payments carry no invoice link (PR F4), so no invoice is ever marked paid here and the
-sweep cannot tell a paid one: allocation is the owner's to decide (reported with this PR). The warnings and the
-suspension proposal are F6.
+sweep cannot tell a paid one: allocation is the owner's to decide (reported with this PR). The same sweep raises the
+"invoice overdue" warning and, from ``FinanceSettings.overdue_proposal_days``, the suspension proposal
+(``finance.overdue``, PR F6); a void or the credit note that covers the rest clears both in its own transaction.
 
 Audit events carry ids, numbers, hashes, codes and flags: **never an amount** (§7.3).
 
@@ -50,7 +51,7 @@ from fleet.models import Client
 from monitoring.models import BusinessDay
 from rbac import services as rbac
 
-from . import commission, finance_settings, monthly
+from . import commission, finance_settings, monthly, overdue
 from . import monthly_schema as schema
 from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
@@ -744,6 +745,7 @@ def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | Non
         invoice.void_reason_code = reason_code
         invoice.version += 1
         invoice.save()
+        overdue.clear(invoice)  # the warning and the proposal resolve with the void (design/finance.md §5)
         audit.record(
             "finance.invoice_voided",
             actor=actor,
@@ -815,6 +817,8 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         )
         invoice.version += 1
         invoice.save()
+        if overdue.fully_credited(invoice):  # nothing is owed any more: the warning and the proposal resolve
+            overdue.clear(invoice)
         audit.record(
             "finance.credit_note_issued",
             actor=actor,
@@ -843,28 +847,37 @@ def days_overdue(invoice: Invoice, today: date | None = None) -> int:
 
 
 def sweep_overdue(today: date | None = None) -> int:
-    """Daily: every issued invoice whose due date has passed becomes ``overdue``. Nothing is sent here (F6)."""
+    """Daily: every issued invoice whose due date has passed becomes ``overdue`` (the count returned). Then, for every
+    overdue invoice, the day-1 warning and, from ``FinanceSettings.overdue_proposal_days`` (read now), the
+    suspension proposal (``finance.overdue.raise_alerts``): each opened once per invoice, never an amount."""
     today = today or cairo_today()
+    proposal_days = finance_settings.current().overdue_proposal_days
     moved = 0
     # guard: unscoped-ok: system sweep by the beat; nothing is shown
-    due = list(Invoice.objects.filter(status=Status.ISSUED, due_on__lt=today).values_list("pk", flat=True))
+    due = list(Invoice.objects.filter(status__in=LIVE, due_on__lt=today).values_list("pk", flat=True))
     for pk in due:
         with transaction.atomic(), audit.batch():
             # guard: unscoped-ok: the invoice the sweep found, locked
-            invoice = Invoice.objects.select_for_update().filter(pk=pk, status=Status.ISSUED).first()
+            invoice = Invoice.objects.select_for_update().filter(pk=pk, status__in=LIVE).first()
             if invoice is None:
                 continue
-            invoice.status = Status.OVERDUE
-            invoice.version += 1
-            invoice.save()
-            audit.record(
-                "finance.invoice_overdue",
-                actor=audit.SYSTEM,
-                target_type="invoice",
-                target_id=invoice.pk,
-                details={"invoice_id": str(invoice.pk), "client_id": str(invoice.client_id), "number": invoice.number},
-            )
-            moved += 1
+            if invoice.status == Status.ISSUED:
+                invoice.status = Status.OVERDUE
+                invoice.version += 1
+                invoice.save()
+                audit.record(
+                    "finance.invoice_overdue",
+                    actor=audit.SYSTEM,
+                    target_type="invoice",
+                    target_id=invoice.pk,
+                    details={
+                        "invoice_id": str(invoice.pk),
+                        "client_id": str(invoice.client_id),
+                        "number": invoice.number,
+                    },
+                )
+                moved += 1
+            overdue.raise_alerts(invoice, today=today, proposal_days=proposal_days)
     return moved
 
 

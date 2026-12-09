@@ -28,6 +28,11 @@ ALERT_READERS = ("alerts.view", "alerts.ack")
 # so an operator never sees a client's payment state). Such an alert is shown in-app and emailed only to them, never to
 # the other alert readers, and never sent to Telegram (one shared chat that no permission can narrow; FQ11).
 AUDIENCES = ("finance.view",)
+# An alert for Owners alone (the suspension proposal, design/finance.md §5): no permission reaches it, whatever a person
+# holds (alerts.view, finance.view, every other one); only the Owner role does. Not a permission key (no dot), so it can
+# never be granted, and it is never sent to Telegram either.
+OWNERS = "owners"
+ALL_AUDIENCES = (*AUDIENCES, OWNERS)
 KIND_PATTERN = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
 # an alert's link: a path of this panel, never "//", another host, a query or a fragment
 LINK_PATTERN = r"^/[a-z0-9_-][a-z0-9/_-]{0,198}$"
@@ -61,7 +66,7 @@ class Alert(BaseModel):
     subject_id = models.UUIDField(null=True, blank=True)  # the server's or client's id; empty for the panel
     dedupe = models.CharField(max_length=200)
     text = models.CharField(max_length=MAX_TEXT)
-    audience = models.CharField(max_length=64, blank=True, default="")  # "": every alert reader; else AUDIENCES
+    audience = models.CharField(max_length=64, blank=True, default="")  # "": every alert reader; else ALL_AUDIENCES
     # a panel path where the condition is handled (e.g. "/finance/conflicts/<id>"), or "": the caller's, never a URL
     link = models.CharField(max_length=200, blank=True, default="")
     opened_at = models.DateTimeField(default=timezone.now)
@@ -97,7 +102,7 @@ class Alert(BaseModel):
             ),
             models.CheckConstraint(condition=Q(kind__regex=KIND_PATTERN), name="notifications_alert_kind_shape"),
             models.CheckConstraint(
-                condition=Q(audience__in=["", *AUDIENCES]), name="notifications_alert_audience_known"
+                condition=Q(audience__in=["", *ALL_AUDIENCES]), name="notifications_alert_audience_known"
             ),
             models.CheckConstraint(
                 condition=Q(link="") | Q(link__regex=LINK_PATTERN), name="notifications_alert_link_is_a_panel_path"

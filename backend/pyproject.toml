@@ -99,6 +99,12 @@ forbidden_modules = ["features", "remote", "deployments", "socket", "ssl", "http
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "finance never suspends a client, not even indirectly (design/finance.md §5; PR F6): no import chain from finance reaches the suspend service (features.suspension, PR 3i), the features signer or anything that drives them; finance raises a proposal to the Owners and a person uses the Suspend action. (The contract above already forbids finance importing any of features directly; fleet.services, which finance uses for the contract dates, reads features.models' signing requests and is allowed.)"
+type = "forbidden"
+source_modules = ["finance"]
+forbidden_modules = ["features.suspension", "features.signer", "features.signing", "features.services", "features.views", "features.tasks", "features.urls"]
+
+[[tool.importlinter.contracts]]
 name = "cryptography only in vault.services (AES-GCM), remote.keys (SSH keys), features.signer (the only module with the Ed25519 signing API for features files; decision 36) and finance.report_signature (Ed25519 verification of the monthly report, never signing; design/finance.md §2.3)"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance"]

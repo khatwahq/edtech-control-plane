@@ -580,3 +580,14 @@ _register(
     "invoice_number", "snapshot_sha256",
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
+
+# --- finance: the suspension proposal (design/finance.md §5, §7.3; PR F6) ---------------------------------------------
+# Ids, the number and day counts: NEVER an amount, and never the dismissal's reason (free text, kept on its row).
+_register(
+    "finance.suspension_proposal_opened", "Suspension proposal raised to the Owners (an invoice long overdue)",
+    "invoice_id", "client_id", "number", "days_overdue", "alert_id",
+)  # fmt: skip
+_register(
+    "finance.suspension_proposal_dismissed", "Suspension proposal dismissed by an Owner", "invoice_id", "client_id",
+    "number", "alert_id", "dismissal_id", "returns_on",
+)  # fmt: skip

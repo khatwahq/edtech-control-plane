@@ -72,6 +72,19 @@ describe("Clients page: gating", () => {
     expect(banner).toHaveClass("h-32");
     expect(banner!.querySelector("img")).not.toBeNull();
   });
+
+  it("a client's own path (an alert's link) opens the Clients page with its sheet", async () => {
+    const { router } = renderApp("/clients/c1", VIEW, serve());
+    expect(await screen.findByRole("dialog", { name: "Client A" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/clients");
+    expect(router.state.location.search).toBe("?client=c1");
+  });
+
+  it("a client's own path grants nothing: without a clients permission, no data", async () => {
+    const { fetch } = renderApp("/clients/c1", meWith("servers.view"), serve());
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
+  });
 });
 
 describe("Clients page: the business source warning", () => {

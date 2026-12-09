@@ -62,4 +62,10 @@ urlpatterns = [
         invoice_views.InvoiceCreditView.as_view(),
         name="finance-invoice-credit-notes",
     ),
+    # the suspension proposal (PR F6): only ever set aside by an Owner; nothing here suspends a client
+    path(
+        "finance/suspension-proposals/<uuid:pk>/dismiss/",
+        invoice_views.ProposalDismissView.as_view(),
+        name="finance-proposal-dismiss",
+    ),
 ]
