@@ -161,6 +161,14 @@ describe("Resolve conflict: Use this version", () => {
     expect(await screen.findByText("Resolved")).toBeVisible();
     expect(screen.getByText("A candidate was chosen: it now counts for this version.")).toBeVisible();
     expect(screen.queryByRole("button", { name: /Use this version/ })).toBeNull();
+    // the chosen report carries the crown and the highlight now, and the stat names it; the old kept one does not
+    const chosen = screen.getByRole("heading", { name: "Candidate 1" }).closest("div.rounded-xl");
+    const old = screen.getByRole("heading", { name: "Kept report" }).closest("div.rounded-xl");
+    expect(chosen).toHaveClass("border-primary");
+    expect(old).not.toHaveClass("border-primary");
+    expect(screen.getByText("Counts now")).toBeVisible();
+    expect(screen.getByText(/A finance manager has chosen the report that counts\./)).toBeVisible();
+    expect(screen.queryByText(/The kept report counts until/)).toBeNull();
   });
 
   it("keeping the first report sends the choice kept", async () => {

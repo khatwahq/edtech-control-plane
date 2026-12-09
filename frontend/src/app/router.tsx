@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, packageManagers, releaseReaders, roleReaders, serverReaders,
+  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, packageManagers, releaseReaders, roleReaders, serverReaders,
   staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -61,7 +61,7 @@ export const routes: RouteObject[] = [
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
               { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
               { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },
-              { path: "alerts", element: <RequirePermission anyOf={alertReaders}><AlertsPage /></RequirePermission> },
+              { path: "alerts", element: <RequirePermission anyOf={alertPageReaders}><AlertsPage /></RequirePermission> },
               // Business (decision 21): clients.business_metrics only, no server or client permission needed
               { path: "business", element: <RequirePermission anyOf={businessReaders}><BusinessPage /></RequirePermission> },
               // the sales CRM (phase 4): crm.view or crm.manage, as the API asks

@@ -211,8 +211,10 @@ export function ConflictPage() {
   const columns = columnsOf(data);
   const rows = rowsOf(columns, data.totals_visible);
   const differing = rows.filter(differs).length;
-  const template = { gridTemplateColumns: `200px repeat(${columns.length}, minmax(220px, 1fr))` };
+  const template = { gridTemplateColumns: `minmax(120px, 200px) repeat(${columns.length}, minmax(220px, 1fr))` };
   const outdated = data.newer_version !== null;
+  // the report that counts for this version: the kept one while the conflict is open, then the one chosen
+  const counting = open ? columns[0]! : columns.find((column) => column.side.state === "chosen" || column.side.state === "accepted") ?? columns[0]!;
 
   return (
     <section className="container my-5 min-w-0">
@@ -246,8 +248,8 @@ export function ConflictPage() {
           </div>
           <p className="mt-4 pt-4 border-t border-gray-100 text-sm text-gray-600">
             {data.candidates.length === 1 ? "Two different reports claim" : `${columns.length} different reports claim`} this
-            version: a broken agent or a forged report. The kept report counts until a finance manager chooses. Nothing
-            closes this conflict by itself.
+            version: a broken agent or a forged report.{" "}
+            {open ? "The kept report counts until a finance manager chooses. Nothing closes this conflict by itself." : "A finance manager has chosen the report that counts."}
           </p>
           {data.invoiced && (
             <p className="mt-2 text-sm text-amber-700">This month is already invoiced. A choice here never changes the invoice.</p>
@@ -266,7 +268,7 @@ export function ConflictPage() {
 
       <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Stat icon={Users} tone="bg-primary/10 text-primary" label="Reports compared">{columns.length}</Stat>
-        <Stat icon={Crown} tone="bg-green-100 text-green-600" label="Kept report">#{short(data.kept.payload_sha256)}</Stat>
+        <Stat icon={Crown} tone="bg-green-100 text-green-600" label={open ? "Kept report" : "Counts now"}>#{short(counting.side.payload_sha256)}</Stat>
         <Stat icon={Hash} tone="bg-amber-100 text-amber-600" label="Differing fields">{differing}</Stat>
       </div>
 
@@ -286,14 +288,15 @@ export function ConflictPage() {
             The totals are a client's sales: they are shown only with the business metrics permission as well.
           </p>
         )}
+        <p className="mb-2 text-xs text-gray-500 lg:hidden">Scroll sideways to see every report and its button.</p>
         <div className="border rounded-xl overflow-x-auto bg-white">
           <div className="grid divide-x bg-gray-50 border-b" style={template}>
             <div className="p-3" />
             {columns.map((column) => (
               <div key={column.choice} className="p-3">
-                <div className={cn("rounded-xl p-4 border-2", column.kept ? "border-primary bg-primary/5" : "border-gray-200 bg-white")}>
+                <div className={cn("rounded-xl p-4 border-2", column === counting ? "border-primary bg-primary/5" : "border-gray-200 bg-white")}>
                   <div className="flex items-center gap-3 mb-3">
-                    {column.kept ? <Crown className="h-6 w-6 text-yellow-500" aria-hidden="true" /> : <div className="w-6 h-6 rounded-full bg-gray-300" aria-hidden="true" />}
+                    {column === counting ? <Crown className="h-6 w-6 text-yellow-500" aria-hidden="true" /> : <div className="w-6 h-6 rounded-full bg-gray-300" aria-hidden="true" />}
                     <div className="flex-1 min-w-0">
                       <h3 className="font-bold text-gray-900 truncate">{column.title}</h3>
                       <p className="text-xs text-gray-500">{STATE_TEXT[column.side.state] ?? column.side.state}</p>

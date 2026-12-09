@@ -36,6 +36,12 @@ function serve(overrides: (request: Request, url: URL) => Response | undefined |
 }
 
 describe("Alerts page", () => {
+  it("opens for a finance reader without an alerts permission, as the API does for an alert audience", async () => {
+    renderApp("/alerts", meWith("finance.view"), serve());
+    expect(await screen.findByRole("heading", { name: "Alerts", level: 2 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Alerts" })).toBeInTheDocument();
+  });
+
   it("is closed without an alerts permission, even on a direct URL", async () => {
     const { fetch } = renderApp("/alerts", meWith("servers.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
