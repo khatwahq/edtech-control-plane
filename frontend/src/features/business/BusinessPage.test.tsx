@@ -107,7 +107,8 @@ describe("Business numbers", () => {
     renderApp("/business", meWith("clients.business_metrics"), serve());
     const banner = (await screen.findByRole("heading", { name: "Business numbers", level: 2 })).closest("section");
     expect(banner).not.toHaveAttribute("data-variant");
-    expect(banner).toHaveClass("h-32");
+    // the usual height at least; it grows to fit the subtitle on a narrow screen
+    expect(banner).toHaveClass("min-h-32");
     expect(banner!.querySelector("img")).not.toBeNull();
   });
 
