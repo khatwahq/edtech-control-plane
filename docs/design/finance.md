@@ -1,4 +1,4 @@
-# Finance (phase "Revenue"): design note (status: proposal, 2026-12-08)
+# Finance (phase "Revenue"): design note (status: accepted with the owner's answers, 2026-12-09)
 
 This note designs the panel's finance work: the client's contract and plan, the signed monthly transactions report
 from each platform, Khatwa's commission, invoices, payments, the overdue rule and its link to suspension, and the
@@ -6,6 +6,9 @@ revenue dashboard. It adds no code. Every money rule or business definition that
 as options with a recommendation, and is collected in §10 (the owner questions, also in the Supervisor's
 `QUESTIONS.md` under "For Moataz (morning, 9 Dec): FINANCE"). The parts that do not depend on an answer are marked
 **neutral** in §8 and can be built meanwhile.
+
+**The owner's answers (2026-12-09, decisions 41, 42, 44 and 45) are in §11.** Where §11 and an earlier section
+differ, §11 wins; the earlier text stays to show the options weighed.
 
 The scope, from the Supervisor (2026-12-08):
 
@@ -342,6 +345,7 @@ applies. Until the platform reports refunds, the draft shows "refunds not measur
   corrected after invoicing (§2.4) or a month older than 13 months (§2.5). Audited.
 - **Tax** lines are off until FQ5 is answered (a tax line kind exists; no rate exists).
 - A person reviews and **issues** (step-up). The job never issues.
+- **Answered (§11):** no tax line at all while Khatwa is not tax-registered; issuing is on.
 
 ### 4.2 Numbering (FQ5)
 
@@ -350,7 +354,8 @@ given **at issue** (drafts have no number), from a counter row per (series, year
 failed issue never burns a number; a void keeps its number. Whether Egyptian law requires gapless numbering, a
 specific format, the tax registration number, or issuing through the Egyptian Tax Authority's e-invoicing system is
 not known to this note: FQ5 asks the owner to confirm with the accountant **before the first invoice is issued**.
-Until then F5 can build and test everything, and issuing stays off by a code flag.
+Until then F5 can build and test everything, and issuing stays off by a code flag. **Answered (§11, decision 42):**
+format (1), issuing on, no tax line; the flag stays only to switch issuing off if the accountant later says so.
 
 ### 4.3 What an issued invoice is
 
@@ -380,9 +385,8 @@ contacts are personal data, decision 20).
 ### 4.5 Due date and the overdue rule (FQ7)
 
 `due_on = issued_on + payment_terms_days` of the contract version. Overdue from the day after `due_on` while not paid.
-Recommendation: **14 days** of payment terms, and a suspension proposal after **30 days** overdue (§5). Both are
-contract and settings values with no default until answered: without payment terms an issued invoice has no due date
-and never becomes overdue.
+Recommendation: **14 days** of payment terms, and a suspension proposal after **30 days** overdue (§5). **Answered
+(§11):** both live in panel Settings with the defaults 14 and 30; a contract version may set its own payment terms.
 
 ## 5. The link to suspension (a proposal only)
 
@@ -492,11 +496,11 @@ the owner approves before and after screenshots.
 | F2 | **Monthly report ingest**: schema `edtech-monthly/1` and the vector, `/hooks/monthly/` (edge route, endpoint guard), `ReportSigningKey` with pending/trust/retire/revoke, `MonthlyReport`, the version rules, the `BusinessDay` check, missing and conflict alerts, `finance_verify_reports` | no | yes (the signature choice is this note's, §2.3) | F1; platform M1, M2 for real data |
 | F3 | **Server cost history**: `ServerCostChange` from the cost endpoint, backfill, `ServerCostMonth` job, `FxRate` table (empty) | no | yes | F1 |
 | F4 | **Payments**: record, reversal, duplicate checks (§9.3), allocation decision | no | yes | F1 |
-| F5 | **Invoices**: draft generation, the commission calculators for all four models (used only when terms exist), adjustments, credit notes, void, gapless counters, snapshot and its hash, `finance_verify_invoices`, overdue sweep. **Issuing stays off** (a code flag) until FQ5 is answered | no | mostly: numbering format, tax and issuing wait for FQ5; payment terms for FQ7 | F1, F2, F4 |
+| F5 | **Settings and invoices** (re-scoped by §11): `FinanceSettings` (the default commission terms, payment terms 14, overdue-proposal days 30), the per-client choice of terms, the commission calculators (flat, minimum-or-percent, percent, the student-band share), draft generation, adjustments, credit notes, void, gapless counters, issuing, snapshot and its hash, `finance_verify_invoices`, overdue sweep; **the Settings screen** (finance defaults) and the permission grant check | **yes** (Settings) | yes (FQ14 only decides the band model's student count; until then that model gives no line) | F1, F2, F4 |
 | F6 | **Overdue alerts and the suspension proposal**, the recipient permission on alert kinds, dismissal | no | the mechanism yes; N days waits for FQ7 (no default: no proposal until set) | F5, 3a |
 | F7 | **The client's finance page**: tabs Contract, Plan, Servers, Releases, Transactions, Invoices, Payments; record-payment and issue dialogs with step-up | **yes** | yes | F1–F5 |
 | F8 | **Revenue dashboard** | **yes** | per-currency yes; the converted margin waits for FQ4 | F3, F5 |
-| F9 | **Invoice delivery** | depends on FQ6 (email template: a screenshot of the email) | **no**: waits for FQ6 (and FQ5 if a PDF is needed) | F5 |
+| F9 | **Invoice delivery**: an email whose body is the invoice (§11, FQ6 (1)) | yes (a screenshot of the email) | yes | F5 |
 
 **Platform PRs** (the platform repository's own, proposed here):
 
@@ -583,3 +587,76 @@ Each is also in `QUESTIONS.md` under "For Moataz (morning, 9 Dec): FINANCE", wit
 | FQ9 | An audit right in the contract against under-reporting by a server's root | yes, a clause in new contracts |
 | FQ10 | Confirm three choices this note made: the minimum is pro-rated by days in a partial month (§3.2); payments are immutable from creation (a reversal row instead; DATA_MODEL said editable for 24 h); the planned `commercial` app becomes `finance`, and contracts and payments move from phase 4 to the Revenue phase | confirm all three |
 | FQ11 | Finance critical alerts (report conflict) go to Telegram: decision 12's examples are technical; confirm business alerts may go there too | yes, to Owners only |
+
+## 11. The owner's answers (Moataz, 2026-12-09, through the Supervisor)
+
+These replace the recommendations above where they differ. Decision numbers are in docs/DECISIONS.md.
+
+### 11.1 Commission (FQ1, FQ2; decision 41)
+
+- **Per client, with a default.** The commission model is chosen per contract version (`CommissionTerms`, §1.1). A new
+  contract version starts from the **default terms in panel Settings**. The default is copied, so a later change to
+  Settings never changes a signed version. It can be edited per contract. **No number lives in code or a migration**:
+  the default starts empty, and the Owner enters it on the Settings screen (FQ14 c).
+- **The models offered:**
+  1. **Student-band revenue share (new; the owner's default).** The month's base (§3.2: gross paid orders from the
+     accepted report) times the rate of the band the client's student count falls in. The WHOLE base is taken at that
+     one rate; a band is not marginal. Bands are a list of `{from_students, rate_bp}`, at most 10, strictly increasing,
+     each band starting at its lower number (FQ14 b).
+     - A band whose rate is empty means "negotiated per contract". A client in that band gets no commission line until
+       its contract sets a rate.
+     - The owner's example: from 1 → 10 %, from 10,000 → 8 %, from 50,000 → 5 %, from 100,000 → per contract.
+  2. **Flat** monthly fee (FQ1 (2)).
+  3. **Minimum-or-percent**, `max(minimum, base × rate)` (FQ1 (4)).
+  4. **Percent** (FQ1 (1)) stays as a special case: a minimum of zero.
+  - Marginal tiers by amount (§3.1 C) are not offered. The `tiered` value of `CommissionTerms.model` is replaced by
+    `student_band`.
+- **The student count (FQ14 open):**
+  - which count picks the band is the owner's answer to FQ14 a;
+  - until then the count source is a Settings choice with **no default**, and a student-band contract gives no
+    commission line, with the reason "student count source not chosen" (§3.3's rule);
+  - the count comes from the agent's daily business report (decision 33): `students_total` or `active_30d` on the
+    month's last reported day;
+  - a month with no reported day gives no line, with the reason "student count missing".
+- **Base:** paid online orders only (FQ2 (1)).
+
+### 11.2 Settings (decision 41)
+
+`FinanceSettings` (one row; `finance.manage` with step-up to change; audited with the old and new values of the
+non-money fields only, and never an amount or a rate in the audit):
+
+| Field | Default |
+| --- | --- |
+| default commission terms (model, bands, rate, minimum, currency) | empty |
+| student count source (FQ14) | empty |
+| payment terms (days) | 14 |
+| overdue days before a suspension proposal | 30 |
+
+The 14 and 30 are the owner's numbers (FQ7). A contract version may set its own payment terms. Otherwise the Settings
+value at issue time is copied onto the invoice.
+
+### 11.3 Invoices, tax and delivery (FQ5 changed 10:50, FQ6; decision 42)
+
+- **No tax line:** Khatwa is not tax-registered. The tax line kind is removed.
+- **Invoices are issued:** `INV-<year>-0001` and `CN-<year>-0001`, gapless per calendar year, numbered at issue. A void
+  keeps its number.
+- **Delivery:** an email whose body is the invoice, with no PDF and no attachment (FQ6 (1); F9).
+- If the accountant later requires otherwise, the issuing flag switches issuing off. It is on from F5.
+
+### 11.4 The other answers
+
+- **FQ3:** refunds reduce the month they are made in, never below zero (§3.4). Platform refunds come later.
+- **FQ4:** invoice in the contract's currency, with a monthly rate entered by hand (§6.3).
+- **FQ8:** the finance permissions are normal grantable permissions. At install, only the Owner has them; the Owner
+  grants them to anyone through the users screen. F5 adds a test that each finance permission can be granted there.
+- **FQ9:** an audit-right clause in new contracts. This is contract text; nothing is built.
+- **FQ10:** all three choices confirmed.
+- **FQ11:** finance critical alerts (a report conflict) may go to Telegram, to the Owners' channel. F2 sends none
+  today; a small follow-up PR adds it.
+- **FQ12 (decision 44):** a "Resolve conflict" screen.
+  - It shows both report versions side by side.
+  - A `finance.manage` person picks the right one, with step-up, and the choice is audited.
+  - There is no automatic close.
+- **FQ13 (decision 45):** warn on a duplicate payment by kind plus reference, with references compared ignoring case
+  and spaces. Refunds match on kind, not on amount.
+
