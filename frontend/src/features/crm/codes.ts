@@ -23,6 +23,29 @@ export const CRM_REFUSAL_TEXT: Record<string, string> = {
   throttled: "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.",
 };
 
+/**
+ * Every code the Pipeline settings' API refuses a write with (backend crm/pipeline.py), in plain words; a test reads
+ * that file too. The CRM's general words (crmErrorText) speak of a lead, so these come first on the settings screens.
+ */
+export const PIPELINE_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "You need the permission to configure the pipeline (pipeline.configure).",
+  not_found: "It no longer exists. Reload the page.",
+  invalid_name: "Give it a name (at most 60 characters for a stage, 80 for a lost reason or a source).",
+  name_taken: "Another one in this list already has this name.",
+  list_full: "This list is full (50). Deactivate one you no longer use instead of adding another.",
+  system_stage: "Converted and Lost are system stages: they can be renamed and recoloured, never deactivated.",
+  last_open_stage: "The pipeline needs at least one active open stage: activate another one first.",
+  last_lost_reason: "At least one lost reason must stay active: activate another one first.",
+  order_mismatch: "The list changed while you were moving it. It has been reloaded: move it again.",
+  stale_version: "Someone else changed this meanwhile, so nothing was saved. It has been reloaded: check it and try again.",
+  version_required: "This page is out of date. Reload it and try again.",
+};
+
+export function pipelineErrorText(error: unknown): string {
+  const code = (error as Partial<ApiError> | null)?.code;
+  return code && Object.hasOwn(PIPELINE_REFUSAL_TEXT, code) ? PIPELINE_REFUSAL_TEXT[code]! : describeApiError(error);
+}
+
 /** The sentence for a refusal of a CRM request: the CRM's own words first, then the panel's usual ones. */
 export function crmErrorText(error: unknown): string {
   const code = (error as Partial<ApiError> | null)?.code;

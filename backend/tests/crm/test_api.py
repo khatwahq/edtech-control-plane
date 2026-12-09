@@ -29,7 +29,7 @@ def _routes(prospect, assignee):
     v = {"version": 1}
     readers = {"crm.view", "crm.manage"}
     return [
-        ("get", "/api/crm/options/", None, readers | {"crm.assign"}),
+        ("get", "/api/crm/options/", None, readers | {"crm.assign", "pipeline.configure"}),
         ("get", "/api/crm/prospects/", None, readers),
         ("post", "/api/crm/prospects/", {"name": "Prospect New"}, {"crm.manage"}),
         ("get", f"/api/crm/prospects/{p}/", None, readers),
@@ -83,8 +83,8 @@ def test_no_crm_route_takes_a_contact_in_its_url():
 
     paths = [path for path, _ in _walk(get_resolver().url_patterns) if "crm/" in path]
     # C1: 10; C2: 8 (timeline, activities, notes, follow-ups and their actions); C3: 2; C5: 3 (counts, reminders,
-    # reminded)
-    assert len(paths) == 23
+    # reminded); C7: 9 (add, edit and reorder for stages, lost reasons and sources)
+    assert len(paths) == 32
     assert [path for path in paths if any(word in path for word in ("phone", "whatsapp", "email"))] == []
 
 

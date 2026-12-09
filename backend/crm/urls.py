@@ -5,6 +5,24 @@ from . import views
 # No DELETE route: a prospect is lost, converted or (PR C8) erased, never deleted.
 urlpatterns = [
     path("crm/options/", views.OptionsView.as_view(), name="crm-options"),
+    # PR C7: the pipeline's settings (pipeline.configure): add, edit (rename, recolour, (de)activate), reorder
+    *[
+        route
+        for name in views.PIPELINE_LISTS
+        for route in (
+            path(f"crm/pipeline/{name}/", views.PipelineCreateView.as_view(list_name=name), name=f"crm-{name}"),
+            path(
+                f"crm/pipeline/{name}/order/",
+                views.PipelineOrderView.as_view(list_name=name),
+                name=f"crm-{name}-order",
+            ),
+            path(
+                f"crm/pipeline/{name}/<uuid:pk>/",
+                views.PipelineDetailView.as_view(list_name=name),
+                name=f"crm-{name}-detail",
+            ),
+        )
+    ],
     path("crm/prospects/", views.ProspectListView.as_view(), name="crm-prospects"),
     # PR C3: the list's pill counts and the assignee picker
     path("crm/prospects/counts/", views.ProspectCountsView.as_view(), name="crm-prospects-counts"),
