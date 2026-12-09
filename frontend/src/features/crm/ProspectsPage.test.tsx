@@ -78,7 +78,7 @@ describe("Leads list: columns, pills and counts", () => {
     expect(within(row).getByText("New")).toBeVisible();
   });
 
-  it("below 1600 px Source, Subject and Created start hidden, so the list fits; the Columns menu shows them again", async () => {
+  it("below 1600 px Source, Subject, Last activity and Created start hidden, so the list fits; the Columns menu shows them again", async () => {
     const user = userEvent.setup();
     const widths: string[] = [];
     vi.stubGlobal("matchMedia", (query: string) => {
@@ -90,8 +90,8 @@ describe("Leads list: columns, pills and counts", () => {
       const table = await screen.findByRole("table", { name: "Leads" });
       await within(table).findByRole("link", { name: "Sample Prospect 1" });
       const headers = () => within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
-      expect(headers().some((header) => header.includes("Source") || header.includes("Subject") || header.includes("Created"))).toBe(false);
-      for (const name of ["Name", "Brand", "Stage", "Assignee", "Next follow-up", "Last activity", "Actions"]) {
+      expect(headers().some((header) => header.includes("Source") || header.includes("Subject") || header.includes("Created") || header.includes("Last activity"))).toBe(false);
+      for (const name of ["Name", "Brand", "Stage", "Assignee", "Next follow-up", "Actions"]) {
         expect(headers().some((header) => header.includes(name))).toBe(true);
       }
       expect(widths).toContain("(max-width: 1599px)");
@@ -100,6 +100,7 @@ describe("Leads list: columns, pills and counts", () => {
       expect(source).not.toBeChecked();
       expect(screen.getByRole("menuitemcheckbox", { name: "Subject" })).not.toBeChecked();
       expect(screen.getByRole("menuitemcheckbox", { name: "Created" })).not.toBeChecked();
+      expect(screen.getByRole("menuitemcheckbox", { name: "Last activity" })).not.toBeChecked();
       expect(screen.getByRole("menuitemcheckbox", { name: "Next follow-up" })).toBeChecked();
       await user.click(source);
       await user.click(screen.getByRole("menuitemcheckbox", { name: "Subject" }));
