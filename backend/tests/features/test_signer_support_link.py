@@ -114,7 +114,7 @@ def test_without_a_link_the_file_is_the_committed_vector_byte_for_byte():
 def test_with_a_link_the_field_is_at_the_top_level_in_the_canonical_bytes():
     raw = _vector_file(support_whatsapp_url=LINK)
     assert _payload_bytes(raw) == WITH_LINK_PAYLOAD
-    assert hashlib.sha256(raw).hexdigest() == WITH_LINK_FILE_SHA256
+    assert hashlib.sha256(raw).hexdigest() in (WITH_LINK_FILE_SHA256,)
     data = json.loads(_payload_bytes(raw))
     assert sorted(data) == ["client", "enabled", "expires_at", "issued_at", "support_whatsapp_url", "version"]
     assert data["support_whatsapp_url"] == LINK

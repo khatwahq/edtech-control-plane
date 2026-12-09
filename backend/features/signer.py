@@ -54,15 +54,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
-from fleet.models import Client
-from fleet.validators import SUPPORT_WHATSAPP, SUPPORT_WHATSAPP_MAX_LENGTH
+from fleet.models import SUPPORT_WHATSAPP_MAX_LENGTH, Client, validate_support_whatsapp_url
 from rbac import services as rbac
 from vault import services as vault
 
@@ -273,9 +272,13 @@ def support_link_of(client: Client) -> tuple[str | None, str]:
     value = client.support_whatsapp_url
     if value is None or value == "":
         return None, LINK_NOT_SET
-    if isinstance(value, str) and len(value) <= SUPPORT_WHATSAPP_MAX_LENGTH and SUPPORT_WHATSAPP.match(value):
-        return value, LINK_INCLUDED
-    return None, LINK_OMITTED_INVALID
+    if not isinstance(value, str) or len(value) > SUPPORT_WHATSAPP_MAX_LENGTH:
+        return None, LINK_OMITTED_INVALID
+    try:
+        validate_support_whatsapp_url(value)  # the model's own validator: SUPPORT_WHATSAPP, the agreed rule
+    except ValidationError:
+        return None, LINK_OMITTED_INVALID
+    return value, LINK_INCLUDED
 
 
 def _envelope(fmt: str, signature: bytes, payload: bytes) -> bytes:
