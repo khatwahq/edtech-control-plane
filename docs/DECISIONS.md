@@ -248,18 +248,18 @@ own list; that number is given in brackets. References in the code and docs use 
 45. **Payment duplicate checks** (decided by the Supervisor under the owner's delegation, 2026-12-09; FQ13). A
     payment warns on a duplicate by kind plus reference, with references compared ignoring case and spaces. Refunds
     match on kind, not on amount.
-46. **The panel's first server is run as our own** (owner, through the Supervisor, 2026-12-09, 13:39). The panel
-    went live on a temporary host that also serves other sites (proxy mode, deploy/RUNBOOK-shared-server.md). The
+46. **The panel's first server is run as our own** (owner, through the Supervisor, 2026-12-09, 13:39). The panel went
+    live on a temporary host that also serves other sites (proxy mode, deploy/RUNBOOK-shared-server.md). The
     restrictions first recommended while it lives there are lifted: it may sign features files, register production
     client servers and hold real CRM contacts. The risks stay accepted, not removed: anyone with root or the docker
     group on that host can read `deploy/.env` (the KEKs) and the database, and the kernel, Docker daemon and nginx are
     shared with the other sites. One gate is NOT lifted: in proxy mode any local process on that host can send its own
     `X-Forwarded-For` (SECURITY_AND_PERMISSIONS.md, "Shared server"), which gets around the login lockout, the per-IP
-    throttles and `PANEL_ALLOWED_IPS`. The fix recorded under "Before first real use" in PHASES.md (a secret header
-    from host nginx that the edge requires, or a unix socket only nginx can open) stays required before any real use: real CRM
-    contacts, a production client server, or a features file signed for a client. After the move to the panel's own server, rotating DATA_KEK
-    and SSH_KEK, replacing the panel's SSH key on every server it reached (BREAK_GLASS.md §4, §5) and a new SIGN_KEK
-    stay recommended.
+    throttles and `PANEL_ALLOWED_IPS`. The fix recorded under "Before first real use" in PHASES.md (a secret header from
+    host nginx that the edge requires, or a unix socket only nginx can open) stays required before any real use: real
+    CRM contacts, a production client server, or a features file signed for a client. After the move to the panel's own
+    server, rotating DATA_KEK and SSH_KEK, replacing the panel's SSH key on every server it reached (BREAK_GLASS.md §4,
+    §5) and a new SIGN_KEK stay recommended.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
