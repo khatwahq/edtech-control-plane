@@ -254,6 +254,39 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
     assert "payment (DEMO-SEED-PAY-0002)" in out
 
 
+def test_seeded_stable_releases_carry_a_made_up_release_json_and_a_marked_fake_signature(seeded):
+    """P10: the seed's own stable releases get a pair (the mirror job writes it for real ones), marked as made up, the
+    signature a fake that verifies nothing, stored ``signature_unverified``; a second run leaves it as it is."""
+    import hashlib
+
+    from releases import release_signature
+    from releases.models import Release
+    from tests.releases.signing import TestKey
+
+    ours = Release.objects.filter(html_url__startswith=panel_demo.RELEASE_URL)  # guard: unscoped-ok: test
+    stable = [row for row in ours if not row.prerelease]
+    assert stable and all(row.release_json is not None for row in stable)
+    assert all(row.release_json is None for row in ours if row.prerelease)
+    for row in stable:
+        body, sig = bytes(row.release_json), bytes(row.release_json_sig)
+        data = json.loads(body)
+        assert data["version"] == row.tag and data["stable"] is True and data["demo_seed"] == panel_demo.MARK
+        # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+        assert row.release_json_sha256 == hashlib.sha256(body).hexdigest()
+        # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+        assert row.release_signature == "signature_unverified" and b"FAKE" in base64_body(sig)
+        assert not release_signature.verify(TestKey().public, body, sig)
+    before = snapshot(stable)
+    run()
+    assert snapshot(stable) == before
+
+
+def base64_body(armored: bytes) -> bytes:
+    import base64
+
+    return base64.b64decode(b"".join(armored.splitlines()[1:-1]))
+
+
 def test_the_seed_session_is_revoked_and_staff_cannot_sign_in(seeded):
     from accounts.models import StaffUser, UserSession
 

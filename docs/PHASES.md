@@ -287,9 +287,13 @@ Left:
 - **P5 (not shipped): deploy.sh's own downgrade guard.** The panel refuses a downgrade (`downgrade`, from the higher of
   the recorded and the reported version); deploy.sh only checks the features floor (exit 4). When P5 ships, map its
   exit code.
-- **P10 (not shipped): signed `release.json` on stdin.** stdin is the registry password line only. Every deploy to a
-  `live` client is refused (`live_gate_closed`) until P10 and PR 3j; rule 11 (`deploy.approve`, the second approver)
-  comes with them. `deploy.approve` is registered but nothing checks it yet.
+- **P10: signed `release.json` on stdin (the panel's side built, GAP 8).** The platform shipped it (deploy.sh's
+  frame; platform PR 172 and the shared vector of PR 182). The mirror fetches and stores the `release.json` pair, and
+  `deploy` and `dry_run` send deploy.sh's frame (the token line, then the two length-prefixed parts; a dry-run's
+  token line is empty; an unsigned release: the token line only, as before), proved byte for byte against the
+  platform's vector (`tests/remote/vectors/deploy_frame`). Every deploy to a `live` client is still refused
+  (`live_gate_closed`) until PR 3j; rule 11 (`deploy.approve`, the second approver) comes with it. `deploy.approve`
+  is registered but nothing checks it yet.
 - **Not checkable from the panel today**: the release's migration gate (deploy.sh refuses with exit 13, mapped to
   `blocked_by_migration_gate`) and the server's own files.
 - **The features floor**: a release that gates modules (`features.catalog` `gated_since`) needs a confirmed features
@@ -357,10 +361,11 @@ reads back, the signature policy), with no registry. Left:
 - **The first real mirror on the staging server**, which also settles V8 (above) and Q4 (which GHCR credential
   works): deploy/RUNBOOK.md step 18b.
 - **A release whose clients are added later.** The platform's `build-client` workflow rewrites a release's
-  `release.json` to add a client. The mirror records the file's sha256 at its first success and refuses a different
-  file afterwards (§4.3 rule 1), so a client built later for an already mirrored release is refused as
-  `release_json_changed` (critical alert) until the owner decides how such a change is accepted (Decisions to confirm
-  in the mirror PR).
+  `release.json` to add or rebuild one client. Accepted since GAP 8 when the new pair verifies with the pinned release
+  key and only that client changed (SECURITY_AND_PERMISSIONS.md §4.3 rule 1; agreed with the platform). **Left:** a
+  REBUILT client the panel already mirrored keeps its version tag in Zot on the old digest (immutable tags, rule 3),
+  so that run is refused `tag_exists` (critical) and nothing of the new file is stored; accepting a rebuild of one of
+  the panel's clients needs a decision (push by digest without the tag, or another tag).
 - **No automatic retry.** A failed mirror opens a warning alert and waits for someone to ask again (WORKFLOWS.md §1
   step 8 planned three retries).
 - **Time limit.** A run copies the backend and two images per client, 20 minutes at most per image, inside the

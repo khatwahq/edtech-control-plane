@@ -44,6 +44,7 @@ pytestmark = pytest.mark.django_db
 OWNER = "example-owner"
 TAG = "v1.2.0"
 ASSET_ID = 4242
+SIG_ID_OFFSET = 1000  # the release.json.sig asset's id: the release.json's plus this
 SIGNED = "/sentinel-signed-path/release.json?sp=r&sig=sentinel"
 GHCR_USER, GHCR_TOKEN = "sentinel-reader", "ghp_" + "S" * 36
 MIRROR_PASSWORD = "sentinel-mirror-" + "m" * 27
@@ -105,17 +106,37 @@ class FakeGitHub:
         self.requests: list[dict] = []
         self.routes: dict[tuple[str, str], Answer] = {}
 
-    def serve(self, data: dict | bytes, *, tag: str = TAG, location: str | None = None, assets=None) -> bytes:
+    def serve(
+        self,
+        data: dict | bytes,
+        *,
+        tag: str = TAG,
+        location: str | None = None,
+        assets=None,
+        sig: bytes | None = None,
+        sig_location: str | None = None,
+    ) -> bytes:
+        """Serves the release ``tag`` with its release.json and, when ``sig`` is given, its release.json.sig (P10):
+        each asset a redirect to the release-asset host, which serves its bytes."""
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
         # each tag its own asset id and signed path (TAG's are the constants)
         asset_id = ASSET_ID if tag == TAG else ASSET_ID + 1 + len(self.routes)
         signed = SIGNED if tag == TAG else f"{SIGNED}&tag={tag}"
-        assets = assets if assets is not None else [{"name": "release.json", "id": asset_id, "size": len(body)}]
+        if assets is None:
+            assets = [{"name": "release.json", "id": asset_id, "size": len(body)}]
+            if sig is not None:
+                assets.append({"name": "release.json.sig", "id": asset_id + SIG_ID_OFFSET, "size": len(sig)})
         release = {"tag_name": tag, "draft": False, "prerelease": False, "assets": assets, "body": "<b>notes</b>"}
         self.routes[(mirror.API_HOST, f"/repos/{REPO}/releases/tags/{tag}")] = Answer(200, json.dumps(release).encode())
         target = location or f"https://{mirror.ASSET_HOST}{signed}"
         self.routes[(mirror.API_HOST, f"/repos/{REPO}/releases/assets/{asset_id}")] = Answer(302, b"", target)
         self.routes[(mirror.ASSET_HOST, signed)] = Answer(200, body)
+        if sig is not None:
+            sig_signed = f"{signed}&asset=sig"
+            sig_target = sig_location or f"https://{mirror.ASSET_HOST}{sig_signed}"
+            sig_path = f"/repos/{REPO}/releases/assets/{asset_id + SIG_ID_OFFSET}"
+            self.routes[(mirror.API_HOST, sig_path)] = Answer(302, b"", sig_target)
+            self.routes[(mirror.ASSET_HOST, sig_signed)] = Answer(200, sig)
         return body
 
     def connection_class(self):
@@ -396,7 +417,7 @@ def test_a_redirect_anywhere_else_is_refused(configured, location):
     [
         ([], "no_release_json"),
         ([{"name": "release.json", "id": ASSET_ID, "size": 0}], "no_release_json"),
-        ([{"name": "release.json", "id": ASSET_ID, "size": mirror.MAX_RELEASE_JSON + 1}], "no_release_json"),
+        ([{"name": "release.json", "id": ASSET_ID, "size": mirror.MAX_RELEASE_JSON + 1}], "release_json_too_large"),
         ([{"name": "release.json", "id": "1", "size": 10}], "no_release_json"),
         ([{"name": "release.json", "id": ASSET_ID, "size": 10}] * 2, "no_release_json"),
     ],

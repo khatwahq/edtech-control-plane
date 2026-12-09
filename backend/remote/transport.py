@@ -10,7 +10,11 @@ Every connection:
 - authenticates with the one private key it is given, nothing else: no agent, no password, no keyboard-interactive,
   no GSSAPI, no host-based login, no default key files;
 - runs one command in one session with **no pty, no agent or X11 forwarding, no port forwarding, no environment**;
-- writes ``stdin`` (empty for everything but a deploy's registry password) and closes it;
+- writes ``stdin`` (deploy.sh's P10 frame for a deploy or a dry-run, up to about 1.07 MB; the signed features file;
+  or nothing) and closes it. asyncssh queues the whole input on the channel at once, sends it as the SSH window
+  allows and reads the output meanwhile, so a large frame never deadlocks on output; when the remote ends before
+  reading all of it (deploy.sh with no release key pinned reads one line at most), the rest is dropped and the exit
+  status and output still count (tests/remote/test_transport_frame.py, over a real in-process SSH server);
 - returns the exit status and the output lines (bounded), or ``lost`` when the session ended without an exit status.
 
 Nothing here logs a command's stdin, the private key or the output.

@@ -10,6 +10,8 @@ from __future__ import annotations
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Length
+from django.db.models.lookups import GreaterThan, LessThanOrEqual
 from django.utils import timezone
 
 from core.models import BaseModel
@@ -27,6 +29,10 @@ SHA256_PATTERN = r"^[0-9a-f]{64}$"
 DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
 # edtech/edtech-backend, edtech/edtech-frontend-<slug>, edtech/edtech-dashboard-<slug>: the panel's registry paths
 REPOSITORY_PATTERN = r"^edtech/edtech-(backend|(frontend|dashboard)-[a-z0-9]+(-[a-z0-9]+)*)$"
+# deploy.sh's bounds for the two parts of its stdin frame (platform docs/DEPLOY_SCRIPT.md "Stdin"); the same numbers
+# as releases.release_signature (a test checks they match)
+MAX_RELEASE_JSON = 1048576
+MAX_RELEASE_SIG = 16384
 URL_PATTERN = r"^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/tag/[0-9A-Za-z.+-]+$"
 
 
@@ -41,6 +47,15 @@ class MirrorState(models.TextChoices):
     REFUSED = "refused"  # the last run was refused by the mirror rules (a critical alert says why)
 
 
+class SignatureState(models.TextChoices):
+    """What the mirror knows of the stored ``release.json`` pair (P10; releases.mirroring)."""
+
+    NONE = ""  # nothing stored yet (never mirrored, or mirrored before the pair was stored)
+    UNSIGNED = "unsigned"  # the release has no release.json.sig: an older or unsigned release
+    VERIFIED = "verified"  # the pair verified with the pinned release key (RELEASE_SIGNERS)
+    UNVERIFIED = "signature_unverified"  # a signature is stored, but no release key is pinned on the panel
+
+
 class Release(BaseModel):
     tag = models.CharField(max_length=64, unique=True, validators=[RegexValidator(TAG_PATTERN)])
     # The commit the tag pointed at when first seen; never overwritten (a different one later sets integrity_alert).
@@ -53,9 +68,18 @@ class Release(BaseModel):
     first_seen_at = models.DateTimeField(default=timezone.now)
     version = models.PositiveIntegerField(default=1)
     # The GHCR mirror (decision 34; releases.mirroring). Written only by the mirror job, never by the API.
-    # release_json_sha256: the sha256 of the release.json the first successful mirror fetched from GitHub; a later
-    # mirror that fetches a different file is refused with a critical alert (SECURITY_AND_PERMISSIONS.md §4.3).
+    # release_json_sha256: the sha256 of the release.json the mirror stored (below); a later mirror that fetches a
+    # different file is refused with a critical alert, unless it is the platform's build-client change of ONE client
+    # signed with the pinned release key (releases.mirroring; SECURITY_AND_PERMISSIONS.md §4.3).
     release_json_sha256 = models.CharField(max_length=64, blank=True, default="")
+    # P10: the release.json and its release.json.sig, byte for byte as the mirror fetched them from GitHub in one run
+    # (sha256(release_json) == release_json_sha256); sent to a server on deploy.sh's stdin (remote.services). Written
+    # only by the mirror job, never by the API, never logged or shown.
+    release_json = models.BinaryField(null=True, blank=True, editable=False)
+    release_json_sig = models.BinaryField(null=True, blank=True, editable=False)
+    release_signature = models.CharField(
+        max_length=20, choices=SignatureState.choices, blank=True, default=SignatureState.NONE
+    )
     mirror_state = models.CharField(max_length=10, choices=MirrorState.choices, blank=True, default=MirrorState.NONE)
     mirrored_at = models.DateTimeField(null=True, blank=True)
     # The run under way (releases.mirroring): set when a run starts, cleared when it ends. Only the run that holds it
@@ -78,6 +102,29 @@ class Release(BaseModel):
             models.CheckConstraint(
                 condition=Q(mirror_state__in=["", "mirrored", "failed", "refused"]),
                 name="releases_release_mirror_state_fixed",
+            ),
+            models.CheckConstraint(
+                condition=Q(release_json__isnull=True)
+                | Q(GreaterThan(Length("release_json"), 0), LessThanOrEqual(Length("release_json"), MAX_RELEASE_JSON)),
+                name="releases_release_json_bounded",
+            ),
+            models.CheckConstraint(
+                condition=Q(release_json_sig__isnull=True)
+                | Q(
+                    GreaterThan(Length("release_json_sig"), 0),
+                    LessThanOrEqual(Length("release_json_sig"), MAX_RELEASE_SIG),
+                ),
+                name="releases_release_json_sig_bounded",
+            ),
+            models.CheckConstraint(
+                condition=Q(release_json__isnull=True, release_json_sig__isnull=True, release_signature="")
+                | Q(
+                    ~Q(release_json_sha256=""),
+                    Q(release_json_sig__isnull=True, release_signature="unsigned")
+                    | Q(release_json_sig__isnull=False, release_signature__in=["verified", "signature_unverified"]),
+                    release_json__isnull=False,
+                ),
+                name="releases_release_json_pair_state",
             ),
             models.CheckConstraint(
                 condition=Q(mirror_run_id__isnull=True, mirror_started_at__isnull=True)

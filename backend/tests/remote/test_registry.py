@@ -151,7 +151,7 @@ def test_set_password_writes_a_bcrypt_hash_and_returns_the_password_once_zot_acc
     make_client(slug="client-a")
     password = registry.set_password("client-a")
     assert isinstance(password, bytes) and len(password) == 43
-    assert services._stdin_password(password) in (password + b"\n",)  # what remote.services.deploy accepts on stdin
+    assert services._token(password) in (password,)  # what remote.services.deploy accepts as the frame's token line
     digest = registry._read_htpasswd(zot_dir)["client-a"]
     assert digest.startswith("$2b$06$") and bcrypt.checkpw(password, digest.encode())
     assert password.decode() not in (zot_dir / "htpasswd").read_text()

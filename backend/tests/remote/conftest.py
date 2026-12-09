@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import secrets
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +18,26 @@ from tests.fleet.conftest import clock, make_client, make_release, make_server  
 PIN = "SHA256:" + "P" * 43
 OTHER_PIN = "SHA256:" + "Q" * 43
 ADDRESS = "192.0.2.10"  # documentation range: never a real host; REMOTE_ALLOW_PRIVATE_ADDRESSES lets it through here
+# The platform's shared deploy-frame vector (platform PR 182, copied verbatim: vectors/deploy_frame/README.md), each
+# file pinned by the sha256 the platform gave (INBOX_CP "Platform → CP 19:20").
+VECTOR = Path(__file__).resolve().parent / "vectors" / "deploy_frame"
+VECTOR_SHA256 = {
+    "frame.bin": "cfd1538df9354ed854f81dc07f52f07dc302d5b9eb504813d6e551c084484f9d",
+    "release.json": "dedc3fb1c90675bab3737cad844010da42bbd45a2299f98b98846a338f458b8c",
+    "release.json.sig": "49686763aeddebce296a5fd95f15fcf0739ee78325a165b04e1434ed98c0158b",
+    "token.txt": "ce74a78225e710e4387caab92e2596a7bd41d00e0ab6e3ddc24a0b14c7c2977b",
+    "allowed_signers": "b327ea7bfd0dc1a04db93be91e5780bd874dc7a8940f1c408e63d8b137038450",
+    "test_signer.pub": "0f8c002a73265f8409049ca6de98807e938dda21939da7f2f00b0e64d850844c",
+}
+
+
+def read_vector() -> dict[str, bytes]:
+    return {name: (VECTOR / name).read_bytes() for name in VECTOR_SHA256}
+
+
+@pytest.fixture
+def vector() -> dict[str, bytes]:
+    return read_vector()
 
 
 @dataclass
@@ -74,4 +95,14 @@ def ready_server(**fields):
     return make_server(**{**defaults, **fields})
 
 
-__all__ = ["ADDRESS", "OTHER_PIN", "PIN", "add_key", "make_release", "ready_server"]
+__all__ = [
+    "ADDRESS",
+    "OTHER_PIN",
+    "PIN",
+    "VECTOR",
+    "VECTOR_SHA256",
+    "add_key",
+    "make_release",
+    "read_vector",
+    "ready_server",
+]
