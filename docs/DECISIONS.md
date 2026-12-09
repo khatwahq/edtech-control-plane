@@ -7,6 +7,8 @@ Made by the owner. Not reopened by these docs; reviewers check the design agains
    later; not designed now.
 3. **One stack per client**, which flips from `uat` to `live` at launch (`Client.stage`). There is no simultaneous UAT
    and Live on one server. New releases are tested first on **our own staging server** (an internal client).
+   *Amended by decision 39:* that testing is our own practice, not a refusal in the deploy path; a customer client
+   is deployed to with no staging verification first.
 4. A Teacher Panel comes after the foundation. Its API and a separate `client` user type (distinct from staff) are
    designed from the start; its screens are not.
 5. Payments are recorded manually. No payment gateway.
@@ -218,6 +220,34 @@ own list; that number is given in brackets. References in the code and docs use 
     expires (30 days from signing, decision 28), so no platform turns off while the panel is rebuilt. **It ends** when the off-site target is chosen
     (recorded as its own entry: a new outbound destination, decision 18), set up (RUNBOOK step 16, "Off-site copy"),
     and the first backup is restored in a test (`offsite-drill.sh`, with the result in the deploy log).
+39. **No staging gate for customer deploys** (owner, through the Supervisor, 2026-12-09). A client with a VPS has a
+    signed contract and is deployed to directly. An image with a new release tag is ready to deploy. Testing a new
+    release on an internal client is our own practice, not a refusal in the deploy path: the pre-checks no longer
+    raise `release_not_staging_verified`, and the deploy screen lists every release that passes the other checks.
+    The 2 weeks of dry-runs before the first panel deploy are dropped. This amends decision 3 (its last sentence).
+40. **The second UAT client's launch inputs** (owner, through the Supervisor, 2026-12-09). The second UAT client
+    (named in the private notes) has its VPS, brand and colours ready. Its domain is not chosen yet; that blocks only
+    its `apiOrigin`.
+41. **Commission and finance settings** (owner, through the Supervisor, 2026-12-09; answers FQ1, FQ2, FQ7 and FQ8 in
+    direction). The commission model is chosen per client, with a default in the panel's Settings, editable per
+    contract. No numbers are hard-coded. A tiered revenue share by the client's student-count band is supported; the
+    owner's example default is 1–10K students 10%, 10K–50K 8%, 50K–100K 5%, and 100K+ negotiated per contract. FQ1's
+    other models (flat; minimum-or-percent) stay selectable per contract. The payment terms (default 14 days) and the
+    overdue-proposal days (default 30) live in Settings and are editable. The finance permissions are normal grantable
+    permissions (FQ8 (1)). FQ3, FQ4, FQ6, FQ9, FQ10 and FQ11 follow the finance design note's recommendations.
+42. **Tax and invoices** (owner, through the Supervisor, 2026-12-09, 10:50; FQ5 changed). Khatwa is not
+    tax-registered yet, so invoices carry **no tax line** and **are issued**. Numbering is `INV-<year>-0001`,
+    gapless; a void keeps its number. Delivery is in the email body, with no PDF (FQ6 (1)). If the accountant later
+    says otherwise, issuing is switched off.
+43. **CRM** (owner, through the Supervisor, 2026-12-09). Stages are editable (CQ1 (1), as in the Deal CRM).
+    Reminders are in-app (My follow-ups). The digest channel (email or Telegram) is still open, so there is no digest
+    yet. The other CQs follow the CRM design note's recommendations.
+44. **Conflicting monthly reports** (owner, through the Supervisor, 2026-12-09; FQ12). A "Resolve conflict" screen
+    shows both versions side by side. A person with `finance.manage` picks the correct one, with a step-up, and the
+    choice is audited. Nothing closes a conflict automatically.
+45. **Payment duplicate checks** (decided by the Supervisor under the owner's delegation, 2026-12-09; FQ13). A
+    payment warns on a duplicate by kind plus reference, with references compared ignoring case and spaces. Refunds
+    match on kind, not on amount.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

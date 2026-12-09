@@ -44,8 +44,8 @@ const CHECKS: { name: string; codes: string[]; skip?: (row: Deployment) => strin
   { name: "The client may receive updates", codes: ["client_archived", "client_suspended", "support_ended_policy_stop"] },
   { name: "Your deploy permission for the client's stage", codes: ["permission_denied", "live_gate_closed", "reader_required"] },
   {
-    name: "The release is available, mirrored, built for the client, verified on staging and within the pin",
-    codes: ["release_not_available", "release_not_mirrored", "release_not_built_for_client", "release_not_staging_verified", "above_pin"],
+    name: "The release is available, mirrored, built for the client and within the pin",
+    codes: ["release_not_available", "release_not_mirrored", "release_not_built_for_client", "above_pin"],
   },
   { name: "The server is the client's and in service", codes: ["server_not_of_client", "server_archived", "server_state"] },
   { name: "The SSH channel can be used (host key, no hold, a deploy key)", codes: ["host_key_not_pinned", "host_hold", "no_ssh_key"] },
