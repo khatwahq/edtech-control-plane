@@ -48,8 +48,9 @@ const SORTABLE: Record<string, string> = {
 };
 
 /**
- * Below this window width Source and Subject start hidden (the Columns menu shows them again), so "Next follow-up" fits
- * beside the sidebar without scrolling sideways (the Supervisor's 01:35 fix: at 1440 it was cut at the edge).
+ * Below this window width Source, Subject, Last activity and Created start hidden (the Columns menu shows them again),
+ * so the list fits beside the sidebar without scrolling sideways (the Supervisor's 01:35 fix: at 1440 "Next follow-up"
+ * was cut at the edge; 14:20: then "Created" was; with Created hidden the Actions column was still 77 px short).
  */
 const WIDE = 1600;
 
@@ -227,11 +228,11 @@ export function ProspectsPage() {
       cell: ({ row: { original: prospect } }) => <NextFollowUp prospect={prospect} />,
     },
     {
-      id: "last_activity_at", accessorFn: (prospect) => prospect.last_activity_at ?? "", meta: { label: "Last activity", hideable: true }, header: "Last activity",
+      id: "last_activity_at", accessorFn: (prospect) => prospect.last_activity_at ?? "", meta: { label: "Last activity", hideable: true, hiddenBelow: WIDE }, header: "Last activity",
       cell: ({ row: { original: prospect } }) => <span className="whitespace-nowrap">{prospect.last_activity_at ? formatExact(prospect.last_activity_at) : "—"}</span>,
     },
     {
-      id: "created_at", accessorFn: (prospect) => prospect.created_at, meta: { label: "Created", hideable: true }, header: "Created",
+      id: "created_at", accessorFn: (prospect) => prospect.created_at, meta: { label: "Created", hideable: true, hiddenBelow: WIDE }, header: "Created",
       cell: ({ row: { original: prospect } }) => <span className="whitespace-nowrap">{formatInstantDay(prospect.created_at)}</span>,
     },
     {
