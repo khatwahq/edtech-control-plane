@@ -3,7 +3,7 @@ import type { ApiError } from "@/lib/api/errors";
 import type { Page } from "@/features/fleet/fleetApi";
 
 /**
- * The sales CRM's API (docs/design/crm.md, PRs C1–C3). No answer here carries a prospect's contact in clear except
+ * The sales CRM's API (docs/design/crm.md, PRs C1–C4). No answer here carries a prospect's contact in clear except
  * the reveal's, and that one is never kept in the cache: the caller reads it and resets the request at once (§2.6).
  * A phone number or email address is only ever sent in a POST body (the lookup, a create or an edit), never in a URL.
  */
@@ -124,7 +124,9 @@ export interface Assignee {
 /** The list's filters as the URL keeps them (never a contact: those go through the POST lookup). */
 export type ProspectFilters = Partial<Record<
   | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort"
-  | "created_from" | "created_to" | "activity_from" | "activity_to",
+  | "created_from" | "created_to" | "activity_from" | "activity_to"
+  // the counts only: "true" for the board's column headers, where the next follow-up status applies too (PR C4)
+  | "board",
   string
 >> & { page?: number };
 
@@ -217,6 +219,11 @@ export const crmApi = api.injectEndpoints({
       query: ({ id: prospectId, ...body }) => ({ url: prospectPath(prospectId), method: "PATCH", body }),
       ...write,
     }),
+    /** The board's move between open stages (PR C4), version checked: a 409 leaves the prospect where it was. */
+    changeStage: build.mutation<ProspectDetail | null, { id: string; version: number; stage: string }>({
+      query: ({ id: prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}stage/`, method: "POST", body }),
+      ...write,
+    }),
     markLost: build.mutation<ProspectDetail, { id: string; version: number; reason: string; description?: string }>({
       query: ({ id: prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}lost/`, method: "POST", body }),
       ...write,
@@ -259,7 +266,7 @@ export const crmApi = api.injectEndpoints({
 export const {
   useGetCrmOptionsQuery, useGetAssigneesQuery, useGetProspectsQuery, useGetProspectCountsQuery, useGetProspectQuery,
   useGetTimelineQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
-  useCreateProspectMutation, useUpdateProspectMutation, useMarkLostMutation, useReopenProspectMutation,
+  useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
   useAssignProspectMutation, useBulkAssignMutation, useLogActivityMutation, useAddNoteMutation,
   useCompleteFollowUpMutation, useCancelFollowUpMutation, useRescheduleFollowUpMutation,
 } = crmApi;
