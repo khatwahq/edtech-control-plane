@@ -2,6 +2,50 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
 /**
+ * Every code finance's contract and Settings writes refuse a request with (backend finance/services.py,
+ * finance/finance_settings.py, finance/exceptions.py), in plain words. A test (codes.test.ts) reads those files and fails
+ * when a code there has no sentence here. None repeats a value the person typed.
+ */
+export const FINANCE_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "You need the finance.manage permission for this.",
+  not_found: "This client or contract no longer exists. Reload the page.",
+  invalid_number: "Give the contract's number.",
+  number_taken: "This client already has a contract with this number.",
+  archived: "This client is archived. Restore it before giving it a contract.",
+  contract_overlap: "The client's earlier contract is still in force on this start date. End it first.",
+  support_before_contract: "The client's support ends before this contract starts. Change the support end first.",
+  unknown_package: "That features package does not exist.",
+  contract_ended: "This contract has ended, so it takes no new version. Record a new contract instead.",
+  version_overlap: "A new version must start after the newest one: versions never overlap and are never changed.",
+  already_ended: "This contract has already ended.",
+  ends_before_version: "A contract ends on or after its newest version's start.",
+  reason_required: "Give the reason the contract ends.",
+  commission_model_retired: "The tiered model is retired. Choose student bands, a flat monthly fee, minimum or percent, or percent.",
+  invalid_model: "Choose a commission model.",
+  tiers_not_tiered: "Tiers belong only to the retired tiered model.",
+  bands_not_student_band: "Bands are only for the student bands model.",
+  invalid_bands: "Check the bands: at most 10, the first from 1 student, each from more students than the one before, and each rate at most 100 %.",
+  cap_below_minimum: "The cap cannot be below the minimum.",
+  no_default_terms: "The finance settings have no default commission terms yet. Set them first, or give this version its own terms.",
+  invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
+  invalid_count_source: "Choose which student count picks the band.",
+  invalid_days: "Give a whole number of days from 1 to 365.",
+  stale_version: "Someone else changed this meanwhile, so nothing was saved. It has been reloaded: review it and save again.",
+  version_required: "This page is out of date. Reload it and try again.",
+  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
+};
+
+/** The sentence for a refused finance request: finance's own words first, then the panel's usual ones. */
+export function financeErrorText(error: unknown): string {
+  const code = (error as Partial<ApiError> | null)?.code;
+  return code && Object.hasOwn(FINANCE_REFUSAL_TEXT, code) ? FINANCE_REFUSAL_TEXT[code]! : describeApiError(error);
+}
+
+export function isStale(error: unknown): boolean {
+  return (error as Partial<ApiError> | null)?.code === "stale_version";
+}
+
+/**
  * Every code a conflict resolution is refused with (backend finance/conflicts.py, finance/exceptions.py), in plain
  * words. A test (codes.test.ts) reads those files and fails when a code there has no sentence here.
  */

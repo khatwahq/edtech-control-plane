@@ -1,8 +1,8 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, packageManagers, releaseReaders, roleReaders, serverReaders,
-  staffReaders,
+  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, releaseReaders,
+  roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { SettingsLayout } from "@/components/crm/SettingsLayout";
@@ -22,6 +22,9 @@ import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
+import { ClientContractsPage } from "@/features/finance/ClientContractsPage";
+import { ContractsPage } from "@/features/finance/ContractsPage";
+import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
@@ -80,12 +83,19 @@ export const routes: RouteObject[] = [
                 path: "clients/:clientId/business",
                 element: <RequirePermission anyOf={businessReaders}><ClientBusinessPage /></RequirePermission>,
               },
-              // Admin, in the Settings area
+              // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
+              { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              {
+                path: "finance/contracts/:clientId",
+                element: <RequirePermission anyOf={financeReaders}><ClientContractsPage /></RequirePermission>,
+              },
+              // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
                 children: [
                   { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
                   { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
+                  { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
                 ],
               },
               // The audit log is its own page, in the look of the CRM's Activity page

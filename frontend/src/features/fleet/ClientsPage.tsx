@@ -27,7 +27,8 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { ClientDeployments } from "@/features/deployments/ClientDeployments";
-import { deployReaders } from "@/components/layout/navigation";
+import { deployReaders, financeReaders } from "@/components/layout/navigation";
+import { clientContractsPath } from "@/features/finance/financeApi";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { useFilterSet } from "@/lib/useFilterSet";
@@ -176,6 +177,7 @@ function ClientSheet({
   const [archive] = useArchiveClientMutation();
   const me = useMe();
   const readsBusiness = hasPermission(me, "clients.business_metrics");
+  const readsContracts = financeReaders.some((key) => hasPermission(me, key)); // the client's contracts page (F5b)
   const canSuspend = hasPermission(me, "clients.suspend"); // PR 3i: suspend and un-suspend (the server checks again)
   const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
   // the Features file tab: signing requests and signed files (features.manage or features.sign; decision 36)
@@ -218,6 +220,14 @@ function ClientSheet({
                   className="text-sm font-medium text-primary hover:underline"
                 >
                   Business numbers
+                </Link>
+              )}
+              {readsContracts && (
+                <Link
+                  to={clientContractsPath(client.id)}
+                  className="text-sm font-medium text-primary hover:underline"
+                >
+                  Contracts
                 </Link>
               )}
               {(canManage || canSuspend) && (
