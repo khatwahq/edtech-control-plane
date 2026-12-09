@@ -90,7 +90,7 @@ export function FollowUpsPage() {
           ) : rows.length === 0 ? (
             <EmptyState icon={CalendarCheck}
               title={day ? `Nothing due on ${formatWeekday(day)} ${formatDayShort(day)}.` : current.empty}
-              description={notMine ? "For the people chosen." : "Follow-ups are set on a prospect, or when you log an activity."} />
+              description={notMine ? "For the people chosen." : "Follow-ups are set on a lead, or when you log an activity."} />
           ) : (
             <>
               <ul aria-label={day ? `Follow-ups due ${formatWeekday(day)} ${formatDayShort(day)}` : `${current.name} follow-ups`} className="space-y-4">

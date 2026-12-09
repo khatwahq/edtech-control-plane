@@ -28,7 +28,7 @@ export function useFollowUpReminders(enabled: boolean): number {
       asked.current.add(row.id);
       void markReminded(row.id).then((result) => {
         if (!result.data?.show) return; // another tab or device showed it, or it is no longer due
-        const path = `/crm/${encodeURIComponent(row.prospect)}`;
+        const path = `/crm/leads/${encodeURIComponent(row.prospect)}`;
         toast(`Follow-up due: ${row.title}`, {
           id: `crm-follow-up-due-${row.id}`,
           duration: Infinity, // a reminder stays until it is closed

@@ -38,7 +38,7 @@ describe("My follow-ups: the label", () => {
     expect(link).toHaveAttribute("href", "/crm/follow-ups");
     expect(link).toHaveTextContent(/^My follow-ups/);
     expect(link).not.toHaveClass("capitalize");
-    expect(screen.getByRole("link", { name: "Prospects" })).toHaveClass("capitalize"); // the other entries are unchanged
+    expect(screen.getByRole("link", { name: "Leads" })).toHaveClass("capitalize"); // the other entries are unchanged
   });
 });
 
@@ -57,7 +57,7 @@ describe("My follow-ups: pills, counts and the list", () => {
     open();
     const row = await item();
     expect(row.getByRole("heading", { name: "Call back about the demo" })).toBeVisible();
-    expect(row.getByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/p1");
+    expect(row.getByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/leads/p1");
     expect(row.getByText("Call")).toBeVisible();
     expect(row.getByText("7 Dec 2026, 14:00")).toBeVisible();
     expect(row.getByText("Overdue")).toBeVisible();
@@ -147,7 +147,7 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
 
   it.each([
     ["stale_version", "Someone else changed this follow-up meanwhile. It has been reloaded: try again."],
-    ["prospect_lost", "This prospect is lost. Reopen it first."],
+    ["prospect_lost", "This lead is lost. Reopen it first."],
     ["followup_closed", "This follow-up is already done or cancelled."],
   ])("Done refused with a 409 %s says why in words", async (code, words) => {
     const user = userEvent.setup();
@@ -170,7 +170,7 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
     await user.clear(dialog.getByLabelText("Due time"));
     await user.type(dialog.getByLabelText("Due time"), "16:30");
     await user.click(dialog.getByRole("button", { name: "Reschedule" }));
-    expect(await dialog.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
+    expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
     expect(bodies).toEqual([{ version: 2, due_on: "2026-12-07", due_time: "16:30" }]);
     await user.click(dialog.getByRole("button", { name: "Reschedule" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -238,6 +238,6 @@ describe("My follow-ups: Done and log", () => {
     await dialog.findByRole("combobox", { name: "Completes follow-up" });
     await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Answered");
     await user.click(dialog.getByRole("button", { name: "Log activity" }));
-    expect(await dialog.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
+    expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
   });
 });

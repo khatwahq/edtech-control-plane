@@ -43,18 +43,18 @@ afterEach(() => {
 });
 
 describe("the sidebar's My follow-ups", () => {
-  it("sits under Prospects in Business with a badge counting my due and overdue follow-ups", async () => {
-    renderApp("/crm", SALES, crmServer(reminders(3)));
+  it("sits under Leads in Business with a badge counting my due and overdue follow-ups", async () => {
+    renderApp("/crm/leads", SALES, crmServer(reminders(3)));
     const business = within(await screen.findByRole("region", { name: "Business" }));
     const link = await business.findByRole("link", { name: "My follow-ups, 3 due or overdue" });
     expect(link).toHaveAttribute("href", "/crm/follow-ups");
     expect(link).toHaveTextContent("3");
     const names = business.getAllByRole("link").map((item) => item.getAttribute("href"));
-    expect(names.indexOf("/crm/follow-ups")).toBe(names.indexOf("/crm") + 1);
+    expect(names.indexOf("/crm/follow-ups")).toBe(names.indexOf("/crm/leads") + 1);
   });
 
   it("shows no badge at 0", async () => {
-    renderApp("/crm", SALES, crmServer(reminders(0)));
+    renderApp("/crm/leads", SALES, crmServer(reminders(0)));
     expect(await screen.findByRole("link", { name: "My follow-ups" })).not.toHaveTextContent(/\d/);
   });
 
@@ -65,17 +65,17 @@ describe("the sidebar's My follow-ups", () => {
     expect(polls(fetch)).toEqual([]);
   });
 
-  it("is the current page on /crm/follow-ups, and Prospects is not", async () => {
+  it("is the current page on /crm/follow-ups, and Leads is not", async () => {
     renderApp("/crm/follow-ups", SALES, crmServer());
     const business = within(await screen.findByRole("region", { name: "Business" }));
     expect(await business.findByRole("link", { name: "My follow-ups" })).toHaveAttribute("aria-current", "page");
-    expect(business.getByRole("link", { name: "Prospects" })).not.toHaveAttribute("aria-current", "page");
+    expect(business.getByRole("link", { name: "Leads" })).not.toHaveAttribute("aria-current", "page");
   });
 
   it("polls once a minute and stops while the tab is unfocused or hidden", async () => {
     expect(REMINDERS_POLL).toEqual({ pollingInterval: 60_000, skipPollingIfUnfocused: true });
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { fetch, store } = renderApp("/crm", SALES, crmServer(reminders(1)));
+    const { fetch, store } = renderApp("/crm/leads", SALES, crmServer(reminders(1)));
     await waitFor(() => expect(polls(fetch)).toHaveLength(1));
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     await waitFor(() => expect(polls(fetch)).toHaveLength(2));
@@ -92,19 +92,19 @@ describe("the one-time due toast", () => {
   it("marks the follow-up reminded first, then shows one toast with its title and a link to the prospect", async () => {
     const { handler, posts } = markServer([DUE]);
     render(<Toaster />);
-    const { router } = renderApp("/crm", SALES, crmServer(handler));
+    const { router } = renderApp("/crm/leads", SALES, crmServer(handler));
     expect(await screen.findByText("Follow-up due: Send the timetable")).toBeVisible();
     expect(posts).toEqual(["f9"]);
     const link = screen.getByRole("link", { name: "Open Sample Prospect 1" });
-    expect(link).toHaveAttribute("href", "/crm/p1");
+    expect(link).toHaveAttribute("href", "/crm/leads/p1");
     fireEvent.click(link); // a plain click: the toast's swipe handling needs pointer capture, which jsdom lacks
-    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/p1"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads/p1"));
   });
 
   it("two tabs both see it due, both ask, and only the first shows the toast", async () => {
     const { handler, posts } = markServer([DUE]);
     render(<Toaster />);
-    renderApp("/crm", SALES, crmServer(handler)); // the first tab
+    renderApp("/crm/leads", SALES, crmServer(handler)); // the first tab
     renderApp("/crm/follow-ups", SALES, crmServer(handler)); // the second tab, same person
     await waitFor(() => expect(posts).toEqual(["f9", "f9"]));
     expect(await screen.findAllByText("Follow-up due: Send the timetable")).toHaveLength(1);
@@ -113,7 +113,7 @@ describe("the one-time due toast", () => {
   it("shows nothing when the server answers that another tab or device already showed it", async () => {
     const posts: string[] = [];
     render(<Toaster />);
-    renderApp("/crm", SALES, crmServer((request, url) => {
+    renderApp("/crm/leads", SALES, crmServer((request, url) => {
       if (url.pathname === "/api/crm/follow-ups/f9/reminded/") { posts.push("f9"); return Response.json({ show: false }); }
       return reminders(1, [DUE])(request, url);
     }));
@@ -126,7 +126,7 @@ describe("the one-time due toast", () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const { handler, posts } = markServer([DUE]);
     render(<Toaster />);
-    const { fetch } = renderApp("/crm", SALES, crmServer(handler));
+    const { fetch } = renderApp("/crm/leads", SALES, crmServer(handler));
     await waitFor(() => expect(posts).toEqual(["f9"]));
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     await waitFor(() => expect(polls(fetch)).toHaveLength(2));
