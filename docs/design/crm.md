@@ -320,7 +320,7 @@ Recommended (option 1), using **only existing channels** (decision 18):
 - **In-app, always.** "My follow-ups" in the sidebar carries a count of due and overdue items. When the panel is
   open, a follow-up that becomes `due` shows one toast with its title and a link (the query refetches every 60 s,
   like the Deal CRM's reminder poll; `reminded_at` makes it fire once per follow-up, across tabs and devices).
-- **A daily digest email** at 08:00 Africa/Cairo to each assignee with something due today or overdue, through the
+- **A daily digest** (§11: its channel is still open, so it is not built yet; the email design below stays the proposal) at 08:00 Africa/Cairo to each assignee with something due today or overdue, through the
   existing SMTP outbox (`notifications.Notification`, channel `email`, recipient id only). **The body carries counts
   and a link only** ("3 due today, 2 overdue: open My follow-ups"), never a prospect's name, so personal data does not
   leave for mailboxes. One per person per Cairo day (dedupe key `crm.digest:<user id>:<date>`), so a retry or a
@@ -388,10 +388,10 @@ after screenshots.
 | C2 | **Activities, notes and follow-ups backend**: `ProspectActivity` (append-only), `FollowUp` with derived status, the log-activity endpoint (move stage, complete, next follow-up), "My follow-ups" API, reassignment moving open follow-ups, lost cancelling them | no | yes | C1 |
 | C3 | **List and prospect sheet**: `/crm`, `/crm/<id>`, log-activity dialog, assign, mark lost, reopen, reveal | **yes** | yes | C1, C2 |
 | C4 | **Board**: kanban by stage, drag to move, drop on Lost, table/board toggle in the URL | **yes** | yes | C3 |
-| C5 | **My follow-ups and reminders**: the page, the sidebar count, the one-time due toast; the daily digest email | **yes** | the page and in-app: yes; the digest waits for CQ7 | C2, C3 |
-| C6 | **Conversion**: the service (one transaction through fleet's services, the once-only rules), the dialog, "Sales history" on the client page | **yes** | no: CQ5 (undo) and CQ6 (step-up); the finance link after finance F1 | C3 |
-| C7 | **Pipeline settings**: stages, lost reasons, sources (API and screens) | **yes** | no: CQ1 (editable or fixed), CQ2 (the seeded list) | C1 |
-| C8 | **Retention and erasure**: erase on request (`crm.erase`, step-up) and the daily job for lost prospects | small (the erase action on the sheet) | no: CQ4 (the period), and Q9's legal check | C2 |
+| C5 | **My follow-ups and reminders**: the page, the sidebar count, the one-time due toast; the daily digest email | **yes** | the page and in-app: yes (built in #78); the digest waits for its channel (§11) | C2, C3 |
+| C6 | **Conversion**: the service (one transaction through fleet's services, the once-only rules), the dialog, "Sales history" on the client page | **yes** | yes (§11: no undo, no step-up); the finance link after finance F1 | C3 |
+| C7 | **Pipeline settings**: stages, lost reasons, sources (API and screens) | **yes** | yes (§11: editable, the seeded list) | C1 |
+| C8 | **Retention and erasure**: erase on request (`crm.erase`, step-up) and the daily job for lost prospects | small (the erase action on the sheet) | the period is answered (12 months, §11); waits for Q9's legal check | C2 |
 
 Order: C1, C2, then C3, then C4, C5, C6 and C7 in any order, C8 last. Import (CQ9) and messaging (CQ8) are not in
 the split: both stay out unless the owner adds them.
