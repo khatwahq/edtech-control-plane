@@ -15,10 +15,10 @@ interface IProps {
  */
 export const PageHeader = ({ title, sentenceCase, subtitle }: IProps) => {
   return (
-    // With a subtitle the banner grows to fit it on a narrow screen (at least the usual h-32), and the picture, which
-    // would sit under the wrapped text there, is left out below the sm breakpoint.
+    // Every banner is h-32. Only below the sm breakpoint does a banner with a subtitle grow to fit the wrapped text
+    // (never below h-32), and there the picture, which would sit under that text, is left out.
     <section className={`relative bg-gradient-to-r from-primary via-brand-light to-brand-soft rounded-[20px] flex justify-start items-center overflow-hidden mt-4 ${
-      subtitle ? "min-h-32 px-6 py-6 sm:p-10" : "h-32 p-10"
+      subtitle ? "h-32 max-sm:h-auto max-sm:min-h-32 max-sm:px-6 max-sm:py-6 sm:p-10" : "h-32 p-10"
     }`}>
       <div className="relative z-10 min-w-0">
         <h2 className={`text-3xl font-medium text-white ${sentenceCase ? "" : "capitalize"}`}>{title}</h2>
