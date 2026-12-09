@@ -414,8 +414,8 @@ D=$(deploy/scripts/env-value.sh HOOKS_DOMAIN) \
 ```
 
 **You should see:** `server_name hooks.panel.<ip-dashed>.sslip.io;`, the three `location` lines (`= /hooks/report/`,
-`= /hooks/monthly/`, `/`) with `proxy_pass http://127.0.0.1:<PORT>;` under each of the first two, `2` (the hop secret
-lines; the value is not printed), then `test is successful`. **If the test failed**, undo without reloading anything:
+`= /hooks/monthly/`, `/`) with `proxy_pass http://127.0.0.1:<PORT>/hooks/report/;` and `.../hooks/monthly/;` under
+the first two, `2` (the hop secret lines; the value is not printed), then `test is successful`. **If the test failed**, undo without reloading anything:
 `rm -f /etc/nginx/sites-enabled/control-plane-hooks.conf /etc/nginx/sites-available/control-plane-hooks.conf`, then
 send the error lines to the developer.
 
@@ -423,13 +423,24 @@ send the error lines to the developer.
 site's file (the reload and certbot both apply them too), then reload, add the certificate (this name only) and check:
 
 ```sh
-nginx -t && systemctl reload nginx && systemctl is-active nginx
-certbot --nginx -d "$D" --redirect
+D=$(/opt/control-plane/deploy/scripts/env-value.sh HOOKS_DOMAIN) || D=
+if [ -z "$D" ]; then
+  echo "STOP: HOOKS_DOMAIN could not be read (the line above says why). Nothing was reloaded."
+elif [ "$(readlink /etc/nginx/sites-enabled/control-plane-hooks.conf)" != /etc/nginx/sites-available/control-plane-hooks.conf ] \
+  || [ ! -e /etc/nginx/sites-available/control-plane-hooks.conf ]; then
+  echo "STOP: the hooks site is not enabled (or its link points elsewhere); do the block above first. Nothing was reloaded."
+else
+  nginx -t && systemctl reload nginx && systemctl is-active nginx \
+  && certbot --nginx -d "$D" --redirect
+fi
 nginx -t 2>&1 | tail -1
 curl -sS -o /dev/null -w '%{http_code}\n' -X POST "https://$D/hooks/report/"
 curl -sS -o /dev/null -w '%{http_code}\n' "https://$D/"
 /root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"
 ```
+
+certbot runs only while the hooks site is enabled by a link to its own file, so it cannot edit another site's block
+for this name. If you see `STOP: ...`, do the block above again (with its checks).
 
 **You should see:** `test is successful` and `active`; certbot's `Successfully deployed certificate for
 hooks.panel.<ip-dashed>.sslip.io to /etc/nginx/sites-enabled/control-plane-hooks.conf`; `test is successful`; `401`

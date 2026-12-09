@@ -282,7 +282,9 @@ def test_the_hooks_site_proxies_exactly_the_two_hook_paths_and_refuses_everythin
     assert blocks["location / {"] == ["return 404;"]
     for path in ("/hooks/report/", "/hooks/monthly/"):
         block = blocks[f"location = {path} {{"]
-        assert "proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT};" in block, path
+        # an exact URI: nginx forwards its normalised path, never the client's raw one
+        assert block.count(f"proxy_pass http://127.0.0.1:${{PANEL_LOCAL_PORT}}{path};") == 1, path
+        assert sum(line.startswith("proxy_pass ") for line in block) == 1, path
         assert f'proxy_set_header {HEADER} "${{PANEL_PROXY_SECRET}}";' in block, path
         assert "proxy_set_header X-Forwarded-For $remote_addr;" in block, path
         assert "proxy_set_header X-Real-IP $remote_addr;" in block, path
@@ -308,6 +310,11 @@ def test_the_runbook_renders_the_hooks_site_for_root_only():
     assert f"chmod 600 {site}" in section and f"test ! -e {site}" in section
     assert "nginx -t && systemctl reload nginx" in section
     assert 'certbot --nginx -d "$D" --redirect' in section
+    # each block that uses $D reads it itself (a reader may come back to it in a new shell)
+    blocks = re.findall(r"```sh\n(.*?)```", section, re.S)
+    for block in blocks:
+        if "$D" in block:
+            assert "D=$(" in block, block
     assert '-X POST "https://$D/hooks/report/"' in section and "`401`" in section and "`404`" in section
     assert "certbot delete --cert-name" in section  # the undo
     assert not re.search(rf"{HEADER}: [0-9a-f]{{32,}}", section)
