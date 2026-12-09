@@ -1,6 +1,6 @@
 import {
   cairoToday, formatClock, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
-  formatRelative, formatRelativeDay,
+  formatRelative, formatRelativeDay, formatWeekday,
 } from "./datetime";
 
 describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
@@ -55,6 +55,9 @@ describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
     expect(formatDay("2026-12-07")).toBe("7 Dec 2026");
     expect(formatDayShort("2026-01-31")).toBe("31 Jan");
     expect(formatMonth("2026-12")).toBe("Dec 2026");
+    expect(formatWeekday("2026-12-09")).toBe("Wednesday");
+    expect(formatWeekday("2026-12-13")).toBe("Sunday");
+    expect(formatWeekday("not a day")).toBe("—");
   });
 
   it("says how long ago, or how soon, against the given clock", () => {

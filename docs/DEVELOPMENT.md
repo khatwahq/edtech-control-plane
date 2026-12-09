@@ -357,7 +357,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    assignee's account row with the actor's at step 1 (so a role change of the assignee waits for it, or is seen by
    it), then the prospects, then their open follow-ups that move with them; a follow-up naming an assignee locks that
    account row at step 1 too. Activities are only inserted (append-only), never locked. The conversion (PR C6) takes the prospect here and then
-   fleet's `Client` (step 2b), never the other way round.
+   fleet's `Client` (step 2b), never the other way round. The "reminded" mark of a follow-up (PR C5) is one
+   conditional `UPDATE` of that one `FollowUp` row (`reminded_at IS NULL`) in its own statement: it takes no other
+   lock and holds none while taking another, so it cannot join a cycle.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
    the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
 2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent

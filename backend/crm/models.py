@@ -374,6 +374,10 @@ class FollowUp(BaseModel):
     cancelled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # PR C5 (§5.2): when the assignee's panel first showed the "due" toast for it, so it shows once across tabs and
+    # devices. Set by one conditional UPDATE (``mark_reminded``), never by a person's edit: it raises no version. A
+    # reschedule or a move to another assignee clears it, so the new due moment (or person) is reminded again.
+    reminded_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(FollowUpQuerySet)()
@@ -475,3 +479,39 @@ def status_filter(status: str, now: datetime | None = None) -> Q:
     if status == UPCOMING:
         return is_open & ~due_or_overdue
     raise ValueError(status)
+
+
+# --- "My follow-ups" tabs and the 7-day strip (PR C5, §6) -------------------------------------------------------------
+
+OVERDUE_TAB, TODAY_TAB, UPCOMING_TAB, DONE_TAB = "overdue", "today", "upcoming", "done"
+TABS = (OVERDUE_TAB, TODAY_TAB, UPCOMING_TAB, DONE_TAB)
+STRIP_DAYS = 7
+
+
+def tab_filter(tab: str, now: datetime | None = None) -> Q:
+    """The rows of one tab of "My follow-ups". The three open tabs split the open follow-ups exactly, by the Cairo day:
+
+    - ``overdue``: overdue (``status_filter``);
+    - ``today``: not overdue and due today or before (a timed one of yesterday still in its 30-minute grace);
+    - ``upcoming``: due after today, whatever its status (one due at 00:10 tomorrow is already ``due`` at 23:50);
+    - ``done``: done (cancelled ones are in no tab).
+    """
+    if tab == DONE_TAB:
+        return status_filter(DONE, now)
+    now = now or timezone.now()
+    today = timezone.localtime(now).date()
+    is_open = Q(done_at__isnull=True, cancelled_at__isnull=True)
+    overdue = status_filter(OVERDUE, now)
+    if tab == OVERDUE_TAB:
+        return overdue
+    if tab == TODAY_TAB:
+        return is_open & Q(due_on__lte=today) & ~overdue
+    if tab == UPCOMING_TAB:
+        return is_open & Q(due_on__gt=today)
+    raise ValueError(tab)
+
+
+def strip_days(now: datetime | None = None) -> list[date]:
+    """The 7 Cairo days of the strip, today first."""
+    today = timezone.localtime(now or timezone.now()).date()
+    return [today + timedelta(days=offset) for offset in range(STRIP_DAYS)]

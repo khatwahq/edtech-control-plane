@@ -42,7 +42,7 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
   const navigate = useNavigate();
   const busy = one.isLoading || many.isLoading;
   const target = assignee === "__none__" ? null : assignee;
-  const noun = prospects.length === 1 ? "prospect" : "prospects";
+  const noun = prospects.length === 1 ? "lead" : "leads";
 
   async function submit() {
     setError(null);
@@ -56,16 +56,16 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
         return;
       }
       setOpen(false);
-      toast.success(target ? "Prospect assigned." : "Prospect unassigned.");
+      toast.success(target ? "Lead assigned." : "Lead unassigned.");
       // 204: assigned away from someone who sees only their own prospects: done, and no longer theirs to open
-      if (result.data === null) navigate("/crm");
+      if (result.data === null) navigate("/crm/leads");
       onDone?.();
       return;
     }
     const result = await assignMany({ assignee: target, items });
     if (result.error) { setError(result.error); return; }
     setOpen(false);
-    toast.success(`${result.data.assigned} ${result.data.assigned === 1 ? "prospect" : "prospects"} ${target ? "assigned" : "unassigned"}.`);
+    toast.success(`${result.data.assigned} ${result.data.assigned === 1 ? "lead" : "leads"} ${target ? "assigned" : "unassigned"}.`);
     onDone?.();
   }
 
@@ -81,7 +81,7 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
       {open && (
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle>{bulk ? `Assign ${prospects.length} ${noun}` : `Assign ${prospects[0]?.name ?? "prospect"}`}</DialogTitle>
+            <DialogTitle>{bulk ? `Assign ${prospects.length} ${noun}` : `Assign ${prospects[0]?.name ?? "lead"}`}</DialogTitle>
           </DialogHeader>
           <DialogDescription>
             The assignee sees the {noun} and {prospects.length === 1 ? "its" : "their"} open follow-ups move to them.
@@ -146,7 +146,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
     }
     onLost?.();
     setOpen(false);
-    toast.success("Prospect marked lost.");
+    toast.success("Lead marked lost.");
   }
 
   // a board drop opens it without its trigger: start from the prospect as it is now

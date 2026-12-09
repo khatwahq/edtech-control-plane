@@ -71,8 +71,10 @@ from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound,
 from .models import (
     BODY_MAX,
     CONTACT_FIELDS,
+    DUE,
     LOST,
     OUTCOMES,
+    OVERDUE,
     PEOPLE_KINDS,
     TIMED_KINDS,
     WON,
@@ -82,6 +84,7 @@ from .models import (
     ProspectActivity,
     Source,
     Stage,
+    status_filter,
 )
 
 BULK_MAX = 50
@@ -502,8 +505,9 @@ def assign(actor, items: list[tuple], *, assignee_id, bulk: bool = False, reques
             prospect.save(update_fields=["assignee", "version", "updated_at"])
             for followup in moving[prospect.pk]:
                 followup.assignee = target
+                followup.reminded_at = None  # the new assignee has not been reminded of it (PR C5)
                 followup.version += 1
-                followup.save(update_fields=["assignee", "version", "updated_at"])
+                followup.save(update_fields=["assignee", "reminded_at", "version", "updated_at"])
             _system(prospect, "assigned", actor, assignee_id=new_id, previous_assignee_id=previous)
             changed.append((prospect, previous))
         with audit.batch():
@@ -812,8 +816,9 @@ def _reschedule_followup(actor, prospect: Prospect, *, followup: FollowUp, due_o
         rbac.require_session(actor, request)
         if (followup.due_on, followup.due_time) != (due_on, due_time):
             followup.due_on, followup.due_time = due_on, due_time
+            followup.reminded_at = None  # a new due moment: reminded again when it comes (PR C5)
             followup.version += 1
-            followup.save(update_fields=["due_on", "due_time", "version", "updated_at"])
+            followup.save(update_fields=["due_on", "due_time", "reminded_at", "version", "updated_at"])
             _record(
                 "crm.followup_rescheduled",
                 request,
@@ -822,3 +827,20 @@ def _reschedule_followup(actor, prospect: Prospect, *, followup: FollowUp, due_o
                 {"followup_id": str(followup.pk), "timed": due_time is not None},
             )
     return followup
+
+
+# --- the one-time "due" reminder (PR C5, §5.2) ------------------------------------------------------------------------
+
+
+def mark_reminded(actor, followup: FollowUp, now: datetime | None = None) -> bool:
+    """Marks ``followup`` reminded for its assignee and answers whether THIS call did it: the caller shows the toast
+    only then, so it shows once across tabs and devices. One conditional UPDATE of one row (``reminded_at IS NULL``,
+    the follow-up still open and due or overdue, assigned to ``actor``): of two concurrent calls the second waits on
+    the row and then finds it already set. It takes no other lock, raises no version (it is not a person's edit) and
+    records no audit event: it is not a security event, and the follow-up is already one the view found through
+    ``for_user`` as the caller's own."""
+    now = now or timezone.now()
+    # guard: unscoped-ok: one row the view found through for_user, assigned to the actor; re-read by the UPDATE itself
+    rows = FollowUp.objects.filter(pk=followup.pk, assignee_id=actor.pk, reminded_at__isnull=True)
+    marked = rows.filter(status_filter(DUE, now) | status_filter(OVERDUE, now)).update(reminded_at=now)
+    return marked == 1

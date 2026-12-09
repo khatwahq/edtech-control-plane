@@ -1,6 +1,6 @@
 import {
-  Activity, BarChart3, Bell, Boxes, Building2, Contact, KeyRound, LayoutDashboard, PackageCheck, Rocket, ScrollText, Server, Users,
-  type LucideIcon,
+  Activity, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, KeyRound, LayoutDashboard, PackageCheck, Rocket, ScrollText,
+  Server, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -14,6 +14,10 @@ export interface NavItem {
   permission?: string;
   /** Shown when the user holds any one of these. UI only: the server checks every request. */
   anyPermission?: string[];
+  /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
+  except?: string[];
+  /** The label is shown as written ("My follow-ups"), not with each word capitalised. */
+  sentenceCase?: boolean;
 }
 
 /** A heading in the sidebar and its entries. A group with no entry this user may open is not shown at all. */
@@ -39,6 +43,7 @@ export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_R
 export const packageManagers = ["features.manage"];
 // the sales CRM (docs/design/crm.md §6): the readers the prospects API opens to (crm PROSPECT_READERS)
 export const crmReaders = ["crm.view", "crm.manage"];
+export const FOLLOW_UPS_PATH = "/crm/follow-ups";
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
 
@@ -61,7 +66,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Business",
     items: [
-      { label: "Prospects", to: "/crm", icon: Contact, anyPermission: crmReaders },
+      { label: "Leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
+      // its badge counts my due and overdue follow-ups (Sidebar, useFollowUpReminders)
+      { label: "My follow-ups", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders, sentenceCase: true },
       { label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { label: "Feature packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
     ],
