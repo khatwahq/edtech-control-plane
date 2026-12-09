@@ -256,8 +256,8 @@ own list; that number is given in brackets. References in the code and docs use 
     shared with the other sites. One gate is NOT lifted: in proxy mode any local process on that host can send its own
     `X-Forwarded-For` (SECURITY_AND_PERMISSIONS.md, "Shared server"), which gets around the login lockout, the per-IP
     throttles and `PANEL_ALLOWED_IPS`. The fix recorded under "Before first real use" in PHASES.md (a secret header
-    from host nginx that the edge requires, or a unix socket only nginx can open) stays required before real CRM
-    contacts or a production client server are added. After the move to the panel's own server, rotating DATA_KEK
+    from host nginx that the edge requires, or a unix socket only nginx can open) stays required before any real use: real CRM
+    contacts, a production client server, or a features file signed for a client. After the move to the panel's own server, rotating DATA_KEK
     and SSH_KEK, replacing the panel's SSH key on every server it reached (BREAK_GLASS.md §4, §5) and a new SIGN_KEK
     stay recommended.
 
