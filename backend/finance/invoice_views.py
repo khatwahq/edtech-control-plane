@@ -10,13 +10,17 @@
 | ``/api/finance/invoices/<id>/issue/`` | | issue a draft (number, due date, snapshot) |
 | ``/api/finance/invoices/<id>/void/`` | | void an issued invoice (its number kept) |
 | ``/api/finance/invoices/<id>/credit-notes/`` | | issue a credit note |
+| ``/api/finance/suspension-proposals/<alert id>/dismiss/`` | | an Owner sets a suspension proposal aside (PR F6) |
 
 Reading needs ``finance.view`` (or ``finance.manage``), through ``for_user``: no other permission reads any of this.
 A commission line's amount and basis (the client's gross sales and student count), the totals that would reveal it,
 and the issued snapshot are the client's business numbers: shown only with ``clients.business_metrics`` as well
 (design/finance.md §7.1, decision 33 (3)); without it the answer says ``"commission": "hidden"``. Every write needs
 ``finance.manage`` and a fresh step-up (``finance.invoice``; the Settings: ``finance.settings``), checked first, before
-the request is read or anything looked up (a refused caller gets 403, audited, never a 400 or a 404).
+the request is read or anything looked up (a refused caller gets 403, audited, never a 400 or a 404). Dismissing a
+suspension proposal is the Owner role's alone (``finance.overdue``): no permission is enough, and it needs no step-up
+(design/finance.md §5 asks for none; it moves no money). The proposal itself is read on the Alerts page
+(``/api/alerts/``, Owners only).
 """
 
 from __future__ import annotations
@@ -28,15 +32,17 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from notifications.models import Alert
 from rbac import services as rbac
 
-from . import commission, finance_settings, invoices
+from . import commission, finance_settings, invoices, overdue
 from .exceptions import StaleVersion
 from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine
 from .serializers import (
     AdjustSerializer,
     BuildDraftSerializer,
     CreditSerializer,
+    DismissProposalSerializer,
     InvoiceVersionSerializer,
     SettingsInput,
     VoidSerializer,
@@ -316,4 +322,34 @@ class InvoiceCreditView(_InvoiceWrite):
             reason=data["reason"],
             version=data.get("version"),
             request=request._request,
+        )
+
+
+class ProposalDismissView(APIView):
+    """PR F6: ``POST {reason, version}``. The Owner check comes first (403, audited), before the body is read or the
+    proposal looked up. The answer is the dismissal: when the proposal may come back."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        overdue.may_dismiss(request.user, request=request._request)
+        data = _valid(DismissProposalSerializer, request)
+        try:
+            row = overdue.dismiss(
+                request.user, pk, reason=data.get("reason"), version=data.get("version"), request=request._request
+            )
+        except StaleVersion as exc:
+            # guard: unscoped-ok: the alert named in the URL; the caller passed the Owner check above
+            current = Alert.objects.filter(pk=pk, kind=overdue.PROPOSAL_KIND).values_list("version", flat=True).first()
+            if current is not None:
+                exc.extra = {"version": current}
+            raise
+        return Response(
+            {
+                "id": str(row.pk),
+                "alert": str(row.alert_id),
+                "invoice": str(row.invoice_id),
+                "dismissed_on": row.dismissed_on.isoformat(),
+                "returns_on": overdue.returns_on(row.dismissed_on).isoformat(),
+            }
         )

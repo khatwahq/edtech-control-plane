@@ -188,3 +188,11 @@ class ResolveConflictSerializer(Closed):
 
     choice = serializers.CharField(max_length=36)
     version = _version()
+
+
+class DismissProposalSerializer(Closed):
+    """PR F6: an Owner sets a suspension proposal aside. ``reason``: required (the service refuses an empty one,
+    ``reason_required``); ``version``: the proposal alert's version (missing: 428; stale: 409)."""
+
+    reason = serializers.CharField(max_length=REASON_MAX, required=False, allow_blank=True)
+    version = _version()

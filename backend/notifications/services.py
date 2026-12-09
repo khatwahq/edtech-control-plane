@@ -10,6 +10,8 @@ read alerts. Telegram: critical alerts only, to the one configured chat. A resol
 An alert with an **audience** (a permission, ``models.AUDIENCES``; design/finance.md §7.4) is shown in-app and emailed
 only to the holders of that permission and to Owners, never to the other alert readers, and never sent to Telegram:
 the chat is shared and no permission can narrow it (whether finance alerts may go there is FQ11, the owner's).
+An alert for **Owners** (``models.OWNERS``, the suspension proposal; design/finance.md §5) is shown and emailed to
+Owners only: no permission reaches it, and it is never sent to Telegram.
 Each message is a ``Notification`` outbox row written in the transaction that opened, escalated or resolved the alert,
 so a rolled-back change sends nothing and a committed one cannot lose its message.
 
@@ -50,11 +52,12 @@ from . import telegram
 from .exceptions import Conflict, Forbidden, NotFound, StaleVersion, VersionRequired
 from .models import (
     ALERT_READERS,
-    AUDIENCES,
+    ALL_AUDIENCES,
     KIND_PATTERN,
     LINK_PATTERN,
     MAX_BODY,
     MAX_TEXT,
+    OWNERS,
     RANK,
     Alert,
     Notification,
@@ -90,7 +93,9 @@ def can_read_alerts(user) -> bool:
 
 def may_receive(user, alert: Alert) -> bool:
     """Whether ``user`` may see ``alert`` and get its messages: an alert reader, or for an alert with an audience, a
-    holder of that permission or an Owner (whatever their alert permissions)."""
+    holder of that permission or an Owner (whatever their alert permissions); for an Owners' alert, an Owner only."""
+    if alert.audience == OWNERS:
+        return rbac.is_owner(user)
     if alert.audience:
         return rbac.is_owner(user) or rbac.has_permission(user, alert.audience, ALL)
     return can_read_alerts(user)
@@ -169,7 +174,7 @@ def _kick(ids: list) -> None:
 def _clean(
     kind: str, severity: str, subject_type: str, subject_id, text: str, audience: str = "", link: str = ""
 ) -> str:
-    if audience not in ("", *AUDIENCES):
+    if audience not in ("", *ALL_AUDIENCES):
         raise ValueError(f"unknown alert audience {audience!r}")
     if link and not _LINK.fullmatch(link):
         raise ValueError("an alert's link is a path of the panel, like '/finance/conflicts/<id>'")
@@ -203,7 +208,8 @@ def open_alert(
     """Opens the alert, or records that its condition was seen again (and escalates it if ``severity`` is higher).
     Idempotent and safe under concurrency: two callers opening the same ``dedupe`` at once get one alert and one set
     of messages. Runs in the caller's transaction when there is one. ``audience``: a permission of
-    ``models.AUDIENCES`` when only its holders and Owners may see the alert (kept from the first opening). ``link``: a
+    ``models.AUDIENCES`` when only its holders and Owners may see the alert, or ``models.OWNERS`` for Owners alone
+    (kept from the first opening). ``link``: a
     path of the panel where the condition is handled, shown with the alert and in its messages (kept from the first
     opening too)."""
     text = _clean(kind, severity, subject_type, subject_id, text, audience, link)
