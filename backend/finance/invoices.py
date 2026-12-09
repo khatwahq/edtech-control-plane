@@ -396,6 +396,20 @@ def _require(permissions: dict) -> None:
         raise Forbidden(f"You need the {MANAGE} permission.", "permission_denied")
 
 
+BUSINESS = "clients.business_metrics"
+
+
+def _require_sales_if_commission(permissions: dict, invoice: Invoice) -> None:
+    """Issuing or crediting an invoice that carries a commission line compares against its total, which is hidden
+    without ``clients.business_metrics`` (it reveals the commission, so the client's sales). Checked before any such
+    comparison: otherwise the refusals (``credit_exceeds_total``, ``negative_total``) would let the total be probed."""
+    if BUSINESS not in permissions and any(line.kind == Kind.COMMISSION for line in _lines_of(invoice)):
+        raise Forbidden(
+            f"This invoice carries a commission line: you also need the {BUSINESS} permission.",
+            "business_numbers_hidden",
+        )
+
+
 def _gate(actor) -> None:
     _require(rbac.effective_permissions(actor))
 
@@ -648,6 +662,7 @@ def issue(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         client, invoice = _locked_invoice(invoice_id)
+        _require_sales_if_commission(permissions, invoice)
         _check_version(version, invoice.version)
         if invoice.status != Status.DRAFT:
             raise Conflict("This invoice has been issued already.", "not_a_draft")
@@ -763,6 +778,7 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         client, invoice = _locked_invoice(invoice_id)
+        _require_sales_if_commission(permissions, invoice)
         _check_version(version, invoice.version)
         if invoice.status not in LIVE:
             raise Conflict("Only an issued invoice takes a credit note.", "not_issued")

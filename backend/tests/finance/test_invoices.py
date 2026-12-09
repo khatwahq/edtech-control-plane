@@ -870,6 +870,61 @@ def test_the_commission_and_the_totals_that_reveal_it_need_business_metrics_too(
     assert read(viewer, issued(boss, clock, without))["total_minor"] == BASE_FEE  # nothing to hide
 
 
+@pytest.fixture
+def clerk(db, clock):
+    """finance.manage WITHOUT the client's business numbers: a commission line and the totals are hidden from it."""
+    return sign_in(clock, "finance.clerk@example.test", {"finance.manage": "all", "finance.view": "all"})
+
+
+def test_a_hidden_total_cannot_be_probed_through_a_credit_note_or_issuing(boss, clock, clerk):
+    """Review of F5a: credit_exceeds_total and negative_total compare against the total, so they came before the
+    step-up and answered 409 or 403 by amount: a binary search revealed the hidden total, so the commission and the
+    client's sales. Issuing or crediting an invoice with a commission line now needs clients.business_metrics,
+    checked first, whatever the amount and with no step-up taken."""
+    platform = contracted(boss, clock)
+    report(platform)
+    invoice = issued(boss, clock, platform)
+    version = Invoice.objects.get(pk=invoice.pk).version  # guard: unscoped-ok: test
+    for amount in (1, BASE_FEE + 98_765, BASE_FEE + 98_766, 10**9):
+        body = {"version": version, "amount_minor": amount, "reason": "Goodwill"}
+        response = clerk.send("post", path(invoice.pk, "credit-notes"), body)
+        assert (response.status_code, response.json()["code"]) == (403, "business_numbers_hidden"), amount
+    clerk.step_up(clock, PURPOSE)
+    response = clerk.send(
+        "post", path(invoice.pk, "credit-notes"), {"version": version, "amount_minor": 1, "reason": "x"}
+    )
+    assert response.json()["code"] == "business_numbers_hidden"
+    assert not CreditNote.objects.exists()  # guard: unscoped-ok: test
+    second = contracted(boss, clock)
+    report(second)
+    invoices.generate_drafts(PERIOD)
+    draft = draft_of(second)
+    response = clerk.send("post", path(draft.pk, "issue"), {"version": draft.version})
+    assert (response.status_code, response.json()["code"]) == (403, "business_numbers_hidden")
+    assert draft_of(second).status == "draft"
+
+
+def test_a_credit_notes_amount_is_hidden_where_the_total_is(boss, clock, clerk):
+    platform = contracted(boss, clock)
+    report(platform)
+    invoice = issued(boss, clock, platform)
+    assert credit(boss, clock, invoice, BASE_FEE + 98_765).status_code == 201  # a full credit note: the total
+    (note,) = read(clerk, invoice)["credit_notes"]
+    assert note["amount_minor"] is None and note["number"] == "CN-2027-0001"
+    assert read(boss, invoice)["credit_notes"][0]["amount_minor"] == BASE_FEE + 98_765
+
+
+def test_without_a_commission_line_a_finance_manager_issues_and_credits_as_before(boss, clock, clerk):
+    platform = contracted(boss, clock, commission=None)
+    invoices.generate_drafts(PERIOD)
+    assert issue(clerk, clock, draft_of(platform)).status_code == 200
+    invoice = draft_of(platform)
+    over = credit(clerk, clock, invoice, BASE_FEE + 1)
+    assert over.status_code == 409 and over.json()["code"] == "credit_exceeds_total"  # nothing is hidden here
+    response = credit(clerk, clock, invoice, 5)
+    assert response.status_code == 201 and response.json()["credit_notes"][0]["amount_minor"] == 5
+
+
 def test_lists_filter_by_client_period_and_status(boss, clock):
     first = contracted(boss, clock, commission=None)
     second = contracted(boss, clock, commission=None)
