@@ -9,10 +9,7 @@ import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
-import { DatePicker } from "@/components/ui/date-picker";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -20,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { RelativeDay } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { formatDay, formatExact } from "@/lib/datetime";
+import { formatExact } from "@/lib/datetime";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
@@ -31,9 +28,9 @@ import {
 import {
   type Activity, type ContactField, type FollowUp, type ProspectDetail, type Stage, useAddNoteMutation,
   useCancelFollowUpMutation, useCompleteFollowUpMutation, useGetCrmOptionsQuery, useGetProspectFollowUpsQuery,
-  useGetProspectQuery, useGetTimelineQuery, useReopenProspectMutation, useRescheduleFollowUpMutation,
-  useRevealContactMutation,
+  useGetProspectQuery, useGetTimelineQuery, useReopenProspectMutation, useRevealContactMutation,
 } from "./crmApi";
+import { RescheduleDialog } from "./FollowUpActions";
 import { LogActivityDialog } from "./LogActivityDialog";
 import { initials, shortTime } from "./format";
 import { FollowUpStatusPill, StageBadge, TonePill } from "./look";
@@ -207,45 +204,6 @@ function Timeline({ prospectId, kind, stages }: { prospectId: string; kind?: str
           onMore={index + 1 === pages ? () => setPages(pages + 1) : undefined} />
       ))}
     </div>
-  );
-}
-
-/** Reschedule a follow-up: a new day and an optional time (Cairo), on the version shown. */
-function RescheduleDialog({ followUp }: { followUp: FollowUp }) {
-  const [open, setOpen] = useState(false);
-  const [day, setDay] = useState(followUp.due_on);
-  const [time, setTime] = useState(shortTime(followUp.due_time));
-  const [error, setError] = useState<unknown>(null);
-  const [reschedule, state] = useRescheduleFollowUpMutation();
-  const fields = fieldErrors(error);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    const result = await reschedule({ id: followUp.id, version: followUp.version, due_on: day, due_time: time || null });
-    if (result.error) { setError(result.error); return; }
-    setOpen(false);
-    toast.success("Follow-up rescheduled.");
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { setError(null); setDay(followUp.due_on); setTime(shortTime(followUp.due_time)); setOpen(next); }}>
-      <DialogTrigger asChild><Button variant="outline" size="sm">Reschedule</Button></DialogTrigger>
-      {open && (
-        <DialogContent className="sm:max-w-[450px]">
-          <DialogHeader><DialogTitle>Reschedule “{followUp.title}”</DialogTitle></DialogHeader>
-          <DialogDescription>Now due {formatDay(followUp.due_on)}{followUp.due_time ? `, ${shortTime(followUp.due_time)}` : ""}.</DialogDescription>
-          <form className="grid gap-4" onSubmit={submit}>
-            <Field label="Due day"><DatePicker value={day} onChange={setDay} /></Field>
-            <FormError message={fields.due_on?.join(" ")} />
-            <Field label="Due time" hint="Optional, Cairo time."><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
-            <FormError message={fields.due_time?.join(" ")} />
-            <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />
-            <DialogFooter><Button type="submit" disabled={state.isLoading || !day}>Reschedule</Button></DialogFooter>
-          </form>
-        </DialogContent>
-      )}
-    </Dialog>
   );
 }
 

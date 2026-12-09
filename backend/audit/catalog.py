@@ -503,7 +503,7 @@ _register(
 )
 _register(
     "finance.commission_terms_set", "Commission terms recorded on a contract version", "version_id", "model",
-    "has_rate",
+    "has_rate", "from_settings",
 )  # fmt: skip
 _register("finance.contract_ended", "Contract end recorded", "client_id", "reason_given", "client_dates_changed")
 
@@ -545,3 +545,27 @@ _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
     "client_id", "kind", "reversed_kind", "method", "reason_given",
 )  # fmt: skip
+
+# --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
+# Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
+# adjustment's and a credit note's stay on their rows). The Settings change lists the changed field NAMES only.
+_register("finance.settings_changed", "Finance settings changed (the field names only)", "fields")
+_register(
+    "finance.invoice_drafted", "Invoice draft built or rebuilt", "invoice_id", "client_id", "period", "rebuilt",
+    "commission_line", "commission_notes",
+)  # fmt: skip
+_register(
+    "finance.adjustment_added", "Adjustment added to an invoice draft", "adjustment_id", "client_id", "invoice_id"
+)
+_register(
+    "finance.invoice_issued", "Invoice issued (numbered; its snapshot's hash)", "invoice_id", "client_id", "number",
+    "period", "snapshot_sha256", "report_id", "report_version",
+)  # fmt: skip
+_register(
+    "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"
+)
+_register(
+    "finance.credit_note_issued", "Credit note issued against an invoice", "credit_note_id", "number", "invoice_id",
+    "invoice_number", "snapshot_sha256",
+)  # fmt: skip
+_register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")

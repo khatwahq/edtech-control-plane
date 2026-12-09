@@ -17,6 +17,7 @@ import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { LegacyCrmRedirect } from "@/features/crm/LegacyCrmRedirect";
+import { FollowUpsPage } from "@/features/crm/FollowUpsPage";
 import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
@@ -67,6 +68,7 @@ export const routes: RouteObject[] = [
               // the sales CRM (phase 4): crm.view or crm.manage, as the API asks
               { path: "crm/leads", element: <RequirePermission anyOf={crmReaders}><ProspectsPage /></RequirePermission> },
               { path: "crm/leads/:id", element: <RequirePermission anyOf={crmReaders}><ProspectPage /></RequirePermission> },
+              { path: "crm/follow-ups", element: <RequirePermission anyOf={crmReaders}><FollowUpsPage /></RequirePermission> },
               // the old "Prospects" paths (before the rename to Leads): old links and bookmarks still land
               { path: "crm", element: <LegacyCrmRedirect /> },
               { path: "crm/:id", element: <LegacyCrmRedirect /> },

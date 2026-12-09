@@ -1,0 +1,667 @@
+# Finance (phase "Revenue"): design note (status: accepted with the owner's answers, 2026-12-09)
+
+This note designs the panel's finance work: the client's contract and plan, the signed monthly transactions report
+from each platform, Khatwa's commission, invoices, payments, the overdue rule and its link to suspension, and the
+revenue dashboard. It adds no code. Every money rule or business definition that is the owner's to make is written
+as options with a recommendation, and is collected in §10 (the owner questions, also in the Supervisor's
+`QUESTIONS.md` under "For Moataz (morning, 9 Dec): FINANCE"). The parts that do not depend on an answer are marked
+**neutral** in §8 and can be built meanwhile.
+
+**The owner's answers (2026-12-09, decisions 41, 42, 44 and 45) are in §11.** Where §11 and an earlier section
+differ, §11 wins; the earlier text stays to show the options weighed.
+
+The scope, from the Supervisor (2026-12-08):
+
+- a client page with the contract, plan, servers, releases, a transactions tab, invoices and payments;
+- a signed monthly transactions report from each platform, with no student personal data: its schema and its
+  verification;
+- Khatwa's commission per month, invoice generation, an overdue alert, and a link to suspension as a proposal only;
+  the commission definition is the owner's decision, so it is built behind a setting with **no default rate**;
+- a revenue dashboard: revenue per client against server cost.
+
+What this note keeps from earlier decisions:
+
+- **Payments are recorded by hand** (decision 5). No gateway, no card data, no outbound call to a bank or a payment
+  provider.
+- **No export** (decision 22): no CSV, no PDF built by the panel, no download, no "copy all", no print used as an
+  export. How an invoice reaches the client is therefore an owner question (§4.4, FQ6).
+- **No new outbound destination** (decision 18). The monthly report is pushed by the platform to the panel's existing
+  `hooks` host, like the agent's report (decision 33): it is inbound. No currency-rate API is called (§6.3).
+- **Business numbers stay behind their permission** (decision 33 (4), `clients.business_metrics`), and business roles
+  never reach technical functions (decision 21).
+- **A suspension is decided by a person** (design/phase-3.md §4, decision 35's PR 3i). Finance only proposes one (§5).
+- **The provider is data** (decision 37): server cost is read from the server's record, whoever the provider is.
+
+## 0. What the platform records today (read from the platform repository's `main`, 2026-12-08)
+
+The report's schema (§2) follows the platform's real fields:
+
+| Platform fact | Where | What it means here |
+| --- | --- | --- |
+| `Order`: `status` `PENDING` / `PAID` / `CANCELLED`, `payment_method`, `total_amount` (decimal, 2 places), `created_at`, `paid_at` | `backend/payments/models.py`, `choices.py` | a sale is a `PAID` order, dated by `paid_at` |
+| Payment methods `DUMMY_CARD`, `DUMMY_WALLET`, `INSTAPAY` (labelled "trial"; no gateway) | `payments/choices.py` | the method is a short upper-case code; the list will change, so the schema takes a strict pattern, not a fixed enum |
+| A `PAID` order cannot be cancelled; there is **no refund** state | `dashboard_api/views.py` (`cancel`) | refunds do not exist today: the report carries `refunds: null` (not measured) until the platform adds them (FQ3) |
+| **One currency per platform**, from `CLIENT_CURRENCY` (default `EGP`); `Order` has no currency column | `project/settings.py`, `core/client_config.py` | every amount of one report is in the platform's one currency today; the schema still allows a list, as the agent's report does |
+| `Enrollment.source`: `PURCHASE`, `FREE`, `ADMIN` | `payments/models.py`, `choices.py` | a staff member can grant access without an order (`ADMIN`): relevant to a commission on sales (FQ2) |
+| An `online_sales` feature flag (decision 30) | the platform's module flags | a client with `online_sales` OFF records no orders at all |
+| The platform's time zone is `Africa/Cairo`; the agent's business numbers are per Cairo day | `project/settings.py`; design/observability.md §7.3 | the report's month is a Cairo calendar month |
+| The agent already reports orders per day as `[{currency, count, amount}]`, the amount as a **float** | `observability/stats.py`; DATA_MODEL.md `BusinessDay` | good for the business page, not for money: the monthly report uses integer minor units (§2.2) and `BusinessDay` is used only to cross-check it (§2.6) |
+
+## 1. Data model
+
+A new app, `finance` (ARCHITECTURE.md §2 planned `commercial` for `Contract`, `Subscription` and `Payment`; this note
+replaces that row with `finance`, and phase 4's "contracts, subscriptions, manual payments" move into the Revenue
+phase). It reads `fleet` (clients, servers and their cost) and `monitoring` (`BusinessDay` for the cross-check), and
+writes only its own tables. Every money amount is an **integer in minor units** with an ISO 4217 currency (§9.5).
+
+### 1.1 Contract (versioned, never edited in place)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Contract` | → Client (`PROTECT`), number (a free reference from the signed paper, 40 characters, unique per client), ends_on (null: open-ended; set once, when the agreement ends, with a reason and step-up), created_by | one per signed agreement; its terms live in its versions |
+| `ContractVersion` | → Contract, version (1, 2, …), starts_on (a version's end is its successor's `starts_on` minus one day, derived, never stored; the contract's end is `Contract.ends_on`), plan (a commercial name, 100 characters), → features `Package` (nullable: the package the plan is meant to give; display only), base_fee_minor (≥ 0, null: none), currency, billing_period (`month`), payment_terms_days (null until FQ7 is answered), effective_from, signed_on, created_by, supersedes (→ ContractVersion) | **append-only**: a change is a new version with its own `effective_from`; no update and no delete through the application (a model guard and a database trigger, as for the audit table). At most one version in force on any date: versions of a contract have strictly increasing `starts_on` (a unique constraint per contract and a check that a new version starts after the newest), so a new version simply closes the previous one. A version whose `effective_from` has passed can be replaced only by a newer version, never removed |
+| `CommissionTerms` | → ContractVersion (one-to-one, nullable side: absent means no commission), model (`percent`/`flat`/`tiered`/`hybrid`, §3), rate_bp (basis points, integer, null), tiers (a list of `{from_minor, rate_bp}`, at most 10, strictly increasing), minimum_minor, cap_minor (both nullable), base (`paid_orders`; a second base only if FQ2 adds one), currency | part of the version: it changes only with a new version. **No default in code or a migration** (§11: a default in panel Settings, empty until the Owner enters it, is copied into a new version). A version without terms, or terms whose rate is null, produces **no commission line** (§3.3) |
+
+**The fleet fields.** `Client.contract_start` and `contract_end` (phase 2 PR 2a) stay. From F1 they become read-only
+mirrors of the version in force, written by the finance service in the same transaction; a direct edit is refused
+(`409 contract_managed_by_finance`) once a client has a contract. `support_until` and the support policy are not
+touched (decision 7 and decision 23 read them).
+
+**The plan** is a commercial name on the contract, and optionally the features package it is meant to give. Finance
+never changes a package: choosing and signing a client's package stays with `features.manage` and `features.sign`
+(decisions 27, 36). A difference between the contract's package and the client's chosen package is shown as a flag on
+the client's finance page, never fixed automatically.
+
+### 1.2 Invoice and credit note
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Invoice` | → Client, → ContractVersion, number (null while `draft`), period_start, period_end, issued_on, due_on, currency, subtotal_minor, tax_minor, total_minor, status (`draft`/`issued`/`paid`/`overdue`/`void`), snapshot (the issued content as JSON), snapshot_sha256, → MonthlyReport (nullable: the exact report version the commission line used), created_by, issued_by, voided_by, void_reason, version | `draft` is editable. **Once issued it is immutable**: a model guard and a database trigger refuse any change to an issued invoice except the status moves below; nothing deletes it |
+| `InvoiceLine` | → Invoice, kind (`base_fee`/`commission`/`adjustment`/`tax`), description (a fixed template per kind, never free text from a platform), quantity, unit_minor, amount_minor, basis (flat JSON: for a commission, the base amount, the rate and the report's id and version) | frozen with the invoice |
+| `CreditNote` | → Invoice, number (own series, §4.2), issued_on, lines, total_minor (> 0), reason (500 characters), issued_by, snapshot, snapshot_sha256 | the only way to reduce an issued invoice. Immutable once issued. The sum of an invoice's credit notes never exceeds its total (database check through a service lock) |
+
+**Status moves** (one service function, like DATA_MODEL.md §2):
+
+- `draft → issued` (finance.manage, step-up): number given, snapshot and its hash written, audit event with the hash.
+- `issued → paid`, `overdue → paid`: by the system when payments cover `total − credit notes`.
+- `issued → overdue`: by the daily sweep when `due_on` has passed and the invoice is not paid (§5).
+- `paid → issued` or `overdue`: by the system only, when a payment reversal (§1.3) leaves it uncovered.
+- `issued`/`overdue → void` (finance.manage, step-up, a reason): only with no payment applied; the number is kept
+  and shown as void (it is never reused). A paid invoice is never voided: a credit note and a refund payment instead.
+- `draft` can be discarded (deleted): it has no number yet.
+
+### 1.3 Payment
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `Payment` | → Client, → Invoice (nullable: an advance is applied later), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
+| `PaymentAllocation` | → Payment, → Invoice, amount_minor | only if one payment may cover several invoices; F4 decides whether to build it or keep one invoice per payment (neutral) |
+
+No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
+The bank reference is enough to find it in the bank.
+
+### 1.4 MonthlyReport (the client's signed report, with its verification)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `ReportSigningKey` | → Server (`PROTECT`), public_bytes (32 bytes), fingerprint (`sha256:` + 64 hex), state (`pending`/`trusted`/`retired`/`revoked`), first_seen_at, trusted_by, trusted_at, retired_at | the server's Ed25519 public key (§2.3). Never a private key: the private half exists only on the client server |
+| `MonthlyReport` | → Client, → Server (the sender), period (the month's first day), version (1, 2, …), payload (the exact signed bytes), payload_sha256, signature (64 bytes), → ReportSigningKey, received_at, state (`accepted`/`superseded`), totals (the parsed per-currency totals, integer minor units), check (`ok`/`mismatch`/`no_daily_data`, §2.6), superseded_by | unique (client, period, version). The bytes are kept exactly as signed so the signature can be checked again at any time (`manage.py finance_verify_reports`). Kept for the life of the client |
+| `MonthlyReportRefusal` | → Server, period (nullable), code, at | a counter for alerts; never the body |
+
+### 1.5 Commission settings
+
+`CommissionTerms` (§1.1) is the only place a rate lives. There is no global rate and no environment key. §3 lists the
+models it can express.
+
+### 1.6 Server cost per month, per provider
+
+`Server.cost_amount`, `cost_currency` and `cost_period` (observability O1) hold only the cost in force now. A month's
+cost needs the history:
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `ServerCostChange` | → Server, effective_on, amount_minor (null: no cost from that day), currency, period (`month`/`year`), provider (copied from the server at the time), plan (copied), changed_by | append-only; written by the existing cost endpoint (`POST /api/servers/<id>/cost/`, `servers.costs`) in the same transaction as the server's fields; F3 backfills one row per server from its current cost, dated the server's `created_at` |
+| `ServerCostMonth` | → Server, month, → Client (the client the server served that month; null: inventory), provider, plan, amount_minor, currency, days_counted | computed for a closed month by a beat job on the 2nd day of the next month (Cairo), and re-computed on demand while the month's invoices are drafts. A yearly cost counts as one twelfth a month; a change inside a month is counted by days; rounding once per row (§9.5) |
+
+A server that changed client inside a month is counted to each client by days. The dashboard groups by client and
+by provider from these rows.
+
+### 1.7 Exchange rates (only if FQ4 says so)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `FxRate` | month, from_currency, to_currency, rate (decimal, 10 significant digits), entered_by, source_note (100 characters) | entered by hand (no rate API: decision 18); unique (month, from, to); a change is a new row with a later `created_at`, the newest wins, every change audited |
+
+## 2. The signed monthly report
+
+### 2.1 How it travels: the agent's channel, a new path
+
+- The platform's reporting agent (design/observability.md §2.2, platform A3) sends it after the Cairo month closes:
+  `POST https://hooks.<cp-domain>/hooks/monthly/`. **Same host, same token, same source-address rule** as
+  `/hooks/report/` (observability §5.1): `Authorization: Bearer <key_id>.<secret>`, the token checked before the body
+  is read, the report's `server` equal to the token's server, the request from the server's registered address.
+- **A separate path, not the live-report path**: the live path allows one report per 50 s per server and caps late
+  reports; a monthly report must not take a live report's slot. The edge (`deploy/edge/Caddyfile`, the `HOOKS_DOMAIN`
+  site) routes this one more path, with a 32 KB body limit. The endpoint is added to the unauthenticated-endpoint list
+  and the endpoint guard's allowlist (SECURITY_AND_PERMISSIONS.md §2), as `/hooks/report/` was.
+- **Not a new outbound destination** (decision 18): the platform calls the panel, the panel calls nothing. The
+  agent's only destination is already the panel's hooks host.
+- **Limits:** 10 monthly requests per server per hour (more: `429`); the failure counting and blocking of §5.1 apply
+  to requests without a valid token, on this path only.
+- **Answers:** `204` accepted or already held (§2.4); `401` (bad token, no detail); `403 wrong_source`;
+  `409 version_conflict`; `422 <code>` (schema, signature, period, key); `429`. Never an echo of the input.
+- The agent retries a failed send once an hour from the 1st of the month until it gets `204`, and keeps the signed
+  report on the server (a file per period) so a resend sends the same bytes.
+
+### 2.2 Schema `edtech-monthly/1` (versioned JSON)
+
+The body is an envelope: `{"payload": <base64url of the payload bytes, no padding>, "signed_by": "sha256:<64 hex>",
+"sig": <base64url of the 64-byte signature>}`. The payload is compact JSON (UTF-8, no spaces), parsed only after the
+signature is checked. The panel never re-serialises it to check it: it keeps and verifies the exact bytes, so no JSON
+canonical form is needed.
+
+| Field | Type and rule |
+| --- | --- |
+| `schema` | `"edtech-monthly/1"` |
+| `server` | the server's id (as in the agent's report) |
+| `client` | the client's slug (`^[a-z0-9]+(-[a-z0-9]+)*$`); must equal the server's client's slug |
+| `period` | `YYYY-MM`; a closed Cairo month (§2.5) |
+| `version` | integer ≥ 1; a correction is a higher version (§2.4) |
+| `generated_at` | ISO 8601 UTC, at or after the period's end (Cairo) |
+| `tz` | `"Africa/Cairo"` (any other value refused in `/1`) |
+| `currencies` | list (≤ 5) of `{currency: ^[A-Z]{3}$, exponent: 0–3}`; each currency used below must be listed once |
+| `days` | list (≤ 31 × 5 × 10 rows) of `{day, currency, method, paid_count, paid_minor}`: per Cairo day, per currency, per payment method, only days with a paid order. `method` `^[A-Z][A-Z0-9_]{1,19}$` (the platform's code, never a label); counts and minor-unit amounts are integers ≥ 0, each amount ≤ 10^13 |
+| `totals` | list of `{currency, method, paid_count, paid_minor}`: must equal the sum of `days` exactly (refused otherwise, `422 totals_mismatch`) |
+| `cancelled_count` | integer: orders cancelled in the period (they carry no money) |
+| `pending_at_close` | integer: orders still `PENDING` at the period's end |
+| `enrollments` | `{purchase, free, admin}`: access granted in the period, by source (counts only) |
+| `refunds` | `null` (not measured: the platform has no refunds today) or a list like `totals` with `refund_count` and `refund_minor` (§3.4, FQ3) |
+
+Strict, like `edtech-report`: unknown keys refused, every number an integer in its bounds, every string an enum or a
+strict pattern, lists capped. The schema and the test vector (§2.7) live in both repositories.
+
+**Privacy.** No student name, email, phone, address, user id, order id, order reference, transfer reference, proof
+file, course title or any free text. Counts and sums per day, per method, per currency only (design/observability.md
+§3). There is no field that could hold one: the schema has no free-text string. A day with one order still reveals
+one order's amount on that day; that is the client's commercial data, not a person's, and it is read only with the
+permissions of §7.
+
+### 2.3 Signature: an Ed25519 key per server, inside the token's channel (chosen)
+
+| | A: the agent's token alone | **B: token + an Ed25519 signature per server (chosen)** |
+| --- | --- | --- |
+| who may send | the server holding the token | the same |
+| the stored report afterwards | a row anyone with database access can change; nothing proves the numbers came from the server | the exact bytes and signature are kept; anyone can re-check them later against the server's public key (`finance_verify_reports`), and an invoice cites the report's hash |
+| a stolen token | can send a false report | can send a report only with the private key too, which lives elsewhere on the server (below) |
+| a dispute with the client | "the panel says" | "your server signed these totals" |
+| cost | nothing new | a key file on each server and a key pin in the panel (platform work: M2, §8) |
+
+**Why B.** An invoice is a money claim on the client. Its commission line is computed from the report, so the report
+must still prove itself after it is stored: a token proves who sent a request, then nothing. The signature costs one
+key per server and reuses everything else of the agent's channel.
+
+- **The key.** Generated on the client server by the platform's installer (Ed25519, `/etc/edtech/report-signing/`,
+  root 0600; the agent container reads it through a read-only mount, as it reads its token). It never leaves the
+  server and is never in the panel. It is **not** the features signing key (decision 36) and not the SSH key
+  (decision 25): one key, one purpose.
+- **Signed bytes:** `"edtech-monthly/1\n"` followed by the payload bytes (domain separation: a signature over another
+  kind of message can never be a valid monthly report).
+- **Pinning.** A server's first monthly request presents `signed_by` and, once, the public half (`"public": <base64url
+  of 32 bytes>`, allowed when the panel has no trusted key for that server, or for a rotation, see below). The panel
+  stores the key as `pending` and refuses the report with `422 key_pending`, storing nothing of it (§2.6): the agent
+  resends; an Owner (or a holder of `servers.secrets`) trusts it on the server's page
+  with a fresh step-up, comparing the fingerprint with the one the platform's installer printed on the server. Once
+  trusted, the next resend is accepted. **Never trust on first sight**: a token thief cannot pin a key without that
+  person.
+- **Rotation and loss.** A new key is presented the same way (the `public` field is accepted while a trusted key
+  exists, only as a rotation candidate: reports signed by it are refused until a person trusts it) and stays `pending`; trusting it retires the old one
+  (old reports stay verifiable with the retired key). A suspected leak: `revoked`; reports signed with it are marked,
+  never deleted. Trust, retire and revoke are audited (`finance.report_key_trusted`, `.retired`, `.revoked`: the
+  server and the fingerprints).
+
+### 2.4 Replay, duplicates and corrections
+
+- **Same `(client, period, version)` and the same bytes:** `204`, nothing changes (an agent resend is harmless).
+- **Same `(client, period, version)` and different bytes:** refused `409 version_conflict`, counted, and a **critical**
+  alert "monthly report conflict" for the client (two different reports claim the same version: a broken agent or a
+  forgery). The first one stays.
+- **A higher version:** a correction. Accepted; the older version becomes `superseded` and stays stored. If an
+  invoice already cites the older version, the invoice is **not** changed: the finance page shows "report corrected
+  after invoicing" with the difference, and a `finance.manage` holder decides on a credit note or an adjustment line on
+  the next invoice (§4.1). Nothing is changed automatically.
+- **A lower version than the newest:** `204`, ignored, counted.
+- **Replay from another server or client:** refused by the token's server, the `server` field and the `client` slug,
+  all three checked against the token's row.
+
+### 2.5 Periods and late reports
+
+- A report is accepted for a month that has **closed in Cairo**, from 00:00 on the 1st of the next month. The current
+  or a future month: `422 period_open`.
+- **Expected by the 3rd** of the next month (Cairo). None by then: a warning "monthly report missing" for the client
+  (finance recipients only, §7.4); it clears when one arrives. A client with `online_sales` OFF still sends a report
+  with empty lists, so a missing report is never confused with "no sales".
+- **Late is accepted** up to 13 months back (the agent's spool covers outages). Older: `422 period_too_old`; a person
+  can still enter the month's totals by hand as an adjustment with a reason (§4.1).
+- A client's first month is its contract's first full or partial month; months before the first `ContractVersion`
+  are refused (`422 no_contract`).
+
+### 2.6 Verification and reconciliation
+
+On receipt, in order: token and source (§2.1), envelope size, `signed_by` names a `trusted` key of this server,
+signature over the exact bytes, then the schema, then the period, then version rules. Any failure stores nothing of
+the body (a refusal row with the code only).
+
+After acceptance, two checks, each a mark and never a block:
+
+1. **Against the daily business numbers.** For each Cairo day, the report's paid count and amount per currency are
+   compared with the `BusinessDay.orders` the agent sent that day (observability O5). Counts must match exactly;
+   amounts within one minor unit (the agent's amount is a float). Any difference sets `check = mismatch` and shows
+   the days on the finance page (to holders of `finance.view` **and** `clients.business_metrics` only); `no_daily_data` when the agent sent no business numbers for some days. Both values
+   come from the same server, so this catches a broken generator, not a determined owner of the server (§9.1).
+2. **Against Khatwa's own payments.** The commission invoice built from the report is reconciled against the payments
+   recorded for it (§1.3): the invoice's paid status is the reconciliation. Payments to Khatwa never change the
+   report.
+
+### 2.7 Test vector
+
+The vector uses the published key of RFC 8032 §7.1 "TEST 1" (its private half is printed in the RFC; it is a test key
+only, and no server may use it: the panel refuses that fingerprint outside tests). Currency `XXX` (ISO 4217 "no
+currency"); the numbers are made up. F2 adds this vector as `backend/finance/schema/monthly-v1.json` and the
+platform's PR M1 adds the same file.
+
+RFC 8032 TEST 1 public half (hex): `d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a`
+
+`signed_by`: `sha256:21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9`
+
+The payload bytes (one line, exactly as signed after the `edtech-monthly/1\n` prefix):
+
+```json
+{"schema":"edtech-monthly/1","server":"00000000-0000-4000-8000-000000000001","client":"example","period":"2026-11","version":1,"generated_at":"2026-12-01T00:05:00Z","tz":"Africa/Cairo","currencies":[{"currency":"XXX","exponent":2}],"days":[{"day":"2026-11-03","currency":"XXX","method":"INSTAPAY","paid_count":2,"paid_minor":30000},{"day":"2026-11-17","currency":"XXX","method":"DUMMY_WALLET","paid_count":1,"paid_minor":15000}],"totals":[{"currency":"XXX","method":"DUMMY_WALLET","paid_count":1,"paid_minor":15000},{"currency":"XXX","method":"INSTAPAY","paid_count":2,"paid_minor":30000}],"cancelled_count":1,"pending_at_close":0,"enrollments":{"purchase":3,"free":1,"admin":0},"refunds":null}
+```
+
+`payload_sha256`: `1bcae504f9069ab9a1ac7532311b3229634a6d857f642f38e8157c778c68c194`
+
+`sig` (base64url): `em9yojEM9ZZx24MsAcu1xRVS015SpEUTQsl8DCcSQvaECUuhbLinwg7MsKo0O11fCXS6XOIBn-1JFRR8lhP2BA`
+
+The vector's tests, in both repositories: it verifies; one changed payload byte fails; the same payload without the
+`edtech-monthly/1\n` prefix fails; `totals` that differ from `days` by one minor unit is refused; an added key
+(`"student_count"`) is refused; `tz` other than Cairo is refused.
+
+## 3. Commission (an OWNER decision: FQ1 to FQ3)
+
+### 3.1 The options
+
+| Model | The month's commission | For | Against |
+| --- | --- | --- | --- |
+| **A. Percent** of gross paid orders | `base × rate` | grows with the client; simple to explain | zero in a month without online sales; a client with `online_sales` OFF, or one who grants access by hand (`ADMIN` enrollments), pays nothing |
+| **B. Flat** monthly fee | a fixed amount | predictable; needs no report at all | Khatwa does not share in a large client's growth |
+| **C. Tiered** percent | each band of the base at its own rate (marginal, like income tax), or the whole base at the rate of the band it reaches | rewards growth on one side or the other | harder to explain; the "whole base" form jumps at a band edge |
+| **D. Hybrid** | `max(minimum, base × rate)`, or `flat + base × rate` | a floor protects Khatwa's server and support cost; the percent shares growth | two numbers to agree per client |
+
+Each may add a **cap** (a monthly maximum) and a **minimum**. The contract's base fee (§1.1) is a separate invoice line
+whatever the model.
+
+**Recommendation: D as `max(minimum, base × rate)`**, with base = gross paid orders of the month from the accepted
+report, in the report's currency, a minimum per contract, and no cap by default. The floor covers the months and the
+clients a percent alone misses (`online_sales` OFF, sales granted by hand); the percent follows the client's growth.
+
+### 3.2 Definitions the code fixes (and the owner can change)
+
+- **Base:** the sum of `totals.paid_minor` of the newest accepted report version at invoice time, per currency.
+  Cancelled and pending orders are not in it. `ADMIN` and `FREE` enrollments are not in it (they carry no money):
+  FQ2 asks whether they should be.
+- **Rate** in basis points (integer, 1 bp = 0.01 %), so no float exists anywhere in the calculation.
+- **Currency:** the commission is computed in the report's currency. If that differs from the contract version's
+  currency, no commission line is generated and the draft shows "currency differs from the contract" (FQ4).
+- **Pro rata:** a contract version starting or ending inside a month uses only the report's days inside it (the
+  report is per day, so this is exact); a minimum is pro rata by days.
+
+### 3.3 No rate, no line
+
+The commission is computed only when the version in force has `CommissionTerms` **and** every number its model needs
+is set. Otherwise the draft has no commission line and says why ("no commission terms on this contract"). There is no
+default in code, settings, fixtures or migrations; a guard test fails on a literal rate in `finance/` outside tests.
+
+### 3.4 Refunds (FQ3)
+
+The platform has none today (§0). When it adds them, the report's `refunds` list carries them. Recommendation: a
+refund reduces the base of the month it was made in (not the month of the sale); the month's base never goes below
+zero (a negative remainder is carried to the next month's base, at most 3 months, then dropped); the minimum still
+applies. Until the platform reports refunds, the draft shows "refunds not measured".
+
+## 4. Invoices
+
+### 4.1 Generation
+
+- A beat job on the **3rd of each month** (Cairo, after the report is due) makes one **draft** per client with a
+  contract version in force during the closed month: the base-fee line (pro rata by days if the version started or
+  ended inside the month), the commission line if §3.3 allows it, and a line per open adjustment.
+- **Idempotent:** at most one non-void invoice per (client, period) (a partial unique index); running the job again
+  rebuilds a draft **only if no person has edited it** (a draft carries `edited_by`/`version`; an edited draft is left
+  as it is and marked "newer data available", and a person rebuilds it on purpose), and never touches an issued
+  invoice.
+- A missing report leaves the commission line out with "report missing"; a person may wait for it or issue without it.
+- **Adjustments** (`finance.manage`, step-up, a reason): a signed amount added to the next draft, for a report
+  corrected after invoicing (§2.4) or a month older than 13 months (§2.5). Audited.
+- **Tax** lines are off until FQ5 is answered (a tax line kind exists; no rate exists).
+- A person reviews and **issues** (step-up). The job never issues.
+- **Answered (§11):** no tax line at all while Khatwa is not tax-registered; issuing is on.
+
+### 4.2 Numbering (FQ5)
+
+Recommendation: **gapless per calendar year**, `INV-<year>-<4 digits>` and `CN-<year>-<4 digits>` for credit notes,
+given **at issue** (drafts have no number), from a counter row per (series, year) locked in the issue transaction, so a
+failed issue never burns a number; a void keeps its number. Whether Egyptian law requires gapless numbering, a
+specific format, the tax registration number, or issuing through the Egyptian Tax Authority's e-invoicing system is
+not known to this note: FQ5 asks the owner to confirm with the accountant **before the first invoice is issued**.
+Until then F5 can build and test everything, and issuing stays off by a code flag. **Answered (§11, decision 42):**
+format (1), issuing on, no tax line; the flag stays only to switch issuing off if the accountant later says so.
+
+### 4.3 What an issued invoice is
+
+The snapshot is the complete issued content (seller and client legal names, lines, totals, dates, the report's hash)
+as JSON, **with a random 32-byte salt** (so that `snapshot_sha256` in the audit log cannot be brute-forced back to a
+small invoice's amount); `snapshot_sha256` is written into the audit event `finance.invoice_issued`, which is in the hash-chained
+audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
+name does not change an issued invoice. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
+with its audit event.
+
+### 4.4 How an invoice reaches the client (FQ6, decision 22)
+
+Decision 22 forbids the panel building a PDF or a file, and print used as an export. Options:
+
+1. **An email whose body is the invoice** (HTML and plain text), sent by the panel to the client's billing contact
+   through the configured SMTP server (already allowed by decision 18). No attachment, no file. The client can print
+   their own email.
+2. **The Teacher Panel** (phase "After"): the client signs in and reads its invoices there. Not built yet.
+3. **A named exception to decision 22**: a server-rendered PDF of an issued invoice only, sent by email, with its own
+   guard exception. Needed if the law or the accountant requires a PDF (FQ5).
+4. **Staff send it by hand** from their own mail, reading the panel's page. Nothing in the panel changes.
+
+**Recommendation: 1 now, 2 when the Teacher Panel exists; 3 only if the accountant requires a file.** Each sent
+email is recorded (`finance.invoice_sent`: invoice number, contact id; never the address in the audit, as client
+contacts are personal data, decision 20).
+
+### 4.5 Due date and the overdue rule (FQ7)
+
+`due_on = issued_on + payment_terms_days` of the contract version. Overdue from the day after `due_on` while not paid.
+Recommendation: **14 days** of payment terms, and a suspension proposal after **30 days** overdue (§5). **Answered
+(§11):** both live in panel Settings with the defaults 14 and 30; a contract version may set its own payment terms.
+
+## 5. The link to suspension (a proposal only)
+
+- **Day 1 overdue:** a warning "invoice overdue" to finance recipients (§7.4): client name and invoice number, never an
+  amount.
+- **N days overdue** (FQ7; Settings, default 30 days, §11.2): a **proposal** alert to every Owner: "consider suspending <client>: invoice
+  <number> is N days overdue", with a link to the client's suspend action (PR 3i). In-app and email; not Telegram
+  (decision 12 keeps Telegram for critical technical alerts).
+- **Never automatic.** Nothing in `finance` calls the suspend service, signs a features file or changes
+  `Client.status`; an import-linter contract forbids `finance` importing `features` or the suspend service. A person
+  uses 3i with its own permission (`clients.suspend`), reason, step-up and ceremony (design/phase-3.md §4.1).
+- The proposal **clears** when the invoice is paid, voided or fully credited. An Owner may **dismiss** it with a reason
+  (audited `finance.suspension_proposal_dismissed`); it returns after 7 days if still overdue.
+- **Un-suspension** after payment is also a person's act; finance shows "paid since suspension" on the client page.
+
+## 6. The revenue dashboard
+
+### 6.1 What it shows
+
+Per client and month (the last 12 closed months): **revenue** (issued invoices' totals minus credit notes, by issue
+month; paid and outstanding shown apart), **server cost** (`ServerCostMonth` of the client's servers), and **margin**
+(revenue − cost, when both are in one currency). Fleet totals per currency, cost per provider. Inventory servers (no
+client) appear as their own "unassigned" row, so the fleet's cost is complete.
+
+### 6.2 Who may see it
+
+- The page and its API need **`finance.revenue`** (§7) **and** `clients.business_metrics` (decision 33: revenue per
+  client is a business number). Without either: `403`, and no nav item.
+- The cost and margin columns need **`servers.costs`** as well (O1's rule: cost is read only with it). Without it the
+  answer **carries no cost and no margin field** at all (not hidden in the browser): margin minus revenue would give
+  the cost.
+- **A blocker:** any answer or page that shows these numbers without the permissions above. Tests read every finance
+  answer as a user lacking each permission in turn.
+
+### 6.3 Currencies (FQ4)
+
+Revenue is likely in the clients' currency and server cost in the provider's (decision 37). The panel calls no rate
+API (decision 18). Recommendation: show each currency apart, and compute a converted margin only from a **monthly rate
+entered by hand** (`FxRate`, §1.7, `finance.manage`, audited); a month without a rate shows "no rate" instead of a
+margin.
+
+### 6.4 Nothing leaves the page
+
+No export, download, copy-all or print button (decision 22); charts are drawn in the page; no number in an alert, an
+email subject, a Telegram message or a log line.
+
+## 7. Permissions, step-up, audit, notifications
+
+### 7.1 New permissions
+
+They replace catalog v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows (SECURITY_AND_PERMISSIONS.md
+§6.2), which were never registered in code.
+
+| Permission | Scopes | Dangerous | What |
+| --- | --- | --- | --- |
+| `finance.view` | all | no | a client's contract, invoices, credit notes and payments. **The commission line's base (the client's gross sales of the month), the commission amount and the invoice total that reveals it, and the reconciliation's mismatch days are shown only with `clients.business_metrics` as well** (decision 33 (3): order amounts are business numbers); without it the invoice shows the base fee and the other lines, and "commission: hidden" |
+| `finance.manage` | all | **yes** | contract versions and commission terms, drafts, issue, void, credit notes, adjustments, exchange rates; sending an invoice |
+| `finance.record_payment` | all | no | record a payment or a reversal |
+| `finance.revenue` | all | no | the revenue dashboard (with `clients.business_metrics`; cost and margin also need `servers.costs`) |
+
+- The **Transactions tab** (the monthly report's days and methods) needs `finance.view` **and**
+  `clients.business_metrics`: it is the client's sales in detail.
+- The client page's **Servers** and **Releases** tabs use the existing readers (`servers.view`, `releases.view`): the
+  finance page grants nothing new there, and a tab is absent without its permission (decision 21).
+- **Trusting a report key** (§2.3) needs `servers.secrets` (dangerous, step-up), like report tokens.
+- **Default roles (FQ8).** Recommendation: Owner only at install; a "Finance" role created by the owner later (it is in
+  PHASES.md's Later list) with `finance.view`, `finance.record_payment` and `clients.business_metrics`. Admin's "all
+  `clients.*`" does not include `finance.*`.
+
+### 7.2 Step-up (fresh TOTP, single use) for every money write
+
+Purposes: `finance.contract` (new contract version or terms), `finance.issue` (issue an invoice or a credit note),
+`finance.void`, `finance.adjust`, `finance.payment` (record or reverse), `finance.fx`, `finance.report_key` (trust,
+retire, revoke). Drafts are not money writes and need no step-up. Every write carries the object's version (`428`,
+`409 stale_version`), as elsewhere.
+
+### 7.3 Audit events (flat details; ids, numbers and hashes, **never an amount**)
+
+`audit.view` holders are not finance readers, so amounts stay out of the audit log: `finance.contract_version_created`
+(client id, contract id, version), `finance.commission_terms_set` (version id, model, `has_rate` true/false),
+`finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
+`finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
+`finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.payment_recorded` (payment id, invoice number or null, method),
+`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
+`payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
+`retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
+`fleet.server_cost_changed` (server id). Refusals of money writes are recorded as refused.
+
+### 7.4 Notifications
+
+Finance alerts (report missing, report conflict, invoice overdue) go **only to holders of `finance.view` and to
+Owners**, in-app and email, with the client's name and the invoice number and never an amount. The 3a alert model
+sends to `alerts.view` holders today; F6 adds a recipient permission to an alert kind, so operators do not see a
+client's payment state. The suspension proposal goes to Owners only (§5). The "monthly report conflict" alert is
+critical (a possible forgery), so it also goes to Telegram (3a sends every critical alert there) with the client's name
+only, and also reaches `servers.secrets` holders.
+
+## 8. The PR split
+
+Neutral = buildable before the owner answers. Each PR states whether it has screens; a PR with screens merges only after
+the owner approves before and after screenshots.
+
+| # | PR | Screens | Neutral? | Needs |
+| --- | --- | --- | --- | --- |
+| F0 | this design note; PHASES.md's Revenue row | no | yes | — |
+| F1 | **`finance` app, permissions, contracts**: the four permissions, `Contract`, `ContractVersion` (append-only, trigger), `CommissionTerms` stored with no default, the fleet date mirrors, API, audit, step-up purposes, guards (no float in `finance/`, no literal rate, `finance` imports neither `features` nor the suspend service); ARCHITECTURE.md's `commercial` row, DATA_MODEL.md's `Contract`/`Subscription`/`Payment` rows and SECURITY_AND_PERMISSIONS.md §6.2's v0 money rows updated to this note | no | yes | F0 |
+| F2 | **Monthly report ingest**: schema `edtech-monthly/1` and the vector, `/hooks/monthly/` (edge route, endpoint guard), `ReportSigningKey` with pending/trust/retire/revoke, `MonthlyReport`, the version rules, the `BusinessDay` check, missing and conflict alerts, `finance_verify_reports` | no | yes (the signature choice is this note's, §2.3) | F1; platform M1, M2 for real data |
+| F3 | **Server cost history**: `ServerCostChange` from the cost endpoint, backfill, `ServerCostMonth` job, `FxRate` table (empty) | no | yes | F1 |
+| F4 | **Payments**: record, reversal, duplicate checks (§9.3), allocation decision | no | yes | F1 |
+| F5 | **Settings and invoices** (re-scoped by §11): `FinanceSettings` (the default commission terms, payment terms 14, overdue-proposal days 30), the per-client choice of terms, the commission calculators (flat, minimum-or-percent, percent, the student-band share), draft generation, adjustments, credit notes, void, gapless counters, issuing, snapshot and its hash, `finance_verify_invoices`, overdue sweep; **the Settings screen** (finance defaults) and the permission grant check | **yes** (Settings) | yes (FQ14 only decides the band model's student count; until then that model gives no line) | F1, F2, F4 |
+| F6 | **Overdue alerts and the suspension proposal**, the recipient permission on alert kinds, dismissal | no | yes: N days from Settings (default 30, §11.2) | F5, 3a |
+| F7 | **The client's finance page**: tabs Contract, Plan, Servers, Releases, Transactions, Invoices, Payments; record-payment and issue dialogs with step-up | **yes** | yes | F1–F5 |
+| F8 | **Revenue dashboard** | **yes** | yes: the converted margin from a monthly rate entered by hand (FQ4 (1), §11.4) | F3, F5 |
+| F9 | **Invoice delivery**: an email whose body is the invoice (§11, FQ6 (1)) | yes (a screenshot of the email) | yes | F5 |
+
+**Platform PRs** (the platform repository's own, proposed here):
+
+| # | PR | What |
+| --- | --- | --- |
+| M1 | **Monthly report generator** | builds `edtech-monthly/1` from `Order` (`PAID` by `paid_at` in the Cairo month, per day, method and currency, amounts converted to minor units with `Decimal`, never `float`), `Enrollment.source` counts, cancelled and pending counts; the shared vector; a test with no personal data in the output |
+| M2 | **Report signing key and sending** | the installer generates the Ed25519 key (root 0600) and prints its fingerprint; the agent signs and sends the report after the month closes, keeps the signed file, retries hourly; the server contract updated |
+| M3 | **Refunds** (only if FQ3 wants them before the platform has refunds) | a refund state on the platform, then `refunds` in the report |
+
+Order: F1, then F2/F3/F4 in parallel, then F5, F6, F7, F8; F9 when FQ6 is answered. M1 and M2 can start with F1.
+
+## 9. Threat model
+
+### 9.1 A forged report
+
+- **Without the token:** refused at the header (`401`), counted, the address blocked after 20 failures (observability
+  §5.1).
+- **With a stolen token, from elsewhere:** refused by the source-address rule (`403 wrong_source`, a critical alert).
+- **With a stolen token and the server's address but not the signing key:** refused (`422 bad_signature`); the key is
+  root-only on the server and separate from the token's file.
+- **A new key pushed by an attacker:** stays `pending`; only an Owner or `servers.secrets` holder trusts it, with a
+  step-up, after comparing fingerprints.
+- **A changed stored report** (database access): `finance_verify_reports` fails on it; the accepted report's
+  `payload_sha256` is also in the hash-chained audit log.
+- **Residual: the server's root.** Whoever controls root on the client server can generate any report, signed with
+  the server's own key. The daily cross-check (§2.6) catches an inconsistent generator, not a consistent lie. This is
+  a contract matter (an audit right): FQ9.
+
+### 9.2 A tampered invoice
+
+- Issued invoices and credit notes are immutable in the service, the model and a database trigger. A void keeps the
+  number; a correction is a credit note.
+- `snapshot_sha256` is written into the audit chain at issue; `finance_verify_invoices` recomputes it. A database edit
+  of an issued invoice is detected, and the chain (decision 16) shows when the original was issued.
+- The page shows the snapshot, not live rows. A gapless counter makes a removed invoice visible as a gap.
+
+### 9.3 A payment recorded twice
+
+- A payment with a `reference` is unique per (client, method, reference): a second one is refused
+  (`409 duplicate_reference`).
+- Without a reference, a payment with the same client, amount, currency and method within 7 days of another answers
+  `409 possible_duplicate`, and the person must confirm with a reason (audited).
+- An invoice cannot be overpaid without a confirmation; an overpayment stays as a credit on the client, never lost.
+- Each record needs a step-up, and a step-up proof is single use, so a double click cannot record twice: the second
+  request has no proof left (`403 step_up_required`). The duplicate checks above catch a second, separate attempt.
+- Payments are never edited or deleted: a reversal names the one it cancels, so history stays complete.
+
+### 9.4 A staff member seeing numbers without permission
+
+- Every finance queryset is scoped with `for_user`; each answer drops the fields its reader may not see (cost and
+  margin without `servers.costs`, transactions without `clients.business_metrics`). The UI hides, the server decides
+  (decision 21).
+- Amounts are never in the audit log, alert texts, email subjects, Telegram, logs or task arguments; finance alerts go
+  to finance readers and Owners only (§7.4).
+- Nothing is exported (decision 22): a guard test already fails on export code in the frontend.
+- Tests: every finance endpoint read by a user holding each permission except one, checking for any amount field.
+
+### 9.5 Currency and rounding
+
+- **Integers in minor units, `Decimal` only for arithmetic.** Every amount column is a `BigIntegerField` of minor
+  units with an ISO 4217 code; the exponent comes from a code table (most currencies 2, some 0 or 3). The report
+  carries integers. A guard fails on `float(` and `FloatField` in `finance/` and on the report path.
+- **Round once, per line**, `ROUND_HALF_UP` to the minor unit (the accountant may ask for another rule: FQ5). Totals
+  are sums of rounded lines, so an invoice always adds up.
+- Basis points for rates, so `base × rate_bp / 10 000` is exact before the one rounding.
+- Two currencies are never added: a sum, a margin or a comparison across currencies needs a rate (§6.3) or is refused.
+- The server's existing `cost_amount` (decimal, 2 places) is converted to minor units at the boundary with the
+  currency's exponent; a currency with exponent 3 is refused there until the column changes.
+
+## 10. Owner questions (for Moataz, morning, 9 Dec)
+
+Each is also in `QUESTIONS.md` under "For Moataz (morning, 9 Dec): FINANCE", with its options. Short form:
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| FQ1 | The commission model (A percent, B flat, C tiered, D hybrid) | D: `max(minimum, gross paid orders × rate)` |
+| FQ2 | The commission base: paid online orders only, or also access granted by hand (`ADMIN`) | paid orders only; the minimum covers the rest |
+| FQ3 | Refunds: the month they reduce, and whether the platform should add them now | the refund's month, never below zero; platform refunds later (M3) |
+| FQ4 | Currencies: the invoice currency, and how revenue and cost in different currencies are compared | invoice in the contract's currency; a monthly rate entered by hand |
+| FQ5 | Invoice numbering and tax law (gapless, format, tax number, e-invoicing) | gapless per year at issue; ask the accountant before the first invoice; issuing off until then |
+| FQ6 | How an invoice reaches the client under decision 22 | an email whose body is the invoice; the Teacher Panel later |
+| FQ7 | Payment terms and when overdue proposes a suspension | 14 days to pay; a proposal at 30 days overdue |
+| FQ8 | Who gets the finance permissions at install | Owner only; a Finance role later |
+| FQ9 | An audit right in the contract against under-reporting by a server's root | yes, a clause in new contracts |
+| FQ10 | Confirm three choices this note made: the minimum is pro-rated by days in a partial month (§3.2); payments are immutable from creation (a reversal row instead; DATA_MODEL said editable for 24 h); the planned `commercial` app becomes `finance`, and contracts and payments move from phase 4 to the Revenue phase | confirm all three |
+| FQ11 | Finance critical alerts (report conflict) go to Telegram: decision 12's examples are technical; confirm business alerts may go there too | yes, to Owners only |
+| FQ12 | Who closes a "conflicting monthly reports" alert (added 9 Dec) | answered: §11.4 |
+| FQ13 | Payment duplicate checks (added 9 Dec) | answered: §11.4 |
+| FQ14 | Which student count picks the band: (a) active students 30 d, total students, the higher, or a new signed report field; (b) the band edges; (c) whether Settings start with the owner's example rates (added 9 Dec, open) | (a) active students (30 days) on the month's last reported day, a signed field later; (b) each band starts at its lower number; (c) empty, entered by the Owner |
+
+## 11. The owner's answers (Moataz, 2026-12-09, through the Supervisor)
+
+These replace the recommendations above where they differ. Decision numbers are in docs/DECISIONS.md.
+
+### 11.1 Commission (FQ1, FQ2; decision 41)
+
+- **Per client, with a default.** The commission model is chosen per contract version (`CommissionTerms`, §1.1). A new
+  contract version starts from the **default terms in panel Settings**. The default is copied, so a later change to
+  Settings never changes a signed version. It can be edited per contract. **No number lives in code or a migration**:
+  the default starts empty, and the Owner enters it on the Settings screen (FQ14 c).
+- **The models offered:**
+  1. **Student-band revenue share (new; the model the owner wants as the default, entered in Settings, not seeded).** The month's base (§3.2: gross paid orders from the
+     accepted report) times the rate of the band the client's student count falls in. The WHOLE base is taken at that
+     one rate; a band is not marginal. Bands are a list of `{from_students, rate_bp}`, at most 10, strictly increasing,
+     each band starting at its lower number (FQ14 b).
+     - A band whose rate is empty means "negotiated per contract". A client in that band gets no commission line until
+       its contract sets a rate.
+     - The owner's example: from 1 → 10 %, from 10,000 → 8 %, from 50,000 → 5 %, from 100,000 → per contract.
+  2. **Flat** monthly fee (FQ1 (2)).
+  3. **Minimum-or-percent**, `max(minimum, base × rate)` (FQ1 (4)).
+  4. **Percent** (FQ1 (1)) stays as a special case: a minimum of zero.
+  - Marginal tiers by amount (§3.1 C) are not offered. The `tiered` value of `CommissionTerms.model` is replaced by
+    `student_band`.
+- **The student count (FQ14 open):**
+  - which count picks the band is the owner's answer to FQ14 a;
+  - until then the count source is a Settings choice with **no default**, and a student-band contract gives no
+    commission line, with the reason "student count source not chosen" (§3.3's rule);
+  - the count comes from the agent's daily business report (decision 33): `students_total` or `active_30d` on the
+    month's last reported day;
+  - a month with no reported day gives no line, with the reason "student count missing".
+- **Base:** paid online orders only (FQ2 (1)).
+
+### 11.2 Settings (decision 41)
+
+`FinanceSettings` (one row; `finance.manage` with step-up to change; audited with the old and new values of the
+non-money fields only, and never an amount or a rate in the audit):
+
+| Field | Default |
+| --- | --- |
+| default commission terms (model, bands, rate, minimum, currency) | empty |
+| student count source (FQ14) | empty |
+| payment terms (days) | 14 |
+| overdue days before a suspension proposal | 30 |
+
+The 14 and 30 are the owner's numbers (FQ7). A contract version may set its own payment terms. Otherwise the Settings
+value at issue time is copied onto the invoice.
+
+### 11.3 Invoices, tax and delivery (FQ5 changed 10:50, FQ6; decision 42)
+
+- **No tax line:** Khatwa is not tax-registered. The tax line kind is removed.
+- **Invoices are issued:** `INV-<year>-0001` and `CN-<year>-0001`, gapless per calendar year, numbered at issue. A void
+  keeps its number.
+- **Delivery:** an email whose body is the invoice, with no PDF and no attachment (FQ6 (1); F9).
+- If the accountant later requires otherwise, the issuing flag switches issuing off. It is on from F5.
+
+### 11.4 The other answers
+
+- **FQ3:** refunds reduce the month they are made in, never below zero (§3.4). Platform refunds come later.
+- **FQ4:** invoice in the contract's currency, with a monthly rate entered by hand (§6.3).
+- **Reading the defaults:** `finance.view` reads Settings, including the default terms; only `finance.manage` changes them.
+- **FQ8:** the finance permissions are normal grantable permissions. At install, only the Owner has them; the Owner
+  grants them to anyone through the users screen. F5 adds a test that each finance permission can be granted there.
+- **FQ9:** an audit-right clause in new contracts. This is contract text; nothing is built.
+- **FQ10:** all three choices confirmed.
+- **FQ11:** finance critical alerts (a report conflict) may go to Telegram, to the Owners' channel. F2 sends none
+  today; a small follow-up PR adds it.
+- **FQ12 (decision 44):** a "Resolve conflict" screen.
+  - It shows both report versions side by side.
+  - A `finance.manage` person picks the right one, with step-up, and the choice is audited.
+  - There is no automatic close.
+- **FQ13 (decision 45):** duplicates are matched by kind plus reference, with references compared ignoring case and
+  spaces. Refunds match on kind, not on amount. (Whether a repeated reference stays a refusal or becomes a confirmable
+  warning, and whether a reversed payment still counts, is asked of the Supervisor before the FQ13 PR.)
+

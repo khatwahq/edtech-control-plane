@@ -7,10 +7,12 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { NavGroup } from "./navigation";
 import { SidebarItem } from "./SideBarItem";
 
-export function CollapsibleItem({ isOpen, group: { label, items }, icon: Icon }: {
+export function CollapsibleItem({ isOpen, group: { label, items }, icon: Icon, counts }: {
   isOpen: boolean;
   group: NavGroup;
   icon: LucideIcon;
+  /** An entry's count by its path (My follow-ups: my due and overdue ones). */
+  counts?: Record<string, { value: number; label: string }>;
 }) {
   const id = useId();
   const [isCollapseOpen, setIsCollapseOpen] = useState(true);
@@ -39,7 +41,7 @@ export function CollapsibleItem({ isOpen, group: { label, items }, icon: Icon }:
         {isOpen ? toggle : <Tooltip content={label} side="right">{toggle}</Tooltip>}
       </h2>
       <div id={`${id}-items`} hidden={!isCollapseOpen} className="space-y-1 pl-4">
-        {items.map((item) => <SidebarItem key={item.to} item={item} showLabel={isOpen} subItem />)}
+        {items.map((item) => <SidebarItem key={item.to} item={item} showLabel={isOpen} subItem count={counts?.[item.to]} />)}
       </div>
     </section>
   );

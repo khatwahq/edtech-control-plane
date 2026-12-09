@@ -86,6 +86,14 @@ export function formatDayShort(day: string): string {
   return parts ? `${parts[2]} ${MONTHS[parts[1] - 1]}` : "—";
 }
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** "Wednesday": the weekday of a calendar day the server sent as YYYY-MM-DD (a Cairo day; no zone shift). */
+export function formatWeekday(day: string): string {
+  const parts = dayParts(day);
+  return parts ? WEEKDAYS[new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay()]! : "—";
+}
+
 /** "Dec 2026": a month the server sent as YYYY-MM. */
 export function formatMonth(month: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(month);

@@ -31,7 +31,15 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import MANAGE, MAX_BASIS_POINTS, MAX_TIERS, CommissionTerms, Contract, ContractVersion
+from .models import (
+    MANAGE,
+    MAX_BANDS,
+    MAX_BASIS_POINTS,
+    CommissionTerms,
+    Contract,
+    ContractVersion,
+    FinanceSettings,
+)
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 VERSION_FIELDS = ("starts_on", "plan", "package", "base_fee_minor", "currency", "billing_period", "signed_on")
@@ -100,29 +108,49 @@ def _check_package(package_id) -> None:
         raise Invalid("This features package does not exist.", "unknown_package")
 
 
+def check_bands(model, bands) -> list | None:
+    """Student bands (design/finance.md §11.1): only for the ``student_band`` model; at most 10, each exactly
+    ``{from_students, rate_bp}``; ``from_students`` a whole number, the first 1, strictly increasing; ``rate_bp`` a
+    whole number of basis points or null ("negotiated per contract")."""
+    if bands is None:
+        return None
+    if model != CommissionTerms.Model.STUDENT_BAND:
+        raise Invalid("Bands are only for the student-band model.", "bands_not_student_band")
+    if not isinstance(bands, list) or len(bands) > MAX_BANDS:
+        raise Invalid(f"Give at most {MAX_BANDS} bands.", "invalid_bands")
+    previous = None
+    for band in bands:
+        if not isinstance(band, dict) or set(band) != {"from_students", "rate_bp"}:
+            raise Invalid("Each band is {from_students, rate_bp}.", "invalid_bands")
+        start, rate = band["from_students"], band["rate_bp"]
+        if type(start) is not int or (rate is not None and type(rate) is not int):
+            raise Invalid("Band numbers are whole numbers.", "invalid_bands")
+        if start < 1 or (rate is not None and not 0 <= rate <= MAX_BASIS_POINTS):
+            raise Invalid("A band's numbers are out of bounds.", "invalid_bands")
+        if (previous is None and start != 1) or (previous is not None and start <= previous):
+            raise Invalid("Bands start at 1 student and at strictly increasing counts.", "invalid_bands")
+        previous = start
+    return bands
+
+
+def check_model(model) -> None:
+    """The tiered model is retired (design/finance.md §11.1): stored rows stay readable, new terms never use it."""
+    if model in (CommissionTerms.Model.TIERED,):
+        raise Invalid(
+            "The tiered model is retired: choose student bands, flat, minimum-or-percent or percent.",
+            "commission_model_retired",
+        )
+
+
 def _check_terms(terms: dict | None) -> dict | None:
     """Commission terms as stored: shapes and bounds only. Which model and numbers are right is the owner's (FQ1 to
     FQ3); a missing number stays missing (no default) and means no commission line."""
     if terms is None:
         return None
-    tiers = terms.get("tiers")
-    if tiers is not None:
-        if terms.get("model") != CommissionTerms.Model.TIERED:
-            raise Invalid("Tiers are only for the tiered model.", "tiers_not_tiered")
-        if not isinstance(tiers, list) or len(tiers) > MAX_TIERS:
-            raise Invalid(f"Give at most {MAX_TIERS} tiers.", "invalid_tiers")
-        previous = None
-        for tier in tiers:
-            if not isinstance(tier, dict) or set(tier) != {"from_minor", "rate_bp"}:
-                raise Invalid("Each tier is {from_minor, rate_bp}.", "invalid_tiers")
-            start, rate = tier["from_minor"], tier["rate_bp"]
-            if any(type(value) is not int for value in (start, rate)):
-                raise Invalid("Tier numbers are whole numbers.", "invalid_tiers")
-            if start < 0 or not 0 <= rate <= MAX_BASIS_POINTS:
-                raise Invalid("A tier's numbers are out of bounds.", "invalid_tiers")
-            if previous is not None and start <= previous:
-                raise Invalid("Tiers start at strictly increasing amounts.", "invalid_tiers")
-            previous = start
+    check_model(terms.get("model"))
+    if terms.get("tiers") is not None:
+        raise Invalid("Tiers are only for the retired tiered model.", "tiers_not_tiered")
+    check_bands(terms.get("model"), terms.get("bands"))
     minimum, cap = terms.get("minimum_minor"), terms.get("cap_minor")
     if minimum is not None and cap is not None and cap < minimum:
         raise Invalid("The cap cannot be below the minimum.", "cap_below_minimum")
@@ -155,6 +183,32 @@ def _create_version(actor, contract: Contract, previous: ContractVersion | None,
     return version
 
 
+def _default_terms(version_currency: str) -> dict:
+    """The Settings' default commission terms, copied (design/finance.md §11.1): a later change to the Settings never
+    changes the version. Without a default model there is nothing to copy (409 ``no_default_terms``). The default's
+    currency, when empty, is the version's."""
+    # guard: unscoped-ok: the single Settings row, read by the service that copies it (finance.manage, scope all)
+    row = FinanceSettings.objects.filter(singleton=True).first()
+    if row is None or not row.commission_model:
+        raise Conflict("The Settings have no default commission terms yet.", "no_default_terms")
+    return {
+        "model": row.commission_model,
+        "rate_bp": row.commission_rate_bp,
+        "minimum_minor": row.commission_minimum_minor,
+        "bands": row.commission_bands,
+        "base": CommissionTerms.Base.PAID_ORDERS,
+        "currency": row.commission_currency or version_currency,
+    }
+
+
+def _terms_for(terms: dict | None, from_settings: bool, version_currency: str) -> dict | None:
+    """The terms a new version gets: the explicit body if given (it overrides the default), else the Settings' default
+    when asked for, else none."""
+    if terms is not None or not from_settings:
+        return terms
+    return _default_terms(version_currency)
+
+
 def _create_terms(actor, version: ContractVersion, terms: dict | None) -> CommissionTerms | None:
     if terms is None:
         return None
@@ -162,7 +216,7 @@ def _create_terms(actor, version: ContractVersion, terms: dict | None) -> Commis
     return CommissionTerms.objects.create(contract_version=version, created_by=actor, **terms)
 
 
-def _record_version(request, actor, client: Client, contract: Contract, version, terms) -> None:
+def _record_version(request, actor, client: Client, contract: Contract, version, terms, from_settings=False) -> None:
     audit.record(
         "finance.contract_version_created",
         actor=actor,
@@ -178,7 +232,12 @@ def _record_version(request, actor, client: Client, contract: Contract, version,
             target_type="contract",
             target_id=contract.pk,
             request=request,
-            details={"version_id": str(version.pk), "model": terms.model, "has_rate": terms.has_rate},
+            details={
+                "version_id": str(version.pk),
+                "model": terms.model,
+                "has_rate": terms.has_rate,
+                "from_settings": from_settings,
+            },
         )
 
 
@@ -211,8 +270,18 @@ def may_end_contract(actor, *, request=None) -> None:
 
 
 @audit.refusals("finance.contract_created", target_type="contract")
-def create_contract(actor, *, client_id, number: str, first: dict, terms: dict | None = None, request=None):
-    """A new contract with its first version (and its commission terms, if given)."""
+def create_contract(
+    actor,
+    *,
+    client_id,
+    number: str,
+    first: dict,
+    terms: dict | None = None,
+    from_settings: bool = False,
+    request=None,
+):
+    """A new contract with its first version (and its commission terms: the body given, else the Settings' default
+    when ``from_settings``, else none)."""
     number = (number or "").strip()
     if not number:
         raise Invalid("Give the contract's number.", "invalid_number")
@@ -233,6 +302,8 @@ def create_contract(actor, *, client_id, number: str, first: dict, terms: dict |
                 "contract_overlap",
             )
         _check_package(first.get("package"))
+        copied = terms is None and from_settings
+        terms = _terms_for(terms, from_settings, first["currency"])
         # checked before the step-up is spent: the mirror would be refused
         if client.support_until is not None and client.support_until < first["starts_on"]:
             raise Conflict(
@@ -259,14 +330,24 @@ def create_contract(actor, *, client_id, number: str, first: dict, terms: dict |
             request=request,
             details={"client_id": str(client.pk), "client_dates_changed": mirrored},
         )
-        _record_version(request, actor, client, contract, version, stored_terms)
+        _record_version(request, actor, client, contract, version, stored_terms, copied)
     return contract
 
 
 @audit.refusals("finance.contract_version_created", target_type="contract", target_arg="contract")
-def add_version(actor, contract: Contract, *, data: dict, terms: dict | None = None, version: int | None, request=None):
+def add_version(
+    actor,
+    contract: Contract,
+    *,
+    data: dict,
+    terms: dict | None = None,
+    from_settings: bool = False,
+    version: int | None,
+    request=None,
+):
     """A new version of the contract's terms, from ``data["starts_on"]``: it closes the previous version the day
-    before. Nothing of an earlier version changes."""
+    before. Nothing of an earlier version changes. Its commission terms: the body given, else the Settings' default
+    (copied) when ``from_settings``, else none."""
     terms = _check_terms(terms)
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
@@ -284,12 +365,14 @@ def add_version(actor, contract: Contract, *, data: dict, terms: dict | None = N
                 "version_overlap",
             )
         _check_package(data.get("package"))
+        copied = terms is None and from_settings
+        terms = _terms_for(terms, from_settings, data["currency"])
         _step_up(actor, request)
         created = _create_version(actor, contract, newest, data)
         stored_terms = _create_terms(actor, created, terms)
         contract.version += 1
         contract.save(update_fields=["version", "updated_at"])
-        _record_version(request, actor, client, contract, created, stored_terms)
+        _record_version(request, actor, client, contract, created, stored_terms, copied)
     return contract
 
 
