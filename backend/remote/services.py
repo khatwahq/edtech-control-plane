@@ -3,7 +3,9 @@
 anywhere else every call is refused before it reads a key.
 
 Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
-else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin). No
+else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin).
+``deploy`` and ``dry_run`` send deploy.sh's P10 frame (:func:`_frame`): the token line, then the ``release.json`` and
+its signature that the mirror stored on the ``Release`` row, length-prefixed; never logged. No
 function takes a command, a host or a version string: the version is the ``Release`` row's tag, the address
 and the host-key pin are read from the ``Server`` row **at connect time** (review note 14), and the command is built
 by ``remote.actions`` from an enum and checked values, then checked again against the dispatcher's own pattern.
@@ -35,10 +37,11 @@ as ``lost`` (the deploy engine maps it to ``unknown`` and the reconcile flow, WO
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.db import transaction
@@ -48,7 +51,8 @@ from audit import services as audit
 from features.models import FeatureFile
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
-from releases.models import Release
+from releases.models import MAX_RELEASE_JSON, Release
+from releases.models import MAX_RELEASE_SIG as MAX_SIG
 from vault import services as vault
 
 from . import actions, transport
@@ -168,29 +172,62 @@ def _target(server_id, action: str, kind: str, *, states, mode: str | None = Non
     return target
 
 
-def _release_version(release_id) -> str:
+@dataclass(frozen=True)
+class _Release:
+    version: str
+    release_json: bytes | None = field(default=None, repr=False)
+    signature: bytes | None = field(default=None, repr=False)
+
+
+def _release(release_id) -> _Release:
+    """The release's tag (checked) and the ``release.json`` pair the mirror stored for it (P10), re-read here."""
+    fields = ("tag", "withdrawn", "integrity_alert", "release_json", "release_json_sig", "release_json_sha256")
     # guard: unscoped-ok: the ssh-worker re-reads the release it was asked to deploy (a system action)
-    release = Release.objects.filter(pk=release_id).first()
+    release = Release.objects.filter(pk=release_id).values(*fields).first()
     if release is None:
         raise RemoteRefused("release_not_found")
-    if release.withdrawn or release.integrity_alert:
+    if release["withdrawn"] or release["integrity_alert"]:
         raise RemoteRefused("release_not_deployable")
     try:
-        return actions.check_version(release.tag)
+        version = actions.check_version(release["tag"])
     except actions.InvalidArgument:
         raise RemoteRefused("invalid_version") from None
+    body = None if release["release_json"] is None else bytes(release["release_json"])
+    signature = None if release["release_json_sig"] is None else bytes(release["release_json_sig"])
+    if signature is None:
+        return _Release(version)  # an unsigned release (or none stored yet): the token line only, as before P10
+    if body is None or hashlib.sha256(body).hexdigest() not in (release["release_json_sha256"],):
+        raise RemoteRefused("release_json_mismatch")  # the row was written outside the mirror: never sent
+    return _Release(version, body, signature)
 
 
-def _stdin_password(password) -> bytes:
-    """The per-deploy registry password: printable ASCII, no space or newline, 16 to 256 bytes; sent with one newline
-    on stdin (deploy.sh reads one line) and kept nowhere."""
+def _token(password) -> bytes:
+    """The per-deploy registry password: printable ASCII, no space or newline, 16 to 256 bytes; it is the frame's
+    token line and is kept nowhere."""
     if (
         not isinstance(password, bytes)
         or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX
         or not all(0x21 <= byte <= 0x7E for byte in password)
     ):
         raise RemoteRefused("invalid_password")
-    return password + b"\n"
+    return password
+
+
+def _frame(token: bytes, release_json: bytes | None, signature: bytes | None) -> bytes:
+    """deploy.sh's stdin, byte for byte (platform docs/DEPLOY_SCRIPT.md "Stdin"; P10):
+
+    ``<token>\\n<L>\\n<release.json><S>\\n<release.json.sig>``, L and S the byte lengths in decimal ASCII, then stdin is
+    closed (the transport does). Nothing else: no blank line before the token, no ``\\r``, no separator after either
+    part (release.json's own final newline is one of its L bytes). Without a signature it is the token line alone,
+    as before P10. ``token`` may be empty (a dry-run: its token line is never used). Never logged."""
+    if b"\n" in token or b"\r" in token:
+        raise RemoteRefused("invalid_password")
+    if signature is None:
+        return token + b"\n"
+    if release_json is None or not 0 < len(release_json) <= MAX_RELEASE_JSON or not 0 < len(signature) <= MAX_SIG:
+        raise RemoteRefused("release_json_mismatch")
+    length, size = str(len(release_json)).encode("ascii"), str(len(signature)).encode("ascii")
+    return b"".join((token, b"\n", length, b"\n", release_json, size, b"\n", signature))
 
 
 # --- one connection --------------------------------------------------------------------------------------------------
@@ -238,19 +275,21 @@ def _record_command(server_id, action: str, version: str, *, outcome=audit.SUCCE
         fleet.ssh_event("remote.command_run", actor=audit.SYSTEM, server_id=server_id, outcome=outcome, details=details)
 
 
-def _dispatch(server_id, release_id, action: str, stdin: bytes | None, password=None) -> transport.Outcome:
+def _dispatch(server_id, release_id, action: str, password=None) -> transport.Outcome:
     version = ""
     try:
         _require_ssh_worker()
-        if action == RemoteAction.DEPLOY:
-            stdin = _stdin_password(password)
-        version = _release_version(release_id)
+        token = _token(password) if action == RemoteAction.DEPLOY else b""
+        release = _release(release_id)
+        version = release.version
+        if action == RemoteAction.DRY_RUN and release.signature is None:
+            stdin = b""  # nothing to verify: stdin closed at once, as before P10
+        else:
+            stdin = _frame(token, release.release_json, release.signature)
         builder = actions.deploy_command if action == RemoteAction.DEPLOY else actions.dry_run_command
         command = builder(version)
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
-        result = _connect_and_run(
-            target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin or b""
-        )
+        result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
     except RemoteRefused as exc:
         _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
         raise
@@ -264,14 +303,17 @@ def _dispatch(server_id, release_id, action: str, stdin: bytes | None, password=
 
 
 def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
-    """``ssh edtech-ops@<server> deploy <release tag>``, the registry password on stdin, then stdin closed."""
-    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, None, registry_password)
+    """``ssh edtech-ops@<server> deploy <release tag>``; on stdin the frame (:func:`_frame`): the registry password as
+    the token line, then the release's stored ``release.json`` and signature (none for an unsigned release), then
+    stdin closed."""
+    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, registry_password)
 
 
 def dry_run(server_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
-    """``ssh edtech-ops@<server> deploy <release tag> --dry-run``, stdin closed. After an exit 0 with a server's new
-    (rotated) key, the key it replaced is destroyed."""
-    return _dispatch(server_id, release_id, RemoteAction.DRY_RUN, b"")
+    """``ssh edtech-ops@<server> deploy <release tag> --dry-run``; on stdin the same frame with an EMPTY token line (a
+    dry-run never pulls), so a server with the release key pinned verifies it; stdin closed at once for an unsigned
+    release. After an exit 0 with a server's new (rotated) key, the key it replaced is destroyed."""
+    return _dispatch(server_id, release_id, RemoteAction.DRY_RUN)
 
 
 def _features_file(file_id, server_client_id) -> tuple[bytes, str]:

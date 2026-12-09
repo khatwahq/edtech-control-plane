@@ -241,8 +241,16 @@ def test_a_hostile_tag_read_from_the_database_never_reaches_the_server(target, f
     be written): a row that somehow holds one still cannot widen the command."""
     from types import SimpleNamespace
 
-    row = SimpleNamespace(tag=tag, withdrawn=False, integrity_alert=False)
-    rows = SimpleNamespace(filter=lambda **kwargs: SimpleNamespace(first=lambda: row))
+    row = {
+        "tag": tag,
+        "withdrawn": False,
+        "integrity_alert": False,
+        "release_json": None,
+        "release_json_sig": None,
+        "release_json_sha256": "",
+    }
+    found = SimpleNamespace(values=lambda *names: SimpleNamespace(first=lambda: {name: row[name] for name in names}))
+    rows = SimpleNamespace(filter=lambda **kwargs: found)
     monkeypatch.setattr(remote, "Release", SimpleNamespace(objects=rows))
     _refused(lambda: remote.deploy(target["server"].pk, uuid.uuid4(), PASSWORD), "invalid_version")
     assert fake.calls == []

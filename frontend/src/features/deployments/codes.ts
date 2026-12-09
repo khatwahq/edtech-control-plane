@@ -69,6 +69,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   release_not_found: "The release no longer exists.",
   release_not_deployable: "The release can no longer be deployed.",
   invalid_version: "The release's tag is not a plain vX.Y.Z version.",
+  release_json_mismatch: "The release's stored release.json does not match its recorded checksum, so it was not sent. Nothing ran.",
   invalid_slug: "The client's slug is not valid for the server command.",
   invalid_domain: "The client's domain is not valid for the server command.",
   invalid_command: "The server command was not valid.",

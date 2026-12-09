@@ -1,0 +1,71 @@
+TEST-deploy-frame-vector_not-a-real-token-0
+2152
+{
+  "schema": 1,
+  "version": "v1.4.0",
+  "stable": true,
+  "git_sha": "9b183c0d7422e4cee831f5066cff06b2fd99edd7",
+  "previous_version": "v1.3.0",
+  "date": "2026-12-09T18:50:00+02:00",
+  "images": {
+    "backend": {
+      "app": "backend",
+      "client": null,
+      "image": "ghcr.io/example/edtech-backend",
+      "tags": [
+        "v1.4.0",
+        "9b183c0d7422e4cee831f5066cff06b2fd99edd7"
+      ],
+      "digest": "sha256:1aafa0b3fc4781b562800c92d51c78929df01cc050c5b8e6c6287bd270b3916b",
+      "ref": "ghcr.io/example/edtech-backend@sha256:1aafa0b3fc4781b562800c92d51c78929df01cc050c5b8e6c6287bd270b3916b",
+      "size_bytes": 123456789
+    },
+    "clients": {
+      "sample-client": {
+        "dashboard": {
+          "app": "dashboard",
+          "client": "sample-client",
+          "image": "ghcr.io/example/edtech-dashboard-sample-client",
+          "tags": [
+            "v1.4.0",
+            "9b183c0d7422e4cee831f5066cff06b2fd99edd7"
+          ],
+          "digest": "sha256:06b672e5cef2d1a1840a5f35e5e69d77be73330c0358d7af01967d3a96fae312",
+          "ref": "ghcr.io/example/edtech-dashboard-sample-client@sha256:06b672e5cef2d1a1840a5f35e5e69d77be73330c0358d7af01967d3a96fae312",
+          "size_bytes": 123456789
+        },
+        "frontend": {
+          "app": "frontend",
+          "client": "sample-client",
+          "image": "ghcr.io/example/edtech-frontend-sample-client",
+          "tags": [
+            "v1.4.0",
+            "9b183c0d7422e4cee831f5066cff06b2fd99edd7"
+          ],
+          "digest": "sha256:89f41df8d5ebf639c39a336eea1cfd582b431e7a38ed8ce0112c86da68548b57",
+          "ref": "ghcr.io/example/edtech-frontend-sample-client@sha256:89f41df8d5ebf639c39a336eea1cfd582b431e7a38ed8ce0112c86da68548b57",
+          "size_bytes": 123456789
+        }
+      }
+    }
+  },
+  "skipped_clients": [],
+  "migrations": [],
+  "migration_inventory": [
+    "core.0001_initial"
+  ],
+  "changes": [
+    {
+      "type": "feat",
+      "subject": "test vector only: not a real release"
+    }
+  ],
+  "changelog_markdown": "## v1.4.0 (test vector)\n\n- not a real release; non-ASCII so L counts bytes: إصدار تجريبي ✓\n"
+}
+314
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgqJDG4elRPh1hhUQIqo8rlSmQkO
+TuT3ixk7B1J47fxz4AAAARZWR0ZWNoLXJlbGVhc2UtdjEAAAAAAAAABnNoYTUxMgAAAFMA
+AAALc3NoLWVkMjU1MTkAAABAq5sX3SpfqupOjmbdUQ2oP+iB5NRLgkBtfxhROYkJZLPQwm
+wEiR7lWqRzA/8A4zs1OgoYpJQBBpBjPS4UaKVdCw==
+-----END SSH SIGNATURE-----
