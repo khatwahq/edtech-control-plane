@@ -19,8 +19,36 @@ env:
   NODE_VERSION: "24"
 
 jobs:
+  # Docs-only pull requests (every changed file under docs/ or a *.md file) skip backend, frontend and the dependency
+  # audit: no test reads those files except the guard tests, which always run, like the secret scan. A push to main
+  # runs every job, so the merged head is always fully checked. On any doubt the script answers code=true.
+  changes:
+    name: changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            .github/scripts/code-changed.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "code=true" | tee -a "$GITHUB_OUTPUT"
+          fi
+
   backend:
     name: backend (ruff, import-linter, tests)
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -105,6 +133,8 @@ jobs:
 
   frontend:
     name: frontend (lint, typecheck, tests, build)
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -136,6 +166,8 @@ jobs:
 
   dependency-audit:
     name: dependency audit (pip-audit, npm audit)
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
