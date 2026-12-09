@@ -331,8 +331,9 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   (`remote.services`). With the release key pinned (`RELEASE_SIGNERS`, worker env, public), the signature must
   verify (SSHSIG, `edtech-release-v1`, `releases.release_signature`) before anything is stored; a pair that does not
   is fetched once more (the platform uploads release.json, then the .sig), then the run fails
-  (`release_signature_mismatch`, warning); on the 3rd consecutive failing run of the same release, the critical
-  integrity alert `release_signature_persistently_invalid` (a stored pair resets the count). Without the key the pair is stored `signature_unverified`. A later
+  (`release_signature_mismatch`, warning; a `.sig` gone from a release that had one fails the same way); on the 3rd
+  consecutive failing run of the same release, the critical integrity alert `release_signature_persistently_invalid`
+  (only a run whose pair verified resets the count). Without the key the pair is stored `signature_unverified`. A later
   different file is refused, except the platform's build-client change agreed with the platform: the new pair
   verifies with the pinned key, and compared as parsed JSON exactly one client was added or replaced, everything else
   equal and `skipped_clients` only losing that client (audited `releases.release_json_changed`; a replaced client also
@@ -342,7 +343,9 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   it, and `<repo>` must be `edtech-backend` or the frontend or dashboard of the client it is listed under; a client of
   `release.json` that is not one of the panel's clients (archived, unknown or a reserved name) is not copied at all. (3)
   `skopeo copy --all --preserve-digests` by digest to `edtech/<repo>:<tag>` on `http://zot:5000`; a tag that exists
-  with the same digest is left alone, with another digest refused; after a copy the digest is read back (sha256 of the
+  with the same digest is left alone, with another digest refused (critical; the one exception, a warning
+  `release_client_rebuilt_needs_action`: a verified rebuild of one client whose tag still holds exactly the digest
+  the panel mirrored for it, checked after every other image); after a copy the digest is read back (sha256 of the
   manifest's bytes) and compared. skopeo runs with the panel's signature policy (sources from `ghcr.io` only; the
   digest is the integrity check here, the signature is P10's) and the panel's `registries.conf` (no mirror or alias).
 - **Refusals and alerts.** A rule's refusal (`foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`,

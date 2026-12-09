@@ -13,7 +13,8 @@ The ``Release`` row can be written by ``web``, so the mirror trusts only its **t
      (build-client uploads release.json, then the .sig): fetched once more after a pause, then the run fails as
      ``release_signature_mismatch`` (a warning). Failing on :data:`SIGNATURE_FAILURES_CRITICAL` consecutive runs is no
      longer a race: the critical integrity alert ``release_signature_persistently_invalid`` (``signature_failures`` on
-     the row; a stored pair resets it). Without the key the pair is stored as fetched (``signature_unverified``); a
+     the row; only a run whose pair verified resets it). With the key pinned, a .sig gone from a release that had one
+     fails the same way. Without the key the pair is stored as fetched (``signature_unverified``); a
      release with no .sig is stored ``unsigned``.
    - **A re-published release.json** (the sha256 differs from the stored one) is accepted only when the key is pinned,
      the new pair verifies, and :func:`client_change` finds the platform's one-client change (one slug added or
@@ -35,8 +36,10 @@ The ``Release`` row can be written by ``web``, so the mirror trusts only its **t
    from Zot; a difference → refused, critical alert.
 
 The images of an added or replaced client are copied like the others (rule 3 included: a tag Zot already holds with
-another digest is never overwritten). When that tag is the only obstacle of a verified rebuild of one client, the run
-is refused as ``release_client_rebuilt_needs_action``, a WARNING that someone must act, not the integrity alert.
+another digest is never overwritten). When that tag is the only obstacle of a verified rebuild of one client and still
+holds exactly the digest the panel mirrored for it, the run is refused as ``release_client_rebuilt_needs_action``, a
+WARNING that someone must act, not the integrity alert; that client's images are checked last, so any critical
+refusal of another image wins.
 Only then are the pair, its sha256 and the digests recorded (``ReleaseImage``), in one transaction, and the release
 marked ``mirrored``, with the audit event
 ``release.mirrored``; a refusal or a failure is ``release.mirror_refused`` (a fixed ``refusal`` code; ``integrity``
@@ -291,14 +294,22 @@ def _clients() -> dict[str, Client]:
 # --- one run ----------------------------------------------------------------------------------------------------------
 
 
-def _copy_all(images: list[Image], tag: str, outcome: Outcome) -> None:
-    """Rule 3 for each image, in order; stops at the first refusal."""
+def _copy_all(images: list[Image], tag: str, outcome: Outcome, judge=None) -> None:
+    """Rule 3 for each image, in order; stops at the first critical refusal. ``judge`` may turn a ``tag_exists`` into
+    a warning (:func:`_rebuilt_needs_action`): that one is kept and every other image is still checked, so a critical
+    refusal of any image wins; the warning is raised after the last image."""
+    warning = None
     with mirror.session() as skopeo:
         for image in images:
             existing = skopeo.digest_of(image.repository, tag)
             if existing is not None:
                 if existing not in (image.digest,):
-                    raise Refused("tag_exists", repository=image.repository, digest=existing)
+                    refused = Refused("tag_exists", repository=image.repository, digest=existing)
+                    refused = judge(refused) if judge is not None else refused
+                    if not refused.warning:
+                        raise refused
+                    warning = warning or refused
+                    continue
                 outcome.present += 1
                 continue
             try:
@@ -312,6 +323,8 @@ def _copy_all(images: list[Image], tag: str, outcome: Outcome) -> None:
             if written not in (image.digest,) or read_back not in (image.digest,):
                 raise Refused("digest_mismatch", repository=image.repository, digest=read_back or written or "")
             outcome.copied += 1
+    if warning is not None:
+        raise warning
 
 
 def _alert(release: Release, kind: str, severity: str, text: str, cause: str = "") -> None:
@@ -430,6 +443,7 @@ class Fetched:
     change: Change | None = None
     resigned: str = ""  # "added" or "replaced": the same release.json with a new signature that verified
     previous_sig_sha256: str = ""
+    verified: bool = False  # this run's pair from GitHub verified against the pinned key: the failure count resets
 
 
 def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[str, Client], fetched: Fetched, run_id):
@@ -463,7 +477,8 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
         row.release_json_sig = fetched.pair.signature
         row.release_signature = fetched.verification
         row.release_json_sha256 = fetched.sha256
-        row.signature_failures = 0
+        if fetched.verified:
+            row.signature_failures = 0  # only a pair that verified now ends a run of failures, never a missing .sig
         row.mirror_state = MirrorState.MIRRORED
         row.mirrored_at = now
         row.mirror_run_id = row.mirror_started_at = None
@@ -552,7 +567,8 @@ def _verification(pair: mirror.Pair, key: bytes | None) -> str | None:
 
 def _fetch_pair(release: Release, key: bytes | None) -> tuple[mirror.Pair, str]:
     """The pair as GitHub serves it now, and its SignatureState. With a release key pinned, a signature that does not
-    verify (or a changed release.json without one) is the build-client upload race: fetched once more after
+    verify (or a changed release.json without one, or a .sig gone from a release that had one) is the build-client
+    upload race: fetched once more after
     :data:`SIGNATURE_RETRY_SECONDS`, then the run fails as ``release_signature_mismatch`` (a warning). Nothing of a
     pair that did not verify is stored."""
     for attempt in (1, 2):
@@ -561,7 +577,8 @@ def _fetch_pair(release: Release, key: bytes | None) -> tuple[mirror.Pair, str]:
         changed = bool(release.release_json_sha256) and release.release_json_sha256 not in (
             hashlib.sha256(pair.release_json).hexdigest(),
         )
-        needs_signature = key is not None and (pair.signature is not None or changed)
+        had_signature = release.release_json_sig is not None
+        needs_signature = key is not None and (pair.signature is not None or changed or had_signature)
         # guard: not-a-secret: a release signature and digests are public (P10), not secrets
         if not needs_signature or verification == SignatureState.VERIFIED:
             return pair, verification
@@ -573,6 +590,8 @@ def _fetch_pair(release: Release, key: bytes | None) -> tuple[mirror.Pair, str]:
 def _decide(release: Release, key: bytes | None) -> Fetched:
     """Fetches the pair and applies the rules on a pair the release already has (see the module's text)."""
     pair, verification = _fetch_pair(release, key)
+    # guard: not-a-secret: a release signature and digests are public (P10), not secrets
+    verified = key is not None and verification == SignatureState.VERIFIED
     sha256 = hashlib.sha256(pair.release_json).hexdigest()
     previous = release.release_json_sha256
     stored_json = None if release.release_json is None else bytes(release.release_json)
@@ -582,15 +601,18 @@ def _decide(release: Release, key: bytes | None) -> Fetched:
         # guard: not-a-secret: a release signature and digests are public (P10), not secrets
         if key is None or verification != SignatureState.VERIFIED or stored_json is None:
             raise Refused("release_json_changed")
-        return Fetched(pair, sha256, verification, previous, change=client_change(stored_json, pair.release_json))
+        change = client_change(stored_json, pair.release_json)
+        return Fetched(pair, sha256, verification, previous, change=change, verified=verified)
     if stored_json is None:
-        return Fetched(pair, sha256, verification, previous)  # the first pair stored (a first mirror, or a backfill)
+        # the first pair stored (a first mirror, or a backfill)
+        return Fetched(pair, sha256, verification, previous, verified=verified)
     if pair.signature is None:
-        # a signature that went away (an upload under way, or an unsigned re-upload) never removes the stored one
+        # a signature that went away (only without a pinned key: with one it is a failure, see _fetch_pair) never
+        # removes the stored one
         return Fetched(mirror.Pair(pair.release_json, stored_sig), sha256, release.release_signature, previous)
     # guard: not-a-secret: a release signature and digests are public (P10), not secrets
     if stored_sig is not None and stored_sig == pair.signature:
-        return Fetched(pair, sha256, verification, previous)
+        return Fetched(pair, sha256, verification, previous, verified=verified)
     # the same release.json with a new signature (a re-sign) or one where there was none: only if it verifies
     # guard: not-a-secret: a release signature and digests are public (P10), not secrets
     if verification != SignatureState.VERIFIED:
@@ -600,19 +622,31 @@ def _decide(release: Release, key: bytes | None) -> Fetched:
         sha256,
         verification,
         previous,
+        verified=verified,
         resigned="added" if stored_sig is None else "replaced",
         previous_sig_sha256=hashlib.sha256(stored_sig).hexdigest() if stored_sig is not None else "",
     )
 
 
-def _rebuilt_needs_action(exc: Refused, change: Change | None) -> Refused:
+def _rebuilt_needs_action(exc: Refused, change: Change | None, release: Release) -> Refused:
     """A verified one-client rebuild (the platform's normal way to ship a fixed client image) whose only obstacle is
-    the registry's existing version tag of that client: refused as before (tags are never overwritten), but a WARNING
-    that someone must act (``release_client_rebuilt_needs_action``), not the integrity alert. Every other refusal is
-    returned as it is."""
+    the registry's existing version tag of that client, still on the very image the panel mirrored for it: refused
+    as before (tags are never overwritten), but a WARNING that someone must act
+    (``release_client_rebuilt_needs_action``), not the integrity alert. The digest Zot holds must be one of the old
+    release.json's digests for that client AND the digest stored for that repository; any other digest on that tag
+    (a tampered registry) and every other refusal is returned as it is (critical)."""
     if exc.code not in ("tag_exists",) or change is None or change.kind not in ("replaced",):
         return exc
     if exc.repository not in {f"edtech/edtech-{app}-{change.slug}" for app in ("frontend", "dashboard")}:
+        return exc
+    if not exc.digest or exc.digest not in change.old_digests:
+        return exc
+    # guard: unscoped-ok: the mirror job reads what it mirrored for this release (a system action)
+    stored = ReleaseImage.objects.filter(release_id=release.pk, repository=exc.repository).values_list(
+        "digest", flat=True
+    )
+    # guard: not-a-secret: a release signature and digests are public (P10), not secrets
+    if list(stored) != [exc.digest]:
         return exc
     return Refused(REBUILT_NEEDS_ACTION, integrity=False, repository=exc.repository, digest=exc.digest, warning=True)
 
@@ -641,10 +675,11 @@ def run(release_id, actor=SYSTEM) -> Outcome:
         images, skipped = plan(fetched.pair.release_json, release.tag, owner, set(clients))
         outcome = Outcome(release.tag, images, skipped_clients=skipped, verification=fetched.verification)
         outcome.changed = fetched.change
-        try:
-            _copy_all(images, release.tag, outcome)
-        except Refused as exc:
-            raise _rebuilt_needs_action(exc, fetched.change) from None
+        if fetched.change is not None and fetched.change.kind in ("replaced",):
+            # the rebuilt client's images last: every other image is checked before its expected tag conflict
+            images = sorted(images, key=lambda image: image.slug == fetched.change.slug)
+            outcome.images = images
+        _copy_all(images, release.tag, outcome, lambda exc: _rebuilt_needs_action(exc, fetched.change, release))
         _finish_mirrored(release, actor, outcome, clients, fetched, run_id)
     except (Refused, mirror.MirrorError) as exc:
         _finish_refused(release, actor, exc, run_id)

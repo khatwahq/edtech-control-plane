@@ -376,16 +376,37 @@ def test_without_the_key_a_changed_signature_is_refused_critical(configured, mon
     assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
 
 
-def test_a_signature_that_went_away_never_removes_the_stored_one(configured, key):
+def test_a_signature_that_went_away_is_a_signature_failure_and_never_removes_the_stored_one(configured, key, no_pause):
+    """With the key pinned, a .sig gone from a release that had one is fetched once more, then counted as a failure
+    (the upload race, a warning): never a success that would reset the count."""
     github, _ = configured
     row, body = _mirrored(github, key)
     row.refresh_from_db()
     stored = bytes(row.release_json_sig)
-    github.serve(body)  # the .sig deleted for a moment (an upload under way)
-    mirroring.run(row.pk)
+    github.serve(body)  # the .sig deleted
+    with pytest.raises(mirror.MirrorError, match=mirroring.SIGNATURE_MISMATCH):
+        mirroring.run(row.pk)
     row.refresh_from_db()
     # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
     assert bytes(row.release_json_sig) == stored and row.release_signature == SignatureState.VERIFIED
+    assert row.signature_failures == 1 and listing_reads(github) == 3
+
+
+def test_without_the_key_a_signature_that_went_away_keeps_the_stored_one(configured, monkeypatch):
+    github, _ = configured
+    signer = TestKey()
+    body = body_of(release_json(()))
+    github.serve(body, sig=signer.sign(body))
+    monkeypatch.delenv(release_signature.SIGNERS_ENV, raising=False)
+    row = make_release()
+    mirroring.run(row.pk)
+    row.refresh_from_db()
+    stored = bytes(row.release_json_sig)
+    github.serve(body)
+    mirroring.run(row.pk)
+    row.refresh_from_db()
+    # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+    assert bytes(row.release_json_sig) == stored and row.release_signature == SignatureState.UNVERIFIED
 
 
 def test_a_release_mirrored_before_the_pair_was_stored_gets_it_on_the_next_run(configured, key):
@@ -457,10 +478,12 @@ def test_a_replaced_client_is_accepted_with_a_warning_and_the_old_and_new_digest
     assert warning.severity == "warning" and "client-x" in warning.text
 
 
-def _rebuilt(github, key, *, other_tag=None):
-    """client-a mirrored, then re-published with client-a rebuilt (new digests) and signed with the key."""
-    make_client(slug="client-a")
-    first = release_json(("client-a",))
+def _rebuilt(github, key, *, others=()):
+    """client-a (and ``others``) mirrored, then re-published with client-a rebuilt (new digests), signed with the
+    key."""
+    for slug in ("client-a", *others):
+        make_client(slug=slug)
+    first = release_json(("client-a", *others))
     row, old_body = _mirrored(github, key, first)
     second = copy.deepcopy(first)
     second["images"]["clients"]["client-a"] = client_entry("client-a", "client-a-rebuilt")
@@ -499,6 +522,47 @@ def test_any_other_tag_conflict_during_a_rebuild_stays_critical(configured, key)
     skopeo.registry[("edtech/edtech-backend", TAG)] = dig("someone-else")
     with pytest.raises(mirroring.Refused, match="tag_exists"):
         mirroring.run(row.pk)
+    assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
+    assert not open_alerts(mirroring.REBUILT_ALERT)
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        dig("tampered"),  # a digest the panel never mirrored
+        dig("dashboard-client-a"),  # one of the old release.json's digests, but not the one stored for this repository
+    ],
+)
+def test_an_unexpected_digest_on_the_rebuilt_clients_tag_stays_critical(configured, key, held):
+    """Only the very image the panel mirrored for that repository makes the warning: anything else on the tag may be
+    a tampered registry."""
+    github, skopeo = configured
+    row, _ = _rebuilt(github, key)
+    skopeo.registry[("edtech/edtech-frontend-client-a", TAG)] = held
+    with pytest.raises(mirroring.Refused, match="tag_exists"):
+        mirroring.run(row.pk)
+    assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
+    assert not open_alerts(mirroring.REBUILT_ALERT)
+
+
+def test_the_rebuilt_clients_other_image_is_still_checked_after_its_warning(configured, key):
+    github, skopeo = configured
+    row, _ = _rebuilt(github, key)
+    skopeo.registry[("edtech/edtech-dashboard-client-a", TAG)] = dig("tampered")
+    with pytest.raises(mirroring.Refused, match="tag_exists") as caught:
+        mirroring.run(row.pk)
+    assert caught.value.repository == "edtech/edtech-dashboard-client-a"
+    assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
+    assert not open_alerts(mirroring.REBUILT_ALERT)
+
+
+def test_a_rebuild_warning_never_hides_a_tag_conflict_of_a_client_sorted_after_it(configured, key):
+    github, skopeo = configured
+    row, _ = _rebuilt(github, key, others=("client-b",))
+    skopeo.registry[("edtech/edtech-frontend-client-b", TAG)] = dig("tampered")
+    with pytest.raises(mirroring.Refused, match="tag_exists") as caught:
+        mirroring.run(row.pk)
+    assert caught.value.repository == "edtech/edtech-frontend-client-b"
     assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
     assert not open_alerts(mirroring.REBUILT_ALERT)
 
@@ -564,6 +628,28 @@ def test_the_count_starts_again_after_a_success(configured, key, no_pause):
             mirroring.run(row.pk)
     row.refresh_from_db()
     assert row.signature_failures == 2 and not open_alerts(mirroring.REFUSED_ALERT)
+
+
+def test_a_deleted_signature_between_failures_never_resets_the_count(configured, key, no_pause):
+    """fail, fail, the .sig deleted, fail: critical (the deleted .sig is no success that ends the run of failures)."""
+    github, _ = configured
+    row, body = _mirrored(github, key)
+    for _ in range(2):
+        github.serve(body, sig=TestKey().sign(body))
+        with pytest.raises(mirror.MirrorError, match=mirroring.SIGNATURE_MISMATCH):
+            mirroring.run(row.pk)
+    github.serve(body)  # the .sig deleted
+    with pytest.raises(mirror.MirrorError, match=mirroring.SIGNATURE_MISMATCH):
+        mirroring.run(row.pk)
+    row.refresh_from_db()
+    assert row.signature_failures == 3
+    github.serve(body, sig=TestKey().sign(body))
+    with pytest.raises(mirror.MirrorError, match=mirroring.SIGNATURE_MISMATCH):
+        mirroring.run(row.pk)
+    (critical,) = open_alerts(mirroring.REFUSED_ALERT)
+    assert critical.severity == "critical"
+    row.refresh_from_db()
+    assert row.signature_failures == 4
 
 
 def test_the_comparison_is_of_parsed_json_not_bytes(configured, key):

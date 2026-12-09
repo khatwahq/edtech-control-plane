@@ -364,8 +364,9 @@ reads back, the signature policy), with no registry. Left:
   `release.json` to add or rebuild one client. Accepted since GAP 8 when the new pair verifies with the pinned release
   key and only that client changed (SECURITY_AND_PERMISSIONS.md §4.3 rule 1; agreed with the platform). **Left:** a
   REBUILT client the panel already mirrored keeps its version tag in Zot on the old digest (immutable tags, rule 3),
-  so that run is refused (`release_client_rebuilt_needs_action`, a warning that someone must act; any other tag
-  conflict stays critical) and nothing of the new file is stored; accepting a rebuild of one of the panel's clients
+  so that run is refused (`release_client_rebuilt_needs_action`, a warning that someone must act, only while
+  that tag holds exactly the digest the panel mirrored; any other digest there, or any other tag conflict, stays
+  critical and is checked first) and nothing of the new file is stored; accepting a rebuild of one of the panel's clients
   needs a decision (push by digest without the tag, or another tag).
 - **No automatic retry.** A failed mirror opens a warning alert and waits for someone to ask again (WORKFLOWS.md §1
   step 8 planned three retries).
