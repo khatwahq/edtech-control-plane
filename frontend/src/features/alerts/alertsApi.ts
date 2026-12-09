@@ -19,6 +19,8 @@ export interface Alert {
   subject_type: "panel" | "server" | "client";
   subject_id: string | null;
   text: string;
+  /** A path of this panel where the condition is handled (e.g. "/finance/conflicts/<id>"), or "". */
+  link: string;
   state: AlertState;
   opened_at: string;
   last_seen_at: string;

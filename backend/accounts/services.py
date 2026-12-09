@@ -62,6 +62,7 @@ STEP_UP_PURPOSES = {
     "finance.payment": "record a client's payment or refund, or reverse one (design/finance.md §1.3, §7.2)",
     "finance.settings": "change the finance settings: default commission terms, payment terms (design/finance §11.2)",
     "finance.invoice": "build, adjust, issue or void an invoice, or issue a credit note (design/finance.md §4, §7.2)",
+    "finance.report_resolve": "choose the right one of two conflicting monthly reports (FQ12, decision 44)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 

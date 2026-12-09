@@ -1,18 +1,22 @@
 # Host nginx site for the control panel on a SHARED server (deploy/RUNBOOK-shared-server.md, step 6).
 #
 # A NEW file of its own: rendered to /etc/nginx/sites-available/control-plane-panel.conf and enabled by one symlink in
-# sites-enabled. It touches no other site and sets nothing outside this server block. Rendered with only the two
-# variables named, so nginx's own $variables stay as they are:
+# sites-enabled. It touches no other site and sets nothing outside this server block. Rendered with only the three
+# variables named, so nginx's own $variables stay as they are, into a file only root can read (it holds the secret;
+# the nginx master process reads it as root):
 #
-#   PANEL_DOMAIN=... PANEL_LOCAL_PORT=8090 envsubst '${PANEL_DOMAIN} ${PANEL_LOCAL_PORT}' \
-#       < deploy/nginx/panel.conf.template > /etc/nginx/sites-available/control-plane-panel.conf
+#   (umask 077; PANEL_DOMAIN=... PANEL_LOCAL_PORT=8090 PANEL_PROXY_SECRET=... \
+#       envsubst '${PANEL_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' \
+#       < deploy/nginx/panel.conf.template > /etc/nginx/sites-available/control-plane-panel.conf)
 #
 # This block listens on port 80 only. `certbot --nginx -d <PANEL_DOMAIN>` then adds the HTTPS listener, its certificate
 # and the redirect from HTTP, in this block only. Do not pass --hsts to certbot: the panel sets HSTS itself, once.
 #
 # Headers: nginx adds no security header (the panel sets them, each once: docs/SECURITY_AND_PERMISSIONS.md §2). It
-# passes the client address it saw (X-Forwarded-For and X-Real-IP REPLACE whatever the client sent) and the scheme.
-# The panel's edge trusts these headers from this host only.
+# passes the client address it saw (X-Forwarded-For and X-Real-IP REPLACE whatever the client sent), the scheme, and
+# the hop secret X-Panel-Proxy-Secret (PANEL_PROXY_SECRET in deploy/.env). The panel's edge refuses every request
+# without that secret (421) and removes it before anything behind the edge sees it; it believes the forwarded headers
+# only on requests that carry it, from this host.
 
 server {
     listen 80;
@@ -34,6 +38,10 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # The hop secret (deploy/.env PANEL_PROXY_SECRET): the panel's edge refuses (421) every request without it, so
+        # another process on this host that connects to the loopback port cannot pass for nginx. Replaces any value a
+        # client sent. This file holds a secret: mode 0600, root only.
+        proxy_set_header X-Panel-Proxy-Secret "${PANEL_PROXY_SECRET}";
 
         # gunicorn gives up after 30 s; nginx waits a little longer so the panel's own answer arrives.
         proxy_connect_timeout 5s;
