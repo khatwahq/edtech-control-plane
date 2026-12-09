@@ -663,9 +663,11 @@ The owner's decisions on the PR #29 notes above, built in O2:
   (backup, features and image-digest failures) and that the outside probe still catches a dead server. Whether the
   features check needs a second source stays with **O3** (3h's delivery confirmation).
 - **Note 6, T7 wording**: SECURITY_AND_PERMISSIONS.md T7 now says "no path beyond the ingest endpoint".
-- **Open, O2b. The report host on a shared server.** deploy/edge/Caddyfile.proxy serves the report path for a request
-  whose Host is `HOOKS_DOMAIN`, but host nginx has no server block (and no certificate) for that name yet. Add the
-  template and its RUNBOOK-shared-server steps with the first agent.
+- **Done in the hooks-site PR. The report host on a shared server.** deploy/edge/Caddyfile.proxy serves the report
+  path for a request whose Host is `HOOKS_DOMAIN`; host nginx now has its own server block for that name
+  (deploy/nginx/hooks.conf.template: `/hooks/report/` and `/hooks/monthly/` only, everything else 404, its own rate
+  limit) and RUNBOOK-shared-server has the steps, "The agents' report host (before the first agent)": render, test,
+  reload, certbot, verify and undo. deploy/ONBOARDING-FIRST-SERVER.md step 5 now uses the platform's real commands.
 
 ### From: Review notes on PR #31, observability O2 (recorded 2026-12-06)
 

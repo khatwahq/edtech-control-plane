@@ -187,8 +187,8 @@ Fill these lines (after the `=`, no spaces, no quotes unless the comment above t
 
 - `PANEL_MODE=proxy` (this is what makes the backup script and the checks use proxy mode).
 - `PANEL_DOMAIN=panel.<ip-dashed>.sslip.io`
-- `HOOKS_DOMAIN=hooks.panel.<ip-dashed>.sslip.io` (the agents' report host; the host nginx site for it comes with
-  the first agent, docs/PHASES.md O2b. Until then nothing reaches it and it costs nothing.)
+- `HOOKS_DOMAIN=hooks.panel.<ip-dashed>.sslip.io` (the agents' report host; its host nginx site is added before the
+  first agent is installed: "The agents' report host" below. Until then nothing reaches it and it costs nothing.)
 - `REGISTRY_DOMAIN=registry.panel.<ip-dashed>.sslip.io` (the image registry, decision 34; its host nginx site is
   added before the first deploy through the panel: "The image registry" below.)
 - `EMAIL_HOST=`, `EMAIL_HOST_USER=`, `EMAIL_HOST_PASSWORD=`, `DEFAULT_FROM_EMAIL=`, and `EMAIL_PORT=` if not 587. A
@@ -383,6 +383,70 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$REGISTRY_DOMAIN/v2/"
 **You should see:** `test is successful`, certbot's `Successfully deployed certificate`, then `401` (Zot asks for a
 password). Neither registry volume is backed up (deploy/RESTORE.md). To undo: remove the symlink and the file,
 `nginx -t && systemctl reload nginx`, and `certbot delete --cert-name "$REGISTRY_DOMAIN"`.
+
+### The agents' report host (before the first agent)
+
+The agents post their reports to `HOOKS_DOMAIN` (step 5). The panel's edge already serves it; nothing here is needed
+until the first server's agent is installed (deploy/ONBOARDING-FIRST-SERVER.md step 5), and that step needs this one
+first. Add one more nginx site, exactly like step 9, from `deploy/nginx/hooks.conf.template`: its own file, its own
+certificate, no IP allowlist (agents report from their servers' addresses; the panel checks each report's source
+against the server's recorded address), only `/hooks/report/` and `/hooks/monthly/` (everything else 404), at most
+64 KB per request (the edge allows 64 KB for a report, 32 KB for a monthly report), and a per-address rate limit of 2
+requests a second with a burst of 20.
+
+The file holds the hop secret too: it is created readable by root only, and the secret travels in the environment,
+never on a command line.
+
+```sh
+cd /opt/control-plane
+D=$(deploy/scripts/env-value.sh HOOKS_DOMAIN) \
+&& PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
+&& SECRET=$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET) \
+&& test ! -e /etc/nginx/sites-available/control-plane-hooks.conf \
+&& (umask 077; HOOKS_DOMAIN="$D" PANEL_LOCAL_PORT="$PORT" PANEL_PROXY_SECRET="$SECRET" \
+     envsubst '${HOOKS_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' \
+     < deploy/nginx/hooks.conf.template > /etc/nginx/sites-available/control-plane-hooks.conf) \
+&& chmod 600 /etc/nginx/sites-available/control-plane-hooks.conf \
+&& grep -E '^\s*(server_name|proxy_pass|location)' /etc/nginx/sites-available/control-plane-hooks.conf \
+&& grep -c 'X-Panel-Proxy-Secret "[0-9a-f]\{64\}";' /etc/nginx/sites-available/control-plane-hooks.conf \
+&& ln -s /etc/nginx/sites-available/control-plane-hooks.conf /etc/nginx/sites-enabled/control-plane-hooks.conf \
+&& nginx -t
+```
+
+**You should see:** `server_name hooks.panel.<ip-dashed>.sslip.io;`, the three `location` lines (`= /hooks/report/`,
+`= /hooks/monthly/`, `/`) with `proxy_pass http://127.0.0.1:<PORT>;` under each of the first two, `2` (the hop secret
+lines; the value is not printed), then `test is successful`. **If the test failed**, undo without reloading anything:
+`rm -f /etc/nginx/sites-enabled/control-plane-hooks.conf /etc/nginx/sites-available/control-plane-hooks.conf`, then
+send the error lines to the developer.
+
+**Only if the test is successful**: first check with the server's owner that nobody has pending nginx edits in another
+site's file (the reload and certbot both apply them too), then reload, add the certificate (this name only) and check:
+
+```sh
+nginx -t && systemctl reload nginx && systemctl is-active nginx
+certbot --nginx -d "$D" --redirect
+nginx -t 2>&1 | tail -1
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST "https://$D/hooks/report/"
+curl -sS -o /dev/null -w '%{http_code}\n' "https://$D/"
+/root/panel-sites-check.sh | diff /root/panel-sites-before.txt - && echo "OTHER SITES UNCHANGED"
+```
+
+**You should see:** `test is successful` and `active`; certbot's `Successfully deployed certificate for
+hooks.panel.<ip-dashed>.sslip.io to /etc/nginx/sites-enabled/control-plane-hooks.conf`; `test is successful`; `401`
+(no token: the panel refuses the report; a `421` instead means the hop secret in the site file does not match
+`deploy/.env`); `404`; `OTHER SITES UNCHANGED`.
+
+**To undo** (the same tested reload; again, ask the server's owner first). Every agent's reports then fail, and their
+servers show as silent, until the site is back:
+
+```sh
+rm -f /etc/nginx/sites-enabled/control-plane-hooks.conf
+nginx -t && systemctl reload nginx && rm -f /etc/nginx/sites-available/control-plane-hooks.conf
+certbot delete --cert-name "$(/opt/control-plane/deploy/scripts/env-value.sh HOOKS_DOMAIN)"
+```
+
+**You should see:** `test is successful`, then `Deleted all files relating to certificate
+hooks.panel.<ip-dashed>.sslip.io.`
 
 ## 11. Create the first Owner
 
