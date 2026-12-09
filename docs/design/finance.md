@@ -661,6 +661,7 @@ value at issue time is copied onto the invoice.
   - It shows both report versions side by side.
   - A `finance.manage` person picks the right one, with step-up, and the choice is audited.
   - There is no automatic close.
-- **FQ13 (decision 45):** warn on a duplicate payment by kind plus reference, with references compared ignoring case
-  and spaces. Refunds match on kind, not on amount.
+- **FQ13 (decision 45):** duplicates are matched by kind plus reference, with references compared ignoring case and
+  spaces. Refunds match on kind, not on amount. (Whether a repeated reference stays a refusal or becomes a confirmable
+  warning, and whether a reversed payment still counts, is asked of the Supervisor before the FQ13 PR.)
 
