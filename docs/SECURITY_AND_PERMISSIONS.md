@@ -1337,6 +1337,32 @@ backend adds two reads.
   under the action tried. The sheet shows Reopen alone, and the list never selects a lost row. A converted prospect is
   not affected.
 
+### 6.2x As built in phase 4 PR C5 (crm: My follow-ups and in-app reminders)
+
+docs/design/crm.md §5.1-§5.3, §6, PR C5 (6.2w is PR C4's). No new permission, no new env key. One new column,
+`FollowUp.reminded_at` (crm migration 0005). The daily digest email of §5.2 is **not built**: it waits for the owner's
+CQ7 (no email, no beat job).
+
+| Permission | Scopes | What it opens |
+| --- | --- | --- |
+| `crm.view` or `crm.manage` | all, own | `GET /api/crm/follow-ups/counts/` (the pills and the 7-day strip), `GET /api/crm/follow-ups/reminders/` (the sidebar badge and the toasts), `POST /api/crm/follow-ups/<id>/reminded/` (mine only); "My follow-ups" `GET /api/crm/follow-ups/` gains `?tab=` and `?day=` |
+
+- **Counts are scoped.** `counts/` counts the same queryset the list reads: the caller's `for_user` follow-ups,
+  narrowed to the caller, or at scope `all` to `anyone` or one person (refused with 400 at `own`). Numbers only,
+  `no-store`. The tabs split the open follow-ups by the Cairo day (overdue; due today or before and not overdue; due
+  after today), plus done; the strip counts the open follow-ups due on each of the next 7 Cairo days.
+- **Reminders are the caller's only.** `reminders/` reads the caller's own follow-ups on prospects the caller may
+  see: how many are due or overdue (the badge) and at most five due ones not yet reminded (title, prospect name and
+  due time: no contact). The sidebar polls it every 60 s and not while the tab is hidden or unfocused.
+- **Once across tabs and devices.** `reminded/` sets `reminded_at` by one conditional `UPDATE … WHERE reminded_at IS
+  NULL` (and the follow-up still open and due or overdue, and assigned to the caller): the first caller gets
+  `{"show": true}`, every later one `false`, and the panel shows the toast only on `true`. A follow-up of someone else,
+  or on a prospect the caller may not see, answers 404 (found through `for_user` and narrowed to the caller first). It
+  raises no version and is **not audited**: it is not a security event (a reminder shown, not a change of anyone's
+  data). Rescheduling a follow-up, or moving it with its prospect to another assignee, clears the mark.
+- **No browser storage.** Which follow-ups this tab already asked about is kept in memory only; nothing in
+  `localStorage` or `sessionStorage`.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |

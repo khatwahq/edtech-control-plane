@@ -56,9 +56,20 @@ function followUpLabel(followUp: FollowUp): string {
  * follow-up. "When" is Cairo time; left empty, it is now. On a 409 version conflict nothing was saved: the dialog says
  * why and offers a reload, keeping what was typed.
  */
-export function LogActivityDialog({ prospect }: { prospect: ProspectDetail }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+export function LogActivityDialog({ prospect, completes, open: shown, onOpenChange }: {
+  prospect: ProspectDetail;
+  /** A follow-up the dialog opens set to complete ("My follow-ups": Done and log). */
+  completes?: string;
+  /** Controlled from outside, with no trigger of its own (My follow-ups opens it from a follow-up's row). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const start: Draft = { ...EMPTY, completes: completes ?? "" };
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = shown !== undefined;
+  const open = controlled ? shown : ownOpen;
+  const setOpen = (next: boolean) => { if (!controlled) setOwnOpen(next); onOpenChange?.(next); };
+  const [draft, setDraft] = useState<Draft>(start);
   const [error, setError] = useState<unknown>(null);
   const options = useGetCrmOptionsQuery().currentData;
   const followUps = useGetProspectFollowUpsQuery(prospect.id, { skip: !open });
@@ -95,12 +106,15 @@ export function LogActivityDialog({ prospect }: { prospect: ProspectDetail }) {
   const fieldError = (name: string) => <FormError message={fields[name]?.join(" ")} />;
   const nextError = fields.next_follow_up?.join(" ");
   const incomplete = !draft.kind || (outcomes.length > 0 && !draft.outcome) || (draft.kind === "note" && !draft.body.trim())
-    || (draft.next && (!draft.nextDay || !draft.nextTitle.trim()));
+    || (draft.next && (!draft.nextDay || !draft.nextTitle.trim()))
+    || (Boolean(draft.completes) && !followUps.currentData); // the follow-up to complete is still loading
   return (
-    <Dialog open={open} onOpenChange={(next) => { setError(null); if (next) setDraft(EMPTY); setOpen(next); }}>
-      <DialogTrigger asChild>
-        <Button className="space-x-2"><SquareCheckBig className="w-4 h-4" aria-hidden="true" /><span>Log activity</span></Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={(next) => { setError(null); if (next) setDraft(start); setOpen(next); }}>
+      {!controlled && (
+        <DialogTrigger asChild>
+          <Button className="space-x-2"><SquareCheckBig className="w-4 h-4" aria-hidden="true" /><span>Log activity</span></Button>
+        </DialogTrigger>
+      )}
       {open && (
         <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Log activity</DialogTitle></DialogHeader>
