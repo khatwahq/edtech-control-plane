@@ -1,0 +1,85 @@
+# Host nginx site for the panel's HOOKS host on a SHARED server: the agents' reports (POST /hooks/report/) and the
+# monthly reports (POST /hooks/monthly/) arrive here (deploy/RUNBOOK-shared-server.md, "The agents' report host").
+# Not needed until the first server's agent is installed: until then nothing posts to it.
+#
+# A NEW file of its own, like panel.conf.template: rendered to /etc/nginx/sites-available/control-plane-hooks.conf and
+# enabled by one symlink. Rendered with only the three variables named, into a file only root can read (it holds the
+# hop secret, PANEL_PROXY_SECRET: the panel's edge refuses every request without it, as in panel.conf.template):
+#
+#   (umask 077; HOOKS_DOMAIN=... PANEL_LOCAL_PORT=8090 PANEL_PROXY_SECRET=... \
+#       envsubst '${HOOKS_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' \
+#       < deploy/nginx/hooks.conf.template > /etc/nginx/sites-available/control-plane-hooks.conf)
+#
+# Then `certbot --nginx -d <HOOKS_DOMAIN> --redirect` adds the HTTPS listener, its certificate and the redirect from
+# HTTP in this block only (its own certificate). No IP allowlist: agents report from their servers' own addresses,
+# which change as servers are added, and the panel checks each report's source address against the address recorded
+# for that token's server (a report from any other address is refused and raises an alert).
+#
+# The rate limit (per client address): sites-enabled files are read inside nginx's http block, so the zone is declared
+# here, under a name of its own. One server sends one live report every 60 s (the panel accepts one per 50 s), a
+# monthly report once a month, and after an outage up to 10 spooled reports plus the live one back to back. 2 requests
+# a second with a burst of 20 takes that catch-up at once with room to spare, even for a few servers behind one
+# address; a flood from one address gets 429. The panel's edge and the ingest views keep their own limits behind it.
+
+limit_req_zone $binary_remote_addr zone=control_plane_hooks:10m rate=2r/s;
+
+server {
+    listen 80;
+    server_name ${HOOKS_DOMAIN};
+
+    server_tokens off;
+
+    # Small JSON bodies. The real limits are the edge's (deploy/edge/Caddyfile.proxy): 64 KB for a report, 32 KB for a
+    # monthly report; this one only stops a larger body before it reaches the panel.
+    client_max_body_size 64k;
+
+    location = /hooks/report/ {
+        limit_req zone=control_plane_hooks burst=20 nodelay;
+        limit_req_status 429;
+
+        # An exact URI: nginx sends this path, never the client's raw one (no encoded or doubled slashes pass on).
+        proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT}/hooks/report/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_redirect off;
+
+        proxy_set_header Host $host;
+        # The TCP peer, never the client's own header: the panel checks the report's source against this address.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # The hop secret (deploy/.env PANEL_PROXY_SECRET): the panel's edge refuses (421) every request without it, so
+        # another process on this host that connects to the loopback port cannot pass for nginx. Replaces any value a
+        # client sent. This file holds a secret: mode 0600, root only.
+        proxy_set_header X-Panel-Proxy-Secret "${PANEL_PROXY_SECRET}";
+
+        # Small bodies and quick answers; gunicorn gives up after 30 s, nginx waits a little longer.
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 10s;
+        proxy_read_timeout 35s;
+    }
+
+    location = /hooks/monthly/ {
+        limit_req zone=control_plane_hooks burst=20 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT}/hooks/monthly/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_redirect off;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Panel-Proxy-Secret "${PANEL_PROXY_SECRET}";
+
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 10s;
+        proxy_read_timeout 35s;
+    }
+
+    location / {
+        return 404;
+    }
+}

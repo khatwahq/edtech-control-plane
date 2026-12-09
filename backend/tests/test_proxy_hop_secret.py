@@ -223,7 +223,11 @@ def test_the_proxy_edge_still_trusts_only_the_gateway_for_forwarded_headers():
 @needs_repo
 @pytest.mark.parametrize(
     ("name", "domain"),
-    [("panel.conf.template", "PANEL_DOMAIN"), ("registry.conf.template", "REGISTRY_DOMAIN")],
+    [
+        ("panel.conf.template", "PANEL_DOMAIN"),
+        ("registry.conf.template", "REGISTRY_DOMAIN"),
+        ("hooks.conf.template", "HOOKS_DOMAIN"),
+    ],
 )
 def test_host_nginx_sends_the_secret_and_replaces_the_forwarded_headers(name, domain):
     text = (DEPLOY / "nginx" / name).read_text()
@@ -239,7 +243,7 @@ def test_host_nginx_sends_the_secret_and_replaces_the_forwarded_headers(name, do
 @needs_repo
 def test_the_runbook_renders_the_site_files_for_root_only_and_checks_the_refusal():
     runbook = (DEPLOY / "RUNBOOK-shared-server.md").read_text()
-    for name in ("PANEL_DOMAIN", "REGISTRY_DOMAIN"):
+    for name in ("PANEL_DOMAIN", "REGISTRY_DOMAIN", "HOOKS_DOMAIN"):
         assert f"envsubst '${{{name}}} ${{PANEL_LOCAL_PORT}} ${{PANEL_PROXY_SECRET}}'" in runbook, name
     assert "chmod 644 /etc/nginx/sites-available" not in runbook
     assert "chmod 600 /etc/nginx/sites-available/control-plane-panel.conf" in runbook
@@ -247,6 +251,75 @@ def test_the_runbook_renders_the_site_files_for_root_only_and_checks_the_refusal
     assert "421" in runbook  # the loopback port without the secret is refused, and the runbook checks it
     # a placeholder only, never a value
     assert not re.search(rf"{HEADER}: [0-9a-f]{{32,}}", runbook)
+
+
+def _hooks_directives() -> list[str]:
+    """The directive lines (comments dropped) of deploy/nginx/hooks.conf.template."""
+    text = (DEPLOY / "nginx" / "hooks.conf.template").read_text()
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+
+def _locations(directives: list[str]) -> dict[str, list[str]]:
+    """Each `location ... {` line and the directive lines inside its block."""
+    blocks: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in directives:
+        if line.startswith("location "):
+            current = line
+            blocks[current] = []
+        elif current is not None and line == "}":
+            current = None
+        elif current is not None:
+            blocks[current].append(line)
+    return blocks
+
+
+@needs_repo
+def test_the_hooks_site_proxies_exactly_the_two_hook_paths_and_refuses_everything_else():
+    directives = _hooks_directives()
+    blocks = _locations(directives)
+    assert set(blocks) == {"location = /hooks/report/ {", "location = /hooks/monthly/ {", "location / {"}
+    assert blocks["location / {"] == ["return 404;"]
+    for path in ("/hooks/report/", "/hooks/monthly/"):
+        block = blocks[f"location = {path} {{"]
+        # an exact URI: nginx forwards its normalised path, never the client's raw one
+        assert block.count(f"proxy_pass http://127.0.0.1:${{PANEL_LOCAL_PORT}}{path};") == 1, path
+        assert sum(line.startswith("proxy_pass ") for line in block) == 1, path
+        assert f'proxy_set_header {HEADER} "${{PANEL_PROXY_SECRET}}";' in block, path
+        assert "proxy_set_header X-Forwarded-For $remote_addr;" in block, path
+        assert "proxy_set_header X-Real-IP $remote_addr;" in block, path
+        assert "limit_req zone=control_plane_hooks burst=20 nodelay;" in block, path
+    # proxy_pass only inside the two hook locations, never at server level
+    assert sum(line.startswith("proxy_pass ") for line in directives) == 2
+    assert "limit_req_zone $binary_remote_addr zone=control_plane_hooks:10m rate=2r/s;" in directives
+    assert "server_name ${HOOKS_DOMAIN};" in directives and "client_max_body_size 64k;" in directives
+    assert "listen 80;" in directives and "server_tokens off;" in directives
+    # no allowlist: agents report from their own servers' addresses
+    assert not any(line.startswith(("allow ", "deny ")) for line in directives)
+
+
+@needs_repo
+def test_the_runbook_renders_the_hooks_site_for_root_only():
+    runbook = (DEPLOY / "RUNBOOK-shared-server.md").read_text()
+    start = runbook.index("### The agents' report host (before the first agent)")
+    section = runbook[start : runbook.index("\n## ", start)]
+    site = "/etc/nginx/sites-available/control-plane-hooks.conf"
+    assert "(umask 077; HOOKS_DOMAIN=" in section
+    assert "envsubst '${HOOKS_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}'" in section
+    assert f"< deploy/nginx/hooks.conf.template > {site})" in section
+    assert f"chmod 600 {site}" in section and f"test ! -e {site}" in section
+    assert "nginx -t && systemctl reload nginx" in section
+    assert 'certbot --nginx -d "$D" --redirect' in section
+    # each block that uses $D reads it itself (a reader may come back to it in a new shell)
+    blocks = re.findall(r"```sh\n(.*?)```", section, re.S)
+    for block in blocks:
+        if "$D" in block:
+            assert "D=$(" in block, block
+    assert '-X POST "https://$D/hooks/report/"' in section and "`401`" in section and "`404`" in section
+    assert "certbot delete --cert-name" in section  # the undo
+    assert not re.search(rf"{HEADER}: [0-9a-f]{{32,}}", section)
+    # the env file's line points at the new section
+    assert '"The agents\' report host" below' in runbook
 
 
 @needs_repo
