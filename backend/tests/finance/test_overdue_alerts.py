@@ -150,7 +150,7 @@ def test_day_one_opens_one_warning_for_finance_readers_and_owners_by_email_never
     assert alert.text == f"Invoice INV-2027-0001 of {client_name} is overdue."
     assert alert.severity == "warning" and alert.audience == "finance.view"
     assert alert.subject_type == "client" and alert.subject_id == invoice.client_id
-    assert alert.link == f"/clients/{invoice.client_id}"
+    assert alert.link == f"/finance/contracts/{invoice.client_id}"  # a page finance readers can open
     assert emails(alert) == sorted(
         ["finance.boss@example.test", "finance.reader@example.test", "owner.one@example.test"]
     )

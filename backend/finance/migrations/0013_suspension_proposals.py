@@ -35,7 +35,7 @@ DROP FUNCTION finance_dismissal_refuse_change();
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('finance', '0011_candidate_triggers'),
+        ('finance', '0012_payment_reference_warning'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

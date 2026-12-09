@@ -6,10 +6,13 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
 
 - **record** a ``payment`` or a ``refund`` against a client (invoices come with F5, which adds the link and its
   overpayment and currency checks). A refund needs no earlier payment: the panel does not define that rule yet.
-- **duplicates** (§9.3): a reference is unique per (client, method, reference) (409 ``duplicate_reference``); with no
-  reference, a payment or refund of the same client, amount, currency and method received within 7 days of another
-  answers 409 ``possible_duplicate`` unless the person confirms (``confirm_duplicate``) with a reason code, which is
-  stored on the row and audited as a code.
+- **duplicates** (§9.3, decision 45): two warnings, each recorded only when the person confirms
+  (``confirm_duplicate``) with a reason code, which is stored on the row and audited as a code. Reversed rows and
+  reversals never count.
+  - with a reference: another row of the client of the **same kind** whose reference is the same once normalised
+    (NFKC, every whitespace removed, casefolded), received at any time: 409 ``duplicate_reference``.
+  - without one: a ``payment`` of the same amount, currency and method, or any ``refund`` (refunds match on kind, not
+    on amount), received within 7 days either side: 409 ``possible_duplicate``.
 - **reverse** a payment or a refund: a ``reversal`` row names it, with a reason, and copies its amount, currency and
   method. A row is reversed at most once (409 ``already_reversed``: its lock here, a unique constraint below) and a
   reversal is never reversed (409 ``cannot_reverse_reversal``; an insert trigger too). Nothing is ever edited or
@@ -23,6 +26,7 @@ write of one client, so two submissions cannot both pass the duplicate checks.
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date, timedelta
 
 from django.db import IntegrityError, transaction
@@ -117,28 +121,53 @@ def _checked(*, kind, method, amount_minor, currency, received_on, reference, no
     }
 
 
-def _duplicates(client: Client, values: dict) -> list[str]:
-    """The client's payments and refunds (not reversals) that this one may repeat (§9.3): with a reference, the same
-    (method, reference); with none, the same amount, currency and method received within 7 days either side."""
+def normalised_reference(reference: str) -> str:
+    """A reference as the duplicate check compares it (decision 45): NFKC first, so a full-width or other compatibility
+    form reads as its plain letter and a no-break space as a space; then every whitespace removed (``str.split`` with
+    no argument splits on all Unicode whitespace); then casefolded, which also folds ``ß`` to ``ss`` where ``lower``
+    would not."""
+    return "".join(unicodedata.normalize("NFKC", reference).split()).casefold()
+
+
+def _duplicates(client: Client, values: dict) -> list[tuple[str, date]]:
+    """The client's rows of the same kind, not reversed, that this one may repeat (§9.3, decision 45), as (id, day
+    received), oldest first: with a reference, the same normalised reference, at any time; with none, for a payment
+    the same amount, currency and method, for a refund any refund, received within 7 days either side."""
     # guard: unscoped-ok: the locked client's own rows, read by the service that writes them
-    rows = Payment.objects.filter(client=client)
+    rows = Payment.objects.filter(client=client, kind=values["kind"], reversed_by__isnull=True)
+    rows = rows.order_by("received_on", "recorded_at", "id")
     if values["reference"]:
-        rows = rows.filter(method=values["method"], reference=values["reference"])
-    else:
-        day = values["received_on"]
-        rows = rows.filter(
-            kind__in=RECORDABLE,
-            amount_minor=values["amount_minor"],
-            currency=values["currency"],
-            method=values["method"],
-            received_on__range=(day - DUPLICATE_WINDOW, day + DUPLICATE_WINDOW),
+        # compared here, not in SQL: the database has no casefold. A client's referenced rows are few.
+        wanted = normalised_reference(values["reference"])
+        found = rows.exclude(reference="").values_list("pk", "received_on", "reference").iterator()
+        return [(str(pk), received) for pk, received, ref in found if normalised_reference(ref) == wanted][:20]
+    day = values["received_on"]
+    rows = rows.filter(received_on__range=(day - DUPLICATE_WINDOW, day + DUPLICATE_WINDOW))
+    if values["kind"] == Kind.PAYMENT:
+        rows = rows.filter(amount_minor=values["amount_minor"], currency=values["currency"], method=values["method"])
+    return [(str(pk), received) for pk, received in rows.values_list("pk", "received_on")[:20]]
+
+
+def _possible_duplicate(values: dict, found: list[tuple[str, date]]) -> Conflict:
+    kind, first = values["kind"], found[0][1].isoformat()
+    if values["reference"]:
+        error = Conflict(
+            f"Another {kind} with the same reference was received on {first}: "
+            "confirm this is a separate one, with a reason.",
+            "duplicate_reference",
         )
-    return [str(pk) for pk in rows.order_by("received_on", "recorded_at").values_list("pk", flat=True)[:20]]
-
-
-def _duplicate_reference(ids: list[str]) -> Conflict:
-    error = Conflict("This client already has a payment with this method and reference.", "duplicate_reference")
-    error.extra = {"payments": ids}
+    elif kind == Kind.REFUND:
+        error = Conflict(
+            f"Another refund was received on {first}, within 7 days: confirm this is a separate one, with a reason.",
+            "possible_duplicate",
+        )
+    else:
+        error = Conflict(
+            f"A payment of the same amount, currency and method was received on {first}, within 7 days: "
+            "confirm this is a separate one, with a reason.",
+            "possible_duplicate",
+        )
+    error.extra = {"payments": [pk for pk, _ in found]}
     return error
 
 
@@ -200,33 +229,19 @@ def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, reque
         _require(permissions)
         client = _lock_client(client_id)
         found = _duplicates(client, values)
-        flagged = False
-        if found and values["reference"]:
-            raise _duplicate_reference(found)  # never overridden: a bank reference names one transfer
-        if found:
-            if not confirm:
-                error = Conflict(
-                    "A payment of the same amount, currency and method was received within 7 days: "
-                    "confirm it is a separate one, with a reason.",
-                    "possible_duplicate",
-                )
-                error.extra = {"payments": found}
-                raise error
-            flagged = True
+        if found and not confirm:
+            raise _possible_duplicate(values, found)  # a warning, never a silent block: confirm with a reason
+        flagged = bool(found)
         _step_up(actor, request)
-        try:
-            with transaction.atomic():  # a savepoint: a reference recorded meanwhile is a 409
-                # guard: unscoped-ok: system write under the client lock
-                payment = Payment.objects.create(
-                    client=client,
-                    recorded_by=actor,
-                    recorded_at=timezone.now(),
-                    duplicate_confirmed=flagged,
-                    duplicate_reason=reason if flagged else "",
-                    **values,
-                )
-        except IntegrityError:
-            raise _duplicate_reference([]) from None
+        # guard: unscoped-ok: system write under the client lock
+        payment = Payment.objects.create(
+            client=client,
+            recorded_by=actor,
+            recorded_at=timezone.now(),
+            duplicate_confirmed=flagged,
+            duplicate_reason=reason if flagged else "",
+            **values,
+        )
         details = {
             "payment_id": str(payment.pk),
             "client_id": str(client.pk),

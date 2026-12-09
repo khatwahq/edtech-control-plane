@@ -542,10 +542,18 @@ Order: F1, then F2/F3/F4 in parallel, then F5, F6, F7, F8; F9 when FQ6 is answer
 
 ### 9.3 A payment recorded twice
 
-- A payment with a `reference` is unique per (client, method, reference): a second one is refused
-  (`409 duplicate_reference`).
-- Without a reference, a payment with the same client, amount, currency and method within 7 days of another answers
-  `409 possible_duplicate`, and the person must confirm with a reason (audited).
+- Decision 45 (FQ13). Each check is a **warning**: the request answers `409` with the matching payment ids, and the
+  person records it anyway only by confirming with a reason code (`separate_payment`, or `other` with a note). The
+  code is stored on the row and audited; the amount and the reference never are. Reversed rows and reversals never
+  count.
+- **With a `reference`:** another row of the same client and the **same kind** (a payment or a refund) whose reference
+  is the same once normalised, received at any time (no window): `409 duplicate_reference`. The method and the
+  amount do not matter. Normalised = Unicode NFKC, then every whitespace removed, then casefolded (so `TRX 9ab`,
+  `trx9AB` and full-width `ＴＲＸ9ab` match; `TRX-9` and `TRX9` do not). The reference is stored as typed (trimmed);
+  the database no longer holds it unique (finance migration 0012).
+- **Without a reference:** a payment with the same client, amount, currency and method, or a refund with any other
+  refund of the client (refunds match on kind, not on amount), received within 7 days either side:
+  `409 possible_duplicate`.
 - An invoice cannot be overpaid without a confirmation; an overpayment stays as a credit on the client, never lost.
 - Each record needs a step-up, and a step-up proof is single use, so a double click cannot record twice: the second
   request has no proof left (`403 step_up_required`). The duplicate checks above catch a second, separate attempt.
@@ -665,6 +673,8 @@ value at issue time is copied onto the invoice.
   - A `finance.manage` person picks the right one, with step-up, and the choice is audited.
   - There is no automatic close.
 - **FQ13 (decision 45):** duplicates are matched by kind plus reference, with references compared ignoring case and
-  spaces. Refunds match on kind, not on amount. (Whether a repeated reference stays a refusal or becomes a confirmable
-  warning, and whether a reversed payment still counts, is asked of the Supervisor before the FQ13 PR.)
+  spaces. Refunds match on kind, not on amount. The Supervisor's answers (2026-12-09): a repeated reference is a
+  warning confirmed with a reason, not a refusal, with no time window; reversed payments never count; references are
+  compared after NFKC, removing every whitespace and casefolding; without a reference, payments keep the amount rule
+  and refunds match on kind only, both within 7 days. The rule is in §9.3.
 

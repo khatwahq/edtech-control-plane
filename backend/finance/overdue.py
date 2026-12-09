@@ -61,6 +61,12 @@ def proposal_dedupe(invoice_id) -> str:
     return f"{PROPOSAL_KIND}:{invoice_id}"
 
 
+def finance_link(client_id) -> str:
+    """The client's contracts in Finance (``/finance/contracts/<id>``, PR F5b), which finance readers can open: the
+    warning's link until the client's finance page (F7) shows its invoices. A panel path (notifications 0003)."""
+    return f"/finance/contracts/{client_id}"
+
+
 def client_link(client_id) -> str:
     """The client in the panel (``/clients/<id>``: the Clients page with that client open, where its Suspend action
     is). A panel path, as an alert's link must be (notifications migration 0003)."""
@@ -112,7 +118,7 @@ def raise_alerts(invoice: Invoice, *, today: date, proposal_days: int) -> None:
         text=f"Invoice {invoice.number} of {name} is overdue.",
         dedupe=overdue_dedupe(invoice.pk),
         audience=VIEW,
-        link=client_link(invoice.client_id),
+        link=finance_link(invoice.client_id),
     )
     if days < proposal_days or _dismissed_recently(invoice, today):
         return

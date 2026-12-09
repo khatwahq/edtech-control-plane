@@ -79,6 +79,14 @@ def test_generate_refuses_without_sign_kek(db, settings):
     assert not SigningKey.objects.exists()  # guard: unscoped-ok: test
 
 
+def test_add_external_takes_a_public_key_that_starts_with_a_dash(db, kek):
+    """A base64url key starts with "-" about once in 64 (it once read as ``-v``, the verbosity option, and failed CI).
+    After ``--`` it is the value, as deploy/RUNBOOK.md writes the command."""
+    dashed = next(key for key in (signer.b64url_encode(_a_public_key()) for _ in range(2000)) if key.startswith("-"))
+    assert "verify-only" in _key_command("add-external", "--", dashed)
+    assert SigningKey.objects.get(state="external").public_key == dashed  # guard: unscoped-ok: test
+
+
 def test_retire_and_add_external(db, kek):
     _key_command("generate")
     active = SigningKey.objects.get()  # guard: unscoped-ok: test
@@ -88,11 +96,11 @@ def test_retire_and_add_external(db, kek):
     with pytest.raises(CommandError, match="no key has this fingerprint"):
         _key_command("retire", "sha256:" + "0" * 64)
     old_public = signer.b64url_encode(_a_public_key())
-    assert "verify-only" in _key_command("add-external", old_public)
+    assert "verify-only" in _key_command("add-external", "--", old_public)  # as the runbook writes it
     external = SigningKey.objects.get(state="external")  # guard: unscoped-ok: test
     assert external.private_ciphertext is None and external.private_nonce is None
     with pytest.raises(CommandError, match="already stored"):
-        _key_command("add-external", old_public)
+        _key_command("add-external", "--", old_public)
     with pytest.raises(CommandError, match="not a public key"):
         _key_command("add-external", "not-a-key")
     signing.chain_sign_events()

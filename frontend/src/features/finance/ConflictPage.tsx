@@ -19,7 +19,7 @@ import type { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
 import { conflictErrorText, errorCode } from "./codes";
-import { formatMinor, short } from "./format";
+import { formatMinorUnits, short } from "./format";
 import { type Conflict, type ConflictSide, KEPT, useGetConflictQuery, useResolveConflictMutation } from "./financeApi";
 
 /** A side of the comparison: the kept report, or candidate N. */
@@ -64,7 +64,7 @@ function rowsOf(columns: Column[], totalsVisible: boolean): Row[] {
   for (const key of keys) {
     const values = columns.map((c) => {
       const total = (c.side.totals ?? []).find((t) => `${t.currency} · ${t.method}` === key);
-      return total ? `${formatMinor(total.paid_minor, total.exponent)} (${total.paid_count} paid)` : "—";
+      return total ? `${formatMinorUnits(total.paid_minor, total.exponent)} (${total.paid_count} paid)` : "—";
     });
     rows.push({ key: `total:${key}`, label: key, icon: Receipt, values });
   }
