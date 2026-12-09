@@ -13,7 +13,13 @@ export type StageColor = "neutral" | "info" | "primary" | "warning" | "success" 
 export type FollowUpStatus = "upcoming" | "due" | "overdue" | "done" | "cancelled";
 export type ContactField = "phone" | "whatsapp" | "email";
 
-export interface Stage {
+/** A row of the pipeline's lists (PR C7 edits them by id, naming its version; the slug is the server's, fixed). */
+interface PipelineRow {
+  id: string;
+  version: number;
+}
+
+export interface Stage extends PipelineRow {
   slug: string;
   name: string;
   order: number;
@@ -23,7 +29,7 @@ export interface Stage {
   is_system: boolean;
 }
 
-export interface LostReason {
+export interface LostReason extends PipelineRow {
   slug: string;
   name: string;
   order: number;
@@ -31,11 +37,22 @@ export interface LostReason {
   is_active: boolean;
 }
 
-export interface Source {
+export interface Source extends PipelineRow {
   slug: string;
   name: string;
   order: number;
   is_active: boolean;
+}
+
+/** The pipeline's three lists, as the settings' URLs name them (backend crm/views.py PIPELINE_LISTS). */
+export type PipelineList = "stages" | "lost-reasons" | "sources";
+
+/** What an edit may change: a name, a stage's colour, a lost reason's "needs a description", the active flag. */
+export interface PipelineChanges {
+  name?: string;
+  color?: StageColor;
+  requires_description?: boolean;
+  is_active?: boolean;
 }
 
 export interface CrmOptions {
@@ -180,9 +197,19 @@ const write = {
   invalidatesTags: (_result: unknown, error: ApiError | undefined) => (error ? [] : ["Prospects" as const]),
 };
 
+// A pipeline write reloads the lists once the server accepted it, or when it refused a stale version (someone changed
+// the list meanwhile): every screen then shows the pipeline as it is now (a prospect names its stage by slug, so it
+// shows a renamed stage's new name and colour with no prospect reloaded).
+const pipelineWrite = {
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined) =>
+    !error || error.code === "stale_version" ? ["Pipeline" as const] : [],
+};
+
 export const crmApi = api.injectEndpoints({
   endpoints: (build) => ({
-    getCrmOptions: build.query<CrmOptions, void>({ query: () => "crm/options/" }),
+    // every screen's stages, lost reasons and sources: refetched when the Pipeline settings change one (PR C7)
+    getCrmOptions: build.query<CrmOptions, void>({ query: () => "crm/options/", providesTags: ["Pipeline"] }),
     getAssignees: build.query<{ results: Assignee[] }, void>({ query: () => "crm/assignees/", providesTags: ["Prospects"] }),
     getProspects: build.query<Page<Prospect>, ProspectFilters>({
       query: (filters) => query("crm/prospects/", filters),
@@ -260,10 +287,26 @@ export const crmApi = api.injectEndpoints({
       query: ({ id: followUpId, ...body }) => ({ url: `crm/follow-ups/${id(followUpId)}/reschedule/`, method: "POST", body }),
       ...write,
     }),
+    /** The Pipeline settings (PR C7, pipeline.configure): add a row; the server makes its slug. */
+    addPipelineRow: build.mutation<Stage | LostReason | Source, { list: PipelineList } & PipelineChanges & { name: string }>({
+      query: ({ list, ...body }) => ({ url: `crm/pipeline/${list}/`, method: "POST", body }),
+      ...pipelineWrite,
+    }),
+    /** Rename, recolour, (de)activate: on the version shown; a 409 sends the row as it is now and reloads the lists. */
+    editPipelineRow: build.mutation<Stage | LostReason | Source, { list: PipelineList; id: string; version: number } & PipelineChanges>({
+      query: ({ list, id: rowId, ...body }) => ({ url: `crm/pipeline/${list}/${id(rowId)}/`, method: "PATCH", body }),
+      ...pipelineWrite,
+    }),
+    /** The full new order of a list (every open stage, or every row), each with its version, in one request. */
+    reorderPipeline: build.mutation<{ results: (Stage | LostReason | Source)[] }, { list: PipelineList; items: { id: string; version: number }[] }>({
+      query: ({ list, items }) => ({ url: `crm/pipeline/${list}/order/`, method: "POST", body: { items } }),
+      ...pipelineWrite,
+    }),
   }),
 });
 
 export const {
+  useAddPipelineRowMutation, useEditPipelineRowMutation, useReorderPipelineMutation,
   useGetCrmOptionsQuery, useGetAssigneesQuery, useGetProspectsQuery, useGetProspectCountsQuery, useGetProspectQuery,
   useGetTimelineQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,

@@ -494,6 +494,12 @@ _register("crm.followup_done", "Follow-up done", "followup_id", "activity_id")
 _register("crm.followup_rescheduled", "Follow-up rescheduled", "followup_id", "timed")
 _register("crm.followup_cancelled", "Follow-up cancelled (automatic: the lead was marked lost)", "followup_id",
           "automatic")  # fmt: skip
+# PR C7: the pipeline's settings (§4.3, pipeline.configure). One event per row changed (added, renamed, recoloured,
+# (de)activated or moved): its slug, the NAMES of the fields changed and whether it was created; never a name. The
+# target is the row (``stage``, ``lost_reason``, ``source``). §4.3 calls the slug ``key``, a detail name refused here.
+_register("crm.stage_saved", "Pipeline stage added or edited", "slug", "fields", "created")
+_register("crm.lost_reason_saved", "Lost reason added or edited", "slug", "fields", "created")
+_register("crm.source_saved", "Lead source added or edited", "slug", "fields", "created")
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
 # (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).

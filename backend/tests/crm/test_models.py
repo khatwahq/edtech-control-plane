@@ -90,7 +90,8 @@ def test_the_five_permissions_and_their_scopes():
     for key in ("crm.assign", "crm.erase", "pipeline.configure"):
         assert catalog.get(key).scopes == ("all",)
     assert not any(catalog.get(key).dangerous for key in keys)
-    assert catalog.get("crm.erase").reserved and catalog.get("pipeline.configure").reserved
+    assert catalog.get("crm.erase").reserved
+    assert not catalog.get("pipeline.configure").reserved  # built by PR C7
 
 
 def test_a_prospects_string_form_is_its_id_never_its_name():

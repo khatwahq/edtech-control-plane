@@ -1239,7 +1239,7 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
 | `crm.manage` | all, own | also: create (`POST /api/crm/prospects/`), edit (`PATCH /<id>/`), `stage/`, `lost/`, `reopen/`, and `reveal/` (one contact in clear) |
 | `crm.assign` | all | `/<id>/assign/` and the bulk `/api/crm/prospects/assign/` (at most 50, all or nothing); choosing an assignee other than oneself at creation |
 | `crm.erase` | all | reserved: erasure on request (PR C8), with a step-up at each use |
-| `pipeline.configure` | all | reserved: editing stages, lost reasons and sources (PR C7) |
+| `pipeline.configure` | all | PR C7: `POST /api/crm/pipeline/<list>/` (add), `PATCH /<list>/<id>/` (rename, recolour, deactivate, reactivate), `POST /<list>/order/` (the full new order) for `stages`, `lost-reasons` and `sources`; also `GET /api/crm/options/`. Checked before the body or the row is read (403 before any 400 or 404) and again under the actor's lock |
 
 - **`own` = the prospects whose `assignee` is the user** (§4.1 of the note; the creator is not an owner).
   `Prospect.objects.for_user` under the caller's widest reader key (`crm.view` or `crm.manage`) finds every prospect;
@@ -1267,6 +1267,11 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
 - **Audit** (`crm.prospect_created`, `crm.prospect_updated`, `crm.prospect_assigned`, `crm.stage_changed`,
   `crm.prospect_lost`, `crm.prospect_reopened`, `crm.contact_revealed`): ids, slugs and field names only; never a
   name, a contact, notes or a description.
+- **The pipeline's settings** (PR C7): `crm.stage_saved`, `crm.lost_reason_saved`, `crm.source_saved`, one per row
+  changed, with its `slug`, the names of the fields changed and `created` (never a name; §4.3 of the note says `key`,
+  a detail name the audit catalog refuses). Never deleted; the system stages `converted` and `lost` renamed and
+  recoloured only (409 `system_stage`); one active open stage and one active lost reason always remain; every edit and
+  the reorder name versions (428, 409 `stale_version`); the server makes every slug; the colour is a closed list.
 
 ### 6.2t As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
 

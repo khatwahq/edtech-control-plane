@@ -13,6 +13,7 @@ from .models import (
     CONTACT_FIELDS,
     OUTCOMES,
     PEOPLE_KINDS,
+    Color,
     FollowUp,
     LostReason,
     Prospect,
@@ -53,21 +54,21 @@ def _version():
 class StageSerializer(StrictModelSerializer):
     class Meta:
         model = Stage
-        fields = ["slug", "name", "order", "color", "kind", "is_active", "is_system"]
+        fields = ["id", "slug", "name", "order", "color", "kind", "is_active", "is_system", "version"]
         read_only_fields = fields
 
 
 class LostReasonSerializer(StrictModelSerializer):
     class Meta:
         model = LostReason
-        fields = ["slug", "name", "order", "requires_description", "is_active"]
+        fields = ["id", "slug", "name", "order", "requires_description", "is_active", "version"]
         read_only_fields = fields
 
 
 class SourceSerializer(StrictModelSerializer):
     class Meta:
         model = Source
-        fields = ["slug", "name", "order", "is_active"]
+        fields = ["id", "slug", "name", "order", "is_active", "version"]
         read_only_fields = fields
 
 
@@ -383,3 +384,69 @@ class RescheduleSerializer(ClosedSerializer):
     due_on = serializers.DateField()
     due_time = serializers.TimeField(required=False, allow_null=True, default=None)
     version = _version()
+
+
+# --- the pipeline's settings (PR C7) ---------------------------------------------------------------------------------
+# Closed inputs: a name (the service trims it and checks its length and that it is unique), a colour from the closed
+# list (a stage), whether a description is required (a lost reason), the active flag, and the version an edit names.
+# No slug (the server makes it), no kind, no order (the reorder has its own request), no is_system.
+
+PIPELINE_ORDER_MAX = 100
+
+
+class StrictBoolean(serializers.BooleanField):
+    """A JSON true or false only (DRF's BooleanField also takes "yes", 1 and "true")."""
+
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            self.fail("invalid", input=data)
+        return data
+
+
+def _pipeline_name():
+    return serializers.CharField(max_length=200, trim_whitespace=True)  # the service enforces 60 or 80
+
+
+class StageCreateSerializer(ClosedSerializer):
+    name = _pipeline_name()
+    color = serializers.ChoiceField(choices=Color.choices, default=Color.NEUTRAL)
+
+
+class StageUpdateSerializer(ClosedSerializer):
+    name = _pipeline_name()
+    color = serializers.ChoiceField(choices=Color.choices)
+    is_active = StrictBoolean()
+    version = _version()
+
+
+class LostReasonCreateSerializer(ClosedSerializer):
+    name = _pipeline_name()
+    requires_description = StrictBoolean(default=False)
+
+
+class LostReasonUpdateSerializer(ClosedSerializer):
+    name = _pipeline_name()
+    requires_description = StrictBoolean()
+    is_active = StrictBoolean()
+    version = _version()
+
+
+class SourceCreateSerializer(ClosedSerializer):
+    name = _pipeline_name()
+
+
+class SourceUpdateSerializer(ClosedSerializer):
+    name = _pipeline_name()
+    is_active = StrictBoolean()
+    version = _version()
+
+
+class OrderItemSerializer(ClosedNested):
+    id = serializers.UUIDField()
+    version = _version()
+
+
+class OrderSerializer(ClosedSerializer):
+    """The full new order of a list, each row with its version."""
+
+    items = OrderItemSerializer(many=True, allow_empty=False, max_length=PIPELINE_ORDER_MAX)

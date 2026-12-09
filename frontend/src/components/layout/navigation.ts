@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, KeyRound, LayoutDashboard, PackageCheck, Rocket, ScrollText,
+  Activity, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, GitBranch, KeyRound, LayoutDashboard, PackageCheck, Rocket, ScrollText,
   Server, Users, type LucideIcon,
 } from "lucide-react";
 
@@ -40,6 +40,8 @@ export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_R
 export const packageManagers = ["features.manage"];
 // the sales CRM (docs/design/crm.md §6): the readers the prospects API opens to (crm PROSPECT_READERS)
 export const crmReaders = ["crm.view", "crm.manage"];
+// the Pipeline settings (PR C7): those who may read the pipeline (crm OptionsView); only pipeline.configure edits it
+export const pipelineReaders = ["pipeline.configure", ...crmReaders, "crm.assign"];
 export const FOLLOW_UPS_PATH = "/crm/follow-ups";
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
@@ -75,6 +77,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
       { label: "Staff", to: "/staff", icon: Users, anyPermission: staffReaders },
+      { label: "Pipeline", to: "/pipeline", icon: GitBranch, anyPermission: pipelineReaders },
       { label: "Audit log", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
     ],
   },
@@ -101,7 +104,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
 }
 
 /** The Admin pages shown inside the Settings area (the audit log has its own page, like the CRM's Activity page). */
-export const SETTINGS_PATHS = ["/roles", "/staff"];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   return (visibleNavGroups(me, groups).find((group) => group.label === "Admin")?.items ?? []).filter((item) => SETTINGS_PATHS.includes(item.to));

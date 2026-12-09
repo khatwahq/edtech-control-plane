@@ -94,6 +94,14 @@ function NextFollowUp({ prospect }: { prospect: Prospect }) {
  * `?view=board` shows the same prospects as a board (PR C4, ProspectsBoard): the search, the lookup and the drawer
  * apply to it too; the pills and the selection do not (its columns are the stages).
  */
+/**
+ * A drawer filter's choices: the active rows of a pipeline list (PR C7: a deactivated one is no longer offered), plus
+ * the one the URL already names, so a filter set before it was deactivated still shows what it is.
+ */
+function offered(rows: { slug: string; name: string; is_active: boolean }[] | undefined, chosen: string | undefined): [string, string][] {
+  return (rows ?? []).filter((row) => row.is_active || row.slug === chosen).map((row) => [row.slug, row.name]);
+}
+
 export function ProspectsPage() {
   const me = useMe();
   const navigate = useNavigate();
@@ -165,9 +173,9 @@ export function ProspectsPage() {
     {
       title: "Pipeline",
       fields: [
-        { name: "stage", label: "Stage", placeholder: "Any open stage", options: (stages ?? []).map((stage) => [stage.slug, stage.name]) },
+        { name: "stage", label: "Stage", placeholder: "Any open stage", options: offered(stages, values.stage) },
         { name: "include_closed", label: "Lost and converted", placeholder: "Not included", options: [["true", "Included"]] },
-        { name: "lost_reason", label: "Lost reason", placeholder: "Any reason", options: (options?.lost_reasons ?? []).map((reason) => [reason.slug, reason.name]) },
+        { name: "lost_reason", label: "Lost reason", placeholder: "Any reason", options: offered(options?.lost_reasons, values.lost_reason) },
       ],
     },
     {
@@ -178,7 +186,7 @@ export function ProspectsPage() {
           // a person or "unassigned" only at scope all (§7); under own every visible prospect is the caller's
           options: readsAll ? [["me", "Me"], ["unassigned", "Unassigned"], ...(people ?? []).filter((person) => person.id !== me?.id).map((person) => [person.id, person.name] as [string, string])] : [["me", "Me"]],
         },
-        { name: "source", label: "Source", placeholder: "Any source", options: (options?.sources ?? []).map((source) => [source.slug, source.name]) },
+        { name: "source", label: "Source", placeholder: "Any source", options: offered(options?.sources, values.source) },
         { name: "subject", label: "Subject", placeholder: "Part of the subject", kind: "text" },
       ],
     },

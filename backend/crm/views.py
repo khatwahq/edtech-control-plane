@@ -5,7 +5,10 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 
 | Route | GET | POST | PATCH |
 | --- | --- | --- | --- |
-| ``/api/crm/options/`` | crm.view, crm.manage or crm.assign | | |
+| ``/api/crm/options/`` | crm.view, crm.manage, crm.assign or pipeline.configure | | |
+| ``/api/crm/pipeline/<list>/`` (PR C7: ``stages``, ``lost-reasons``, ``sources``) | | pipeline.configure (add) | |
+| ``/api/crm/pipeline/<list>/<id>/`` (PR C7) | | | pipeline.configure |
+| ``/api/crm/pipeline/<list>/order/`` (PR C7, the full new order) | | pipeline.configure | |
 | ``/api/crm/prospects/`` | crm.view or crm.manage | crm.manage (create) | |
 | ``/api/crm/prospects/counts/`` (C3, the pills; ``board=true``: C4, the board) | crm.view or crm.manage | | |
 | ``/api/crm/assignees/`` (PR C3, the picker) | crm.assign, or a reader at scope all | | |
@@ -49,8 +52,8 @@ from accounts.models import StaffUser
 from core.querysets import ALL
 from rbac import services as rbac
 
+from . import pipeline, services
 from . import serializers as s
-from . import services
 from .exceptions import StaleVersion
 from .models import (
     CONTACT_FIELDS,
@@ -468,10 +471,11 @@ class ProspectRevealView(_ProspectView):
 
 class OptionsView(APIView):
     """The pipeline's reference data for pickers and pills: stages, lost reasons and sources (inactive ones included,
-    flagged, so a prospect still on one shows its name). Editing them is PR C7."""
+    flagged, so a prospect still on one shows its name), each with its id and version. Also the Pipeline settings'
+    list (PR C7), so ``pipeline.configure`` reads it too."""
 
     def get_permissions(self):
-        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS, "crm.assign")]
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS, "crm.assign", "pipeline.configure")]
 
     def get(self, request):
         return Response(
@@ -484,6 +488,79 @@ class OptionsView(APIView):
                 "sources": s.SourceSerializer(Source.objects.all(), many=True).data,
             }
         )
+
+
+# --- the pipeline's settings (PR C7) ----------------------------------------------------------------------------------
+
+PIPELINE_LISTS = {
+    # the URL's list: (the service's kind, its create serializer, its update serializer, its output serializer)
+    "stages": (pipeline.STAGES, s.StageCreateSerializer, s.StageUpdateSerializer, s.StageSerializer),
+    "lost-reasons": (
+        pipeline.LOST_REASONS,
+        s.LostReasonCreateSerializer,
+        s.LostReasonUpdateSerializer,
+        s.LostReasonSerializer,
+    ),
+    "sources": (pipeline.SOURCES, s.SourceCreateSerializer, s.SourceUpdateSerializer, s.SourceSerializer),
+}
+
+
+class _PipelineView(APIView):
+    """Writes only, for ``pipeline.configure`` holders: checked here before the body is read or a row looked up, so
+    anyone else gets 403 before any 400 or 404. The service checks it again under the actor's lock."""
+
+    list_name = ""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny("pipeline.configure")]
+
+    @property
+    def spec(self):
+        return PIPELINE_LISTS[self.list_name]
+
+    def _list(self) -> list:
+        kind, _, _, output = self.spec
+        # guard: unscoped-ok: reference data (the pipeline), the same for every CRM reader
+        return output(kind.model.objects.all(), many=True).data
+
+
+class PipelineCreateView(_PipelineView):
+    def post(self, request):
+        kind, create_serializer, _, output = self.spec
+        row = pipeline.create(request.user, kind, data=_valid(create_serializer, request), request=request._request)
+        return Response(output(row).data, status=status.HTTP_201_CREATED)
+
+
+class PipelineDetailView(_PipelineView):
+    def patch(self, request, pk):
+        kind, _, update_serializer, output = self.spec
+        data = _valid(update_serializer, request, partial=True)
+        version = data.pop("version", None)
+        # guard: unscoped-ok: reference data (the pipeline), edited by pipeline.configure holders only
+        row = kind.model.objects.filter(pk=pk).first()
+        if row is None:
+            raise NotFound
+        try:
+            row = pipeline.update(request.user, kind, row, changes=data, version=version, request=request._request)
+        except StaleVersion as exc:  # the actor passed every check: show them the row as it is now
+            # guard: unscoped-ok: reference data (the pipeline), edited by pipeline.configure holders only
+            current = output(kind.model.objects.get(pk=pk)).data
+            exc.extra = {"version": current["version"], "current": current}
+            raise
+        return Response(output(row).data)
+
+
+class PipelineOrderView(_PipelineView):
+    def post(self, request):
+        kind, _, _, _ = self.spec
+        data = _valid(s.OrderSerializer, request)
+        items = [(item["id"], item.get("version")) for item in data["items"]]
+        try:
+            pipeline.reorder(request.user, kind, items=items, request=request._request)
+        except StaleVersion as exc:  # the list as it is now, to reload
+            exc.extra = {"current": self._list()}
+            raise
+        return Response({"results": self._list()})
 
 
 # --- activities and follow-ups (PR C2) --------------------------------------------------------------------------------
