@@ -224,6 +224,12 @@ refused (409 `support_before_contract`).
 | `finance.ServerCostMonth` | → Server, month (first day), → Client (null: inventory), provider, plan, amount_minor, currency, days_counted | one row per server, month and currency (unique). Computed for a closed Cairo month (beat on the 2nd, or `finance_cost_months --month`); a re-run replaces the month's rows in one transaction. A yearly cost is one twelfth a month; a change inside the month counts by days (from the server's creation through its archive day); one `ROUND_HALF_UP` rounding per row, in the currency's minor unit. The client is the server's client when the month is computed (no assignment history yet) |
 | `finance.FxRate` | month, from_currency, to_currency, rate (decimal, 10 places), entered_by, source_note (100 characters) | **the table only, empty**: no API, no screen, no code writes it; rates are entered by hand later, only if FQ4 asks for a converted margin |
 
+### Payments as built (PR F4; design/finance.md §1.3, §9.3)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `finance.Payment` | → Client (`PROTECT`), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on (a Cairo day, not in the future; a reversal's: the day it was recorded), reference (100 characters, empty: none), note (500 characters), reverses (→ Payment, one-to-one), reason (a reversal's, 500 characters), duplicate_confirmed, duplicate_reason (`separate_payment`/`other`), recorded_by, recorded_at | **immutable from creation** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; finance migration 0007). Unique (client, method, reference) when a reference is given. A reversal names the row it cancels, with a reason and no reference, and copies its amount, currency and method (an insert trigger); a row is reversed at most once and a reversal never. Recorded against a client only: no invoice link until F5, and one payment will pay one invoice (no allocation table). No receipt file |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3

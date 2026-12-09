@@ -529,3 +529,19 @@ _register(
 )  # fmt: skip
 # server cost per month (PR F3): the month and how many rows were written, never an amount
 _register("finance.cost_months_computed", "Server cost per month computed (beat or host command)", "month", "rows")
+
+# --- finance: payments (design/finance.md §1.3, §7.3, §9.3; PR F4) ---------------------------------------------------
+# Ids, the kind, the method and flags: NEVER an amount, a bank reference or a free text (the note and a reversal's
+# reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
+_register(
+    "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
+    "has_reference", "duplicate_confirmed", "duplicate_reason",
+)  # fmt: skip
+_register(
+    "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
+    "has_reference", "duplicate_confirmed", "duplicate_reason",
+)  # fmt: skip
+_register(
+    "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
+    "client_id", "kind", "reversed_kind", "method", "reason_given",
+)  # fmt: skip
