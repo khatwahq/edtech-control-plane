@@ -253,8 +253,13 @@ own list; that number is given in brackets. References in the code and docs use 
     restrictions first recommended while it lives there are lifted: it may sign features files, register production
     client servers and hold real CRM contacts. The risks stay accepted, not removed: anyone with root or the docker
     group on that host can read `deploy/.env` (the KEKs) and the database, and the kernel, Docker daemon and nginx are
-    shared with the other sites. After the move to the panel's own server, rotating DATA_KEK and SSH_KEK, replacing
-    the panel's SSH key on every server it reached (BREAK_GLASS.md §4, §5) and a new SIGN_KEK stay recommended.
+    shared with the other sites. One gate is NOT lifted: in proxy mode any local process on that host can send its own
+    `X-Forwarded-For` (SECURITY_AND_PERMISSIONS.md, "Shared server"), which gets around the login lockout, the per-IP
+    throttles and `PANEL_ALLOWED_IPS`. The fix recorded under "Before first real use" in PHASES.md (a secret header
+    from host nginx that the edge requires, or a unix socket only nginx can open) stays required before real CRM
+    contacts or a production client server are added. After the move to the panel's own server, rotating DATA_KEK
+    and SSH_KEK, replacing the panel's SSH key on every server it reached (BREAK_GLASS.md §4, §5) and a new SIGN_KEK
+    stay recommended.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
