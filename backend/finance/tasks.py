@@ -28,6 +28,6 @@ def generate_invoice_drafts() -> None:
 
 @shared_task(ignore_result=True)
 def sweep_overdue_invoices() -> None:
-    """Beat, daily (Cairo): issued invoices whose due date has passed become overdue (design/finance.md §4.5). The
-    warnings and the suspension proposal are F6."""
+    """Beat, daily (Cairo): issued invoices whose due date has passed become overdue (design/finance.md §4.5), with
+    the "invoice overdue" warning and, from the Settings' overdue days, the suspension proposal to Owners (§5; F6)."""
     invoices.sweep_overdue()

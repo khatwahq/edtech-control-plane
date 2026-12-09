@@ -27,6 +27,7 @@ import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
 import { ClientContractsPage } from "@/features/finance/ClientContractsPage";
 import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
+import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
@@ -61,6 +62,8 @@ export const routes: RouteObject[] = [
               { path: "account/security", element: <Navigate to="/account" replace /> },
               // Operations
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
+              // a client's own path (an alert's link, PR F6): the Clients page with its sheet open
+              { path: "clients/:clientId", element: <ClientLinkRedirect /> },
               { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
               { path: "fleet/status", element: <RequirePermission anyOf={serverReaders}><FleetStatusPage /></RequirePermission> },
               { path: "fleet/servers/:id/status", element: <RequirePermission anyOf={serverReaders}><ServerStatusPage /></RequirePermission> },

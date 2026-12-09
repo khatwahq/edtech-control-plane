@@ -10,7 +10,8 @@ Alerts are opened and resolved by the code that watches each condition, never th
 
 An alert with an audience (``models.AUDIENCES``, e.g. the finance alerts) is listed only to the holders of that
 permission and to Owners; a holder of such a permission without an alert permission reaches these routes and sees only
-those alerts (design/finance.md §7.4).
+those alerts (design/finance.md §7.4). An Owners' alert (``models.OWNERS``, the suspension proposal) is listed to
+Owners only, whatever permissions anyone else holds.
 
 List filters: ``state`` (``active``: open or acknowledged; ``open``; ``acknowledged``; ``resolved``), ``severity``,
 ``subject_type``, ``search`` (in the text). Each alert also says whether any of its messages failed for good.
@@ -30,7 +31,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import ALERT_READERS, AUDIENCES, Alert, Notification, Severity, Subject
+from .models import ALERT_READERS, ALL_AUDIENCES, AUDIENCES, Alert, Notification, Severity, Subject
 
 STATES = {
     "active": {"resolved_at__isnull": True},
@@ -62,9 +63,10 @@ def _reader_key(user) -> str:
 
 def _visible(user, key: str):
     """The alerts ``user`` may see through ``key``: with an alert permission every alert without an audience, and
-    those of the audiences the user holds (an Owner: all of them); with an audience permission only, those alone."""
+    those of the audiences the user holds (an Owner: all of them, the Owners' own included); with an audience
+    permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold."""
     held = rbac.effective_permissions(user)
-    audiences = list(AUDIENCES) if rbac.is_owner(user) else [a for a in AUDIENCES if a in held]
+    audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else [a for a in AUDIENCES if a in held]
     rows = Alert.objects.for_user(user, key)
     if key in ALERT_READERS:
         return rows.filter(Q(audience="") | Q(audience__in=audiences))

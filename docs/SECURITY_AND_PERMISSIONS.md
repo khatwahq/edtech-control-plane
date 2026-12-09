@@ -1454,6 +1454,27 @@ No new permission, no new env key. New step-up purpose `finance.report_resolve`;
 - **An alert's link** is a path of this panel only (`^/[a-z0-9_-][a-z0-9/_-]*$`, checked by the service and a
   database constraint), used in the alert sheet and its messages; never a URL to another host.
 
+### 6.2z As built in PR F6 (finance: overdue alerts and the suspension proposal; no screen; design/finance.md §4.5, §5, §7.4)
+
+No new permission, no step-up purpose, no env key. New alert audience `owners` (notifications migration 0004); new
+table `finance_proposaldismissal` (finance migration 0013).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| the "invoice overdue" warning (the daily sweep, the day after the due date) | read and emailed: `finance.view` holders and Owners (audience `finance.view`) | once per invoice (its dedupe); in-app and email, never Telegram; the client's name and the invoice number, never an amount; links to the client's contracts in Finance (`/finance/contracts/<id>`) |
+| the suspension proposal (the sweep, from `FinanceSettings.overdue_proposal_days`, read at each run) | read and emailed: **Owners only** (audience `owners`): no permission, `alerts.*` and `finance.*` included, reaches it | once per invoice; in-app and email, never Telegram; never an amount; links to `/clients/<id>` (the Clients page with the client's sheet and its Suspend action); audited `finance.suspension_proposal_opened` (ids, number, days) |
+| dismiss a proposal (`POST /api/finance/suspension-proposals/<alert id>/dismiss/`) | the **Owner role** (no step-up: §5 asks none and §7.2 asks one for money writes only) | checked first (403 `owner_only`, audited, before the body is read or the proposal looked up); a reason (400); the alert's version (428, 409 `stale_version`); still open (409 `proposal_closed`); a proposal only (404). Audited `finance.suspension_proposal_dismissed` (ids, number, `returns_on`; never the reason) |
+
+- **Clearing.** A void, or the credit note that brings the credited sum to the invoice's total, resolves both alerts in
+  its own transaction; a fully credited invoice is never warned about. Nothing marks an invoice paid yet (payments
+  carry no invoice link, F4): once allocation exists, marking one paid calls the same `finance.overdue.clear`.
+- **Return.** A dismissed proposal is raised again 7 days after the dismissal (not before) if the invoice is still
+  overdue and not fully credited.
+- **Never automatic.** Nothing in `finance` suspends a client, signs a features file or changes `Client.status`; an
+  import-linter contract forbids any import chain, direct or indirect, from `finance` to `features.suspension`,
+  `features.signer` and the features code that drives them (tested against the real import graph). An Owner who
+  agrees uses the client's Suspend action (PR 3i) with `clients.suspend`, a reason and a step-up.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
