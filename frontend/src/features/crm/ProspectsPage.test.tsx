@@ -11,41 +11,60 @@ function urlsOf(fetch: Parameters<typeof requestsOf>[0]) {
   return requestsOf(fetch).join("\n");
 }
 
-describe("Prospects list: gating (decision 21)", () => {
-  it("without a CRM permission: no Prospects link and no data, even on a direct URL", async () => {
-    const { fetch } = renderApp("/crm", meWith("clients.view"), crmServer());
+describe("Leads list: gating (decision 21)", () => {
+  it("without a CRM permission: no Leads link and no data, even on a direct URL", async () => {
+    const { fetch } = renderApp("/crm/leads", meWith("clients.view"), crmServer());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Prospects" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Leads" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/crm"))).toEqual([]);
   });
 
   it("the sheet's route is guarded the same way", async () => {
+    const { fetch } = renderApp("/crm/leads/p1", meWith("clients.view"), crmServer());
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/crm"))).toEqual([]);
+  });
+
+  it("the old /crm path (before the rename) redirects to /crm/leads and keeps the query", async () => {
+    const { router } = renderApp("/crm?search=sample&source=referral", READER, crmServer());
+    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads"));
+    expect(router.state.location.search).toBe("?search=sample&source=referral");
+    expect(await screen.findByRole("heading", { name: "Leads" })).toBeVisible();
+  });
+
+  it("an old /crm/<id> link redirects to the lead's sheet", async () => {
+    const { router } = renderApp("/crm/p1", READER, crmServer());
+    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads/p1"));
+    expect(await screen.findByRole("heading", { name: "Sample Prospect 1" })).toBeVisible();
+  });
+
+  it("the redirect grants nothing: without a CRM permission the old path still ends at no access, with no data", async () => {
     const { fetch } = renderApp("/crm/p1", meWith("clients.view"), crmServer());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/crm"))).toEqual([]);
   });
 
   it("crm.view: the link sits under Business; the list shows, with nothing to change", async () => {
-    renderApp("/crm", READER, crmServer());
-    expect(await screen.findByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/p1");
+    renderApp("/crm/leads", READER, crmServer());
+    expect(await screen.findByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/leads/p1");
     const business = within(screen.getByRole("region", { name: "Business" }));
-    expect(business.getByRole("link", { name: "Prospects" })).toHaveAttribute("href", "/crm");
-    expect(screen.queryByRole("button", { name: "New prospect" })).toBeNull();
+    expect(business.getByRole("link", { name: "Leads" })).toHaveAttribute("href", "/crm/leads");
+    expect(screen.queryByRole("button", { name: "New lead" })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: "Select Sample Prospect 1" })).toBeNull();
   });
 
-  it("crm.manage without crm.assign: New prospect, but no row selection and no Assign", async () => {
-    renderApp("/crm", SALES, crmServer());
-    expect(await screen.findByRole("button", { name: "New prospect" })).toBeVisible();
+  it("crm.manage without crm.assign: New lead, but no row selection and no Assign", async () => {
+    renderApp("/crm/leads", SALES, crmServer());
+    expect(await screen.findByRole("button", { name: "New lead" })).toBeVisible();
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     expect(screen.queryByRole("checkbox", { name: "Select Sample Prospect 1" })).toBeNull();
   });
 });
 
-describe("Prospects list: columns, pills and counts", () => {
+describe("Leads list: columns, pills and counts", () => {
   it("shows the design's columns and no phone or email column", async () => {
-    renderApp("/crm", LEAD, crmServer());
-    const table = await screen.findByRole("table", { name: "Prospects" });
+    renderApp("/crm/leads", LEAD, crmServer());
+    const table = await screen.findByRole("table", { name: "Leads" });
     await within(table).findByRole("link", { name: "Sample Prospect 1" });
     const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.trim());
     for (const name of ["Name", "Brand", "Stage", "Assignee", "Source", "Subject", "Next follow-up", "Last activity", "Created"]) {
@@ -67,8 +86,8 @@ describe("Prospects list: columns, pills and counts", () => {
       return { matches: query === "(max-width: 1599px)", media: query, addEventListener() {}, removeEventListener() {} };
     });
     try {
-      renderApp("/crm", LEAD, crmServer());
-      const table = await screen.findByRole("table", { name: "Prospects" });
+      renderApp("/crm/leads", LEAD, crmServer());
+      const table = await screen.findByRole("table", { name: "Leads" });
       await within(table).findByRole("link", { name: "Sample Prospect 1" });
       const headers = () => within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
       expect(headers().some((header) => header.includes("Source") || header.includes("Subject"))).toBe(false);
@@ -96,8 +115,8 @@ describe("Prospects list: columns, pills and counts", () => {
   it("at 1600 px and wider every column starts shown", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
     try {
-      renderApp("/crm", LEAD, crmServer());
-      const table = await screen.findByRole("table", { name: "Prospects" });
+      renderApp("/crm/leads", LEAD, crmServer());
+      const table = await screen.findByRole("table", { name: "Leads" });
       await within(table).findByRole("link", { name: "Sample Prospect 1" });
       const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.trim() ?? "");
       for (const name of ["Source", "Subject", "Next follow-up"]) expect(headers.some((header) => header.includes(name))).toBe(true);
@@ -108,8 +127,8 @@ describe("Prospects list: columns, pills and counts", () => {
 
   it("pills carry the server's scoped counts; Mine and a stage change the list, never the counts' own filters", async () => {
     const user = userEvent.setup();
-    const { fetch, router } = renderApp("/crm", SALES, crmServer());
-    const pills = within(await screen.findByRole("group", { name: "Prospect views" }));
+    const { fetch, router } = renderApp("/crm/leads", SALES, crmServer());
+    const pills = within(await screen.findByRole("group", { name: "Lead views" }));
     expect(await pills.findByRole("button", { name: /^All open\s*6$/ })).toHaveAttribute("aria-pressed", "true");
     expect(pills.getByRole("button", { name: /^Mine\s*2$/ })).toBeVisible();
     expect(pills.getByRole("button", { name: /^No next step\s*1$/ })).toBeVisible();
@@ -129,14 +148,14 @@ describe("Prospects list: columns, pills and counts", () => {
   });
 
   it("the search and the drawer's filters narrow the counts too", async () => {
-    const { fetch } = renderApp("/crm?search=amber&source=referral", LEAD, crmServer());
+    const { fetch } = renderApp("/crm/leads?search=amber&source=referral", LEAD, crmServer());
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     expect(urlsOf(fetch)).toContain("GET /api/crm/prospects/counts/?search=amber&source=referral");
   });
 
   it("the filter drawer applies its filters to the URL", async () => {
     const user = userEvent.setup();
-    const { router } = renderApp("/crm", LEAD, crmServer());
+    const { router } = renderApp("/crm/leads", LEAD, crmServer());
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     await user.click(screen.getByRole("button", { name: "Filter" }));
     const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
@@ -151,7 +170,7 @@ describe("Prospects list: columns, pills and counts", () => {
 
   it("an 'own' reader may filter by themselves only", async () => {
     const user = userEvent.setup();
-    const { fetch } = renderApp("/crm", SALES, crmServer());
+    const { fetch } = renderApp("/crm/leads", SALES, crmServer());
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     await user.click(screen.getByRole("button", { name: "Filter" }));
     const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
@@ -164,7 +183,7 @@ describe("Prospects list: columns, pills and counts", () => {
 
   it("sorts on the server: a header click puts the sort in the URL and the request", async () => {
     const user = userEvent.setup();
-    const { fetch, router } = renderApp("/crm", LEAD, crmServer());
+    const { fetch, router } = renderApp("/crm/leads", LEAD, crmServer());
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     await user.click(screen.getByRole("button", { name: "Sort by Next follow-up" }));
     await waitFor(() => expect(router.state.location.search).toBe("?sort=next_follow_up"));
@@ -176,7 +195,7 @@ describe("Prospects list: columns, pills and counts", () => {
 
   it("pages on the server", async () => {
     const user = userEvent.setup();
-    const { fetch } = renderApp("/crm", LEAD, crmServer((request, url) => {
+    const { fetch } = renderApp("/crm/leads", LEAD, crmServer((request, url) => {
       if (url.pathname === "/api/crm/prospects/" && request.method === "GET") {
         return Response.json({ count: 120, next: "/api/crm/prospects/?page=2", previous: null, results: [PROSPECT] });
       }
@@ -188,25 +207,25 @@ describe("Prospects list: columns, pills and counts", () => {
   });
 });
 
-describe("Prospects list: search and the contact lookup", () => {
+describe("Leads list: search and the contact lookup", () => {
   it("a name goes in the URL as the search", async () => {
     const user = userEvent.setup();
-    const { router } = renderApp("/crm", LEAD, crmServer());
-    await user.type(await screen.findByRole("searchbox", { name: "Search prospects" }), "Sample{Enter}");
+    const { router } = renderApp("/crm/leads", LEAD, crmServer());
+    await user.type(await screen.findByRole("searchbox", { name: "Search leads" }), "Sample{Enter}");
     await waitFor(() => expect(router.state.location.search).toBe("?search=Sample"));
   });
 
   it("a phone number goes through the POST lookup: never into the URL, a request URL or the store", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
-    const { fetch, router, store } = renderApp("/crm", LEAD, crmServer(async (request, url) => {
+    const { fetch, router, store } = renderApp("/crm/leads", LEAD, crmServer(async (request, url) => {
       if (url.pathname === "/api/crm/prospects/lookup/") {
         bodies.push(await request.json());
         return Response.json({ results: [{ ...PROSPECT, id: "p9", name: "Sample Prospect 9" }] });
       }
       return undefined;
     }));
-    const box = await screen.findByRole("searchbox", { name: "Search prospects" });
+    const box = await screen.findByRole("searchbox", { name: "Search leads" });
     await user.type(box, PHONE);
     await new Promise((resolve) => setTimeout(resolve, 400)); // past the search-as-you-type delay: nothing is sent
     expect(bodies).toEqual([]);
@@ -223,8 +242,8 @@ describe("Prospects list: search and the contact lookup", () => {
 
   it("a number or an email typed slowly never reaches the URL or a request URL while typing", async () => {
     const user = userEvent.setup();
-    const { fetch, router } = renderApp("/crm", LEAD, crmServer());
-    const box = await screen.findByRole("searchbox", { name: "Search prospects" });
+    const { fetch, router } = renderApp("/crm/leads", LEAD, crmServer());
+    const box = await screen.findByRole("searchbox", { name: "Search leads" });
     for (const part of ["010", "00", "john.smith"]) {
       await user.clear(box);
       await user.type(box, part);
@@ -236,39 +255,39 @@ describe("Prospects list: search and the contact lookup", () => {
 
   it("an email address is looked up too, and the lookup's 429 is said in words", async () => {
     const user = userEvent.setup();
-    renderApp("/crm", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/lookup/" ? apiError(429, "throttled") : undefined)));
-    await user.type(await screen.findByRole("searchbox", { name: "Search prospects" }), "sample@example.test{Enter}");
+    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/lookup/" ? apiError(429, "throttled") : undefined)));
+    await user.type(await screen.findByRole("searchbox", { name: "Search leads" }), "sample@example.test{Enter}");
     expect(await screen.findByText(/Too many contact requests for now/)).toBeVisible();
   });
 });
 
-describe("Prospects list: empty and error states", () => {
-  it("no prospect at all: the empty state, with New prospect for a manager", async () => {
-    renderApp("/crm", SALES, crmServer((request, url) => (url.pathname === "/api/crm/prospects/" && request.method === "GET" ? Response.json(page([])) : undefined)));
-    expect(await screen.findByText("No prospects yet")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "New prospect" }).length).toBe(2);
+describe("Leads list: empty and error states", () => {
+  it("no lead at all: the empty state, with New lead for a manager", async () => {
+    renderApp("/crm/leads", SALES, crmServer((request, url) => (url.pathname === "/api/crm/prospects/" && request.method === "GET" ? Response.json(page([])) : undefined)));
+    expect(await screen.findByText("No leads yet")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "New lead" }).length).toBe(2);
   });
 
   it("a filter that matches nothing keeps the table and says so", async () => {
-    renderApp("/crm?subject=chemistry", SALES, crmServer((request, url) => (url.pathname === "/api/crm/prospects/" && request.method === "GET" ? Response.json(page([])) : undefined)));
+    renderApp("/crm/leads?subject=chemistry", SALES, crmServer((request, url) => (url.pathname === "/api/crm/prospects/" && request.method === "GET" ? Response.json(page([])) : undefined)));
     expect(await screen.findByText("No results.")).toBeVisible();
-    expect(screen.queryByText("No prospects yet")).toBeNull();
+    expect(screen.queryByText("No leads yet")).toBeNull();
   });
 
   it("a failed load shows the error with Try again", async () => {
-    renderApp("/crm", READER, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/" ? apiError(500, "server_error") : undefined)));
-    expect(await screen.findByText("Could not load prospects")).toBeVisible();
+    renderApp("/crm/leads", READER, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/" ? apiError(500, "server_error") : undefined)));
+    expect(await screen.findByText("Could not load leads")).toBeVisible();
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 });
 
-describe("Prospects list: bulk assign (crm.assign only)", () => {
+describe("Leads list: bulk assign (crm.assign only)", () => {
   async function selectAndOpen(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("checkbox", { name: "Select Sample Prospect 1" }));
     const bar = within(screen.getByRole("region", { name: "Selected rows" }));
-    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["1 prospect selected", "Assign"]);
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["1 lead selected", "Assign"]);
     await user.click(bar.getByRole("button", { name: "Assign" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Assign 1 prospect" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Assign 1 lead" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Assign to" }), "Sample Seller");
     return dialog;
   }
@@ -276,7 +295,7 @@ describe("Prospects list: bulk assign (crm.assign only)", () => {
   it("assigns the selected rows with their versions", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
-    renderApp("/crm", LEAD, crmServer(async (request, url) => {
+    renderApp("/crm/leads", LEAD, crmServer(async (request, url) => {
       if (url.pathname === "/api/crm/prospects/assign/") {
         bodies.push(await request.json());
         return Response.json({ assigned: 1 });
@@ -286,13 +305,13 @@ describe("Prospects list: bulk assign (crm.assign only)", () => {
     const dialog = await selectAndOpen(user);
     await user.click(dialog.getByRole("button", { name: "Assign" }));
     await waitFor(() => expect(bodies).toEqual([{ assignee: "u2", items: [{ id: "p1", version: 3 }] }]));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Assign 1 prospect" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Assign 1 lead" })).toBeNull());
     expect(screen.queryByRole("region", { name: "Selected rows" })).toBeNull(); // the selection is cleared
   });
 
   it("a refusal is said in words and the dialog stays", async () => {
     const user = userEvent.setup();
-    renderApp("/crm", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/assign/" ? apiError(403, "assign_exceeds_actor") : undefined)));
+    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/assign/" ? apiError(403, "assign_exceeds_actor") : undefined)));
     const dialog = await selectAndOpen(user);
     await user.click(dialog.getByRole("button", { name: "Assign" }));
     expect(await dialog.findByText(/that you don't have yourself/)).toBeVisible();
@@ -302,7 +321,7 @@ describe("Prospects list: bulk assign (crm.assign only)", () => {
     const user = userEvent.setup();
     const lost: Prospect = { ...PROSPECT, id: "p2", name: "Sample Prospect 2", stage: "lost", lost_reason: "price", next_follow_up: null };
     const bodies: unknown[] = [];
-    renderApp("/crm?include_closed=true", LEAD, crmServer(async (request, url) => {
+    renderApp("/crm/leads?include_closed=true", LEAD, crmServer(async (request, url) => {
       if (url.pathname === "/api/crm/prospects/" && request.method === "GET") return Response.json(page([PROSPECT, lost]));
       if (url.pathname === "/api/crm/prospects/assign/") {
         bodies.push(await request.json());
@@ -316,24 +335,24 @@ describe("Prospects list: bulk assign (crm.assign only)", () => {
     expect(screen.getByRole("checkbox", { name: "Select Sample Prospect 2" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Select all rows on this page" })).toBeChecked();
     const bar = within(screen.getByRole("region", { name: "Selected rows" }));
-    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["1 prospect selected", "Assign"]);
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["1 lead selected", "Assign"]);
     await user.click(bar.getByRole("button", { name: "Assign" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Assign 1 prospect" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Assign 1 lead" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Assign to" }), "Sample Seller");
     await user.click(dialog.getByRole("button", { name: "Assign" }));
     await waitFor(() => expect(bodies).toEqual([{ assignee: "u2", items: [{ id: "p1", version: 3 }] }]));
   });
 
-  it("a prospect marked lost meanwhile: the bulk assignment's 409 is said in words", async () => {
+  it("a lead marked lost meanwhile: the bulk assignment's 409 is said in words", async () => {
     const user = userEvent.setup();
-    renderApp("/crm", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/assign/" ? apiError(409, "prospect_lost") : undefined)));
+    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/assign/" ? apiError(409, "prospect_lost") : undefined)));
     const dialog = await selectAndOpen(user);
     await user.click(dialog.getByRole("button", { name: "Assign" }));
-    expect(await dialog.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
+    expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
   });
 
   it("no export, no bulk delete, no select-all-matching", async () => {
-    renderApp("/crm", crmUser({ "crm.view": "all", "crm.manage": "all", "crm.assign": "all" }), crmServer());
+    renderApp("/crm/leads", crmUser({ "crm.view": "all", "crm.manage": "all", "crm.assign": "all" }), crmServer());
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     for (const name of [/export/i, /download/i, /delete/i, /select all matching/i, /csv/i]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
@@ -342,20 +361,20 @@ describe("Prospects list: bulk assign (crm.assign only)", () => {
   });
 });
 
-describe("Prospects list: New prospect", () => {
+describe("Leads list: New lead", () => {
   async function fill(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(await screen.findByRole("button", { name: "New prospect" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "New prospect" }));
+    await user.click(await screen.findByRole("button", { name: "New lead" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New lead" }));
     await user.type(dialog.getByLabelText("Name"), "Sample Prospect 2");
     await user.type(dialog.getByLabelText("Brand"), "Sample Classes");
     await user.type(dialog.getByLabelText("Phone"), PHONE);
     return dialog;
   }
 
-  it("creates the prospect (contacts in the body only) and opens its sheet", async () => {
+  it("creates the lead (contacts in the body only) and opens its sheet", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
-    const { router, fetch } = renderApp("/crm", SALES, crmServer(async (request, url) => {
+    const { router, fetch } = renderApp("/crm/leads", SALES, crmServer(async (request, url) => {
       if (url.pathname === "/api/crm/prospects/" && request.method === "POST") {
         bodies.push(await request.json());
         return Response.json({ ...PROSPECT, id: "p1" }, { status: 201 });
@@ -364,8 +383,8 @@ describe("Prospects list: New prospect", () => {
     }));
     const dialog = await fill(user);
     expect(dialog.queryByRole("combobox", { name: "Assignee" })).toBeNull(); // no crm.assign: the creator
-    await user.click(dialog.getByRole("button", { name: "Add prospect" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/p1"));
+    await user.click(dialog.getByRole("button", { name: "Add lead" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads/p1"));
     expect(bodies).toEqual([{ name: "Sample Prospect 2", brand_name: "Sample Classes", phone: PHONE }]);
     expect(urlsOf(fetch)).not.toContain("1000000001");
   });
@@ -373,7 +392,7 @@ describe("Prospects list: New prospect", () => {
   it("a crm.assign holder may choose the assignee", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
-    renderApp("/crm", LEAD, crmServer(async (request, url) => {
+    renderApp("/crm/leads", LEAD, crmServer(async (request, url) => {
       if (url.pathname === "/api/crm/prospects/" && request.method === "POST") {
         bodies.push(await request.json());
         return Response.json(PROSPECT, { status: 201 });
@@ -382,17 +401,17 @@ describe("Prospects list: New prospect", () => {
     }));
     const dialog = await fill(user);
     await chooseOption(user, dialog.getByRole("combobox", { name: "Assignee" }), "Sample Seller");
-    await user.click(dialog.getByRole("button", { name: "Add prospect" }));
+    await user.click(dialog.getByRole("button", { name: "Add lead" }));
     await waitFor(() => expect(bodies).toEqual([expect.objectContaining({ assignee: "u2" })]));
   });
 
   it("the duplicate refusal is shown without repeating the number", async () => {
     const user = userEvent.setup();
-    renderApp("/crm", SALES, crmServer((request, url) => (
+    renderApp("/crm/leads", SALES, crmServer((request, url) => (
       url.pathname === "/api/crm/prospects/" && request.method === "POST" ? apiError(409, "duplicate_contact") : undefined
     )));
     const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Add prospect" }));
+    await user.click(dialog.getByRole("button", { name: "Add lead" }));
     const alert = await dialog.findByText(/already exists/);
     expect(alert).toBeVisible();
     expect(alert.textContent).not.toContain(PHONE);

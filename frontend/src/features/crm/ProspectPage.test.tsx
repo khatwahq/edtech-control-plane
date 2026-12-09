@@ -8,7 +8,7 @@ import { renderApp } from "@/test/renderApp";
 type Handler = Parameters<typeof crmServer>[0];
 
 function open(me = LEAD, handler?: Handler) {
-  return renderApp("/crm/p1", me, crmServer(handler));
+  return renderApp("/crm/leads/p1", me, crmServer(handler));
 }
 
 /** Captures the JSON bodies sent to one path and method, answering each with `answer`. */
@@ -23,18 +23,18 @@ function capture(path: string, answer: () => Response, method = "POST") {
 }
 
 async function toolbar() {
-  return within(await screen.findByRole("toolbar", { name: "Prospect actions" }));
+  return within(await screen.findByRole("toolbar", { name: "Lead actions" }));
 }
 
-describe("Prospect sheet: what each person may do", () => {
+describe("Lead sheet: what each person may do", () => {
   it("a reader sees the header, the details, masked contacts and the tabs, but no action and no Show", async () => {
     open(READER);
     expect(await screen.findByRole("heading", { name: "Sample Prospect 1", level: 1 })).toBeVisible();
     expect(screen.getByText("Sample Brand")).toBeVisible();
-    const details = within(screen.getByRole("list", { name: "Prospect details" }));
+    const details = within(screen.getByRole("list", { name: "Lead details" }));
     expect(details.getByText(MASKED)).toBeVisible();
     expect(details.getByText("Not set")).toBeVisible(); // no WhatsApp
-    expect(screen.queryByRole("toolbar", { name: "Prospect actions" })).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Lead actions" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
     for (const name of ["History", "Follow-ups", "Notes"]) expect(screen.getByRole("tab", { name })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
@@ -63,7 +63,7 @@ describe("Prospect sheet: what each person may do", () => {
 const LOST = { ...DETAIL, stage: "lost", lost_reason: "price", lost_at: "2026-12-08T10:00:00Z" };
 const lostSheet: Handler = (request, url) => (url.pathname === "/api/crm/prospects/p1/" && request.method === "GET" ? Response.json(LOST) : undefined);
 
-describe("Prospect sheet: a lost prospect allows only Reopen", () => {
+describe("Lead sheet: a lost lead allows only Reopen", () => {
   it("the action bar shows Reopen alone, even to a lead holding every CRM permission, and no Show", async () => {
     open(LEAD, lostSheet);
     const bar = await toolbar();
@@ -85,10 +85,10 @@ describe("Prospect sheet: a lost prospect allows only Reopen", () => {
     expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
   });
 
-  it("crm.assign alone: no action at all on a lost prospect", async () => {
+  it("crm.assign alone: no action at all on a lost lead", async () => {
     open(crmUser({ "crm.view": "all", "crm.assign": "all" }), lostSheet);
     expect(await screen.findByRole("heading", { name: "Sample Prospect 1", level: 1 })).toBeVisible();
-    expect(screen.queryByRole("toolbar", { name: "Prospect actions" })).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Lead actions" })).toBeNull();
   });
 
   it("a page opened before someone marked it lost: the server's 409 is said in words", async () => {
@@ -99,7 +99,7 @@ describe("Prospect sheet: a lost prospect allows only Reopen", () => {
     await user.clear(dialog.getByLabelText("Subject"));
     await user.type(dialog.getByLabelText("Subject"), "Chemistry");
     await user.click(dialog.getByRole("button", { name: "Save changes" }));
-    expect(await dialog.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
+    expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
   });
 
   it("the same for a new note", async () => {
@@ -108,24 +108,24 @@ describe("Prospect sheet: a lost prospect allows only Reopen", () => {
     await user.click(await screen.findByRole("tab", { name: "Notes" }));
     await user.type(await screen.findByLabelText("New note"), "Called back.");
     await user.click(screen.getByRole("button", { name: "Add note" }));
-    expect(await screen.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
+    expect(await screen.findByText("This lead is lost. Reopen it first.")).toBeVisible();
   });
 });
 
-describe("Prospect sheet: states", () => {
-  it("a prospect the caller may not see answers 404 and says so", async () => {
+describe("Lead sheet: states", () => {
+  it("a lead the caller may not see answers 404 and says so", async () => {
     open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/" ? apiError(404, "not_found") : undefined));
-    expect(await screen.findByText("This prospect does not exist, or it is not yours to see")).toBeVisible();
+    expect(await screen.findByText("This lead does not exist, or it is not yours to see")).toBeVisible();
   });
 
   it("a failed load shows the error with Try again", async () => {
     open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/" ? apiError(500, "server_error") : undefined));
-    expect(await screen.findByText("Could not load this prospect")).toBeVisible();
+    expect(await screen.findByText("Could not load this lead")).toBeVisible();
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 });
 
-describe("Prospect sheet: revealing a contact", () => {
+describe("Lead sheet: revealing a contact", () => {
   it("Show reveals one field (audited on the server), keeps it out of the store, and Hide forgets it", async () => {
     const user = userEvent.setup();
     const { bodies, handler } = capture("/api/crm/prospects/p1/reveal/", () => Response.json({ field: "phone", value: PHONE }));
@@ -149,7 +149,7 @@ describe("Prospect sheet: revealing a contact", () => {
   });
 });
 
-describe("Prospect sheet: tabs", () => {
+describe("Lead sheet: tabs", () => {
   it("History shows what people logged, and system rows muted", async () => {
     open(READER);
     const call = (await screen.findByText("Interested in a demo.")).closest("article")!;
@@ -212,7 +212,7 @@ describe("Prospect sheet: tabs", () => {
   });
 });
 
-describe("Prospect sheet: log activity", () => {
+describe("Lead sheet: log activity", () => {
   async function openDialog(user: ReturnType<typeof userEvent.setup>) {
     await user.click((await toolbar()).getByRole("button", { name: "Log activity" }));
     return within(await screen.findByRole("dialog", { name: "Log activity" }));
@@ -260,7 +260,7 @@ describe("Prospect sheet: log activity", () => {
     await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Busy");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Move to stage" }), "Qualified");
     await user.click(dialog.getByRole("button", { name: "Log activity" }));
-    expect(await dialog.findByText(/Someone else changed this prospect meanwhile/)).toBeVisible();
+    expect(await dialog.findByText(/Someone else changed this lead meanwhile/)).toBeVisible();
     const before = requestsOf(fetch).filter((line) => line === "GET /api/crm/prospects/p1/").length;
     await user.click(dialog.getByRole("button", { name: "Reload" }));
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/crm/prospects/p1/").length).toBeGreaterThan(before));
@@ -273,11 +273,11 @@ describe("Prospect sheet: log activity", () => {
     const dialog = await openDialog(user);
     await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Busy");
     await user.click(dialog.getByRole("button", { name: "Log activity" }));
-    expect(await dialog.findByText("This prospect is lost. Reopen it first.")).toBeVisible();
+    expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
   });
 });
 
-describe("Prospect sheet: mark lost, reopen, assign, edit", () => {
+describe("Lead sheet: mark lost, reopen, assign, edit", () => {
   it("mark lost asks for a description when the reason needs one", async () => {
     const user = userEvent.setup();
     const { bodies, handler } = capture("/api/crm/prospects/p1/lost/", () => Response.json(DETAIL));
@@ -305,7 +305,7 @@ describe("Prospect sheet: mark lost, reopen, assign, edit", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Mark Sample Prospect 1 lost" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Reason" }), "Price");
     await user.click(dialog.getByRole("button", { name: "Mark lost" }));
-    expect(await dialog.findByText(/Someone else changed this prospect meanwhile/)).toBeVisible();
+    expect(await dialog.findByText(/Someone else changed this lead meanwhile/)).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Mark lost" }));
     await waitFor(() => expect(versions).toEqual([3, 5]));
   });
@@ -319,10 +319,10 @@ describe("Prospect sheet: mark lost, reopen, assign, edit", () => {
     });
     await user.click((await toolbar()).getByRole("button", { name: "Reopen" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reopen" }));
-    expect(await screen.findByText("Only a lost prospect can be reopened.")).toBeVisible();
+    expect(await screen.findByText("Only a lost lead can be reopened.")).toBeVisible();
   });
 
-  it("assign one prospect, on its version", async () => {
+  it("assign one lead, on its version", async () => {
     const user = userEvent.setup();
     const { bodies, handler } = capture("/api/crm/prospects/p1/assign/", () => Response.json({ ...DETAIL, assignee: "u2", assignee_name: "Sample Seller" }));
     open(LEAD, handler);
@@ -333,7 +333,7 @@ describe("Prospect sheet: mark lost, reopen, assign, edit", () => {
     await waitFor(() => expect(bodies).toEqual([{ version: 3, assignee: "u2" }]));
   });
 
-  it("assign refused: the person cannot see the prospect", async () => {
+  it("assign refused: the person cannot see the lead", async () => {
     const user = userEvent.setup();
     open(LEAD, (_request, url) => (url.pathname === "/api/crm/prospects/p1/assign/" ? apiError(400, "assignee_cannot_see") : undefined));
     await user.click((await toolbar()).getByRole("button", { name: "Assign" }));
@@ -351,7 +351,7 @@ describe("Prospect sheet: mark lost, reopen, assign, edit", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Assign Sample Prospect 1" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Assign to" }), "Sample Seller");
     await user.click(dialog.getByRole("button", { name: "Assign" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/crm"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads"));
   });
 
   it("Edit opens the same form, sends only what changed, and a new contact in the body", async () => {
