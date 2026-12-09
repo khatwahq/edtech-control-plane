@@ -16,6 +16,8 @@ export interface NavItem {
   anyPermission?: string[];
   /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
   except?: string[];
+  /** The label is shown as written ("My follow-ups"), not with each word capitalised. */
+  sentenceCase?: boolean;
 }
 
 /** A heading in the sidebar and its entries. A group with no entry this user may open is not shown at all. */
@@ -63,7 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Prospects", to: "/crm", icon: Contact, anyPermission: crmReaders, except: [FOLLOW_UPS_PATH] },
       // its badge counts my due and overdue follow-ups (Sidebar, useFollowUpReminders)
-      { label: "My follow-ups", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
+      { label: "My follow-ups", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders, sentenceCase: true },
       { label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { label: "Feature packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
     ],

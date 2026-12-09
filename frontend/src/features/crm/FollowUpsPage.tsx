@@ -62,7 +62,7 @@ export function FollowUpsPage() {
 
   return (
     <section className="container min-w-0">
-      <PageHeader title="My follow-ups" />
+      <PageHeader title="My follow-ups" sentenceCase />
       <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 flex-1">
           <StatusPills aria-label="Follow-up views" selectedStage={day ? "" : tab}

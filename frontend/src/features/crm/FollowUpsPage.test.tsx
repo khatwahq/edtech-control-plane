@@ -28,6 +28,20 @@ async function item(title = "Call back about the demo") {
   return within(await screen.findByRole("listitem", { name: title }));
 }
 
+describe("My follow-ups: the label", () => {
+  it("reads \"My follow-ups\" in sentence case in the title and the sidebar, like C3's Follow-ups tab", async () => {
+    open();
+    const title = await screen.findByRole("heading", { name: "My follow-ups", level: 2 });
+    expect(title).toHaveTextContent(/^My follow-ups$/);
+    expect(title).not.toHaveClass("capitalize"); // no CSS turns it into "My Follow-Ups"
+    const link = await screen.findByRole("link", { name: /^My follow-ups/ });
+    expect(link).toHaveAttribute("href", "/crm/follow-ups");
+    expect(link).toHaveTextContent(/^My follow-ups/);
+    expect(link).not.toHaveClass("capitalize");
+    expect(screen.getByRole("link", { name: "Prospects" })).toHaveClass("capitalize"); // the other entries are unchanged
+  });
+});
+
 describe("My follow-ups: pills, counts and the list", () => {
   it("shows Overdue, Today, Upcoming and Done with the server's counts, Today first, and lists that tab", async () => {
     const { fetch } = open();
@@ -193,6 +207,27 @@ describe("My follow-ups: Done and log", () => {
       { kind: "call", outcome: "answered", body: "Booked the demo.", completes: { id: "f1", version: 2 } },
     ]));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log activity" })).toBeNull());
+  });
+
+  it("keeps the footer in its own region below the scrolling body, so Log activity stays on screen", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click((await item()).getByRole("button", { name: "Done and log…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Log activity" });
+    await within(dialog).findByRole("combobox", { name: "Completes follow-up" });
+    // jsdom has no layout: the structure and classes are what keep the footer in view
+    expect(dialog).toHaveClass("max-h-[90vh]", "flex", "flex-col");
+    expect(dialog).not.toHaveClass("overflow-y-auto"); // the dialog itself never scrolls the footer away
+    const body = within(dialog).getByTestId("log-activity-body");
+    const footer = within(dialog).getByTestId("log-activity-footer");
+    expect(body).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
+    expect(footer).toHaveClass("shrink-0");
+    expect(footer).not.toHaveClass("overflow-y-auto");
+    expect(body).not.toContainElement(footer);
+    expect(body.parentElement).toBe(footer.parentElement); // siblings in the form: the footer is outside the scroll
+    expect(body.parentElement!.tagName).toBe("FORM");
+    expect(within(body).getByRole("combobox", { name: "Completes follow-up" })).toBeVisible();
+    expect(within(footer).getByRole("button", { name: "Log activity" })).toHaveAttribute("type", "submit");
   });
 
   it("a lost prospect's refusal is said in words in the dialog", async () => {
