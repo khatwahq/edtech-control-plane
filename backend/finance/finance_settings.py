@@ -1,0 +1,134 @@
+"""The panel's finance Settings (design/finance.md §11.2), PR F5a: one row, read by finance readers, changed by
+``finance.manage`` with a fresh step-up (purpose ``finance.settings``), versioned (428 ``version_required``, 409
+``stale_version``) and audited ``finance.settings_changed`` with the changed field **names** only: never a rate, a
+minimum, a band or a currency value.
+
+The default commission terms start empty (no number in code or a migration); the student count source starts empty
+(FQ14 is open); the payment terms (14 days) and the overdue days before a suspension proposal (30) are the owner's.
+
+Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the Settings row, then the session (step 3), the
+step-up, the write and the audit event (last).
+"""
+
+from __future__ import annotations
+
+import re
+
+from django.db import IntegrityError, transaction
+
+from accounts import services as accounts
+from audit import services as audit
+from rbac import services as rbac
+
+from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
+from .models import CURRENCY, MANAGE, MAX_DAYS_SETTING, CommissionTerms, FinanceSettings
+from .services import check_bands, check_model
+
+PURPOSE = "finance.settings"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
+TERMS_COLUMNS = {
+    "model": "commission_model",
+    "rate_bp": "commission_rate_bp",
+    "minimum_minor": "commission_minimum_minor",
+    "bands": "commission_bands",
+    "currency": "commission_currency",
+}
+DAY_FIELDS = ("payment_terms_days", "overdue_proposal_days")
+CURRENCY_RE = re.compile(CURRENCY)
+
+
+def current() -> FinanceSettings:
+    """The Settings row, made on first use with every default empty but the two day counts."""
+    # guard: unscoped-ok: the single Settings row; callers check the reader's permission
+    row = FinanceSettings.objects.filter(singleton=True).first()
+    if row is not None:
+        return row
+    try:
+        with transaction.atomic():
+            return FinanceSettings.objects.create()  # guard: unscoped-ok: the single row, made once
+    except IntegrityError:  # made meanwhile by another request
+        return FinanceSettings.objects.get(singleton=True)  # guard: unscoped-ok: the single row
+
+
+def default_terms(row: FinanceSettings) -> dict | None:
+    if not row.commission_model:
+        return None
+    return {key: getattr(row, column) for key, column in TERMS_COLUMNS.items()}
+
+
+def _require(permissions: dict) -> None:
+    if MANAGE not in permissions:
+        raise Forbidden(f"You need the {MANAGE} permission.", "permission_denied")
+
+
+@audit.refusals("finance.settings_changed", target_type="finance_settings")
+def may_change(actor, *, request=None) -> None:
+    """Checked by the view before it reads the request: a refused caller gets 403 (audited), never a 400."""
+    _require(rbac.effective_permissions(actor))
+
+
+def _checked_terms(terms) -> dict:
+    """The default commission terms as stored, or every column empty for ``None`` (no default)."""
+    if terms is None:
+        return dict.fromkeys(TERMS_COLUMNS.values())
+    model = terms.get("model")
+    check_model(model)
+    if model not in CommissionTerms.Model.values:
+        raise Invalid("Choose a commission model.", "invalid_model")
+    check_bands(model, terms.get("bands"))
+    currency = terms.get("currency")
+    if currency is not None and not (isinstance(currency, str) and CURRENCY_RE.fullmatch(currency)):
+        raise Invalid("Give an ISO 4217 currency code.", "invalid_currency")
+    return {column: terms.get(key) for key, column in TERMS_COLUMNS.items()}
+
+
+def _checked(changes: dict) -> dict:
+    values = {}
+    if "commission_terms" in changes:
+        values.update(_checked_terms(changes["commission_terms"]))
+    if "student_count_source" in changes:
+        source = changes["student_count_source"]
+        if source is not None and source not in FinanceSettings.CountSource.values:
+            raise Invalid("Choose a known student count.", "invalid_count_source")
+        values["student_count_source"] = source
+    for name in DAY_FIELDS:
+        if name in changes:
+            days = changes[name]
+            if type(days) is not int or not 1 <= days <= MAX_DAYS_SETTING:
+                raise Invalid(f"Give a number of days from 1 to {MAX_DAYS_SETTING}.", "invalid_days")
+            values[name] = days
+    return values
+
+
+@audit.refusals("finance.settings_changed", target_type="finance_settings")
+def change(actor, *, changes: dict, version: int | None, request=None) -> FinanceSettings:
+    """Changes the Settings fields given. A change that changes nothing spends no step-up and records nothing."""
+    values = _checked(changes)
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        row = current()
+        # guard: unscoped-ok: the single Settings row, locked by the service that writes it
+        row = FinanceSettings.objects.select_for_update().get(pk=row.pk)
+        if version is None:
+            raise VersionRequired("Name the version this change was made on.", "version_required")
+        if version != row.version:
+            raise StaleVersion()
+        changed = sorted(name for name, value in values.items() if getattr(row, name) != value)
+        if not changed:
+            return row
+        rbac.require_session(actor, request)
+        accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
+        for name in changed:
+            setattr(row, name, values[name])
+        row.updated_by = actor
+        row.version += 1
+        row.save()
+        audit.record(
+            "finance.settings_changed",
+            actor=actor,
+            target_type="finance_settings",
+            target_id=row.pk,
+            request=request,
+            details={"fields": changed},  # names only: never a rate, an amount or a band
+        )
+    return row

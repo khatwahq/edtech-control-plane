@@ -36,6 +36,7 @@ READERS = (VIEW, MANAGE)  # finance.manage reads back what it writes
 CURRENCY = r"^[A-Z]{3}$"  # ISO 4217, upper case
 MAX_BASIS_POINTS = 10_000  # a bound (100 %), never a rate: there is no default rate (design/finance.md §3.3)
 MAX_TIERS = 10
+MAX_BANDS = 10  # student bands of the student_band model (design/finance.md §11.1)
 
 
 class AppendOnlyError(Exception):
@@ -149,23 +150,35 @@ class ContractVersion(_AppendOnly):
 
 
 class CommissionTerms(_AppendOnly):
-    """How the commission of a month would be computed (design/finance.md §3). Which model applies, and its numbers,
-    are the owner's (FQ1 to FQ3): nothing here has a default, and F1 computes no commission."""
+    """How the commission of a month is computed (design/finance.md §3, §11.1; ``finance.commission``). Which model
+    applies, and its numbers, are the owner's: nothing here has a default.
+
+    - ``student_band``: the month's base times the rate of the band the client's student count falls in (the whole
+      base at that one rate). ``bands``: ``[{"from_students": int >= 1, "rate_bp": int | null}]``, at most 10, the
+      first from 1, strictly increasing; a null rate is "negotiated per contract": ``rate_bp`` on these terms is the
+      contract's rate for it, and without one there is no commission line.
+    - ``flat``: ``minimum_minor`` is the month's fee.
+    - ``hybrid`` (minimum-or-percent): ``max(minimum, base x rate)``; ``percent``: ``base x rate``.
+    - ``tiered``: kept readable for the rows stored before PR F5; refused for new terms (``commission_model_retired``).
+    """
 
     class Model(models.TextChoices):
         PERCENT = "percent"
         FLAT = "flat"
-        TIERED = "tiered"
+        TIERED = "tiered"  # retired (design/finance.md §11.1): readable, never written again
         HYBRID = "hybrid"
+        STUDENT_BAND = "student_band"
 
     class Base(models.TextChoices):
         PAID_ORDERS = "paid_orders"
 
     contract_version = models.OneToOneField(ContractVersion, on_delete=models.PROTECT, related_name="commission_terms")
-    model = models.CharField(max_length=7, choices=Model.choices)
+    model = models.CharField(max_length=12, choices=Model.choices)
     rate_bp = models.PositiveIntegerField(null=True, blank=True)  # basis points; null: no rate, no commission line
     # [{"from_minor": int, "rate_bp": int}], at most 10, from_minor strictly increasing; only for the tiered model.
     tiers = models.JSONField(null=True, blank=True)
+    # [{"from_students": int, "rate_bp": int | null}]; only for the student_band model (design/finance.md §11.1)
+    bands = models.JSONField(null=True, blank=True)
     minimum_minor = models.BigIntegerField(null=True, blank=True)
     cap_minor = models.BigIntegerField(null=True, blank=True)
     base = models.CharField(max_length=11, choices=Base.choices)
@@ -197,8 +210,26 @@ class CommissionTerms(_AppendOnly):
 
     @property
     def has_rate(self) -> bool:
-        """A rate is set: a flat rate, or at least one tier. Nothing else may stand in for one."""
-        return self.rate_bp is not None or bool(self.tiers)
+        """Every number the model needs is set (design/finance.md §3.3). Nothing else may stand in for one."""
+        return terms_have_numbers(
+            self.model, rate_bp=self.rate_bp, minimum_minor=self.minimum_minor, tiers=self.tiers, bands=self.bands
+        )
+
+
+def terms_have_numbers(model: str | None, *, rate_bp, minimum_minor, tiers, bands) -> bool:
+    """Whether commission terms carry the number their model needs: a rate for ``percent`` and ``hybrid``, the fee
+    (``minimum_minor``) for ``flat``, at least one band for ``student_band`` (a band's own null rate is decided when
+    the band is picked), a rate or a tier for the retired ``tiered``. Without it there is no commission line."""
+    Model = CommissionTerms.Model
+    if model in (Model.PERCENT, Model.HYBRID):
+        return rate_bp is not None
+    if model in (Model.FLAT,):
+        return minimum_minor is not None
+    if model in (Model.STUDENT_BAND,):
+        return bool(bands)
+    if model in (Model.TIERED,):
+        return rate_bp is not None or bool(tiers)
+    return False
 
 
 # --- reads used by the service and later PRs -------------------------------------------------------------------------
@@ -587,3 +618,364 @@ class Payment(BaseModel):
 
     def delete(self, *args, **kwargs):
         raise PaymentChangeError("a payment is never deleted: record a reversal")
+
+
+# --- Settings, invoices and credit notes (design/finance.md §1.2, §4, §11; PR F5a) -----------------------------------
+
+PAYMENT_TERMS_DAYS = 14  # the owner's number (design/finance.md §11.2, FQ7): days, never money
+OVERDUE_PROPOSAL_DAYS = 30  # the owner's number (§11.2, FQ7): days overdue before a suspension proposal (F6)
+MAX_DAYS_SETTING = 365
+REASON_MAX = 500
+
+
+class FinanceSettings(BaseModel):
+    """The panel's finance Settings (design/finance.md §11.2): one row (``finance.settings.current``).
+
+    The **default commission terms** start empty: no model, rate, minimum, band or currency lives in code or a
+    migration; the Owner enters them. A new contract version may start from them (copied, so a later change here never
+    changes a signed version). ``student_count_source`` picks the count that chooses a student band (FQ14): empty until
+    the owner answers, and a student-band contract gives no commission line meanwhile. The two day counts are the
+    owner's numbers. Changed with ``finance.manage`` and a fresh step-up (``finance.settings``), versioned, audited
+    with the changed field names only."""
+
+    class CountSource(models.TextChoices):
+        ACTIVE_30D = "active_30d"
+        STUDENTS_TOTAL = "students_total"
+
+    singleton = models.BooleanField(default=True, unique=True, editable=False)
+    # null, not "": "not set" is null, as the API answers (no default anywhere: design/finance.md §11.2)
+    commission_model = models.CharField(  # noqa: DJ001
+        max_length=12, choices=CommissionTerms.Model.choices, null=True, blank=True
+    )
+    commission_rate_bp = models.PositiveIntegerField(null=True, blank=True)
+    commission_minimum_minor = models.BigIntegerField(null=True, blank=True)
+    commission_bands = models.JSONField(null=True, blank=True)
+    commission_currency = models.CharField(max_length=3, null=True, blank=True)  # noqa: DJ001  (null: not set)
+    student_count_source = models.CharField(  # noqa: DJ001  (null: not chosen, FQ14)
+        max_length=14, choices=CountSource.choices, null=True, blank=True
+    )
+    payment_terms_days = models.PositiveSmallIntegerField(default=PAYMENT_TERMS_DAYS)
+    overdue_proposal_days = models.PositiveSmallIntegerField(default=OVERDUE_PROPOSAL_DAYS)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(FinanceQuerySet)()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(singleton=True), name="finance_settings_one_row"),
+            models.CheckConstraint(
+                condition=Q(payment_terms_days__gte=1, payment_terms_days__lte=MAX_DAYS_SETTING),
+                name="finance_settings_payment_terms_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(overdue_proposal_days__gte=1, overdue_proposal_days__lte=MAX_DAYS_SETTING),
+                name="finance_settings_overdue_days_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(commission_rate_bp__isnull=True) | Q(commission_rate_bp__lte=MAX_BASIS_POINTS),
+                name="finance_settings_rate_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(commission_minimum_minor__isnull=True) | Q(commission_minimum_minor__gte=0),
+                name="finance_settings_minimum_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(commission_currency__isnull=True) | Q(commission_currency__regex=CURRENCY),
+                name="finance_settings_currency_iso",
+            ),
+            models.CheckConstraint(
+                condition=Q(student_count_source__isnull=True)
+                | Q(student_count_source__in=["active_30d", "students_total"]),
+                name="finance_settings_count_source_known",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return "finance settings"
+
+
+class InvoiceChangeError(AppendOnlyError):
+    """An attempt to change or delete an issued invoice, its lines, a credit note or an adjustment."""
+
+
+class InvoiceQuerySet(FinanceQuerySet):
+    """Rows change only through ``save()`` (which checks the stored status): never a bulk update or delete."""
+
+    def update(self, **kwargs):
+        raise InvoiceChangeError("invoices change only through the finance service")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise InvoiceChangeError("invoices change only through the finance service")
+
+    def update_or_create(self, *args, **kwargs):
+        raise InvoiceChangeError("invoices change only through the finance service")
+
+    def delete(self):
+        raise InvoiceChangeError("invoices are never deleted in bulk")
+
+    def _raw_delete(self, using):
+        raise InvoiceChangeError("invoices are never deleted in bulk")
+
+
+# What may change on an invoice once it is no longer a draft (design/finance.md §1.2): the status moves, the void's
+# own fields and the bookkeeping columns. Everything else is frozen (the model here, a database trigger below).
+_INVOICE_MOVABLE = frozenset({"status", "voided_by_id", "voided_at", "void_reason", "void_reason_code", "version"})
+_INVOICE_MOVES = {("issued", "overdue"), ("issued", "void"), ("overdue", "void")}
+
+
+class Invoice(BaseModel):
+    """A client's invoice for one closed Cairo month (design/finance.md §1.2, §4).
+
+    ``draft`` (no number) is built by the beat on the 3rd or by a person (``finance.invoices.build_draft``) and may be
+    rebuilt; an adjusted draft (``edited_at``) is left as it is by the beat and marked ``newer_data``. **Issued** with
+    ``finance.manage`` and a fresh step-up: a gapless number (``INV-<year>-0001``), the due date, and the snapshot (the
+    issued content with a random 32-byte salt) whose SHA-256 goes into the hash-chained audit log. From then on it
+    never changes (the model and a database trigger), except the status moves ``issued → overdue`` (the daily sweep)
+    and ``issued``/``overdue → void`` (a person, with a reason; the number is kept). Never deleted once issued.
+
+    At most one invoice that is not void per (client, month): a partial unique index. No tax line (§11.3). No
+    ``paid`` status yet: payments carry no invoice link (PR F4), so nothing can say an invoice is paid."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft"
+        ISSUED = "issued"
+        OVERDUE = "overdue"
+        VOID = "void"
+
+    class VoidReason(models.TextChoices):
+        """The void's reason as a code (audited); the words stay on the invoice (never audited)."""
+
+        ISSUED_IN_ERROR = "issued_in_error"
+        WRONG_CLIENT = "wrong_client"
+        WRONG_AMOUNT = "wrong_amount"
+        OTHER = "other"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="finance_invoices")
+    contract_version = models.ForeignKey(ContractVersion, on_delete=models.PROTECT, related_name="invoices")
+    period = models.DateField()  # the month's first day
+    period_start = models.DateField()  # the first day of the month a contract version was in force
+    period_end = models.DateField()  # the last such day
+    number = models.CharField(max_length=20, null=True, blank=True, unique=True)
+    status = models.CharField(max_length=7, choices=Status.choices, default=Status.DRAFT)
+    currency = models.CharField(max_length=3)
+    subtotal_minor = models.BigIntegerField()
+    total_minor = models.BigIntegerField()
+    # the report version the commission lines used (null: none), and why a month gave no commission line
+    monthly_report = models.ForeignKey(
+        MonthlyReport, on_delete=models.PROTECT, null=True, blank=True, related_name="invoices"
+    )
+    commission_notes = models.JSONField(default=list)  # reason codes (finance.commission.REASONS)
+    newer_data = models.BooleanField(default=False)  # an adjusted draft the beat did not rebuild
+    edited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    edited_at = models.DateTimeField(null=True, blank=True)
+    built_at = models.DateTimeField()
+    issued_on = models.DateField(null=True, blank=True)
+    due_on = models.DateField(null=True, blank=True)
+    payment_terms_days = models.PositiveSmallIntegerField(null=True, blank=True)  # copied at issue
+    snapshot = models.TextField(blank=True, default="")  # the exact issued JSON text, salted
+    snapshot_sha256 = models.CharField(max_length=64, blank=True, default="")
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    issued_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    voided_at = models.DateTimeField(null=True, blank=True)
+    void_reason = models.CharField(max_length=REASON_MAX, blank=True, default="")
+    void_reason_code = models.CharField(max_length=15, choices=VoidReason.choices, blank=True, default="")
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(InvoiceQuerySet)()
+
+    class Meta:
+        ordering = ["-period", "client_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client", "period"], condition=~Q(status="void"), name="finance_invoice_one_per_month"
+            ),
+            models.CheckConstraint(condition=Q(period__day=1), name="finance_invoice_period_first_day"),
+            models.CheckConstraint(condition=Q(period_end__gte=models.F("period_start")), name="finance_invoice_span"),
+            models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_invoice_currency_iso"),
+            models.CheckConstraint(
+                condition=Q(status__in=["draft", "issued", "overdue", "void"]), name="finance_invoice_status_known"
+            ),
+            # a number, a due date and a snapshot exactly when issued (a void keeps its number)
+            models.CheckConstraint(
+                condition=Q(status="draft", number__isnull=True, issued_on__isnull=True, snapshot="")
+                | Q(
+                    status__in=["issued", "overdue", "void"],
+                    number__isnull=False,
+                    issued_on__isnull=False,
+                    due_on__isnull=False,
+                    issued_at__isnull=False,
+                )
+                & ~Q(snapshot="")
+                & ~Q(snapshot_sha256=""),
+                name="finance_invoice_issued_shape",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="void") | (Q(voided_at__isnull=False) & ~Q(void_reason="")),
+                name="finance_invoice_void_reason",
+            ),
+        ]
+        indexes = [models.Index(fields=["status", "due_on"], name="finance_invoice_due")]
+
+    def __str__(self) -> str:
+        return self.number or f"draft {self.client_id} {self.period:%Y-%m}"
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        row = super().from_db(db, field_names, values)
+        row._stored = dict(zip(field_names, values, strict=True))
+        return row
+
+    def save(self, *args, **kwargs):
+        stored = getattr(self, "_stored", None)
+        if not self._state.adding and stored is not None and stored.get("status") != self.Status.DRAFT:
+            changed = {
+                field.attname
+                for field in self._meta.concrete_fields
+                if field.attname in stored and getattr(self, field.attname) != stored[field.attname]
+            } - {"updated_at"}
+            move = (stored["status"], self.status)
+            if changed - _INVOICE_MOVABLE or (self.status != stored["status"] and move not in _INVOICE_MOVES):
+                raise InvoiceChangeError(f"an issued invoice never changes ({sorted(changed)})")
+        super().save(*args, **kwargs)
+        self._stored = {f.attname: getattr(self, f.attname) for f in self._meta.concrete_fields}
+
+    def delete(self, *args, **kwargs):
+        stored = getattr(self, "_stored", {})
+        if self.status != self.Status.DRAFT or stored.get("status", self.Status.DRAFT) != self.Status.DRAFT:
+            raise InvoiceChangeError("an issued invoice is never deleted: void it or issue a credit note")
+        return super().delete(*args, **kwargs)
+
+
+class Adjustment(BaseModel):
+    """A signed amount a person adds to a client's draft (design/finance.md §4.1), with a reason (kept here, never
+    audited). Open until an issued invoice carries it (``invoice`` set when that invoice is issued); a void invoice's
+    adjustments are open again. Never changed otherwise or deleted (the model and a database trigger)."""
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="finance_adjustments")
+    amount_minor = models.BigIntegerField()  # signed, never zero
+    currency = models.CharField(max_length=3)
+    reason = models.CharField(max_length=REASON_MAX)
+    invoice = models.ForeignKey(  # the issued invoice that carried it
+        Invoice, on_delete=models.PROTECT, null=True, blank=True, related_name="carried_adjustments"
+    )
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(InvoiceQuerySet)()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(amount_minor=0), name="finance_adjustment_not_zero"),
+            models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_adjustment_currency_iso"),
+            models.CheckConstraint(condition=~Q(reason=""), name="finance_adjustment_reason"),
+        ]
+
+    def delete(self, *args, **kwargs):
+        raise InvoiceChangeError("an adjustment is never deleted")
+
+
+class InvoiceLine(BaseModel):
+    """One line of an invoice (design/finance.md §1.2): ``base_fee`` (pro rata by days), ``commission`` (only when
+    ``finance.commission`` allows one) or ``adjustment``. **No tax kind** (§11.3). ``description`` is a fixed template
+    per kind, never text from a platform; ``basis`` is flat JSON (for a commission: the base, the rate, the band, the
+    report's id and version). Frozen with its invoice once issued (a database trigger)."""
+
+    class Kind(models.TextChoices):
+        BASE_FEE = "base_fee"
+        COMMISSION = "commission"
+        ADJUSTMENT = "adjustment"
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="lines")
+    position = models.PositiveSmallIntegerField()
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    description = models.CharField(max_length=200)
+    amount_minor = models.BigIntegerField()
+    basis = models.JSONField(default=dict)
+    adjustment = models.ForeignKey(Adjustment, on_delete=models.PROTECT, null=True, blank=True, related_name="lines")
+
+    objects = ScopedManager.from_queryset(FinanceQuerySet)()
+
+    class Meta:
+        ordering = ["invoice_id", "position"]
+        constraints = [
+            models.UniqueConstraint(fields=["invoice", "position"], name="finance_invoice_line_position"),
+            models.CheckConstraint(
+                condition=Q(kind__in=["base_fee", "commission", "adjustment"]), name="finance_invoice_line_kind"
+            ),
+            models.CheckConstraint(
+                condition=Q(kind="adjustment", adjustment__isnull=False)
+                | (~Q(kind="adjustment") & Q(adjustment__isnull=True, amount_minor__gte=0)),
+                name="finance_invoice_line_shape",
+            ),
+        ]
+
+
+class CreditNote(BaseModel):
+    """The only way to reduce an issued invoice (design/finance.md §1.2): its own gapless series (``CN-<year>-0001``),
+    issued at once with a reason (kept here, never audited) and a salted snapshot whose SHA-256 is audited. The sum of
+    an invoice's credit notes never exceeds its total (checked under the invoice's lock). Immutable from creation."""
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="credit_notes")
+    number = models.CharField(max_length=20, unique=True)
+    issued_on = models.DateField()
+    amount_minor = models.BigIntegerField()
+    currency = models.CharField(max_length=3)
+    reason = models.CharField(max_length=REASON_MAX)
+    snapshot = models.TextField()
+    snapshot_sha256 = models.CharField(max_length=64)
+    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(AppendOnlyQuerySet)()
+
+    class Meta:
+        ordering = ["invoice_id", "issued_on", "number"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_credit_note_positive"),
+            models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_credit_note_currency_iso"),
+            models.CheckConstraint(condition=~Q(reason=""), name="finance_credit_note_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return self.number
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise InvoiceChangeError("a credit note never changes")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise InvoiceChangeError("a credit note is never deleted")
+
+
+class DocumentCounter(models.Model):
+    """The last number given in one gapless series and calendar year (``INV``, ``CN``; design/finance.md §4.2). Locked
+    (``SELECT ... FOR UPDATE``) in the issuing transaction, so a failed issue rolls the number back with it."""
+
+    class Series(models.TextChoices):
+        INVOICE = "INV"
+        CREDIT_NOTE = "CN"
+
+    id = models.BigAutoField(primary_key=True)
+    series = models.CharField(max_length=3, choices=Series.choices)
+    year = models.PositiveSmallIntegerField()
+    last = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["series", "year"], name="finance_counter_once"),
+            models.CheckConstraint(condition=Q(series__in=["INV", "CN"]), name="finance_counter_series"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.series}-{self.year}"

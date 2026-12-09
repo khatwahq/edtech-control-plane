@@ -663,7 +663,9 @@ def test_finance_writes_no_rate_and_settings_hold_none():
 
     files = list(s.finance_python_files())
     assert [v for path in files for v in s.scan_finance_literal_rates(_read(path), path)] == []
-    assert [name for name in dir(settings) if re.search(r"COMMISSION|FINANCE|RATE_BP", name)] == []
+    # the one finance setting is the issuing switch (PR F5a, design/finance.md §11.3): a boolean, never a number
+    named = [name for name in dir(settings) if re.search(r"COMMISSION|FINANCE|RATE_BP", name)]
+    assert named == ["FINANCE_ISSUING_ENABLED"] and type(settings.FINANCE_ISSUING_ENABLED) is bool, named
 
 
 def test_proof_finance_float_guard_catches_bad_examples():

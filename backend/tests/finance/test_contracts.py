@@ -159,6 +159,7 @@ def test_create_needs_a_fresh_single_use_step_up_and_is_audited_without_amounts(
         "model": "hybrid",
         "rate_bp": 777,
         "tiers": None,
+        "bands": None,
         "minimum_minor": 98_765,
         "cap_minor": None,
         "base": "paid_orders",
@@ -169,7 +170,12 @@ def test_create_needs_a_fresh_single_use_step_up_and_is_audited_without_amounts(
     created, version_event, terms_event = (events(a)[-1] for a in FINANCE_EVENTS[:3])
     assert created.details == {"client_id": str(client.pk), "client_dates_changed": True}
     assert version_event.details == {"client_id": str(client.pk), "contract_id": data["id"], "version": 1}
-    assert terms_event.details == {"version_id": version["id"], "model": "hybrid", "has_rate": True}
+    assert terms_event.details == {
+        "version_id": version["id"],
+        "model": "hybrid",
+        "has_rate": True,
+        "from_settings": False,
+    }
     assert {e.target_id for e in (created, version_event, terms_event)} == {data["id"]}
 
     again = manager.send("post", CONTRACTS, {**body, "client": str(make_client().pk)})  # the proof was used once
@@ -228,14 +234,9 @@ def test_inputs_are_closed_and_amounts_are_whole_numbers(manager, clock, change,
     ("commission", "code"),
     [
         (terms(model="percent", tiers=[{"from_minor": 0, "rate_bp": 100}]), "tiers_not_tiered"),
-        (
-            terms(model="tiered", tiers=[{"from_minor": 9, "rate_bp": 1}, {"from_minor": 9, "rate_bp": 2}]),
-            "invalid_tiers",
-        ),
-        (terms(model="tiered", tiers=[{"from_minor": 0, "rate_bp": 100, "x": 1}]), "invalid_tiers"),
-        (terms(model="tiered", tiers=[{"from_minor": 0, "rate_bp": 1.5}]), "invalid_tiers"),
-        (terms(model="tiered", tiers=[{"from_minor": 0, "rate_bp": 10_001}]), "invalid_tiers"),
-        (terms(model="tiered", tiers=[{"from_minor": n, "rate_bp": 1} for n in range(11)]), "invalid_tiers"),
+        # the tiered model is retired for new terms (design/finance.md §11.1), whatever its tiers
+        (terms(model="tiered", tiers=[{"from_minor": 0, "rate_bp": 100}]), "commission_model_retired"),
+        (terms(model="tiered", tiers=None), "commission_model_retired"),
         (terms(minimum_minor=100, cap_minor=99), "cap_below_minimum"),
     ],
 )
@@ -247,11 +248,25 @@ def test_commission_terms_shapes_are_checked(manager, clock, commission, code):
     assert stored_contracts() == 0
 
 
-def test_tiered_terms_are_stored_as_given(manager, clock):
+def test_tiered_terms_stored_before_f5_stay_readable(manager, clock):
+    """design/finance.md §11.1: the tiered model is retired for new terms, but a row stored earlier is still read."""
+    from finance.models import CommissionTerms, ContractVersion
+
+    contract = create(manager, clock, make_client())
+    # guard: unscoped-ok: test
+    version = ContractVersion.objects.get(contract_id=contract["id"])
     tiers = [{"from_minor": 0, "rate_bp": 100}, {"from_minor": 50_000, "rate_bp": 200}]
-    contract = create(manager, clock, make_client(), commission=terms(model="tiered", rate_bp=None, tiers=tiers))
-    stored = contract["versions"][0]["commission_terms"]
-    assert stored["tiers"] == tiers and stored["rate_bp"] is None and stored["has_rate"] is True
+    # guard: unscoped-ok: test (a row as F1 stored it, straight in the database)
+    CommissionTerms.objects.create(
+        contract_version=version,
+        model="tiered",
+        tiers=tiers,
+        base="paid_orders",
+        currency="XXX",
+        created_by=manager.user,
+    )
+    stored = manager.get(contract_path(contract["id"])).json()["versions"][0]["commission_terms"]
+    assert stored["model"] == "tiered" and stored["tiers"] == tiers and stored["has_rate"] is True
 
 
 def test_refusals_before_the_write_keep_the_step_up(manager, clock):
@@ -423,7 +438,7 @@ VERSION_FIELDS = {
     "created_at",
     "commission_terms",
 }
-TERMS_FIELDS = {"model", "rate_bp", "tiers", "minimum_minor", "cap_minor", "base", "currency", "has_rate"}
+TERMS_FIELDS = {"model", "rate_bp", "tiers", "bands", "minimum_minor", "cap_minor", "base", "currency", "has_rate"}
 
 
 def test_answers_carry_contract_terms_only_never_a_sales_figure(manager, clock):

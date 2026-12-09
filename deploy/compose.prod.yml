@@ -63,6 +63,8 @@ x-backend-env: &backend_env
   GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
   # design/signer.md §5: the hold of a risky features file (shown by web; timed by the signer, which has its own copy)
   FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+  # design/finance.md §11.3 (PR F5a): issuing invoices is on unless this is false (only if the accountant asks)
+  FINANCE_ISSUING_ENABLED: ${FINANCE_ISSUING_ENABLED:-}
 
 x-backend: &backend
   <<: *hardening
