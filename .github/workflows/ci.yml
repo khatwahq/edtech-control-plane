@@ -34,6 +34,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: diff
+        shell: bash  # -eo pipefail: the script's exit code is not hidden by tee
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -48,7 +49,8 @@ jobs:
   backend:
     name: backend (ruff, import-linter, tests)
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    # !cancelled(): a FAILED `changes` job leaves the output empty, and then these jobs run (a skip would count as a pass)
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -134,7 +136,8 @@ jobs:
   frontend:
     name: frontend (lint, typecheck, tests, build)
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    # !cancelled(): a FAILED `changes` job leaves the output empty, and then these jobs run (a skip would count as a pass)
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -167,7 +170,8 @@ jobs:
   dependency-audit:
     name: dependency audit (pip-audit, npm audit)
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    # !cancelled(): a FAILED `changes` job leaves the output empty, and then these jobs run (a skip would count as a pass)
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

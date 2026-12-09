@@ -81,6 +81,28 @@ def test_any_other_file_runs_everything(repo, files):
     assert _answer(repo, *_branch_with(repo, files)) == "code=true"
 
 
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [("backend/app.py", "docs/app.py"), ("backend/app.py", "backend/app.md"), ("backend/app.py", "docs/moved.md")],
+)
+def test_a_rename_out_of_code_is_a_code_change(repo, source, target):
+    """git diff detects renames and would list only the new (documentation) path: --no-renames lists the old one too."""
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-qb", "pr")
+    (repo / target).parent.mkdir(parents=True, exist_ok=True)
+    _git(repo, "mv", source, target)
+    _git(repo, "commit", "-qm", "rename")
+    assert _answer(repo, base, _git(repo, "rev-parse", "HEAD")) == "code=true"
+
+
+def test_a_rename_inside_docs_stays_docs_only(repo):
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-qb", "pr")
+    _git(repo, "mv", "docs/A.md", "docs/B.md")
+    _git(repo, "commit", "-qm", "rename")
+    assert _answer(repo, base, _git(repo, "rev-parse", "HEAD")) == "code=false"
+
+
 def test_on_any_doubt_everything_runs(repo):
     head = _git(repo, "rev-parse", "HEAD")
     assert _answer(repo) == "code=true"  # no shas
@@ -96,7 +118,7 @@ def _job(name: str) -> str:
     return match.group(1)
 
 
-SKIP = "    if: needs.changes.outputs.code != 'false'\n"
+SKIP = "    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}\n"
 
 
 @pytest.mark.parametrize("name", ["backend", "frontend", "dependency-audit"])
@@ -111,6 +133,12 @@ def test_the_guard_tests_and_the_secret_scan_always_run(name):
     body = _job(name)
     assert "needs:" not in body
     assert "\n    if:" not in body
+
+
+def test_the_classifier_step_does_not_hide_a_failure():
+    body = _job("changes")
+    # GitHub's explicit bash is -eo pipefail: tee cannot hide the script's exit code
+    assert "        shell: bash" in body
 
 
 def test_a_push_to_main_runs_everything():
