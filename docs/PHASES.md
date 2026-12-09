@@ -157,7 +157,7 @@ limit, optional IP allowlist), `deploy/env.example`, `generate-secrets.sh`, `che
 
 ### From: Proxy mode on a shared server, PR #22 (recorded 2026-12-04)
 
-- ~~Proxy mode trusts every local process~~: **done in PR #PRNUM** (the secret-header option). Host nginx sends
+- ~~Proxy mode trusts every local process~~: **done in PR #93** (the secret-header option). Host nginx sends
   `X-Panel-Proxy-Secret: <PANEL_PROXY_SECRET>` (from `deploy/.env`, rendered into root-only site files); the edge
   (`Caddyfile.proxy`) refuses every request without it with 421, before the allowlist or any forwarded header is read
   (never a fallback to the TCP peer, which every local caller shares), and removes it before Django. check-env and
@@ -1077,7 +1077,7 @@ An independent read-only review (fresh-context subagent) of `a8a9fd6..ce7fd9b` f
 
 An independent read-only review (fresh-context subagent) of `9ff9a07..e0be002` found no BLOCKER. Still open:
 
-- ~~**Host processes are trusted proxies**~~: done in PR #PRNUM (the hop secret; "Before first real use").
+- ~~**Host processes are trusted proxies**~~: done in PR #93 (the hop secret; "Before first real use").
 - **The gateway assumption.** It holds for iptables Docker 28/29 with the userland proxy on and off (hairpin
   MASQUERADE), and is less certain with the nftables backend. The smoke test ran on Docker Desktop, so runbook step
   12's audit-IP check is the proof on Linux and stays mandatory. Left: only a Linux server can prove it.
