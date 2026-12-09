@@ -1,4 +1,6 @@
-# CRM for prospective teachers (phase 4): design note (status: proposal, 2026-12-08)
+# CRM for prospective teachers (phase 4): design note (status: accepted with the owner's answers, 2026-12-09)
+
+**The owner's answers (2026-12-09, decision 43) are in §11; where they differ from an earlier section, §11 wins.**
 
 This note designs the panel's sales CRM: prospective teachers move through a pipeline of stages, staff log calls,
 WhatsApp messages, meetings and demos, set follow-ups and get reminded of them, keep notes, and convert a won
@@ -493,3 +495,26 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
   keys too. [Recommend (1).]
 - **CQ12. Money on a prospect.** (1) none: the price is the contract's (finance); (2) an expected plan (a package
   name), no amount; (3) an expected monthly value, shown only with `clients.business_metrics`. [Recommend (1).]
+
+## 11. The owner's answers (Moataz, 2026-12-09, through the Supervisor; decision 43)
+
+- **CQ1: (1), stages are editable.** People with `pipeline.configure` can edit names, order, colour and the active
+  flag. Converted and Lost are system stages, and the transitions stay in code. This unblocks C7.
+- **CQ7: in-app reminders.** My follow-ups, the sidebar count and the one-time toast (C5). The digest's channel
+  (email or Telegram) is **still open**, so no digest is built yet. Telegram would need its own decision (decision 12).
+- **The other CQs follow the recommendations above:**
+  - CQ2: (1), the seeded list.
+  - CQ3: (1), contacts encrypted and revealed per prospect.
+  - CQ4: (2), 12 months after lost. Confirm with the lawyer before real data.
+  - CQ5: (1), a conversion is not undone.
+  - CQ6: (1), conversion needs no step-up.
+  - CQ8: (1), no messaging from the panel.
+  - CQ9: (1), no import.
+  - CQ10: (1), `own` means assigned to me.
+  - CQ11: (1), Owner only at install; roles are created by hand.
+  - CQ12: (1), no money on a prospect.
+- **The PR split after the answers:**
+  - C6 (conversion) and C7 (pipeline settings) can be built.
+  - C8 waits for the lawyer's check (Q9) before it runs on real data.
+  - The digest part of C5 waits for the channel decision.
+
