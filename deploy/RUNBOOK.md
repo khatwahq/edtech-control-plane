@@ -12,6 +12,12 @@ Words used below:
 - **`<domain>`**: the panel's hostname, for example `cp.example.com`. Replace it everywhere you see it.
 - **`<commit>`**: the full 40-character commit hash you were told to install (a merged commit on `main`).
 
+**On a shared server (proxy mode, [RUNBOOK-shared-server.md](RUNBOOK-shared-server.md)):** every
+`docker compose -f deploy/compose.prod.yml …` below needs the second file too:
+`docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml …`. Without it, compose starts the standalone
+edge, which tries to take ports 80 and 443 from the host's nginx. This matters most for the steps run after the
+install: 14b (the features signing key), 18 (an update) and 18b (the GHCR mirror).
+
 ---
 
 ## 0. Before you start (on your computer)
@@ -389,6 +395,8 @@ for p in 5432 6379 8000 8080; do nc -vz -w 5 <server-ip> $p; done
 
 ## 14b. The features signing key (once, after the panel is live; decision 36, S3)
 
+> Shared server: add `-f deploy/compose.proxy.yml` after `-f deploy/compose.prod.yml` in every command of this step.
+
 The panel signs every client's features file with its own Ed25519 key, born inside the `signer` container and stored
 only encrypted with `SIGN_KEK`. It never exists on anyone's computer, and it is never shown. Generate it **on this
 server, after the panel is live** (step 14 passed), and **only after** `SIGN_KEK` is in your two offline places
@@ -672,6 +680,8 @@ all services `Up` and healthy as in step 11. `UPDATE STOPPED` means the same as 
 backwards without asking: a migration that changed data may need the backup (RESTORE.md).
 
 ## 18b. The GHCR mirror (copying a release's images into the panel's registry)
+
+> Shared server: add `-f deploy/compose.proxy.yml` after `-f deploy/compose.prod.yml` in every command of this step.
 
 The panel's registry (`REGISTRY_DOMAIN`) holds copies of the platform's images; client servers pull from it at deploy
 time. The `worker` copies a release's images from GHCR into it **by digest** (docs/SECURITY_AND_PERMISSIONS.md §4.3).
