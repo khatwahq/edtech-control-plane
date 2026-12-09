@@ -14,9 +14,11 @@ Words used below:
 
 **On a shared server (proxy mode, [RUNBOOK-shared-server.md](RUNBOOK-shared-server.md)):** every
 `docker compose -f deploy/compose.prod.yml …` below needs the second file too:
-`docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml …`. Without it, compose starts the standalone
-edge, which tries to take ports 80 and 443 from the host's nginx. This matters most for the steps run after the
-install: 14b (the features signing key), 18 (an update) and 18b (the GHCR mirror).
+`docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml …`. The proxy file also renames the compose
+project, so the one-file form addresses a **different, empty project**: `exec` finds no running service, `run` can
+start an empty database, and `up -d` starts a second stack whose edge tries to take ports 80 and 443 from the host's
+nginx. This matters most for the steps run after the install: 14b (the features signing key) and 18b (the GHCR
+mirror). For an update, use step 16 of the shared-server runbook, not step 18 here.
 
 ---
 
