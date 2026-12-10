@@ -35,9 +35,10 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from audit import services as audit
-from fleet.models import Server, ServerCostChange, cairo_day
+from fleet.models import SERVER_READERS, Server, ServerCostChange, cairo_day
+from rbac import services as rbac
 
-from .models import ServerCostMonth
+from .models import VIEW, ServerCostMonth
 
 # ISO 4217 currencies whose minor unit is not the hundredth. Every other code has two decimals.
 ZERO_DECIMALS = frozenset(
@@ -199,3 +200,25 @@ def compute_month(month: date, *, actor="system", now: datetime | None = None) -
             details={"month": f"{month:%Y-%m}", "rows": len(rows)},
         )
     return len(rows)
+
+
+COSTS = "servers.costs"
+
+
+def cost_scope(user):
+    """Whose server costs ``user`` may read, the one rule of every cost read (the cost API, PR F3, and the revenue
+    dashboard, PR F8): ``(key, servers)``, the permission the ``ServerCostMonth`` rows are read with and the servers
+    whose cost the reader may see; ``None`` when the reader may see no server's cost.
+
+    ``finance.view`` (scope all) reads every server's cost. ``servers.costs`` reads the cost of the servers the reader
+    can see with a server read permission; ``servers.costs`` alone reads no server, as on the server pages."""
+    held = rbac.effective_permissions(user)
+    if VIEW in held:
+        # guard: unscoped-ok: finance.view (scope all) reads every server's cost; the rows go through for_user
+        return VIEW, Server.objects.all()
+    if COSTS not in held:
+        return None
+    reader = next((key for key in SERVER_READERS if key in held), None)
+    if reader is None:  # servers.costs alone reads no server, as on the server pages
+        return None
+    return COSTS, Server.objects.for_user(user, reader)

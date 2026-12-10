@@ -1482,7 +1482,7 @@ No new env key. `finance.revenue` is no longer reserved. New step-up purpose `fi
 
 | Action | Who | Server checks |
 | --- | --- | --- |
-| the revenue dashboard (`GET /api/finance/revenue/`) | `finance.revenue` **and** `clients.business_metrics` (403 without either, before anything is read) | the cost, margin and per-provider values, and the unassigned row, only with `servers.costs` too: without it the answer has **no such field** (not hidden in the browser; margin minus revenue would give the cost) and no cost or rate is read |
+| the revenue dashboard (`GET /api/finance/revenue/`) | `finance.revenue` **and** `clients.business_metrics` (403 without either, before anything is read) | the cost, margin and per-provider values, and the unassigned row, only with `servers.costs` too **and** the cost API's rule (`cost_scope`: `servers.costs` alone, with no server read permission, reads no server's cost): without them the answer has **no such field** (not hidden in the browser; margin minus revenue would give the cost) and no cost or rate is read |
 | list the rates (`GET /api/finance/fx-rates/`, `?month=YYYY-MM`) | `finance.view` or `finance.manage`, through `for_user` | — |
 | enter a month's rate (`POST /api/finance/fx-rates/`) | `finance.manage` + step-up `finance.fx` | checked first (403, audited); closed input; the rate a decimal **string** (a JSON number is a 400), above zero, at most 10 significant digits and 10 decimals (400 `invalid_rate`); a month up to the current one (400 `month_in_future`); two different ISO codes (400 `same_currency`, `invalid_currency`); the rate it replaces (428 `version_required` without `replaces`, 409 `stale_version` when another rate is newest) |
 

@@ -428,9 +428,12 @@ client) appear as their own "unassigned" row, so the fleet's cost is complete.
 
 - The page and its API need **`finance.revenue`** (§7) **and** `clients.business_metrics` (decision 33: revenue per
   client is a business number). Without either: `403`, and no nav item.
-- The cost and margin columns need **`servers.costs`** as well (O1's rule: cost is read only with it). Without it the
-  answer **carries no cost and no margin field** at all (not hidden in the browser): margin minus revenue would give
-  the cost.
+- The cost and margin columns (and the per-provider and fleet cost) need **`servers.costs`** as well (O1's rule: cost
+  is read only with it) **and the cost API's own rule** (`finance/server_costs.py` `cost_scope`, the one check both
+  use): `servers.costs` reads the cost of the servers its holder can see with a server read permission, and
+  `servers.costs` alone reads none. Without either the answer **carries no cost, margin or provider field** at all
+  (not hidden in the browser): margin minus revenue would give the cost. The costs added are those of the servers
+  `cost_scope` gives, no other.
 - **A blocker:** any answer or page that shows these numbers without the permissions above. Tests read every finance
   answer as a user lacking each permission in turn.
 

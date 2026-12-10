@@ -1,10 +1,12 @@
 """The revenue dashboard's numbers (design/finance.md §6), PR F8. Read-only: nothing here writes.
 
 **Who.** ``finance.revenue`` **and** ``clients.business_metrics`` (revenue per client is a business number, decision
-33); anyone else gets 403 (``may_read``). The servers' cost and the margin also need ``servers.costs``: without it
-``dashboard`` builds no cost, margin or provider value at all, so the answer has no such field (not hidden in the
-browser: margin minus revenue would give the cost, §6.2). ``servers.costs`` has scope ``all``: the dashboard adds the
-whole fleet's cost (no server label is shown, only clients and providers).
+33); anyone else gets 403 (``may_read``). The servers' cost and the margin also need ``servers.costs`` **and** the
+cost API's own rule, ``server_costs.cost_scope`` (``servers.costs`` reads the cost of the servers the reader can see
+with a server read permission; ``servers.costs`` alone reads none): when either fails ``dashboard`` builds no cost,
+margin or provider value at all, so the answer has no such field (not hidden in the browser: margin minus revenue
+would give the cost, §6.2). The costs added are those of the servers ``cost_scope`` gives, no other (no server label
+is shown, only clients and providers).
 
 **The window.** The last 12 closed Cairo months, oldest first (the current month is open and never shown).
 
@@ -53,7 +55,7 @@ from rbac import services as rbac
 
 from .exceptions import Forbidden
 from .models import REVENUE, CreditNote, FxRate, Invoice, ServerCostMonth
-from .server_costs import exponent, last_closed_month
+from .server_costs import cost_scope, exponent, last_closed_month
 
 BUSINESS = "clients.business_metrics"
 COSTS = "servers.costs"
@@ -62,13 +64,16 @@ LIVE = (Invoice.Status.ISSUED, Invoice.Status.OVERDUE)  # issued and not void
 OK, NO_RATE, SEVERAL = "ok", "no_rate", "several_currencies"
 
 
-def may_read(user) -> bool:
-    """Whether the reader sees costs (``servers.costs``). Without ``finance.revenue`` or
+def may_read(user):
+    """The servers whose cost the reader sees: ``cost_scope``'s ``(key, servers)`` when they hold ``servers.costs``
+    and pass the cost API's rule, else ``None`` (no cost, margin or provider field). Without ``finance.revenue`` or
     ``clients.business_metrics``: ``Forbidden``."""
     held = rbac.effective_permissions(user)
     if REVENUE not in held or BUSINESS not in held:
         raise Forbidden(f"The revenue dashboard needs the {REVENUE} and {BUSINESS} permissions.", "permission_denied")
-    return COSTS in held
+    if COSTS not in held:
+        return None
+    return cost_scope(user)
 
 
 def shift(month: date, count: int) -> date:
@@ -128,12 +133,14 @@ def revenue_totals(user, months: list[date]) -> Totals:
     return totals
 
 
-def cost_totals(user, months: list[date], by: str) -> Totals:
-    """``ServerCostMonth`` per ``by`` (``client_id`` or ``provider``), month and currency, summed in the database."""
+def cost_totals(user, scope, months: list[date], by: str) -> Totals:
+    """``ServerCostMonth`` of the servers in ``scope`` (``cost_scope``'s ``(key, servers)``) per ``by`` (``client_id``
+    or ``provider``), month and currency, summed in the database."""
+    key, servers = scope
     totals = Totals.empty()
     rows = (
-        ServerCostMonth.objects.for_user(user, COSTS)
-        .filter(month__gte=months[0], month__lte=months[-1])
+        ServerCostMonth.objects.for_user(user, key)
+        .filter(month__gte=months[0], month__lte=months[-1], server__in=servers)
         .values(by, "month", "currency")
         .annotate(total=Sum("amount_minor"))
         .order_by()
@@ -214,12 +221,13 @@ def _sum(rows: list[dict[str, int]]) -> dict[str, int]:
 
 
 def dashboard(user, *, last_closed: date | None = None) -> dict:
-    """The page's answer (``may_read`` first). Without ``servers.costs`` no key named cost, margin or provider is
-    built anywhere in it."""
-    costs = may_read(user)
+    """The page's answer (``may_read`` first). Without a cost scope (``may_read``) no key named cost, margin or
+    provider is built anywhere in it."""
+    scope = may_read(user)
+    costs = scope is not None
     months = window(last_closed)
     revenue = revenue_totals(user, months)
-    cost = cost_totals(user, months, "client_id") if costs else Totals.empty()
+    cost = cost_totals(user, scope, months, "client_id") if costs else Totals.empty()
     known = rates(user, months) if costs else {}
     owners = revenue.owners() | cost.owners()
     names = {
@@ -260,7 +268,7 @@ def dashboard(user, *, last_closed: date | None = None) -> dict:
         fleet["cost"] = [
             {"month": f"{m:%Y-%m}", "amounts": _amounts(_sum([cost.get(o, m) for o in owners]))} for m in months
         ]
-        providers = cost_totals(user, months, "provider")
+        providers = cost_totals(user, scope, months, "provider")
         answer["providers"] = [
             {
                 "provider": provider or "",

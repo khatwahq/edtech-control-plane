@@ -1,8 +1,9 @@
 """The revenue dashboard (design/finance.md §6; PR F8).
 
 - **Who** (a blocker if wrong): the page needs ``finance.revenue`` AND ``clients.business_metrics``; cost, margin and
-  the per-provider cost need ``servers.costs`` as well, and without it the answer carries NO such field. Every
-  combination of the three permissions (and each other finance permission instead) is read here.
+  the per-provider cost need ``servers.costs`` as well AND the cost API's rule (``server_costs.cost_scope``:
+  ``servers.costs`` with a server read permission), and without them the answer carries NO such field. Every
+  combination of the permissions (and each other finance permission instead) is read here.
 - **What**: issued invoices minus credit notes by the month each was issued; void invoices and their credit notes
   out; payments, refunds and reversals change nothing; currencies kept apart; the unassigned row; per provider.
 - **Margin**: the same currency, a converted one with the month's newest rate in the exact direction, ``no_rate``
@@ -39,7 +40,7 @@ from tests.rbac.conftest import make_user, sign_in
 
 pytestmark = pytest.mark.django_db
 URL = "/api/finance/revenue/"
-REVENUE, BUSINESS, COSTS = "finance.revenue", "clients.business_metrics", "servers.costs"
+REVENUE, BUSINESS, COSTS, SEE = "finance.revenue", "clients.business_metrics", "servers.costs", "servers.view"
 _numbers = itertools.count(1)
 
 LAST = last_closed_month()
@@ -222,7 +223,7 @@ def test_without_servers_costs_the_answer_has_no_cost_margin_or_provider_field(c
 
 @pytest.mark.parametrize("extra", [(), ("finance.view",)])
 def test_with_all_three_the_answer_has_cost_margin_providers_and_the_unassigned_row(clock, world, extra):
-    body = reader(clock, REVENUE, BUSINESS, COSTS, *extra).get(URL).json()
+    body = reader(clock, REVENUE, BUSINESS, COSTS, SEE, *extra).get(URL).json()
     assert body["columns"] == ["revenue", "cost", "margin"]
     a = cell(row_of(body, world), MID)
     assert money(a["revenue"]) == {"XXX": 100_000} and money(a["cost"]) == {"XXX": 30_000}
@@ -238,6 +239,59 @@ def test_with_all_three_the_answer_has_cost_margin_providers_and_the_unassigned_
     }
     (fleet_cost,) = [m for m in body["fleet"]["cost"] if m["month"] == f"{MID:%Y-%m}"]
     assert money(fleet_cost["amounts"]) == {"XXX": 35_000}
+
+
+@pytest.mark.parametrize("extra", [(), ("clients.view",), ("audit.view", "finance.record_payment")])
+def test_servers_costs_without_a_server_read_permission_shows_no_cost_margin_or_provider(
+    clock, world, monkeypatch, extra
+):
+    """The cost API shows such a reader nothing (servers.costs alone reads no server); nor does the dashboard."""
+
+    def boom(*args, **kwargs):
+        raise AssertionError("cost read without a cost scope")
+
+    monkeypatch.setattr(revenue, "cost_totals", boom)
+    monkeypatch.setattr(revenue, "rates", boom)
+    actor = reader(clock, REVENUE, BUSINESS, COSTS, *extra)
+    assert actor.get(f"/api/finance/cost-months/?month={MID:%Y-%m}").json()["results"] == []
+    response = actor.get(URL)
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert keys_in(body) & COST_KEYS == set()
+    assert body["columns"] == ["revenue"] and "cost" not in body["fleet"] and "providers" not in body
+    text = json.dumps(body)
+    assert "30000" not in text and "5000" not in text and "provider" not in text
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        (),
+        (COSTS,),
+        (SEE,),
+        (COSTS, SEE),
+        (COSTS, "servers.manage"),
+        (COSTS, "servers.set_host_key"),
+        ("finance.view",),
+        (COSTS, "finance.view"),
+    ],
+)
+def test_the_dashboard_shows_cost_exactly_when_the_cost_api_does_and_servers_costs_is_held(clock, world, extra):
+    """One rule (``cost_scope``) for both reads; the dashboard asks for servers.costs on top of it (§6.2)."""
+    actor = reader(clock, REVENUE, BUSINESS, *extra)
+    api = actor.get(f"/api/finance/cost-months/?month={MID:%Y-%m}")
+    api_shows = api.status_code == 200 and bool(api.json()["results"])
+    body = actor.get(URL).json()
+    shows = body["columns"] == ["revenue", "cost", "margin"]
+    assert shows == (api_shows and COSTS in extra)
+    assert (keys_in(body) & COST_KEYS != set()) == shows
+
+
+def test_the_dashboard_and_the_cost_api_use_the_same_check():
+    from finance import cost_views, server_costs
+
+    assert revenue.cost_scope is server_costs.cost_scope
+    assert cost_views.cost_scope is server_costs.cost_scope
 
 
 def test_the_api_refuses_before_reading_anything(clock, world, monkeypatch):
@@ -365,7 +419,7 @@ def test_a_cost_in_another_currency_needs_the_months_rate_in_that_exact_directio
     server = make_server(label="srv", client=a)
     invoice(a, staff, issued_on=day(MID), total=100_000, currency="XTS")
     cost(server, MID, 1_000, currency="XXX", client=a)
-    actor = reader(clock, REVENUE, BUSINESS, COSTS)
+    actor = reader(clock, REVENUE, BUSINESS, COSTS, SEE)
     assert cell(row_of(actor.get(URL).json(), a), MID)["margin"] == {
         "state": "no_rate", "currency": "XTS", "missing": ["XXX"]
     }  # fmt: skip
