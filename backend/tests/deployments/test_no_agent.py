@@ -108,9 +108,36 @@ def test_the_start_event_records_whether_it_went_ahead_with_the_warning(deployer
         _no_health_row(world)
     row = run(fake, to_queued(deployer, clock, fake, world))
     assert row.state == "verifying"
+    assert row.backup_unverified_no_agent is (not agent)
     services.chain_events()
     (event,) = events("deployment.started")
     assert event.details["backup_unverified_no_agent"] is (not agent)
+
+
+@pytest.mark.parametrize("agent", [False, True])
+def test_the_deployment_stores_the_warning_for_its_page(deployer, clock, world, agent):
+    if not agent:
+        _no_backups()
+        _no_health_row(world)
+    response = ask(deployer, clock, world)
+    assert response.status_code == 202, response.content
+    (row,) = response.json()["deployments"]
+    assert row["backup_unverified_no_agent"] is (not agent)
+    assert deployer.get(f"/api/deployments/{row['id']}/").json()["backup_unverified_no_agent"] is (not agent)
+
+
+def test_the_claim_refreshes_the_stored_warning(deployer, clock, world, fake):
+    """The agent reported between the request and the run: the run did not go ahead with the warning."""
+    _no_backups()
+    _no_health_row(world)
+    row = to_queued(deployer, clock, fake, world)
+    assert row.backup_unverified_no_agent is True
+    ServerHealth.objects.create(server=world.server, first_report_at=timezone.now() - timedelta(hours=1))
+    services.claim_run(row.pk)
+    row.refresh_from_db()
+    assert (row.state, row.backup_unverified_no_agent) == ("running", False)
+    services.chain_events()
+    assert events("deployment.started")[0].details["backup_unverified_no_agent"] is False
 
 
 def test_a_reconcile_keeps_its_rule_and_is_not_flagged(deployer, clock, world, fake):
@@ -130,6 +157,7 @@ def test_a_reconcile_keeps_its_rule_and_is_not_flagged(deployer, clock, world, f
     services.chain_events()
     flags = {e.target_id: e.details["backup_unverified_no_agent"] for e in events("deployment.started")}
     assert flags == {str(row.pk): True, str(again.pk): False}
+    assert Deployment.objects.get(pk=again.pk).backup_unverified_no_agent is False
 
 
 def test_a_server_of_another_client_is_not_in_the_warnings(deployer, world):

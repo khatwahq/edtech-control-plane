@@ -40,7 +40,8 @@ function deployment(fields: Partial<Deployment> = {}): Deployment {
     from_version: "v1.0.0", expected_version: "", dry_run_at: "2026-12-08T09:55:00Z", dry_run_result: "dry_run_ok",
     confirm_until: "2026-12-08T10:25:00Z", confirmed_at: null, exit_status: null, lost: false, result: "",
     running_version: "", refusal: "", started_at: null, finished_at: null, verify_until: null, settled_at: null,
-    pull_access_revoked: null, created_at: "2026-12-08T09:54:00Z", steps: DRY_STEPS, ...fields,
+    pull_access_revoked: null, backup_unverified_no_agent: false, created_at: "2026-12-08T09:54:00Z", steps: DRY_STEPS,
+    ...fields,
   };
 }
 
@@ -341,6 +342,32 @@ describe("The deployment page", () => {
     expect(checks.getByText("First deploy: the server runs no version yet.")).toBeInTheDocument();
     expect(checks.getAllByText(": passed").length).toBe(7);
     expect(checks.getAllByText(": skipped").length).toBe(2);
+  });
+
+  it("an update that went ahead without the monitoring agent shows the backup line as a warning, not a pass", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", backup_unverified_no_agent: true })).handler);
+    const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
+    const line = checks.getByText("The server is up and has a fresh nightly backup").closest("li")!;
+    expect(line).toHaveTextContent(": warning");
+    expect(line).not.toHaveTextContent(": passed");
+    expect(line).toHaveTextContent(/^.*Not verified: no monitoring agent\. This server has no monitoring agent yet/);
+    expect(checks.getAllByText(": passed").length).toBe(8);
+    expect(checks.getAllByText(": warning").length).toBe(1);
+  });
+
+  it("an update with the agent passes the backup line", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
+    const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
+    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": passed");
+    expect(checks.queryByText(": warning")).toBeNull();
+  });
+
+  it("a reconcile skips the backup line, flagged or not", async () => {
+    const row = deployment({ state: "closed", kind: "reconcile", reconciles: "d0", confirm_until: null, backup_unverified_no_agent: true });
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(row).handler);
+    const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
+    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": skipped");
+    expect(checks.queryByText(": warning")).toBeNull();
   });
 
   it("names no staging check, and still explains a past deployment refused by the retired staging code", async () => {

@@ -49,6 +49,8 @@ export interface Deployment {
   verify_until: string | null;
   settled_at: string | null;
   pull_access_revoked: boolean | null;
+  /** It went ahead with the pre-checks' warning backup_unverified_no_agent (a server without the monitoring agent). */
+  backup_unverified_no_agent: boolean;
   created_at: string;
   /** In the one-deployment answer only. */
   steps?: DeploymentStep[];
