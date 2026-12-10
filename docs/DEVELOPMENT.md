@@ -103,11 +103,13 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
 - It writes only rows it created. Each one has a reserved name or key (`Sample …`, `sample-srv-…`,
   `demo-seed-staff…@example.test`, `DEMO-SEED-…`) and a mark the seed sets itself (a note, or its audit tag). Any
   other row with the same name is left alone and listed in the command's output. It never changes the finance
-  Settings, the invoice counter or the release poll's state.
+  Settings, the invoice and credit note counters or the release poll's state.
 - It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
   finished deployments, roles and five staff users, leads, follow-ups, the pipeline, contracts, payments and
   invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
-  overdue past the proposal days (the suspension proposal, for Owners only). The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  overdue past the proposal days (the suspension proposal, for Owners only). The first client's finance page has
+  every kind on its Invoices and Payments tabs: also an issued invoice with a credit note (its own reserved number,
+  never the panel's counter), a void one, a refund, and a reversed payment with its reversal. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is

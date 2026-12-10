@@ -1,0 +1,512 @@
+import {
+  Ban, CalendarClock, CalendarDays, FileMinus2, FileText, Fingerprint, Hash, ReceiptText, Send, SlidersHorizontal,
+} from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { useSearchParams } from "react-router";
+import { toast } from "sonner";
+
+import { DetailItem } from "@/components/crm/DetailTabs";
+import { ViewButton } from "@/components/crm/ViewButton";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Day } from "@/components/ui/day";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { QueryError } from "@/components/ui/query-error";
+import { LabeledSelect } from "@/components/ui/select-field";
+import { Spinner } from "@/components/ui/spinner";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { fieldErrors } from "@/lib/api/errorMessages";
+import { formatMonth } from "@/lib/datetime";
+
+import {
+  INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf,
+} from "./codes";
+import {
+  type Invoice, type InvoiceStatus, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation, useGetInvoiceQuery,
+  useGetInvoicesQuery, useIssueInvoiceMutation, useVoidInvoiceMutation,
+} from "./financeApi";
+import { formatMinor, parseAmount, short } from "./format";
+
+const STATUS_BADGE: Record<InvoiceStatus, "secondary" | "silver" | "destructive" | "outline"> = {
+  draft: "secondary", issued: "silver", overdue: "destructive", void: "outline",
+};
+
+export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
+  return <Badge variant={STATUS_BADGE[status] ?? "outline"}>{labelOf(INVOICE_STATUS_TEXT, status)}</Badge>;
+}
+
+const HIDDEN = "Hidden: commission";
+
+/** An amount as the API gave it: null is a value the reader may not see (the commission's), never computed here. */
+function amount(minor: number | null, currency: string, hidden: boolean): string {
+  if (minor === null) return hidden ? HIDDEN : "—";
+  return formatMinor(minor, currency);
+}
+
+function numberText(invoice: Pick<Invoice, "number">): string {
+  return invoice.number ?? "Draft";
+}
+
+/**
+ * The Invoices tab of a client's finance page (the Deal CRM's lead tabs; its list as the CRM's installments table):
+ * each invoice with its number (or Draft), month, dates, status, total and days overdue. The total of an invoice with a
+ * commission line is hidden without clients.business_metrics, as the API sends it. View opens the invoice, whose id
+ * is kept in the address (`?tab=invoices&invoice=<id>`).
+ */
+export function InvoicesTab({ clientId, canManage }: { clientId: string; canManage: boolean }) {
+  const invoices = useGetInvoicesQuery({ client: clientId });
+  const [params, setParams] = useSearchParams();
+  const open = params.get("invoice");
+  const rows = invoices.currentData?.results ?? [];
+
+  const show = (id: string | null) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (id) next.set("invoice", id);
+      else next.delete("invoice");
+      return next;
+    });
+
+  let body: ReactNode;
+  if (invoices.error) body = <QueryError title="Could not load this client's invoices" error={invoices.error} retry={invoices.refetch} />;
+  else if (!invoices.currentData) body = <Spinner />;
+  else if (!rows.length) {
+    body = <EmptyState icon={ReceiptText} title="No invoice yet" description="A draft appears here once the month's invoice is built (on the 3rd)." />;
+  } else {
+    body = (
+      <div className="overflow-x-auto">
+        <Table aria-label="Invoices">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Number</TableHead><TableHead>Month</TableHead><TableHead>Issued on</TableHead><TableHead>Due on</TableHead>
+              <TableHead>Status</TableHead><TableHead>Total</TableHead><TableHead>Days overdue</TableHead>
+              <TableHead><span className="sr-only">Open</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((invoice) => (
+              <TableRow key={invoice.id}>
+                <TableCell className="whitespace-nowrap font-medium">{numberText(invoice)}</TableCell>
+                <TableCell className="whitespace-nowrap">{formatMonth(invoice.period)}</TableCell>
+                <TableCell className="whitespace-nowrap"><Day value={invoice.issued_on} /></TableCell>
+                <TableCell className="whitespace-nowrap"><Day value={invoice.due_on} /></TableCell>
+                <TableCell><InvoiceStatusBadge status={invoice.status} /></TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums">{amount(invoice.total_minor, invoice.currency, invoice.commission === "hidden")}</TableCell>
+                <TableCell className="tabular-nums">{invoice.status === "overdue" ? invoice.days_overdue : "—"}</TableCell>
+                <TableCell><ViewButton onClick={() => show(invoice.id)} /></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {invoices.currentData.more && <p className="mt-3 text-sm text-muted-foreground">The newest 200 invoices are shown.</p>}
+      </div>
+    );
+  }
+  return (
+    <>
+      {body}
+      {open && <InvoiceDetail id={open} canManage={canManage} close={() => show(null)} />}
+    </>
+  );
+}
+
+/** The issued content (design/finance.md §4.3), as the snapshot text holds it; only what the page shows is read. */
+interface Snapshot {
+  number?: string;
+  issued_on?: string;
+  due_on?: string;
+  payment_terms_days?: number;
+  client?: { name?: string };
+  contract?: { version?: number };
+  period?: string;
+  currency?: string;
+  lines?: { kind?: string; description?: string; amount_minor?: number }[];
+  subtotal_minor?: number;
+  total_minor?: number;
+}
+
+function readSnapshot(text: string): Snapshot | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Snapshot) : null;
+  } catch {
+    return null;
+  }
+}
+
+function whole(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+
+/** The invoice as issued: the snapshot, never the live rows, so a later change to the client does not change it. */
+function IssuedDocument({ text, sha }: { text: string; sha: string | null }) {
+  const doc = readSnapshot(text);
+  if (!doc) return <FormError message="The issued content could not be read. Nothing has changed on the server." />;
+  const currency = typeof doc.currency === "string" ? doc.currency : "";
+  return (
+    <section aria-labelledby="issued-doc" className="rounded-lg border border-gray-200 p-4 space-y-3">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 id="issued-doc" className="text-base font-medium">As issued</h3>
+        {sha && <span className="text-xs text-muted-foreground">{`SHA-256 ${short(sha)}…, recorded in the audit log`}</span>}
+      </div>
+      <ul className="grid grid-cols-1 gap-2 md:grid-cols-2" aria-label="Issued details">
+        <DetailItem icon={Hash} label="Number">{doc.number ?? "—"}</DetailItem>
+        <DetailItem icon={FileText} label="Client">{doc.client?.name ?? "—"}</DetailItem>
+        <DetailItem icon={CalendarDays} label="Issued on"><Day value={doc.issued_on ?? null} /></DetailItem>
+        <DetailItem icon={CalendarClock} label="Due on"><Day value={doc.due_on ?? null} /></DetailItem>
+        <DetailItem icon={CalendarDays} label="Month">{doc.period ? formatMonth(doc.period) : "—"}</DetailItem>
+        <DetailItem icon={FileText} label="Contract version">{doc.contract?.version ? `v${doc.contract.version}` : "—"}</DetailItem>
+      </ul>
+      <Table aria-label="Issued lines">
+        <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {(Array.isArray(doc.lines) ? doc.lines : []).map((line, index) => (
+            <TableRow key={index}>
+              <TableCell className="whitespace-nowrap">{labelOf(LINE_KIND_TEXT, line.kind)}</TableCell>
+              <TableCell>{line.description ?? "—"}</TableCell>
+              <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(whole(line.amount_minor), currency)}</TableCell>
+            </TableRow>
+          ))}
+          <TableRow>
+            <TableCell colSpan={2} className="font-medium">Total</TableCell>
+            <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">{formatMinor(whole(doc.total_minor), currency)}</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </section>
+  );
+}
+
+/** The invoice's own lines (a draft's, or an issued one's read without the business numbers): commission hidden. */
+function Lines({ invoice }: { invoice: Invoice }) {
+  const hidden = invoice.commission === "hidden";
+  return (
+    <section aria-labelledby="invoice-lines" className="space-y-2">
+      <h3 id="invoice-lines" className="text-base font-medium">{invoice.status === "draft" ? "Lines" : "Lines (frozen at issue)"}</h3>
+      {invoice.lines.length ? (
+        <Table aria-label="Lines">
+          <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {invoice.lines.map((line) => (
+              <TableRow key={line.position}>
+                <TableCell className="whitespace-nowrap">{labelOf(LINE_KIND_TEXT, line.kind)}</TableCell>
+                <TableCell>{line.description}</TableCell>
+                <TableCell className="whitespace-nowrap text-right tabular-nums">
+                  {line.amount_minor === null ? "Hidden" : formatMinor(line.amount_minor, invoice.currency)}
+                </TableCell>
+              </TableRow>
+            ))}
+            <TableRow>
+              <TableCell colSpan={2} className="font-medium">Total</TableCell>
+              <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">{amount(invoice.total_minor, invoice.currency, hidden)}</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      ) : <p className="text-sm text-muted-foreground">No line.</p>}
+      {hidden && (
+        <p className="text-sm text-muted-foreground">
+          Commission: hidden. The commission line and the total show the client's sales, which need clients.business_metrics.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * One invoice (the Deal CRM's installment details dialog): its dates and state, the issued content (the snapshot) or a
+ * draft's lines, its credit notes, and, for finance.manage, the actions its state allows. Issue and Credit note are not
+ * offered on an invoice whose commission is hidden from the reader: the server refuses them without
+ * clients.business_metrics (it would compare against the hidden total).
+ */
+function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolean; close: () => void }) {
+  const query = useGetInvoiceQuery(id);
+  const invoice = query.currentData;
+  const hidden = invoice?.commission === "hidden";
+  const live = invoice?.status === "issued" || invoice?.status === "overdue";
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
+      <DialogContent className="sm:max-w-[860px] max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{invoice ? `Invoice ${numberText(invoice)}, ${formatMonth(invoice.period)}` : "Invoice"}</DialogTitle>
+          <DialogDescription>
+            {invoice?.status === "draft"
+              ? "A draft can change until it is issued. Issuing gives it its number and freezes it."
+              : "An issued invoice never changes: a mistake is voided, or reduced with a credit note."}
+          </DialogDescription>
+        </DialogHeader>
+        {query.error ? (
+          <QueryError title="Could not load this invoice" error={query.error} retry={query.refetch} />
+        ) : !invoice ? <Spinner /> : (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <InvoiceStatusBadge status={invoice.status} />
+              {invoice.newer_data && <Badge variant="orange">Newer data available</Badge>}
+              {canManage && (
+                <div role="toolbar" aria-label="Invoice actions" className="ms-auto flex flex-wrap gap-2">
+                  {invoice.status === "draft" && <AdjustDialog invoice={invoice} />}
+                  {invoice.status === "draft" && !hidden && <IssueDialog invoice={invoice} />}
+                  {live && !hidden && <CreditDialog invoice={invoice} />}
+                  {live && !invoice.credit_notes.length && <VoidDialog invoice={invoice} />}
+                </div>
+              )}
+            </div>
+            <ul aria-label="Invoice details" className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              <DetailItem icon={CalendarDays} label="Days billed"><Day value={invoice.period_start} /> – <Day value={invoice.period_end} /></DetailItem>
+              <DetailItem icon={CalendarDays} label="Issued on"><Day value={invoice.issued_on} /></DetailItem>
+              <DetailItem icon={CalendarClock} label="Due on"><Day value={invoice.due_on} /></DetailItem>
+              <DetailItem icon={CalendarClock} label="Payment terms">{invoice.payment_terms_days === null ? "—" : `${invoice.payment_terms_days} days`}</DetailItem>
+              {invoice.status === "overdue" && <DetailItem icon={CalendarClock} label="Days overdue">{invoice.days_overdue}</DetailItem>}
+              {invoice.snapshot_sha256 && <DetailItem icon={Fingerprint} label="Snapshot SHA-256">{`${short(invoice.snapshot_sha256)}…`}</DetailItem>}
+              {invoice.status === "void" && (
+                <DetailItem icon={Ban} label="Void">
+                  {labelOf(VOID_REASON_TEXT, invoice.void_reason_code)}{invoice.void_reason ? `: ${invoice.void_reason}` : ""}
+                </DetailItem>
+              )}
+            </ul>
+            {invoice.commission_notes.length > 0 && (
+              <ul aria-label="Commission notes" className="list-disc ps-5 text-sm text-muted-foreground">
+                {invoice.commission_notes.map((note) => <li key={note.code}>{note.text}</li>)}
+              </ul>
+            )}
+            {invoice.snapshot ? <IssuedDocument text={invoice.snapshot} sha={invoice.snapshot_sha256} /> : <Lines invoice={invoice} />}
+            {invoice.status !== "draft" && !invoice.snapshot && !hidden && (
+              <p className="text-sm text-muted-foreground">The issued document itself shows with clients.business_metrics.</p>
+            )}
+            <CreditNotes invoice={invoice} />
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CreditNotes({ invoice }: { invoice: Invoice }) {
+  if (!invoice.credit_notes.length) return null;
+  const hidden = invoice.commission === "hidden";
+  return (
+    <section aria-labelledby="credit-notes" className="space-y-2">
+      <h3 id="credit-notes" className="text-base font-medium">Credit notes</h3>
+      <Table aria-label="Credit notes">
+        <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Issued on</TableHead><TableHead>Amount</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {invoice.credit_notes.map((note) => (
+            <TableRow key={note.id}>
+              <TableCell className="whitespace-nowrap font-medium">{note.number}</TableCell>
+              <TableCell className="whitespace-nowrap"><Day value={note.issued_on} /></TableCell>
+              <TableCell className="whitespace-nowrap tabular-nums">{amount(note.amount_minor, note.currency, hidden)}</TableCell>
+              <TableCell className="break-words">{note.reason}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </section>
+  );
+}
+
+// --- the actions (finance.manage; each a fresh code from the authenticator, step-up finance.invoice) ---------------
+
+/**
+ * One action's dialog (the Deal CRM's modal: title, what will happen, the form, the action button). The write names the
+ * invoice's version (409 stale_version reloads it: the next try names the new one); the button is off while it runs,
+ * so a double click sends one request, and the server's single-use code refuses a second anyway.
+ */
+function ActionDialog({ trigger, icon, title, description, label, danger, children, submit }: {
+  trigger: string;
+  icon: ReactNode;
+  title: string;
+  description: ReactNode;
+  label: string;
+  danger?: boolean;
+  children?: (shown: Record<string, string>, fields: Record<string, string[]>) => ReactNode;
+  /** Reads the form: a field's message stops it there; otherwise the request's result. */
+  submit: () => { errors: Record<string, string> } | Promise<{ error?: unknown }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState<Record<string, string>>({});
+  const [error, setError] = useState<unknown>(null);
+  const fields = fieldErrors(error);
+
+  async function run(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+    const outcome = submit();
+    if ("errors" in outcome) {
+      setShown(outcome.errors);
+      return;
+    }
+    setShown({});
+    setBusy(true);
+    const result = await outcome;
+    setBusy(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setOpen(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { setError(null); setShown({}); setOpen(next); }}>
+      <DialogTrigger asChild>
+        <Button type="button" size="sm" variant={danger ? "destructive" : "outline"} className="gap-2">{icon}{trigger}</Button>
+      </DialogTrigger>
+      {open && (
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+          <DialogDescription asChild><div className="space-y-2">{description}</div></DialogDescription>
+          <form onSubmit={run} className="grid gap-4">
+            {children?.(shown, fields)}
+            <FormError message={error && !Object.keys(fields).length ? invoiceErrorText(error) : null} />
+            {errorCode(error) === "stale_version" && <p className="text-sm text-muted-foreground">The invoice behind this dialog shows it as it is now.</p>}
+            <DialogFooter>
+              <Button type="submit" disabled={busy} variant={danger ? "destructive" : "default"}>{label}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+const ASKS_CODE = "It asks for a code from your authenticator.";
+
+function IssueDialog({ invoice }: { invoice: Invoice }) {
+  const [issue] = useIssueInvoiceMutation();
+  return (
+    <ActionDialog trigger="Issue" icon={<Send className="h-4 w-4" aria-hidden="true" />} title={`Issue the ${formatMonth(invoice.period)} invoice?`}
+      label="Issue invoice"
+      description={<>
+        <p>It gets the next invoice number and its due date, and its content is frozen as issued: it never changes after this.</p>
+        <p>{`A mistake later is voided, or reduced with a credit note. ${ASKS_CODE}`}</p>
+      </>}
+      submit={async () => {
+        const result = await issue({ id: invoice.id, version: invoice.version });
+        if (!result.error) toast.success("Invoice issued.");
+        return result;
+      }} />
+  );
+}
+
+function VoidDialog({ invoice }: { invoice: Invoice }) {
+  const [voidInvoice] = useVoidInvoiceMutation();
+  const [code, setCode] = useState<VoidReason | "">("");
+  const [reason, setReason] = useState("");
+  return (
+    <ActionDialog trigger="Void" danger icon={<Ban className="h-4 w-4" aria-hidden="true" />} title={`Void invoice ${numberText(invoice)}?`}
+      label="Void invoice"
+      description={<>
+        <p>It keeps its number, shown as void, and the number is never used again. Its overdue alerts close.</p>
+        <p>{`Check the client's payments first: a paid invoice is credited and refunded instead. ${ASKS_CODE}`}</p>
+      </>}
+      submit={() => {
+        const errors: Record<string, string> = {};
+        if (!code) errors.reason_code = "Choose why the invoice is void.";
+        if (!reason.trim()) errors.reason = "Give the reason.";
+        if (Object.keys(errors).length || !code) return { errors };
+        return voidInvoice({ id: invoice.id, version: invoice.version, reason_code: code, reason: reason.trim() }).then((result) => {
+          if (!result.error) toast.success("Invoice voided.");
+          return result;
+        });
+      }}>
+      {(shown, fields) => <>
+        <LabeledSelect label="Why" value={code} onValueChange={(value) => setCode(value as VoidReason)}
+          options={[{ value: "", label: "Choose a reason", disabled: true }, ...Object.entries(VOID_REASON_TEXT).map(([value, label]) => ({ value, label }))]} />
+        <FormError message={shown.reason_code ?? fields.reason_code?.join(" ")} />
+        <Field label="Reason, in words" hint="Kept on the invoice; not written to the audit log.">
+          <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+        </Field>
+        <FormError message={shown.reason ?? fields.reason?.join(" ")} />
+      </>}
+    </ActionDialog>
+  );
+}
+
+function CreditDialog({ invoice }: { invoice: Invoice }) {
+  const [credit] = useCreditInvoiceMutation();
+  const [text, setText] = useState("");
+  const [reason, setReason] = useState("");
+  return (
+    <ActionDialog trigger="Credit note" icon={<FileMinus2 className="h-4 w-4" aria-hidden="true" />} title={`Credit note on invoice ${numberText(invoice)}`}
+      label="Issue credit note"
+      description={<>
+        <p>{`A credit note reduces an issued invoice. It gets its own number, and the credit notes never add up to more than the invoice's total (${amount(invoice.total_minor, invoice.currency, false)}).`}</p>
+        <p>{ASKS_CODE}</p>
+      </>}
+      submit={() => {
+        const errors: Record<string, string> = {};
+        const parsed = parseAmount(text, invoice.currency);
+        if (parsed.error) errors.amount_minor = parsed.error;
+        else if (!parsed.minor) errors.amount_minor = "Give an amount above zero.";
+        if (!reason.trim()) errors.reason = "Give the reason.";
+        if (Object.keys(errors).length || !parsed.minor) return { errors };
+        return credit({ id: invoice.id, version: invoice.version, amount_minor: parsed.minor, reason: reason.trim() }).then((result) => {
+          if (!result.error) toast.success("Credit note issued.");
+          return result;
+        });
+      }}>
+      {(shown, fields) => <>
+        <Field label={`Amount (${invoice.currency})`}>
+          <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
+        </Field>
+        <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />
+        <Field label="Reason" hint="Printed on the credit note.">
+          <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+        </Field>
+        <FormError message={shown.reason ?? fields.reason?.join(" ")} />
+      </>}
+    </ActionDialog>
+  );
+}
+
+function AdjustDialog({ invoice }: { invoice: Invoice }) {
+  const [adjust] = useAdjustInvoiceMutation();
+  const [direction, setDirection] = useState<"" | "add" | "deduct">("");
+  const [text, setText] = useState("");
+  const [reason, setReason] = useState("");
+  return (
+    <ActionDialog trigger="Adjustment" icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+      title={`Adjust the ${formatMonth(invoice.period)} draft`} label="Add adjustment"
+      description={<>
+        <p>An amount added to or taken off this draft, with its reason: for example a report corrected after an earlier invoice.</p>
+        <p>{`The draft then counts as edited, so the monthly job no longer rebuilds it. ${ASKS_CODE}`}</p>
+      </>}
+      submit={() => {
+        const errors: Record<string, string> = {};
+        if (!direction) errors.direction = "Choose whether it adds to or takes off the invoice.";
+        const parsed = parseAmount(text, invoice.currency);
+        if (parsed.error) errors.amount_minor = parsed.error;
+        else if (!parsed.minor) errors.amount_minor = "Give an amount above zero.";
+        if (!reason.trim()) errors.reason = "Give the reason.";
+        if (Object.keys(errors).length || !parsed.minor) return { errors };
+        const signed = direction === "deduct" ? -parsed.minor : parsed.minor;
+        return adjust({ id: invoice.id, version: invoice.version, amount_minor: signed, reason: reason.trim() }).then((result) => {
+          if (!result.error) toast.success("Adjustment added.");
+          return result;
+        });
+      }}>
+      {(shown, fields) => <>
+        <LabeledSelect label="Direction" value={direction} onValueChange={(value) => setDirection(value as "add" | "deduct")}
+          options={[
+            { value: "", label: "Choose", disabled: true },
+            { value: "add", label: "Adds to the invoice" },
+            { value: "deduct", label: "Takes off the invoice" },
+          ]} />
+        <FormError message={shown.direction} />
+        <Field label={`Amount (${invoice.currency})`}>
+          <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
+        </Field>
+        <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />
+        <Field label="Reason">
+          <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+        </Field>
+        <FormError message={shown.reason ?? fields.reason?.join(" ")} />
+      </>}
+    </ActionDialog>
+  );
+}

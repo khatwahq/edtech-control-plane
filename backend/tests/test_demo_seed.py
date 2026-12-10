@@ -210,7 +210,9 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
 
     from finance.models import Invoice, Payment
 
-    ours = list(Invoice.objects.filter(number__startswith="DEMO-SEED-").order_by("number"))  # guard: unscoped-ok
+    # the two overdue ones (the issued and the void one of PR F7a are another month each)
+    overdue = ("DEMO-SEED-0001", "DEMO-SEED-0002")
+    ours = list(Invoice.objects.filter(number__in=overdue).order_by("number"))  # guard: unscoped-ok
     assert len(ours) == 2
     now = timezone.now()
     # the seed's two are set aside (void, as a person voids one), so the month is free for someone else's invoice
@@ -331,6 +333,41 @@ def test_every_tab_of_the_contracts_page_has_a_contract(seeded):
     in_force = [row for row in rows if row["ends_on"] is None and row["versions"][0]["starts_on"] <= today]
     assert ended and upcoming and in_force
     assert any(len(row["versions"]) > 1 for row in in_force)
+
+
+def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
+    """PR F7a: the first client's Invoices tab has a draft, an issued, an overdue and a void invoice and a credit note;
+    its Payments tab a payment, a refund, a reversal (of a reversed payment) and a confirmed duplicate."""
+    params = _params(seeded)
+    client = params["contract_client"]
+    rows = _get(seeded, f"finance/invoices/?client={client}")["results"]
+    assert {row["status"] for row in rows} == {"draft", "issued", "overdue", "void"}
+    issued = [row for row in rows if row["status"] == "issued"]
+    assert issued and issued[0]["days_overdue"] == 0 and issued[0]["due_on"] >= issued[0]["issued_on"]
+    assert [note["number"] for row in rows for note in row["credit_notes"]] == ["DEMO-SEED-CN-0001"]
+    void = next(row for row in rows if row["status"] == "void")
+    assert void["number"] == "DEMO-SEED-0004" and void["void_reason_code"] == "issued_in_error"
+    payments = _get(seeded, f"finance/clients/{client}/payments/")["results"]
+    assert {row["kind"] for row in payments} == {"payment", "refund", "reversal"}
+    assert any(row["duplicate_confirmed"] and row["duplicate_reason"] == "separate_payment" for row in payments)
+    reversal = next(row for row in payments if row["kind"] == "reversal")
+    reversed_row = next(row for row in payments if row["id"] == reversal["reverses"])
+    assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
+
+
+def test_the_seed_credit_note_and_void_go_through_the_audit_and_stay_once(seeded):
+    """The void went through ``invoices.void`` and the reversal through ``payments.reverse`` (their audit events); the
+    credit note is the seed's reserved number, never the panel's counter; a second run adds none of them again."""
+    from audit.models import AuditEvent
+    from finance.models import CreditNote, DocumentCounter, Payment
+
+    events = AuditEvent.objects.filter(outcome="success")  # guard: unscoped-ok: test
+    assert events.filter(action="finance.invoice_voided").count() == 1
+    assert events.filter(action="finance.payment_reversed").count() == 1
+    assert not DocumentCounter.objects.exists()  # guard: unscoped-ok: test (no counter row is the seed's)
+    run()
+    assert CreditNote.objects.count() == 1  # guard: unscoped-ok: test
+    assert Payment.objects.filter(kind="reversal").count() == 1  # guard: unscoped-ok: test
 
 
 def test_the_owner_has_follow_ups_overdue_due_today_and_upcoming(seeded):

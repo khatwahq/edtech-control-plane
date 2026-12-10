@@ -5,10 +5,12 @@ Everything through finance's own services, with a step-up proof for each write t
 - contracts in every state: in force with two versions (student bands, then other bands), in force with a percent
   rate, upcoming, and ended;
 - payments: two of the same reference (the second confirmed as a separate payment: the duplicate warning), another
-  payment and a refund;
+  payment and a refund; and for the first client (the client finance page's Payments tab, PR F7a) a refund and a
+  payment reversed through ``payments.reverse`` (a reversal row);
 - invoices: a draft of the last closed month, and two overdue ones with their alerts (PR F6): one overdue a day
   (the "invoice overdue" warning, for ``finance.view`` holders and Owners) and one overdue past the Settings'
-  proposal days (the suspension proposal, for Owners only);
+  proposal days (the suspension proposal, for Owners only); and for the first client (the Invoices tab, PR F7a) an
+  issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``);
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
   month on), for the seed's clients only.
 
@@ -26,7 +28,10 @@ Not seeded, and why:
   seed does not own) and is due from today, never in the past. The two overdue invoices are drafts built by the
   service, then issued directly (``_overdue``: the one direct write here) as ``issue`` would, with dates in the past
   and a reserved number (``DEMO-SEED-0001``) instead of the counter's, and moved to overdue as the daily sweep does;
-  their alerts come from the sweep's own step (``overdue.raise_alerts``), for those two invoices only;
+  their alerts come from the sweep's own step (``overdue.raise_alerts``), for those two invoices only. The issued and
+  the void one are issued the same way (``DEMO-SEED-0003``, ``DEMO-SEED-0004``);
+- a credit note through ``invoices.credit``: it takes the next number of the panel's credit note counter. The seed's
+  one is written as ``credit`` writes it, with a reserved number (``DEMO-SEED-CN-0001``) instead;
 - monthly reports and their conflict (``/finance/conflicts/:id``): a report is accepted only when signed with the
   sending server's Ed25519 key, and no app module may import the signing API (the import-linter contract on
   ``cryptography``). Seeding one needs that contract to name a demo module: the owner's decision, not this seed's;
@@ -40,7 +45,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from finance import finance_settings, invoices, monthly, overdue, payments, services
-from finance.models import VIEW, Contract, ContractVersion, Invoice, MonthlyReport, Payment
+from finance.models import VIEW, Contract, ContractVersion, CreditNote, Invoice, MonthlyReport, Payment
 from fleet.models import Client
 from notifications import services as alerts
 from notifications.models import Severity, Subject
@@ -49,6 +54,8 @@ CURRENCY = "EGP"
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no notes)
 REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
+CREDIT_NOTE = f"{REFERENCE}CN-0001"  # the demo credit note's reserved number (the panel's counter is not the seed's)
+REVERSED = f"{REFERENCE}PAY-0003"  # the demo payment the seed reverses
 
 
 def allowed() -> bool:
@@ -78,6 +85,7 @@ class Command(BaseCommand):
         self.clients = {client.slug[-2:]: client for client in own if client.status == Client.Status.ACTIVE}
         self._contracts()
         self._payments()
+        self._reversal()
         self._invoices()
         self._missing()
 
@@ -150,6 +158,8 @@ class Command(BaseCommand):
             ("01", Payment.Kind.PAYMENT, Payment.Method.BANK_TRANSFER, 450_000, 3, f"{REFERENCE}PAY-0001", True),
             ("02", Payment.Kind.PAYMENT, Payment.Method.INSTAPAY, 780_000, 12, f"{REFERENCE}PAY-0002", False),
             ("02", Payment.Kind.REFUND, Payment.Method.INSTAPAY, 65_000, 6, f"{REFERENCE}REF-0001", False),
+            ("01", Payment.Kind.REFUND, Payment.Method.BANK_TRANSFER, 30_000, 9, f"{REFERENCE}REF-0002", False),
+            ("01", Payment.Kind.PAYMENT, Payment.Method.CASH, 450_000, 40, REVERSED, False),
         )
         for number, kind, method, amount, days, reference, separate in rows:
             client = self.clients.get(number)
@@ -181,18 +191,43 @@ class Command(BaseCommand):
             )
             self.context.count("payments")
 
+    def _reversal(self) -> None:
+        """The seed's payment ``REVERSED`` of the first client, reversed through the service (a reversal row)."""
+        client = self.clients.get("01")
+        if client is None:
+            return
+        # guard: unscoped-ok: the seed's own marked payment of its own client
+        own = Payment.objects.filter(client=client, reference=REVERSED, note=MARK)
+        payment = own.filter(kind=Payment.Kind.PAYMENT).first()
+        # guard: unscoped-ok: whether that payment is reversed already
+        if payment is None or Payment.objects.filter(reverses=payment).exists():
+            return
+        self._prove(payments.PURPOSE)
+        payments.reverse(
+            self.context.actor,
+            payment.pk,
+            reason="Made-up reversal: recorded against the wrong client.",
+            request=self.context.request,
+        )
+        self.context.count("payment reversals")
+
     def _invoices(self) -> None:
         proposal_days = finance_settings.current().overdue_proposal_days
         rows = (
-            # client, period, days overdue (None: left a draft), the reserved number
-            ("01", months(self.month, -1), None, None),
-            ("02", months(self.month, -1), 1, f"{REFERENCE}0001"),
-            ("01", months(self.month, -2), proposal_days + 3, f"{REFERENCE}0002"),
+            # client, period, what it becomes ("draft", "overdue", "issued", "void"), days overdue, the reserved number
+            ("01", months(self.month, -1), "draft", None, None),
+            ("02", months(self.month, -1), "overdue", 1, f"{REFERENCE}0001"),
+            ("01", months(self.month, -2), "overdue", proposal_days + 3, f"{REFERENCE}0002"),
+            ("01", months(self.month, -3), "issued", None, f"{REFERENCE}0003"),
+            ("01", months(self.month, -4), "void", None, f"{REFERENCE}0004"),
         )
-        for number, period, days, reserved in rows:
+        for number, period, state, days, reserved in rows:
             client = self.clients.get(number)
             if client is None:
                 continue
+            # guard: unscoped-ok: the seed's own void invoice of the month, by its reserved number
+            if state == "void" and Invoice.objects.filter(client=client, period=period, number=reserved).exists():
+                continue  # voided by an earlier run: the month is free, and a void invoice is never changed
             # guard: unscoped-ok: the seed's own client's invoice of the month
             invoice = Invoice.objects.filter(client=client, period=period).exclude(status=Invoice.Status.VOID).first()
             made = invoice is None
@@ -202,24 +237,40 @@ class Command(BaseCommand):
                     self.context.actor, client_id=client.pk, period=period, request=self.context.request
                 )
                 self.context.count("invoices")
-            if days is None or invoice.number == reserved:  # a draft is all it needs, or issued by an earlier run
+            if state == "draft" or invoice.number == reserved:  # a draft is all it needs, or issued by an earlier run
+                if state == "issued" and invoice.number == reserved:
+                    self._credit_note(client, invoice)
                 continue
             if not made:  # an invoice this run did not build and the seed did not number: someone's, left alone
                 self.context.skipped.append(f"invoice ({client.name}, {period:%Y-%m})")
                 continue
-            self._overdue(client, invoice, days, reserved, proposal_days)
+            if state == "overdue":
+                self._overdue(client, invoice, days, reserved, proposal_days)
+            elif state == "issued":
+                # issued yesterday, so due within the payment terms: not overdue
+                if self._issue(client, invoice, reserved, issued_on=self.context.today - timedelta(days=1)):
+                    self._credit_note(client, invoice)
+            elif self._issue(client, invoice, reserved, issued_on=months(period, 1) + timedelta(days=2)):
+                self._prove(invoices.PURPOSE)
+                invoices.void(
+                    self.context.actor,
+                    invoice.pk,
+                    reason="Made-up void: issued for the wrong month.",
+                    reason_code=Invoice.VoidReason.ISSUED_IN_ERROR,
+                    version=invoice.version,
+                    request=self.context.request,
+                )
+                self.context.count("void invoices")
 
-    def _overdue(self, client, invoice, days: int, number: str, proposal_days: int) -> None:
-        """Issued as ``invoices.issue`` does, but due ``days`` ago and with a reserved number (module docstring); then
-        overdue as the sweep makes it, with the sweep's own alerts for this invoice."""
-        today = self.context.today
+    def _issue(self, client, invoice, number: str, *, issued_on: date) -> bool:
+        """Issued as ``invoices.issue`` does, but on ``issued_on`` and with a reserved number (module docstring)."""
         lines = invoices._lines_of(invoice)
         if not lines or invoice.total_minor < 0:
-            return
+            return False
         terms = invoices._payment_terms(invoice)
         invoice.number = number
-        invoice.due_on = today - timedelta(days=days)
-        invoice.issued_on = invoice.due_on - timedelta(days=terms)
+        invoice.issued_on = issued_on
+        invoice.due_on = issued_on + timedelta(days=terms)
         invoice.payment_terms_days = terms
         invoice.issued_by = self.context.actor
         invoice.issued_at = timezone.now()
@@ -229,11 +280,61 @@ class Command(BaseCommand):
         invoice.newer_data = False
         invoice.version += 1
         invoice.save()
+        return True
+
+    def _overdue(self, client, invoice, days: int, number: str, proposal_days: int) -> None:
+        """Issued due ``days`` ago (``_issue``); then overdue as the sweep makes it, with the sweep's own alerts for
+        this invoice."""
+        today = self.context.today
+        terms = invoices._payment_terms(invoice)
+        if not self._issue(client, invoice, number, issued_on=today - timedelta(days=days + terms)):
+            return
         invoice.status = Invoice.Status.OVERDUE
         invoice.version += 1
         invoice.save()
         overdue.raise_alerts(invoice, today=today, proposal_days=proposal_days)
         self.context.count("overdue invoices")
+
+    def _credit_note(self, client, invoice) -> None:
+        """A tenth of the seed's issued invoice, credited as ``invoices.credit`` does, with a reserved number (module
+        docstring). Once: the number is unique."""
+        # guard: unscoped-ok: the seed's own credit note, by its reserved number
+        if CreditNote.objects.filter(number=CREDIT_NOTE).exists():
+            return
+        amount = invoice.total_minor // 10
+        if amount <= 0:
+            return
+        today = self.context.today
+        reason = "Made-up credit: two days of downtime."
+        snapshot = invoices.canonical(
+            {
+                "schema": invoices.CREDIT_NOTE_SCHEMA,
+                "number": CREDIT_NOTE,
+                "issued_on": today.isoformat(),
+                "invoice": {"id": str(invoice.pk), "number": invoice.number},
+                "client": invoices._client_part(client),
+                "currency": invoice.currency,
+                "exponent": invoices.exponent(invoice.currency),
+                "amount_minor": amount,
+                "reason": reason,
+                "salt": invoices._salt(),
+            }
+        )
+        # guard: unscoped-ok: the seed's own credit note on its own issued invoice
+        CreditNote.objects.create(
+            invoice=invoice,
+            number=CREDIT_NOTE,
+            issued_on=today,
+            amount_minor=amount,
+            currency=invoice.currency,
+            reason=reason,
+            snapshot=snapshot,
+            snapshot_sha256=invoices.sha256_hex(snapshot),
+            issued_by=self.context.actor,
+        )
+        invoice.version += 1
+        invoice.save()
+        self.context.count("credit notes")
 
     def _missing(self) -> None:
         """The hourly check's warning (``monthly.check_missing``), opened for the seed's own clients only."""
