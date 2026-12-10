@@ -93,3 +93,16 @@ def test_the_catalog_endpoint_needs_features_manage(clock):
     by_key = {row["key"]: row for row in body["features"]}
     assert by_key["suspended_mode"]["choosable"] is False and by_key["ai_speaking"]["choosable"] is False
     assert by_key["exams"]["choosable"] is True and by_key["ai_speaking"]["requires"] == ["exams"]
+
+
+def test_three_modules_are_gated_from_v1_3_0_as_on_the_platform():
+    """The platform gates exams, online_sales and student_tracking from v1.3.0 (its flags PRs 5-7). A release at or
+    after it needs a confirmed features file before it deploys; an earlier one does not."""
+    from features.services import gating_keys
+
+    gated = {f.key: f.gated_since for f in catalog.FEATURES if f.gated_since}
+    assert gated == {"exams": "v1.3.0", "online_sales": "v1.3.0", "student_tracking": "v1.3.0"}
+    assert sorted(gating_keys("v1.3.0")) == ["exams", "online_sales", "student_tracking"]
+    assert sorted(gating_keys("v1.4.2")) == ["exams", "online_sales", "student_tracking"]
+    assert gating_keys("v1.2.0") == []
+    assert gating_keys("not-a-tag") == []
