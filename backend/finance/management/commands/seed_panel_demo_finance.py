@@ -10,7 +10,9 @@ Everything through finance's own services, with a step-up proof for each write t
 - invoices: a draft of the last closed month, and two overdue ones with their alerts (PR F6): one overdue a day
   (the "invoice overdue" warning, for ``finance.view`` holders and Owners) and one overdue past the Settings'
   proposal days (the suspension proposal, for Owners only); and for the first client (the Invoices tab, PR F7a) an
-  issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``);
+  issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``); and an issued one
+  of the fourth client with a commission line (its flat terms need no report), hidden from a reader without
+  ``clients.business_metrics``;
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
   month on), for the seed's clients only.
 
@@ -29,7 +31,7 @@ Not seeded, and why:
   service, then issued directly (``_overdue``: the one direct write here) as ``issue`` would, with dates in the past
   and a reserved number (``DEMO-SEED-0001``) instead of the counter's, and moved to overdue as the daily sweep does;
   their alerts come from the sweep's own step (``overdue.raise_alerts``), for those two invoices only. The issued and
-  the void one are issued the same way (``DEMO-SEED-0003``, ``DEMO-SEED-0004``);
+  the void ones are issued the same way (``DEMO-SEED-0003`` to ``DEMO-SEED-0005``);
 - a credit note through ``invoices.credit``: it takes the next number of the panel's credit note counter. The seed's
   one is written as ``credit`` writes it, with a reserved number (``DEMO-SEED-CN-0001``) instead;
 - monthly reports and their conflict (``/finance/conflicts/:id``): a report is accepted only when signed with the
@@ -214,12 +216,15 @@ class Command(BaseCommand):
     def _invoices(self) -> None:
         proposal_days = finance_settings.current().overdue_proposal_days
         rows = (
-            # client, period, what it becomes ("draft", "overdue", "issued", "void"), days overdue, the reserved number
+            # client, period, what it becomes, days overdue, the reserved number. "credited": issued, not yet due, with
+            # the credit note; the fourth client's has a commission line (flat terms need no report), which a reader
+            # without clients.business_metrics sees hidden
             ("01", months(self.month, -1), "draft", None, None),
             ("02", months(self.month, -1), "overdue", 1, f"{REFERENCE}0001"),
             ("01", months(self.month, -2), "overdue", proposal_days + 3, f"{REFERENCE}0002"),
-            ("01", months(self.month, -3), "issued", None, f"{REFERENCE}0003"),
+            ("01", months(self.month, -3), "credited", None, f"{REFERENCE}0003"),
             ("01", months(self.month, -4), "void", None, f"{REFERENCE}0004"),
+            ("04", months(self.month, -4), "issued", None, f"{REFERENCE}0005"),
         )
         for number, period, state, days, reserved in rows:
             client = self.clients.get(number)
@@ -238,7 +243,7 @@ class Command(BaseCommand):
                 )
                 self.context.count("invoices")
             if state == "draft" or invoice.number == reserved:  # a draft is all it needs, or issued by an earlier run
-                if state == "issued" and invoice.number == reserved:
+                if state == "credited" and invoice.number == reserved:
                     self._credit_note(client, invoice)
                 continue
             if not made:  # an invoice this run did not build and the seed did not number: someone's, left alone
@@ -246,9 +251,10 @@ class Command(BaseCommand):
                 continue
             if state == "overdue":
                 self._overdue(client, invoice, days, reserved, proposal_days)
-            elif state == "issued":
+            elif state in ("issued", "credited"):
                 # issued yesterday, so due within the payment terms: not overdue
-                if self._issue(client, invoice, reserved, issued_on=self.context.today - timedelta(days=1)):
+                issued = self._issue(client, invoice, reserved, issued_on=self.context.today - timedelta(days=1))
+                if issued and state == "credited":
                     self._credit_note(client, invoice)
             elif self._issue(client, invoice, reserved, issued_on=months(period, 1) + timedelta(days=2)):
                 self._prove(invoices.PURPOSE)

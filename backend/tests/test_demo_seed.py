@@ -355,6 +355,22 @@ def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
     assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
 
 
+def test_an_invoice_with_a_commission_line_shows_hidden_without_business_metrics(seeded, clock):
+    """The fourth client's issued invoice carries a commission line (flat terms): its total and line are shown to the
+    Owner, and hidden (``"commission": "hidden"``) from a ``finance.view`` holder without
+    ``clients.business_metrics``."""
+    from finance.models import Invoice
+
+    invoice = Invoice.objects.get(number="DEMO-SEED-0005")  # guard: unscoped-ok: test
+    assert invoice.status == Invoice.Status.ISSUED
+    shown = _get(seeded, f"finance/invoices/{invoice.pk}/")
+    assert shown["commission"] == "shown" and shown["total_minor"] and shown["snapshot"]
+    reader = sign_in(clock, "finance.only@example.test", {"finance.view": "all"})
+    hidden = _get(reader, f"finance/invoices/{invoice.pk}/")
+    assert hidden["commission"] == "hidden" and hidden["total_minor"] is None and hidden["snapshot"] is None
+    assert [line["amount_minor"] for line in hidden["lines"] if line["kind"] == "commission"] == [None]
+
+
 def test_the_seed_credit_note_and_void_go_through_the_audit_and_stay_once(seeded):
     """The void went through ``invoices.void`` and the reversal through ``payments.reverse`` (their audit events); the
     credit note is the seed's reserved number, never the panel's counter; a second run adds none of them again."""
