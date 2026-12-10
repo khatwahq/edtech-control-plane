@@ -170,6 +170,9 @@ class Prospect(BaseModel):
     converted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # set when the personal data was erased (§2.1, §2.7; PR C8 erases). The conversion refuses an erased prospect
+    # (409 ``prospect_erased``, PR C6).
+    erased_at = models.DateTimeField(null=True, blank=True)
     # contacts: AES-256-GCM under DATA_KEK, with a keyed digest each (crm.contacts). Never in an API list, the audit
     # log, a log line or a URL; the detail shows them masked, the reveal returns one, audited and throttled.
     phone_key_version = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -199,15 +202,22 @@ class Prospect(BaseModel):
                 | (~Q(stage_id=LOST) & Q(lost_reason__isnull=True) & Q(lost_at__isnull=True) & Q(lost_description="")),
                 name="crm_prospect_lost_fields",
             ),
+            # PR C6: the conversion sets the client, the time and the person together, exactly with the stage
+            # 'converted'; the unique converted_client (OneToOne) makes it one prospect per client (§3, §9.3)
             models.CheckConstraint(
-                condition=(Q(stage_id=WON) & Q(converted_client__isnull=False) & Q(converted_at__isnull=False))
+                condition=(
+                    Q(stage_id=WON)
+                    & Q(converted_client__isnull=False)
+                    & Q(converted_at__isnull=False)
+                    & Q(converted_by__isnull=False)
+                )
                 | (
                     ~Q(stage_id=WON)
                     & Q(converted_client__isnull=True)
                     & Q(converted_at__isnull=True)
                     & Q(converted_by__isnull=True)
                 ),
-                name="crm_prospect_converted_fields",
+                name="crm_prospect_converted_by_set",
             ),
             *(
                 models.CheckConstraint(condition=_sealed(field), name=f"crm_prospect_{field}_sealed")

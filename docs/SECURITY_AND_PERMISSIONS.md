@@ -1273,6 +1273,21 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   recoloured only (409 `system_stage`); one active open stage and one active lost reason always remain; every edit and
   the reorder name versions (428, 409 `stale_version`); the server makes every slug; the colour is a closed list.
 
+- **The conversion to a client** (PR C6, design/crm.md §3): `POST /api/crm/prospects/<id>/convert/` needs
+  `crm.manage` at a scope covering the prospect AND `clients.manage` (403 without either, before the body is read,
+  and again on the locked actor row). No step-up (CQ6: the typed slug is the confirmation); no undo (CQ5). One
+  transaction in the lock order (actor, prospect, then fleet's `Client` through `fleet.services.create_client` and
+  `add_contact`, so every fleet rule, its audit events and the registry sync apply as for a client made by hand),
+  inside `audit.batch()`. The prospect's version (428, 409 `stale_version`), then 409 `already_converted` (with the
+  client's id only for a caller holding a client reader permission), `prospect_erased`, `prospect_lost` (recorded as
+  refused); fleet's 409 `slug_taken` writes nothing. Twice is refused by the row lock and the version, and by the
+  database (the unique `converted_client`; the check: client, time and person set exactly on `converted`). Audited as
+  `crm.prospect_converted` (`client_id`, `contact_copied`, `from_stage`). The copied contact is plain, as every
+  `ClientContact` is today (§2.6 of the note). A converted prospect names and links its client (`converted_client`,
+  `converted_client_name` on the sheet) only to a caller who may see clients. `GET
+  /api/crm/prospects/by-client/<client id>/` ("Sales history", CRM readers) answers the prospect through `for_user`,
+  404 when there is none or it is not the caller's to see.
+
 ### 6.2t As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
 
 docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, notes and follow-ups follow their prospect.

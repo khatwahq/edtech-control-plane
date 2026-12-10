@@ -7,7 +7,9 @@
     "server": {"from": "servers/?search=demo-", "field": "id"},
     "status_server": {"from": "servers/?search=demo-bluebird-1", "field": "id"},
     "deployment": {"from": "deployments/", "field": "id"},
-    "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"}
+    "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"},
+    "converted_prospect": {"from": "crm/prospects/?stage=converted&search=Sample Prospect 19", "field": "id"},
+    "converted_client": {"from": "clients/?search=sample-client-06", "field": "id"}
   },
   "routes": {
     "/login": {"exempt": "signed out: the sign-in form"},
@@ -30,7 +32,8 @@
         "releases": {"page": "/clients?client={client}&tab=releases", "api": ["releases/"]},
         "package": {"page": "/clients?client={client}&tab=package", "api": [{"path": "clients/{client}/package/", "check": ["chosen_package"]}, "features/packages/"]},
         "features-file": {"exempt": "a features file is signed by the signer with SIGN_KEK, which a local demo does not hold; the tab shows the chosen set and an empty file list"},
-        "deployments": {"page": "/clients?client={client}&tab=deployments", "api": ["clients/{client}/deployments/"]}
+        "deployments": {"page": "/clients?client={client}&tab=deployments", "api": ["clients/{client}/deployments/"]},
+        "sales-history": {"page": "/clients?client={converted_client}", "note": "the header's Sales history link (PR C6): the lead the client was converted from", "api": ["crm/prospects/by-client/{converted_client}/"]}
       }
     },
     "/servers": {
@@ -76,7 +79,8 @@
       "tabs": {
         "history": {"page": "/crm/leads/{prospect}?tab=history", "api": ["crm/prospects/{prospect}/timeline/"]},
         "follow-ups": {"page": "/crm/leads/{prospect}?tab=follow-ups", "api": ["crm/prospects/{prospect}/follow-ups/"]},
-        "notes": {"page": "/crm/leads/{prospect}?tab=notes", "api": ["crm/prospects/{prospect}/timeline/?kind=note"]}
+        "notes": {"page": "/crm/leads/{prospect}?tab=notes", "api": ["crm/prospects/{prospect}/timeline/?kind=note"]},
+        "converted": {"page": "/crm/leads/{converted_prospect}", "note": "a converted lead (PR C6): Converted to its client, with the link", "api": [{"path": "crm/prospects/{converted_prospect}/", "check": ["converted_client", "converted_client_name", "converted_at"]}]}
       }
     },
     "/crm/follow-ups": {

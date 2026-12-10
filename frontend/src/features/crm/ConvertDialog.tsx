@@ -1,0 +1,162 @@
+import { ArrowRightLeft, Building2, CircleCheck, FileSignature } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { Link } from "react-router";
+
+import { financeReaders } from "@/components/layout/navigation";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { hasPermission } from "@/features/auth/permissions";
+import { useMe } from "@/features/auth/useMe";
+import { clientContractsPath } from "@/features/finance/financeApi";
+import { clientPagePath } from "@/features/fleet/clientPath";
+import { CLIENT_SLUG_HINT, CLIENT_SLUG_MAX, clientSlugError } from "@/features/fleet/clientSlug";
+import type { ApiError } from "@/lib/api/errors";
+import { fieldErrors } from "@/lib/api/errorMessages";
+
+import { convertErrorText } from "./codes";
+import { type ProspectDetail, useConvertProspectMutation } from "./crmApi";
+
+/** The client a converted lead became, as the refusal or the answer names it. */
+function ClientLinks({ clientId, name }: { clientId: string; name?: string }) {
+  const me = useMe();
+  const readsFinance = financeReaders.some((key) => hasPermission(me, key));
+  return (
+    <div className="flex flex-wrap gap-3">
+      {readsFinance && (
+        <Button asChild>
+          <Link to={clientContractsPath(clientId)} className="space-x-2">
+            <FileSignature className="h-4 w-4" aria-hidden="true" /><span>Record the contract</span>
+          </Link>
+        </Button>
+      )}
+      <Button asChild variant={readsFinance ? "outline" : "default"}>
+        <Link to={clientPagePath(clientId)} className="space-x-2">
+          <Building2 className="h-4 w-4" aria-hidden="true" /><span>{name ? `Open ${name}` : "Open the client"}</span>
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Convert to client (PR C6; docs/design/crm.md §3, §6): the Deal CRM's "Create deal" from a lead
+ * (`pages/deals/CreateDeal.tsx`), reduced to the panel's form dialog. It says what will be created (a customer client
+ * in UAT) and what stays on the lead; the client's name is prefilled from the brand (else the lead's name); the slug
+ * is typed, checked as fleet checks it, and is also the confirmation (no step-up, CQ6); "Copy the contact" is on by
+ * default. Convert is disabled while the request runs, so a double click sends one request (the server refuses a
+ * second anyway: §9.3). No undo (CQ5).
+ *
+ * Success: links to the new client's finance page ("Record the contract", for finance readers) and to the client.
+ */
+export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
+  const [open, setOpen] = useState(false);
+  const start = () => ({ name: prospect.brand_name || prospect.name, slug: "", copy: true });
+  const [draft, setDraft] = useState(start);
+  const [version, setVersion] = useState(prospect.version);
+  const [error, setError] = useState<unknown>(null);
+  const [done, setDone] = useState<{ clientId: string; name: string } | null>(null);
+  const [convert, state] = useConvertProspectMutation();
+  const slugError = clientSlugError(draft.slug);
+  const fields = fieldErrors(error);
+  const busy = state.isLoading;
+  const ready = Boolean(draft.name.trim()) && Boolean(draft.slug) && !slugError;
+  const convertedTo = (error as Partial<ApiError> | null)?.code === "already_converted" ? (error as ApiError).client_id : undefined;
+
+  function reset(next: boolean) {
+    if (next) { setDraft(start()); setVersion(prospect.version); setDone(null); }
+    setError(null);
+    setOpen(next);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !ready) return;
+    setError(null);
+    const name = draft.name.trim();
+    const result = await convert({ id: prospect.id, version, slug: draft.slug, name, copy_contact: draft.copy });
+    if (result.error) {
+      setError(result.error);
+      const stale = result.error as Partial<ApiError>;
+      if (stale.code === "stale_version" && typeof stale.version === "number") setVersion(stale.version);
+      return;
+    }
+    setDone({ clientId: result.data.client, name });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={reset}>
+      <DialogTrigger asChild>
+        <Button className="space-x-2"><ArrowRightLeft className="h-4 w-4" aria-hidden="true" /><span>Convert to client</span></Button>
+      </DialogTrigger>
+      {open && (
+        <DialogContent className="sm:max-w-[625px] max-h-[90vh] flex flex-col">
+          {done ? (
+            <>
+              <DialogHeader><DialogTitle>{prospect.name} is now a client</DialogTitle></DialogHeader>
+              <DialogDescription>
+                {done.name} was created as a customer client in UAT. The lead stays converted and keeps its history.
+              </DialogDescription>
+              <div role="status" className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-gray-800">
+                <CircleCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-green-600" aria-hidden="true" />
+                <p>No contract was recorded: the price and terms belong to the client's finance page.</p>
+              </div>
+              <DialogFooter className="sm:justify-between gap-3">
+                <ClientLinks clientId={done.clientId} name={done.name} />
+                <Button variant="outline" onClick={() => reset(false)}>Close</Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader><DialogTitle>Convert {prospect.name} to a client</DialogTitle></DialogHeader>
+              <DialogDescription>
+                This creates a new customer client in UAT, active, that stops updates when its support ends. It can't be undone:
+                a mistake is fixed by archiving the client.
+              </DialogDescription>
+              <form className="flex min-h-0 flex-1 flex-col gap-4" onSubmit={submit} aria-label="Convert to client">
+                <div className="grid min-h-0 flex-1 gap-2 space-y-2 overflow-y-auto -mx-1 px-1 py-2">
+                  <Field label="Client name" hint="Prefilled from the lead's brand. You can change it here or later.">
+                    <Input required maxLength={200} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+                  </Field>
+                  <FormError message={fields.name?.join(" ")} />
+                  <Field label="Slug" hint={`${CLIENT_SLUG_HINT} Typing it confirms the conversion.`}>
+                    <Input required maxLength={CLIENT_SLUG_MAX} dir="ltr" autoComplete="off" spellCheck={false} placeholder="sample-teacher"
+                      aria-invalid={slugError || fields.slug ? true : undefined} value={draft.slug}
+                      onChange={(event) => setDraft({ ...draft, slug: event.target.value.trim() })} />
+                  </Field>
+                  <FormError message={slugError ?? fields.slug?.join(" ")} />
+                  <div className="flex items-start gap-2 pt-2">
+                    <Checkbox id="crm-convert-copy-contact" className="mt-0.5" checked={draft.copy}
+                      onCheckedChange={(checked) => setDraft({ ...draft, copy: checked === true })} />
+                    <div className="grid gap-1">
+                      <Label htmlFor="crm-convert-copy-contact">Copy the contact to the client</Label>
+                      <p className="text-sm text-muted-foreground">
+                        The lead's name, phone (or WhatsApp when there is no phone) and email, as the client's Teacher contact.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
+                    <p className="font-medium text-gray-900">What stays on the lead</p>
+                    <p className="mt-1">
+                      Its history, activities, follow-ups, notes, source and subject. Open follow-ups stay open. The client's page
+                      shows them as Sales history.
+                    </p>
+                  </div>
+                </div>
+                <FormError message={error && !Object.keys(fields).length ? convertErrorText(error) : null} />
+                {convertedTo && <ClientLinks clientId={convertedTo} />}
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => reset(false)}>Cancel</Button>
+                  <Button type="submit" disabled={busy || !ready || Boolean(convertedTo)}>{busy ? "Converting…" : "Convert"}</Button>
+                </DialogFooter>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}

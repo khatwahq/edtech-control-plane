@@ -13,6 +13,7 @@ export const CRM_REFUSAL_TEXT: Record<string, string> = {
   duplicate_contact: "A lead with this phone number or email address already exists. Ask someone who can see every lead to find it.",
   already_converted: "This lead is converted: its stage is final.",
   prospect_lost: "This lead is lost. Reopen it first.",
+  prospect_erased: "This lead's personal data was erased, so it can't be converted.",
   not_lost: "Only a lost lead can be reopened.",
   no_open_stage: "The pipeline has no active open stage. Ask an Owner to set the pipeline up.",
   followup_closed: "This follow-up is already done or cancelled.",
@@ -22,6 +23,28 @@ export const CRM_REFUSAL_TEXT: Record<string, string> = {
   version_required: "This page is out of date. Reload it and try again.",
   throttled: "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.",
 };
+
+/**
+ * Every code the conversion (PR C6, backend crm/services.py `convert`, and fleet's `create_client` and `add_contact`
+ * inside it) refuses with, in the words the Convert dialog shows; a test reads those files. They come before the CRM's
+ * general words (crmErrorText): the conversion needs a client permission too, and a slug is fleet's.
+ */
+export const CONVERT_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "Converting needs both the permission to manage this lead and the permission to manage clients.",
+  slug_taken: "Another client already has this slug. Nothing was created: choose another slug.",
+  already_converted: "This lead is already converted, so nothing was created.",
+  prospect_lost: "This lead is lost, so it can't be converted. Reopen it first.",
+  prospect_erased: "This lead's personal data was erased, so it can't be converted.",
+  archived: "The new client was archived meanwhile, so nothing was created. Reload the page.",
+  not_found: "This lead no longer exists, or it is no longer assigned to you. Reload the page.",
+  stale_version: "Someone else changed this lead meanwhile, so nothing was created. Check it and convert again.",
+  version_required: "This page is out of date. Reload it and try again.",
+};
+
+export function convertErrorText(error: unknown): string {
+  const code = (error as Partial<ApiError> | null)?.code;
+  return code && Object.hasOwn(CONVERT_REFUSAL_TEXT, code) ? CONVERT_REFUSAL_TEXT[code]! : crmErrorText(error);
+}
 
 /**
  * Every code the Pipeline settings' API refuses a write with (backend crm/pipeline.py), in plain words; a test reads
