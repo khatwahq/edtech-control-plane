@@ -256,6 +256,35 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
     assert "payment (DEMO-SEED-PAY-0002)" in out
 
 
+def test_a_person_voiding_the_seed_invoices_leaves_the_next_run_with_nothing_to_do(seeded, clock):
+    """Every invoice the seed numbered, voided by a person: the next run neither builds the month again nor reuses the
+    number (Invoice.number is unique), and leaves the void rows as they are."""
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from finance.models import Invoice
+
+    numbered = ("DEMO-SEED-0001", "DEMO-SEED-0002", "DEMO-SEED-0003", "DEMO-SEED-0005")
+    for number in ("DEMO-SEED-0001", "DEMO-SEED-0002", "DEMO-SEED-0005"):  # through the service, as a person does
+        invoice = Invoice.objects.get(number=number)  # guard: unscoped-ok: test
+        cache.clear()  # the step-up throttle is tested in tests/accounts
+        seeded.step_up(clock, "finance.invoice")
+        body = {"version": invoice.version, "reason": "Sent to the wrong address", "reason_code": "issued_in_error"}
+        response = seeded.send("post", f"/api/finance/invoices/{invoice.pk}/void/", body)
+        assert response.status_code == 200, (number, response.content)
+    # DEMO-SEED-0003 holds the seed's credit note, so the service refuses to void it: set aside as the void it would be
+    credited = Invoice.objects.get(number="DEMO-SEED-0003")  # guard: unscoped-ok: test
+    credited.status, credited.voided_at, credited.void_reason = "void", timezone.now(), "test"
+    credited.save()
+    voided = list(Invoice.objects.filter(number__in=numbered).order_by("number"))  # guard: unscoped-ok: test
+    assert [invoice.status for invoice in voided] == ["void"] * 4
+    before, rows = counts(), snapshot(voided)
+    out = run() + run()  # no IntegrityError on a reused number
+    assert snapshot(voided) == rows
+    assert counts() == before
+    assert "nothing new" in out
+
+
 def test_the_seed_session_is_revoked_and_staff_cannot_sign_in(seeded):
     from accounts.models import StaffUser, UserSession
 

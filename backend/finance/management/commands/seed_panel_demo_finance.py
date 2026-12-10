@@ -230,9 +230,18 @@ class Command(BaseCommand):
             client = self.clients.get(number)
             if client is None:
                 continue
-            # guard: unscoped-ok: the seed's own void invoice of the month, by its reserved number
-            if state == "void" and Invoice.objects.filter(client=client, period=period, number=reserved).exists():
-                continue  # voided by an earlier run: the month is free, and a void invoice is never changed
+            if reserved is not None:
+                # guard: unscoped-ok: the seed's own invoice of the month, by its reserved number, in any state
+                own = Invoice.objects.filter(client=client, period=period, number=reserved).first()
+                if own is not None:  # numbered by an earlier run: kept as it is, never built or numbered again
+                    void = Invoice.Status.VOID
+                    if own.status != void:
+                        if state == "credited":
+                            self._credit_note(client, own)
+                    # guard: unscoped-ok: another invoice of the month, once a person voided the seed's own
+                    elif Invoice.objects.filter(client=client, period=period).exclude(status=void).exists():
+                        self.context.skipped.append(f"invoice ({client.name}, {period:%Y-%m})")
+                    continue
             # guard: unscoped-ok: the seed's own client's invoice of the month
             invoice = Invoice.objects.filter(client=client, period=period).exclude(status=Invoice.Status.VOID).first()
             made = invoice is None
@@ -242,9 +251,7 @@ class Command(BaseCommand):
                     self.context.actor, client_id=client.pk, period=period, request=self.context.request
                 )
                 self.context.count("invoices")
-            if state == "draft" or invoice.number == reserved:  # a draft is all it needs, or issued by an earlier run
-                if state == "credited" and invoice.number == reserved:
-                    self._credit_note(client, invoice)
+            if state == "draft":  # a draft is all it needs
                 continue
             if not made:  # an invoice this run did not build and the seed did not number: someone's, left alone
                 self.context.skipped.append(f"invoice ({client.name}, {period:%Y-%m})")
