@@ -381,6 +381,10 @@ DEPLOYMENTS = (
 DONE_STEPS = ("preflight", "pull", "backup", "migrate", "switch", "verify")
 
 
+# The engine's own dry-run codes (deployments.exitmap): a passed dry-run, and deploy.sh's failed preflight (exit 4)
+DRY_RUN_OK, DRY_RUN_FAILED = "dry_run_ok", "preflight"
+
+
 def _deployments(context: Context, clients: dict, servers: dict, found: dict[str, Release]) -> None:
     """Finished deployments, written directly (see the module docstring): a job each, done, with its steps."""
     now = timezone.now()
@@ -412,11 +416,11 @@ def _deployments(context: Context, clients: dict, servers: dict, found: dict[str
             from_version=from_version,
             expected_version=tag if ran else "",
             dry_run_at=at + timedelta(minutes=2),
-            dry_run_result="ok" if state != Deployment.State.DRY_RUN_FAILED else "disk_low",
+            dry_run_result=DRY_RUN_OK if state != Deployment.State.DRY_RUN_FAILED else DRY_RUN_FAILED,
             exit_status=(0 if state == Deployment.State.VERIFIED else 3) if ran else None,
             result=state if ran else "",
             running_version=tag if state == Deployment.State.VERIFIED else from_version,
-            refusal="" if ran or state != Deployment.State.DRY_RUN_FAILED else "disk_low",
+            refusal="" if ran or state != Deployment.State.DRY_RUN_FAILED else DRY_RUN_FAILED,
             started_at=at + timedelta(minutes=5) if ran else None,
             finished_at=at + timedelta(minutes=12) if ran else None,
             settled_at=at + timedelta(minutes=12 if ran else 31),
@@ -439,6 +443,11 @@ def _deployments(context: Context, clients: dict, servers: dict, found: dict[str
                 duration_ms=1200 * seq,
             )
         context.count("deployments")
+    # guard: unscoped-ok: the seed's own deployments, by their job's mark: the codes an earlier seed wrote by mistake
+    own = Deployment.objects.filter(job__reason__endswith=MARK)
+    own.filter(dry_run_result="ok").update(dry_run_result=DRY_RUN_OK)
+    own.filter(dry_run_result="disk_low").update(dry_run_result=DRY_RUN_FAILED)
+    own.filter(refusal="disk_low").update(refusal=DRY_RUN_FAILED)
 
 
 def _acknowledge(context: Context) -> None:

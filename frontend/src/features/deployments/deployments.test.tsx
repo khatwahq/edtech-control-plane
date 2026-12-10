@@ -355,6 +355,36 @@ describe("The deployment page", () => {
     expect(checks.getAllByText(": warning").length).toBe(1);
   });
 
+  it("says how many warnings the passed checks carry, pluralised", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", backup_unverified_no_agent: true })).handler);
+    const card = within((await screen.findByRole("list", { name: "Pre-checks" })).parentElement!);
+    expect(card.getByText(/^Every check passed \(1 warning\) when this deployment was requested\./)).toBeInTheDocument();
+  });
+
+  it("says only that every check passed when there is no warning", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
+    const card = within((await screen.findByRole("list", { name: "Pre-checks" })).parentElement!);
+    expect(card.getByText(/^Every check passed when this deployment was requested\./)).toBeInTheDocument();
+    expect(card.queryByText(/warning/)).toBeNull();
+  });
+
+  it("a passed dry-run reads as success, never as a refusal", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", dry_run_result: "dry_run_ok" })).handler);
+    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
+    const result = card.getByText("The dry-run passed: deploy.sh's plan is below.").closest("p")!;
+    expect(result).toHaveAttribute("data-dry-run", "passed");
+    expect(result).toHaveClass("text-green-800");
+    expect(card.queryByText(/Refused or stopped/)).toBeNull();
+  });
+
+  it("a failed dry-run reads as a stop", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "dry_run_failed", dry_run_result: "preflight", confirm_until: null })).handler);
+    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
+    const result = card.getByText("deploy.sh's preflight failed (exit 4). Nothing changed.").closest("p")!;
+    expect(result).toHaveAttribute("data-dry-run", "stopped");
+    expect(result).toHaveClass("text-red-700");
+  });
+
   it("an update with the agent passes the backup line", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
     const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));

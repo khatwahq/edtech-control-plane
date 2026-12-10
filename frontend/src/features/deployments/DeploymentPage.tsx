@@ -99,11 +99,13 @@ function CheckLine({ status, name, detail }: { status: "passed" | "failed" | "sk
 
 function Checklist({ row }: { row: Deployment }) {
   const failedHere = row.refusal && CHECKS.some((check) => check.codes.includes(row.refusal));
+  const warnings = CHECKS.filter((check) => !(row.refusal && check.codes.includes(row.refusal)) && check.warn?.(row)).length;
+  const counted = warnings ? ` (${warnings} ${warnings === 1 ? "warning" : "warnings"})` : "";
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        Every check passed when this deployment was requested. They run again at the confirmation, at the run, and in the
-        SSH worker just before it connects.
+        Every check passed{counted} when this deployment was requested. They run again at the confirmation, at the run,
+        and in the SSH worker just before it connects.
       </p>
       <ul aria-label="Pre-checks" className="divide-y divide-border rounded-lg border border-border bg-white">
         {CHECKS.map((check) => {
@@ -119,6 +121,18 @@ function Checklist({ row }: { row: Deployment }) {
         )}
       </ul>
     </div>
+  );
+}
+
+/** The dry-run's result: a pass reads as success (green, the plan is the step list below), anything else as a stop. */
+function DryRunResult({ code }: { code: string }) {
+  const passed = code === "dry_run_ok";
+  const Icon = passed ? CheckCircle2 : XCircle;
+  return (
+    <p className={cn("flex items-start gap-2 text-sm", passed ? "text-green-800" : "text-red-700")} data-dry-run={passed ? "passed" : "stopped"}>
+      <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", passed ? "text-green-700" : "text-red-700")} />
+      <span>{describeCode(code)}</span>
+    </p>
   );
 }
 
@@ -342,7 +356,7 @@ function Body({ row }: { row: Deployment }) {
           {row.state === "dry_running" && !row.dry_run_result ? (
             <p className="text-sm text-gray-700">The dry-run is running on the server. It changes nothing.</p>
           ) : row.dry_run_result ? (
-            <p className={cn("text-sm", row.dry_run_result === "dry_run_ok" ? "text-gray-900" : "text-red-700")}>{describeCode(row.dry_run_result)}</p>
+            <DryRunResult code={row.dry_run_result} />
           ) : (
             <p className="text-sm text-muted-foreground">No dry-run ran.</p>
           )}

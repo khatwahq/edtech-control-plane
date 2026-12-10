@@ -349,6 +349,14 @@ def test_a_uat_client_has_a_server_without_the_agent_and_a_release_to_offer(seed
     assert server["status"] == "provisioned"
 
 
+def test_the_seeded_dry_runs_carry_the_engine_own_codes(seeded):
+    """A passed dry-run is ``dry_run_ok`` and a failed one an exit-map code: never a code the page would show as a
+    refusal of its own (``Refused or stopped: ok``)."""
+    rows = _get(seeded, "deployments/")["results"]
+    results = {row["dry_run_result"] for row in rows}
+    assert results == {"dry_run_ok", "preflight"}  # preflight: deploy.sh's exit 4 (deployments.exitmap)
+
+
 # --- the map follows the router --------------------------------------------------------------------------------------
 
 
