@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cost_views, invoice_views, payment_views, views
+from . import cost_views, invoice_views, payment_views, revenue_views, views
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -68,4 +68,7 @@ urlpatterns = [
         invoice_views.ProposalDismissView.as_view(),
         name="finance-proposal-dismiss",
     ),
+    # the revenue dashboard (PR F8): read-only; the monthly exchange rates: append-only, a new rate replaces the old
+    path("finance/revenue/", revenue_views.RevenueView.as_view(), name="finance-revenue"),
+    path("finance/fx-rates/", revenue_views.FxRatesView.as_view(), name="finance-fx-rates"),
 ]

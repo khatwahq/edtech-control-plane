@@ -107,7 +107,10 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
 - It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
   finished deployments, roles and five staff users, leads, follow-ups, the pipeline, contracts, payments and
   invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
-  overdue past the proposal days (the suspension proposal, for Owners only). The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  overdue past the proposal days (the suspension proposal, for Owners only). For the revenue dashboard (PR F8) it adds
+  12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and one month's exchange rate
+  (EUR to EGP, the last closed month). Payments carry no invoice link yet, so the daily overdue sweep will later mark
+  those past-due history invoices overdue and raise their alerts, as it would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is

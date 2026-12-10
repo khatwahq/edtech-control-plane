@@ -698,7 +698,7 @@ Added after review:
 | `finance.view` (a client's contract, plan and commission terms, and its payments (F4); invoices later; never its sales without `clients.business_metrics`) | all | |
 | `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |
 | `finance.record_payment` (record a payment or a refund, or reverse one; reads payments back) | all | |
-| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; reserved until F8) | all | |
+| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
@@ -1138,7 +1138,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 | add a version (`POST …/<id>/versions/`) | `finance.manage` + step-up | the contract's version (428 `version_required`, 409 `stale_version`); a start strictly after the newest version's (409 `version_overlap`); not an ended contract (409 `contract_ended`) |
 | end a contract (`POST …/<id>/end/`) | `finance.manage` + step-up | the contract's version; a reason; once (409 `already_ended`); on or after the newest version's start (400 `ends_before_version`) |
 
-- `finance.record_payment` and `finance.revenue` are registered and **reserved** (F4, F8): no code uses them yet.
+- `finance.record_payment` and `finance.revenue` were registered here and reserved; F4 and F8 use them.
 - `finance.manage` is **dangerous**: a grant waits 24 h, losing it ends the holder's sessions, and every write needs a
   fresh step-up (single use, spent only on a write that would happen). A refusal (403) is audited as refused.
 - **Append-only.** Versions and commission terms are never updated or deleted (model, queryset and database triggers);
@@ -1200,7 +1200,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **No float** in the cost history or in `finance` (guard tests); one rounding per month row, `ROUND_HALF_UP`.
 - **Audit**: the cost endpoint keeps `servers.cost_updated` (field names only); the computation records
   `finance.cost_months_computed` (the month and the number of rows, never an amount).
-- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4).
+- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4). PR F8 (§6.2za) builds the entry.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
@@ -1474,6 +1474,25 @@ table `finance_proposaldismissal` (finance migration 0013).
   import-linter contract forbids any import chain, direct or indirect, from `finance` to `features.suspension`,
   `features.signer` and the features code that drives them (tested against the real import graph). An Owner who
   agrees uses the client's Suspend action (PR 3i) with `clients.suspend`, a reason and a step-up.
+
+### 6.2za As built in PR F8 (finance: the revenue dashboard and the monthly exchange rates; design/finance.md §6, §1.7)
+
+No new env key. `finance.revenue` is no longer reserved. New step-up purpose `finance.fx`; finance migration 0014 makes
+`finance_fxrate` append-only (triggers on UPDATE, DELETE, TRUNCATE).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| the revenue dashboard (`GET /api/finance/revenue/`) | `finance.revenue` **and** `clients.business_metrics` (403 without either, before anything is read) | the cost, margin and per-provider values, and the unassigned row, only with `servers.costs` too: without it the answer has **no such field** (not hidden in the browser; margin minus revenue would give the cost) and no cost or rate is read |
+| list the rates (`GET /api/finance/fx-rates/`, `?month=YYYY-MM`) | `finance.view` or `finance.manage`, through `for_user` | — |
+| enter a month's rate (`POST /api/finance/fx-rates/`) | `finance.manage` + step-up `finance.fx` | checked first (403, audited); closed input; the rate a decimal **string** (a JSON number is a 400), above zero, at most 10 significant digits and 10 decimals (400 `invalid_rate`); a month up to the current one (400 `month_in_future`); two different ISO codes (400 `same_currency`, `invalid_currency`); the rate it replaces (428 `version_required` without `replaces`, 409 `stale_version` when another rate is newest) |
+
+- **Read-only numbers.** Revenue is issued invoices minus credit notes, each by the month it was issued; void invoices
+  and their credit notes are left out; payments never change it. Sums run in the database on integer minor units.
+- **Append-only rates.** A change is a new row; the newest of a (month, from, to) wins; the model, its queryset and the
+  triggers refuse an update or a delete.
+- **Audit**: `finance.fx_rate_set` (the rate's id, the id it replaced, the month and the two currencies; **never the
+  rate**). Reading the dashboard is not audited.
+- **Nothing leaves the page** (decision 22): no export, copy or print; the charts are drawn in the page.
 
 ### 6.3 Default roles at first install (4)
 

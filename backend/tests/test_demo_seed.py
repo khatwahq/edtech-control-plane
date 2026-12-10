@@ -210,7 +210,12 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
 
     from finance.models import Invoice, Payment
 
-    ours = list(Invoice.objects.filter(number__startswith="DEMO-SEED-").order_by("number"))  # guard: unscoped-ok
+    # the two overdue ones (the revenue history's issued invoices, ``DEMO-SEED-H..``, are another test's)
+    ours = list(  # guard: unscoped-ok: test
+        Invoice.objects.filter(number__startswith="DEMO-SEED-")
+        .exclude(number__startswith="DEMO-SEED-H")
+        .order_by("number")
+    )
     assert len(ours) == 2
     now = timezone.now()
     # the seed's two are set aside (void, as a person voids one), so the month is free for someone else's invoice
@@ -365,6 +370,34 @@ def test_overdue_invoices_raise_the_warning_for_finance_and_the_proposal_for_own
     # the seed's roles carry the same split, for the people the main session signs in for the shots
     roles = {role.name: set(role.grants.values_list("permission", flat=True)) for role in Role.objects.all()}
     assert "finance.view" in roles["Sample Finance"] and "finance.view" not in roles["Sample Support"]
+
+
+def test_the_revenue_dashboard_has_twelve_months_of_revenue_and_cost_and_one_rate(seeded):
+    """PR F8: issued history for the seed's clients, each seed server's cost per month, one month's rate (EUR to EGP,
+    the last closed month): there the margin is converted, elsewhere it says "no rate". Only the seed's own rows."""
+    from finance.models import FxRate, Invoice, ServerCostMonth
+    from finance.server_costs import last_closed_month
+
+    body = _get(seeded, "finance/revenue/")
+    assert len(body["months"]) == 12 and body["columns"] == ["revenue", "cost", "margin"]
+    rows = {row["client"]["name"]: row for row in body["clients"] if row["client"]}
+    first, second = rows["Sample Client 01"], rows["Sample Client 02"]
+    with_revenue = [cell for cell in first["months"] if cell["revenue"]]
+    assert len(with_revenue) >= 11 and all(a["currency"] == "EGP" for c in with_revenue for a in c["revenue"])
+    assert all(cell["cost"] for cell in first["months"])
+    last = f"{last_closed_month():%Y-%m}"
+    # revenue in EGP and cost in EUR: "no rate" in every month with both but the last closed one
+    assert {cell["margin"]["state"] for cell in with_revenue if cell["month"] != last} == {"no_rate"}
+    (latest,) = [cell for cell in second["months"] if cell["month"] == last]
+    assert latest["revenue"] and latest["margin"]["state"] == "ok" and latest["margin"]["converted"] is True
+    assert any(row["client"] is None for row in body["clients"])  # the unassigned server's cost
+    assert body["providers"] and body["payments_linked"] is False
+    history = Invoice.objects.filter(number__startswith="DEMO-SEED-H")  # guard: unscoped-ok: test
+    assert history.count() >= 20 and set(history.values_list("status", flat=True)) == {"issued"}
+    rates = FxRate.objects.filter(source_note__startswith="DEMO-SEED")  # guard: unscoped-ok: test
+    assert [(r.from_currency, r.to_currency, r.month) for r in rates] == [("EUR", "EGP", last_closed_month())]
+    costs = ServerCostMonth.objects.all()  # guard: unscoped-ok: test
+    assert costs.exists() and set(costs.values_list("server__notes", flat=True)) == {panel_demo.MARK}
 
 
 def router_paths(source: str) -> set[str]:

@@ -215,3 +215,98 @@ export const conflictApi = api.injectEndpoints({
 });
 
 export const { useGetConflictQuery, useResolveConflictMutation } = conflictApi;
+
+/**
+ * The revenue dashboard (design/finance.md §6; backend finance/revenue.py). Read with `finance.revenue` AND
+ * `clients.business_metrics`. The cost, the margin and the per-provider cost come only with `servers.costs` as well:
+ * without it the answer has no such field at all (`columns` is `["revenue"]`), so the page never hides a number it
+ * was given. Amounts are integers of minor units per currency; two currencies are never added.
+ */
+export interface Amount {
+  currency: string;
+  amount_minor: number;
+  exponent: number;
+}
+
+/** A month's margin: in the client's revenue currency, converted with the month's rate entered by hand when needed. */
+export type Margin =
+  | { state: "ok"; currency: string; amount_minor: number; cost_minor: number; converted: boolean }
+  | { state: "no_rate"; currency: string; missing: string[] }
+  | { state: "several_currencies" };
+
+export interface RevenueCell {
+  month: string;
+  revenue: Amount[];
+  cost?: Amount[];
+  margin?: Margin | null;
+}
+
+export interface RevenueRow {
+  /** null: the unassigned row (inventory servers' cost; only with servers.costs). */
+  client: { id: string; name: string } | null;
+  months: RevenueCell[];
+  revenue_total: Amount[];
+  cost_total?: Amount[];
+}
+
+export interface MonthAmounts {
+  month: string;
+  amounts: Amount[];
+}
+
+export interface Revenue {
+  months: string[];
+  columns: ("revenue" | "cost" | "margin")[];
+  /** Always false until payments are linked to invoices: paid and outstanding are not shown apart. */
+  payments_linked: boolean;
+  clients: RevenueRow[];
+  fleet: { revenue: MonthAmounts[]; cost?: MonthAmounts[] };
+  providers?: { provider: string; months: MonthAmounts[]; total: Amount[] }[];
+}
+
+/** A month's exchange rate (backend finance/fx.py): how many `to_currency` one `from_currency` buys, a decimal string. */
+export interface FxRate {
+  id: string;
+  month: string;
+  from_currency: string;
+  to_currency: string;
+  rate: string;
+  source_note: string;
+  entered_by: { id: string; name: string };
+  entered_at: string;
+  /** The newest rate of its month and pair: the one the dashboard uses. */
+  current: boolean;
+}
+
+export interface FxRateInput {
+  month: string;
+  from_currency: string;
+  to_currency: string;
+  rate: string;
+  source_note: string;
+  /** The id of the current rate of the month and pair this one replaces; null when there is none. */
+  replaces: string | null;
+}
+
+export const revenueApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getRevenue: build.query<Revenue, void>({
+      query: () => "finance/revenue/",
+      providesTags: ["FxRates"],
+      extraOptions: { silent: true },
+    }),
+    getFxRates: build.query<{ results: FxRate[]; more: boolean }, void>({
+      query: () => "finance/fx-rates/",
+      providesTags: ["FxRates"],
+      extraOptions: { silent: true },
+    }),
+    /** finance.manage, with a fresh step-up (finance.fx) the base query asks for on its 403. */
+    createFxRate: build.mutation<FxRate, FxRateInput>({
+      query: (body) => ({ url: "finance/fx-rates/", method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error: ApiError | undefined) => (error && error.code !== "stale_version" ? [] : ["FxRates"]),
+    }),
+  }),
+});
+
+export const { useGetRevenueQuery, useGetFxRatesQuery, useCreateFxRateMutation } = revenueApi;

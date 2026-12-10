@@ -413,6 +413,17 @@ month; paid and outstanding shown apart), **server cost** (`ServerCostMonth` of 
 (revenue − cost, when both are in one currency). Fleet totals per currency, cost per provider. Inventory servers (no
 client) appear as their own "unassigned" row, so the fleet's cost is complete.
 
+**The rules the code fixes (PR F8, the Supervisor's answers of 10 Dec):**
+
+- an invoice counts in the month of its `issued_on`, while it is `issued` or `overdue`; a **void** invoice is left out;
+- a **credit note reduces the month it was issued in** (`CreditNote.issued_on`), not its invoice's month, as FQ3's
+  refunds reduce the month they are made in; a void invoice's credit notes are left out with it. A month can be
+  negative;
+- payments, refunds and reversals never change revenue (they are cash, not invoicing);
+- **paid and outstanding are not shown apart yet**: payments carry no invoice link (F4), so nothing can say which
+  invoice is paid. The page says "Paid / outstanding: not available until payments are linked to invoices." The
+  split waits for the owner's allocation decision; no client-level cash or balance rule is invented meanwhile.
+
 ### 6.2 Who may see it
 
 - The page and its API need **`finance.revenue`** (§7) **and** `clients.business_metrics` (decision 33: revenue per
@@ -429,6 +440,19 @@ Revenue is likely in the clients' currency and server cost in the provider's (de
 API (decision 18). Recommendation: show each currency apart, and compute a converted margin only from a **monthly rate
 entered by hand** (`FxRate`, §1.7, `finance.manage`, audited); a month without a rate shows "no rate" instead of a
 margin.
+
+**The rules the code fixes (PR F8):**
+
+- the margin is in the client's **revenue currency**; a month with revenue in two currencies has none ("several
+  currencies"); a month with cost only (the unassigned row) has it in the cost's currency;
+- a cost in another currency is converted with the month's **newest** rate **from the cost's currency to the revenue
+  currency**, in that exact direction only: a rate entered the other way round is never inverted. No such rate: the
+  month shows "no rate" (naming the currency) instead of a margin;
+- the converted cost is summed exactly and **rounded once per client and month**, `ROUND_HALF_UP` to the revenue
+  currency's minor unit (§9.5); margin = revenue − that cost, both integers;
+- a rate is entered with `finance.manage` and a fresh step-up (`finance.fx`), names the rate it replaces (428/409),
+  and is **append-only** (a change is a new row; the newest wins). The audit event `finance.fx_rate_set` carries the
+  ids, the month and the currencies, never the rate.
 
 ### 6.4 Nothing leaves the page
 
