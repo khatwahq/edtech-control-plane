@@ -338,6 +338,25 @@ def test_the_owner_has_follow_ups_overdue_due_today_and_upcoming(seeded):
     assert all(tabs[name] for name in ("overdue", "today", "upcoming")), tabs
 
 
+def test_a_uat_client_has_a_server_without_the_agent_and_a_release_to_offer(seeded):
+    """The deploy dialog's warning (GAP 9) shows in the demo: Sample Client 03 (uat) has a release it may receive and a
+    server in service that the agent never reported from."""
+    client = _get(seeded, "clients/?search=sample-client-03")["results"][0]
+    body = _get(seeded, f"clients/{client['id']}/deployments/")
+    server = _get(seeded, "servers/?search=sample-srv-03")["results"][0]
+    assert [row["tag"] for row in body["eligible_releases"]] == ["v1.9.0"]
+    assert body["server_warnings"] == {server["id"]: ["backup_unverified_no_agent"]}
+    assert server["status"] == "provisioned"
+
+
+def test_the_seeded_dry_runs_carry_the_engine_own_codes(seeded):
+    """A passed dry-run is ``dry_run_ok`` and a failed one an exit-map code: never a code the page would show as a
+    refusal of its own (``Refused or stopped: ok``)."""
+    rows = _get(seeded, "deployments/")["results"]
+    results = {row["dry_run_result"] for row in rows}
+    assert results == {"dry_run_ok", "preflight"}  # preflight: deploy.sh's exit 4 (deployments.exitmap)
+
+
 # --- the map follows the router --------------------------------------------------------------------------------------
 
 

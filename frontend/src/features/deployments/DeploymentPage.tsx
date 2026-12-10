@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronRight, CircleDashed, Clock, Info, MinusCircle, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleDashed, Clock, Info, MinusCircle, TriangleAlert, XCircle } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -19,7 +19,7 @@ import { useMe } from "@/features/auth/useMe";
 import { formatExact } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
-import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, STATE_INFO, describeCode } from "./codes";
+import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, STATE_INFO, WARNING_TEXT, describeCode } from "./codes";
 import { LiveGateNote } from "./DeployDialog";
 import {
   type Deployment,
@@ -40,7 +40,13 @@ const SESSION_MATTERS = new Set(["awaiting_confirmation", "approved", "queued"])
  * once every check passed at the request; a later refusal (at confirmation, at the run, or the worker's re-check) is
  * recorded in `refusal` and marks its own line.
  */
-const CHECKS: { name: string; codes: string[]; skip?: (row: Deployment) => string | null }[] = [
+const CHECKS: {
+  name: string;
+  codes: string[];
+  skip?: (row: Deployment) => string | null;
+  /** A pre-check warning the deployment went ahead with: shown instead of a pass (GAP 9). */
+  warn?: (row: Deployment) => string | null;
+}[] = [
   { name: "The client may receive updates", codes: ["client_archived", "client_suspended", "support_ended_policy_stop"] },
   { name: "Your deploy permission for the client's stage", codes: ["permission_denied", "live_gate_closed", "reader_required"] },
   {
@@ -58,6 +64,9 @@ const CHECKS: { name: string; codes: string[]; skip?: (row: Deployment) => strin
     name: "The server is up and has a fresh nightly backup",
     codes: ["server_down", "backup_stale"],
     skip: (row) => (row.kind === "reconcile" ? "Not checked for a reconcile (deploy.sh backs up before it migrates)." : row.kind === "first" ? "First deploy: nothing runs and there is no data yet." : null),
+    warn: (row) => (row.kind !== "reconcile" && row.backup_unverified_no_agent
+      ? `Not verified: no monitoring agent. ${WARNING_TEXT.backup_unverified_no_agent}`
+      : null),
   },
   {
     name: "The client's features file (when the release gates modules)",
@@ -71,17 +80,18 @@ const CHECKS: { name: string; codes: string[]; skip?: (row: Deployment) => strin
   },
 ];
 
-function CheckLine({ status, name, detail }: { status: "passed" | "failed" | "skipped"; name: string; detail?: string }) {
-  const Icon = status === "passed" ? CheckCircle2 : status === "failed" ? XCircle : MinusCircle;
+function CheckLine({ status, name, detail }: { status: "passed" | "failed" | "skipped" | "warning"; name: string; detail?: string }) {
+  const Icon = status === "passed" ? CheckCircle2 : status === "failed" ? XCircle : status === "warning" ? TriangleAlert : MinusCircle;
+  const tone = { passed: "text-green-700", failed: "text-red-700", warning: "text-amber-700", skipped: "text-gray-500" }[status];
   return (
     <li className="flex items-start gap-3 px-4 py-2.5">
-      <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", status === "passed" ? "text-green-700" : status === "failed" ? "text-red-700" : "text-gray-500")} />
+      <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", tone)} />
       <div className="min-w-0">
         <p className="text-sm text-gray-900">
           {name}
           <span className="sr-only">: {status}</span>
         </p>
-        {detail && <p className={cn("text-sm", status === "failed" ? "text-red-700" : "text-muted-foreground")}>{detail}</p>}
+        {detail && <p className={cn("text-sm", status === "failed" ? "text-red-700" : status === "warning" ? "text-amber-800" : "text-muted-foreground")}>{detail}</p>}
       </div>
     </li>
   );
@@ -89,16 +99,20 @@ function CheckLine({ status, name, detail }: { status: "passed" | "failed" | "sk
 
 function Checklist({ row }: { row: Deployment }) {
   const failedHere = row.refusal && CHECKS.some((check) => check.codes.includes(row.refusal));
+  const warnings = CHECKS.filter((check) => !(row.refusal && check.codes.includes(row.refusal)) && check.warn?.(row)).length;
+  const counted = warnings ? ` (${warnings} ${warnings === 1 ? "warning" : "warnings"})` : "";
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        Every check passed when this deployment was requested. They run again at the confirmation, at the run, and in the
-        SSH worker just before it connects.
+        Every check passed{counted} when this deployment was requested. They run again at the confirmation, at the run,
+        and in the SSH worker just before it connects.
       </p>
       <ul aria-label="Pre-checks" className="divide-y divide-border rounded-lg border border-border bg-white">
         {CHECKS.map((check) => {
           const skipped = check.skip?.(row);
+          const warned = check.warn?.(row);
           if (row.refusal && check.codes.includes(row.refusal)) return <CheckLine key={check.name} status="failed" name={check.name} detail={describeCode(row.refusal)} />;
+          if (warned) return <CheckLine key={check.name} status="warning" name={check.name} detail={warned} />;
           if (skipped) return <CheckLine key={check.name} status="skipped" name={check.name} detail={skipped} />;
           return <CheckLine key={check.name} status="passed" name={check.name} />;
         })}
@@ -107,6 +121,18 @@ function Checklist({ row }: { row: Deployment }) {
         )}
       </ul>
     </div>
+  );
+}
+
+/** The dry-run's result: a pass reads as success (green, the plan is the step list below), anything else as a stop. */
+function DryRunResult({ code }: { code: string }) {
+  const passed = code === "dry_run_ok";
+  const Icon = passed ? CheckCircle2 : XCircle;
+  return (
+    <p className={cn("flex items-start gap-2 text-sm", passed ? "text-green-800" : "text-red-700")} data-dry-run={passed ? "passed" : "stopped"}>
+      <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", passed ? "text-green-700" : "text-red-700")} />
+      <span>{describeCode(code)}</span>
+    </p>
   );
 }
 
@@ -330,7 +356,7 @@ function Body({ row }: { row: Deployment }) {
           {row.state === "dry_running" && !row.dry_run_result ? (
             <p className="text-sm text-gray-700">The dry-run is running on the server. It changes nothing.</p>
           ) : row.dry_run_result ? (
-            <p className={cn("text-sm", row.dry_run_result === "dry_run_ok" ? "text-gray-900" : "text-red-700")}>{describeCode(row.dry_run_result)}</p>
+            <DryRunResult code={row.dry_run_result} />
           ) : (
             <p className="text-sm text-muted-foreground">No dry-run ran.</p>
           )}
