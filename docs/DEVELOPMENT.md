@@ -111,7 +111,8 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
-  not seeded (a monthly-report conflict, a signed features file, a suspended client, a converted lead).
+  not seeded (a monthly-report conflict, a signed features file, a suspended client). One lead, `Sample Prospect 19`,
+  is converted through the conversion service into the seed's client `sample-client-06` (PR C6).
 - For a look at the Alerts page as someone other than the Owner: `demo-seed-staff3@example.test` (role
   `Sample Finance`, with `finance.view`) and `demo-seed-staff4@example.test` (`Sample Support`, without it) are
   invited, not activated. Open their invitation link from the backend's console mail and set them up yourself.

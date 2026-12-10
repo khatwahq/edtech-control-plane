@@ -6,7 +6,10 @@ over every active open stage and Lost, assigned to the demo Owner, the two sampl
 activities of every kind, a note and follow-ups (overdue, due today and upcoming), so "My follow-ups" and its badge
 are not empty for the Owner. Contacts are ``+20 100 000 02xx`` and ``prospectNN@example.test``.
 
-Not seeded: Converted. A lead reaches it only by the conversion (PR C6), which is not built.
+Converted (PR C6): one more lead, ``Sample Prospect 19``, converted through ``crm.services.convert`` (fleet's own
+``create_client`` and ``add_contact`` inside it) into the seed's client ``Sample Client 06`` (``sample-client-06``),
+which the seed then marks as its own (``notes``: ``MARK``, through ``fleet.services.update_client``), in the same
+transaction. A client with that slug but not the mark, or the lead without its mark, is left alone and reported.
 
 Only the seed's own rows: a lead is the seed's when its notes are the seed's mark (``MARK``). A lead with one of the
 seed's names but not its mark, or holding one of its phone numbers or addresses, is left alone and reported. A
@@ -30,6 +33,8 @@ from accounts.models import StaffUser
 from crm import contacts, pipeline, services
 from crm.exceptions import Conflict
 from crm.models import FollowUp, Prospect, Source, Stage
+from fleet import services as fleet
+from fleet.models import Client
 
 SUBJECTS = ("English", "Mathematics", "Physics", "Chemistry", "Arabic", "Biology")
 EXTRA = (
@@ -43,6 +48,8 @@ SELLER_NAMES = ("Sample Seller A", "Sample Seller B")  # the seed's own (rbac's 
 LEADS = 18
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 LOST = {17: ("price", ""), 18: ("other", "Made-up reason: the client paused every new project this year.")}
+CONVERTED = 19  # the lead converted into the seed's client below (PR C6)
+CONVERTED_CLIENT = ("sample-client-06", "Sample Client 06")
 
 
 def allowed() -> bool:
@@ -71,6 +78,7 @@ class Command(BaseCommand):
         sources = list(Source.objects.filter(is_active=True).order_by("order"))
         for number in range(1, LEADS + 1):
             self._lead(number, stages, sources, assignees)
+        self._converted(sources)
 
     def _pipeline(self) -> None:
         self.reason = None  # the seed's lost reason, when this run made it
@@ -166,3 +174,45 @@ class Command(BaseCommand):
             if overdue:  # the one direct write here (module docstring)
                 # guard: unscoped-ok: the follow-up the seed has just set
                 FollowUp.objects.filter(pk=followup.pk).update(due_on=today - timedelta(days=1 + number % 4))
+
+    def _converted(self, sources: list) -> None:
+        """One lead converted into a client of the seed's own (module docstring)."""
+        actor, request = self.context.actor, self.context.request
+        name = f"Sample Prospect {CONVERTED:02d}"
+        slug, client_name = CONVERTED_CLIENT
+        if self.context.mine(Prospect, "lead", {"name": name}, lambda row: row.notes == MARK) is not None:
+            return  # converted by an earlier run, or a stranger's lead: left alone either way
+        if self.context.mine(Client, "client", {"slug": slug}, lambda row: row.notes == MARK) is not None:
+            return  # the slug is taken (a stranger's is reported): the conversion would be refused, so no lead either
+        phone = contacts.normalize("phone", f"+20 100 000 0{200 + CONVERTED}")
+        data = {
+            "name": name,
+            "brand_name": f"Sample Brand {CONVERTED:02d}",
+            "subject": SUBJECTS[CONVERTED % len(SUBJECTS)],
+            "source": sources[0].slug,
+            "notes": MARK,
+            "whatsapp": phone,  # no phone: the copied contact takes the WhatsApp number (§3 step 4)
+            "email": contacts.normalize("email", f"prospect{CONVERTED:02d}@example.test"),
+        }
+        try:
+            prospect = services.create_prospect(actor, data=data, request=request)
+        except Conflict as exc:
+            if exc.code not in {"duplicate_contact"}:
+                raise
+            self.context.skipped.append(f"lead ({name}: another lead holds its contact)")
+            return
+        self.context.count("leads")
+        services.log_activity(
+            actor, prospect,
+            data={"kind": "demo", "outcome": "held", "duration_minutes": 40, "body": f"Made-up demo with {name}.",
+                  "occurred_at": timezone.now() - timedelta(days=3)},
+            request=request,
+        )  # fmt: skip
+        prospect.refresh_from_db()
+        _prospect, client = services.convert(
+            actor, prospect, slug=slug, name=client_name, copy_contact=True, version=prospect.version, request=request
+        )
+        client.refresh_from_db()  # add_contact raised its version
+        fleet.update_client(actor, client, changes={"notes": MARK}, version=client.version, request=request)
+        self.context.count("converted leads")
+        self.context.count("clients")

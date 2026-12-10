@@ -28,6 +28,7 @@ import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { deployReaders, financeReaders } from "@/components/layout/navigation";
+import { SalesHistoryLink } from "@/features/crm/SalesHistoryLink";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
@@ -230,6 +231,7 @@ function ClientSheet({
                   Contracts
                 </Link>
               )}
+              <SalesHistoryLink clientId={client.id} />
               {(canManage || canSuspend) && (
                 <div className="ms-auto flex flex-wrap gap-2">
                   {canSuspend && <SuspendActions client={client} />}

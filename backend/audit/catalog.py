@@ -486,6 +486,9 @@ _register("crm.stage_changed", "Lead moved to another stage", "from_stage", "to_
 _register("crm.prospect_lost", "Lead marked lost", "reason", "from_stage", "description_given")
 _register("crm.prospect_reopened", "Lost lead reopened", "to_stage")
 _register("crm.contact_revealed", "Lead contact shown in clear (the field only)", "field")
+# PR C6: the conversion to a client (§3). The client's id, whether the contact was copied and the stage it left; the
+# client's own events (``clients.created``, ``clients.contact_added``) are recorded by fleet in the same transaction.
+_register("crm.prospect_converted", "Lead converted to a client", "client_id", "contact_copied", "from_stage")
 # PR C2: activities and follow-ups (§2.3, §2.4). Ids, kinds and flags only: never an activity's text or a follow-up's
 # title. The target is the prospect.
 _register("crm.activity_logged", "Activity or note logged on a lead", "activity_id", "kind")

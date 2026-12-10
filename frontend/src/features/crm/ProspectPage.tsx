@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, Building2, CalendarClock, CalendarDays, Eye, EyeOff, History, Mail, MessageCircle, MessageSquare,
+  ArrowLeft, ArrowRightLeft, Building2, CalendarClock, CalendarDays, Eye, EyeOff, History, Mail, MessageCircle, MessageSquare,
   NotebookPen, Phone, PhoneCall, Tag, Target, Timer, User, UserCog, Users, XCircle, type LucideIcon,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { RelativeDay } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { clientPagePath } from "@/features/fleet/clientPath";
 import { formatExact } from "@/lib/datetime";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -30,6 +31,7 @@ import {
   useCancelFollowUpMutation, useCompleteFollowUpMutation, useGetCrmOptionsQuery, useGetProspectFollowUpsQuery,
   useGetProspectQuery, useGetTimelineQuery, useReopenProspectMutation, useRevealContactMutation,
 } from "./crmApi";
+import { ConvertDialog } from "./ConvertDialog";
 import { RescheduleDialog } from "./FollowUpActions";
 import { LogActivityDialog } from "./LogActivityDialog";
 import { initials, shortTime } from "./format";
@@ -111,7 +113,7 @@ function ContactValue({ prospectId, field, masked, canReveal }: {
 
 const KIND_ICON: Record<string, LucideIcon> = {
   call: PhoneCall, whatsapp: MessageCircle, meeting: Users, demo: Target, note: NotebookPen,
-  lost: XCircle, assigned: UserCog,
+  lost: XCircle, assigned: UserCog, converted: ArrowRightLeft,
 };
 
 function stageName(slug: string, stages: Stage[] | undefined) {
@@ -128,6 +130,7 @@ function systemText(activity: Activity, stages: Stage[] | undefined): string {
       : `Unassigned${activity.previous_assignee_name ? ` (was ${activity.previous_assignee_name})` : ""}.`;
     case "lost": return "Marked lost.";
     case "reopened": return `Reopened at ${stageName(activity.to_stage, stages)}.`;
+    case "converted": return `Converted to a client (from ${stageName(activity.from_stage, stages)}).`;
     default: return "";
   }
 }
@@ -304,17 +307,30 @@ function Header({ prospect, stages }: { prospect: ProspectDetail; stages: Stage[
   );
 }
 
+/** "Converted to <client>", linked to the client for a reader who may see clients (the server names it only then). */
+function ConvertedTo({ prospect }: { prospect: ProspectDetail }) {
+  if (!prospect.converted_client) return <>a client</>;
+  return (
+    <Link to={clientPagePath(prospect.converted_client)} className="text-primary hover:underline">
+      {prospect.converted_client_name || "the client"}
+    </Link>
+  );
+}
+
 /**
  * The prospect sheet (`/crm/<id>`), the Deal CRM's LeadProfile: the action bar (Log activity, Edit, Assign, Mark lost
- * or Reopen), the avatar header, the details grid with the masked contacts, and the History, Follow-ups and Notes tabs.
- * A lost prospect allows only Reopen (§2.2; the server refuses the rest with 409 `prospect_lost`): no other action, no
- * Show, and read-only tabs. Conversion is PR C6 and is not offered here.
+ * or Reopen, Convert to client), the avatar header, the details grid with the masked contacts, and the History,
+ * Follow-ups and Notes tabs. A lost prospect allows only Reopen (§2.2; the server refuses the rest with 409
+ * `prospect_lost`): no other action, no Show, and read-only tabs. Convert to client (PR C6) is offered on an open
+ * prospect to a holder of crm.manage AND clients.manage; a converted one says what it became, and its stage is final
+ * (no Mark lost, no move: the server refuses both with 409 `already_converted`).
  */
 export function ProspectPage() {
   const { id = "" } = useParams();
   const me = useMe();
   const canManage = hasPermission(me, "crm.manage");
   const canAssign = hasPermission(me, "crm.assign", "all");
+  const makesClients = hasPermission(me, "clients.manage");
   const prospect = useGetProspectQuery(id);
   const options = useGetCrmOptionsQuery().currentData;
   const [reopen] = useReopenProspectMutation();
@@ -336,6 +352,7 @@ export function ProspectPage() {
   const lost = data.stage === "lost";
   const converted = data.stage === "converted";
   const canWork = canManage && !lost; // a lost prospect: Reopen only
+  const canConvert = canWork && !converted && makesClients;
   const actions = canWork || (canAssign && !lost) || (canManage && lost);
   const reason = options?.lost_reasons.find((item) => item.slug === data.lost_reason)?.name ?? data.lost_reason;
   const source = options?.sources.find((item) => item.slug === data.source)?.name ?? data.source;
@@ -349,6 +366,7 @@ export function ProspectPage() {
           {canWork && <LogActivityDialog prospect={data} />}
           {canWork && <ProspectEditor prospect={data} />}
           {canAssign && !lost && <AssignDialog prospects={[data]} />}
+          {canConvert && <ConvertDialog prospect={data} />}
           {canWork && !converted && <LostDialog prospect={data} />}
           {canManage && lost && (
             <ConfirmAction trigger="Reopen" size="default" title={`Reopen ${data.name}?`} confirmLabel="Reopen"
@@ -359,6 +377,12 @@ export function ProspectPage() {
         </div>
       )}
       <Header prospect={data} stages={stages} />
+      {converted && (
+        <p role="note" className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-gray-800">
+          <ArrowRightLeft className="h-4 w-4 text-green-700" aria-hidden="true" />
+          <span>Converted to <ConvertedTo prospect={data} />{data.converted_at ? ` on ${formatExact(data.converted_at)}` : ""}. Its stage is final.</span>
+        </p>
+      )}
       <div className="bg-white w-full p-6 rounded-md">
         <ul aria-label="Lead details" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
           <DetailItem icon={Tag} label="Stage"><StageBadge slug={data.stage} stages={stages} /></DetailItem>
@@ -369,11 +393,7 @@ export function ProspectPage() {
           <DetailItem icon={CalendarDays} label="Added on">{formatExact(data.created_at)}</DetailItem>
           <DetailItem icon={CalendarDays} label="Last activity">{formatExact(data.last_activity_at)}</DetailItem>
           {lost && <DetailItem icon={XCircle} label="Lost reason">{reason}{data.lost_description ? `: ${data.lost_description}` : ""}</DetailItem>}
-          {converted && data.converted_client && (
-            <DetailItem icon={Building2} label="Client">
-              <Link to={`/clients?client=${encodeURIComponent(data.converted_client)}`} className="text-primary hover:underline">Open the client</Link>
-            </DetailItem>
-          )}
+          {converted && <DetailItem icon={ArrowRightLeft} label="Converted to"><ConvertedTo prospect={data} /></DetailItem>}
           {(["phone", "whatsapp", "email"] as const).map((field) => (
             <DetailItem key={field} icon={field === "email" ? Mail : field === "phone" ? Phone : MessageCircle} label={CONTACT_LABEL[field]}>
               <ContactValue prospectId={data.id} field={field} masked={data.contacts[field]} canReveal={canWork} />
