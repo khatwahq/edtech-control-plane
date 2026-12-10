@@ -15,6 +15,13 @@ import { formatMonth } from "@/lib/datetime";
 import { type Amount, type Margin, type MonthAmounts, type Revenue, type RevenueCell, type RevenueRow, useGetRevenueQuery } from "./financeApi";
 import { formatMinor } from "./format";
 
+/**
+ * The per-client table's fixed Client column, as the CRM table's sticky column (components/crm/CrmDataTable.tsx):
+ * above the scrolled cells (z-10), opaque in both themes and on hover, square (the head's rounded corners would let
+ * the cells behind show through), with the sticky edge shadow.
+ */
+const STICKY = "sticky left-0 z-10 rounded-none bg-white hover:bg-white dark:bg-gray-900 dark:hover:bg-gray-900 shadow-sticky";
+
 const MoneyChart = lazy(() => import("./MoneyChart"));
 
 /** What the page shows, in one line. */
@@ -74,7 +81,7 @@ function ClientTable({ data, costs }: { data: Revenue; costs: boolean }) {
         <Table aria-label="Revenue per client and month">
           <TableHeader>
             <TableRow>
-              <TableHead className="sticky left-0 bg-white">Client</TableHead>
+              <TableHead className={STICKY}>Client</TableHead>
               {data.months.map((month) => <TableHead key={month} className="whitespace-nowrap">{formatMonth(month)}</TableHead>)}
               <TableHead>Total revenue</TableHead>
               {costs && <TableHead>Total cost</TableHead>}
@@ -83,7 +90,7 @@ function ClientTable({ data, costs }: { data: Revenue; costs: boolean }) {
           <TableBody>
             {data.clients.map((row) => (
               <TableRow key={row.client?.id ?? "unassigned"}>
-                <TableHead scope="row" className="sticky left-0 bg-white font-medium text-foreground">{rowName(row)}</TableHead>
+                <TableHead scope="row" className={`${STICKY} font-medium text-foreground`}>{rowName(row)}</TableHead>
                 {row.months.map((cell) => <TableCell key={cell.month} className="align-top"><Cell cell={cell} costs={costs} /></TableCell>)}
                 <TableCell className="align-top font-medium"><Amounts amounts={row.revenue_total} /></TableCell>
                 {costs && <TableCell className="align-top"><Amounts amounts={row.cost_total} /></TableCell>}

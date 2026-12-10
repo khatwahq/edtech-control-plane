@@ -16,8 +16,9 @@ Everything through finance's own services, with a step-up proof for each write t
   ``DEMO-SEED-H<client>-<months back>`` and dates in the past; status ``issued``); each seed server's cost per month
   (``_costs``: ``ServerCostMonth`` rows written directly for the seed's own servers and only for months that have
   none, since ``server_costs.compute_month`` counts from a server's creation, today, and replaces a whole month's rows
-  of every server); and one month's exchange rate through ``fx.set_rate`` (EUR to EGP, the last closed month; its
-  source note is the seed's mark), so that month shows a converted margin and the others "no rate".
+  of every server); and a made-up exchange rate through ``fx.set_rate`` (EUR to EGP; its source note is the seed's
+  mark) for each of the 12 closed months but one (``FX_GAP``), so the margins are converted and that month shows "no
+  rate". A month that already has a rate for the pair is left as it is.
 
 Only the seed's own rows (the Supervisor's ruling on demo seeds): it works on the clients the seed made (their notes
 are the seed's mark) and nothing else, and marks its contracts (``DEMO-SEED-C-..``) and payments (a ``DEMO-SEED-``
@@ -58,6 +59,7 @@ MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the 
 NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no notes)
 REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
 FX_MARK = "DEMO-SEED: made-up rate of the local demo"  # a rate's mark (its source note: 100 characters at most)
+FX_GAP = 2  # the closed month (counted back) left without a rate: the dashboard's "No rate"
 HISTORY = (
     # client, the months back of the oldest and the newest period issued as history (the newer ones are seeded above)
     ("01", 13, 3),
@@ -312,29 +314,35 @@ class Command(BaseCommand):
                 self.context.count("server cost months")
 
     def _rate(self) -> None:
-        """The demo's one exchange rate, for the last closed month, through the service (step-up ``finance.fx``)."""
+        """The demo's made-up exchange rates, one for each of the 12 closed months but ``FX_GAP`` months back (so the
+        dashboard shows margins converted with a rate and, that month, "No rate"), through the service (a fresh
+        step-up ``finance.fx`` each). A month that already has a rate for the pair keeps it: the seed's own (a rerun
+        adds nothing) or someone's (left alone, reported as skipped). Rates are append-only: nothing is changed."""
         pair = self.context.fx
         if not pair:
             return
-        month = months(self.month, -1)
-        # guard: unscoped-ok: the month's rates of the demo's pair, checked for the seed's mark
-        current = fx.newest(FxRate.objects.all(), month, pair["from_currency"], pair["to_currency"])
-        if current is not None:
-            if current.source_note != FX_MARK:  # someone's rate: left alone
-                self.context.skipped.append(f"exchange rate ({month:%Y-%m}, {pair['from_currency']})")
-            return
-        self._prove(fx.PURPOSE)
-        fx.set_rate(
-            self.context.actor,
-            month=f"{month:%Y-%m}",
-            from_currency=pair["from_currency"],
-            to_currency=pair["to_currency"],
-            rate=pair["rate"],
-            source_note=FX_MARK,
-            replaces=None,
-            request=self.context.request,
-        )
-        self.context.count("exchange rates")
+        for back in range(1, 13):
+            if back == FX_GAP:
+                continue
+            month = months(self.month, -back)
+            # guard: unscoped-ok: the month's rates of the demo's pair, checked for the seed's mark
+            current = fx.newest(FxRate.objects.all(), month, pair["from_currency"], pair["to_currency"])
+            if current is not None:
+                if current.source_note != FX_MARK:  # someone's rate: left alone
+                    self.context.skipped.append(f"exchange rate ({month:%Y-%m}, {pair['from_currency']})")
+                continue
+            self._prove(fx.PURPOSE)
+            fx.set_rate(
+                self.context.actor,
+                month=f"{month:%Y-%m}",
+                from_currency=pair["from_currency"],
+                to_currency=pair["to_currency"],
+                rate=pair["rate"],
+                source_note=FX_MARK,
+                replaces=None,
+                request=self.context.request,
+            )
+            self.context.count("exchange rates")
 
     def _missing(self) -> None:
         """The hourly check's warning (``monthly.check_missing``), opened for the seed's own clients only."""

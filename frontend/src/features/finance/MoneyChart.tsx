@@ -3,7 +3,7 @@ import { Bar } from "react-chartjs-2";
 
 import { themeColor, withOpacity } from "@/lib/themeColor";
 
-import { formatMinor } from "./format";
+import { formatAxis, formatMinor } from "./format";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
@@ -18,8 +18,9 @@ export interface MoneySeries {
 /**
  * Money over the months, in ONE currency, drawn in the page (design/finance.md §6.4: nothing leaves it), in the CRM's
  * chart card (components/crm/BarChartCard.tsx): a bar per month, stacked by series (a provider). The values stay whole
- * minor units; the axis and the tooltip print them through format.ts, and the axis ticks are whole numbers. The canvas
- * is hidden from screen readers and described by a visually hidden list of the same amounts.
+ * minor units; the tooltip prints them through format.ts, the axis without an all-zero fraction (`formatAxis`), and
+ * the axis ticks are whole numbers. The canvas is hidden from screen readers and described by a visually hidden list
+ * of the same amounts.
  */
 export default function MoneyChart({ title, currency, labels, series }: {
   title: string; currency: string; labels: string[]; series: MoneySeries[];
@@ -42,7 +43,7 @@ export default function MoneyChart({ title, currency, labels, series }: {
     },
     scales: {
       x: { stacked },
-      y: { stacked, beginAtZero: true, ticks: { precision: 0, callback: (value: string | number) => formatMinor(Number(value), currency) } },
+      y: { stacked, beginAtZero: true, ticks: { precision: 0, callback: (value: string | number) => formatAxis(Number(value), currency) } },
     },
   };
   return (

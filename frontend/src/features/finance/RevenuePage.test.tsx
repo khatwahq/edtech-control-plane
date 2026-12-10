@@ -123,6 +123,18 @@ describe("the revenue dashboard", () => {
     expect(within(page).getByRole("link", { name: "Exchange rates" })).toHaveAttribute("href", "/finance/rates");
   });
 
+  it("keeps the Client column fixed and opaque over the scrolled months, in both themes and on hover", async () => {
+    renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
+    const table = await screen.findByRole("table", { name: "Revenue per client and month" });
+    const fixed = [within(table).getByRole("columnheader", { name: "Client" }), within(table).getByRole("rowheader", { name: /Client A/ })];
+    for (const cell of fixed) {
+      for (const name of ["sticky", "left-0", "z-10", "rounded-none", "bg-white", "hover:bg-white", "dark:bg-gray-900", "dark:hover:bg-gray-900"]) {
+        expect(cell).toHaveClass(name);
+      }
+      expect(cell.className).not.toMatch(/rounded-t-|bg-transparent|\/\d+\b/);  // no rounded corner, no see-through colour
+    }
+  });
+
   it("says so when there is nothing yet", async () => {
     renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve({ ...REVENUE_ONLY, clients: [], fleet: { revenue: [] } }));
     expect(await screen.findByText("No revenue yet")).toBeVisible();

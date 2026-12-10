@@ -110,7 +110,7 @@ class Context:
     session: UserSession
     today: date
     terms: dict = field(default_factory=dict)  # the finance part's commission terms (``TERMS``)
-    fx: dict = field(default_factory=dict)  # the finance part's one made-up exchange rate (``FX``)
+    fx: dict = field(default_factory=dict)  # the finance part's made-up exchange rate (``FX``)
     made: dict = field(default_factory=dict)  # area -> rows created this run
     skipped: list = field(default_factory=list)  # rows with a seed key that the seed did not make: left alone
 
@@ -164,8 +164,8 @@ TERMS = {
     "flat": {"model": "flat", "minimum_minor": 60_000, **_BASE},
 }
 
-# The demo's one made-up exchange rate (the servers cost EUR, the contracts are in EGP), for the last closed month only,
-# so the revenue dashboard shows a converted margin there and "no rate" in the other months. A string: never a float.
+# The demo's made-up exchange rate (the servers cost EUR, the contracts are in EGP), entered for each closed month of
+# the dashboard but one, so it shows converted margins and, that month, "no rate". A string: never a float.
 FX = {"from_currency": "EUR", "to_currency": "EGP", "rate": "50"}
 
 
