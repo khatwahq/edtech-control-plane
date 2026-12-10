@@ -110,6 +110,7 @@ class Context:
     session: UserSession
     today: date
     terms: dict = field(default_factory=dict)  # the finance part's commission terms (``TERMS``)
+    fx: dict = field(default_factory=dict)  # the finance part's made-up exchange rate (``FX``)
     made: dict = field(default_factory=dict)  # area -> rows created this run
     skipped: list = field(default_factory=list)  # rows with a seed key that the seed did not make: left alone
 
@@ -141,7 +142,7 @@ def open_context(owner: StaffUser) -> Context:
     request.server_request_id = request.request_id = f"{REQUEST_PREFIX}{uuid.uuid4().hex}"
     session = accounts.create_session(owner, request, UserSession.Stage.FULL, mfa_at=timezone.now())
     request.user = owner
-    return Context(owner, request, session, timezone.localdate(), TERMS)
+    return Context(owner, request, session, timezone.localdate(), TERMS, FX)
 
 
 def close_context(context: Context) -> None:
@@ -162,6 +163,10 @@ TERMS = {
     "percent": {"model": "percent", "rate_bp": 800, **_BASE},
     "flat": {"model": "flat", "minimum_minor": 60_000, **_BASE},
 }
+
+# The demo's made-up exchange rate (the servers cost EUR, the contracts are in EGP), entered for each closed month of
+# the dashboard but one, so it shows converted margins and, that month, "no rate". A string: never a float.
+FX = {"from_currency": "EUR", "to_currency": "EGP", "rate": "50"}
 
 
 # --- clients and servers ---------------------------------------------------------------------------------------------

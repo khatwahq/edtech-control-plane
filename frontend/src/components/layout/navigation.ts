@@ -1,6 +1,6 @@
 import {
-  Activity, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard, PackageCheck,
-  Rocket, ScrollText, Server, SlidersHorizontal, Users, type LucideIcon,
+  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
+  PackageCheck, Rocket, ScrollText, Server, SlidersHorizontal, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -14,6 +14,8 @@ export interface NavItem {
   permission?: string;
   /** Shown when the user holds any one of these. UI only: the server checks every request. */
   anyPermission?: string[];
+  /** Shown only when the user holds every one of these (the revenue dashboard). UI only: the server checks again. */
+  allPermissions?: string[];
   /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
   except?: string[];
   /** The label is shown as written ("My follow-ups"), not with each word capitalised. */
@@ -50,6 +52,11 @@ export const FOLLOW_UPS_PATH = "/crm/follow-ups";
 // reads back what it writes. A contract's own terms need nothing more; no other permission opens these pages.
 export const financeReaders = ["finance.view", "finance.manage"];
 export const FINANCE_SETTINGS_PATH = "/finance/settings";
+// the revenue dashboard (design/finance.md §6.2): finance.revenue AND clients.business_metrics, both (the API's rule);
+// its cost and margin columns also need servers.costs, which the API decides by leaving them out
+export const revenueReaders = ["finance.revenue", "clients.business_metrics"];
+// the monthly exchange rates (§6.3): read by finance readers, entered with finance.manage only
+export const FX_RATES_PATH = "/finance/rates";
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
 
@@ -84,7 +91,9 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Finance",
     items: [
       { label: "Contracts", to: "/finance/contracts", icon: Handshake, anyPermission: financeReaders },
+      { label: "Revenue", to: "/finance/revenue", icon: TrendingUp, allPermissions: revenueReaders },
       { label: "Finance settings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
+      { label: "Exchange rates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
     ],
   },
   {
@@ -101,9 +110,10 @@ export const NAV_GROUPS: NavGroup[] = [
 /** Every entry, home first, in sidebar order. */
 export const NAV_ITEMS: NavItem[] = [HOME_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
 
-function canOpen(me: Me, { permission, anyPermission }: NavItem): boolean {
+function canOpen(me: Me, { permission, anyPermission, allPermissions }: NavItem): boolean {
   return (!permission || hasPermission(me, permission)) &&
-    (!anyPermission || anyPermission.some((key) => hasPermission(me, key)));
+    (!anyPermission || anyPermission.some((key) => hasPermission(me, key))) &&
+    (!allPermissions || allPermissions.every((key) => hasPermission(me, key)));
 }
 
 /** The entries this user may open, as the server reported their permissions. UI only: the server checks again. */
@@ -122,7 +132,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);

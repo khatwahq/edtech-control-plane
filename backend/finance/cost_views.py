@@ -21,13 +21,11 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from fleet.models import SERVER_READERS, Server, ServerCostChange
+from fleet.models import Server, ServerCostChange
 from rbac import services as rbac
 
 from .models import VIEW, ServerCostMonth
-from .server_costs import exponent, parse_month
-
-COSTS = "servers.costs"
+from .server_costs import COSTS, cost_scope, exponent, parse_month
 
 
 class _HoldsCostReader(BasePermission):
@@ -42,15 +40,9 @@ class _CostView(APIView):
 
 
 def _scope(user):
-    """``(key, servers)``: the permission the rows are read with, and the servers whose cost the reader may see."""
-    held = rbac.effective_permissions(user)
-    if VIEW in held:
-        # guard: unscoped-ok: finance.view (scope all) reads every server's cost; the rows go through for_user below
-        return VIEW, Server.objects.all()
-    reader = next((key for key in SERVER_READERS if key in held), None)
-    if reader is None:  # servers.costs alone reads no server, as on the server pages
-        return COSTS, Server.objects.none()  # guard: unscoped-ok: an empty queryset, no row is read
-    return COSTS, Server.objects.for_user(user, reader)
+    """``(key, servers)``: ``cost_scope``, with no server at all when it gives ``None`` (``servers.costs`` alone)."""
+    # guard: unscoped-ok: an empty queryset, no row is read
+    return cost_scope(user) or (COSTS, Server.objects.none())
 
 
 def _uuid(params, name: str) -> str | None:

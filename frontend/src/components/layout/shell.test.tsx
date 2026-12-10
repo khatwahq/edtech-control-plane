@@ -53,11 +53,29 @@ describe("app shell", () => {
     renderApp("/account", meWith(...keys));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     const finance = within(nav.getByRole("region", { name: "Finance" }));
-    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/finance/contracts", "/finance/settings"]);
+    // no Revenue without finance.revenue AND clients.business_metrics (PR F8)
+    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/finance/contracts", "/finance/settings", "/finance/rates"]);
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
     // Finance sits between Business and Admin
     expect(nav.getAllByRole("region").map((region) => within(region).getAllByRole("button")[0]!.getAttribute("aria-label"))).toEqual(groups);
   });
+
+  it.each([
+    [["finance.revenue", "clients.business_metrics"], ["/finance/revenue"]],
+    [["finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"], ["/finance/contracts", "/finance/revenue", "/finance/settings", "/finance/rates"]],
+  ])("shows Revenue only with finance.revenue AND clients.business_metrics (%j)", async (keys, links) => {
+    renderApp("/account", meWith(...keys));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    const finance = within(nav.getByRole("region", { name: "Finance" }));
+    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(links);
+  });
+
+  it.each([["finance.revenue"], ["finance.revenue", "servers.costs"], ["clients.business_metrics", "servers.costs"]])(
+    "shows no Revenue item with only %j", async (...keys) => {
+      renderApp("/account", meWith(...keys));
+      const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+      expect(nav.queryByRole("link", { name: "Revenue" })).toBeNull();
+    });
 
   it("hides the Finance group from everyone without a finance permission", async () => {
     renderApp("/account", meWith("clients.view", "clients.business_metrics", "servers.costs"));

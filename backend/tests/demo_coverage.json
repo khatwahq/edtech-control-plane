@@ -102,6 +102,7 @@
       }
     },
     "/finance/contracts/:clientId": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
+    "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart until payments are linked to invoices (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {
@@ -114,6 +115,7 @@
       }
     },
     "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: never changed by the seed, so only its defaults are checked", "sweep_allows": ["No default yet."], "api": [{"path": "finance/settings/", "check": ["payment_terms_days"]}]},
+    "/finance/rates": {"page": "/finance/rates", "api": ["finance/fx-rates/"]},
     "/audit": {"page": "/audit", "api": ["audit/"]},
     "*": {"exempt": "the not-found page"}
   }

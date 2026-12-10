@@ -1,0 +1,150 @@
+import { screen, within } from "@testing-library/react";
+
+import { meWith, requestsOf } from "@/test/api";
+import { readSources } from "@/test/files";
+import { renderApp } from "@/test/renderApp";
+
+import type { Amount, Revenue } from "./financeApi";
+
+// Made-up amounts in the test currencies XXX and XTS.
+const MONTHS = ["2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"];
+const xxx = (amount_minor: number): Amount => ({ currency: "XXX", amount_minor, exponent: 2 });
+const xts = (amount_minor: number): Amount => ({ currency: "XTS", amount_minor, exponent: 2 });
+
+/** What the API answers a reader WITHOUT servers.costs: no cost, margin or provider field at all. */
+const REVENUE_ONLY: Revenue = {
+  months: MONTHS,
+  columns: ["revenue"],
+  payments_linked: false,
+  clients: [
+    {
+      client: { id: "c1", name: "Client A" },
+      months: MONTHS.map((month, index) => ({ month, revenue: index === 11 ? [xxx(150_000), xts(500)] : index === 10 ? [xxx(-2_500)] : [] })),
+      revenue_total: [xxx(147_500), xts(500)],
+    },
+  ],
+  fleet: { revenue: MONTHS.map((month, index) => ({ month, amounts: index === 11 ? [xxx(150_000), xts(500)] : index === 10 ? [xxx(-2_500)] : [] })) },
+};
+
+/** The same with servers.costs: cost, margin (one converted, one without a rate), providers and the unassigned row. */
+const WITH_COSTS: Revenue = {
+  ...REVENUE_ONLY,
+  columns: ["revenue", "cost", "margin"],
+  clients: [
+    {
+      client: { id: "c1", name: "Client A" },
+      months: MONTHS.map((month, index) => ({
+        month,
+        revenue: index === 11 ? [xxx(150_000)] : index === 10 ? [xxx(40_000)] : [],
+        cost: index >= 10 ? [xts(1_000)] : [],
+        margin: index === 11
+          ? { state: "ok", currency: "XXX", amount_minor: 100_000, cost_minor: 50_000, converted: true }
+          : index === 10 ? { state: "no_rate", currency: "XXX", missing: ["XTS"] } : null,
+      })),
+      revenue_total: [xxx(190_000)],
+      cost_total: [xts(2_000)],
+    },
+    {
+      client: null,
+      months: MONTHS.map((month, index) => ({
+        month, revenue: [], cost: index === 11 ? [xts(700)] : [],
+        margin: index === 11 ? { state: "ok", currency: "XTS", amount_minor: -700, cost_minor: 700, converted: false } : null,
+      })),
+      revenue_total: [],
+      cost_total: [xts(700)],
+    },
+  ],
+  fleet: {
+    revenue: MONTHS.map((month, index) => ({ month, amounts: index === 11 ? [xxx(150_000)] : index === 10 ? [xxx(40_000)] : [] })),
+    cost: MONTHS.map((month, index) => ({ month, amounts: index === 11 ? [xts(1_700)] : index === 10 ? [xts(1_000)] : [] })),
+  },
+  providers: [
+    { provider: "Provider A", months: MONTHS.map((month, index) => ({ month, amounts: index >= 10 ? [xts(1_000)] : [] })), total: [xts(2_000)] },
+    { provider: "Provider B", months: MONTHS.map((month, index) => ({ month, amounts: index === 11 ? [xts(700)] : [] })), total: [xts(700)] },
+  ],
+};
+
+function serve(body: Revenue) {
+  return (_request: Request, url: URL) => (url.pathname === "/api/finance/revenue/" ? Response.json(body) : undefined);
+}
+
+describe("the revenue dashboard", () => {
+  it.each([
+    [[]],
+    [["finance.revenue"]],
+    [["clients.business_metrics"]],
+    [["finance.revenue", "servers.costs"]],
+    [["clients.business_metrics", "servers.costs", "finance.view", "finance.manage"]],
+  ])("without finance.revenue AND clients.business_metrics (%j): no nav item, the page is refused and nothing is asked", async (keys) => {
+    const { fetch } = renderApp("/finance/revenue", meWith(...keys), serve(WITH_COSTS));
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Revenue" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
+  });
+
+  it("shows revenue only, each currency apart, without cost or margin, and says paid / outstanding is not available", async () => {
+    const { fetch } = renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
+    const table = await screen.findByRole("table", { name: "Revenue per client and month" });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
+      ["Client", "Dec 2025", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Total revenue"],
+    );
+    const row = within(table).getByRole("row", { name: /Client A/ });
+    expect(row).toHaveTextContent("XXX 1,500.00XTS 5.00"); // two currencies, never added
+    expect(row).toHaveTextContent("XXX -25.00"); // credit notes above a month's invoices
+    expect(row).toHaveTextContent("XXX 1,475.00");
+    const page = screen.getByRole("heading", { name: "Revenue", level: 2 }).closest(".container")!;
+    expect(page).not.toHaveTextContent(/cost|margin|no rate|provider/i);
+    expect(screen.getByText(/Paid \/ outstanding: not available until payments are linked to invoices\./)).toBeVisible();
+    expect(screen.getByRole("group", { name: "Revenue, 12 months (XXX): XXX 1,475.00" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Revenue, 12 months (XTS): XTS 5.00" })).toBeVisible();
+    // charts drawn in the page, one per currency
+    expect(await screen.findByRole("figure", { name: "Revenue per month (XXX)" })).toBeVisible();
+    expect(screen.getByRole("figure", { name: "Revenue per month (XTS)" })).toBeVisible();
+    // no link to the rates for someone who cannot read them
+    expect(within(page as HTMLElement).queryByRole("link", { name: "Exchange rates" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual(["GET /api/finance/revenue/"]);
+  });
+
+  it("with servers.costs shows cost, margin, the converted mark, no rate, the unassigned row and the providers", async () => {
+    renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
+    const table = await screen.findByRole("table", { name: "Revenue per client and month" });
+    expect(within(table).getAllByRole("columnheader").at(-1)).toHaveTextContent("Total cost");
+    const client = within(table).getByRole("row", { name: /Client A/ });
+    expect(client).toHaveTextContent("XXX 1,000.00 *");
+    expect(within(client).getByText("No rate (XTS)")).toHaveAttribute("title", "No XTS to XXX rate entered for this month");
+    const unassigned = within(table).getByRole("row", { name: /Unassigned servers/ });
+    expect(unassigned).toHaveTextContent("XTS 7.00");
+    expect(unassigned).toHaveTextContent("XTS -7.00");
+    const providers = screen.getByRole("table", { name: "Server cost per provider" });
+    expect(within(providers).getAllByRole("row").slice(1).map((row) => row.firstChild?.textContent)).toEqual(["Provider A", "Provider B"]);
+    expect(screen.getByRole("group", { name: "Server cost, 12 months (XTS): XTS 27.00" })).toBeVisible();
+    expect(await screen.findByRole("figure", { name: "Server cost per month by provider (XTS)" })).toHaveTextContent("Provider A XTS 10.00; Provider B XTS 7.00");
+    const page = screen.getByRole("heading", { name: "Revenue", level: 2 }).closest(".container") as HTMLElement;
+    expect(within(page).getByRole("link", { name: "Exchange rates" })).toHaveAttribute("href", "/finance/rates");
+  });
+
+  it("keeps the Client column fixed and opaque over the scrolled months, in both themes and on hover", async () => {
+    renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
+    const table = await screen.findByRole("table", { name: "Revenue per client and month" });
+    const fixed = [within(table).getByRole("columnheader", { name: "Client" }), within(table).getByRole("rowheader", { name: /Client A/ })];
+    for (const cell of fixed) {
+      for (const name of ["sticky", "left-0", "z-10", "rounded-none", "bg-white", "hover:bg-white", "dark:bg-gray-900", "dark:hover:bg-gray-900"]) {
+        expect(cell).toHaveClass(name);
+      }
+      expect(cell.className).not.toMatch(/rounded-t-|bg-transparent|\/\d+\b/);  // no rounded corner, no see-through colour
+    }
+  });
+
+  it("says so when there is nothing yet", async () => {
+    renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve({ ...REVENUE_ONLY, clients: [], fleet: { revenue: [] } }));
+    expect(await screen.findByText("No revenue yet")).toBeVisible();
+  });
+
+  it("offers no export, copy or print, and turns no amount into a float", () => {
+    const files = readSources([".tsx"]).filter(([file]) => ["src/features/finance/RevenuePage.tsx", "src/features/finance/MoneyChart.tsx"].includes(file));
+    expect(files).toHaveLength(2);
+    for (const [, text] of files) {
+      expect(text).not.toMatch(/download|\.csv|window\.print|clipboard|toFixed|parseFloat/i);
+    }
+  });
+});

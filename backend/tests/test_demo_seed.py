@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
 
@@ -210,7 +211,12 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
 
     from finance.models import Invoice, Payment
 
-    ours = list(Invoice.objects.filter(number__startswith="DEMO-SEED-").order_by("number"))  # guard: unscoped-ok
+    # the two overdue ones (the revenue history's issued invoices, ``DEMO-SEED-H..``, are another test's)
+    ours = list(  # guard: unscoped-ok: test
+        Invoice.objects.filter(number__startswith="DEMO-SEED-")
+        .exclude(number__startswith="DEMO-SEED-H")
+        .order_by("number")
+    )
     assert len(ours) == 2
     now = timezone.now()
     # the seed's two are set aside (void, as a person voids one), so the month is free for someone else's invoice
@@ -365,6 +371,73 @@ def test_overdue_invoices_raise_the_warning_for_finance_and_the_proposal_for_own
     # the seed's roles carry the same split, for the people the main session signs in for the shots
     roles = {role.name: set(role.grants.values_list("permission", flat=True)) for role in Role.objects.all()}
     assert "finance.view" in roles["Sample Finance"] and "finance.view" not in roles["Sample Support"]
+
+
+def test_the_revenue_dashboard_has_twelve_months_of_revenue_and_cost_and_rates_but_one(seeded):
+    """PR F8: issued history for the seed's clients, each seed server's cost per month, and a made-up rate (EUR to
+    EGP) for each of the 12 closed months but one (``FX_GAP`` back): there the margin says "no rate", elsewhere it is
+    converted. Only the seed's own rows."""
+    from finance.management.commands.seed_panel_demo_finance import FX_GAP, FX_MARK
+    from finance.models import FxRate, Invoice, ServerCostMonth
+    from finance.revenue import shift
+    from finance.server_costs import last_closed_month
+
+    body = _get(seeded, "finance/revenue/")
+    assert len(body["months"]) == 12 and body["columns"] == ["revenue", "cost", "margin"]
+    rows = {row["client"]["name"]: row for row in body["clients"] if row["client"]}
+    first, second = rows["Sample Client 01"], rows["Sample Client 02"]
+    with_revenue = [cell for cell in first["months"] if cell["revenue"]]
+    assert len(with_revenue) >= 11 and all(a["currency"] == "EGP" for c in with_revenue for a in c["revenue"])
+    assert all(cell["cost"] for cell in first["months"])
+    last = last_closed_month()
+    gap = f"{shift(last, 1 - FX_GAP):%Y-%m}"
+    # revenue in EGP and cost in EUR: converted with the month's rate, but "no rate" in the gap month
+    assert any(cell["month"] == gap for cell in with_revenue)
+    for cell in with_revenue:
+        if cell["month"] == gap:
+            assert cell["margin"] == {"state": "no_rate", "currency": "EGP", "missing": ["EUR"]}
+        else:
+            assert cell["margin"]["state"] == "ok" and cell["margin"]["converted"] is True, cell
+    (latest,) = [cell for cell in second["months"] if cell["month"] == f"{last:%Y-%m}"]
+    assert latest["revenue"] and latest["margin"]["state"] == "ok" and latest["margin"]["converted"] is True
+    assert any(row["client"] is None for row in body["clients"])  # the unassigned server's cost
+    assert body["providers"] and body["payments_linked"] is False
+    history = Invoice.objects.filter(number__startswith="DEMO-SEED-H")  # guard: unscoped-ok: test
+    assert history.count() >= 20 and set(history.values_list("status", flat=True)) == {"issued"}
+    rates = FxRate.objects.all()  # guard: unscoped-ok: test
+    assert {(r.from_currency, r.to_currency, r.source_note, r.rate) for r in rates} == {
+        ("EUR", "EGP", FX_MARK, Decimal(50))
+    }
+    wanted = {shift(last, -back) for back in range(12) if back != FX_GAP - 1}
+    assert sorted(r.month for r in rates) == sorted(wanted) and len(wanted) == 11
+    costs = ServerCostMonth.objects.all()  # guard: unscoped-ok: test
+    assert costs.exists() and set(costs.values_list("server__notes", flat=True)) == {panel_demo.MARK}
+
+
+def test_a_month_with_someones_rate_keeps_it_and_is_reported(settings, clock):
+    """Someone's rate for the demo's pair is never replaced (rates are append-only and not the seed's): the month
+    keeps it, the run says so, and every other month gets the seed's rate once."""
+    from finance.management.commands.seed_panel_demo_finance import FX_GAP, FX_MARK
+    from finance.models import FxRate
+    from finance.revenue import shift
+    from finance.server_costs import last_closed_month
+
+    settings.DEBUG = True
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    month = shift(last_closed_month(), -3)
+    theirs = FxRate.objects.create(
+        month=month, from_currency="EUR", to_currency="EGP", rate=Decimal("49.5"), source_note="Made-up sheet",
+        entered_by=owner.user,
+    )  # fmt: skip
+    out = run()
+    assert f"exchange rate ({month:%Y-%m}, EUR)" in out
+    in_month = FxRate.objects.filter(month=month)  # guard: unscoped-ok: test
+    assert list(in_month.values_list("pk", "rate")) == [(theirs.pk, Decimal("49.5"))]
+    ours = FxRate.objects.filter(source_note=FX_MARK)  # guard: unscoped-ok: test
+    assert ours.count() == 10 and month not in set(ours.values_list("month", flat=True))
+    assert shift(last_closed_month(), 1 - FX_GAP) not in set(ours.values_list("month", flat=True))
+    run()
+    assert FxRate.objects.count() == 11  # guard: unscoped-ok: test
 
 
 def router_paths(source: str) -> set[str]:

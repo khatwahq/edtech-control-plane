@@ -10,7 +10,15 @@ Everything through finance's own services, with a step-up proof for each write t
   (the "invoice overdue" warning, for ``finance.view`` holders and Owners) and one overdue past the Settings'
   proposal days (the suspension proposal, for Owners only);
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
-  month on), for the seed's clients only.
+  month on), for the seed's clients only;
+- the revenue dashboard (PR F8): 12 months of history. Issued invoices of earlier months for the seed's clients
+  (``_history``: built by the service as drafts, then issued directly as ``_overdue`` does, with a reserved number
+  ``DEMO-SEED-H<client>-<months back>`` and dates in the past; status ``issued``); each seed server's cost per month
+  (``_costs``: ``ServerCostMonth`` rows written directly for the seed's own servers and only for months that have
+  none, since ``server_costs.compute_month`` counts from a server's creation, today, and replaces a whole month's rows
+  of every server); and a made-up exchange rate through ``fx.set_rate`` (EUR to EGP; its source note is the seed's
+  mark) for each of the 12 closed months but one (``FX_GAP``), so the margins are converted and that month shows "no
+  rate". A month that already has a rate for the pair is left as it is.
 
 Only the seed's own rows (the Supervisor's ruling on demo seeds): it works on the clients the seed made (their notes
 are the seed's mark) and nothing else, and marks its contracts (``DEMO-SEED-C-..``) and payments (a ``DEMO-SEED-``
@@ -39,9 +47,10 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from finance import finance_settings, invoices, monthly, overdue, payments, services
-from finance.models import VIEW, Contract, ContractVersion, Invoice, MonthlyReport, Payment
-from fleet.models import Client
+from finance import finance_settings, fx, invoices, monthly, overdue, payments, services
+from finance.models import VIEW, Contract, ContractVersion, FxRate, Invoice, MonthlyReport, Payment, ServerCostMonth
+from finance.server_costs import exponent
+from fleet.models import Client, Server
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
@@ -49,6 +58,14 @@ CURRENCY = "EGP"
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no notes)
 REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
+FX_MARK = "DEMO-SEED: made-up rate of the local demo"  # a rate's mark (its source note: 100 characters at most)
+FX_GAP = 2  # the closed month (counted back) left without a rate: the dashboard's "No rate"
+HISTORY = (
+    # client, the months back of the oldest and the newest period issued as history (the newer ones are seeded above)
+    ("01", 13, 3),
+    ("02", 6, 2),
+    ("04", 10, 4),
+)
 
 
 def allowed() -> bool:
@@ -79,6 +96,9 @@ class Command(BaseCommand):
         self._contracts()
         self._payments()
         self._invoices()
+        self._history()
+        self._costs()
+        self._rate()
         self._missing()
 
     def _prove(self, purpose: str) -> None:
@@ -209,17 +229,15 @@ class Command(BaseCommand):
                 continue
             self._overdue(client, invoice, days, reserved, proposal_days)
 
-    def _overdue(self, client, invoice, days: int, number: str, proposal_days: int) -> None:
-        """Issued as ``invoices.issue`` does, but due ``days`` ago and with a reserved number (module docstring); then
-        overdue as the sweep makes it, with the sweep's own alerts for this invoice."""
-        today = self.context.today
+    def _issue(self, client, invoice, *, number: str, issued_on: date) -> bool:
+        """Issued as ``invoices.issue`` does, but on ``issued_on`` and with a reserved number (module docstring)."""
         lines = invoices._lines_of(invoice)
         if not lines or invoice.total_minor < 0:
-            return
+            return False
         terms = invoices._payment_terms(invoice)
         invoice.number = number
-        invoice.due_on = today - timedelta(days=days)
-        invoice.issued_on = invoice.due_on - timedelta(days=terms)
+        invoice.issued_on = issued_on
+        invoice.due_on = issued_on + timedelta(days=terms)
         invoice.payment_terms_days = terms
         invoice.issued_by = self.context.actor
         invoice.issued_at = timezone.now()
@@ -229,11 +247,102 @@ class Command(BaseCommand):
         invoice.newer_data = False
         invoice.version += 1
         invoice.save()
+        return True
+
+    def _overdue(self, client, invoice, days: int, number: str, proposal_days: int) -> None:
+        """Issued with a reserved number and due ``days`` ago (``_issue``); then overdue as the sweep makes it, with
+        the sweep's own alerts for this invoice."""
+        today = self.context.today
+        terms = invoices._payment_terms(invoice)
+        if not self._issue(client, invoice, number=number, issued_on=today - timedelta(days=days + terms)):
+            return
         invoice.status = Invoice.Status.OVERDUE
         invoice.version += 1
         invoice.save()
         overdue.raise_alerts(invoice, today=today, proposal_days=proposal_days)
         self.context.count("overdue invoices")
+
+    def _history(self) -> None:
+        """Earlier months' invoices, issued on the 5th of the next month, for the revenue dashboard (PR F8)."""
+        for number, oldest, newest in HISTORY:
+            client = self.clients.get(number)
+            if client is None:
+                continue
+            for back in range(oldest, newest - 1, -1):
+                period = months(self.month, -back)
+                reserved = f"{REFERENCE}H{number}-{back:02d}"
+                # guard: unscoped-ok: the seed's own client's invoices of the month
+                held = Invoice.objects.filter(client=client, period=period)
+                invoice = held.exclude(status=Invoice.Status.VOID).first()
+                if invoice is not None:
+                    if invoice.number != reserved:  # someone's invoice of that month: left alone
+                        self.context.skipped.append(f"invoice ({client.name}, {period:%Y-%m})")
+                    continue
+                self._prove(invoices.PURPOSE)
+                invoice = invoices.build_draft(
+                    self.context.actor, client_id=client.pk, period=period, request=self.context.request
+                )
+                if self._issue(client, invoice, number=reserved, issued_on=months(period, 1) + timedelta(days=4)):
+                    self.context.count("issued invoices (history)")
+
+    def _costs(self) -> None:
+        """Each seed server's cost for the last 12 closed months, at its current cost (direct: module docstring)."""
+        # guard: unscoped-ok: the seed's own servers, by their key and mark
+        own = Server.objects.filter(label__startswith="sample-srv-", notes=MARK, cost_amount__isnull=False)
+        for server in own.order_by("label"):
+            currency = server.cost_currency
+            if not currency or exponent(currency) > 2:
+                continue
+            amount = int(server.cost_amount * 10 ** exponent(currency))
+            if server.cost_period == Server.CostPeriod.YEAR:
+                amount //= 12
+            for back in range(12, 0, -1):
+                month = months(self.month, -back)
+                # guard: unscoped-ok: the seed's own server's cost rows
+                if ServerCostMonth.objects.filter(server=server, month=month).exists():
+                    continue
+                ServerCostMonth.objects.create(
+                    server=server,
+                    month=month,
+                    client_id=server.client_id,
+                    provider=server.provider,
+                    plan=server.plan,
+                    amount_minor=amount,
+                    currency=currency,
+                    days_counted=(months(month, 1) - month).days,
+                )
+                self.context.count("server cost months")
+
+    def _rate(self) -> None:
+        """The demo's made-up exchange rates, one for each of the 12 closed months but ``FX_GAP`` months back (so the
+        dashboard shows margins converted with a rate and, that month, "No rate"), through the service (a fresh
+        step-up ``finance.fx`` each). A month that already has a rate for the pair keeps it: the seed's own (a rerun
+        adds nothing) or someone's (left alone, reported as skipped). Rates are append-only: nothing is changed."""
+        pair = self.context.fx
+        if not pair:
+            return
+        for back in range(1, 13):
+            if back == FX_GAP:
+                continue
+            month = months(self.month, -back)
+            # guard: unscoped-ok: the month's rates of the demo's pair, checked for the seed's mark
+            current = fx.newest(FxRate.objects.all(), month, pair["from_currency"], pair["to_currency"])
+            if current is not None:
+                if current.source_note != FX_MARK:  # someone's rate: left alone
+                    self.context.skipped.append(f"exchange rate ({month:%Y-%m}, {pair['from_currency']})")
+                continue
+            self._prove(fx.PURPOSE)
+            fx.set_rate(
+                self.context.actor,
+                month=f"{month:%Y-%m}",
+                from_currency=pair["from_currency"],
+                to_currency=pair["to_currency"],
+                rate=pair["rate"],
+                source_note=FX_MARK,
+                replaces=None,
+                request=self.context.request,
+            )
+            self.context.count("exchange rates")
 
     def _missing(self) -> None:
         """The hourly check's warning (``monthly.check_missing``), opened for the seed's own clients only."""

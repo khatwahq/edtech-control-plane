@@ -2,7 +2,7 @@ import { Navigate, type RouteObject } from "react-router";
 
 import {
   alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, pipelineReaders,
-  releaseReaders,
+  releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -27,6 +27,8 @@ import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
 import { ClientContractsPage } from "@/features/finance/ClientContractsPage";
 import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
+import { FxRatesPage } from "@/features/finance/FxRatesPage";
+import { RevenuePage } from "@/features/finance/RevenuePage";
 import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
@@ -94,6 +96,8 @@ export const routes: RouteObject[] = [
                 path: "finance/contracts/:clientId",
                 element: <RequirePermission anyOf={financeReaders}><ClientContractsPage /></RequirePermission>,
               },
+              // the revenue dashboard (PR F8): finance.revenue AND clients.business_metrics, as the API asks
+              { path: "finance/revenue", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
               // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
@@ -103,6 +107,7 @@ export const routes: RouteObject[] = [
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
+                  { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },
               // The audit log is its own page, in the look of the CRM's Activity page

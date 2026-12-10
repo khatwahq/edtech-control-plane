@@ -587,6 +587,18 @@ _register(
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
 
+# --- finance: the monthly exchange rates (design/finance.md §1.7, §6.3, §7.3; PR F8) ---------------------------------
+
+_register(
+    "finance.fx_rate_set",
+    "Exchange rate entered for a month (never the rate)",
+    "fx_rate_id",
+    "replaced_id",
+    "month",
+    "from_currency",
+    "to_currency",
+)
+
 # --- finance: the suspension proposal (design/finance.md §5, §7.3; PR F6) ---------------------------------------------
 # Ids, the number and day counts: NEVER an amount, and never the dismissal's reason (free text, kept on its row).
 _register(
