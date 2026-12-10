@@ -8,6 +8,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from .models import (
+    COMPANY_NAME_MAX,
     CURRENCY,
     MAX_BASIS_POINTS,
     MAX_DAYS_SETTING,
@@ -156,6 +157,9 @@ class SettingsInput(Closed):
     student_count_source = serializers.ChoiceField(FinanceSettings.CountSource.choices, required=False, allow_null=True)
     payment_terms_days = _days()
     overdue_proposal_days = _days()
+    company_name = serializers.CharField(
+        max_length=COMPANY_NAME_MAX, required=False, allow_blank=True, trim_whitespace=False
+    )
 
 
 class BuildDraftSerializer(Closed):
@@ -196,3 +200,11 @@ class DismissProposalSerializer(Closed):
 
     reason = serializers.CharField(max_length=REASON_MAX, required=False, allow_blank=True)
     version = _version()
+
+
+class SendSerializer(Closed):
+    """PR F9: email an issued invoice, or one of its credit notes (``credit_note``), to one of the client's contacts
+    (``contact``: its id; the address is never sent by the browser)."""
+
+    contact = serializers.UUIDField()
+    credit_note = serializers.UUIDField(required=False, allow_null=True)

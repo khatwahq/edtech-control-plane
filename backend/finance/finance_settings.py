@@ -4,7 +4,8 @@
 minimum, a band or a currency value.
 
 The default commission terms start empty (no number in code or a migration); the student count source starts empty
-(FQ14 is open); the payment terms (14 days) and the overdue days before a suspension proposal (30) are the owner's.
+(FQ14 is open); the company name (the seller an emailed invoice names, PR F9) starts empty; the payment terms (14
+days) and the overdue days before a suspension proposal (30) are the owner's.
 
 Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the Settings row, then the session (step 3), the
 step-up, the write and the audit event (last).
@@ -21,7 +22,7 @@ from audit import services as audit
 from rbac import services as rbac
 
 from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import CURRENCY, MANAGE, MAX_DAYS_SETTING, CommissionTerms, FinanceSettings
+from .models import COMPANY_NAME_MAX, CURRENCY, MANAGE, MAX_DAYS_SETTING, CommissionTerms, FinanceSettings
 from .services import check_bands, check_model
 
 PURPOSE = "finance.settings"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
@@ -34,6 +35,7 @@ TERMS_COLUMNS = {
 }
 DAY_FIELDS = ("payment_terms_days", "overdue_proposal_days")
 CURRENCY_RE = re.compile(CURRENCY)
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")  # the name goes into an email's subject: one line, no control character
 
 
 def current() -> FinanceSettings:
@@ -90,6 +92,11 @@ def _checked(changes: dict) -> dict:
         if source is not None and source not in FinanceSettings.CountSource.values:
             raise Invalid("Choose a known student count.", "invalid_count_source")
         values["student_count_source"] = source
+    if "company_name" in changes:
+        name = changes["company_name"]
+        if not isinstance(name, str) or len(name.strip()) > COMPANY_NAME_MAX or _CONTROL.search(name):
+            raise Invalid(f"Give the company's name: one line, at most {COMPANY_NAME_MAX} characters.", "invalid_name")
+        values["company_name"] = name.strip()
     for name in DAY_FIELDS:
         if name in changes:
             days = changes[name]

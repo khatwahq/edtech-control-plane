@@ -9,6 +9,7 @@ Everything through finance's own services, with a step-up proof for each write t
 - invoices: a draft of the last closed month, and two overdue ones with their alerts (PR F6): one overdue a day
   (the "invoice overdue" warning, for ``finance.view`` holders and Owners) and one overdue past the Settings'
   proposal days (the suspension proposal, for Owners only);
+- one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``);
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
   month on), for the seed's clients only.
 
@@ -27,6 +28,9 @@ Not seeded, and why:
   service, then issued directly (``_overdue``: the one direct write here) as ``issue`` would, with dates in the past
   and a reserved number (``DEMO-SEED-0001``) instead of the counter's, and moved to overdue as the daily sweep does;
   their alerts come from the sweep's own step (``overdue.raise_alerts``), for those two invoices only;
+- the email itself: the seed sends nothing (no mail leaves a seed run, and the Settings' company name, which a send
+  needs, is not the seed's to set). The send record is written directly (``_sent``: the second direct write here) as
+  ``delivery.send`` records one, for the seed's own invoice ``DEMO-SEED-0001`` and the seed's own contact only;
 - monthly reports and their conflict (``/finance/conflicts/:id``): a report is accepted only when signed with the
   sending server's Ed25519 key, and no app module may import the signing API (the import-linter contract on
   ``cryptography``). Seeding one needs that contract to name a demo module: the owner's decision, not this seed's;
@@ -40,8 +44,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from finance import finance_settings, invoices, monthly, overdue, payments, services
-from finance.models import VIEW, Contract, ContractVersion, Invoice, MonthlyReport, Payment
-from fleet.models import Client
+from finance.models import VIEW, Contract, ContractVersion, Invoice, InvoiceSend, MonthlyReport, Payment
+from fleet.models import Client, ClientContact
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
@@ -79,6 +83,7 @@ class Command(BaseCommand):
         self._contracts()
         self._payments()
         self._invoices()
+        self._sent()
         self._missing()
 
     def _prove(self, purpose: str) -> None:
@@ -234,6 +239,29 @@ class Command(BaseCommand):
         invoice.save()
         overdue.raise_alerts(invoice, today=today, proposal_days=proposal_days)
         self.context.count("overdue invoices")
+
+    def _sent(self) -> None:
+        """One recorded send of the seed's invoice overdue a day, to its client's seed contact (module docstring)."""
+        client = self.clients.get("02")
+        if client is None:
+            return
+        # guard: unscoped-ok: the seed's own issued invoice, by its reserved number
+        invoice = Invoice.objects.filter(client=client, number=f"{REFERENCE}0001").first()
+        # guard: unscoped-ok: the seed's own contact of the seed's own client
+        contact = ClientContact.objects.filter(client=client, name="Sample Contact 02").exclude(email="").first()
+        if invoice is None or contact is None or invoice.status not in invoices.LIVE:
+            return
+        if InvoiceSend.objects.filter(invoice=invoice).exists():  # guard: unscoped-ok: made by an earlier run
+            return
+        # guard: unscoped-ok: the seed's record of a send of its own invoice
+        InvoiceSend.objects.create(
+            invoice=invoice,
+            contact_id=contact.pk,
+            sent_by=self.context.actor,
+            sent_at=timezone.now() - timedelta(hours=2),
+            outcome=InvoiceSend.Outcome.SENT,
+        )
+        self.context.count("invoice sends")
 
     def _missing(self) -> None:
         """The hourly check's warning (``monthly.check_missing``), opened for the seed's own clients only."""

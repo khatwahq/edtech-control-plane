@@ -711,6 +711,7 @@ PAYMENT_TERMS_DAYS = 14  # the owner's number (design/finance.md §11.2, FQ7): d
 OVERDUE_PROPOSAL_DAYS = 30  # the owner's number (§11.2, FQ7): days overdue before a suspension proposal (F6)
 MAX_DAYS_SETTING = 365
 REASON_MAX = 500
+COMPANY_NAME_MAX = 200
 
 
 class FinanceSettings(BaseModel):
@@ -740,6 +741,9 @@ class FinanceSettings(BaseModel):
         max_length=14, choices=CountSource.choices, null=True, blank=True
     )
     payment_terms_days = models.PositiveSmallIntegerField(default=PAYMENT_TERMS_DAYS)
+    # the seller's name an emailed invoice carries (PR F9, design/finance.md §4.4): empty until the Owner sets it, and
+    # no invoice is emailed meanwhile
+    company_name = models.CharField(max_length=COMPANY_NAME_MAX, blank=True, default="")
     overdue_proposal_days = models.PositiveSmallIntegerField(default=OVERDUE_PROPOSAL_DAYS)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -1073,6 +1077,48 @@ class ProposalDismissal(BaseModel):
 
     def delete(self, *args, **kwargs):
         raise InvoiceChangeError("a dismissal is never deleted")
+
+
+class InvoiceSend(BaseModel):
+    """One email of an issued invoice or of one of its credit notes to a contact of the client (design/finance.md
+    §4.4, PR F9): who sent it, when, to which contact (its id only: the address is personal data, decision 20, and is
+    never kept here, in the audit log or in a log line) and how it went (``sent``, or ``failed`` when the mail server
+    refused it or could not be reached). Every send is one row, a resend too. A record: immutable from creation (the
+    model and a database trigger), never deleted."""
+
+    class Outcome(models.TextChoices):
+        SENT = "sent"
+        FAILED = "failed"
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="sends")
+    credit_note = models.ForeignKey(  # null: the invoice itself was sent
+        CreditNote, on_delete=models.PROTECT, null=True, blank=True, related_name="sends"
+    )
+    contact_id = models.UUIDField()  # the fleet.ClientContact chosen; kept if the contact is removed later
+    sent_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    sent_at = models.DateTimeField()
+    outcome = models.CharField(max_length=6, choices=Outcome.choices)
+
+    objects = ScopedManager.from_queryset(InvoiceQuerySet)()
+
+    class Meta:
+        ordering = ["invoice_id", "sent_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(outcome__in=["sent", "failed"]), name="finance_invoice_send_outcome"),
+        ]
+        indexes = [models.Index(fields=["invoice", "sent_at"], name="finance_send_invoice")]
+
+    def __str__(self) -> str:
+        return f"{self.invoice_id} {self.sent_at:%Y-%m-%d %H:%M} {self.outcome}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise InvoiceChangeError("a sent invoice's record never changes")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise InvoiceChangeError("a sent invoice's record is never deleted")
 
 
 class DocumentCounter(models.Model):

@@ -62,6 +62,13 @@ urlpatterns = [
         invoice_views.InvoiceCreditView.as_view(),
         name="finance-invoice-credit-notes",
     ),
+    # delivery (PR F9): the email's body is the invoice; each send is recorded, never changed
+    path(
+        "finance/invoices/<uuid:pk>/recipients/",
+        invoice_views.InvoiceRecipientsView.as_view(),
+        name="finance-invoice-recipients",
+    ),
+    path("finance/invoices/<uuid:pk>/send/", invoice_views.InvoiceSendView.as_view(), name="finance-invoice-send"),
     # the suspension proposal (PR F6): only ever set aside by an Owner; nothing here suspends a client
     path(
         "finance/suspension-proposals/<uuid:pk>/dismiss/",

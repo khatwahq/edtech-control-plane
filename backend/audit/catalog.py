@@ -587,6 +587,13 @@ _register(
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
 
+# --- finance: invoice delivery by email (design/finance.md §4.4, §7.3; PR F9) -----------------------------------------
+# The number and the contact's id: NEVER the address (a client contact is personal data, decision 20), never an amount.
+_register(
+    "finance.invoice_sent", "Invoice or credit note emailed to a client contact", "send_id", "invoice_id", "client_id",
+    "number", "credit_note_number", "contact_id", "result",
+)  # fmt: skip
+
 # --- finance: the suspension proposal (design/finance.md §5, §7.3; PR F6) ---------------------------------------------
 # Ids, the number and day counts: NEVER an amount, and never the dismissal's reason (free text, kept on its row).
 _register(

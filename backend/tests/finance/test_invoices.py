@@ -677,7 +677,7 @@ def test_the_database_refuses_every_change_to_issued_documents_whatever_the_clie
         ("TRUNCATE finance_invoiceline", []),
         ("UPDATE finance_creditnote SET amount_minor = 1", []),
         ("DELETE FROM finance_creditnote", []),
-        ("TRUNCATE finance_creditnote", []),
+        ("TRUNCATE finance_creditnote CASCADE", []),  # CASCADE: a send record (PR F9) references it
         ("UPDATE finance_adjustment SET amount_minor = 1", []),
         ("UPDATE finance_adjustment SET invoice_id = NULL", []),
         ("DELETE FROM finance_adjustment", []),

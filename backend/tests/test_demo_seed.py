@@ -367,6 +367,20 @@ def test_overdue_invoices_raise_the_warning_for_finance_and_the_proposal_for_own
     assert "finance.view" in roles["Sample Finance"] and "finance.view" not in roles["Sample Support"]
 
 
+def test_the_seed_records_one_send_of_its_own_issued_invoice_and_sends_no_email(seeded):
+    """PR F9: the invoice overdue a day carries one recorded send to its client's seed contact; no email left."""
+    from django.core import mail
+
+    from finance.models import InvoiceSend
+
+    (row,) = InvoiceSend.objects.all()  # guard: unscoped-ok: test
+    assert row.invoice.number == "DEMO-SEED-0001" and row.outcome == "sent" and row.credit_note_id is None
+    assert row.invoice.client.contacts.filter(pk=row.contact_id, name="Sample Contact 02").exists()
+    assert mail.outbox == []
+    detail = _get(seeded, f"finance/invoices/{row.invoice_id}/")
+    assert [item["id"] for item in detail["sends"]] == [str(row.pk)]
+
+
 def router_paths(source: str) -> set[str]:
     paths = {"/" + match for match in re.findall(r'\bpath:\s*"([^"]+)"', source)}
     if re.search(r"\bindex:\s*true", source):

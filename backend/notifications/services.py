@@ -39,7 +39,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives, send_mail
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -447,6 +447,26 @@ def _send(row: Notification) -> None:
         send_mail(f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email])
     except Exception:  # an SMTP outage, a refused address: the error text may quote the server; dropped
         raise ChannelError(_E.SMTP) from None
+
+
+class MailFailed(Exception):
+    """The mail server refused a message or could not be reached. The server's own words are dropped: they may quote
+    the address."""
+
+
+def send_email(address: str, subject: str, text: str, html: str) -> None:
+    """One email to one address outside the staff, sent now (PR F9: an issued invoice to a client's contact, design/
+    finance.md §4.4), through the configured mail backend: the SMTP server of the environment, decision 18's only mail
+    destination. Plain text with an HTML alternative; no attachment. The address serves this call only: nothing here
+    logs or stores it, or the subject or the body. Raises ``MailFailed``."""
+    message = EmailMultiAlternatives(subject, text, settings.DEFAULT_FROM_EMAIL, [address])
+    message.attach_alternative(html, "text/html")
+    try:
+        accepted = message.send()
+    except Exception:  # refused, unreachable, timed out: the error text may quote the server or the address
+        raise MailFailed from None
+    if accepted != 1:
+        raise MailFailed
 
 
 def deliver(notification_id) -> str | None:
