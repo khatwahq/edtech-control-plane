@@ -24,7 +24,6 @@ from features import signer, signing
 from features.models import FeatureFile, SignEvent, SigningKey, SigningRequest
 from fleet import validators
 from fleet.models import Client
-from notifications.models import Alert
 from tests.features import platform_verifier as platform
 from tests.features.conftest import events, make_client, sign_in
 from tests.features.test_signer import SIGN, A, B, confirmed_file, file_of, later, make_request, new_kek, verify
@@ -330,41 +329,88 @@ def test_a_first_file_with_a_link_is_a_change_and_one_without_is_not(requester, 
     assert event.details["support_whatsapp_changed"] is False
 
 
-def test_the_seal_covers_the_link_and_stays_as_before_without_one(requester, key):
+def test_the_restart_seal_never_covers_the_link_and_the_link_seal_does(requester, key):
     client = make_client(status=Client.Status.SUSPENDED)
     req = make_request(requester, client, [A], kind="suspend")
     base = signer.Plan([A, "suspended_mode"], True, signer.Base("none"), [])
     at = signer.timezone.now()
     seal = signer._hold_seal(req, base, at)
-    with_link = signer._hold_seal(req, dataclasses.replace(base, support_link=LINK), at)
-    assert seal != with_link != signer._hold_seal(req, dataclasses.replace(base, support_link=OTHER), at)
-    assert with_link == signer._hold_seal(req, dataclasses.replace(base, support_link=LINK), at)
-    # whether it changed is not sealed (the link is): the same link gives the same seal
-    assert seal == signer._hold_seal(req, dataclasses.replace(base, support_link_changed=True), at)
+    for link in (LINK, OTHER):  # a link alone never makes another restart seal
+        assert seal == signer._hold_seal(req, dataclasses.replace(base, support_link=link), at)
+    link_seals = {signer._hold_link_seal(req, link, at) for link in (None, LINK, OTHER)}
+    assert len(link_seals) == 3 and signer._hold_link_seal(req, LINK, at) in link_seals
     assert "support_link=" not in repr(dataclasses.replace(base, support_link=LINK))  # never in a repr
 
 
-def test_a_link_changed_during_a_suspensions_hold_starts_it_again_with_a_notice(suspender, key, monkeypatch):
-    client = make_client(status=Client.Status.SUSPENDED, support_whatsapp_url=LINK)
-    _confirmed_with_link(client, [A], LINK)
+def _held_suspension(suspender, link):
+    client = make_client(status=Client.Status.SUSPENDED, support_whatsapp_url=link)
+    if link:
+        _confirmed_with_link(client, [A], link)
+    else:
+        confirmed_file(client, [A], expires_in=timedelta(days=9))
     req = make_request(suspender, client, [A], kind="suspend")
     assert signer.sign(req.pk) == "held"
+    req.refresh_from_db()
+    return client, req
+
+
+def _link_notices(client) -> list[SignEvent]:
+    return list(
+        SignEvent.objects.filter(target_ref=client.pk, action="features.hold_link_changed")
+    )  # guard: unscoped-ok: test
+
+
+def test_repeated_link_edits_during_a_hold_notify_each_time_and_never_move_its_end(suspender, key, monkeypatch):
+    """(a) Someone who may edit the client cannot postpone an Owner's suspension: every link-only change tells the
+    Owners ("support link changed", never the link), the hold keeps its start and end, and the file is signed at the
+    original end with the link as it is then."""
+    client, req = _held_suspension(suspender, LINK)
+    started = req.hold_started_at
+    for minutes, value in ((10, OTHER), (20, None), (30, LINK), (40, OTHER)):
+        later(monkeypatch, minutes)
+        _store(client, value)
+        assert signer.sign(req.pk) == "held"
+        assert signer.sign(req.pk) == "held"  # again, nothing changed: no second notice
+    req.refresh_from_db()
+    assert req.hold_started_at == started  # the end has not moved
+    assert len(_link_notices(client)) == 4
     signing.chain_sign_events()
-    first = Alert.objects.get(dedupe=signer.hold_dedupe(req.pk), resolved_at__isnull=True)  # guard: unscoped-ok: test
-    assert "support link changed" not in first.text  # the same link as the base
+    assert len(events("features.hold_started")) == 1 and len(events("features.hold_link_changed")) == 4
+    for row in _link_notices(client):
+        assert "support link changed" in row.owners_body and row.owners_subject
+        text = row.owners_body + row.owners_subject + json.dumps(row.details, default=str)
+        assert "MadeUp" not in text and "chat.whatsapp.com" not in text
+    for event in events("features.hold_link_changed"):
+        assert set(event.details) == {"request_id", "kind"}
+    later(monkeypatch, 61)  # the original end
+    assert signer.sign(req.pk) == "signed"
+    assert verify(file_of(req), client.slug).support_whatsapp_url == OTHER  # the latest link
+    assert len(events("features.hold_started")) == 1
+
+
+def test_a_content_change_during_a_hold_still_restarts_it(suspender, key, monkeypatch):
+    """(b) Anything but the link, here the request's set rewritten by web, starts the hold again as before."""
+    client, req = _held_suspension(suspender, LINK)
     later(monkeypatch, 30)
-    _store(client, OTHER)  # edited during the hold
+    SigningRequest.objects.filter(pk=req.pk).update(  # guard: unscoped-ok: test (another request kind)
+        kind="unsuspend"
+    )
+    Client.objects.filter(pk=client.pk).update(status=Client.Status.ACTIVE)  # guard: unscoped-ok: test
     later(monkeypatch, 61)
-    assert signer.sign(req.pk) == "held"  # the old hour does not cover the new link
+    assert signer.sign(req.pk) == "held"
     assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
     signing.chain_sign_events()
     assert len(events("features.hold_started")) == 2
-    second = Alert.objects.get(dedupe=signer.hold_dedupe(req.pk), resolved_at__isnull=True)  # guard: unscoped-ok: test
-    assert second.pk != first.pk and "support link changed" in second.text
-    for text in (first.text, second.text):
-        assert "MadeUp" not in text and "chat.whatsapp.com" not in text
-    for row in SignEvent.objects.filter(target_ref=client.pk):  # guard: unscoped-ok: test
-        assert "MadeUp" not in row.owners_body + row.alert_text + json.dumps(row.details, default=str)
-    later(monkeypatch, 61 + 61)
+    assert not _link_notices(client)
+
+
+def test_a_running_hold_without_a_link_and_without_a_link_seal_stays_valid(suspender, key, monkeypatch):
+    """(c) A hold started before the link seal existed (blank) for a client with no link: still valid, no notice, and
+    signed at its end."""
+    client, req = _held_suspension(suspender, None)
+    SigningRequest.objects.filter(pk=req.pk).update(hold_link_seal="")  # guard: unscoped-ok: test (an older row)
+    later(monkeypatch, 61)
     assert signer.sign(req.pk) == "signed"
-    assert verify(file_of(req), client.slug).support_whatsapp_url == OTHER
+    assert not _link_notices(client)
+    assert len(SignEvent.objects.filter(action="features.hold_started")) == 1  # guard: unscoped-ok: test
+    assert verify(file_of(req), client.slug).support_whatsapp_url is None

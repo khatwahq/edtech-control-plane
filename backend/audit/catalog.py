@@ -337,6 +337,13 @@ _register(
     "removed",
     "hold_minutes",
 )
+# the support link changed while a file was held: every Owner told; the hold keeps its end. Never the link.
+_register(
+    "features.hold_link_changed",
+    "Support link changed in a held features file (every Owner told)",
+    "request_id",
+    "kind",
+)
 _register("features.client_hold_set", "Client put on features hold (host)", "reason")
 _register("features.key_generated", "Features signing key generated (host)", "fingerprint", "state")
 _register("features.key_retired", "Features signing key retired (host)", "fingerprint", "previous_state")

@@ -989,9 +989,11 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
   payload field `support_whatsapp_url` when it is set and passes the same rule at signing time, and omits the field
   otherwise (never `""` or null); a stored value that fails the rule is left out, and `features.file_signed` records
   `support_whatsapp: "omitted_invalid"` (else `"included"` or `"not_set"`) and `support_whatsapp_changed` (whether
-  that differs from the client's previous signed file: presence, then equality), never the link. A held file's seal
-  covers a sha256 of the link, so a link edited during a hold starts the hold again, and the notice says "support link
-  changed" (never the link). The Features file screen
+  that differs from the client's previous signed file: presence, then equality), never the link. A link edited
+  during a hold never restarts it or moves its end (an editor must not be able to postpone an Owner's suspension):
+  every Owner gets a notice, `features.hold_link_changed` ("support link changed", never the link), and the file is
+  signed at the original end with the link as it is then. Its own MAC under SIGN_KEK
+  (`SigningRequest.hold_link_seal`) decides when to tell; any other change restarts the hold as before. The Features file screen
   says only "Support link: included" or "not included". No task argument carries it and nothing calls WhatsApp. The
   panel shows it as selectable text, never as a link it would open, and the CSP is unchanged.
 

@@ -135,10 +135,10 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
     against. ``web`` has no SIGN_KEK, so it can neither forge a start (T5) nor keep a valid seal while it rewrites the
     request (another client, kind or set) or revives an old one against a changed base: any difference fails the check
     and the signer starts the hold again from its own clock, with a new notice. A rotation's seal also covers the old
-    and the new key's fingerprints, so a different next key (or active key) after the hold starts it again. When the
-    file would carry the client's support link, the seal also covers a sha256 of the link (never the link itself), so a
-    link added, changed or removed during the hold starts it again too, with a new notice. Without a link the message is
-    exactly what it was before the link existed, so a hold started before this change stays valid."""
+    and the new key's fingerprints, so a different next key (or active key) after the hold starts it again. The
+    client's support link is NOT covered: a change to it alone never restarts a hold or moves its end (someone who may
+    edit a client must not be able to postpone an Owner's suspension). It has its own seal, ``_hold_link_seal``, which
+    only decides whether the Owners are told that it changed."""
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-seal").derive(_kek())
     rotation = [the_plan.old_fingerprint, the_plan.new_fingerprint] if req.kind in (Kind.ROTATION,) else []
     message = json.dumps(
@@ -154,11 +154,6 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
             the_plan.base.version,
             started_at.astimezone(UTC).isoformat(),
             *rotation,
-            *(
-                [["support_link", hashlib.sha256(the_plan.support_link.encode()).hexdigest()]]
-                if the_plan.support_link
-                else []
-            ),
         ],
         separators=(",", ":"),
     ).encode()
@@ -745,6 +740,50 @@ def plan(req: SigningRequest, client: Client) -> Plan:
 # --- signing ----------------------------------------------------------------------------------------------------------
 
 
+def _hold_link_seal(req, link: str | None, started_at: datetime) -> str:
+    """A MAC, under its own key derived from SIGN_KEK, of the support link a held file would carry (a sha256 of it, or
+    none) at this hold. Compared only to tell the Owners the link changed during the hold (``_check_hold_link``): it
+    never restarts the hold. ``web`` cannot compute it for another link, so it cannot hide a change; a blank one (a
+    hold started before this seal existed, or one web cleared) counts as "no link"."""
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-link-seal").derive(_kek())
+    message = json.dumps(
+        [
+            "features-hold-link-seal/1",
+            str(req.pk),
+            started_at.astimezone(UTC).isoformat(),
+            hashlib.sha256(link.encode()).hexdigest() if link else "",
+        ],
+        separators=(",", ":"),
+    ).encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def _check_hold_link(req: SigningRequest, client: Client, the_plan: Plan) -> None:
+    """A running hold whose file's support link changed since the Owners were last told: every Owner is told again
+    ("support link changed", never the link). The hold and its end stay; the file is signed with the link as it is
+    then."""
+    started = req.hold_started_at
+    expected = _hold_link_seal(req, the_plan.support_link, started)
+    told = req.hold_link_seal or _hold_link_seal(req, None, started)
+    if hmac.compare_digest(told, expected):
+        return
+    req.hold_link_seal = expected
+    req.save(update_fields=["hold_link_seal", "updated_at"])
+    text = (
+        f"Features file for {client.name} ({client.slug}), held: the support link changed during the hold. The hold "
+        f"keeps its end; the file is signed with the link as it is then. Any Owner may cancel it."
+    )
+    _event(
+        "features.hold_link_changed",
+        actor="system",
+        target_type="client",
+        target_ref=client.pk,
+        details={"request_id": req.pk, "kind": req.kind},
+        owners_subject=f"Support link changed in a held features file for {client.name}"[:200],
+        owners_body=text,
+    )
+
+
 def _hold_minutes() -> int:
     return int(settings.FEATURES_HOLD_MINUTES)
 
@@ -776,8 +815,9 @@ def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
 
 def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> None:
     req.hold_started_at, req.hold_seal = now, _hold_seal(req, the_plan, now)
+    req.hold_link_seal = _hold_link_seal(req, the_plan.support_link, now)
     req.state, req.risky = State.HELD, True
-    req.save(update_fields=["hold_started_at", "hold_seal", "state", "risky", "updated_at"])
+    req.save(update_fields=["hold_started_at", "hold_seal", "hold_link_seal", "state", "risky", "updated_at"])
     text = _describe(req, client, the_plan)
     _event(
         "features.hold_started",
@@ -1018,6 +1058,7 @@ def sign(request_id) -> str:
                 if ended is None:
                     _start_hold(req, client, the_plan, now)
                     return State.HELD
+                _check_hold_link(req, client, the_plan)  # a link-only change: a notice, never a restart
                 if not ended:
                     return State.HELD
             with transaction.atomic():  # a savepoint: a refusal while signing leaves no half-written pair

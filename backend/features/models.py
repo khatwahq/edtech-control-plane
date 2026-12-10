@@ -184,6 +184,9 @@ class SigningRequest(BaseModel):
     hold_started_at = models.DateTimeField(null=True, blank=True)  # written by the signer only, from its own clock
     # a MAC of the hold's start under a key derived from SIGN_KEK (features.signer): a start web writes has none
     hold_seal = models.CharField(max_length=64, blank=True)
+    # a MAC under SIGN_KEK of the support link the held file would carry, as the Owners were last told (features.signer
+    # ._hold_link_seal): a change only sends a notice, it never restarts the hold
+    hold_link_seal = models.CharField(max_length=64, blank=True)
     # a rotation's mark from the host command, a MAC under SIGN_KEK (web cannot write a rotation the signer accepts)
     origin_seal = models.CharField(max_length=64, blank=True)
     refusal = models.CharField(max_length=40, blank=True)
@@ -322,6 +325,7 @@ class SignEvent(BaseModel):
         FILE_SIGNED = "features.file_signed"
         SIGN_REFUSED = "features.sign_refused"
         HOLD_STARTED = "features.hold_started"
+        HOLD_LINK_CHANGED = "features.hold_link_changed"  # the support link changed during a hold: a notice only
         CLIENT_HOLD_SET = "features.client_hold_set"
         KEY_GENERATED = "features.key_generated"
         KEY_RETIRED = "features.key_retired"
