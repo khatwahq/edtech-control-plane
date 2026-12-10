@@ -11,6 +11,7 @@ here is made up (22 letters and digits)."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -20,12 +21,13 @@ import pytest
 
 from audit.models import AuditEvent
 from features import signer, signing
-from features.models import FeatureFile, SignEvent, SigningRequest
+from features.models import FeatureFile, SignEvent, SigningKey, SigningRequest
 from fleet import validators
 from fleet.models import Client
+from notifications.models import Alert
 from tests.features import platform_verifier as platform
 from tests.features.conftest import events, make_client, sign_in
-from tests.features.test_signer import SIGN, A, B, confirmed_file, file_of, make_request, new_kek, verify
+from tests.features.test_signer import SIGN, A, B, confirmed_file, file_of, later, make_request, new_kek, verify
 from tests.features.test_signer_vector import CLIENT, ENABLED, EXPIRES_AT, ISSUED_AT, VECTOR, VERSION, vector_key
 
 LINK = "https://chat.whatsapp.com/MadeUpInviteCode0000AB"  # made up
@@ -259,3 +261,110 @@ def test_a_file_whose_bytes_do_not_parse_shows_not_included():
     assert FeatureFile(content=b'{"payload": "%%%"}').support_link_included is False
     assert FeatureFile(content=_vector_file(support_whatsapp_url=LINK)).support_link_included is True
     assert FeatureFile(content=(VECTOR / "features.json").read_bytes()).support_link_included is False
+
+
+# --- what changed against the previous file; the hold's seal and notice ----------------------------------------------
+
+
+@pytest.fixture
+def suspender(db, clock):
+    return sign_in(clock, "support.link.suspender@example.test", {"clients.suspend": "all", "clients.view": "all"})
+
+
+def _confirmed_with_link(client, enabled, link):
+    """A confirmed base file whose payload carries ``link`` (signed by the active key)."""
+    row = confirmed_file(client, enabled, expires_in=timedelta(days=9))
+    data = json.loads(_payload_bytes(bytes(row.content)))
+    private = signer._private_key(SigningKey.objects.get(state="active"))
+    content = signer.build_file(
+        private,
+        client=client.slug,
+        version=data["version"],
+        issued_at=data["issued_at"],
+        expires_at=data["expires_at"],
+        enabled=data["enabled"],
+        support_whatsapp_url=link,
+    )
+    FeatureFile.objects.filter(pk=row.pk).update(content=content)  # guard: unscoped-ok: test setup
+    return row
+
+
+def _renewal_event(client) -> dict:
+    signer.renew_due()
+    signing.chain_sign_events()
+    req = SigningRequest.objects.get(kind="renewal", client=client, state="signed")  # guard: unscoped-ok: test
+    (event,) = [e for e in events("features.file_signed") if e.details["request_id"] == str(req.pk)]
+    return event.details
+
+
+def test_a_renewal_after_a_link_edit_records_that_the_link_changed(key):
+    client = make_client()
+    confirmed_file(client, [A], expires_in=timedelta(days=9))  # the base has no link
+    _store(client, LINK)  # edited since
+    details = _renewal_event(client)
+    assert (details["support_whatsapp"], details["support_whatsapp_changed"]) == ("included", True)
+    assert "MadeUpInviteCode0000AB" not in json.dumps(details, default=str)
+
+
+@pytest.mark.parametrize(
+    ("base", "now", "changed"),
+    [(LINK, LINK, False), (None, None, False), (LINK, OTHER, True), (LINK, None, True)],
+    ids=["same-link", "no-link", "another-link", "link-removed"],
+)
+def test_a_renewal_records_whether_the_link_differs_from_the_base(key, base, now, changed):
+    client = make_client()
+    if base:
+        _confirmed_with_link(client, [A], base)
+    else:
+        confirmed_file(client, [A], expires_in=timedelta(days=9))
+    _store(client, now)
+    details = _renewal_event(client)
+    assert details["support_whatsapp_changed"] is changed
+    assert "MadeUp" not in json.dumps(details, default=str)
+
+
+def test_a_first_file_with_a_link_is_a_change_and_one_without_is_not(requester, key, caplog):
+    _row, event = _sign_and_chain(requester, make_client(support_whatsapp_url=LINK), caplog)
+    assert event.details["support_whatsapp_changed"] is True
+    _row, event = _sign_and_chain(requester, make_client(), caplog)
+    assert event.details["support_whatsapp_changed"] is False
+
+
+def test_the_seal_covers_the_link_and_stays_as_before_without_one(requester, key):
+    client = make_client(status=Client.Status.SUSPENDED)
+    req = make_request(requester, client, [A], kind="suspend")
+    base = signer.Plan([A, "suspended_mode"], True, signer.Base("none"), [])
+    at = signer.timezone.now()
+    seal = signer._hold_seal(req, base, at)
+    with_link = signer._hold_seal(req, dataclasses.replace(base, support_link=LINK), at)
+    assert seal != with_link != signer._hold_seal(req, dataclasses.replace(base, support_link=OTHER), at)
+    assert with_link == signer._hold_seal(req, dataclasses.replace(base, support_link=LINK), at)
+    # whether it changed is not sealed (the link is): the same link gives the same seal
+    assert seal == signer._hold_seal(req, dataclasses.replace(base, support_link_changed=True), at)
+    assert "support_link=" not in repr(dataclasses.replace(base, support_link=LINK))  # never in a repr
+
+
+def test_a_link_changed_during_a_suspensions_hold_starts_it_again_with_a_notice(suspender, key, monkeypatch):
+    client = make_client(status=Client.Status.SUSPENDED, support_whatsapp_url=LINK)
+    _confirmed_with_link(client, [A], LINK)
+    req = make_request(suspender, client, [A], kind="suspend")
+    assert signer.sign(req.pk) == "held"
+    signing.chain_sign_events()
+    first = Alert.objects.get(dedupe=signer.hold_dedupe(req.pk), resolved_at__isnull=True)  # guard: unscoped-ok: test
+    assert "support link changed" not in first.text  # the same link as the base
+    later(monkeypatch, 30)
+    _store(client, OTHER)  # edited during the hold
+    later(monkeypatch, 61)
+    assert signer.sign(req.pk) == "held"  # the old hour does not cover the new link
+    assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
+    signing.chain_sign_events()
+    assert len(events("features.hold_started")) == 2
+    second = Alert.objects.get(dedupe=signer.hold_dedupe(req.pk), resolved_at__isnull=True)  # guard: unscoped-ok: test
+    assert second.pk != first.pk and "support link changed" in second.text
+    for text in (first.text, second.text):
+        assert "MadeUp" not in text and "chat.whatsapp.com" not in text
+    for row in SignEvent.objects.filter(target_ref=client.pk):  # guard: unscoped-ok: test
+        assert "MadeUp" not in row.owners_body + row.alert_text + json.dumps(row.details, default=str)
+    later(monkeypatch, 61 + 61)
+    assert signer.sign(req.pk) == "signed"
+    assert verify(file_of(req), client.slug).support_whatsapp_url == OTHER

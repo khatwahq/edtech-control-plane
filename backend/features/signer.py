@@ -45,7 +45,7 @@ import logging
 import os
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 from cryptography.exceptions import InvalidSignature
@@ -135,7 +135,10 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
     against. ``web`` has no SIGN_KEK, so it can neither forge a start (T5) nor keep a valid seal while it rewrites the
     request (another client, kind or set) or revives an old one against a changed base: any difference fails the check
     and the signer starts the hold again from its own clock, with a new notice. A rotation's seal also covers the old
-    and the new key's fingerprints, so a different next key (or active key) after the hold starts it again."""
+    and the new key's fingerprints, so a different next key (or active key) after the hold starts it again. When the
+    file would carry the client's support link, the seal also covers a sha256 of the link (never the link itself), so a
+    link added, changed or removed during the hold starts it again too, with a new notice. Without a link the message is
+    exactly what it was before the link existed, so a hold started before this change stays valid."""
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-seal").derive(_kek())
     rotation = [the_plan.old_fingerprint, the_plan.new_fingerprint] if req.kind in (Kind.ROTATION,) else []
     message = json.dumps(
@@ -151,6 +154,11 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
             the_plan.base.version,
             started_at.astimezone(UTC).isoformat(),
             *rotation,
+            *(
+                [["support_link", hashlib.sha256(the_plan.support_link.encode()).hexdigest()]]
+                if the_plan.support_link
+                else []
+            ),
         ],
         separators=(",", ":"),
     ).encode()
@@ -549,6 +557,36 @@ class Plan:
     removed: list[str]
     old_fingerprint: str = ""  # a rotation: the active key, which signs the rotation file
     new_fingerprint: str = ""  # a rotation: the next key, which signs the paired features file
+    # the client's support link as the file would carry it (``support_link_of``, read under the client's lock), what
+    # became of it, and whether that differs from what the client's previous signed file carried. A join credential:
+    # kept out of the repr, never audited, logged or put in a notice
+    support_link: str | None = field(default=None, repr=False)
+    support_link_outcome: str = "not_set"
+    support_link_changed: bool = False
+
+
+def previous_link(client: Client) -> str | None:
+    """The support link the client's newest signed file carries (any state), or None: no file, no field, or a value
+    outside the rule (as the platform would read it). Read from the file's own payload, in memory only."""
+    # guard: unscoped-ok: the client's newest file, under the client's lock
+    row = FeatureFile.objects.filter(client=client).order_by("-version").first()
+    if row is None:
+        return None
+    try:
+        payload = json.loads(b64url_decode(json.loads(bytes(row.content).decode("utf-8"))["payload"]).decode("utf-8"))
+    except (KeyError, TypeError, ValueError, RecursionError, binascii.Error):
+        return None
+    value = payload.get(SUPPORT_LINK_FIELD) if isinstance(payload, dict) else None
+    link, _ = support_link_of(Client(support_whatsapp_url=value)) if isinstance(value, str) else (None, LINK_NOT_SET)
+    return link
+
+
+def _with_link(client: Client, the_plan: Plan) -> Plan:
+    link, outcome = support_link_of(client)
+    before = previous_link(client)
+    # presence, and equality when both are there: the only comparison made, and its result is all that is kept
+    changed = (link is None) != (before is None) or (link is not None and not hmac.compare_digest(link, before))
+    return replace(the_plan, support_link=link, support_link_outcome=outcome, support_link_changed=changed)
 
 
 def _check_requester(req: SigningRequest) -> None:
@@ -674,7 +712,7 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION) and has_pending:
         raise Refusal("file_pending")
     if req.kind in (Kind.ROTATION,):
-        return _plan_rotation(req, client, base)
+        return _with_link(client, _plan_rotation(req, client, base))
     suspended = client.status == Client.Status.SUSPENDED
     if req.kind in (Kind.SIGN, Kind.RENEWAL) and base.enabled is not None and base.suspended != suspended:
         raise Refusal("suspended_mode_mismatch", alert=True)  # only a suspend or un-suspend may change it
@@ -701,7 +739,7 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     removed = [key for key in (compared or ()) if key not in enabled and key != SUSPENDED_MODE]
     changes_suspension = base.enabled is not None and base.suspended != (SUSPENDED_MODE in enabled)
     risky = req.kind in (Kind.SUSPEND, Kind.UNSUSPEND, Kind.ROTATION) or bool(removed) or changes_suspension
-    return Plan(enabled, risky, base, removed)
+    return _with_link(client, Plan(enabled, risky, base, removed))
 
 
 # --- signing ----------------------------------------------------------------------------------------------------------
@@ -727,6 +765,8 @@ def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
         change = "suspend" if req.kind in (Kind.SUSPEND,) else "un-suspend"
     else:
         change = "remove " + ", ".join(the_plan.removed) if the_plan.removed else "change suspended mode"
+    if the_plan.support_link_changed:
+        change += "; support link changed"  # that it changed, never the link
     requester = req.requested_by.email if req.requested_by_id else "the system"
     return (
         f"Features file for {client.name} ({client.slug}) held {_hold_minutes()} min: {change}. "
@@ -835,7 +875,7 @@ def _write_file(
     now_s = int(now.timestamp())
     version = next_version(client, now_s)
     expires_s = now_s + int(LIFETIME.total_seconds())
-    link, link_outcome = support_link_of(client)
+    link, link_outcome = the_plan.support_link, the_plan.support_link_outcome
     if link_outcome in (LINK_OMITTED_INVALID,):
         logger.warning("client %s: its stored support link is not a valid invite link; left out of the file", client.pk)
     content = build_file(
@@ -887,6 +927,7 @@ def _write_file(
             "sha256": row.sha256,
             "risky": the_plan.risky,
             "support_whatsapp": link_outcome,  # included, not_set or omitted_invalid: never the link
+            "support_whatsapp_changed": the_plan.support_link_changed,  # against the previous file: never the link
         },
     )
     return row
@@ -1079,8 +1120,10 @@ def sign_due(limit: int = 200) -> int:
 
 def renew_due(now: datetime | None = None) -> int:
     """Beat, hourly, on the signer's queue: a client whose base file has 10 days or fewer left gets a renewal (§3.6),
-    re-signed from the verified payload of that file with only version, issued_at and expires_at changed. Retried every
-    hour until it is confirmed (3h); a refusal (suspended mode disagreeing with the client's status) alerts."""
+    re-signed from the verified payload of that file with only version, issued_at and expires_at changed, and the
+    client's support link as it is now (``support_link_of``: a link edited since the base rides along, recorded as
+    ``support_whatsapp_changed``). Retried every hour until it is confirmed (3h); a refusal (suspended mode disagreeing
+    with the client's status) alerts."""
     now = now or timezone.now()
     due = 0
     # guard: unscoped-ok: system sweep over the clients that may have a file
@@ -1111,10 +1154,11 @@ def renew_due(now: datetime | None = None) -> int:
 
 def renew_client(slug: str) -> SigningRequest:
     """The host command ``features_renew <slug>`` (PR 3h): one renewal for one client now, whatever its days left: the
-    same re-checks and the same re-signing as ``renew_due`` (the verified base's set, only version, issued_at and
-    expires_at change). Recorded as ``features.renewal_requested`` (actor ``system``). The default worker delivers the
-    signed file like any renewal. Refused (``Refusal``) for an unknown or archived client, a client with nothing to
-    renew, a renewal already waiting, or a newer file waiting for its confirmation."""
+    same re-checks and the same re-signing as ``renew_due`` (the verified base's set; only version, issued_at,
+    expires_at and the client's current support link change). Recorded as ``features.renewal_requested`` (actor
+    ``system``). The default worker delivers the signed file like any renewal. Refused (``Refusal``) for an unknown or
+    archived client, a client with nothing to renew, a renewal already waiting, or a newer file waiting for its
+    confirmation."""
     with transaction.atomic():
         # guard: unscoped-ok: the client the Owner named on the host
         client_id = Client.objects.filter(slug=slug).values_list("pk", flat=True).first()
