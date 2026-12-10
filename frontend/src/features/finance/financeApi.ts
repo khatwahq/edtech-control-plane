@@ -144,10 +144,191 @@ export const {
   useLazyGetFinanceSettingsQuery, useUpdateFinanceSettingsMutation,
 } = financeApi;
 
-/** A client's contracts page (Finance > Contracts > the client). */
+/** A client's finance page (Finance > Contracts > the client): its Contract tab. */
 export function clientContractsPath(clientId: string): string {
   return `/finance/contracts/${encodeURIComponent(clientId)}`;
 }
+
+export type FinanceTab = "contract" | "invoices" | "payments";
+
+/** A client's finance page on one of its tabs (the tab lives in the address, never in browser storage). */
+export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"): string {
+  return tab === "contract" ? clientContractsPath(clientId) : `${clientContractsPath(clientId)}?tab=${tab}`;
+}
+
+/**
+ * Invoices and credit notes (PR F5a; backend finance/invoice_views.py). Read with finance.view or finance.manage. A
+ * commission line's amount and basis, the totals that would reveal it, the credit notes' amounts and the issued
+ * snapshot come only with clients.business_metrics too: without it they are null and `commission` says "hidden"
+ * (design/finance.md §7.1). The screen shows what the API gives and never computes a hidden value. Every write needs
+ * finance.manage, a fresh step-up (finance.invoice, which the base query asks for) and the invoice's version.
+ */
+export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
+export type LineKind = "base_fee" | "commission" | "adjustment";
+export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
+
+export interface InvoiceLine {
+  position: number;
+  kind: LineKind;
+  description: string;
+  /** null: a commission line read without clients.business_metrics. */
+  amount_minor: number | null;
+  basis: Record<string, unknown> | null;
+  adjustment: string | null;
+}
+
+export interface CreditNote {
+  id: string;
+  number: string;
+  issued_on: string;
+  /** null when the invoice's totals are hidden (a full credit note equals the total, which reveals the commission). */
+  amount_minor: number | null;
+  currency: string;
+  reason: string;
+  snapshot_sha256: string;
+}
+
+export interface Invoice {
+  id: string;
+  client: { id: string; name: string; slug: string };
+  contract_version: string;
+  period: string;
+  period_start: string;
+  period_end: string;
+  /** null while a draft: a number is given at issue. */
+  number: string | null;
+  status: InvoiceStatus;
+  currency: string;
+  exponent: number;
+  subtotal_minor: number | null;
+  total_minor: number | null;
+  /** "none": no commission line; "shown"; "hidden": the reader lacks clients.business_metrics. */
+  commission: "none" | "shown" | "hidden";
+  commission_notes: { code: string; text: string }[];
+  report: { id: string; version: number } | null;
+  newer_data: boolean;
+  edited_at: string | null;
+  built_at: string | null;
+  issued_on: string | null;
+  due_on: string | null;
+  payment_terms_days: number | null;
+  days_overdue: number;
+  snapshot_sha256: string | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  void_reason_code: VoidReason | null;
+  version: number;
+  lines: InvoiceLine[];
+  credit_notes: CreditNote[];
+  /** Only on one invoice's answer: the issued content as issued (canonical JSON text); null without business metrics. */
+  snapshot?: string | null;
+}
+
+/**
+ * Payments, refunds and reversals (PR F4; backend finance/payment_views.py). Read with finance.view or
+ * finance.record_payment; recording or reversing needs finance.record_payment and a fresh step-up (finance.payment).
+ * A payment carries no invoice link (F4): the screen shows none and allocates nothing.
+ */
+export type PaymentKind = "payment" | "refund" | "reversal";
+export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
+export type DuplicateReason = "separate_payment" | "other";
+
+export interface Payment {
+  id: string;
+  client: { id: string; name: string; slug: string };
+  kind: PaymentKind;
+  method: PaymentMethod;
+  amount_minor: number;
+  currency: string;
+  exponent: number;
+  received_on: string;
+  reference: string | null;
+  note: string;
+  /** A reversal: the row it cancels. */
+  reverses: string | null;
+  /** A reversed row: its reversal. */
+  reversed_by: string | null;
+  /** A reversal's reason. */
+  reason: string;
+  duplicate_confirmed: boolean;
+  duplicate_reason: DuplicateReason | null;
+  recorded_by: string;
+  recorded_at: string;
+}
+
+export interface PaymentInput {
+  kind: "payment" | "refund";
+  method: PaymentMethod;
+  amount_minor: number;
+  currency: string;
+  received_on: string;
+  reference: string | null;
+  note: string;
+  confirm_duplicate?: true;
+  duplicate_reason?: DuplicateReason;
+}
+
+const invoiceWrite = {
+  extraOptions: { silent: true },
+  // a stale version reloads the invoice too, so the next try names its new version
+  invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
+    error && error.code !== "stale_version" ? [] : ["Invoices", "Alerts"],
+};
+
+const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
+
+export const invoiceApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getInvoices: build.query<{ results: Invoice[]; more: boolean }, { client: string }>({
+      query: ({ client }) => ({ url: "finance/invoices/", params: { client } }),
+      providesTags: ["Invoices"],
+      extraOptions: { silent: true },
+    }),
+    getInvoice: build.query<Invoice, string>({
+      query: (id) => invoicePath(id),
+      providesTags: ["Invoices"],
+      extraOptions: { silent: true },
+    }),
+    issueInvoice: build.mutation<Invoice, { id: string; version: number }>({
+      query: ({ id, version }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body: { version } }),
+      ...invoiceWrite,
+    }),
+    voidInvoice: build.mutation<Invoice, { id: string; version: number; reason_code: VoidReason; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}void/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}credit-notes/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    /** A signed amount added to a draft (positive adds, negative takes off). */
+    adjustInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}adjustments/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    getClientPayments: build.query<{ results: Payment[]; more: boolean }, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/payments/`,
+      providesTags: ["Payments"],
+      extraOptions: { silent: true },
+    }),
+    recordPayment: build.mutation<Payment, { clientId: string } & PaymentInput>({
+      query: ({ clientId, ...body }) => ({ url: `finance/clients/${encodeURIComponent(clientId)}/payments/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
+    }),
+    reversePayment: build.mutation<Payment, { id: string; reason: string }>({
+      query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
+      extraOptions: { silent: true },
+      // already reversed by someone else: the list is reloaded too, so it shows the reversal
+      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments"]),
+    }),
+  }),
+});
+
+export const {
+  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
+  useAdjustInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+} = invoiceApi;
 
 /**
  * Conflicting monthly reports (FQ12, decision 44; backend finance/conflicts.py). Read with `finance.view`; the totals

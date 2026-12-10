@@ -1,6 +1,10 @@
 import { readFrontendFile, readSources } from "@/test/files";
 
-import { CONFLICT_REFUSAL_TEXT, conflictErrorText, FINANCE_REFUSAL_TEXT, financeErrorText } from "./codes";
+import {
+  CONFLICT_REFUSAL_TEXT, DUPLICATE_REASON_TEXT, FINANCE_REFUSAL_TEXT, INVOICE_REFUSAL_TEXT, INVOICE_STATUS_TEXT, LINE_KIND_TEXT,
+  METHOD_TEXT, PAYMENT_KIND_TEXT, PAYMENT_REFUSAL_TEXT, VOID_REASON_TEXT, conflictErrorText, financeErrorText, invoiceErrorText,
+  isDuplicateWarning, labelOf, paymentErrorText,
+} from "./codes";
 import { COUNT_SOURCE_TEXT, MODEL_TEXT, NEW_MODELS } from "./format";
 
 /** finance's codes, read from the backend (CI checks out the whole repository; npm test runs in frontend/). */
@@ -95,5 +99,98 @@ describe("conflict refusals in plain words", () => {
     expect(conflictErrorText({ status: 409, code: "conflict_outdated" })).toMatch(/newer version/);
     expect(conflictErrorText({ status: 409, code: "stale_version" })).toMatch(/while you were deciding/);
     expect(conflictErrorText({ status: 500, code: "server_error" })).not.toBe("");
+  });
+});
+
+/** (F7a) The invoice and payment writes' codes, and the fixed lists the screens name, read from the backend. */
+const INVOICES = readFrontendFile("../backend/finance/invoices.py");
+const PAYMENTS = readFrontendFile("../backend/finance/payments.py");
+
+/** A TextChoices class's values, after its docstring if it has one: `start` matches the class line. */
+function choiceValues(text: string, start: RegExp): string[] {
+  const from = text.search(start);
+  expect(from).toBeGreaterThanOrEqual(0);
+  const lines = text.slice(from).split("\n").slice(1);
+  const values: string[] = [];
+  let inDoc = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('"""')) {
+      inDoc = !(trimmed.length > 3 && trimmed.endsWith('"""')) && !inDoc;
+      continue;
+    }
+    if (inDoc) {
+      if (trimmed.endsWith('"""')) inDoc = false;
+      continue;
+    }
+    if (!trimmed) {
+      if (values.length) break;
+      continue;
+    }
+    const match = /^[A-Z_0-9]+ = "([a-z_0-9]+)"/.exec(trimmed);
+    if (!match) break;
+    values.push(match[1]!);
+  }
+  return values;
+}
+
+/** Codes a service picks at run time (`code = "a" if ... else "b"`), which the call pattern above cannot see. */
+function pickedCodes(text: string): string[] {
+  return [...text.matchAll(/\bcode = "([a-z_]+)" if [^\n]* else "([a-z_]+)"/g)].flatMap((match) => [match[1]!, match[2]!]);
+}
+
+describe("invoice and payment refusals in plain words", () => {
+  it("reads the backend's codes (the scan bites)", () => {
+    expect(refusalCodes(INVOICES)).toEqual(expect.arrayContaining(["credit_exceeds_total", "has_credit_notes", "business_numbers_hidden", "issuing_disabled"]));
+    expect(pickedCodes(INVOICES)).toEqual(["draft_exists", "already_issued"]);
+    expect(refusalCodes(PAYMENTS)).toEqual(expect.arrayContaining(["duplicate_reference", "possible_duplicate", "already_reversed", "note_required"]));
+  });
+
+  it("covers every refusal of the invoice writes", () => {
+    const codes = [...refusalCodes(INVOICES), ...pickedCodes(INVOICES), ...refusalCodes(EXCEPTIONS), "stale_version", "step_up_required"];
+    expect([...new Set(codes)].filter((code) => !Object.hasOwn(INVOICE_REFUSAL_TEXT, code))).toEqual([]);
+  });
+
+  it("covers every refusal of the payment writes", () => {
+    const codes = [...refusalCodes(PAYMENTS), "step_up_required"];
+    expect([...new Set(codes)].filter((code) => !Object.hasOwn(PAYMENT_REFUSAL_TEXT, code))).toEqual([]);
+  });
+
+  it("writes each in words, never the code, and falls back to the server's words for a new code", () => {
+    for (const map of [INVOICE_REFUSAL_TEXT, PAYMENT_REFUSAL_TEXT]) {
+      for (const [code, text] of Object.entries(map)) {
+        if (code.includes("_")) expect(text).not.toContain(code);
+        expect(text).toMatch(/^[A-Z].*\.$/);
+      }
+    }
+    expect(invoiceErrorText({ status: 409, code: "has_credit_notes" })).toMatch(/Credit the rest/);
+    expect(paymentErrorText({ status: 409, code: "already_reversed" })).toMatch(/already been reversed/);
+    expect(invoiceErrorText({ status: 400, code: "something_new", message: "Server words.", fields: {} })).toBe("Server words.");
+    expect(paymentErrorText({ status: 400, code: "toString", message: "Server words.", fields: {} })).toBe("Server words.");
+  });
+
+  it("tells the two duplicate warnings from a refusal", () => {
+    expect(isDuplicateWarning({ status: 409, code: "duplicate_reference" })).toBe(true);
+    expect(isDuplicateWarning({ status: 409, code: "possible_duplicate" })).toBe(true);
+    expect(isDuplicateWarning({ status: 409, code: "already_reversed" })).toBe(false);
+    expect(isDuplicateWarning(null)).toBe(false);
+  });
+
+  it("names every value of finance's fixed lists the screens show", () => {
+    const lists: [RegExp, Record<string, string>, string[]][] = [
+      [/class Status\(models\.TextChoices\):\n\s+DRAFT = "draft"\n\s+ISSUED/, INVOICE_STATUS_TEXT, ["draft", "issued", "overdue", "void"]],
+      [/class VoidReason\(models\.TextChoices\):/, VOID_REASON_TEXT, ["issued_in_error", "wrong_client", "wrong_amount", "other"]],
+      [/class Kind\(models\.TextChoices\):\n\s+BASE_FEE/, LINE_KIND_TEXT, ["base_fee", "commission", "adjustment"]],
+      [/class Kind\(models\.TextChoices\):\n\s+PAYMENT/, PAYMENT_KIND_TEXT, ["payment", "refund", "reversal"]],
+      [/class Method\(models\.TextChoices\):\n\s+BANK_TRANSFER/, METHOD_TEXT, ["bank_transfer", "instapay", "wallet", "cash", "other"]],
+      [/class DuplicateReason\(models\.TextChoices\):/, DUPLICATE_REASON_TEXT, ["separate_payment", "other"]],
+    ];
+    for (const [start, labels, expected] of lists) {
+      const values = choiceValues(MODELS, start);
+      expect(values).toEqual(expected);
+      expect(Object.keys(labels).sort()).toEqual([...values].sort());
+    }
+    expect(labelOf(METHOD_TEXT, "carrier_pigeon")).toBe("carrier_pigeon");
+    expect(labelOf(METHOD_TEXT, null)).toBe("—");
   });
 });

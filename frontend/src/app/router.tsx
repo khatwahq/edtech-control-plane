@@ -1,7 +1,8 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, pipelineReaders,
+  alertPageReaders, auditReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
+  pipelineReaders,
   releaseReaders,
   roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
@@ -24,7 +25,7 @@ import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
-import { ClientContractsPage } from "@/features/finance/ClientContractsPage";
+import { ClientFinancePage } from "@/features/finance/ClientFinancePage";
 import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
@@ -90,9 +91,11 @@ export const routes: RouteObject[] = [
               },
               // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
               { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              // a client's finance page (F7a: Contract, Invoices, Payments; ?tab=), kept at F5b's address so its links
+              // still land: a reader of any tab (finance.record_payment reads Payments alone)
               {
                 path: "finance/contracts/:clientId",
-                element: <RequirePermission anyOf={financeReaders}><ClientContractsPage /></RequirePermission>,
+                element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinancePage /></RequirePermission>,
               },
               // Admin and the finance Settings, in the Settings area
               {

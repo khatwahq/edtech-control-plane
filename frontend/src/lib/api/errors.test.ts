@@ -11,4 +11,11 @@ describe("toApiError", () => {
     const body = { status: 409, code: "stale_version", message: "Changed.", fields: {}, version: 3 };
     expect(toApiError({ status: 409, data: body })).toEqual({ status: 409, code: "stale_version", message: "Changed.", fields: {} });
   });
+
+  it("keeps the matching payments of a duplicate warning, and only a list of ids", () => {
+    const body = { status: 409, code: "duplicate_reference", message: "Same reference.", fields: {}, payments: ["p1", "p2"] };
+    expect(toApiError({ status: 409, data: body })).toEqual({ ...body, status: 409 });
+    const odd = { ...body, payments: [1, 2] };
+    expect(toApiError({ status: 409, data: odd })).not.toHaveProperty("payments");
+  });
 });

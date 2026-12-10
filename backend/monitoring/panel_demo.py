@@ -18,7 +18,9 @@ Direct writes only where no service can make the row, each named here:
 - releases (``_releases``): the poll's service also writes the poll's own state, a row the seed did not create;
 - deployments (``_deployments``): a deployment through the service needs a release mirrored by skopeo from a registry
   and a dry-run over SSH. The demo writes finished deployments only (never an active one, so no worker picks one up);
-- the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why).
+- the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why);
+- finance's issued invoices and its credit note, numbered from reserved numbers instead of the panel's counters (the
+  finance part command says why).
 
 **Only its own rows** (the Supervisor's ruling on demo seeds, APPROVALS "Platform #180"). Every row the seed makes
 has a natural key with a reserved name (``Sample Client 01``, ``sample-srv-01``, ``demo-seed-staff1@...``) AND a mark
@@ -27,7 +29,8 @@ form of its key (a release's URL under ``RELEASE_URL``, a deployment's reason, a
 A row with the key but not the mark is never adopted, changed or reused: it is left alone and reported
 (``Context.skipped``), and whatever would hang on it is not seeded. The demo Owner is only the actor: read, never
 changed. Shared rows the seed did not create are not touched either: the finance Settings (one row for the panel), the
-invoice number counter (so no invoice is issued) and the release poll's state (so releases are written directly).
+invoice and credit note counters (so none is numbered by the services) and the release poll's state (so releases are
+written directly).
 
 **Idempotent.** A row of the seed's own is left as it is, so a second run creates nothing new. The status demo replaces
 its own rows with the same number of rows; the audit log grows by the session and the business-source events each run.
