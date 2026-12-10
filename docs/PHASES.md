@@ -265,14 +265,14 @@ command, fail-closed suspension.
 
 ### From: the client's support WhatsApp group link (recorded 2026-12-08)
 
-**Stored only.** `Client.support_whatsapp_url` (https://chat.whatsapp.com/<invite code> only, `clients.manage` on the
-client's version, audited as set or cleared without the link; SECURITY_AND_PERMISSIONS.md §6.2k). Nothing sends it to
-any server and nothing calls WhatsApp.
+`Client.support_whatsapp_url` (https://chat.whatsapp.com/<invite code> only, `clients.manage` on the client's
+version, audited as set or cleared without the link; SECURITY_AND_PERMISSIONS.md §6.2k). Nothing calls WhatsApp.
 
-- **TODO(3h). Deliver it with the lock epic** (design/phase-3.md §3.6), so the client's staff dashboard can show
-  "contact Khatwa Support" in its alert. It needs the platform's part (OPEN_QUESTIONS.md Q12): the field in the
-  delivered payload, and the alert UI that shows it. Delivery keeps it out of the audit log, log lines and task
-  arguments, as today.
+- **Done: it travels in the signed features file.** The signer adds it as the top-level payload field
+  `support_whatsapp_url` when it is set and valid at signing time, and omits it otherwise (design/phase-3.md §3.1), so
+  the client's staff dashboard can show "contact Khatwa Support" (the platform's part, OPEN_QUESTIONS.md Q12, is on
+  platform main). A changed link reaches a server with the next file signed for the client (a signing, a suspension
+  or the renewal). It stays out of the audit log, log lines and task arguments.
 
 ### From: PR 3f, the deploy engine (recorded 2026-12-08)
 

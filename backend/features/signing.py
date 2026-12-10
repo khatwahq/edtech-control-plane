@@ -148,6 +148,8 @@ def _record(row: SignEvent) -> None:
         audit.record("features.sign_refused", **common)
     elif row.action in (SignEvent.Action.HOLD_STARTED,):
         audit.record("features.hold_started", **common)
+    elif row.action in (SignEvent.Action.HOLD_LINK_CHANGED,):
+        audit.record("features.hold_link_changed", **common)
     elif row.action in (SignEvent.Action.CLIENT_HOLD_SET,):
         audit.record("features.client_hold_set", **common)
     elif row.action in (SignEvent.Action.KEY_GENERATED,):

@@ -137,8 +137,10 @@ Checked against the platform's verifier (`backend/core/feature_file.py`); the pa
   note 15): `{"format": "edtech-features/1", "payload": "<base64url of the payload bytes>", "signature": "<base64url of
   Ed25519(\"edtech-features/1\\n\" + payload bytes)>"}`.
 - Payload: UTF-8 JSON `{"client": "<slug>", "version": <int ≥ 1>, "issued_at": <Unix s>, "expires_at": <Unix s>,
-  "enabled": [<catalog keys>]}`. The signature covers the prefix plus the **exact payload bytes**, and is checked
-  before any payload field is read.
+  "enabled": [<catalog keys>]}`, plus the optional top-level `"support_whatsapp_url": "<https://chat.whatsapp.com/...>"`
+  when the client has a valid support link at signing time (agreed with the platform, 2026-12-09; the field is
+  OMITTED otherwise, so a file without one is byte-for-byte the five-field form, and the format is not bumped). The
+  signature covers the prefix plus the **exact payload bytes**, and is checked before any payload field is read.
 - The server refuses (every feature OFF): another client's slug; `version < 1`; `expires_at <= issued_at`; expired;
   `issued_at` more than 300 s in the future; a `version` lower than the highest it ever accepted (in its database); a
   bad signature or envelope. It accepts an **equal** version, so the panel never re-signs an existing version. It
@@ -335,7 +337,9 @@ A **package** is a named set of catalog keys (decision 30), for example "Courses
   (2) also serves the installed file's envelope, for a hold release (§3.5). Until (2) exists, (1) alone confirms
   a delivery, and `/api/features/` is checked for the key list; renewals from the panel (PR 3h) need (2).
 - **Server-side check, both ways**: `features_status --warn-days 10` on the server reports the same, for a human.
-- **The support group link** (`Client.support_whatsapp_url`, stored only until then) is delivered to the client's platform with the lock epic (3h), so the staff dashboard's alert can show "contact Khatwa Support" (the platform's part: OPEN_QUESTIONS.md Q12).
+- **The support group link** (`Client.support_whatsapp_url`) travels in the signed features file (§3.1,
+  `support_whatsapp_url`), so the staff dashboard's alert can show "contact Khatwa Support" (the platform's part:
+  OPEN_QUESTIONS.md Q12, built on platform main).
 
 ### 3.7 Audit events
 
