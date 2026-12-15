@@ -253,7 +253,7 @@ def request(
                 for server in servers
             }
         except CheckRefused as exc:
-            if exc.code == "features_file_not_confirmed":
+            if exc.code in ("features_file_not_confirmed",):
                 exc.extra = prechecks.first_gated_offer(client, servers, release, owner=owner)
             raise
         rbac.require_session(actor, request)

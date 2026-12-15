@@ -357,7 +357,7 @@ def test_an_update_never_takes_the_exception(fresh, clock):
     for kind in ("update", "reconcile"):
         with pytest.raises(services.CheckRefused) as refused:
             prechecks._check_first_gated(fresh.client, server, kind, fresh.file, owner=True)
-        assert refused.value.code == "not_fresh"
+        assert refused.value.code in ("not_fresh",)
 
 
 # --- the dry-run: the server's own word (Platform PR 197) ----------------------------------------------------------
@@ -533,7 +533,7 @@ def test_the_busy_exception_covers_only_the_linked_delivery(boss, clock, fresh, 
     other = Deployment(pk=None, server=server)
     with pytest.raises(services.CheckRefused) as refused:
         prechecks._check_busy(client, server, job=row.job, deployment=other)
-    assert refused.value.code == "server_busy"
+    assert refused.value.code in ("server_busy",)
 
 
 # --- deliveries to a server with no release ---------------------------------------------------------------------------
