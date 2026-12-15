@@ -38,7 +38,7 @@ const FILE: FeatureFile = {
   id: "f1", client: "c1", version: 1765190000, issued_at: "2026-12-08T10:00:00Z", expires_at: "2027-01-07T10:00:00Z",
   enabled: ["interactive_questions", "lecture_chapters"], package: "p1", package_name: "Courses only", package_version: 2,
   request: "r1", sha256: "0".repeat(64), state: "signed", signer_fingerprint: `sha256:${"ab".repeat(32)}`, rotation: false,
-  created_at: "2026-12-08T10:00:00Z",
+  support_link_included: false, created_at: "2026-12-08T10:00:00Z",
 };
 const NO_DELIVERIES: Deliveries = { servers: [], confirmed: null, results: [] };
 const OWNER_ROLE = { roles: [{ id: "r0", name: "Owner", is_system: true }] };
@@ -301,6 +301,18 @@ describe("The features file tab", () => {
     expect(files.getByText(/^Expires/)).toBeVisible();
     expect(panel.queryByRole("button", { name: /export|download|csv|copy all|print/i })).toBeNull();
     expect(panel.queryByRole("link", { name: /export|download|csv/i })).toBeNull();
+  });
+
+  it("says whether each file carries the support link, and never shows a link", async () => {
+    const user = userEvent.setup();
+    const withLink: FeatureFile = { ...FILE, id: "f2", version: FILE.version + 1, support_link_included: true };
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([BASE], [withLink, FILE]));
+    const panel = await openTab(user);
+    const files = within(await panel.findByRole("table", { name: "Signed files" }));
+    const [, newer, older] = files.getAllByRole("row");
+    expect(within(newer!).getByText("Support link: included")).toBeVisible();
+    expect(within(older!).getByText("Support link: not included")).toBeVisible();
+    expect(panel.queryByText(/chat\.whatsapp\.com/)).toBeNull();
   });
 
   it("keeps the lists' footers below their rows inside the sheet, not stuck over them", async () => {

@@ -151,6 +151,18 @@ def seeded(settings, clock):
     return owner
 
 
+def test_one_marked_client_has_a_made_up_support_link_and_the_others_none(seeded):
+    from fleet.models import Client
+    from fleet.validators import validate_support_whatsapp_url
+
+    links = dict(
+        Client.objects.filter(notes=panel_demo.MARK).values_list("slug", "support_whatsapp_url")
+    )  # guard: unscoped-ok: test
+    assert {slug for slug, link in links.items() if link} == {panel_demo.client_slug(panel_demo.SUPPORT_LINK_CLIENT)}
+    validate_support_whatsapp_url(panel_demo.SUPPORT_LINK)  # a valid link, so the signer includes it
+    assert panel_demo.SUPPORT_LINK.startswith("https://chat.whatsapp.com/Sample")  # made up, and says so
+
+
 def test_a_second_run_creates_nothing_new(seeded):
     before = counts()
     out = run()

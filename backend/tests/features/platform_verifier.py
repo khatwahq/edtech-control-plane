@@ -5,6 +5,10 @@ Mirrors ``backend/core/feature_file.py`` of the platform repository (read at ori
 accepts is one the platform's own verifier accepts. Test code only: the panel's signer never imports it. If the
 platform's verifier changes, change this port in the same way (and the platform adds the same vector to its tests).
 
+``support_whatsapp_url`` (the optional top-level field, platform main at 2026-12-10: ``SUPPORT_WHATSAPP``,
+``support_link``): read only after the signature, the same allow-list as the panel's ``fleet.validators``; a value
+outside it is None, never a failure.
+
 ``verify_rotation`` (P-ROT): the platform has not built it yet. It follows the format agreed with the platform
 (Supervisor 16:40) and the check order of the platform's design check, P-ROT.md §4.1, check for check, with its reason
 codes. The fields' types are checked right after the signature (``bad_payload``), as ``verify`` does for a features
@@ -34,6 +38,14 @@ MAX_ROTATION_LIFETIME = 7 * 24 * 3600
 _KEY_TEXT = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _PARSE_ERRORS = (UnicodeDecodeError, ValueError, RecursionError, OverflowError, TypeError, MemoryError)
 _B64URL = re.compile(r"^[A-Za-z0-9_-]*={0,2}$")
+SUPPORT_WHATSAPP = re.compile(r"\Ahttps://chat\.whatsapp\.com/[A-Za-z0-9]{20,24}\Z")
+SUPPORT_WHATSAPP_MAX = 64
+
+
+def support_link(value) -> str | None:
+    if isinstance(value, str) and len(value) <= SUPPORT_WHATSAPP_MAX and SUPPORT_WHATSAPP.match(value):
+        return value
+    return None
 
 
 class FeatureFileError(ValueError):
@@ -49,6 +61,7 @@ class Payload:
     issued_at: int
     expires_at: int
     enabled: tuple[str, ...]
+    support_whatsapp_url: str | None = None
 
 
 def b64url_decode(text: str) -> bytes:
@@ -130,6 +143,7 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float,
         issued_at=issued_at,
         expires_at=expires_at,
         enabled=tuple(dict.fromkeys(enabled)),
+        support_whatsapp_url=support_link(data.get("support_whatsapp_url")),
     )
 
 
