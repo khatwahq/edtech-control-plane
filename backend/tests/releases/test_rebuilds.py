@@ -28,7 +28,7 @@ from tests.remote.conftest import add_key, fake, ready_server, ssh_kek  # noqa: 
 
 from .conftest import sign_in
 from .signing import TestKey
-from .test_mirror import TAG, dig, release_json
+from .test_mirror import TAG, dig, make_release, release_json
 from .test_mirror_pair import _mirrored, body_of, client_entry, configured, key, no_pause  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.django_db
@@ -209,13 +209,37 @@ def test_an_unrecorded_digest_on_the_rebuilt_clients_version_tag_is_critical(con
     assert not open_alerts(mirroring.REBUILD_ALERT)
 
 
-def test_a_derived_tag_already_holding_another_digest_is_critical_and_never_overwritten(configured, key):
+def test_an_orphan_derived_tag_with_other_images_is_skipped_never_overwritten(configured, key):
+    """A run that died after copying and before recording its row leaves ``-r1`` with no row: a later, different
+    rebuild takes the next free N, and the orphan stays as it is."""
     github, skopeo = configured
     row, *_ = setup_rebuild(github, key)
+    skopeo.registry[(FRONTEND, DERIVED)] = dig("orphan")
+    mirroring.run(row.pk)
+    rebuild = ReleaseRebuild.objects.get(release=row)
+    assert (rebuild.number, rebuild.tag) == (2, f"{TAG}-r2")
+    assert skopeo.registry[(FRONTEND, f"{TAG}-r2")] == dig("frontend-client-a-rebuilt")
+    assert skopeo.registry[(DASHBOARD, f"{TAG}-r2")] == dig("dashboard-client-a-rebuilt")
+    assert skopeo.registry[(FRONTEND, DERIVED)] == dig("orphan") and (DASHBOARD, DERIVED) not in skopeo.registry
+    assert not open_alerts(mirroring.REFUSED_ALERT)
+
+
+def test_an_orphan_derived_tag_holding_these_very_images_is_reused(configured, key):
+    github, skopeo = configured
+    row, *_ = setup_rebuild(github, key)
+    skopeo.registry[(FRONTEND, DERIVED)] = dig("frontend-client-a-rebuilt")  # the dead run copied one of the two
+    outcome = mirroring.run(row.pk)
+    assert ReleaseRebuild.objects.get(release=row).tag == DERIVED and outcome.copied == 1
+
+
+def test_the_pending_rows_own_derived_tag_holding_another_digest_is_critical(configured, key):
+    github, skopeo = configured
+    row, *_ = setup_rebuild(github, key)
+    mirroring.run(row.pk)
     skopeo.registry[(FRONTEND, DERIVED)] = dig("tampered")
     with pytest.raises(mirroring.Refused, match="tag_exists"):
         mirroring.run(row.pk)
-    assert skopeo.registry[(FRONTEND, DERIVED)] == dig("tampered") and not ReleaseRebuild.objects.exists()
+    assert skopeo.registry[(FRONTEND, DERIVED)] == dig("tampered")
     assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
 
 
@@ -260,17 +284,52 @@ def test_without_the_pinned_key_a_rebuild_is_refused_critical(configured, key, m
     assert not ReleaseRebuild.objects.exists() and copies_to(skopeo, DERIVED) == []
 
 
-def test_a_second_client_changed_on_top_of_a_pending_rebuild_is_refused_critical(configured, key):
-    """Compared with the release's stored pair, two clients changed: #101's rule, until the pending one is accepted."""
+def test_a_second_client_changed_on_top_of_a_pending_rebuild_waits_with_a_warning(configured, key):
+    """One more client changed against the pending rebuild's file: ``rebuild_pending_blocks``, a warning. The release
+    stays mirrored with its pair (every client's deploys go on); the newer file is not mirrored yet."""
+    github, skopeo = configured
+    row, old_body, _, first = setup_rebuild(github, key, others=("client-b",))
+    mirroring.run(row.pk)
+    both = body_of(rebuilt_data(rebuilt_data(first), "client-b-rebuilt", "client-b"))
+    github.serve(both, sig=key.sign(both))
+    skopeo.calls.clear()
+    with pytest.raises(mirroring.Refused, match=mirroring.PENDING_BLOCKS) as caught:
+        mirroring.run(row.pk)
+    assert caught.value.integrity is False and skopeo.copies() == []
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.MIRRORED and row.mirror_run_id is None
+    assert bytes(row.release_json) == old_body and not row.integrity_alert
+    assert ReleaseRebuild.objects.get(release=row).state == "pending"
+    (alert,) = open_alerts(mirroring.REFUSED_ALERT)
+    assert alert.severity == "warning" and "accepts the pending rebuild" in alert.text
+    assert events("release.mirror_refused")[-1].details["refusal"] == mirroring.PENDING_BLOCKS
+
+
+def test_after_the_pending_rebuild_is_accepted_the_newer_file_is_mirrored(configured, key, owner, clock):
     github, _ = configured
     row, _, _, first = setup_rebuild(github, key, others=("client-b",))
     mirroring.run(row.pk)
-    both = rebuilt_data(rebuilt_data(first), "client-b-rebuilt", "client-b")
-    body = body_of(both)
-    github.serve(body, sig=key.sign(body))
+    both = body_of(rebuilt_data(rebuilt_data(first), "client-b-rebuilt", "client-b"))
+    github.serve(both, sig=key.sign(both))
+    with pytest.raises(mirroring.Refused, match=mirroring.PENDING_BLOCKS):
+        mirroring.run(row.pk)
+    assert accept(owner, clock, row, ReleaseRebuild.objects.get(release=row)).status_code == 200
+    mirroring.run(row.pk)
+    rebuild_b = ReleaseRebuild.objects.get(release=row, slug="client-b")
+    assert (rebuild_b.state, rebuild_b.tag) == ("pending", DERIVED)
+    assert not open_alerts(mirroring.REFUSED_ALERT)
+
+
+def test_two_clients_changed_with_no_pending_rebuild_stay_critical(configured, key):
+    github, _ = configured
+    row, _, _, first = setup_rebuild(github, key, others=("client-b",))
+    both = body_of(rebuilt_data(rebuilt_data(first), "client-b-rebuilt", "client-b"))
+    github.serve(both, sig=key.sign(both))
     with pytest.raises(mirroring.Refused, match="release_json_changed"):
         mirroring.run(row.pk)
-    assert ReleaseRebuild.objects.get(release=row).state == "pending"  # a refused run changes nothing
+    row.refresh_from_db()
+    assert row.mirror_state == MirrorState.REFUSED
+    assert open_alerts(mirroring.REFUSED_ALERT)[0].severity == "critical"
 
 
 # --- the Owner accepts -----------------------------------------------------------------------------------------------
@@ -411,6 +470,25 @@ def test_a_release_whose_pair_changed_since_is_refused(pending, owner, clock):
     Release.objects.filter(pk=row.pk).update(release_json=other, release_json_sha256=hashlib.sha256(other).hexdigest())
     response = accept(owner, clock, row, rebuild)
     assert response.status_code == 409 and response.json()["code"] == "release_changed"
+    assert ReleaseRebuild.objects.get(pk=rebuild.pk).state == "pending"
+
+
+@pytest.mark.parametrize("field", ["withdrawn", "integrity_alert"])
+def test_a_withdrawn_or_alerted_release_is_refused(pending, owner, clock, field):
+    row, rebuild, old_body, _ = pending
+    Release.objects.filter(pk=row.pk).update(**{field: True})
+    response = accept(owner, clock, row, rebuild)
+    assert response.status_code == 409 and response.json()["code"] == "release_not_available"
+    assert ReleaseRebuild.objects.get(pk=rebuild.pk).state == "pending"
+    assert bytes(Release.objects.get(pk=row.pk).release_json) == old_body
+    assert events("releases.client_rebuild_accepted")[-1].details == {"refusal": "release_not_available"}
+
+
+def test_a_rebuild_id_under_another_release_is_not_found(pending, owner, clock):
+    _, rebuild, *_ = pending
+    other = make_release("v1.3.0")
+    response = accept(owner, clock, other, rebuild)
+    assert response.status_code == 404
     assert ReleaseRebuild.objects.get(pk=rebuild.pk).state == "pending"
 
 

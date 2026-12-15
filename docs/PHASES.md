@@ -364,8 +364,8 @@ reads back, the signature policy), with no registry. Left:
   `release.json` to add or rebuild one client. Accepted since GAP 8 when the new pair verifies with the pinned release
   key and only that client changed (SECURITY_AND_PERMISSIONS.md §4.3 rule 1; agreed with the platform). A REBUILT
   client the panel already mirrored is built in GAP 8b (§6.2zc): its new images go under `<version>-r<N>` (the version
-  tag stays immutable) and an Owner accepts the rebuild before deploys send the new pair. **Left:** a second client
-  changed on top of a pending rebuild is refused (critical) until the pending one is accepted.
+  tag stays immutable) and an Owner accepts the rebuild before deploys send the new pair. One more client changed on
+  top of a pending rebuild waits with a warning (`rebuild_pending_blocks`) until the pending one is accepted.
 - **No automatic retry.** A failed mirror opens a warning alert and waits for someone to ask again (WORKFLOWS.md §1
   step 8 planned three retries).
 - **Time limit.** A run copies the backend and two images per client, 20 minutes at most per image, inside the

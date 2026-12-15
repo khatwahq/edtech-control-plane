@@ -341,7 +341,9 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   replaced client the panel DID mirror is a **rebuild** (GAP 8b): the version tag stays immutable; the client's recorded
   images must sit under their tag (only checked, never copied: absent `rebuild_base_missing`, another digest
   `tag_exists`, a record that is not the stored pair's `rebuild_base_unrecorded`, all critical); its new images are
-  copied under the derived tag `<version>-r<N>` after every other image; the release keeps its pair and image rows (so
+  copied under the derived tag `<version>-r<N>` after every other image (N past any `-r<N>` Zot already holds with
+  other images, an orphan of a run that died before recording its row, never overwritten; one holding these very
+  images is reused); the release keeps its pair and image rows (so
   every deploy still sends the old pair and servers keep the old digests), and the new verified pair is kept on a
   pending `ReleaseRebuild` (audited `releases.client_rebuild_mirrored`, a warning to the Owners
   `release.client_rebuild_pending`). A newer file supersedes it (`releases.client_rebuild_superseded`). **An Owner
@@ -1590,8 +1592,12 @@ No new permission. One new step-up purpose: **`releases.accept_rebuild`**. Migra
   old and new sha256 and digests), `releases.client_rebuild_superseded`. Never the pair's bytes.
 - **Alert** (warning, Owners only, never Telegram): `release.client_rebuild_pending`, "Client <slug>'s images were
   rebuilt; accept to use them", resolved by the acceptance or when superseded.
-- **Not handled:** a second client changed on top of a pending rebuild is two clients against the stored pair:
-  refused, critical (#101's rule), until the pending one is accepted.
+- **One more client changed on top of a pending rebuild** (one client changed against the pending rebuild's file):
+  refused as `rebuild_pending_blocks`, a WARNING (`release.mirror_refused`, cause `rebuild_pending_blocks`), never the
+  integrity refusal. The release stays `mirrored` with its pair, so every client's deploys of it go on; the newer file
+  is not mirrored until an Owner accepts the pending rebuild (or the platform supersedes it), and the next run then
+  mirrors it as usual and resolves the warning. Two clients changed with no pending rebuild stay critical (#101's
+  rule). *Built pending the Supervisor's confirmation.*
 
 ### 6.3 Default roles at first install (4)
 
