@@ -384,6 +384,24 @@ Decision 22 forbids the panel building a PDF or a file, and print used as an exp
 email is recorded (`finance.invoice_sent`: invoice number, contact id; never the address in the audit, as client
 contacts are personal data, decision 20).
 
+**The rules the code fixes (PR F9, option 1):**
+
+- **who receives it:** there is no billing flag. The sender picks one of the client's contacts that has an email
+  address (`fleet.ClientContact`), shown masked as the panel masks contacts; reading them needs the client's contact
+  permission (`clients.view` or `clients.manage`), else 403 `contacts_hidden`. A client with no such contact cannot
+  be sent to ("Add a contact with an email to this client first.");
+- **who sends it:** `finance.manage` and a fresh step-up `finance.send`; an invoice with a commission line also needs
+  `clients.business_metrics`, as issuing or crediting it does. Only an issued or overdue invoice (a draft:
+  `not_issued`; a void one: `invoice_void`), or one of its credit notes, sent the same way;
+- **the email:** rendered from the issued snapshot only (§4.3), never from live rows: plain text and HTML, inline
+  styles, no image, no tracking pixel, no link. Subject "Invoice <number> from <company name>" (a credit note: "Credit
+  note <number> from ..."), never an amount. The company name is a finance Setting, empty until the owner sets it;
+  nothing is sent meanwhile (`company_name_missing`). The Settings hold no payment instructions yet: the body says
+  "Please pay by <due date>, quoting <number>";
+- **the record:** every send, a resend too, is one `InvoiceSend` row (the invoice, the credit note or none, the
+  contact's id, who, when, `sent` or `failed`), never changed (model and trigger). A mail server that refused it or
+  could not be reached gives `failed` and a plain sentence, with no address in the log.
+
 ### 4.5 Due date and the overdue rule (FQ7)
 
 `due_on = issued_on + payment_terms_days` of the contract version. Overdue from the day after `due_on` while not paid.

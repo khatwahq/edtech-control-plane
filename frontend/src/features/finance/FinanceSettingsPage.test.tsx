@@ -7,7 +7,7 @@ import { renderApp } from "@/test/renderApp";
 import type { FinanceSettings } from "./financeApi";
 
 const EMPTY: FinanceSettings = {
-  commission_terms: null, student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, version: 1,
+  commission_terms: null, student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, company_name: null, version: 1,
   updated_at: "2026-12-08T10:00:00Z",
 };
 // made-up numbers, in the test currency XXX
@@ -113,6 +113,20 @@ describe("Finance settings", () => {
       payment_terms_days: 20,
     }]);
     expect(requestsOf(fetch).join("\n")).not.toContain("135790");
+  });
+
+  it("the company name an emailed invoice names: shown as not set, then set alone, trimmed (PR F9)", async () => {
+    const user = userEvent.setup();
+    const { handler, bodies } = serve(EMPTY);
+    renderApp("/finance/settings", meWith("finance.manage"), handler);
+    expect(await screen.findByText("Not set: no invoice is emailed until it is")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit finance settings" }));
+    expect(dialog.getByLabelText("Company name")).toHaveValue("");
+    await user.type(dialog.getByLabelText("Company name"), "  Sample Seller  ");
+    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(bodies).toEqual([{ version: 1, company_name: "Sample Seller" }]));
   });
 
   it("edits the bands: a band without a rate is negotiated, and an empty default clears it", async () => {

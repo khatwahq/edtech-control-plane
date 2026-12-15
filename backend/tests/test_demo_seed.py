@@ -528,6 +528,33 @@ def test_the_seed_records_one_send_of_its_own_issued_invoice_and_sends_no_email(
     assert [item["id"] for item in detail["sends"]] == [str(row.pk)]
 
 
+def test_the_seed_names_the_seller_only_while_the_settings_have_no_name(seeded):
+    """PR F9: the seed's own made-up company name, through the service (audited, with a step-up), set once."""
+    from audit.models import AuditEvent
+    from finance import finance_settings
+    from finance.management.commands.seed_panel_demo_finance import COMPANY
+
+    assert COMPANY == "Khatwa (demo)" and finance_settings.current().company_name == COMPANY
+    assert _get(seeded, "finance/settings/")["company_name"] == COMPANY
+    changed = AuditEvent.objects.filter(action="finance.settings_changed")  # guard: unscoped-ok: test
+    assert [event.details for event in changed] == [{"fields": ["company_name"]}]
+    run()
+    assert changed.count() == 1
+
+
+def test_a_company_name_someone_set_is_kept_and_reported(settings, clock):
+    from finance import finance_settings
+
+    settings.DEBUG = True
+    sign_in(clock, "owner@example.test", owner=True)
+    row = finance_settings.current()
+    row.company_name = "Made-up Seller"
+    row.save()
+    out = run()
+    assert "finance settings (company name)" in out
+    assert finance_settings.current().company_name == "Made-up Seller"
+
+
 def test_the_revenue_dashboard_has_twelve_months_of_revenue_and_cost_and_rates_but_one(seeded):
     """PR F8: issued history for the seed's clients, each seed server's cost per month, and a made-up rate (EUR to
     EGP) for each of the 12 closed months but one (``FX_GAP`` back): there the margin says "no rate", elsewhere it is

@@ -13,7 +13,9 @@ Everything through finance's own services, with a step-up proof for each write t
   issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``); and an issued one
   of the fourth client with a commission line (its flat terms need no report), hidden from a reader without
   ``clients.business_metrics``;
-- one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``);
+- one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``), and the finance
+  Settings' company name that an email names (``_company``: ``COMPANY``, the seed's own made-up value, through
+  ``finance_settings.change``, only while the name is empty: a name someone set is left alone and reported);
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
   month on), for the seed's clients only;
 - the revenue dashboard (PR F8): 12 months of history. Issued invoices of earlier months for the seed's clients
@@ -34,7 +36,7 @@ references, is left alone and reported.
 Not seeded, and why:
 
 - the finance Settings: one row for the whole panel, which the seed did not create and so never changes (the Settings
-  page shows the payment terms and the proposal days it has);
+  page shows the payment terms and the proposal days it has), but for the company name while it is empty (above);
 - an invoice issued through ``invoices.issue``: it takes the next number of the panel's invoice counter (a row the
   seed does not own) and is due from today, never in the past. The two overdue invoices are drafts built by the
   service, then issued directly (``_overdue``: the one direct write here) as ``issue`` would, with dates in the past
@@ -80,6 +82,7 @@ CURRENCY = "EGP"
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no notes)
 REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
+COMPANY = "Khatwa (demo)"  # the Settings' company name (PR F9): the seed's own value, set only while the name is empty
 FX_MARK = "DEMO-SEED: made-up rate of the local demo"  # a rate's mark (its source note: 100 characters at most)
 FX_GAP = 2  # the closed month (counted back) left without a rate: the dashboard's "No rate"
 HISTORY = (
@@ -122,6 +125,7 @@ class Command(BaseCommand):
         self._reversal()
         self._invoices()
         self._sent()
+        self._company()
         self._history()
         self._costs()
         self._rate()
@@ -491,6 +495,21 @@ class Command(BaseCommand):
         invoice.version += 1
         invoice.save()
         self.context.count("credit notes")
+
+    def _company(self) -> None:
+        """The seller an emailed invoice names (PR F9), while the Settings have none: through the service, with a fresh
+        step-up ``finance.settings``. A name someone set (not ``COMPANY``) is left alone and reported."""
+        row = finance_settings.current()
+        if row.company_name == COMPANY:
+            return
+        if row.company_name:
+            self.context.skipped.append("finance settings (company name)")
+            return
+        self._prove(finance_settings.PURPOSE)
+        finance_settings.change(
+            self.context.actor, changes={"company_name": COMPANY}, version=row.version, request=self.context.request
+        )
+        self.context.count("company name")
 
     def _missing(self) -> None:
         """The hourly check's warning (``monthly.check_missing``), opened for the seed's own clients only."""

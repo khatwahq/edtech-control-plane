@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { apiError, chooseDay, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { Contract, Invoice, Payment } from "./financeApi";
+import type { Contract, Invoice, InvoiceSend, Payment, Recipient } from "./financeApi";
 
 // Made-up client, invoices and payments, in the test currency XXX. Amounts are whole minor units.
 const CLIENT = { id: "c1", name: "Demo Client A", slug: "demo-a" };
@@ -73,15 +73,29 @@ const PAYMENTS = [
   PAYMENT({ id: "p-first", received_on: "2026-11-01", reference: "TRX9ab" }),
 ];
 
+/** The client's contacts with an email, masked as the API sends them (made-up names; never a real address). */
+const RECIPIENTS: Recipient[] = [
+  { id: "ct1", name: "Made-up Billing Person", role_label: "Accounts", email: "m•••@•••" },
+  { id: "ct2", name: "Made-up Owner", role_label: "", email: "o•••@•••" },
+];
+
 interface Options {
   invoices?: Invoice[];
   payments?: Payment[];
   hide?: boolean;
   write?: (request: Request, url: URL, body: Record<string, unknown>) => Response | undefined;
   stepped?: boolean;
+  /** The Send dialog's contacts, or a refusal of the client's contacts (403 contacts_hidden). */
+  recipients?: Recipient[] | "hidden";
+  /** What the mail server does with a send (PR F9): the answer is a 201 record either way. */
+  outcome?: "sent" | "failed";
 }
 
-function serve({ invoices = [DRAFT, ISSUED, OVERDUE, VOID], payments = PAYMENTS, hide = false, write, stepped = false }: Options = {}) {
+const FAILED_TEXT = "The mail server refused the email or could not be reached: nothing was sent. Try again later.";
+
+function serve({
+  invoices = [DRAFT, ISSUED, OVERDUE, VOID], payments = PAYMENTS, hide = false, write, stepped = false, recipients = RECIPIENTS, outcome = "sent",
+}: Options = {}) {
   const state = { invoices: invoices.map((row) => ({ ...row, snapshot: row.number ? SNAPSHOT : null })), stepUps: 0, writes: [] as { path: string; body: Record<string, unknown> }[] };
   let proven = stepped;
   const shown = (row: Invoice) => (hide && row.commission !== "none" ? HIDDEN(row) : row);
@@ -96,6 +110,10 @@ function serve({ invoices = [DRAFT, ISSUED, OVERDUE, VOID], payments = PAYMENTS,
       // the list carries no snapshot: only one invoice's answer does
       return Response.json({ results: state.invoices.map((row) => ({ ...shown(row), snapshot: undefined })), more: false });
     }
+    const listed = /^\/api\/finance\/invoices\/([\w-]+)\/recipients\/$/.exec(url.pathname);
+    if (listed && request.method === "GET") {
+      return recipients === "hidden" ? apiError(403, "contacts_hidden") : Response.json({ results: recipients });
+    }
     const one = /^\/api\/finance\/invoices\/([\w-]+)\/$/.exec(url.pathname);
     if (one && request.method === "GET") {
       const row = state.invoices.find((invoice) => invoice.id === one[1]);
@@ -107,9 +125,19 @@ function serve({ invoices = [DRAFT, ISSUED, OVERDUE, VOID], payments = PAYMENTS,
       // an answer of `write` comes before the code is asked for, as the server's own checks do (version, duplicates)
       const early = write?.(request, url, body);
       if (early) return early;
-      if (!proven) return apiError(403, "step_up_required", { purpose: url.pathname.includes("payments") ? "finance.payment" : "finance.invoice" });
+      const purpose = url.pathname.includes("payments") ? "finance.payment" : url.pathname.endsWith("/send/") ? "finance.send" : "finance.invoice";
+      if (!proven) return apiError(403, "step_up_required", { purpose });
       proven = false;
       state.writes.push({ path: url.pathname, body });
+      const sent = /^\/api\/finance\/invoices\/([\w-]+)\/send\/$/.exec(url.pathname);
+      if (sent) {
+        const record: InvoiceSend = {
+          id: `s${state.writes.length}`, credit_note: (body.credit_note as string | null) ?? null, contact: body.contact as string,
+          sent_by: "Made-up Sender", sent_at: "2026-12-14T09:30:00Z", outcome, message: outcome === "failed" ? FAILED_TEXT : null,
+        };
+        state.invoices = state.invoices.map((row) => (row.id === sent[1] ? { ...row, sends: [record, ...(row.sends ?? [])] } : row));
+        return Response.json(record, { status: 201 });
+      }
       return Response.json(url.pathname.includes("payments") ? PAYMENTS[0] : state.invoices[0], { status: 201 });
     }
     return undefined;
@@ -389,6 +417,127 @@ describe("A client's finance page: invoices", () => {
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/invoices/i-draft/adjustments/", body: { version: 3, amount_minor: -10_000, reason: "Made-up: corrected report." },
     }]));
+  });
+});
+
+describe("A client's finance page: the invoice's email (PR F9)", () => {
+  const SENDER = ["finance.view", "finance.manage", "clients.view", "clients.business_metrics"] as const;
+
+  async function openSend(user: ReturnType<typeof userEvent.setup>, invoice = "i-issued", number = "INV-2026-0007") {
+    const detail = within(await screen.findByRole("dialog", { name: new RegExp(`^Invoice ${number}`) }));
+    await user.click(await detail.findByRole("button", { name: "Send" }));
+    return { detail, dialog: within(await screen.findByRole("dialog", { name: `Email invoice ${number}` })), invoice };
+  }
+
+  it("emails the issued invoice to the contact chosen, masked, after a fresh code; the send is listed, the address never", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve();
+    const { fetch } = renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
+    const { detail, dialog } = await openSend(user);
+    expect(dialog.getByText(/no attachment and no link/)).toBeVisible();
+    const to = dialog.getByRole("combobox", { name: "To" });
+    await user.click(dialog.getByRole("button", { name: "Send email" }));
+    expect(dialog.getByText("Choose who receives it.")).toBeVisible();
+    expect(state.writes).toEqual([]);
+    await chooseOption(user, to, "Made-up Billing Person (Accounts), m•••@•••");
+    expect(dialog.getByText("Invoice INV-2026-0007 goes to Made-up Billing Person, m•••@•••.")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Send email" }));
+    await confirmStepUp(user, /Email an invoice or a credit note to a client contact/);
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Email sent."));
+    expect(state.writes).toEqual([{ path: "/api/finance/invoices/i-issued/send/", body: { contact: "ct1", credit_note: null } }]);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Email invoice INV-2026-0007" })).toBeNull());
+    const rows = await detail.findByRole("table", { name: "Emails" });
+    expect(within(rows).getAllByRole("row")[1]).toHaveTextContent(/Invoice INV-2026-0007Made-up Billing PersonMade-up SenderSent/);
+    expect(requestsOf(fetch).join("\n")).not.toContain("135790");
+  });
+
+  it("sends a credit note the same way, and again: each send is its own record", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
+    let { dialog } = await openSend(user);
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Document" }), "Credit note CN-2026-0001");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    expect(dialog.getByText("Credit note CN-2026-0001 goes to Made-up Owner, o•••@•••.")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Send email" }));
+    await waitFor(() => expect(state.writes).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Email invoice INV-2026-0007" })).toBeNull());
+    ({ dialog } = await openSend(user));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await user.click(dialog.getByRole("button", { name: "Send email" }));
+    await confirmStepUp(user, /Email an invoice/);
+    await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([
+      { contact: "ct2", credit_note: "cn1" }, { contact: "ct2", credit_note: null },
+    ]));
+    const detail = within(screen.getByRole("dialog", { name: /^Invoice INV-2026-0007/ }));
+    await waitFor(() => expect(within(detail.getByRole("table", { name: "Emails" })).getAllByRole("row")).toHaveLength(3));
+  });
+
+  it("a mail server that refused it: the dialog says so plainly and stays open; the send is listed as not sent", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true, outcome: "failed" });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-overdue", meWith(...SENDER), handler);
+    const { detail, dialog } = await openSend(user, "i-overdue", "INV-2026-0005");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await user.click(dialog.getByRole("button", { name: "Send email" }));
+    expect(await dialog.findByText(FAILED_TEXT)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(state.writes).toHaveLength(1);
+    expect(success).not.toHaveBeenCalledWith("Email sent.");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Email invoice INV-2026-0005" })).toBeNull());
+    const row = within(await detail.findByRole("table", { name: "Emails" })).getAllByRole("row")[1]!;
+    expect(row).toHaveTextContent("Not sent");
+    expect(row).toHaveTextContent(FAILED_TEXT);
+  });
+
+  it("a client with no contact that has an email: Send is off, and the page says what to do", async () => {
+    const { handler } = serve({ recipients: [] });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice INV-2026-0007/ }));
+    await waitFor(() => expect(detail.getByRole("button", { name: "Send" })).toBeDisabled());
+    expect(detail.getByText("Add a contact with an email to this client first.")).toBeVisible();
+  });
+
+  it("without the client's contact permission the server refuses the list, and the dialog says so plainly", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ recipients: "hidden" });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const { dialog } = await openSend(user);
+    expect(await dialog.findByText(/You need the clients.view permission to see this client's contacts/)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Send email" })).toBeDisabled();
+    expect(state.writes).toEqual([]);
+  });
+
+  it("says a refusal in words: the company name not set", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({ write: (_request, url) => (url.pathname.endsWith("/send/") ? apiError(409, "company_name_missing") : undefined) });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
+    const { dialog } = await openSend(user);
+    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await user.click(dialog.getByRole("button", { name: "Send email" }));
+    expect(await dialog.findByText("Set the company name in the finance settings first: the email names who it is from.")).toBeVisible();
+  });
+
+  const EARLIER: InvoiceSend = {
+    id: "s0", credit_note: null, contact: "ct1", sent_by: "Made-up Sender", sent_at: "2026-12-01T08:00:00Z", outcome: "sent", message: null,
+  };
+  it.each([
+    ["a draft", "i-draft", [...SENDER], false],
+    ["a void invoice", "i-void", [...SENDER], false],
+    ["an invoice whose commission is hidden", "i-issued", ["finance.view", "finance.manage", "clients.view"], true],
+    ["a reader without finance.manage", "i-issued", ["finance.view", "clients.view", "clients.business_metrics"], false],
+  ] as const)("no Send on %s, and no contact list read; an earlier send still reads", async (_name, id, permissions, hide) => {
+    const { handler } = serve({ invoices: [DRAFT, { ...ISSUED, sends: [EARLIER] }, VOID], hide });
+    const { fetch } = renderApp(`/finance/contracts/c1?tab=invoices&invoice=${id}`, meWith(...permissions), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice / }));
+    await detail.findByRole("list", { name: "Invoice details" });
+    expect(detail.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/recipients/"))).toEqual([]);
+    if (id === "i-issued") {
+      // without the sender's list of contacts: who sent it and when, and "a client contact", never an address
+      expect(within(detail.getByRole("table", { name: "Emails" })).getAllByRole("row")[1]).toHaveTextContent("A client contact");
+    }
   });
 });
 

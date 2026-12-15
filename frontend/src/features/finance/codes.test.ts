@@ -1,7 +1,7 @@
 import { readFrontendFile, readSources } from "@/test/files";
 
 import {
-  CONFLICT_REFUSAL_TEXT, DUPLICATE_REASON_TEXT, FINANCE_REFUSAL_TEXT, FX_REFUSAL_TEXT, fxErrorText, INVOICE_REFUSAL_TEXT, INVOICE_STATUS_TEXT, LINE_KIND_TEXT,
+  CONFLICT_REFUSAL_TEXT, DUPLICATE_REASON_TEXT, SEND_REFUSAL_TEXT, sendErrorText, FINANCE_REFUSAL_TEXT, FX_REFUSAL_TEXT, fxErrorText, INVOICE_REFUSAL_TEXT, INVOICE_STATUS_TEXT, LINE_KIND_TEXT,
   METHOD_TEXT, PAYMENT_KIND_TEXT, PAYMENT_REFUSAL_TEXT, VOID_REASON_TEXT, conflictErrorText, financeErrorText, invoiceErrorText,
   isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
@@ -214,5 +214,31 @@ describe("invoice and payment refusals in plain words", () => {
     }
     expect(labelOf(METHOD_TEXT, "carrier_pigeon")).toBe("carrier_pigeon");
     expect(labelOf(METHOD_TEXT, null)).toBe("—");
+  });
+});
+
+/** (PR F9) An invoice's email: its codes, read from the backend. */
+const DELIVERY = readFrontendFile("../backend/finance/delivery.py");
+
+describe("invoice email refusals in plain words", () => {
+  it("reads the backend's codes (the scan bites)", () => {
+    expect(refusalCodes(DELIVERY)).toEqual(
+      expect.arrayContaining(["contacts_hidden", "invalid_contact", "company_name_missing", "invoice_void", "not_issued"]),
+    );
+  });
+
+  it("covers every refusal of a send, and those of the invoice lookups it shares", () => {
+    const codes = [...refusalCodes(DELIVERY), "business_numbers_hidden", "not_found", "step_up_required"];
+    expect([...new Set(codes)].filter((code) => !Object.hasOwn(SEND_REFUSAL_TEXT, code))).toEqual([]);
+  });
+
+  it("writes each in words, never the code, never an address, and falls back for the rest", () => {
+    for (const [code, text] of Object.entries(SEND_REFUSAL_TEXT)) {
+      if (code.includes("_")) expect(text).not.toContain(code);
+      expect(text).toMatch(/^[A-Z].*\.$/);
+      expect(text).not.toContain("@");
+    }
+    expect(sendErrorText({ status: 403, code: "contacts_hidden" })).toMatch(/clients\.view/);
+    expect(sendErrorText({ status: 400, code: "something_new", message: "Server words.", fields: {} })).toBe("Server words.");
   });
 });

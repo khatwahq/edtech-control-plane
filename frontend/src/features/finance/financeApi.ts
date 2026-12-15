@@ -76,11 +76,15 @@ export interface FinanceSettings {
   student_count_source: CountSource | null;
   payment_terms_days: number;
   overdue_proposal_days: number;
+  /** The seller an emailed invoice names (PR F9); null until set, and nothing is emailed meanwhile. */
+  company_name: string | null;
   version: number;
   updated_at: string;
 }
 
-export type SettingsChange = Partial<Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days">>;
+export type SettingsChange = Partial<
+  Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days" | "company_name">
+>;
 
 /** The commission terms a new version is given: the body (custom), or none. */
 export interface TermsInput {
@@ -222,6 +226,32 @@ export interface Invoice {
   credit_notes: CreditNote[];
   /** Only on one invoice's answer: the issued content as issued (canonical JSON text); null without business metrics. */
   snapshot?: string | null;
+  /** Only on one invoice's answer: each email of it or of a credit note of it (PR F9), newest first. */
+  sends?: InvoiceSend[];
+}
+
+/**
+ * One email of an invoice or of one of its credit notes (PR F9; backend finance/delivery.py): a record, never changed.
+ * It names the contact by id only: the address is never sent back (decision 20). `failed`: the mail server refused it
+ * or could not be reached, and `message` says so in plain words.
+ */
+export interface InvoiceSend {
+  id: string;
+  /** null: the invoice itself was sent. */
+  credit_note: string | null;
+  contact: string;
+  sent_by: string | null;
+  sent_at: string;
+  outcome: "sent" | "failed";
+  message: string | null;
+}
+
+/** A contact of the invoice's client that has an email address, masked as the panel masks contacts (`a•••@•••`). */
+export interface Recipient {
+  id: string;
+  name: string;
+  role_label: string;
+  email: string;
 }
 
 /**
@@ -306,6 +336,22 @@ export const invoiceApi = api.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}adjustments/`, method: "POST", body }),
       ...invoiceWrite,
     }),
+    /** PR F9: finance.manage and the client's contact permission (else 403 contacts_hidden). */
+    getInvoiceRecipients: build.query<{ results: Recipient[] }, string>({
+      query: (id) => `${invoicePath(id)}recipients/`,
+      providesTags: ["Invoices"],
+      extraOptions: { silent: true },
+    }),
+    /**
+     * PR F9: emails the invoice (or that credit note of it) to the contact; finance.manage and a fresh step-up
+     * (finance.send), which the base query asks for. No version: a send changes nothing on the invoice. A 201 whose
+     * outcome is `failed` is still a record, so the invoice is reloaded either way.
+     */
+    sendInvoice: build.mutation<InvoiceSend, { id: string; contact: string; credit_note: string | null }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}send/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["Invoices"]),
+    }),
     getClientPayments: build.query<{ results: Payment[]; more: boolean }, string>({
       query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/payments/`,
       providesTags: ["Payments"],
@@ -327,7 +373,7 @@ export const invoiceApi = api.injectEndpoints({
 
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
-  useAdjustInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
 } = invoiceApi;
 
 /**
