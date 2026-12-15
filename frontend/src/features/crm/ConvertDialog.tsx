@@ -52,7 +52,7 @@ function ClientLinks({ clientId, name }: { clientId: string; name?: string }) {
  *
  * Success: links to the new client's finance page ("Record the contract", for finance readers) and to the client.
  * The page keeps the dialog mounted on a converted lead: the success refetches the lead (now converted), and the
- * success state must outlive that; once closed, a converted lead offers no Convert.
+ * success state must outlive that. A converted lead gets no trigger, so it offers no Convert.
  */
 export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
   const [open, setOpen] = useState(false);
@@ -89,13 +89,13 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
     setDone({ clientId: result.data.client, name });
   }
 
-  if (prospect.stage === "converted" && !open) return null;
-
   return (
     <Dialog open={open} onOpenChange={reset}>
-      <DialogTrigger asChild>
-        <Button className="space-x-2"><ArrowRightLeft className="h-4 w-4" aria-hidden="true" /><span>Convert to client</span></Button>
-      </DialogTrigger>
+      {prospect.stage !== "converted" && (
+        <DialogTrigger asChild>
+          <Button className="space-x-2"><ArrowRightLeft className="h-4 w-4" aria-hidden="true" /><span>Convert to client</span></Button>
+        </DialogTrigger>
+      )}
       {open && (
         <DialogContent className="sm:max-w-[625px] max-h-[90vh] flex flex-col">
           {done ? (

@@ -122,6 +122,7 @@ describe("Convert to client: the dialog", () => {
     const done = within(await screen.findByRole("dialog", { name: "Sample Prospect 1 is now a client" }));
     expect(await screen.findByRole("note", { hidden: true })).toHaveTextContent(/Converted to Sample Teacher Brand/); // the refetch landed
     expect(done.getByRole("link", { name: "Open Sample Brand" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Convert to client", hidden: true })).toBeNull(); // no trigger behind it
     await user.click(done.getAllByRole("button", { name: "Close" }).at(-1)!); // the footer Close (the X is named Close too)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("button", { name: "Convert to client" })).toBeNull();
