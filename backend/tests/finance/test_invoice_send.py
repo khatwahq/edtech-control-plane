@@ -1,7 +1,8 @@
 """Invoice delivery by email (design/finance.md §4.4, §11.3; PR F9): the body is the invoice, rendered from the issued
 snapshot only; the subject names the number and the seller, never an amount; finance.manage, the client's contact
 permission and a fresh ``finance.send`` step-up; drafts and void invoices refused; each send recorded (a resend too) and
-audited with the contact's id, never the address; a mail server that refuses gives a ``failed`` record. The mail
+audited with the contact's id, never the address; the record is written as ``sending`` before the email goes out, then
+settled once as ``sent``, or ``failed`` when the mail server refuses; dates in words. The mail
 backend is Django's in-memory one (config/settings/test.py): nothing leaves the test. Neutral names, made-up numbers
 in ``XXX``, addresses at example.com."""
 
@@ -9,11 +10,15 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import smtplib
+from datetime import timedelta
 
 import pytest
 from django.core import mail
+from django.core.mail.backends.locmem import EmailBackend
 from django.db import DatabaseError, connection, transaction
+from django.utils import timezone
 
 from accounts.services import STEP_UP_PURPOSES
 from audit.models import AuditEvent
@@ -106,12 +111,14 @@ def test_the_email_is_the_invoice_from_its_snapshot_with_no_amount_in_the_subjec
     body = message.body
     assert f"Invoice {invoice.number}" in body and f"From            {COMPANY}" in body
     assert f"To              {platform.client.name}" in body
-    assert f"Due on          {snapshot['due_on']}" in body and f"Issued on       {snapshot['issued_on']}" in body
-    assert f"{snapshot['lines'][0]['description']}\n    {total}" in body and f"Total\n    {total}" in body
+    due, issued_on = delivery.day(snapshot["due_on"]), delivery.day(snapshot["issued_on"])
+    assert f"Due on          {due}" in body and f"Issued on       {issued_on}" in body
+    line = delivery.in_words(snapshot["lines"][0]["description"])
+    assert f"{line}\n    {total}" in body and f"Total\n    {total}" in body
     (html, kind), *more = message.alternatives
     assert kind == "text/html" and more == []
     assert "<h1" in html and f"Invoice {invoice.number}" in html and total in html
-    assert snapshot["lines"][0]["description"] in html
+    assert line in html
     lowered = html.lower()
     for forbidden in ("<img", "src=", "href", "http", "url(", "<script", "<link", "@import", "<iframe"):
         assert forbidden not in lowered, forbidden  # no picture, no pixel, no link of any kind
@@ -127,6 +134,24 @@ def test_a_change_to_live_data_after_issue_does_not_change_the_email(sender, clo
     second = mail.outbox[1]
     assert (second.subject, second.body, second.alternatives) == (first.subject, first.body, first.alternatives)
     assert old_name in second.body and "Renamed Client" not in second.body + second.alternatives[0][0]
+
+
+def test_the_dates_are_in_words_never_iso(sender, clock, ready):
+    assert delivery.day("2026-11-30") == "30 Nov 2026" and delivery.day("2027-01-05") == "5 Jan 2027"
+    assert delivery.in_words("Base fee, P, 2026-11-01 to 2026-11-30") == "Base fee, P, 1 Nov 2026 to 30 Nov 2026"
+    assert delivery.in_words("Ref 2026-13-45, 12026-01-01") == "Ref 2026-13-45, 12026-01-01"  # not days: as written
+    _, invoice, contact = ready
+    assert send(sender, clock, invoice, contact).status_code == 201
+    (message,) = mail.outbox
+    snapshot = json.loads(invoice.snapshot)
+    html = message.alternatives[0][0]
+    for key in ("issued_on", "due_on", "period_start", "period_end"):
+        assert snapshot[key] not in message.subject + message.body + html, key  # no ISO date anywhere
+        assert delivery.day(snapshot[key]) in message.body and delivery.day(snapshot[key]) in html
+    period = f"{delivery.day(snapshot['period_start'])} to {delivery.day(snapshot['period_end'])}"
+    assert f"Period          {period}" in message.body
+    assert f"Please pay by {delivery.day(snapshot['due_on'])}, quoting {invoice.number}." in message.body
+    assert re.search(r"\d{4}-\d{2}-\d{2}", message.subject + message.body + html) is None
 
 
 def test_the_money_text_is_integer_arithmetic():
@@ -257,16 +282,19 @@ def test_each_send_is_recorded_and_audited_without_the_address_or_an_amount(send
         assert (row.invoice_id, row.credit_note_id, row.contact_id) == (invoice.pk, None, contact.pk)
         assert row.sent_by_id == sender.user.pk and row.outcome == "sent"
     audited = events("finance.invoice_sent")
+    started = events("finance.invoice_send_started")
     assert [event.details["send_id"] for event in audited] == [str(first.pk), str(second.pk)]
-    assert audited[0].details == {
+    assert [event.details["send_id"] for event in started] == [str(first.pk), str(second.pk)]
+    common = {
         "send_id": str(first.pk),
         "invoice_id": str(invoice.pk),
         "client_id": str(invoice.client_id),
         "number": invoice.number,
         "credit_note_number": None,
         "contact_id": str(contact.pk),
-        "result": "sent",
     }
+    assert started[0].details == common and started[0].seq < audited[0].seq
+    assert audited[0].details == {**common, "result": "sent"}
     everything = json.dumps([e.details for e in AuditEvent.objects.all()])  # guard: unscoped-ok: test
     assert ADDRESS not in everything and "123456" not in everything and "1,234.56" not in everything
     logged = caplog.text
@@ -296,6 +324,7 @@ def test_a_mail_server_that_refuses_or_is_unreachable_gives_a_failed_record(
     assert row.outcome == "failed"
     (event,) = events("finance.invoice_sent")
     assert event.outcome == "success" and event.details["result"] == "failed"
+    assert len(events("finance.invoice_send_started")) == 1
     assert invoice.number in caplog.text and ADDRESS not in caplog.text and "1,234.56" not in caplog.text
     assert read(sender, invoice)["sends"][0]["message"] == delivery.FAILED_TEXT
 
@@ -322,25 +351,129 @@ def test_a_credit_note_is_sent_the_same_way(sender, boss, clock, ready):
     assert response.status_code in (400, 404)
 
 
-def test_a_send_record_never_changes(sender, clock, ready):
+def test_the_record_is_sending_while_the_email_goes_out(sender, clock, ready, monkeypatch):
+    """The row and its first audit event are committed before the mail backend is called."""
+    _, invoice, contact = ready
+    seen = []
+    deliver = EmailBackend.send_messages
+
+    def watch(self, messages):
+        seen.append(([row.outcome for row in sends()], [e.details["result"] for e in events("finance.invoice_sent")]))
+        seen.append(len(events("finance.invoice_send_started")))
+        return deliver(self, messages)
+
+    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", watch)
+    response = send(sender, clock, invoice, contact)
+    assert response.status_code == 201 and response.json()["outcome"] == "sent"
+    assert seen == [(["sending"], []), 1]
+    (row,) = sends()
+    assert row.outcome == "sent" and len(mail.outbox) == 1
+
+
+def test_a_send_cut_short_after_the_email_leaves_a_sending_row_never_no_record(sender, clock, ready, monkeypatch):
+    """The process dies between the email and its outcome (here: the update fails): the email went, and its record
+    stays ``sending``, shown as "Sending" and, after a few minutes, as not confirmed."""
+    _, invoice, contact = ready
+
+    def die(self, outcome):
+        raise RuntimeError("the process stopped")
+
+    monkeypatch.setattr(InvoiceSend, "settle", die)
+    sender.client.raise_request_exception = False
+    response = send(sender, clock, invoice, contact)
+    assert response.status_code == 500
+    assert len(mail.outbox) == 1
+    (row,) = sends()
+    assert row.outcome == "sending"
+    (started,) = events("finance.invoice_send_started")
+    assert started.details["send_id"] == str(row.pk) and events("finance.invoice_sent") == []
+    monkeypatch.undo()
+    shown = read(sender, invoice)["sends"][0]
+    assert shown["outcome"] == "sending" and shown["message"] is None  # just now: still "Sending"
+    # guard: unscoped-ok: test
+    InvoiceSend.objects.create(
+        invoice=invoice,
+        contact_id=contact.pk,
+        sent_by=sender.user,
+        sent_at=timezone.now() - delivery.SENDING_FOR - timedelta(seconds=1),
+        outcome="sending",
+    )
+    old = read(sender, invoice)["sends"][1]
+    assert old["outcome"] == "sending" and old["message"] == delivery.UNKNOWN_TEXT
+
+
+def test_a_mail_error_is_recorded_as_failed_not_left_sending(sender, clock, ready, monkeypatch):
+    _, invoice, contact = ready
+
+    def refuse(address, subject, text, html):
+        assert [row.outcome for row in sends()] == ["sending"]
+        raise delivery.mail.MailFailed
+
+    monkeypatch.setattr(delivery.mail, "send_email", refuse)
+    response = send(sender, clock, invoice, contact)
+    assert response.status_code == 201 and response.json()["outcome"] == "failed"
+    assert [row.outcome for row in sends()] == ["failed"]
+    response = send(sender, clock, invoice, contact, step_up=False)  # the failed attempt spent the proof
+    assert response.status_code == 403 and response.json()["code"] == "step_up_required"
+
+
+def test_a_refused_send_leaves_no_row(sender, clock, ready):
+    _, invoice, contact = ready
+    assert send(sender, clock, invoice, contact, step_up=False).status_code == 403
+    assert sends() == [] and events("finance.invoice_send_started") == [] and mail.outbox == []
+
+
+def test_a_send_record_changes_once_from_sending_to_its_outcome(sender, clock, ready):
     _, invoice, contact = ready
     assert send(sender, clock, invoice, contact).status_code == 201
     (row,) = sends()
     row.outcome = "failed"
     with pytest.raises(InvoiceChangeError):
         row.save()
+    with transaction.atomic(), pytest.raises(InvoiceChangeError):
+        row.settle("failed")  # already settled
     with pytest.raises(InvoiceChangeError):
         row.delete()
     with pytest.raises(InvoiceChangeError):
         InvoiceSend.objects.all().update(outcome="failed")  # guard: unscoped-ok: test
+    with pytest.raises(InvoiceChangeError):
+        # guard: unscoped-ok: test
+        InvoiceSend.objects.create(invoice=invoice, contact_id=contact.pk, sent_by=sender.user, sent_at=timezone.now(),
+                                   outcome="sent")  # fmt: skip
     for statement in (
         "UPDATE finance_invoicesend SET outcome = 'failed'",
+        "UPDATE finance_invoicesend SET outcome = 'sending'",
         "DELETE FROM finance_invoicesend",
         "TRUNCATE finance_invoicesend CASCADE",
+        "INSERT INTO finance_invoicesend (id, created_at, updated_at, contact_id, sent_at, outcome, invoice_id,"
+        " sent_by_id) SELECT gen_random_uuid(), now(), now(), contact_id, now(), 'sent', invoice_id, sent_by_id"
+        " FROM finance_invoicesend",
     ):
         with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(statement)
     assert InvoiceSend.objects.get().outcome == "sent"  # guard: unscoped-ok: test
+
+
+def test_a_sending_record_moves_once_and_only_its_outcome(sender, clock, ready):
+    _, invoice, contact = ready
+    # guard: unscoped-ok: test
+    row = InvoiceSend.objects.create(
+        invoice=invoice, contact_id=contact.pk, sent_by=sender.user, sent_at=timezone.now(), outcome="sending"
+    )
+    with transaction.atomic(), pytest.raises(InvoiceChangeError):
+        row.settle("sending")
+    for statement in (
+        "UPDATE finance_invoicesend SET contact_id = gen_random_uuid(), outcome = 'sent'",
+        "UPDATE finance_invoicesend SET sent_at = now() - interval '1 day', outcome = 'sent'",
+        "UPDATE finance_invoicesend SET outcome = 'unknown'",
+    ):
+        with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(statement)
+    with transaction.atomic():
+        row.settle("sent")
+    assert InvoiceSend.objects.get().outcome == "sent"  # guard: unscoped-ok: test
+    with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("UPDATE finance_invoicesend SET outcome = 'failed'")
 
 
 # --- the company name in Settings -------------------------------------------------------------------------------------

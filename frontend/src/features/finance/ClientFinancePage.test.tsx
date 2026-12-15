@@ -522,6 +522,21 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
   const EARLIER: InvoiceSend = {
     id: "s0", credit_note: null, contact: "ct1", sent_by: "Made-up Sender", sent_at: "2026-12-01T08:00:00Z", outcome: "sent", message: null,
   };
+  it("a send still being recorded reads as sending; one cut short says to check the mailbox", async () => {
+    const UNKNOWN = "Not confirmed: the panel stopped before it recorded how this send went. Check the mailbox before sending again.";
+    const sending: InvoiceSend[] = [
+      { ...EARLIER, id: "s2", sent_at: "2026-12-14T09:30:00Z", outcome: "sending" },
+      { ...EARLIER, id: "s1", sent_at: "2026-12-10T09:30:00Z", outcome: "sending", message: UNKNOWN },
+    ];
+    const { handler } = serve({ invoices: [DRAFT, { ...ISSUED, sends: sending }, VOID] });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice INV-2026-0007/ }));
+    const rows = within(await detail.findByRole("table", { name: "Emails" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent(/Sending…$/);
+    expect(rows[2]).toHaveTextContent(/Not confirmed$/);
+    expect(detail.getByText(UNKNOWN)).toBeVisible();
+  });
+
   it.each([
     ["a draft", "i-draft", [...SENDER], false],
     ["a void invoice", "i-void", [...SENDER], false],

@@ -381,7 +381,7 @@ Decision 22 forbids the panel building a PDF or a file, and print used as an exp
 4. **Staff send it by hand** from their own mail, reading the panel's page. Nothing in the panel changes.
 
 **Recommendation: 1 now, 2 when the Teacher Panel exists; 3 only if the accountant requires a file.** Each sent
-email is recorded (`finance.invoice_sent`: invoice number, contact id; never the address in the audit, as client
+email is recorded (`finance.invoice_send_started`, then `finance.invoice_sent`: invoice number, contact id; never the address in the audit, as client
 contacts are personal data, decision 20).
 
 **The rules the code fixes (PR F9, option 1):**
@@ -399,8 +399,14 @@ contacts are personal data, decision 20).
   nothing is sent meanwhile (`company_name_missing`). The Settings hold no payment instructions yet: the body says
   "Please pay by <due date>, quoting <number>";
 - **the record:** every send, a resend too, is one `InvoiceSend` row (the invoice, the credit note or none, the
-  contact's id, who, when, `sent` or `failed`), never changed (model and trigger). A mail server that refused it or
-  could not be reached gives `failed` and a plain sentence, with no address in the log.
+  contact's id, who, when, the outcome). It is written **before** the email goes out, as `sending`, in the transaction
+  that spends the step-up (audited `finance.invoice_send_started`), and moves once to `sent` or `failed` after the
+  attempt (audited `finance.invoice_sent` with the result); nothing else ever changes (model and trigger). A crash in
+  between leaves a `sending` row, never an email with no record: shown "Sending…", and after 5 minutes "Not
+  confirmed" with a sentence to check the mailbox. A mail server that refused it or could not be reached gives
+  `failed` and a plain sentence, with no address in the log. A failed send has spent its step-up: trying again asks
+  for a fresh code;
+- **dates** in the email are in words ("30 Nov 2026"), never ISO, the lines' spans included.
 
 ### 4.5 Due date and the overdue rule (FQ7)
 
@@ -518,7 +524,7 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 `finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
 `finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
 `finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.payment_recorded` (payment id, invoice number or null, method),
-`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
+`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
 `payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
 `retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
 `fleet.server_cost_changed` (server id). Refusals of money writes are recorded as refused.

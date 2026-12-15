@@ -26,7 +26,7 @@ import {
   INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
 } from "./codes";
 import {
-  type Invoice, type InvoiceStatus, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
+  type Invoice, type InvoiceSend, type InvoiceStatus, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
   useGetInvoiceQuery, useGetInvoiceRecipientsQuery, useGetInvoicesQuery, useIssueInvoiceMutation, useSendInvoiceMutation,
   useVoidInvoiceMutation,
 } from "./financeApi";
@@ -522,8 +522,13 @@ function AdjustDialog({ invoice }: { invoice: Invoice }) {
 // --- the email (PR F9; design/finance.md §4.4): the body is the invoice as issued, sent to one contact -----------------
 
 const NO_RECIPIENT = "Add a contact with an email to this client first.";
-const OUTCOME_BADGE = { sent: "success", failed: "destructive" } as const;
-const OUTCOME_TEXT: Record<string, string> = { sent: "Sent", failed: "Not sent" };
+const OUTCOME_BADGE = { sent: "success", failed: "destructive", sending: "outline" } as const;
+const OUTCOME_TEXT: Record<string, string> = { sent: "Sent", failed: "Not sent", sending: "Sending…" };
+
+/** A `sending` record is written before the email goes out; with a message, it was cut short: the result is unknown. */
+function outcomeText(send: InvoiceSend): string {
+  return send.outcome === "sending" && send.message ? "Not confirmed" : labelOf(OUTCOME_TEXT, send.outcome);
+}
 
 function recipientLabel(contact: Recipient): string {
   return `${contact.name}${contact.role_label ? ` (${contact.role_label})` : ""}, ${contact.email}`;
@@ -545,6 +550,7 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
   if (!sends.length) return null;
   const names = new Map(recipients.map((contact) => [contact.id, contact.name]));
   const failed = sends.find((send) => send.outcome === "failed" && send.message);
+  const unknown = sends.find((send) => send.outcome === "sending" && send.message);
   return (
     <section aria-labelledby="invoice-sends" className="space-y-2">
       <h3 id="invoice-sends" className="text-base font-medium">Emails</h3>
@@ -560,13 +566,14 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
                 <TableCell>{names.get(send.contact) ?? "A client contact"}</TableCell>
                 <TableCell>{send.sent_by ?? "—"}</TableCell>
                 <TableCell>
-                  <Badge variant={OUTCOME_BADGE[send.outcome] ?? "outline"}>{labelOf(OUTCOME_TEXT, send.outcome)}</Badge>
+                  <Badge variant={OUTCOME_BADGE[send.outcome] ?? "outline"}>{outcomeText(send)}</Badge>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       {failed && <p className="text-sm text-muted-foreground">{`Not sent: ${failed.message}`}</p>}
+      {unknown && <p className="text-sm text-muted-foreground">{unknown.message}</p>}
     </section>
   );
 }

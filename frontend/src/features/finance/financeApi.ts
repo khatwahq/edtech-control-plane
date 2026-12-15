@@ -232,8 +232,9 @@ export interface Invoice {
 
 /**
  * One email of an invoice or of one of its credit notes (PR F9; backend finance/delivery.py): a record, never changed.
- * It names the contact by id only: the address is never sent back (decision 20). `failed`: the mail server refused it
- * or could not be reached, and `message` says so in plain words.
+ * It names the contact by id only: the address is never sent back (decision 20). `sending`: written before the email
+ * goes out and not settled yet; with a `message` (after a few minutes), cut short, so the result is unknown. `failed`:
+ * the mail server refused it or could not be reached, and `message` says so in plain words.
  */
 export interface InvoiceSend {
   id: string;
@@ -242,7 +243,7 @@ export interface InvoiceSend {
   contact: string;
   sent_by: string | null;
   sent_at: string;
-  outcome: "sent" | "failed";
+  outcome: "sending" | "sent" | "failed";
   message: string | null;
 }
 

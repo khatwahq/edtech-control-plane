@@ -362,13 +362,14 @@ class Command(BaseCommand):
         if InvoiceSend.objects.filter(invoice=invoice).exists():  # guard: unscoped-ok: made by an earlier run
             return
         # guard: unscoped-ok: the seed's record of a send of its own invoice
-        InvoiceSend.objects.create(
+        row = InvoiceSend.objects.create(
             invoice=invoice,
             contact_id=contact.pk,
             sent_by=self.context.actor,
             sent_at=timezone.now() - timedelta(hours=2),
-            outcome=InvoiceSend.Outcome.SENT,
+            outcome=InvoiceSend.Outcome.SENDING,  # every record starts so (finance.delivery.send)
         )
+        row.settle(InvoiceSend.Outcome.SENT)
         self.context.count("invoice sends")
 
     def _history(self) -> None:

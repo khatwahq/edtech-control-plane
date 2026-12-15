@@ -16,21 +16,27 @@ INV-2027-0001 from <the company name of the finance Settings>". While that name 
 ``company_name_missing``). The body has no image, no tracking pixel and no link at all.
 
 **The record.** Every send is one ``InvoiceSend`` row (a resend too): the invoice, the credit note or none, the
-contact's id, who, when and the outcome: ``sent``, or ``failed`` when the mail server refused the message or could not
-be reached (the answer says so plainly; the server's words are dropped). Audited ``finance.invoice_sent`` with the
+contact's id, who, when and the outcome. The row is written **before** the email goes out, as ``sending``, in the
+transaction that checks the caller and spends the step-up, with its audit event ``finance.invoice_send_started``. After
+the attempt a second, short transaction moves it once to ``sent``, or to ``failed`` when the mail server refused the
+message or could not be reached (the answer says so plainly; the server's words are dropped), with its audit event
+``finance.invoice_sent`` (``result``). A crash between the two leaves a ``sending`` row: shown as "Sending" for a few
+minutes, then as not confirmed, so staff check the mailbox; never an email with no record. The audit events carry the
 number and the contact's id: **never the address** (personal data, decision 20) and never an amount. No log line here
 carries an address or an amount either.
 
 Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the ``Client`` row (step 2b) and the invoice, then the
-session (step 3) and the step-up. The email goes out after that transaction commits (no lock is held while the mail
-server answers); the record and its audit event are written in a second, short transaction.
+session (step 3) and the step-up; the audit head last (``audit.batch``). The email goes out after that transaction
+commits (no lock is held while the mail server answers); the second transaction locks the send row only.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -51,6 +57,12 @@ logger = logging.getLogger(__name__)
 PURPOSE = "finance.send"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 MASK = "•"  # •, as the panel masks a contact's address (crm.contacts.mask)
 FAILED_TEXT = "The mail server refused the email or could not be reached: nothing was sent. Try again later."
+# a send still ``sending`` after this long was cut short (the process stopped between the email and its record)
+SENDING_FOR = timedelta(minutes=5)
+UNKNOWN_TEXT = (
+    "Not confirmed: the panel stopped before it recorded how this send went. Check the mailbox before sending again."
+)
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 Status = Invoice.Status
 
 
@@ -74,6 +86,28 @@ def money(minor: int, exponent: int, currency: str) -> str:
     whole, fraction = divmod(abs(minor), 10**exponent)
     text = f"{whole:,}" + (f".{fraction:0{exponent}d}" if exponent else "")
     return f"{currency} {'-' if minor < 0 else ''}{text}"
+
+
+def day(iso: str) -> str:
+    """``30 Nov 2026`` from ``2026-11-30``: the day in words, whatever the server's locale."""
+    value = date.fromisoformat(iso)
+    return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
+
+
+_ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+
+
+def in_words(text: str) -> str:
+    """A line's description with each ISO day in it in words (the generated lines name their span: "Base fee, Plan,
+    2026-11-01 to 2026-11-30"). The email only: the issued snapshot and the panel keep the text as issued."""
+
+    def word(match: re.Match) -> str:
+        try:
+            return day(match.group())
+        except ValueError:  # not a real day: left as written
+            return match.group()
+
+    return _ISO_DAY.sub(word, text)
 
 
 def _rows_html(rows: list[tuple[str, str]], *, strong_last: bool = False) -> str:
@@ -129,13 +163,13 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
         ("From", company),
         ("To", doc["client"]["name"]),
         ("Invoice number", number),
-        ("Issued on", doc["issued_on"]),
-        ("Due on", doc["due_on"]),
-        ("Period", f"{doc['period_start']} to {doc['period_end']}"),
+        ("Issued on", day(doc["issued_on"])),
+        ("Due on", day(doc["due_on"])),
+        ("Period", f"{day(doc['period_start'])} to {day(doc['period_end'])}"),
     ]
-    rows = [(line["description"], money(line["amount_minor"], places, currency)) for line in doc["lines"]]
+    rows = [(in_words(line["description"]), money(line["amount_minor"], places, currency)) for line in doc["lines"]]
     rows.append(("Total", money(doc["total_minor"], places, currency)))
-    closing = f"Please pay by {doc['due_on']}, quoting {number}. This email is the invoice: it has no attachment."
+    closing = f"Please pay by {day(doc['due_on'])}, quoting {number}. This email is the invoice: it has no attachment."
     return Email(
         subject=f"Invoice {number} from {company}",
         text=_text(title, facts, rows, closing),
@@ -152,7 +186,7 @@ def render_credit_note(snapshot_text: str, company: str) -> Email:
         ("From", company),
         ("To", doc["client"]["name"]),
         ("Credit note number", number),
-        ("Issued on", doc["issued_on"]),
+        ("Issued on", day(doc["issued_on"])),
         ("Against invoice", doc["invoice"]["number"]),
         ("Reason", doc["reason"]),
     ]
@@ -225,11 +259,23 @@ def _document(invoice: Invoice, credit_note_id) -> CreditNote | None:
     return note
 
 
+def _details(row: InvoiceSend, invoice: Invoice, note: CreditNote | None) -> dict:
+    return {
+        "send_id": str(row.pk),
+        "invoice_id": str(invoice.pk),
+        "client_id": str(invoice.client_id),
+        "number": invoice.number,
+        "credit_note_number": note.number if note else None,
+        "contact_id": str(row.contact_id),
+    }
+
+
 @audit.refusals("finance.invoice_sent", target_type="invoice")
 def send(actor, invoice_id, *, contact_id, credit_note_id=None, request=None) -> InvoiceSend:
     """Emails an issued invoice (or one of its credit notes, ``credit_note_id``) to one of its client's contacts, and
-    records the send. A mail server that refuses or cannot be reached gives a ``failed`` record, not an error."""
-    with transaction.atomic():
+    records the send: ``sending`` before the email goes out, then ``sent``, or ``failed`` when the mail server refuses
+    or cannot be reached (a record, not an error)."""
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         client, invoice = invoices._locked_invoice(invoice_id)
@@ -244,10 +290,28 @@ def send(actor, invoice_id, *, contact_id, credit_note_id=None, request=None) ->
                 "Set the company name in the finance settings first: the email names the seller.",
                 "company_name_missing",
             )
+        email = render_credit_note(note.snapshot, company) if note else render_invoice(invoice.snapshot, company)
         rbac.require_session(actor, request)
         accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
-    # the step-up is spent; from here on the outcome is recorded whatever the mail server says
-    email = render_credit_note(note.snapshot, company) if note else render_invoice(invoice.snapshot, company)
+        # the record comes first: once this commits, a send that dies half-way still shows as ``sending``
+        # guard: unscoped-ok: the record of the send this finance.manage holder is making
+        row = InvoiceSend.objects.create(
+            invoice=invoice,
+            credit_note=note,
+            contact_id=contact.pk,
+            sent_by=actor,
+            sent_at=timezone.now(),
+            outcome=InvoiceSend.Outcome.SENDING,
+        )
+        audit.record(
+            "finance.invoice_send_started",
+            actor=actor,
+            target_type="invoice",
+            target_id=invoice.pk,
+            request=request,
+            details=_details(row, invoice, note),
+        )
+    # the step-up is spent and the record committed; the mail server is called with no lock held
     number = note.number if note else invoice.number
     try:
         mail.send_email(contact.email, email.subject, email.text, email.html)
@@ -256,32 +320,24 @@ def send(actor, invoice_id, *, contact_id, credit_note_id=None, request=None) ->
         outcome = InvoiceSend.Outcome.FAILED
         logger.warning("%s was not emailed: the mail server refused it or could not be reached", number)
     with transaction.atomic(), audit.batch():
-        # guard: unscoped-ok: the record of the send just made by a finance.manage holder
-        row = InvoiceSend.objects.create(
-            invoice=invoice,
-            credit_note=note,
-            contact_id=contact.pk,
-            sent_by=actor,
-            sent_at=timezone.now(),
-            outcome=outcome,
-        )
+        row.settle(outcome)
         audit.record(
             "finance.invoice_sent",
             actor=actor,
             target_type="invoice",
             target_id=invoice.pk,
             request=request,
-            details={
-                "send_id": str(row.pk),
-                "invoice_id": str(invoice.pk),
-                "client_id": str(client.pk),
-                "number": invoice.number,
-                "credit_note_number": note.number if note else None,
-                "contact_id": str(contact.pk),
-                "result": outcome,
-            },
+            details={**_details(row, invoice, note), "result": outcome},
         )
     return row
+
+
+def _message(row: InvoiceSend) -> str | None:
+    if row.outcome == InvoiceSend.Outcome.FAILED:
+        return FAILED_TEXT
+    if row.outcome == InvoiceSend.Outcome.SENDING and timezone.now() - row.sent_at > SENDING_FOR:
+        return UNKNOWN_TEXT
+    return None
 
 
 def send_data(row: InvoiceSend) -> dict:
@@ -292,5 +348,5 @@ def send_data(row: InvoiceSend) -> dict:
         "sent_by": row.sent_by.name if row.sent_by_id else None,
         "sent_at": row.sent_at,
         "outcome": row.outcome,
-        "message": FAILED_TEXT if row.outcome == InvoiceSend.Outcome.FAILED else None,
+        "message": _message(row),
     }

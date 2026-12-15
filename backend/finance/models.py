@@ -1135,11 +1135,15 @@ class ProposalDismissal(BaseModel):
 class InvoiceSend(BaseModel):
     """One email of an issued invoice or of one of its credit notes to a contact of the client (design/finance.md
     §4.4, PR F9): who sent it, when, to which contact (its id only: the address is personal data, decision 20, and is
-    never kept here, in the audit log or in a log line) and how it went (``sent``, or ``failed`` when the mail server
-    refused it or could not be reached). Every send is one row, a resend too. A record: immutable from creation (the
-    model and a database trigger), never deleted."""
+    never kept here, in the audit log or in a log line) and how it went. Every send is one row, a resend too.
+
+    The row is written **before** the email goes out, as ``sending``, and moves once to ``sent`` or ``failed`` (the
+    mail server refused it or could not be reached) after the attempt: a crash in between leaves a visible ``sending``
+    row, never an email with no record. Nothing else ever changes and nothing is deleted (the model and a database
+    trigger)."""
 
     class Outcome(models.TextChoices):
+        SENDING = "sending"
         SENT = "sent"
         FAILED = "failed"
 
@@ -1149,15 +1153,17 @@ class InvoiceSend(BaseModel):
     )
     contact_id = models.UUIDField()  # the fleet.ClientContact chosen; kept if the contact is removed later
     sent_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
-    sent_at = models.DateTimeField()
-    outcome = models.CharField(max_length=6, choices=Outcome.choices)
+    sent_at = models.DateTimeField()  # when the attempt began (the row is written just before the email goes out)
+    outcome = models.CharField(max_length=7, choices=Outcome.choices)
 
     objects = ScopedManager.from_queryset(InvoiceQuerySet)()
 
     class Meta:
         ordering = ["invoice_id", "sent_at", "id"]
         constraints = [
-            models.CheckConstraint(condition=Q(outcome__in=["sent", "failed"]), name="finance_invoice_send_outcome"),
+            models.CheckConstraint(
+                condition=Q(outcome__in=["sending", "sent", "failed"]), name="finance_invoice_send_outcome"
+            ),
         ]
         indexes = [models.Index(fields=["invoice", "sent_at"], name="finance_send_invoice")]
 
@@ -1166,9 +1172,22 @@ class InvoiceSend(BaseModel):
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
-            raise InvoiceChangeError("a sent invoice's record never changes")
+            raise InvoiceChangeError("a send's record changes only once, from sending to its outcome (settle)")
+        if self.outcome != self.Outcome.SENDING:
+            raise InvoiceChangeError("a send is recorded as sending before the email goes out")
         kwargs["force_insert"] = True
         super().save(*args, **kwargs)
+
+    def settle(self, outcome: str) -> None:
+        """The one change a record takes: ``sending`` to ``sent`` or ``failed``, inside the caller's transaction."""
+        if outcome not in (self.Outcome.SENT, self.Outcome.FAILED):
+            raise InvoiceChangeError(f"a send ends as sent or failed, not {outcome!r}")
+        # guard: unscoped-ok: locks this one record, already in the caller's hands
+        stored = type(self).objects.select_for_update().filter(pk=self.pk).values_list("outcome", flat=True).first()
+        if stored != self.Outcome.SENDING:
+            raise InvoiceChangeError("this send's outcome is already recorded")
+        self.outcome = outcome
+        super().save(update_fields=["outcome", "updated_at"])
 
     def delete(self, *args, **kwargs):
         raise InvoiceChangeError("a sent invoice's record is never deleted")
