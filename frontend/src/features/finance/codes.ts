@@ -67,6 +67,28 @@ export function conflictErrorText(error: unknown): string {
   return code && Object.hasOwn(CONFLICT_REFUSAL_TEXT, code) ? CONFLICT_REFUSAL_TEXT[code]! : describeApiError(error);
 }
 
+/**
+ * Every code a month's exchange rate is refused with (backend finance/fx.py, finance/exceptions.py), in plain words. A
+ * test (codes.test.ts) reads those files and fails when a code there has no sentence here.
+ */
+export const FX_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "You need the finance.manage permission to enter a rate.",
+  invalid_month: "Give the month as YYYY-MM.",
+  month_in_future: "A rate is entered for this month or an earlier one.",
+  invalid_currency: "Give each currency as its three-letter ISO code, in capitals.",
+  same_currency: "A rate converts between two different currencies.",
+  invalid_rate: "Write the rate in digits with at most one dot: above zero, at most 10 significant digits and 10 decimals.",
+  note_too_long: "The source note is at most 100 characters.",
+  version_required: "This page is out of date. Reload it and try again.",
+  stale_version: "Someone else entered a rate for this month and pair meanwhile, so nothing was saved. The list is reloaded: check it and enter yours again if it is still needed.",
+  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
+};
+
+export function fxErrorText(error: unknown): string {
+  const code = (error as Partial<ApiError> | null)?.code;
+  return code && Object.hasOwn(FX_REFUSAL_TEXT, code) ? FX_REFUSAL_TEXT[code]! : describeApiError(error);
+}
+
 export function errorCode(error: unknown): string | undefined {
   return (error as Partial<ApiError> | null)?.code;
 }

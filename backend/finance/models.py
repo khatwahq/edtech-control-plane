@@ -32,7 +32,9 @@ from fleet.models import COST_HISTORY_READERS, Client, Server
 
 VIEW = "finance.view"
 MANAGE = "finance.manage"
+REVENUE = "finance.revenue"  # the revenue dashboard (PR F8): reads invoice totals, credit notes and rates, nothing else
 READERS = (VIEW, MANAGE)  # finance.manage reads back what it writes
+REVENUE_READERS = frozenset((*READERS, REVENUE))
 CURRENCY = r"^[A-Z]{3}$"  # ISO 4217, upper case
 MAX_BASIS_POINTS = 10_000  # a bound (100 %), never a rate: there is no default rate (design/finance.md §3.3)
 MAX_TIERS = 10
@@ -554,11 +556,41 @@ class ServerCostMonth(BaseModel):
         return f"{self.server_id} {self.month:%Y-%m} {self.currency}"
 
 
+class FxRateChangeError(AppendOnlyError):
+    """An attempt to change or delete an exchange rate: a change is a new row (the newest wins)."""
+
+
+class FxRateQuerySet(ScopedQuerySet):
+    """Read with ``finance.view`` or ``finance.manage`` (the rates screen), or ``finance.revenue`` (the dashboard's
+    converted margin). Never changed or deleted in bulk."""
+
+    scope_permissions = REVENUE_READERS
+
+    def update(self, **kwargs):
+        raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+
+    def delete(self):
+        raise FxRateChangeError("an exchange rate is never deleted: enter a new one")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+
+    def update_or_create(self, *args, **kwargs):
+        raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+
+    def _raw_delete(self, using):
+        raise FxRateChangeError("an exchange rate is never deleted: enter a new one")
+
+
 class FxRate(BaseModel):
-    """A monthly exchange rate, entered by hand (design/finance.md §1.7, §6.3). **The table only, and empty**: no API,
-    no screen and no code writes it. Rates are entered by hand later, and only if the owner's answer to FQ4 asks for a
-    converted margin; the panel never calls a rate API (decision 18). A change will be a new row (the newest
-    ``created_at`` wins), every change audited, by the PR that builds the entry."""
+    """A monthly exchange rate, entered by hand (design/finance.md §1.7, §6.3; PR F8: ``finance.fx``): ``rate`` is how
+    many ``to_currency`` one ``from_currency`` buys in ``month``. The panel never calls a rate API (decision 18).
+
+    **Append-only** (the model, its queryset and database triggers, migration 0014): a change is a new row for the
+    same (month, from, to), and the newest ``created_at`` wins; nothing is updated or deleted, so the history stays.
+    Entered with ``finance.manage`` and a fresh step-up (``finance.fx``), audited ``finance.fx_rate_set`` with the
+    month and the currencies only, never the rate. Used only in that direction (``finance.revenue``): a rate from B to
+    A is never inverted to convert A into B."""
 
     month = models.DateField()  # the month's first day
     from_currency = models.CharField(max_length=3)
@@ -567,7 +599,7 @@ class FxRate(BaseModel):
     entered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     source_note = models.CharField(max_length=100, blank=True, default="")
 
-    objects = ScopedManager.from_queryset(FinanceQuerySet)()
+    objects = ScopedManager.from_queryset(FxRateQuerySet)()
 
     class Meta:
         ordering = ["month", "from_currency", "to_currency", "created_at"]
@@ -580,6 +612,18 @@ class FxRate(BaseModel):
                 condition=~Q(from_currency=models.F("to_currency")), name="finance_fx_two_currencies"
             ),
         ]
+
+    def __str__(self) -> str:
+        return f"{self.month:%Y-%m} {self.from_currency}->{self.to_currency}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise FxRateChangeError("an exchange rate is never deleted: enter a new one")
 
 
 # --- payments (design/finance.md §1.3, §9.3; PR F4) ------------------------------------------------------------------
@@ -787,7 +831,10 @@ class InvoiceChangeError(AppendOnlyError):
 
 
 class InvoiceQuerySet(FinanceQuerySet):
-    """Rows change only through ``save()`` (which checks the stored status): never a bulk update or delete."""
+    """Rows change only through ``save()`` (which checks the stored status): never a bulk update or delete. Also read
+    with ``finance.revenue`` by the revenue dashboard (PR F8: totals by month, never a row)."""
+
+    scope_permissions = REVENUE_READERS
 
     def update(self, **kwargs):
         raise InvoiceChangeError("invoices change only through the finance service")
@@ -1005,6 +1052,12 @@ class InvoiceLine(BaseModel):
         ]
 
 
+class CreditNoteQuerySet(AppendOnlyQuerySet):
+    """As every append-only finance table, and also read with ``finance.revenue`` (the dashboard's totals)."""
+
+    scope_permissions = REVENUE_READERS
+
+
 class CreditNote(BaseModel):
     """The only way to reduce an issued invoice (design/finance.md §1.2): its own gapless series (``CN-<year>-0001``),
     issued at once with a reason (kept here, never audited) and a salted snapshot whose SHA-256 is audited. The sum of
@@ -1020,7 +1073,7 @@ class CreditNote(BaseModel):
     snapshot_sha256 = models.CharField(max_length=64)
     issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
 
-    objects = ScopedManager.from_queryset(AppendOnlyQuerySet)()
+    objects = ScopedManager.from_queryset(CreditNoteQuerySet)()
 
     class Meta:
         ordering = ["invoice_id", "issued_on", "number"]

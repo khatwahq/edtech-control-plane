@@ -1,7 +1,7 @@
 import { readFrontendFile, readSources } from "@/test/files";
 
 import {
-  CONFLICT_REFUSAL_TEXT, DUPLICATE_REASON_TEXT, FINANCE_REFUSAL_TEXT, INVOICE_REFUSAL_TEXT, INVOICE_STATUS_TEXT, LINE_KIND_TEXT,
+  CONFLICT_REFUSAL_TEXT, DUPLICATE_REASON_TEXT, FINANCE_REFUSAL_TEXT, FX_REFUSAL_TEXT, fxErrorText, INVOICE_REFUSAL_TEXT, INVOICE_STATUS_TEXT, LINE_KIND_TEXT,
   METHOD_TEXT, PAYMENT_KIND_TEXT, PAYMENT_REFUSAL_TEXT, VOID_REASON_TEXT, conflictErrorText, financeErrorText, invoiceErrorText,
   isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
@@ -99,6 +99,28 @@ describe("conflict refusals in plain words", () => {
     expect(conflictErrorText({ status: 409, code: "conflict_outdated" })).toMatch(/newer version/);
     expect(conflictErrorText({ status: 409, code: "stale_version" })).toMatch(/while you were deciding/);
     expect(conflictErrorText({ status: 500, code: "server_error" })).not.toBe("");
+  });
+});
+
+/** (PR F8) A month's exchange rate's codes, read from the backend. */
+const FX = readFrontendFile("../backend/finance/fx.py");
+
+describe("exchange rate refusals in plain words", () => {
+  it("reads the backend's codes (the scan bites)", () => {
+    expect(refusalCodes(FX)).toEqual(expect.arrayContaining(["invalid_rate", "same_currency", "month_in_future", "version_required"]));
+  });
+
+  it("covers every refusal of a rate", () => {
+    const codes = [...refusalCodes(FX), "stale_version", "step_up_required"];
+    expect([...new Set(codes)].filter((code) => !Object.hasOwn(FX_REFUSAL_TEXT, code))).toEqual([]);
+  });
+
+  it("writes each in words, and falls back for the rest", () => {
+    for (const [code, text] of Object.entries(FX_REFUSAL_TEXT)) {
+      if (code.includes("_")) expect(text).not.toContain(code);
+      expect(text).toMatch(/^[A-Z].*\.$/);
+    }
+    expect(fxErrorText({ status: 400, code: "something_new", message: "Server words.", fields: {} })).toBe("Server words.");
   });
 });
 

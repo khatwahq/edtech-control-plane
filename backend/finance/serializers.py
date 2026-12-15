@@ -196,3 +196,25 @@ class DismissProposalSerializer(Closed):
 
     reason = serializers.CharField(max_length=REASON_MAX, required=False, allow_blank=True)
     version = _version()
+
+
+class StrictString(serializers.CharField):
+    """A JSON string only (DRF's CharField also takes 48.125 and turns it into "48.125")."""
+
+    def to_internal_value(self, data):
+        if not isinstance(data, str):
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
+class FxRateInput(Closed):
+    """A month's rate (PR F8). The rate is a decimal STRING (never a JSON number, so never a float); the service checks
+    its digits. ``replaces``: the id of the newest rate of the month and pair, or null when there is none (missing:
+    428 ``version_required``)."""
+
+    month = serializers.RegexField(r"^\d{4}-(0[1-9]|1[0-2])$", max_length=7)
+    from_currency = _currency()
+    to_currency = _currency()
+    rate = StrictString(max_length=32, trim_whitespace=True)
+    source_note = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    replaces = serializers.UUIDField(required=False, allow_null=True)
