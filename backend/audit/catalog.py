@@ -296,7 +296,9 @@ _register(
 
 # --- the features signer (decision 36, design/signer.md §4): web records the request and the cancel; the worker chains
 # the signer's own events (features.SignEvent). Ids, versions, key lists, fingerprints and the file's sha256; never a
-# signature, a private key, a whole file or a reason's text.
+# signature, a private key, a whole file or a reason's text. ``features.file_signed``'s ``support_whatsapp`` is what
+# became of the client's support link ("included", "not_set" or "omitted_invalid"), and ``support_whatsapp_changed``
+# whether that differs from the client's previous signed file (true or false); never the link (a join credential).
 _register(
     "features.sign_requested",
     "Signing of a client's features set requested",
@@ -322,6 +324,8 @@ _register(
     "fingerprint",
     "sha256",
     "risky",
+    "support_whatsapp",
+    "support_whatsapp_changed",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
 _register(
@@ -332,6 +336,13 @@ _register(
     "features",
     "removed",
     "hold_minutes",
+)
+# the support link changed while a file was held: every Owner told; the hold keeps its end. Never the link.
+_register(
+    "features.hold_link_changed",
+    "Support link changed in a held features file (every Owner told)",
+    "request_id",
+    "kind",
 )
 _register("features.client_hold_set", "Client put on features hold (host)", "reason")
 _register("features.key_generated", "Features signing key generated (host)", "fingerprint", "state")
@@ -414,6 +425,30 @@ _register(
     "copied",
     "present",
     "skipped_clients",
+    "verification",
+)
+# P10: a re-published release.json the mirror accepted (the platform's build-client changed ONE client, and the new
+# pair verified with the pinned release key), and a new signature of the same release.json. Hashes and digests only.
+_register(
+    "releases.release_json_changed",
+    "A re-published release.json accepted: one client added or replaced (signed with the release key)",
+    "release_id",
+    "tag",
+    "old_sha256",
+    "new_sha256",
+    "slug",
+    "change",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.release_json_resigned",
+    "The same release.json with a new signature that verified with the release key",
+    "release_id",
+    "tag",
+    "change",
+    "old_sig_sha256",
+    "new_sig_sha256",
 )
 _register(
     "release.mirror_refused",
@@ -455,7 +490,7 @@ _register(
 _register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
 _register("deployment.run_requested", "Deployment run asked for", *_D)
 _register("deployment.cancelled", "Deployment cancelled before its run", *_D, "previous_state")
-_register("deployment.started", "Deployment run started on the server", *_D)
+_register("deployment.started", "Deployment run started on the server", *_D, "backup_unverified_no_agent")
 _register(
     "deployment.finished", "Deployment run finished (or ended without a run)", *_D, "state", "result", "exit_status",
     "lost", "running_version",
@@ -589,6 +624,18 @@ _register(
     "invoice_number", "snapshot_sha256",
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
+
+# --- finance: the monthly exchange rates (design/finance.md §1.7, §6.3, §7.3; PR F8) ---------------------------------
+
+_register(
+    "finance.fx_rate_set",
+    "Exchange rate entered for a month (never the rate)",
+    "fx_rate_id",
+    "replaced_id",
+    "month",
+    "from_currency",
+    "to_currency",
+)
 
 # --- finance: the suspension proposal (design/finance.md §5, §7.3; PR F6) ---------------------------------------------
 # Ids, the number and day counts: NEVER an amount, and never the dismissal's reason (free text, kept on its row).

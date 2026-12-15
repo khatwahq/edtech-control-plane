@@ -1,8 +1,9 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, pipelineReaders,
-  releaseReaders,
+  alertPageReaders, auditReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
+  pipelineReaders,
+  releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -24,9 +25,11 @@ import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
-import { ClientContractsPage } from "@/features/finance/ClientContractsPage";
+import { ClientFinancePage } from "@/features/finance/ClientFinancePage";
 import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
+import { FxRatesPage } from "@/features/finance/FxRatesPage";
+import { RevenuePage } from "@/features/finance/RevenuePage";
 import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
@@ -90,10 +93,14 @@ export const routes: RouteObject[] = [
               },
               // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
               { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              // a client's finance page (F7a: Contract, Invoices, Payments; ?tab=), kept at F5b's address so its links
+              // still land: a reader of any tab (finance.record_payment reads Payments alone)
               {
                 path: "finance/contracts/:clientId",
-                element: <RequirePermission anyOf={financeReaders}><ClientContractsPage /></RequirePermission>,
+                element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinancePage /></RequirePermission>,
               },
+              // the revenue dashboard (PR F8): finance.revenue AND clients.business_metrics, as the API asks
+              { path: "finance/revenue", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
               // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
@@ -103,6 +110,7 @@ export const routes: RouteObject[] = [
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
+                  { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },
               // The audit log is its own page, in the look of the CRM's Activity page

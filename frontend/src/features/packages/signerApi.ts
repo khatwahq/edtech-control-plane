@@ -49,6 +49,8 @@ export interface FeatureFile {
   signer_fingerprint: string;
   /** A key rotation's paired file: the Deliver button never sends it (a rotation's delivery is not built). */
   rotation: boolean;
+  /** Whether the signed payload carries the client's support WhatsApp link: yes or no, never the link itself. */
+  support_link_included: boolean;
   created_at: string;
 }
 

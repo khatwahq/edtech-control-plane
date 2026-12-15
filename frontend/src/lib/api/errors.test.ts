@@ -18,4 +18,11 @@ describe("toApiError", () => {
     expect(toApiError({ status: 409, data: { ...body, client_id: 7 } })).not.toHaveProperty("client_id");
     expect(toApiError({ status: 409, data: { ...body, client_id: "" } })).not.toHaveProperty("client_id");
   });
+
+  it("keeps the matching payments of a duplicate warning, and only a list of ids", () => {
+    const body = { status: 409, code: "duplicate_reference", message: "Same reference.", fields: {}, payments: ["p1", "p2"] };
+    expect(toApiError({ status: 409, data: body })).toEqual({ ...body, status: 409 });
+    const odd = { ...body, payments: [1, 2] };
+    expect(toApiError({ status: 409, data: odd })).not.toHaveProperty("payments");
+  });
 });

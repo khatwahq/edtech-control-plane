@@ -66,7 +66,7 @@ describe("Finance settings", () => {
     expect(finance.getByRole("link", { name: "Finance settings" })).toHaveAttribute("aria-current", "page");
     // the Settings area holds it, as it holds Roles and Staff; a finance-only person's Settings opens it
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/finance/settings");
-    expect(within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["Finance settings"]);
+    expect(within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["Finance settings", "Exchange rates"]);
 
     expect(await screen.findByText("No default yet. A new contract version can still be given its own terms.")).toBeVisible();
     const page = screen.getByRole("heading", { name: "Finance settings", level: 1 }).closest("section")!;
