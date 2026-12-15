@@ -488,7 +488,7 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Email invoice INV-2026-0005" })).toBeNull());
     const row = within(await detail.findByRole("table", { name: "Emails" })).getAllByRole("row")[1]!;
     expect(row).toHaveTextContent("Not sent");
-    expect(row).toHaveTextContent(FAILED_TEXT);
+    expect(detail.getByText(`Not sent: ${FAILED_TEXT}`)).toBeVisible();
   });
 
   it("a client with no contact that has an email: Send is off, and the page says what to do", async () => {

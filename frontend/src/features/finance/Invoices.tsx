@@ -244,7 +244,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
         {query.error ? (
           <QueryError title="Could not load this invoice" error={query.error} retry={query.refetch} />
         ) : !invoice ? <Spinner /> : (
-          <div className="space-y-5">
+          <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap items-center gap-2">
               <InvoiceStatusBadge status={invoice.status} />
               {invoice.newer_data && <Badge variant="orange">Newer data available</Badge>}
@@ -544,11 +544,11 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
   const sends = invoice.sends ?? [];
   if (!sends.length) return null;
   const names = new Map(recipients.map((contact) => [contact.id, contact.name]));
+  const failed = sends.find((send) => send.outcome === "failed" && send.message);
   return (
     <section aria-labelledby="invoice-sends" className="space-y-2">
       <h3 id="invoice-sends" className="text-base font-medium">Emails</h3>
-      <div className="overflow-x-auto">
-        <Table aria-label="Emails">
+      <Table aria-label="Emails">
           <TableHeader>
             <TableRow><TableHead>Sent at</TableHead><TableHead>Document</TableHead><TableHead>To</TableHead><TableHead>By</TableHead><TableHead>Result</TableHead></TableRow>
           </TableHeader>
@@ -561,13 +561,12 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
                 <TableCell>{send.sent_by ?? "—"}</TableCell>
                 <TableCell>
                   <Badge variant={OUTCOME_BADGE[send.outcome] ?? "outline"}>{labelOf(OUTCOME_TEXT, send.outcome)}</Badge>
-                  {send.message && <p className="mt-1 text-xs text-muted-foreground">{send.message}</p>}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      </div>
+      {failed && <p className="text-sm text-muted-foreground">{`Not sent: ${failed.message}`}</p>}
     </section>
   );
 }
@@ -655,7 +654,7 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
             </>}
             <FormError message={error ? sendErrorText(error) : failed} />
             <DialogFooter>
-              <Button type="submit" disabled={busy || !list?.length}>
+              <Button type="submit" disabled={busy || !list?.length} className="gap-2">
                 <Send className="h-4 w-4" aria-hidden="true" />{failed ? "Try again" : "Send email"}
               </Button>
             </DialogFooter>
