@@ -719,3 +719,48 @@ describe("A client's finance page: payments", () => {
     expect(toasts.filter((text) => /\d/.test(text))).toEqual([]);
   });
 });
+
+describe("A client's finance page: on a phone", () => {
+  /** A window narrower than md: the media query for it matches. */
+  function phone() {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 767px)", media: query, addEventListener() {}, removeEventListener() {} }));
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  const heads = (name: string) => within(screen.getByRole("table", { name })).getAllByRole("columnheader").map((cell) => cell.textContent?.trim());
+
+  it("puts the invoices' Total second, so it shows without scrolling; a desktop keeps the order", async () => {
+    phone();
+    renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
+    await screen.findByRole("table", { name: "Invoices" });
+    expect(heads("Invoices")).toEqual(["Number", "Total", "Month", "Issued on", "Due on", "Status", "Days overdue", "Open"]);
+    expect(rowsOf("Invoices")[1]).toBe("INV-2026-0007XXX 1,750.50Sep 20263 Oct 202617 Dec 2026Issued—View");
+  });
+
+  it("cuts a long invoice number below 480 px (full text in title) and keeps the Total whole", async () => {
+    phone();
+    renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
+    const table = await screen.findByRole("table", { name: "Invoices" });
+    const label = within(table).getByTitle("INV-2026-0007");
+    expect(label).toHaveClass("max-[479px]:truncate", "max-[479px]:max-w-[28vw]");
+    const total = within(table).getAllByText("XXX 1,750.50")[0]?.closest("td");
+    expect(total).toHaveClass("whitespace-nowrap", "max-[479px]:px-2");
+  });
+
+  it("puts the payments' Amount second", async () => {
+    phone();
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
+    await screen.findByRole("table", { name: "Payments" });
+    expect(heads("Payments")).toEqual(["Received on", "Amount", "Kind", "Method", "Reference", "Details"]);
+    expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentBank transferTRX9ab");
+  });
+
+  it("keeps the desktop order of both tables", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
+    await screen.findByRole("table", { name: "Invoices" });
+    expect(heads("Invoices")).toEqual(["Number", "Month", "Issued on", "Due on", "Status", "Total", "Days overdue", "Open"]);
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
+    await screen.findByRole("table", { name: "Payments" });
+    expect(heads("Payments")).toEqual(["Received on", "Kind", "Method", "Reference", "Amount", "Details"]);
+  });
+});
