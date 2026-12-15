@@ -25,4 +25,18 @@ describe("toApiError", () => {
     const odd = { ...body, payments: [1, 2] };
     expect(toApiError({ status: 409, data: odd })).not.toHaveProperty("payments");
   });
+
+  it("keeps the first gated deploy's offer only when it is whole (GAP 11b)", () => {
+    const offer = {
+      file: "f1", version: 1800000000, sha256_prefix: "0123456789ab", modules: ["a"], expires_at: "2027-01-14T00:00:00Z",
+      server: "s1", server_label: "server-one", release: "r3", tag: "v1.3.0",
+    };
+    const body = { status: 409, code: "features_file_not_confirmed", message: "No file.", fields: {}, first_gated_available: true,
+      first_gated: offer };  // prettier-ignore
+    expect(toApiError({ status: 409, data: body })).toEqual(body);
+    const partial = { ...body, first_gated: { ...offer, version: "1" } };
+    expect(toApiError({ status: 409, data: partial })).toEqual({ ...body, first_gated_available: false, first_gated: undefined });
+    const off = { ...body, first_gated_available: false };
+    expect(toApiError({ status: 409, data: off })).not.toHaveProperty("first_gated");
+  });
 });

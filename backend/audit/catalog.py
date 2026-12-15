@@ -505,6 +505,16 @@ _register("deployment.reconcile_requested", "Reconcile re-run of a lost or uncle
           "reconciles_id")  # fmt: skip
 _register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
           "result", "reported")  # fmt: skip
+# GAP 11b (docs/design/first-gated-deploy.md): an Owner's first deploy of a fresh server with the client's features
+# file. Ids, the file's version and sha256 only: never the file's bytes, its signature or a token.
+_register(
+    "deployment.first_gated_requested", "First deploy of a fresh server with its features file requested (Owner)", *_D,
+    "file_id", "version", "sha256",
+)  # fmt: skip
+_register(
+    "deployment.first_gated_finished", "Features file install after a first gated deploy finished", *_D, "file_id",
+    "version", "sha256", "delivery_id", "state", "result", "file_state",
+)  # fmt: skip
 
 # --- crm: prospects (phase 4 PR C1; docs/design/crm.md §4.3) --------------------------------------------------------
 # Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.

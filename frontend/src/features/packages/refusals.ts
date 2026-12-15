@@ -107,6 +107,8 @@ export const DELIVERY_TEXT: Record<string, string> = {
   rotation_pair_not_deliverable: "This file goes with a key rotation, and delivering a rotation is not built yet.",
   nothing_to_deliver: "Every server of this client in service has confirmed this file already.",
   no_server: "This client has no server in service.",
+  server_has_no_release:
+    "This server has never run a release, so its installer cannot check a features file. Its first deploy ships the file.",
   // the person who asked, checked again before connecting
   requester_inactive: "The person who asked is no longer active.",
   requester_not_enrolled: "The person who asked has no authenticator set up any more.",

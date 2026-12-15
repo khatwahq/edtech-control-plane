@@ -351,6 +351,7 @@ const TRIGGER_LABELS: Record<Delivery["trigger"], string> = {
   renewal_retry: "Sent again by the renewal",
   hold_release: "Sent when its hold ended",
   suspension_retry: "Sent again until the suspension is done",
+  first_deploy: "Sent with the server's first deploy",
 };
 
 /** What a server reports of its own file; nothing when it reports none (the agent does not report it everywhere yet). */

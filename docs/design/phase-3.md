@@ -380,8 +380,14 @@ everything), controlled per client from the panel.
    until it succeeds. Break-glass (a new BREAK_GLASS.md section with PR 3h): find why renewal fails (the signer, the
    SSH channel, or the installer refusing), fix it, and run the renewal at once with an Owner host command
    (`features_renew <client>`). The guard is never bypassed: a valid file comes first, then the deploy.
-6. **A new server gets its file before the platform first starts** (decision 30(c)): the order is bootstrap,
-   `features install`, then the first deploy; the guard in 5 refuses a first deploy without it.
+6. **A new server gets its file right after its first deploy** (decision 30(c), replaced by platform QUESTIONS #162 Q1
+   option (c) and the panel's [first-gated-deploy.md](first-gated-deploy.md), GAP 11b): the order is bootstrap, the
+   first deploy, then `features install`. The installer verifies inside the deployed image (with no
+   `current_version` it refuses `no_verifier_image`, exit 40), and deploy.sh's features gate passes on a first
+   install (nothing runs, so nothing is lost). For a release that gates modules, an Owner ships the client's signed
+   file with the first deploy of a fresh server ("First deploy with features file", step-up `deploy.first_gated`):
+   the ssh-worker installs it in the same job, right after `deployed`. Until then gated modules are OFF; on a fresh
+   server there is no data and no user yet.
 7. **Roll-out order**: the release that gates all modules must not reach a server without a valid file. So the guard
    (5) ships in a release before it, and every server gets a valid file with its current package (signed by the panel's
    `signer`, delivered by PR 3h, [signer.md](signer.md) §10) before that release is deployed.
