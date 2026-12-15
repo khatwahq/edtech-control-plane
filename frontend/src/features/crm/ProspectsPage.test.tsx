@@ -129,6 +129,24 @@ describe("Leads list: columns, pills and counts", () => {
     }
   });
 
+  it("fixes the Actions column at the end edge, opaque in both themes and on hover, over the scrolled cells", async () => {
+    renderApp("/crm/leads", LEAD, crmServer());
+    const table = await screen.findByRole("table", { name: "Leads" });
+    await within(table).findByRole("link", { name: "Sample Prospect 1" });
+    const head = within(table).getByRole("columnheader", { name: "Actions" });
+    const cell = within(within(table).getAllByRole("row")[1]!).getAllByRole("cell").at(-1)!;
+    for (const fixed of [head, cell]) {
+      for (const name of ["sticky", "right-0", "z-10", "rounded-none", "shadow-sticky-end"]) {
+        expect(fixed).toHaveClass(name);
+      }
+      expect(fixed.className).not.toMatch(/bg-transparent|\/\d+\b/);  // no see-through colour
+    }
+    expect(head).toHaveClass("bg-gray-50", "hover:bg-gray-50", "dark:bg-gray-800");
+    expect(cell).toHaveClass("bg-white", "hover:bg-white", "dark:bg-gray-900", "dark:hover:bg-gray-900");
+    // the head is no sortable, draggable header: no grip
+    expect(within(head).queryByLabelText("Move the Actions column")).toBeNull();
+  });
+
   it("pills carry the server's scoped counts; Mine and a stage change the list, never the counts' own filters", async () => {
     const user = userEvent.setup();
     const { fetch, router } = renderApp("/crm/leads", SALES, crmServer());
