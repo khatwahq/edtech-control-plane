@@ -49,6 +49,10 @@ export const FOLLOW_UPS_PATH = "/crm/follow-ups";
 // finance (docs/design/finance.md §7.1): the readers its contracts and Settings answer (finance READERS); finance.manage
 // reads back what it writes. A contract's own terms need nothing more; no other permission opens these pages.
 export const financeReaders = ["finance.view", "finance.manage"];
+// a client's payments (finance PAYMENT_READERS): finance.view, or finance.record_payment reading back what it records
+export const paymentReaders = ["finance.view", "finance.record_payment"];
+// a client's finance page (PR F7a): a reader of any of its tabs; each tab then needs its own readers
+export const clientFinanceReaders = [...new Set([...financeReaders, ...paymentReaders])];
 export const FINANCE_SETTINGS_PATH = "/finance/settings";
 
 export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };

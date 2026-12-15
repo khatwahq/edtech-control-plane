@@ -70,3 +70,107 @@ export function conflictErrorText(error: unknown): string {
 export function errorCode(error: unknown): string | undefined {
   return (error as Partial<ApiError> | null)?.code;
 }
+
+/**
+ * Every code an invoice write is refused with (backend finance/invoices.py, finance/exceptions.py), in plain words. A
+ * test (codes.test.ts) reads those files and fails when a code there has no sentence here. None repeats an amount.
+ */
+export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "You need the finance.manage permission for this.",
+  business_numbers_hidden:
+    "This invoice carries a commission line, which shows the client's sales: you also need the clients.business_metrics permission.",
+  not_found: "This invoice no longer exists. Reload the page.",
+  version_required: "This page is out of date. Reload it and try again.",
+  stale_version: "Someone else changed this invoice meanwhile, so nothing was saved. It has been reloaded: review it and try again.",
+  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
+  reason_required: "Give the reason.",
+  too_long: "The reason is too long: at most 500 characters.",
+  invalid_amount: "Give an amount above zero.",
+  invalid_reason_code: "Choose why the invoice is void.",
+  issuing_disabled: "Issuing invoices is switched off on this panel, so nothing was issued.",
+  not_a_draft: "This invoice has been issued already: it no longer takes this change.",
+  empty_invoice: "This draft has no line, so there is nothing to issue.",
+  negative_total: "The draft's total is below zero. Change its adjustments first.",
+  stale_draft: "An adjustment on this draft is now on another invoice. Rebuild the draft first.",
+  already_void: "This invoice is void already.",
+  not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
+  has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
+  credit_exceeds_total: "The credit notes would add up to more than the invoice's total.",
+  invoice_exists: "This month already has an invoice for the client.",
+  draft_exists: "This month already has a draft for the client.",
+  already_issued: "This month already has an issued invoice for the client.",
+  invalid_period: "Choose a month.",
+  period_open: "Only a closed month is invoiced.",
+  no_contract: "No contract version was in force in this month.",
+};
+
+export function invoiceErrorText(error: unknown): string {
+  const code = errorCode(error);
+  return code && Object.hasOwn(INVOICE_REFUSAL_TEXT, code) ? INVOICE_REFUSAL_TEXT[code]! : describeApiError(error);
+}
+
+/**
+ * Every code a payment write is refused with (backend finance/payments.py, finance/exceptions.py), in plain words. A
+ * test (codes.test.ts) reads those files and fails when a code there has no sentence here. The two duplicate warnings
+ * are not refusals: the dialog shows them with the server's words (the first match's day) and asks for a reason.
+ */
+export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "You need the finance.record_payment permission for this.",
+  not_found: "This client or payment no longer exists. Reload the page.",
+  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
+  invalid_kind: "Record a payment or a refund.",
+  invalid_method: "Choose how the money came.",
+  invalid_amount: "Give the amount above zero.",
+  invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
+  invalid_date: "Choose the day the money was received.",
+  received_in_future: "The day received cannot be in the future.",
+  too_long: "A field is too long: the reference takes at most 100 characters, a note or reason 500.",
+  invalid_confirmation: "Confirm the duplicate warning again.",
+  invalid_duplicate_reason: "Choose why this is not a duplicate.",
+  duplicate_reason_required: "Say why this is not a duplicate.",
+  note_required: "Explain the reason in the note.",
+  duplicate_reference: "Another row of this client has the same reference. Check it; if this one is separate, confirm with a reason.",
+  possible_duplicate: "A matching row of this client was received within 7 days. Check it; if this one is separate, confirm with a reason.",
+  reason_required: "Give the reason for the reversal.",
+  already_reversed: "This payment has already been reversed. The list has been reloaded.",
+  cannot_reverse_reversal: "A reversal cannot be reversed. Record the payment again instead.",
+};
+
+export function paymentErrorText(error: unknown): string {
+  const code = errorCode(error);
+  return code && Object.hasOwn(PAYMENT_REFUSAL_TEXT, code) ? PAYMENT_REFUSAL_TEXT[code]! : describeApiError(error);
+}
+
+/** The duplicate warnings of a payment (design/finance.md §9.3, decision 45): confirmed with a reason, never a block. */
+export function isDuplicateWarning(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "duplicate_reference" || code === "possible_duplicate";
+}
+
+/** The words of finance's fixed lists (backend finance/models.py), each checked against the backend by codes.test.ts. */
+export const INVOICE_STATUS_TEXT: Record<string, string> = { draft: "Draft", issued: "Issued", overdue: "Overdue", void: "Void" };
+export const VOID_REASON_TEXT: Record<string, string> = {
+  issued_in_error: "Issued in error",
+  wrong_client: "Wrong client",
+  wrong_amount: "Wrong amount",
+  other: "Other",
+};
+export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment" };
+export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
+export const METHOD_TEXT: Record<string, string> = {
+  bank_transfer: "Bank transfer",
+  instapay: "InstaPay",
+  wallet: "Mobile wallet",
+  cash: "Cash",
+  other: "Other",
+};
+export const DUPLICATE_REASON_TEXT: Record<string, string> = {
+  separate_payment: "It is a separate payment",
+  other: "Other (explain in the note)",
+};
+
+/** A fixed list's words for a code, or the code itself when the panel does not know it yet. */
+export function labelOf(labels: Record<string, string>, code: string | null | undefined): string {
+  if (!code) return "—";
+  return Object.hasOwn(labels, code) ? labels[code]! : code;
+}

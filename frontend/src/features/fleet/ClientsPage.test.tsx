@@ -87,16 +87,19 @@ describe("Clients page: gating", () => {
   });
 });
 
-describe("Clients page: the client's contracts link", () => {
+describe("Clients page: the client's finance link", () => {
   it.each([
     [["clients.view"], false],
+    [["clients.view", "clients.business_metrics"], false],
     [["clients.view", "finance.view"], true],
-  ])("links the client's contracts page only for a finance reader (%j)", async (keys, shown) => {
+    [["clients.view", "finance.manage"], true],
+    [["clients.view", "finance.record_payment"], true],
+  ])("links the client's finance page only for a finance reader (%j)", async (keys, shown) => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/clients", meWith(...keys), serve());
     const panel = await openClient(user);
     await panel.findByRole("tab", { name: "Details" });
-    const link = panel.queryByRole("link", { name: "Contracts" });
+    const link = panel.queryByRole("link", { name: "Finance" });
     expect(Boolean(link)).toBe(shown);
     if (link) expect(link).toHaveAttribute("href", "/finance/contracts/c1");
     expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);

@@ -101,7 +101,16 @@
         "ended": {"page": "/finance/contracts?state=ended", "api": ["finance/contracts/"]}
       }
     },
-    "/finance/contracts/:clientId": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
+    "/finance/contracts/:clientId": {
+      "page": "/finance/contracts/{contract_client}",
+      "note": "the client's finance page (PR F7a); the tab is ?tab=, the Contract tab has none",
+      "api": ["finance/contracts/?client={contract_client}"],
+      "tabs": {
+        "contract": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
+        "invoices": {"page": "/finance/contracts/{contract_client}?tab=invoices", "api": ["finance/invoices/?client={contract_client}"]},
+        "payments": {"page": "/finance/contracts/{contract_client}?tab=payments", "api": ["finance/clients/{contract_client}/payments/"]}
+      }
+    },
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {
