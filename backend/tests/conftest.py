@@ -31,6 +31,7 @@ _PROTECTED_TABLES = (
     "finance_adjustment",
     "finance_documentcounter",
     "finance_proposaldismissal",
+    "finance_invoicesend",
     "finance_fxrate",
     "crm_prospectactivity",
     "fleet_servercostchange",

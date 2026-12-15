@@ -1,5 +1,5 @@
 import {
-  Ban, CalendarClock, CalendarDays, FileMinus2, FileText, Fingerprint, Hash, ReceiptText, Send, SlidersHorizontal,
+  Ban, CalendarClock, CalendarDays, FileMinus2, FileText, Fingerprint, Hash, Mail, ReceiptText, Send, SlidersHorizontal,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -20,14 +20,15 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
-import { formatMonth } from "@/lib/datetime";
+import { formatExact, formatMonth } from "@/lib/datetime";
 
 import {
-  INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf,
+  INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
 } from "./codes";
 import {
-  type Invoice, type InvoiceStatus, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation, useGetInvoiceQuery,
-  useGetInvoicesQuery, useIssueInvoiceMutation, useVoidInvoiceMutation,
+  type Invoice, type InvoiceSend, type InvoiceStatus, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
+  useGetInvoiceQuery, useGetInvoiceRecipientsQuery, useGetInvoicesQuery, useIssueInvoiceMutation, useSendInvoiceMutation,
+  useVoidInvoiceMutation,
 } from "./financeApi";
 import { formatMinor, parseAmount, short } from "./format";
 
@@ -227,6 +228,8 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
   const invoice = query.currentData;
   const hidden = invoice?.commission === "hidden";
   const live = invoice?.status === "issued" || invoice?.status === "overdue";
+  // the Send dialog's choices, read only by a sender: finance.manage, and the client's contact permission (else 403)
+  const recipients = useGetInvoiceRecipientsQuery(id, { skip: !canManage || !live || hidden });
   return (
     <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
       <DialogContent className="sm:max-w-[860px] max-h-[90vh] overflow-y-auto">
@@ -241,7 +244,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
         {query.error ? (
           <QueryError title="Could not load this invoice" error={query.error} retry={query.refetch} />
         ) : !invoice ? <Spinner /> : (
-          <div className="space-y-5">
+          <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap items-center gap-2">
               <InvoiceStatusBadge status={invoice.status} />
               {invoice.newer_data && <Badge variant="orange">Newer data available</Badge>}
@@ -250,10 +253,14 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
                   {invoice.status === "draft" && <AdjustDialog invoice={invoice} />}
                   {invoice.status === "draft" && !hidden && <IssueDialog invoice={invoice} />}
                   {live && !hidden && <CreditDialog invoice={invoice} />}
+                  {live && !hidden && <SendDialog invoice={invoice} recipients={recipients} />}
                   {live && !invoice.credit_notes.length && <VoidDialog invoice={invoice} />}
                 </div>
               )}
             </div>
+            {canManage && live && !hidden && recipients.currentData?.results.length === 0 && (
+              <p className="text-sm text-muted-foreground">{NO_RECIPIENT}</p>
+            )}
             <ul aria-label="Invoice details" className="grid grid-cols-1 gap-2 md:grid-cols-2">
               <DetailItem icon={CalendarDays} label="Days billed"><Day value={invoice.period_start} /> – <Day value={invoice.period_end} /></DetailItem>
               <DetailItem icon={CalendarDays} label="Issued on"><Day value={invoice.issued_on} /></DetailItem>
@@ -277,6 +284,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
               <p className="text-sm text-muted-foreground">The issued document itself shows with clients.business_metrics.</p>
             )}
             <CreditNotes invoice={invoice} />
+            <Sends invoice={invoice} recipients={recipients.currentData?.results ?? []} />
           </div>
         )}
       </DialogContent>
@@ -455,7 +463,7 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
         <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />
-        <Field label="Reason" hint="Printed on the credit note.">
+        <Field label="Reason" hint="The client will see this reason.">
           <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <FormError message={shown.reason ?? fields.reason?.join(" ")} />
@@ -508,5 +516,158 @@ function AdjustDialog({ invoice }: { invoice: Invoice }) {
         <FormError message={shown.reason ?? fields.reason?.join(" ")} />
       </>}
     </ActionDialog>
+  );
+}
+
+// --- the email (PR F9; design/finance.md §4.4): the body is the invoice as issued, sent to one contact -----------------
+
+const NO_RECIPIENT = "Add a contact with an email to this client first.";
+const OUTCOME_BADGE = { sent: "success", failed: "destructive", sending: "outline" } as const;
+const OUTCOME_TEXT: Record<string, string> = { sent: "Sent", failed: "Not sent", sending: "Sending…" };
+
+/** A `sending` record is written before the email goes out; with a message, it was cut short: the result is unknown. */
+function outcomeText(send: InvoiceSend): string {
+  return send.outcome === "sending" && send.message ? "Not confirmed" : labelOf(OUTCOME_TEXT, send.outcome);
+}
+
+function recipientLabel(contact: Recipient): string {
+  return `${contact.name}${contact.role_label ? ` (${contact.role_label})` : ""}, ${contact.email}`;
+}
+
+/** The document an email carried: the invoice, or one of its credit notes. */
+function documentName(invoice: Invoice, creditNote: string | null): string {
+  if (!creditNote) return `Invoice ${numberText(invoice)}`;
+  const note = invoice.credit_notes.find((row) => row.id === creditNote);
+  return note ? `Credit note ${note.number}` : "A credit note";
+}
+
+/**
+ * Each email of this invoice or of its credit notes (newest first), a record that never changes. The contact is named
+ * from the sender's own list of the client's contacts; the address is never shown (only masked, in the dialog).
+ */
+function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipient[] }) {
+  const sends = invoice.sends ?? [];
+  if (!sends.length) return null;
+  const names = new Map(recipients.map((contact) => [contact.id, contact.name]));
+  const failed = sends.find((send) => send.outcome === "failed" && send.message);
+  const unknown = sends.find((send) => send.outcome === "sending" && send.message);
+  return (
+    <section aria-labelledby="invoice-sends" className="space-y-2">
+      <h3 id="invoice-sends" className="text-base font-medium">Emails</h3>
+      <Table aria-label="Emails">
+          <TableHeader>
+            <TableRow><TableHead>Sent at</TableHead><TableHead>Document</TableHead><TableHead>To</TableHead><TableHead>By</TableHead><TableHead>Result</TableHead></TableRow>
+          </TableHeader>
+          <TableBody>
+            {sends.map((send) => (
+              <TableRow key={send.id}>
+                <TableCell className="whitespace-nowrap">{formatExact(send.sent_at)}</TableCell>
+                <TableCell className="whitespace-nowrap">{documentName(invoice, send.credit_note)}</TableCell>
+                <TableCell>{names.get(send.contact) ?? "A client contact"}</TableCell>
+                <TableCell>{send.sent_by ?? "—"}</TableCell>
+                <TableCell>
+                  <Badge variant={OUTCOME_BADGE[send.outcome] ?? "outline"}>{outcomeText(send)}</Badge>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      {failed && <p className="text-sm text-muted-foreground">{`Not sent: ${failed.message}`}</p>}
+      {unknown && <p className="text-sm text-muted-foreground">{unknown.message}</p>}
+    </section>
+  );
+}
+
+/**
+ * Email the issued invoice, or one of its credit notes, to one of the client's contacts that has an email address
+ * (finance.manage, the client's contact permission, a fresh code: step-up finance.send). The body is the invoice as
+ * issued, with no attachment and no link. Sending again is allowed: each send is recorded. A mail server that refused it
+ * or could not be reached still gives a record, "Not sent", and the dialog stays open saying so.
+ */
+function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { currentData?: { results: Recipient[] }; error?: unknown } }) {
+  const [send] = useSendInvoiceMutation();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [noteId, setNoteId] = useState("");
+  const [contact, setContact] = useState("");
+  const [shown, setShown] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const list = recipients.currentData?.results;
+  const chosen = list?.find((row) => row.id === contact);
+  const creditNote = noteId || null;
+  const what = documentName(invoice, creditNote);
+
+  async function run(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+    setFailed(null);
+    if (!chosen) {
+      setShown("Choose who receives it.");
+      return;
+    }
+    setShown(null);
+    setBusy(true);
+    const result = await send({ id: invoice.id, contact: chosen.id, credit_note: creditNote });
+    setBusy(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    if (result.data.outcome === "failed") {
+      setFailed(result.data.message ?? "The email was not sent.");
+      return;
+    }
+    toast.success("Email sent.");
+    setOpen(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => {
+      // each opening starts fresh: the invoice itself, and no contact chosen
+      setError(null); setShown(null); setFailed(null); setNoteId(""); setContact(""); setOpen(next);
+    }}>
+      <DialogTrigger asChild>
+        <Button type="button" size="sm" variant="outline" className="gap-2" disabled={list?.length === 0}>
+          <Mail className="h-4 w-4" aria-hidden="true" />Send
+        </Button>
+      </DialogTrigger>
+      {open && (
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader><DialogTitle>{`Email invoice ${numberText(invoice)}`}</DialogTitle></DialogHeader>
+          <DialogDescription asChild>
+            <div className="space-y-2">
+              <p>The email's body is the document as issued, with no attachment and no link. Sending again is allowed: each email is recorded.</p>
+              <p>{ASKS_CODE}</p>
+            </div>
+          </DialogDescription>
+          <form onSubmit={run} className="grid gap-4">
+            {recipients.error ? (
+              <FormError message={sendErrorText(recipients.error)} />
+            ) : !list ? <Spinner /> : !list.length ? <p className="text-sm text-muted-foreground">{NO_RECIPIENT}</p> : <>
+              {invoice.credit_notes.length > 0 && (
+                <LabeledSelect label="Document" value={noteId} onValueChange={setNoteId}
+                  options={[
+                    { value: "", label: `Invoice ${numberText(invoice)}` },
+                    ...invoice.credit_notes.map((note) => ({ value: note.id, label: `Credit note ${note.number}` })),
+                  ]} />
+              )}
+              <LabeledSelect label="To" value={contact} onValueChange={setContact}
+                hint="The client's contacts that have an email address."
+                options={[{ value: "", label: "Choose a contact", disabled: true }, ...list.map((row) => ({ value: row.id, label: recipientLabel(row) }))]} />
+              <FormError message={shown} />
+              {chosen && <p className="text-sm">{`${what} goes to ${chosen.name}, ${chosen.email}.`}</p>}
+            </>}
+            <FormError message={error ? sendErrorText(error) : failed} />
+            <DialogFooter>
+              <Button type="submit" disabled={busy || !list?.length} className="gap-2">
+                <Send className="h-4 w-4" aria-hidden="true" />{failed ? "Try again" : "Send email"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      )}
+    </Dialog>
   );
 }

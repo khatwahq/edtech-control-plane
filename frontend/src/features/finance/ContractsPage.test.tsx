@@ -38,7 +38,7 @@ const C: Contract = {
 };
 const SETTINGS: FinanceSettings = {
   commission_terms: { model: "hybrid", rate_bp: 400, minimum_minor: 50_000, bands: null, currency: null },
-  student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, version: 1, updated_at: "2026-12-08T10:00:00Z",
+  student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, company_name: null, version: 1, updated_at: "2026-12-08T10:00:00Z",
 };
 
 interface Options {
