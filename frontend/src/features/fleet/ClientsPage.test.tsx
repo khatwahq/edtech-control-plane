@@ -416,6 +416,8 @@ describe("Clients page: the support WhatsApp group link", () => {
     expect(value).toHaveClass("select-all", "font-mono");
     expect(value.closest("a")).toBeNull();
     expect(panel.getByText("Support WhatsApp group link").tagName).toBe("DT");
+    // the row's edit counter is no business of the reader (it is sent on save, never shown)
+    expect(panel.queryByText("Version")).toBeNull();
     expect(document.querySelector('a[href*="whatsapp"]')).toBeNull();
     expect(panel.queryByText("Not set")).toBeNull();
   });
