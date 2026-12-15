@@ -12,7 +12,7 @@ this design needs are numbered **P1…P10** in §14; this repository changes not
 | --- | --- | --- |
 | 1 | webhook: `X-Hub-Signature-256` valid (constant time), delivery id not seen | 401, audit `webhook.rejected`; no job |
 | 2 | tag `^v\d+\.\d+\.\d+$`; GitHub release exists, not draft, not pre-release | `not_deployable` |
-| 3 | asset `release.json` ≤ 5 MB, valid JSON, `schema == 1`, `version == tag`, `stable == true`, `git_sha` 40 hex | `not_deployable` |
+| 3 | asset `release.json` ≤ 1 MiB (deploy.sh's bound; its `release.json.sig` ≤ 16 KiB), valid JSON, `schema == 1`, `version == tag`, `stable == true`, `git_sha` 40 hex | `not_deployable` |
 | 4 | CI green: implied by 3 (the platform publishes only after the whole `release.yml` passed, platform:RELEASES.md "Stable release"); also check the tag commit's check runs | `not_deployable` |
 | 5 | backend digest and ref present; per client in `images.clients`: frontend + dashboard digests | that client is not deployable for this release |
 | 6 | `skipped_clients` recorded with their reason | not deployable for them until `build-client` + re-sync |

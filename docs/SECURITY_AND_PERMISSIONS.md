@@ -322,19 +322,34 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   when it starts and on every sync (`remote.registry.sync_access`), so after a rebuild or a restore the mirror logs in
   again without anyone typing a password. A hash is not the password: the ssh-worker gains no push right from it (it
   could already replace the line, above).
-- **The rules, as enforced.** (1) Only the tag is read from the `Release` row; the release and its `release.json`
-  asset are fetched from `api.github.com` with the read-only token, the download follows one redirect, to
-  `release-assets.githubusercontent.com` only, without the token. The file's sha256 is recorded on the first successful
-  mirror (`Release.release_json_sha256`; nothing earlier stores it) and a later different file is refused. (2) Every
+- **The rules, as enforced.** (1) Only the tag is read from the `Release` row; the release, its `release.json` asset
+  and its `release.json.sig` (P10; none for an unsigned release) are fetched from ONE asset listing on
+  `api.github.com` with the read-only token, each download following one redirect, to
+  `release-assets.githubusercontent.com` only, without the token, at most 1 MiB and 16 KiB (deploy.sh's bounds) and
+  exactly the listing's size. The pair is stored byte for byte with the file's sha256 (`Release.release_json`,
+  `release_json_sig`, `release_json_sha256`), written by the mirror job only, and sent to deploy.sh on stdin
+  (`remote.services`). With the release key pinned (`RELEASE_SIGNERS`, worker env, public), the signature must
+  verify (SSHSIG, `edtech-release-v1`, `releases.release_signature`) before anything is stored; a pair that does not
+  is fetched once more (the platform uploads release.json, then the .sig), then the run fails
+  (`release_signature_mismatch`, warning; a `.sig` gone from a release that had one fails the same way); on the 3rd
+  consecutive failing run of the same release, the critical integrity alert `release_signature_persistently_invalid`
+  (only a run whose pair verified resets the count). Without the key the pair is stored `signature_unverified`. A later
+  different file is refused, except the platform's build-client change agreed with the platform: the new pair
+  verifies with the pinned key, and compared as parsed JSON exactly one client was added or replaced, everything else
+  equal and `skipped_clients` only losing that client (audited `releases.release_json_changed`; a replaced client also
+  opens a warning, since its servers will pull other images). The same file with a new signature is accepted only if
+  it verifies (`releases.release_json_resigned`). (2) Every
   `ref` must be `ghcr.io/<owner of RELEASES_GITHUB_REPO>/<repo>@sha256:<64 hex>` with the entry's `digest` equal to
   it, and `<repo>` must be `edtech-backend` or the frontend or dashboard of the client it is listed under; a client of
   `release.json` that is not one of the panel's clients (archived, unknown or a reserved name) is not copied at all. (3)
   `skopeo copy --all --preserve-digests` by digest to `edtech/<repo>:<tag>` on `http://zot:5000`; a tag that exists
-  with the same digest is left alone, with another digest refused; after a copy the digest is read back (sha256 of the
+  with the same digest is left alone, with another digest refused (critical; the one exception, a warning
+  `release_client_rebuilt_needs_action`: a verified rebuild of one client whose tag still holds exactly the digest
+  the panel mirrored for it, checked after every other image); after a copy the digest is read back (sha256 of the
   manifest's bytes) and compared. skopeo runs with the panel's signature policy (sources from `ghcr.io` only; the
   digest is the integrity check here, the signature is P10's) and the panel's `registries.conf` (no mirror or alias).
 - **Refusals and alerts.** A rule's refusal (`foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`,
-  `release_json_changed`, an invalid or other-version `release.json`) opens a **critical** alert and records
+  `release_json_changed`, `release_signature_changed`, an invalid or other-version `release.json`) opens a **critical** alert and records
   `release.mirror_refused` (`integrity: true`); a failure (network, configuration, a copy Zot refused) a **warning**
   alert, the same event with `integrity: false`, and no automatic retry. Success records `release.mirrored` with the
   tag, repositories and digests, and `ReleaseImage` rows. No detail, log line, task argument or result carries a
