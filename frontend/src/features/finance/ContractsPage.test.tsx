@@ -127,7 +127,7 @@ describe("Contracts", () => {
 
   it("a client's page lists its contracts, their versions and the terms in force; finance.view records nothing", async () => {
     const { fetch } = renderApp("/finance/contracts/c1", meWith("finance.view"), serve().handler);
-    expect(await screen.findByRole("heading", { name: "Demo Client A: contracts" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Demo Client A: finance" })).toBeVisible();
     const versions = within(screen.getByRole("table", { name: "Versions of contract A-001" }));
     const rows = versions.getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -321,7 +321,7 @@ describe("Contracts", () => {
     const { handler, bodies } = serve({ write: () => Response.json(A, { status: 201 }) });
     renderApp("/finance/contracts/c9", meWith("finance.manage", "clients.view"), handler);
     expect(await screen.findByText("No contract yet")).toBeVisible();
-    expect(await screen.findByRole("heading", { name: "Demo Client D: contracts" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Demo Client D: finance" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "New contract" }));
     const dialog = within(await screen.findByRole("dialog", { name: "New contract for Demo Client D" }));
     expect(dialog.queryByRole("combobox", { name: "Client" })).toBeNull();

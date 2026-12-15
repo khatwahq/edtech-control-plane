@@ -225,6 +225,11 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
 
 - `GHCR_USERNAME=` and `GHCR_TOKEN=`, only if the platform's images on GHCR are private: see "The GHCR mirror" below
   (step 18b). Leave both empty for public images.
+- `RELEASE_SIGNERS=` (optional, public, not a secret): the platform's release key as the one `allowed_signers` line a
+  server pins, in single quotes: `RELEASE_SIGNERS='edtech-release namespaces="edtech-release-v1" ssh-ed25519 AAAA...'`
+  (the developer gives it: `scripts/release_sign.py allowed-signers` in the platform repository). With it the mirror
+  verifies each `release.json.sig` before storing it, and accepts a release that the platform re-published with one
+  client added or rebuilt. Empty: signatures are stored unverified and a re-published `release.json` is refused.
 
 Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `SSH_KEK`, `SIGN_KEK`, `POSTGRES_PASSWORD`,
 `POSTGRES_APP_PASSWORD`, `REGISTRY_MIRROR_PASSWORD`, `REGISTRY_MIRROR_HTPASSWD_HASH`) as they are. `SSH_KEK` encrypts
@@ -725,9 +730,12 @@ If it ends with `CommandError`:
 | `failed: not_configured` | `REGISTRY_MIRROR_PASSWORD`, `RELEASES_GITHUB_REPO` or the GHCR pair is missing or malformed in the worker | `deploy/scripts/check-env.sh`, fix, `up -d worker` |
 | `failed: network`, `unauthorized`, `not_found` | GitHub's API did not answer, refused the token, or has no such release | check `RELEASES_GITHUB_REPO`/`RELEASES_GITHUB_TOKEN`; run it again later |
 | `failed: no_release_json`, `redirect` | the release has no single `release.json`, or GitHub sent the download to a host the panel does not allow | tell the developer (the allowed host is decision 34's) |
+| `failed: release_json_too_large`, `signature_too_large`, `bad_signature_asset` | the release's `release.json` is over 1 MiB or its `release.json.sig` over 16 KiB (deploy.sh refuses larger ones), or the release has two `.sig` assets or an empty one | tell the developer |
+| `failed: release_signature_mismatch` | `RELEASE_SIGNERS` is set and the release's signature does not verify with it (or is gone from a release that had one), twice in the run. Usually the platform was uploading a new `release.json` and its signature at that moment | run it again in a few minutes; if it stays, check that `RELEASE_SIGNERS` is the platform's current key, and tell the developer. On the 3rd failing run in a row a **critical** alert (`release_signature_persistently_invalid`) opens: do not deploy that release |
+| `refused: release_client_rebuilt_needs_action` (warning) | the platform rebuilt one of your clients' images under the same version (signed with the release key), but the registry keeps the old image under that version's tag (tags are never overwritten). Only when the tag still holds exactly the image the panel mirrored; any other image there is the critical `tag_exists` | the old image stays in use for that version; nothing was stored. Tell the developer: ship the rebuild as a new version |
 | `failed: registry_unreadable`, `copy_failed` | skopeo could not read or write: GHCR refused the token (private packages need the GHCR pair), or zot refused the `mirror` login | `docker compose -f deploy/compose.prod.yml logs --tail 50 zot ssh-worker`; if the mirror's login fails, check that the two `REGISTRY_MIRROR_*` lines were made together (`add-mirror-secret.sh`) and `up -d ssh-worker worker` |
 | `refused: withdrawn`, `tag_moved` | the release is withdrawn, or its tag moved on GitHub | a release like this is not mirrored; look at it in the panel first |
-| `REFUSED by a mirror rule (critical alert opened): <code>` | `foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`, `release_json_changed`, `not_this_release`, `invalid_release_json`: GitHub's `release.json` names an image outside the platform's namespace, the registry already holds that tag with another image, or the file changed since the last mirror | **do not deploy this release.** Nothing was overwritten. Tell the developer; the alert and the audit event name the repository |
+| `REFUSED by a mirror rule (critical alert opened): <code>` | `foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`, `release_json_changed`, `release_signature_changed`, `not_this_release`, `invalid_release_json`: GitHub's `release.json` names an image outside the platform's namespace, the registry already holds that tag with another image, or the file (or, without `RELEASE_SIGNERS`, its signature) changed since the last mirror in a way the panel does not accept | **do not deploy this release.** Nothing was overwritten. Tell the developer; the alert and the audit event name the repository |
 
 **After a lost registry** (a new server, the `zot-data` volume gone): deploy/RESTORE.md, step 9, `mirror_needed`.
 

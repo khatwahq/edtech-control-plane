@@ -2,10 +2,11 @@ import {
   ArrowLeft, Building2, CalendarClock, CalendarDays, Eye, EyeOff, History, Mail, MessageCircle, MessageSquare,
   NotebookPen, Phone, PhoneCall, Tag, Target, Timer, User, UserCog, Users, XCircle, type LucideIcon,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 
+import { DETAIL_TAB as TAB, DETAIL_TAB_LIST as TAB_LIST, DetailItem } from "@/components/crm/DetailTabs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
@@ -36,23 +37,6 @@ import { initials, shortTime } from "./format";
 import { FollowUpStatusPill, StageBadge, TonePill } from "./look";
 import { AssignDialog, LostDialog } from "./PipelineDialogs";
 import { ProspectEditor } from "./ProspectForm";
-
-// The Deal CRM's LeadProfile tabs: underlined, not the panel's filled pills.
-const TAB_LIST = "w-full flex justify-start space-x-5 bg-transparent border-none text-gray-600 bg-none p-0 relative after:absolute after:content-[''] after:w-full after:h-[1px] after:bg-primary/20 after:-bottom-1 after:rounded-md rounded-none";
-const TAB = "h-auto rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-primary data-[state=active]:font-medium data-[state=active]:relative data-[state=active]:after:absolute data-[state=active]:after:content-[''] data-[state=active]:after:w-full data-[state=active]:after:h-[2px] data-[state=active]:after:-bottom-1 data-[state=active]:after:bg-primary px-0 py-1 font-normal inline-flex items-center";
-
-/** One fact of the details grid (the Deal CRM's DetailItem): a grey icon tile, the label, the value. */
-function DetailItem({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
-  return (
-    <li className="flex items-center space-x-2 flex-wrap gap-y-1">
-      <span className="flex items-center space-x-[6px] text-gray-400">
-        <span className="p-2 bg-gray-100 rounded-lg"><Icon className="h-4 w-4" aria-hidden="true" /></span>
-        <span>{label}:</span>
-      </span>
-      <span className="font-medium whitespace-pre-line text-gray-900">{children}</span>
-    </li>
-  );
-}
 
 /** The Deal CRM's notes block (DetailItem type "notes"). */
 function NotesBlock({ text }: { text: string }) {

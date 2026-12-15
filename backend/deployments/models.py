@@ -119,6 +119,9 @@ class Deployment(BaseModel):
     # null: no pull password was made; true: revoked and confirmed; false: not confirmed (a critical alert). A run
     # with no result (hard-killed: ``finally`` skipped) is false too: whether a password was made is not known.
     pull_access_revoked = models.BooleanField(null=True, blank=True)
+    # the pre-checks' warning (GAP 9): a server without the monitoring agent, its backups unseen; set at the request,
+    # refreshed when the ssh-worker claims the run (its ``deployment.started`` event records the same)
+    backup_unverified_no_agent = models.BooleanField(default=False)
     # the requester's session that confirmed it, then the one that asked for the run: the ssh-worker's claim needs it
     # still live (not revoked, within its absolute and idle timeouts), else ``requester_session_ended``
     requester_session = models.ForeignKey(

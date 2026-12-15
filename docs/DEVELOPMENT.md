@@ -103,11 +103,15 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
 - It writes only rows it created. Each one has a reserved name or key (`Sample …`, `sample-srv-…`,
   `demo-seed-staff…@example.test`, `DEMO-SEED-…`) and a mark the seed sets itself (a note, or its audit tag). Any
   other row with the same name is left alone and listed in the command's output. It never changes the finance
-  Settings, the invoice counter or the release poll's state.
+  Settings, the invoice and credit note counters or the release poll's state.
 - It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
   finished deployments, roles and five staff users, leads, follow-ups, the pipeline, contracts, payments and
   invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
-  overdue past the proposal days (the suspension proposal, for Owners only). For the revenue dashboard (PR F8) it adds
+  overdue past the proposal days (the suspension proposal, for Owners only). The first client's finance page has
+  every kind on its Invoices and Payments tabs: also an issued invoice with a credit note (its own reserved number,
+  never the panel's counter), a void one, a refund, and a reversed payment with its reversal. Sample Client 03 (uat) gets a release to
+  offer (v1.9.0, its images rows written by the seed) and its server `sample-srv-03` in service with no agent, so its
+  deploy dialog shows the "no monitoring agent" warning. For the revenue dashboard (PR F8) it adds
   12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and a made-up exchange rate
   (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". Payments carry no invoice link yet, so the daily overdue sweep will later mark
   those past-due history invoices overdue and raise their alerts, as it would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
