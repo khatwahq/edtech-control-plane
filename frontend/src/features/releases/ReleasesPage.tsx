@@ -33,6 +33,7 @@ import {
   useSetWithdrawnMutation,
 } from "./releasesApi";
 import { pollErrorSentence } from "./pollErrors";
+import { ReleaseRebuilds } from "./ReleaseRebuilds";
 
 const FILTERS = [
   "search",
@@ -348,6 +349,7 @@ function ReleaseSheet({
                 </div>
               ))}
             </dl>
+            <ReleaseRebuilds releaseId={release.id} releaseTag={release.tag} />
             {canManage &&
               (release.withdrawn ? (
                 <ConfirmAction

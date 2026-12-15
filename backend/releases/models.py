@@ -7,6 +7,7 @@ or other text from GitHub are stored. Rows are never deleted by the application.
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
@@ -216,3 +217,113 @@ class ReleaseImage(BaseModel):
 
     def __str__(self) -> str:
         return f"Release image {self.pk}"
+
+
+# GAP 8b: a client's images rebuilt under the same version are kept in the registry under a derived tag
+# ``<version>-r<N>`` (N = 1, 2, ... per release and client); the version tag itself is never overwritten. Only a
+# deployable tag (``vX.Y.Z``) gets one, so the derived tag is never a stable tag of its own.
+REBUILD_TAG_PATTERN = r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-r[1-9][0-9]*$"
+REBUILD_TAG_MAX = 40
+
+
+def rebuild_tag(tag: str, number: int) -> str:
+    """The derived tag of a client's ``number``-th rebuild of release ``tag``."""
+    return f"{tag}-r{number}"
+
+
+class ReleaseRebuild(BaseModel):
+    """One client's images rebuilt by the platform under the same version (the build-client workflow re-publishes the
+    release's ``release.json`` with that client's frontend and dashboard digests changed, signed with the release key;
+    releases.mirroring). The mirror copied the new images into the registry under :attr:`tag` (``<version>-r<N>``),
+    never under the version tag, and keeps the verified pair here. The release's own pair, the one every deploy sends,
+    stays the old one until an Owner accepts (``releases.rebuilds.accept``): only then does it become this pair, and
+    that client's ``ReleaseImage`` rows the new digests. A newer rebuild of the client, or a run that no longer finds
+    this pair on GitHub, supersedes a pending one. Written by the mirror job and the accept service only; never
+    deleted."""
+
+    class State(models.TextChoices):
+        PENDING = "pending"  # mirrored and verified; servers keep the old images until an Owner accepts
+        ACCEPTED = "accepted"  # the release's pair is this one: deploys send it and pull the new digests
+        SUPERSEDED = "superseded"  # a newer rebuild came, or GitHub no longer serves this file; never accepted
+
+    release = models.ForeignKey(Release, on_delete=models.PROTECT, related_name="rebuilds")
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
+    slug = models.CharField(max_length=50)  # the client's slug in release.json when mirrored
+    number = models.PositiveSmallIntegerField()  # N: 1, 2, ... per release and client
+    tag = models.CharField(max_length=REBUILD_TAG_MAX, validators=[RegexValidator(REBUILD_TAG_PATTERN)])
+    old_frontend_digest = models.CharField(max_length=71, validators=[RegexValidator(DIGEST_PATTERN)])
+    old_dashboard_digest = models.CharField(max_length=71, validators=[RegexValidator(DIGEST_PATTERN)])
+    new_frontend_digest = models.CharField(max_length=71, validators=[RegexValidator(DIGEST_PATTERN)])
+    new_dashboard_digest = models.CharField(max_length=71, validators=[RegexValidator(DIGEST_PATTERN)])
+    # the release's stored pair when this rebuild was mirrored (what it replaces), and the rebuilt pair itself: byte
+    # for byte as fetched in one run, verified with the pinned release key; never logged or shown
+    base_sha256 = models.CharField(max_length=64, validators=[RegexValidator(SHA256_PATTERN)])
+    release_json_sha256 = models.CharField(max_length=64, validators=[RegexValidator(SHA256_PATTERN)])
+    release_json = models.BinaryField(editable=False)
+    release_json_sig = models.BinaryField(editable=False)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    accepted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    superseded_at = models.DateTimeField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(ReleaseQuerySet)()
+
+    class Meta:
+        ordering = ("release", "client", "-number")
+        constraints = [
+            models.UniqueConstraint(fields=["release", "client", "number"], name="releases_rebuild_number_unique"),
+            models.UniqueConstraint(
+                fields=["release", "client"], condition=Q(state="pending"), name="releases_rebuild_one_pending"
+            ),
+            models.CheckConstraint(condition=Q(number__gte=1), name="releases_rebuild_number_positive"),
+            models.CheckConstraint(condition=Q(tag__regex=REBUILD_TAG_PATTERN), name="releases_rebuild_tag"),
+            models.CheckConstraint(
+                condition=Q(old_frontend_digest__regex=DIGEST_PATTERN)
+                & Q(old_dashboard_digest__regex=DIGEST_PATTERN)
+                & Q(new_frontend_digest__regex=DIGEST_PATTERN)
+                & Q(new_dashboard_digest__regex=DIGEST_PATTERN),
+                name="releases_rebuild_digests_sha256",
+            ),
+            models.CheckConstraint(
+                condition=Q(base_sha256__regex=SHA256_PATTERN)
+                & Q(release_json_sha256__regex=SHA256_PATTERN)
+                & ~Q(base_sha256=models.F("release_json_sha256")),
+                name="releases_rebuild_sha256_hex64",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    GreaterThan(Length("release_json"), 0), LessThanOrEqual(Length("release_json"), MAX_RELEASE_JSON)
+                )
+                & Q(
+                    GreaterThan(Length("release_json_sig"), 0),
+                    LessThanOrEqual(Length("release_json_sig"), MAX_RELEASE_SIG),
+                ),
+                name="releases_rebuild_pair_bounded",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    state="pending", accepted_by__isnull=True, accepted_at__isnull=True, superseded_at__isnull=True
+                )
+                | Q(state="accepted", accepted_by__isnull=False, accepted_at__isnull=False, superseded_at__isnull=True)
+                | Q(
+                    state="superseded", accepted_by__isnull=True, accepted_at__isnull=True, superseded_at__isnull=False
+                ),
+                name="releases_rebuild_state_fields",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Release rebuild {self.pk}"
+
+
+def accepted_rebuild_tags(release_id) -> dict[str, str]:
+    """The registry tag each repository's images sit under for ``release_id`` when a client's rebuild was accepted:
+    ``{repository: <version>-r<N>}`` for that client's frontend and dashboard, from its newest accepted rebuild (the
+    version tag for every other one)."""
+    # guard: unscoped-ok: a system read of the release's accepted rebuilds (the mirror job)
+    accepted = ReleaseRebuild.objects.filter(release_id=release_id, state=ReleaseRebuild.State.ACCEPTED)
+    rows = accepted.order_by("number").values_list("slug", "tag")
+    return {f"edtech/edtech-{app}-{slug}": tag for slug, tag in rows for app in ("frontend", "dashboard")}

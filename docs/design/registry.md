@@ -91,7 +91,9 @@ picks up pins). Consistent with V2: Zot reloads it without a restart. An archive
 **Retention (D4)** is expressed in full: the base policy keeps the 5 most recently pushed tags of every `edtech/`
 repository, and the generated config puts in front of it, per repository, a policy that keeps by name every tag a
 client is pinned to or one of its servers runs (Zot takes the first policy that matches a repository, and within it
-the first tag rule that matches a tag).
+the first tag rule that matches a tag). In a client's own two repositories it also keeps the derived tags
+(`<version>-r<N>`, GAP 8b) of that client's pending and accepted rebuilds of those releases: an accepted rebuild's
+images are what its servers pull, by digest, and Zot deletes an untagged manifest.
 
 **Rate limit:** stock Caddy has no rate limiter (it is a plugin), so on a standalone server the limit is Zot's own (20
 requests a second over all clients) plus a CPU cap of half a core on the zot container; on a shared server host nginx

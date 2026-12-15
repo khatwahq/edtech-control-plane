@@ -9,7 +9,8 @@
     "deployment": {"from": "deployments/", "field": "id"},
     "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"},
     "converted_prospect": {"from": "crm/prospects/?stage=converted&search=Sample Prospect 19", "field": "id"},
-    "converted_client": {"from": "clients/?search=sample-client-06", "field": "id"}
+    "converted_client": {"from": "clients/?search=sample-client-06", "field": "id"},
+    "rebuilt_release": {"from": "releases/?search=v1.9.0", "field": "id"}
   },
   "routes": {
     "/login": {"exempt": "signed out: the sign-in form"},
@@ -59,7 +60,7 @@
         "limits": {"page": "/fleet/servers/{status_server}/status?tab=limits", "api": [{"path": "servers/{status_server}/limits/", "check": ["results"]}]}
       }
     },
-    "/releases": {"page": "/releases", "api": ["releases/"]},
+    "/releases": {"page": "/releases", "api": ["releases/", "releases/{rebuilt_release}/rebuilds/"]},
     "/deployments": {"page": "/deployments", "api": ["deployments/"]},
     "/deployments/:id": {"page": "/deployments/{deployment}", "api": [{"path": "deployments/{deployment}/", "check": ["steps"]}]},
     "/alerts": {"page": "/alerts", "api": ["alerts/"]},

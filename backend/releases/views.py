@@ -9,6 +9,8 @@ there is no DELETE route.
 | ``/api/releases/poll/`` | releases.view or releases.manage (poll state) | releases.manage (poll; 60 s cooldown) |
 | ``/api/releases/<id>/withdraw/``, ``restore/`` | | releases.manage (with ``version``) |
 | ``/api/releases/<id>/mirror/`` | | releases.manage (queues the GHCR mirror on the worker; 202) |
+| ``/api/releases/<id>/rebuilds/`` | releases.view or releases.manage (a client's rebuilds: GAP 8b) | |
+| ``/api/releases/<id>/rebuilds/<r>/accept/`` | | an Owner, step-up ``releases.accept_rebuild`` (with ``version``) |
 
 A withdraw or restore names the ``version`` it was made on: missing, 428 ``version_required``; stale, 409
 ``stale_version`` with the current ``version`` and state (``current``).
@@ -25,10 +27,10 @@ from rest_framework.views import APIView
 
 from rbac import services as rbac
 
-from . import mirroring, services
+from . import mirroring, rebuilds, services
 from . import serializers as s
 from .exceptions import StaleVersion
-from .models import RELEASE_READERS, Release, ReleasePollState
+from .models import RELEASE_READERS, Release, ReleasePollState, ReleaseRebuild
 
 
 class Pages(PageNumberPagination):
@@ -146,3 +148,40 @@ class MirrorView(_ReleasesView):
         release = self._release(request, pk, "releases.manage")
         release = mirroring.request_mirror(request.user, release, request=request._request)
         return Response({"queued": True, "release": s.ReleaseSerializer(release).data}, status=status.HTTP_202_ACCEPTED)
+
+
+class RebuildListView(_ReleasesView):
+    """The release's client rebuilds (GAP 8b), newest first."""
+
+    def get(self, request, pk):
+        release = self._release(request, pk)
+        key = _reader_key(request.user)
+        rows = (
+            ReleaseRebuild.objects.for_user(request.user, key)
+            .filter(release=release)
+            .select_related("accepted_by")
+            .order_by("-created_at", "-number")
+        )
+        return Response(s.ReleaseRebuildSerializer(rows[:100], many=True).data)
+
+
+class RebuildAcceptView(_ReleasesView):
+    """An Owner accepts a pending rebuild (releases.rebuilds.accept decides: Owner, step-up, version, state)."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*RELEASE_READERS)]
+
+    def post(self, request, pk, rebuild):
+        version = _valid(s.VersionSerializer, request).get("version")
+        release = self._release(request, pk)
+        try:
+            row = rebuilds.accept(request.user, release, rebuild, version=version, request=request._request)
+        except StaleVersion as exc:  # show the rebuild as it is now
+            current = (
+                ReleaseRebuild.objects.for_user(request.user, _reader_key(request.user)).filter(pk=rebuild).first()
+            )
+            if current is not None:
+                data = s.ReleaseRebuildSerializer(current).data
+                exc.extra = {"version": data["version"], "current": data}
+            raise
+        return Response(s.ReleaseRebuildSerializer(row).data)

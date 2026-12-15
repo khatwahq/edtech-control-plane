@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { PollState, Release } from "./releasesApi";
+import type { PollState, Release, ReleaseRebuild } from "./releasesApi";
 
 const OK: Release = {
   id: "r1", tag: "v1.4.0", commit_sha: "a".repeat(40), published_at: "2026-11-01T10:00:00Z", prerelease: false,
@@ -17,6 +17,14 @@ const STATE: PollState = {
   consecutive_failures: 3, releases_seen: 2,
 };
 
+const OWNER_ROLE = { roles: [{ id: "r0", name: "Owner", is_system: true }] };
+const D = (n: string) => `sha256:${n.repeat(64)}`;
+const PENDING: ReleaseRebuild = {
+  id: "rb1", slug: "client-a", number: 1, tag: "v1.4.0-r1", state: "pending",
+  old_frontend_digest: D("1"), old_dashboard_digest: D("2"), new_frontend_digest: D("3"), new_dashboard_digest: D("4"),
+  created_at: "2026-12-01T08:00:00Z", accepted_by: null, accepted_at: null, superseded_at: null, version: 1,
+};
+
 function serve(overrides: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
   return async (request: Request, url: URL) => {
     const answer = await overrides(request, url);
@@ -25,6 +33,7 @@ function serve(overrides: (request: Request, url: URL) => Response | undefined |
     if (url.pathname === "/api/releases/poll/" && request.method === "GET") return Response.json(STATE);
     if (url.pathname === "/api/releases/r1/") return Response.json(OK);
     if (url.pathname === "/api/releases/r2/") return Response.json(MOVED);
+    if (/^\/api\/releases\/r[12]\/rebuilds\/$/.test(url.pathname)) return Response.json([]);
     return undefined;
   };
 }
@@ -135,5 +144,74 @@ describe("Releases page", () => {
     expect(await panel.findByText("Pre-release")).toBeInTheDocument(); // the current state, from the 409, no second read
     await user.click(confirm.getByRole("button", { name: "Withdraw release" }));
     await waitFor(() => expect(sent).toEqual([{ version: 1 }, { version: 2 }]));
+  });
+  it("shows a client's pending rebuild; an Owner accepts it on the version seen, after the step-up", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const purposes: string[] = [];
+    let proven = false;
+    let rows = [PENDING];
+    const { fetch } = renderApp("/releases", { ...meWith("releases.view"), ...OWNER_ROLE }, serve(async (request, url) => {
+      if (url.pathname === "/api/releases/r1/rebuilds/") return Response.json(rows);
+      if (url.pathname === "/api/auth/step-up/") {
+        purposes.push(((await request.json()) as { purpose: string }).purpose);
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/releases/r1/rebuilds/rb1/accept/" && request.method === "POST") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "releases.accept_rebuild" });
+        sent.push(await request.json());
+        rows = [{ ...PENDING, state: "accepted", version: 2, accepted_by: "owner@example.test", accepted_at: "2026-12-02T08:00:00Z" }];
+        return Response.json(rows[0]);
+      }
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("button", { name: "v1.4.0" }));
+    const panel = within(await screen.findByRole("dialog", { name: "v1.4.0" }));
+    const item = within(await panel.findByRole("listitem", { name: "Rebuild v1.4.0-r1 of client-a" }));
+    expect(item.getByText("Waiting for an Owner")).toBeVisible();
+    expect(item.getByText("111111111111")).toBeVisible(); // the old and new digests, short
+    expect(item.getByText("333333333333")).toBeVisible();
+    await user.click(item.getByRole("button", { name: "Accept rebuild" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Accept client client-a's rebuild?" }));
+    for (const digest of [D("1"), D("2"), D("3"), D("4")]) expect(confirm.getByText(digest)).toBeVisible(); // both, whole
+    expect(confirm.getByText("v1.4.0-r1")).toBeVisible();
+    await user.click(confirm.getByRole("button", { name: "Accept rebuild" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    expect(stepUp.getByText(/Accept a client's rebuilt images for a release/)).toBeVisible();
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 1 }]));
+    expect(purposes).toEqual(["releases.accept_rebuild"]);
+    expect(await item.findByText("Accepted")).toBeVisible();
+    expect(item.queryByRole("button", { name: "Accept rebuild" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/accept/"))).toHaveLength(2); // refused once, then sent
+  });
+
+  it("gives a reader who is not an Owner no Accept action", async () => {
+    const user = userEvent.setup();
+    renderApp("/releases", meWith("releases.manage"), serve((_request, url) =>
+      url.pathname === "/api/releases/r1/rebuilds/" ? Response.json([PENDING, { ...PENDING, id: "rb0", number: 0, tag: "v1.4.0-r0", state: "superseded", superseded_at: "2026-12-01T09:00:00Z" }]) : undefined));
+    await user.click(await screen.findByRole("button", { name: "v1.4.0" }));
+    const panel = within(await screen.findByRole("dialog", { name: "v1.4.0" }));
+    const item = within(await panel.findByRole("listitem", { name: "Rebuild v1.4.0-r1 of client-a" }));
+    expect(item.getByText("Only an Owner can accept it.")).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Accept rebuild" })).toBeNull();
+    expect(panel.getByText("Superseded")).toBeVisible();
+  });
+
+  it("says why an acceptance was refused, in words", async () => {
+    const user = userEvent.setup();
+    renderApp("/releases", { ...meWith("releases.view"), ...OWNER_ROLE }, serve((_request, url) => {
+      if (url.pathname === "/api/releases/r1/rebuilds/") return Response.json([PENDING]);
+      if (url.pathname === "/api/releases/r1/rebuilds/rb1/accept/") return apiError(409, "superseded");
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("button", { name: "v1.4.0" }));
+    const panel = within(await screen.findByRole("dialog", { name: "v1.4.0" }));
+    await user.click(await panel.findByRole("button", { name: "Accept rebuild" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Accept client client-a's rebuild?" }));
+    await user.click(confirm.getByRole("button", { name: "Accept rebuild" }));
+    expect(await confirm.findByRole("alert")).toHaveTextContent("A newer rebuild of this client replaced this one.");
   });
 });

@@ -22,6 +22,27 @@ export interface Release {
   version: number;
 }
 
+/**
+ * A client's images rebuilt by the platform under the same version (GAP 8b). The panel keeps them in the registry under
+ * `tag` (`<version>-r<N>`); the client's servers keep the old images until an Owner accepts the rebuild.
+ */
+export interface ReleaseRebuild {
+  id: string;
+  slug: string;
+  number: number;
+  tag: string;
+  state: "pending" | "accepted" | "superseded";
+  old_frontend_digest: string;
+  old_dashboard_digest: string;
+  new_frontend_digest: string;
+  new_dashboard_digest: string;
+  created_at: string;
+  accepted_by: string | null;
+  accepted_at: string | null;
+  superseded_at: string | null;
+  version: number;
+}
+
 export type PollErrorCode = "" | "network" | "rate_limited" | "unauthorized" | "bad_response" | "not_configured";
 
 export interface PollState {
@@ -58,6 +79,20 @@ export const releasesApi = api.injectEndpoints({
       query: (id) => `releases/${encodeURIComponent(id)}/`,
       providesTags: ["Releases"],
       extraOptions: { silent: true },
+    }),
+    getReleaseRebuilds: build.query<ReleaseRebuild[], string>({
+      query: (id) => `releases/${encodeURIComponent(id)}/rebuilds/`,
+      providesTags: ["ReleaseRebuilds"],
+      extraOptions: { silent: true },
+    }),
+    /** An Owner only, with a step-up (`releases.accept_rebuild`; the step-up dialog asks for it on 403). */
+    acceptRebuild: build.mutation<ReleaseRebuild, { release: string; rebuild: string; version: number }>({
+      query: ({ release, rebuild, version }) => ({
+        url: `releases/${encodeURIComponent(release)}/rebuilds/${encodeURIComponent(rebuild)}/accept/`, method: "POST", body: { version },
+      }),
+      extraOptions: { silent: true },
+      // a refusal may come from a rebuild that changed meanwhile (superseded): read the list again either way
+      invalidatesTags: ["ReleaseRebuilds", "Releases"],
     }),
     getPollState: build.query<PollState, void>({
       query: () => "releases/poll/",
@@ -101,4 +136,5 @@ releasesApi.enhanceEndpoints({
 
 export const {
   useGetReleasesQuery, useGetReleaseQuery, useGetPollStateQuery, useCheckReleasesNowMutation, useSetWithdrawnMutation,
+  useGetReleaseRebuildsQuery, useAcceptRebuildMutation,
 } = releasesApi;

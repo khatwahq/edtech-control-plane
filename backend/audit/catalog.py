@@ -450,6 +450,47 @@ _register(
     "old_sig_sha256",
     "new_sig_sha256",
 )
+# GAP 8b: a client's images rebuilt under the same version, mirrored under a derived tag and accepted by an Owner.
+# Hashes, digests, the slug and the tags only; never the pair itself.
+_register(
+    "releases.client_rebuild_mirrored",
+    "A client's rebuilt images mirrored under a derived tag, pending an Owner's acceptance",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+    "old_sha256",
+    "new_sha256",
+    "repositories",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.client_rebuild_accepted",
+    "A client's rebuild accepted by an Owner: deploys send its release.json and pull the new digests",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+    "old_sha256",
+    "new_sha256",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.client_rebuild_superseded",
+    "A pending client rebuild superseded (a newer rebuild, or GitHub no longer serves its release.json)",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+)
 _register(
     "release.mirror_refused",
     "Mirror of a release refused or failed (integrity: refused by a mirror rule; critical alert)",

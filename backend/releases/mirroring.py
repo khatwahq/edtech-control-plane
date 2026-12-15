@@ -18,9 +18,10 @@ The ``Release`` row can be written by ``web``, so the mirror trusts only its **t
      release with no .sig is stored ``unsigned``.
    - **A re-published release.json** (the sha256 differs from the stored one) is accepted only when the key is pinned,
      the new pair verifies, and :func:`client_change` finds the platform's one-client change (one slug added or
-     replaced, everything else equal as parsed JSON): audited ``releases.release_json_changed``; a REPLACED client
-     also opens a warning (``release.client_rebuilt``). Anything else → refused, critical alert
-     (``release_json_changed``), as before.
+     replaced, everything else equal as parsed JSON). An ADDED client, or a replaced one the panel never mirrored for
+     this release, is stored at once: audited ``releases.release_json_changed`` (a replaced one also opens the warning
+     ``release.client_rebuilt``). A REPLACED client the panel did mirror is a **rebuild** (GAP 8b, below). Anything
+     else → refused, critical alert (``release_json_changed``), as before.
    - **The same release.json with a new signature** (or one where there was none) is accepted only if it verifies,
      audited ``releases.release_json_resigned``; without the key it is refused (``release_signature_changed``,
      critical). A signature that went away never removes the stored one.
@@ -35,11 +36,18 @@ The ``Release`` row can be written by ``web``, so the mirror trusts only its **t
    ``mirror`` account has no ``update`` right, so Zot refuses it too: check V3). After a copy the digest is read back
    from Zot; a difference → refused, critical alert.
 
-The images of an added or replaced client are copied like the others (rule 3 included: a tag Zot already holds with
-another digest is never overwritten). When that tag is the only obstacle of a verified rebuild of one client and still
-holds exactly the digest the panel mirrored for it, the run is refused as ``release_client_rebuilt_needs_action``, a
-WARNING that someone must act, not the integrity alert; that client's images are checked last, so any critical
-refusal of another image wins.
+**A rebuild** (GAP 8b; agreed with the platform, INBOX_CP "CP → Platform 01:05"): the version tag stays immutable. The
+rebuilt client's images as the panel recorded them (the release's stored pair, equal to its ``ReleaseImage`` rows, else
+``rebuild_base_unrecorded``) must sit under their tag in Zot (the version tag, or an accepted rebuild's): only checked,
+never copied (absent: ``rebuild_base_missing``; another digest: ``tag_exists``; all critical). The new images are copied
+under the derived tag ``<version>-r<N>`` (N = 1, 2, ... per release and client), after every other image. The release
+keeps its pair and its ``ReleaseImage`` rows (every deploy keeps sending the old pair, so servers keep the old digests);
+the new verified pair is kept on a pending ``ReleaseRebuild`` row, audited ``releases.client_rebuild_mirrored``, with a
+warning to the Owners (``release.client_rebuild_pending``) until one of them accepts it (releases.rebuilds). A later run
+of the same file records nothing new; a run that finds another file supersedes every pending rebuild but the new one
+(``releases.client_rebuild_superseded``). Once a rebuild is accepted, that client's images are expected under its
+derived tag. A second change on top of a pending rebuild (another client) is two clients changed against the stored
+pair: refused, critical, as before, until the pending one is accepted.
 Only then are the pair, its sha256 and the digests recorded (``ReleaseImage``), in one transaction, and the release
 marked ``mirrored``, with the audit event
 ``release.mirrored``; a refusal or a failure is ``release.mirror_refused`` (a fixed ``refusal`` code; ``integrity``
@@ -67,7 +75,7 @@ import logging
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -78,20 +86,33 @@ from django.utils import timezone
 from audit import services as audit
 from fleet.models import RESERVED_SLUGS, Client, Server
 from notifications import services as alerts
-from notifications.models import Severity, Subject
+from notifications.models import OWNERS, Severity, Subject
 from rbac import services as rbac
 
 from . import mirror, release_signature
 from .exceptions import Conflict, Forbidden, NotFound
-from .models import MirrorState, Release, ReleaseImage, SignatureState
+from .models import (
+    MirrorState,
+    Release,
+    ReleaseImage,
+    ReleaseRebuild,
+    SignatureState,
+    accepted_rebuild_tags,
+    rebuild_tag,
+)
 
 logger = logging.getLogger(__name__)
 HOST, SYSTEM = audit.HOST, audit.SYSTEM
 REFUSED_ALERT, FAILED_ALERT = "release.mirror_refused", "release.mirror_failed"
 SIGNATURE_MISMATCH = "release_signature_mismatch"
 PERSISTENTLY_INVALID = "release_signature_persistently_invalid"
-REBUILT_NEEDS_ACTION = "release_client_rebuilt_needs_action"
-REBUILT_ALERT = "release.client_rebuilt"  # a warning: a re-published release.json replaced one client's images
+# a warning: a re-published release.json replaced the images of a client the panel never mirrored for this release
+REBUILT_ALERT = "release.client_rebuilt"
+# GAP 8b: a verified rebuild of a client the panel mirrored, kept under ``<version>-r<N>``: a warning to the Owners
+# until one of them accepts it (releases.rebuilds)
+REBUILD_ALERT = "release.client_rebuild_pending"
+BASE_MISSING = "rebuild_base_missing"  # a rebuilt client's recorded image is not under its tag in Zot (critical)
+BASE_UNRECORDED = "rebuild_base_unrecorded"  # the panel's record of that client's images is not the stored pair's
 # The platform's build-client uploads release.json, then release.json.sig (``gh release upload --clobber``): for a
 # moment a new file can sit beside the old signature. A pair that does not verify is fetched once more after this
 # pause, then the run fails as ``release_signature_mismatch`` (a warning, never the integrity alert).
@@ -102,6 +123,7 @@ SIGNATURE_RETRY_SECONDS = 10
 SIGNATURE_FAILURES_CRITICAL = 3
 _SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _HEX64 = re.compile(r"sha256:[0-9a-f]{64}")
+_DEPLOYABLE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")  # what deploy.sh takes (remote.actions)
 # what an audit detail may repeat of a refused value: the panel's own repository paths and digests only
 _SAFE_REPOSITORY = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*){0,2}")
 # The task's limits (releases.tasks.mirror_release): the soft one is recorded as a failure (``time_limit``) and the run
@@ -112,14 +134,11 @@ STALE_AFTER = HARD_LIMIT + timedelta(minutes=2)
 
 
 class Refused(Exception):
-    """A mirror rule refused the run (critical alert), or the release cannot be mirrored (``integrity`` False; with
-    ``warning`` a warning alert says what someone must do)."""
+    """A mirror rule refused the run (critical alert), or the release cannot be mirrored (``integrity`` False)."""
 
-    def __init__(
-        self, code: str, *, integrity: bool = True, repository: str = "", digest: str = "", warning: bool = False
-    ):
+    def __init__(self, code: str, *, integrity: bool = True, repository: str = "", digest: str = ""):
         super().__init__(code)
-        self.code, self.integrity, self.warning = code, integrity, warning
+        self.code, self.integrity = code, integrity
         self.repository = repository if _SAFE_REPOSITORY.fullmatch(repository or "") else ""
         self.digest = digest if _HEX64.fullmatch(digest or "") else ""
 
@@ -131,6 +150,11 @@ class Image:
     source: str  # ghcr.io/<owner>/<repo>@sha256:...
     digest: str
     repository: str  # edtech/<repo>, in Zot
+    tag: str = ""  # its tag in Zot: the release's, or an accepted rebuild's ``<version>-r<N>`` (set by ``run``)
+    # ``base``: a rebuilt client's image as the panel recorded it, only checked where it is (never copied: a rebuild
+    # never creates or changes the version tag); ``rebuild``: its new image, copied under the derived tag; neither is
+    # recorded as a ``ReleaseImage`` by the run (an Owner's acceptance does that)
+    role: str = ""
 
 
 @dataclass
@@ -294,37 +318,31 @@ def _clients() -> dict[str, Client]:
 # --- one run ----------------------------------------------------------------------------------------------------------
 
 
-def _copy_all(images: list[Image], tag: str, outcome: Outcome, judge=None) -> None:
-    """Rule 3 for each image, in order; stops at the first critical refusal. ``judge`` may turn a ``tag_exists`` into
-    a warning (:func:`_rebuilt_needs_action`): that one is kept and every other image is still checked, so a critical
-    refusal of any image wins; the warning is raised after the last image."""
-    warning = None
+def _copy_all(images: list[Image], outcome: Outcome) -> None:
+    """Rule 3 for each image, in order, each under its own tag; stops at the first refusal (every refusal here is
+    critical). A ``base`` image (a rebuilt client's, as the panel recorded it) is only checked: missing from Zot is
+    ``rebuild_base_missing``, never copied."""
     with mirror.session() as skopeo:
         for image in images:
-            existing = skopeo.digest_of(image.repository, tag)
+            existing = skopeo.digest_of(image.repository, image.tag)
             if existing is not None:
                 if existing not in (image.digest,):
-                    refused = Refused("tag_exists", repository=image.repository, digest=existing)
-                    refused = judge(refused) if judge is not None else refused
-                    if not refused.warning:
-                        raise refused
-                    warning = warning or refused
-                    continue
+                    raise Refused("tag_exists", repository=image.repository, digest=existing)
                 outcome.present += 1
                 continue
+            if image.role in ("base",):
+                raise Refused(BASE_MISSING, repository=image.repository, digest=image.digest)
             try:
-                written = skopeo.copy(image.source, image.repository, tag)
+                written = skopeo.copy(image.source, image.repository, image.tag)
             except mirror.MirrorError as exc:
                 # Zot refuses a push the mirror may not make (an overwrite: V3); a concurrent run may have copied it
-                written = skopeo.digest_of(image.repository, tag)
+                written = skopeo.digest_of(image.repository, image.tag)
                 if written is None:
                     raise exc from None
-            read_back = skopeo.digest_of(image.repository, tag)
+            read_back = skopeo.digest_of(image.repository, image.tag)
             if written not in (image.digest,) or read_back not in (image.digest,):
                 raise Refused("digest_mismatch", repository=image.repository, digest=read_back or written or "")
             outcome.copied += 1
-    if warning is not None:
-        raise warning
 
 
 def _alert(release: Release, kind: str, severity: str, text: str, cause: str = "") -> None:
@@ -402,17 +420,6 @@ def _finish_refused(release: Release, actor, exc: Exception, run_id=None) -> Non
                 "release on GitHub and the registry before deploying it.",
                 cause=code,
             )
-        elif isinstance(exc, Refused) and exc.warning:
-            _alert(
-                release,
-                REBUILT_ALERT,
-                Severity.WARNING,
-                f"Release {release.tag}: a client's image ({exc.repository}) was rebuilt by the platform under the "
-                "same version, signed with the release key. The registry keeps the old image under that version's tag "
-                "(tags are never overwritten), so the panel did not store the new release.json and keeps the old "
-                "image until someone acts.",
-                cause=f"{code}:{exc.repository}",
-            )
         elif current and not isinstance(exc, Refused):
             _alert(
                 release,
@@ -446,9 +453,34 @@ class Fetched:
     verified: bool = False  # this run's pair from GitHub verified against the pinned key: the failure count resets
 
 
-def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[str, Client], fetched: Fetched, run_id):
+@dataclass(frozen=True)
+class PlannedRebuild:
+    """A verified rebuild of a client the panel mirrored for this release (GAP 8b): its old images (``base``, checked
+    where the panel recorded them) and its new ones (``rebuild``, copied under ``tag``). ``existing``: the pending row
+    of this very file, when an earlier run already recorded it (nothing new is recorded then)."""
+
+    client: Client
+    slug: str
+    number: int
+    tag: str
+    base: tuple[Image, ...]
+    new: tuple[Image, ...]
+    existing: ReleaseRebuild | None = None
+
+
+def _finish_mirrored(
+    release: Release,
+    actor,
+    outcome: Outcome,
+    clients: dict[str, Client],
+    fetched: Fetched,
+    run_id,
+    rebuild: PlannedRebuild | None = None,
+):
     now = timezone.now()
-    with transaction.atomic():
+    # audit.batch: a run can resolve and open alerts (each recording its own event) and record its own events; the
+    # batch appends every event at the end, so the head lock stays the last lock
+    with transaction.atomic(), audit.batch():
         # guard: unscoped-ok: the mirror job locks the release it ran for (a system action)
         row = Release.objects.select_for_update(no_key=True).get(pk=release.pk)
         # The integrity check comes first: a run the sweep already failed must still raise the critical alert when a
@@ -461,6 +493,8 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
             # be under way: its result is the one recorded; this one is not (run it again: nothing is copied twice)
             raise mirror.MirrorError("superseded")
         for image in outcome.images:
+            if image.role:
+                continue  # a rebuilt client's images: its ReleaseImage rows change only when an Owner accepts
             # guard: unscoped-ok: the mirror job records what it copied (a system action)
             ReleaseImage.objects.update_or_create(
                 release=row,
@@ -472,11 +506,13 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
                     "mirrored_at": now,
                 },
             )
-        # the pair, its sha256 and the changed client's images: together, in this one transaction
-        row.release_json = fetched.pair.release_json
-        row.release_json_sig = fetched.pair.signature
-        row.release_signature = fetched.verification
-        row.release_json_sha256 = fetched.sha256
+        if rebuild is None:
+            # the pair, its sha256 and the changed client's images: together, in this one transaction
+            row.release_json = fetched.pair.release_json
+            row.release_json_sig = fetched.pair.signature
+            row.release_signature = fetched.verification
+            row.release_json_sha256 = fetched.sha256
+        # else: the release keeps its pair (what every deploy sends) until an Owner accepts the rebuild
         if fetched.verified:
             row.signature_failures = 0  # only a pair that verified now ends a run of failures, never a missing .sig
         row.mirror_state = MirrorState.MIRRORED
@@ -497,7 +533,11 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
             ]
         )
         alerts.resolve_alert(f"{FAILED_ALERT}:{row.pk}")
-        if fetched.change is not None:
+        # a pending rebuild whose file GitHub no longer serves (a newer rebuild, or another change) is never accepted
+        _supersede(row, actor, keep_sha256=fetched.sha256 if rebuild is not None else None, now=now)
+        if rebuild is not None and rebuild.existing is None:
+            _record_rebuild(row, actor, fetched, rebuild)
+        elif fetched.change is not None and rebuild is None:
             _record_change(row, actor, fetched)
         if fetched.resigned:
             audit.record(
@@ -520,6 +560,95 @@ def _finish_mirrored(release: Release, actor, outcome: Outcome, clients: dict[st
             target_id=row.pk,
             details=outcome.as_details(row),
         )
+
+
+def rebuild_dedupe(rebuild: ReleaseRebuild) -> str:
+    """The warning of one pending rebuild: resolved when an Owner accepts it or it is superseded."""
+    return f"{REBUILD_ALERT}:{rebuild.release_id}:{rebuild.pk}"
+
+
+def _supersede(row: Release, actor, *, keep_sha256: str | None, now) -> None:
+    """Every pending rebuild of the release but the one of ``keep_sha256`` (this run's file, when it is a rebuild):
+    GitHub no longer serves its file, or the release's own pair changed, so it can never be accepted."""
+    # guard: unscoped-ok: the mirror job's own rows for the release it locked (a system action)
+    stale = ReleaseRebuild.objects.select_for_update(no_key=True).filter(
+        release=row, state=ReleaseRebuild.State.PENDING
+    )
+    if keep_sha256 is not None:
+        stale = stale.exclude(release_json_sha256=keep_sha256)
+    for rebuild in stale.order_by("pk"):
+        rebuild.state, rebuild.superseded_at = ReleaseRebuild.State.SUPERSEDED, now
+        rebuild.version += 1
+        rebuild.save(update_fields=["state", "superseded_at", "version", "updated_at"])
+        alerts.resolve_alert(rebuild_dedupe(rebuild))
+        audit.record(
+            "releases.client_rebuild_superseded",
+            actor=actor,
+            target_type="release",
+            target_id=row.pk,
+            details={
+                "release_id": str(row.pk),
+                "tag": row.tag,
+                "slug": rebuild.slug,
+                "rebuild_id": str(rebuild.pk),
+                "number": rebuild.number,
+                "derived_tag": rebuild.tag,
+            },
+        )
+
+
+def _record_rebuild(row: Release, actor, fetched: Fetched, plan_: PlannedRebuild) -> None:
+    """The pending rebuild row (the verified pair, the old and new digests), the warning to the Owners (opened first:
+    the lock order), and its audit event."""
+    old = {image.app: image.digest for image in plan_.base}
+    new = {image.app: image.digest for image in plan_.new}
+    # guard: unscoped-ok: the mirror job records the rebuild it mirrored (a system action)
+    rebuild = ReleaseRebuild.objects.create(
+        release=row,
+        client=plan_.client,
+        slug=plan_.slug,
+        number=plan_.number,
+        tag=plan_.tag,
+        old_frontend_digest=old["frontend"],
+        old_dashboard_digest=old["dashboard"],
+        new_frontend_digest=new["frontend"],
+        new_dashboard_digest=new["dashboard"],
+        base_sha256=fetched.previous_sha256,
+        release_json_sha256=fetched.sha256,
+        release_json=fetched.pair.release_json,
+        release_json_sig=fetched.pair.signature,
+    )
+    alerts.open_alert(
+        REBUILD_ALERT,
+        Severity.WARNING,
+        subject_type=Subject.CLIENT,
+        subject_id=plan_.client.pk,
+        text=f"Client {plan_.slug}'s images were rebuilt; accept to use them. Release {row.tag} was re-published with "
+        f"new images for this client only, signed with the release key, and mirrored under {plan_.tag}. Its servers "
+        "keep the old images until an Owner accepts the rebuild on the release's page.",
+        dedupe=rebuild_dedupe(rebuild),
+        audience=OWNERS,
+        link="/releases",
+    )
+    audit.record(
+        "releases.client_rebuild_mirrored",
+        actor=actor,
+        target_type="release",
+        target_id=row.pk,
+        details={
+            "release_id": str(row.pk),
+            "tag": row.tag,
+            "slug": plan_.slug,
+            "rebuild_id": str(rebuild.pk),
+            "number": plan_.number,
+            "derived_tag": plan_.tag,
+            "old_sha256": fetched.previous_sha256,
+            "new_sha256": fetched.sha256,
+            "repositories": [image.repository for image in plan_.new],
+            "old_digests": [image.digest for image in plan_.base],
+            "new_digests": [image.digest for image in plan_.new],
+        },
+    )
 
 
 def _record_change(row: Release, actor, fetched: Fetched) -> None:
@@ -628,27 +757,44 @@ def _decide(release: Release, key: bytes | None) -> Fetched:
     )
 
 
-def _rebuilt_needs_action(exc: Refused, change: Change | None, release: Release) -> Refused:
-    """A verified one-client rebuild (the platform's normal way to ship a fixed client image) whose only obstacle is
-    the registry's existing version tag of that client, still on the very image the panel mirrored for it: refused
-    as before (tags are never overwritten), but a WARNING that someone must act
-    (``release_client_rebuilt_needs_action``), not the integrity alert. The digest Zot holds must be one of the old
-    release.json's digests for that client AND the digest stored for that repository; any other digest on that tag
-    (a tampered registry) and every other refusal is returned as it is (critical)."""
-    if exc.code not in ("tag_exists",) or change is None or change.kind not in ("replaced",):
-        return exc
-    if exc.repository not in {f"edtech/edtech-{app}-{change.slug}" for app in ("frontend", "dashboard")}:
-        return exc
-    if not exc.digest or exc.digest not in change.old_digests:
-        return exc
-    # guard: unscoped-ok: the mirror job reads what it mirrored for this release (a system action)
-    stored = ReleaseImage.objects.filter(release_id=release.pk, repository=exc.repository).values_list(
-        "digest", flat=True
+def _plan_rebuild(
+    release: Release, fetched: Fetched, images: list[Image], owner: str, clients: dict[str, Client]
+) -> PlannedRebuild | None:
+    """GAP 8b: a verified re-published release.json that REPLACED one client the panel already mirrored for this
+    release. None for anything else (no change, an added client, a client the panel never mirrored for it: those keep
+    #101's rule, the new pair stored at once). The old images come from the release's stored pair (the one that
+    verified before, and every deploy sends) and must be exactly what the panel recorded (``ReleaseImage``), else
+    ``rebuild_base_unrecorded`` (critical). The derived tag is the pending row's of this very file, or the next N."""
+    change = fetched.change
+    if change is None or change.kind not in ("replaced",) or change.slug not in clients:
+        return None
+    client = clients[change.slug]
+    # guard: unscoped-ok: the mirror job reads what it recorded for this release (a system action)
+    rows_recorded = ReleaseImage.objects.filter(release_id=release.pk, client=client)
+    recorded = dict(rows_recorded.values_list("repository", "digest"))
+    if not recorded:
+        return None  # never mirrored for this release: no server of the client can have it (deploy pre-checks)
+    if not _DEPLOYABLE.fullmatch(release.tag):
+        raise Refused("rebuild_tag_invalid")  # only a deployable vX.Y.Z release gets a derived tag
+    stored, _ = plan(bytes(release.release_json), release.tag, owner, set(clients))
+    tags = accepted_rebuild_tags(release.pk)
+    base = tuple(
+        replace(image, tag=tags.get(image.repository, release.tag), role="base")
+        for image in stored
+        if image.slug == change.slug
     )
-    # guard: not-a-secret: a release signature and digests are public (P10), not secrets
-    if list(stored) != [exc.digest]:
-        return exc
-    return Refused(REBUILT_NEEDS_ACTION, integrity=False, repository=exc.repository, digest=exc.digest, warning=True)
+    # guard: not-a-secret: image digests are public (P10), not secrets
+    if {image.repository: image.digest for image in base} != recorded:
+        raise Refused(BASE_UNRECORDED, repository=next(iter(sorted(recorded)), ""))
+    # guard: unscoped-ok: the mirror job reads its own rebuild rows for this release and client (a system action)
+    rows = ReleaseRebuild.objects.filter(release_id=release.pk, client=client)
+    existing = rows.filter(state=ReleaseRebuild.State.PENDING, release_json_sha256=fetched.sha256).first()
+    number = existing.number if existing is not None else (max(rows.values_list("number", flat=True), default=0) + 1)
+    tag = rebuild_tag(release.tag, number)
+    new = tuple(replace(image, tag=tag, role="rebuild") for image in images if image.slug == change.slug)
+    if len(base) != 2 or len(new) != 2:
+        raise Refused("invalid_release_json")
+    return PlannedRebuild(client, change.slug, number, tag, base, new, existing)
 
 
 def run(release_id, actor=SYSTEM) -> Outcome:
@@ -673,14 +819,17 @@ def run(release_id, actor=SYSTEM) -> Outcome:
         fetched = _decide(release, key)
         clients = _clients()
         images, skipped = plan(fetched.pair.release_json, release.tag, owner, set(clients))
+        tags = accepted_rebuild_tags(release.pk)
+        images = [replace(image, tag=tags.get(image.repository, release.tag)) for image in images]
+        rebuild = _plan_rebuild(release, fetched, images, owner, clients)
+        if rebuild is not None:
+            # every other image first, then the rebuilt client's recorded ones (checked only), then its new ones under
+            # the derived tag: a refusal anywhere copies nothing new, and the version tag is never written
+            images = [image for image in images if image.slug != rebuild.slug] + [*rebuild.base, *rebuild.new]
         outcome = Outcome(release.tag, images, skipped_clients=skipped, verification=fetched.verification)
         outcome.changed = fetched.change
-        if fetched.change is not None and fetched.change.kind in ("replaced",):
-            # the rebuilt client's images last: every other image is checked before its expected tag conflict
-            images = sorted(images, key=lambda image: image.slug == fetched.change.slug)
-            outcome.images = images
-        _copy_all(images, release.tag, outcome, lambda exc: _rebuilt_needs_action(exc, fetched.change, release))
-        _finish_mirrored(release, actor, outcome, clients, fetched, run_id)
+        _copy_all(images, outcome)
+        _finish_mirrored(release, actor, outcome, clients, fetched, run_id, rebuild)
     except (Refused, mirror.MirrorError) as exc:
         _finish_refused(release, actor, exc, run_id)
         raise

@@ -336,20 +336,35 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   (only a run whose pair verified resets the count). Without the key the pair is stored `signature_unverified`. A later
   different file is refused, except the platform's build-client change agreed with the platform: the new pair
   verifies with the pinned key, and compared as parsed JSON exactly one client was added or replaced, everything else
-  equal and `skipped_clients` only losing that client (audited `releases.release_json_changed`; a replaced client also
-  opens a warning, since its servers will pull other images). The same file with a new signature is accepted only if
+  equal and `skipped_clients` only losing that client. An added client, or a replaced one the panel never mirrored for
+  that release, is stored at once (audited `releases.release_json_changed`; a replaced one also opens a warning). A
+  replaced client the panel DID mirror is a **rebuild** (GAP 8b): the version tag stays immutable; the client's recorded
+  images must sit under their tag (only checked, never copied: absent `rebuild_base_missing`, another digest
+  `tag_exists`, a record that is not the stored pair's `rebuild_base_unrecorded`, all critical); its new images are
+  copied under the derived tag `<version>-r<N>` after every other image; the release keeps its pair and image rows (so
+  every deploy still sends the old pair and servers keep the old digests), and the new verified pair is kept on a
+  pending `ReleaseRebuild` (audited `releases.client_rebuild_mirrored`, a warning to the Owners
+  `release.client_rebuild_pending`). A newer file supersedes it (`releases.client_rebuild_superseded`). **An Owner
+  accepts it** (`POST /api/releases/<id>/rebuilds/<rebuild>/accept/`, step-up `releases.accept_rebuild`, with its
+  `version`; audited `releases.client_rebuild_accepted`; never automatic): refused when superseded or accepted, when the
+  release's pair is no longer the one it replaced (`release_changed`), when its pair does not verify now with the
+  pinned key or is no longer that one-client change (`not_verified`), during a mirror run or an active deploy job of
+  that client for the release. Accepting makes it the release's pair and that client's `ReleaseImage` digests: deploys
+  then send the new pair, which differs from the old one only in that client's entry, and its servers pull the new
+  digests (kept under the derived tag, which the registry's retention keeps by name). The same file with a new signature is accepted only if
   it verifies (`releases.release_json_resigned`). (2) Every
   `ref` must be `ghcr.io/<owner of RELEASES_GITHUB_REPO>/<repo>@sha256:<64 hex>` with the entry's `digest` equal to
   it, and `<repo>` must be `edtech-backend` or the frontend or dashboard of the client it is listed under; a client of
   `release.json` that is not one of the panel's clients (archived, unknown or a reserved name) is not copied at all. (3)
   `skopeo copy --all --preserve-digests` by digest to `edtech/<repo>:<tag>` on `http://zot:5000`; a tag that exists
-  with the same digest is left alone, with another digest refused (critical; the one exception, a warning
-  `release_client_rebuilt_needs_action`: a verified rebuild of one client whose tag still holds exactly the digest
-  the panel mirrored for it, checked after every other image); after a copy the digest is read back (sha256 of the
+  with the same digest is left alone, with another digest refused (critical; a client's images after an accepted
+  rebuild are expected under its derived tag); after a copy the digest is read back (sha256 of the
   manifest's bytes) and compared. skopeo runs with the panel's signature policy (sources from `ghcr.io` only; the
   digest is the integrity check here, the signature is P10's) and the panel's `registries.conf` (no mirror or alias).
 - **Refusals and alerts.** A rule's refusal (`foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`,
-  `release_json_changed`, `release_signature_changed`, an invalid or other-version `release.json`) opens a **critical** alert and records
+  `release_json_changed`, `release_signature_changed`, `rebuild_base_missing`, `rebuild_base_unrecorded`,
+  `rebuild_tag_invalid` (a rebuild of a release whose tag is not `vX.Y.Z`), an invalid or other-version `release.json`)
+  opens a **critical** alert and records
   `release.mirror_refused` (`integrity: true`); a failure (network, configuration, a copy Zot refused) a **warning**
   alert, the same event with `integrity: false`, and no automatic retry. Success records `release.mirrored` with the
   tag, repositories and digests, and `ReleaseImage` rows. No detail, log line, task argument or result carries a
@@ -787,7 +802,7 @@ PR 2b registers two keys in `releases/permission_catalog.py`, scope `all`, not d
 
 | Permission | Allows |
 | --- | --- |
-| `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`) |
+| `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`), and a release's client rebuilds (`GET /api/releases/<id>/rebuilds/`, GAP 8b; accepting one is an Owner's, §4.3) |
 | `releases.manage` | also start a poll now (`POST /api/releases/poll/`, at most once per 60 s across every caller), withdraw and restore a release (with its `version`); since the mirror PR, ask the worker to mirror a release's images into the registry (`POST /api/releases/<id>/mirror/`, 202; §4.3) |
 
 The design's `releases.sync` is `releases.manage` here, and `releases.withdraw` (dangerous in the design, because a
@@ -1555,6 +1570,28 @@ after the deploy, in the same job. No new permission. One new step-up purpose: *
   lost, a mismatch): "deployed, gated modules OFF". The deployment still verifies normally; the Owner delivers the file
   again (`features.deliver`), which works now that the server runs a release.
 - A `live` client is still refused `live_gate_closed`: the fresh client deploys while `uat`.
+
+### 6.2zc As built in GAP 8b (a client's rebuild under the same version, accepted by an Owner)
+
+The platform's build-client may re-publish a release's `release.json` with ONE client's frontend and dashboard digests
+changed (INBOX_CP "Platform → CP 00:58"; agreed "CP → Platform 01:05"). The mirror keeps the version tag immutable and
+copies the new images under `<version>-r<N>` (§4.3); the client's servers keep the old digests until an Owner accepts.
+No new permission. One new step-up purpose: **`releases.accept_rebuild`**. Migration `releases 0005`: `ReleaseRebuild`.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list a release's client rebuilds (`GET /api/releases/<id>/rebuilds/`) | `releases.view` or `releases.manage` | through `for_user`; the slug, derived tag, old and new digests and state, never the pair |
+| accept a pending rebuild (`POST /api/releases/<id>/rebuilds/<rebuild>/accept/`, with `version`) | **an Owner only** (`owner_required`), + step-up `releases.accept_rebuild` | under the client's, the release's and the rebuild's locks: the version (`stale_version`); not `superseded` or `already_accepted`; the release not withdrawn or alerted; no mirror run under way (`mirror_running`); the release's pair still the one it replaced (`release_changed`); its pair verifies NOW with the pinned key and is still that one-client change (`not_verified`); no active deploy job of the client for the release (`deploy_in_progress`). Every refusal is audited |
+
+- **What a deploy sends.** One stored pair per release (`Release.release_json`), the one `remote.services` frames: the
+  old pair until acceptance, the rebuild's verified pair after. The two differ only in the rebuilt client's entry, so
+  every other client's deploys pull the same digests either way. The pending pair waits on the `ReleaseRebuild` row.
+- **Audit**: `releases.client_rebuild_mirrored`, `releases.client_rebuild_accepted` (the slug, N, the derived tag, the
+  old and new sha256 and digests), `releases.client_rebuild_superseded`. Never the pair's bytes.
+- **Alert** (warning, Owners only, never Telegram): `release.client_rebuild_pending`, "Client <slug>'s images were
+  rebuilt; accept to use them", resolved by the acceptance or when superseded.
+- **Not handled:** a second client changed on top of a pending rebuild is two clients against the stored pair:
+  refused, critical (#101's rule), until the pending one is accepted.
 
 ### 6.3 Default roles at first install (4)
 
