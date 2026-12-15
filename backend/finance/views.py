@@ -19,8 +19,8 @@
 
 Reading contracts and reports needs ``finance.view`` (or ``finance.manage``), through ``for_user``. A report's totals
 and its mismatch days are the client's sales: shown only with ``clients.business_metrics`` as well (decision 33 (3)).
-So are the plan's commission numbers (PR F7b: rates, bands, tiers, minimum and cap): without that permission the plan
-says ``"commission": "hidden"`` and its terms carry the model only.
+So are a contract's commission numbers (rates, bands, tiers, minimum and cap; Supervisor, 15 Dec 21:55): without that
+permission the contracts read and the plan leave them out and say ``"commission": "hidden"``; the terms carry the model.
 Report keys are read by finance readers and ``servers.secrets`` holders. Writing a contract needs ``finance.manage``
 and a fresh step-up (``finance.contract``); a key change needs an Owner or ``servers.secrets`` and a fresh step-up
 (``finance.report_key``). The conflicts need ``finance.view`` itself (403 without it, whatever else is held); resolving
@@ -93,10 +93,17 @@ def _valid(serializer_class, request) -> dict:
     return dict(serializer.validated_data)
 
 
-def _terms_data(terms: CommissionTerms | None) -> dict | None:
+# A commission term's numbers (rates, bands, tiers, minimum, cap): with a payment's amount, which finance.view reads,
+# and the base fee they let a reader work back to the client's sales, so they come only with clients.business_metrics
+# too (Supervisor, 15 Dec 21:55). Without it they are left out of the answer (not nulled: null means "not set"), and
+# the contract says ``"commission": "hidden"``. The model, base, currency and whether a rate is set stay.
+COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor")
+
+
+def _terms_data(terms: CommissionTerms | None, sales: bool) -> dict | None:
     if terms is None:
         return None
-    return {
+    data = {
         "model": terms.model,
         "rate_bp": terms.rate_bp,
         "tiers": terms.tiers,
@@ -107,10 +114,12 @@ def _terms_data(terms: CommissionTerms | None) -> dict | None:
         "currency": terms.currency,
         "has_rate": terms.has_rate,
     }
+    return data if sales else {key: value for key, value in data.items() if key not in COMMISSION_NUMBERS}
 
 
 def _contracts_data(user, contracts: list[Contract]) -> list[dict]:
     reader = _reader(user)
+    sales = BUSINESS in rbac.effective_permissions(user)
     ids = [contract.pk for contract in contracts]
     versions: dict = {}
     for row in ContractVersion.objects.for_user(user, reader).filter(contract_id__in=ids).order_by("version"):
@@ -140,7 +149,7 @@ def _contracts_data(user, contracts: list[Contract]) -> list[dict]:
                     "payment_terms_days": row.payment_terms_days,
                     "signed_on": row.signed_on,
                     "created_at": row.created_at,
-                    "commission_terms": _terms_data(terms.get(row.pk)),
+                    "commission_terms": _terms_data(terms.get(row.pk), sales),
                 }
             )
         data.append(
@@ -153,6 +162,7 @@ def _contracts_data(user, contracts: list[Contract]) -> list[dict]:
                 "ended_at": contract.ended_at,
                 "version": contract.version,
                 "created_at": contract.created_at,
+                "commission": "shown" if sales else "hidden",
                 "versions": out,
             }
         )
@@ -281,9 +291,6 @@ class ContractEndView(_ContractWrite):
 
 # --- the client's plan (PR F7b): read only ------------------------------------------------------------------------
 
-# a commission term's numbers: the client's negotiated price, shown with clients.business_metrics only (PR F7b)
-COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor")
-
 
 def _in_force(contract: dict, version: dict, today) -> bool:
     if contract["ends_on"] is not None and contract["ends_on"] < today:
@@ -293,10 +300,10 @@ def _in_force(contract: dict, version: dict, today) -> bool:
 
 class ClientPlanView(_FinanceView):
     """A client's contract versions, newest first with the one in force at the top: each with its payment terms,
-    currency, billing period and commission model. The commission numbers only with ``clients.business_metrics`` too;
-    without it they are left out of the answer (not nulled: null means "not set") and ``commission`` says
-    ``"hidden"``. ``default_payment_terms_days``: the Settings' days, which an invoice of a version without its own
-    takes (read, never made here: an absent Settings row is the default). Nothing is written."""
+    currency, billing period and commission terms, whose numbers come only with ``clients.business_metrics`` too, as on
+    the contracts read (``COMMISSION_NUMBERS``; ``commission`` says ``"hidden"`` without it).
+    ``default_payment_terms_days``: the Settings' days, which an invoice of a version without its own takes (read,
+    never made here: an absent Settings row is the default). Nothing is written."""
 
     http_method_names = ["get", "head", "options"]
 
@@ -312,17 +319,7 @@ class ClientPlanView(_FinanceView):
         for contract in contracts:
             head = {"id": contract["id"], "number": contract["number"], "ends_on": contract["ends_on"]}
             for version in contract["versions"]:
-                terms = version["commission_terms"]
-                if terms is not None and not sales:
-                    terms = {key: value for key, value in terms.items() if key not in COMMISSION_NUMBERS}
-                rows.append(
-                    {
-                        **version,
-                        "contract": head,
-                        "in_force": _in_force(contract, version, today),
-                        "commission_terms": terms,
-                    }
-                )
+                rows.append({**version, "contract": head, "in_force": _in_force(contract, version, today)})
         rows.sort(key=lambda row: (not row["in_force"], -row["starts_on"].toordinal()))
         settings_row = FinanceSettings.objects.for_user(user, _reader(user)).filter(singleton=True).first()
         return Response(

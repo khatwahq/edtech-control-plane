@@ -31,6 +31,12 @@ export interface CommissionTerms {
   has_rate: boolean;
 }
 
+/** A commission term's numbers: the API sends them only to a holder of clients.business_metrics too (15 Dec 21:55). */
+export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor";
+
+/** Commission terms as a reader gets them: the numbers are absent without clients.business_metrics. */
+export type VisibleTerms = Omit<CommissionTerms, CommissionNumbers> & Partial<Pick<CommissionTerms, CommissionNumbers>>;
+
 export interface ContractVersion {
   id: string;
   version: number;
@@ -45,7 +51,8 @@ export interface ContractVersion {
   payment_terms_days: number | null;
   signed_on: string | null;
   created_at: string;
-  commission_terms: CommissionTerms | null;
+  /** Without clients.business_metrics the API leaves out the numbers (CommissionNumbers): the contract says "hidden". */
+  commission_terms: VisibleTerms | null;
 }
 
 export interface Contract {
@@ -57,6 +64,8 @@ export interface Contract {
   ended_at: string | null;
   version: number;
   created_at: string;
+  /** "hidden": the reader lacks clients.business_metrics, and the versions' terms carry no rate, band, minimum or cap. */
+  commission: "shown" | "hidden";
   versions: ContractVersion[];
 }
 
@@ -372,18 +381,14 @@ export const invoiceApi = api.injectEndpoints({
   }),
 });
 
-/** A commission term's numbers: the API sends them only to a holder of clients.business_metrics too (PR F7b). */
-export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor";
-
 /**
  * One contract version on the Plan tab (PR F7b; backend finance/views.py ClientPlanView): read with finance.view or
  * finance.manage. Without clients.business_metrics the answer leaves the commission numbers out (the keys are
  * absent, never null) and says `commission: "hidden"`: the screen then says so and shows the model only.
  */
-export interface PlanVersion extends Omit<ContractVersion, "commission_terms"> {
+export interface PlanVersion extends ContractVersion {
   contract: { id: string; number: string; ends_on: string | null };
   in_force: boolean;
-  commission_terms: (Omit<CommissionTerms, CommissionNumbers> & Partial<Pick<CommissionTerms, CommissionNumbers>>) | null;
 }
 
 export interface ClientPlan {

@@ -6,7 +6,7 @@ import { fleetRow, fleetStatus } from "@/test/fixtures/status";
 import { meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { ClientPlan, Invoice, Payment, PlanVersion } from "./financeApi";
+import type { ClientPlan, Contract, Invoice, Payment, PlanVersion } from "./financeApi";
 
 // PR F7b: the read-only tabs Plan, Servers, Releases and Transactions. Made-up client and amounts, in XXX; whole minor units.
 const CLIENT = { id: "c1", name: "Demo Client A", slug: "demo-a" };
@@ -84,7 +84,25 @@ function serve(keys: string[]) {
   const business = has("clients.business_metrics");
   return async (request: Request, url: URL) => {
     if (request.method !== "GET") return undefined;
-    if (url.pathname === "/api/finance/contracts/") return Response.json({ results: [] });
+    if (url.pathname === "/api/finance/contracts/") {
+      const { results } = plan(business);
+      const versions = [...results].reverse().map((version) => {
+        const copy: Partial<PlanVersion> = { ...version };
+        delete copy.contract;
+        delete copy.in_force;
+        return copy as Contract["versions"][number];
+      });
+      return Response.json({ results: [{
+        id: "k1", client: CLIENT, number: "A-001", ends_on: null, end_reason: "", ended_at: null, version: 2,
+        created_at: "2024-12-20T10:00:00Z", commission: business ? "shown" : "hidden", versions,
+      } satisfies Contract] });
+    }
+    if (url.pathname === "/api/clients/c1/running/") {
+      return Response.json({ results: [
+        { server: { id: "s1", label: "web-1" }, release: { id: "r2", tag: "v1.9.0" }, recorded_at: "2026-12-01T10:08:00Z", attention: null },
+        { server: { id: "s2", label: "web-2" }, release: null, recorded_at: null, attention: null },
+      ] });
+    }
     if (url.pathname === "/api/finance/clients/c1/plan/") return Response.json(plan(business));
     if (url.pathname === "/api/finance/invoices/") return Response.json({ results: business ? INVOICES : INVOICES.map(HIDDEN), more: false });
     if (url.pathname === "/api/finance/clients/c1/payments/") return Response.json({ results: PAYMENTS, more: false });
@@ -206,11 +224,38 @@ describe("The Servers tab", () => {
   });
 });
 
+describe("The Contract tab's commission terms (Supervisor, 15 Dec 21:55)", () => {
+  it("shows the rates with clients.business_metrics", async () => {
+    open("", "finance.view", "clients.business_metrics");
+    expect(await screen.findByRole("table", { name: "Versions of contract A-001" })).toBeVisible();
+    expect(rowsOf("Versions of contract A-001")[0]).toContain("Minimum or percent · 7.5 %");
+  });
+
+  it("without it says 'commission: hidden' beside the model, from an answer without the numbers", async () => {
+    open("", "finance.view");
+    expect(await screen.findByRole("table", { name: "Versions of contract A-001" })).toBeVisible();
+    expect(rowsOf("Versions of contract A-001")[0]).toContain("Minimum or percent · commission: hidden");
+    expect(screen.queryByText(/7\.5 %/)).toBeNull();
+    expect(screen.getByText(/its rates and amounts need clients.business_metrics/)).toBeVisible();
+  });
+});
+
 describe("The Releases tab", () => {
+  it("releases.view alone (with a finance reader to open the page) sees what each server runs, and nothing else", async () => {
+    const { fetch } = open("?tab=releases", "finance.view", "releases.view");
+    expect(await screen.findByRole("table", { name: "What each server runs" })).toBeVisible();
+    expect(tabNames()).toEqual(["Contract", "Plan", "Releases", "Transactions", "Invoices", "Payments"]);
+    expect(rowsOf("What each server runs")).toEqual(["web-1v1.9.01 Dec 2026", "web-2Not recorded—"]);
+    expect(screen.queryByRole("link", { name: "web-1" })).toBeNull(); // the status page needs a server reader
+    expect(screen.queryByRole("heading", { name: "Deploy history" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/monitoring/") || line.includes("/deployments/"))).toEqual([]);
+  });
+
   it("shows what each server runs and the deploy history, linking to each deployment's page", async () => {
     open("?tab=releases", "finance.view", "servers.view", "clients.view", "deploy.live");
     expect(await screen.findByRole("table", { name: "What each server runs" })).toBeVisible();
     expect(rowsOf("What each server runs")[0]).toContain("v1.9.0");
+    expect(screen.getByRole("link", { name: "web-1" })).toHaveAttribute("href", "/fleet/servers/s1/status");
     expect(await screen.findByRole("heading", { name: "Deploy history" })).toBeVisible();
     expect(await screen.findByRole("link", { name: "v1.9.0" })).toHaveAttribute("href", "/deployments/d1");
   });

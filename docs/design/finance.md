@@ -495,15 +495,18 @@ They replace catalog v0's planned `contracts.*`, `subscriptions.*` and `payments
 
 | Permission | Scopes | Dangerous | What |
 | --- | --- | --- | --- |
-| `finance.view` | all | no | a client's contract, invoices, credit notes and payments. **The commission line's base (the client's gross sales of the month), the commission amount and the invoice total that reveals it, and the reconciliation's mismatch days are shown only with `clients.business_metrics` as well** (decision 33 (3): order amounts are business numbers); without it the invoice shows the base fee and the other lines, and "commission: hidden" |
+| `finance.view` | all | no | a client's contract, invoices, credit notes and payments. **The commission line's base (the client's gross sales of the month), the commission amount and the invoice total that reveals it, and the reconciliation's mismatch days are shown only with `clients.business_metrics` as well** (decision 33 (3): order amounts are business numbers); without it the invoice shows the base fee and the other lines, and "commission: hidden". **So are the commission terms' numbers** (rates, bands, tiers, minimum and cap; Supervisor, 15 Dec 21:55): with the base fee and a payment's amount, which `finance.view` reads, they let a reader work back to the client's sales. Without the permission the contracts read and the client's plan leave them out and show the model with "commission: hidden" |
 | `finance.manage` | all | **yes** | contract versions and commission terms, drafts, issue, void, credit notes, adjustments, exchange rates; sending an invoice |
 | `finance.record_payment` | all | no | record a payment or a reversal |
 | `finance.revenue` | all | no | the revenue dashboard (with `clients.business_metrics`; cost and margin also need `servers.costs`) |
 
-- The **Transactions tab** (the monthly report's days and methods) needs `finance.view` **and**
-  `clients.business_metrics`: it is the client's sales in detail.
+- The **Transactions tab** is the client's invoices, credit notes, voids, payments, refunds and reversals in one dated
+  list, read from the invoice and payment reads with their own rules (Supervisor, 15 Dec 21:25; PR F7b). It replaces
+  this note's earlier "the monthly report's days and methods": those stay unshown on the client page.
 - The client page's **Servers** and **Releases** tabs use the existing readers (`servers.view`, `releases.view`): the
-  finance page grants nothing new there, and a tab is absent without its permission (decision 21).
+  finance page grants nothing new there, and a tab is absent without its permission (decision 21). Releases shows
+  `releases.view` holders what each server runs (`GET /api/clients/<id>/running/`: each server's label and release
+  only); its deploy history needs the deployments' readers.
 - **Trusting a report key** (§2.3) needs `servers.secrets` (dangerous, step-up), like report tokens.
 - **Default roles (FQ8).** Recommendation: Owner only at install; a "Finance" role created by the owner later (it is in
   PHASES.md's Later list) with `finance.view`, `finance.record_payment` and `clients.business_metrics`. Admin's "all
@@ -552,7 +555,7 @@ the owner approves before and after screenshots.
 | F4 | **Payments**: record, reversal, duplicate checks (§9.3), allocation decision | no | yes | F1 |
 | F5 | **Settings and invoices** (re-scoped by §11): `FinanceSettings` (the default commission terms, payment terms 14, overdue-proposal days 30), the per-client choice of terms, the commission calculators (flat, minimum-or-percent, percent, the student-band share), draft generation, adjustments, credit notes, void, gapless counters, issuing, snapshot and its hash, `finance_verify_invoices`, overdue sweep; **the Settings screen** (finance defaults) and the permission grant check | **yes** (Settings) | yes (FQ14 only decides the band model's student count; until then that model gives no line) | F1, F2, F4 |
 | F6 | **Overdue alerts and the suspension proposal**, the recipient permission on alert kinds, dismissal | no | yes: N days from Settings (default 30, §11.2) | F5, 3a |
-| F7 | **The client's finance page**: tabs Contract, Plan, Servers, Releases, Transactions, Invoices, Payments; record-payment and issue dialogs with step-up | **yes** | yes | F1–F5 |
+| F7 | **The client's finance page**: tabs Contract, Plan, Servers, Releases, Transactions, Invoices, Payments; record-payment and issue dialogs with step-up. Transactions = the invoice and payment lists in one dated list (Supervisor, 15 Dec 21:25) | **yes** | yes | F1–F5 |
 | F8 | **Revenue dashboard** | **yes** | yes: the converted margin from a monthly rate entered by hand (FQ4 (1), §11.4) | F3, F5 |
 | F9 | **Invoice delivery**: an email whose body is the invoice (§11, FQ6 (1)) | yes (a screenshot of the email) | yes | F5 |
 

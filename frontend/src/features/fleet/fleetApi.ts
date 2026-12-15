@@ -52,6 +52,14 @@ export type EligibilityReason = "support_active" | "policy_continue" | "support_
 
 /** The minimal client list (`/api/clients/choices/`): what pickers and server pages need, nothing more. */
 export type ClientChoice = Pick<Client, "id" | "name" | "kind" | "stage" | "status">;
+/** A client's server in service and the release recorded as running on it (GET /api/clients/<id>/running/). */
+export interface RunningServer {
+  server: { id: string; label: string };
+  release: { id: string; tag: string } | null;
+  recorded_at: string | null;
+  attention: "integrity_alert" | "withdrawn" | null;
+}
+
 export interface ClientChoices {
   results: ClientChoice[];
   /** More clients matched than the server lists (500): narrow with a search. */
@@ -238,6 +246,12 @@ export const fleetApi = api.injectEndpoints({
       query: ({ clientId, ...body }) => ({ url: `${clientPath(clientId)}pin/`, method: "POST", body }),
       ...write("Clients"),
     }),
+    /** What runs on the client's servers in service (PR F7b): a server or release reader; label and release only. */
+    getClientRunning: build.query<{ results: RunningServer[] }, string>({
+      query: (clientId) => `${clientPath(clientId)}running/`,
+      providesTags: ["Servers"],
+      extraOptions: { silent: true },
+    }),
     getServers: build.query<Page<Server>, ServerFilters>({
       query: (filters) => listQuery("servers/", filters, {
         archived: (value) => (value === "all" ? ["include_archived", "true"] : ["archived", value]),
@@ -391,7 +405,7 @@ fleetApi.enhanceEndpoints({
 export const {
   useGetClientsQuery, useGetClientQuery, useCreateClientMutation, useUpdateClientMutation, useArchiveClientMutation,
   useAddContactMutation, useUpdateContactMutation, useRemoveContactMutation,
-  useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
+  useGetClientRunningQuery, useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
   useSetHostKeyMutation, useRevertHostKeyMutation, useGetClientChoicesQuery, useSetPinMutation, useSetInstalledMutation,
   useSetCostMutation, useStartMaintenanceMutation, useEndMaintenanceMutation, useSetBusinessSourceMutation,
 } = fleetApi;

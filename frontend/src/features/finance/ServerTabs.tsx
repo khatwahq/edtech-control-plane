@@ -1,6 +1,7 @@
 import { Server as ServerIcon } from "lucide-react";
 import { Link } from "react-router";
 
+import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
@@ -8,12 +9,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { RelativeTime } from "@/components/ui/when";
 import { useGetClientDeploymentsQuery } from "@/features/deployments/deploymentsApi";
 import { DeploymentsTable } from "@/features/deployments/DeploymentsPage";
-import { SERVER_STATUS_LABELS, STAGE_LABELS } from "@/features/fleet/labels";
+import { useGetClientRunningQuery } from "@/features/fleet/fleetApi";
+import { ATTENTION_TEXT, SERVER_STATUS_LABELS, STAGE_LABELS } from "@/features/fleet/labels";
 import { StateBadge } from "@/features/status/parts";
 import { type FleetRow, useGetFleetStatusQuery } from "@/features/status/statusApi";
+import { formatInstantDay } from "@/lib/datetime";
 
 import { decimalMinor, formatMinor } from "./format";
 
+const ATTENTION_LABEL = { integrity_alert: "Integrity alert", withdrawn: "Withdrawn" } as const;
 const label = (labels: Record<string, string>, value: string | null) => (value ? labels[value] ?? value : "—");
 const statusPath = (id: string) => `/fleet/servers/${encodeURIComponent(id)}/status`;
 
@@ -82,39 +86,50 @@ export function ServersTab({ clientId }: { clientId: string }) {
 }
 
 /**
- * The Releases tab of a client's finance page (PR F7b), read only: what each of the client's servers runs (servers'
- * readers), then the client's deploy history with a link to each deployment's page (deploy.uat or deploy.live with a
- * client reader, the API's readers). Each part is there only for a reader of its API. No deploy starts here.
+ * The Releases tab of a client's finance page (PR F7b), read only: what each of the client's servers runs (a server
+ * or release reader: releases.view alone may see it, design/finance.md §8; the API sends each server's label and its
+ * release, nothing else), then the client's deploy history with a link to each deployment's page (deploy.uat or
+ * deploy.live with a client reader, the API's readers: releases.view gives no right to deployments). Each part is there
+ * only for a reader of its API. No deploy starts here.
  */
-export function ReleasesTab({ clientId, readsServers, readsDeployments }: { clientId: string; readsServers: boolean; readsDeployments: boolean }) {
+export function ReleasesTab({ clientId, readsServers, readsRunning, readsDeployments }: {
+  clientId: string; readsServers: boolean; readsRunning: boolean; readsDeployments: boolean;
+}) {
   return (
     <div className="space-y-6">
-      {readsServers && <Running clientId={clientId} />}
+      {readsRunning && <Running clientId={clientId} linkServers={readsServers} />}
       {readsDeployments && <History clientId={clientId} />}
     </div>
   );
 }
 
-function Running({ clientId }: { clientId: string }) {
-  const fleet = useClientServers(clientId);
+function Running({ clientId, linkServers }: { clientId: string; linkServers: boolean }) {
+  const running = useGetClientRunningQuery(clientId);
+  const rows = running.currentData?.results ?? [];
   let body;
-  if (fleet.error) body = <QueryError title="Could not load what the client's servers run" error={fleet.error} retry={fleet.refetch} />;
-  else if (!fleet.currentData) body = <Spinner />;
-  else if (!fleet.currentData.results.length) body = <NoServers />;
+  if (running.error) body = <QueryError title="Could not load what the client's servers run" error={running.error} retry={running.refetch} />;
+  else if (!running.currentData) body = <Spinner />;
+  else if (!rows.length) body = <NoServers />;
   else {
     body = (
       <div className="overflow-x-auto">
         <Table aria-label="What each server runs">
           <TableHeader>
-            <TableRow><TableHead>Server</TableHead><TableHead>Stage</TableHead><TableHead>Release running</TableHead><TableHead>Last report</TableHead></TableRow>
+            <TableRow><TableHead>Server</TableHead><TableHead>Release running</TableHead><TableHead>Recorded</TableHead></TableRow>
           </TableHeader>
           <TableBody>
-            {fleet.currentData.results.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell><ServerLink row={row} /></TableCell>
-                <TableCell>{label(STAGE_LABELS, row.stage)}</TableCell>
-                <TableCell><span dir="ltr" className="font-medium">{row.version ?? "Not recorded"}</span></TableCell>
-                <TableCell className="whitespace-nowrap text-sm"><RelativeTime value={row.last_report_at} now={fleet.currentData!.now} /></TableCell>
+            {rows.map((row) => (
+              <TableRow key={row.server.id}>
+                <TableCell>
+                  {linkServers
+                    ? <Link to={statusPath(row.server.id)} className="font-medium text-primary hover:underline">{row.server.label}</Link>
+                    : <span className="font-medium">{row.server.label}</span>}
+                </TableCell>
+                <TableCell>
+                  <span dir="ltr" className="font-medium">{row.release?.tag ?? "Not recorded"}</span>
+                  {row.attention && <Badge variant="orange" className="ml-2" title={ATTENTION_TEXT[row.attention]}>{ATTENTION_LABEL[row.attention]}</Badge>}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-sm">{formatInstantDay(row.recorded_at)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

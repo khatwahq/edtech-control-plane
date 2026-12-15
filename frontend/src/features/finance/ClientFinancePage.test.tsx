@@ -10,7 +10,7 @@ import type { Contract, Invoice, InvoiceSend, Payment, Recipient } from "./finan
 // Made-up client, invoices and payments, in the test currency XXX. Amounts are whole minor units.
 const CLIENT = { id: "c1", name: "Demo Client A", slug: "demo-a" };
 const CONTRACT: Contract = {
-  id: "k1", client: CLIENT, number: "A-001", ends_on: null, end_reason: "", ended_at: null, version: 1, created_at: "2019-12-20T10:00:00Z",
+  id: "k1", client: CLIENT, number: "A-001", ends_on: null, end_reason: "", ended_at: null, version: 1, created_at: "2019-12-20T10:00:00Z", commission: "shown",
   versions: [{
     id: "v1", version: 1, starts_on: "2020-01-01", ends_on: null, plan: "Standard", package: null, base_fee_minor: 150_000, currency: "XXX",
     billing_period: "month", payment_terms_days: null, signed_on: "2019-12-20", created_at: "2019-12-20T10:00:00Z", commission_terms: null,

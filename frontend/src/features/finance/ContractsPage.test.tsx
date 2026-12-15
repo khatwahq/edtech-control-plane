@@ -18,7 +18,7 @@ const VERSION = (patch: Partial<ContractVersion>): ContractVersion => ({
 });
 const A: Contract = {
   id: "k1", client: { id: "c1", name: "Demo Client A", slug: "demo-a" }, number: "A-001", ends_on: null, end_reason: "",
-  ended_at: null, version: 2, created_at: "2019-12-20T10:00:00Z",
+  ended_at: null, version: 2, created_at: "2019-12-20T10:00:00Z", commission: "shown",
   versions: [
     VERSION({ id: "v1", version: 1, starts_on: "2020-01-01", ends_on: "2020-06-30", commission_terms: TERMS({ rate_bp: 500, has_rate: true }) }),
     VERSION({
