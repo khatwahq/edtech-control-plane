@@ -36,7 +36,7 @@ DROP FUNCTION finance_send_refuse_change();
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('finance', '0013_suspension_proposals'),
+        ('finance', '0014_fx_rate_triggers'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

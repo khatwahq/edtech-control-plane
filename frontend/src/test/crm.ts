@@ -40,6 +40,7 @@ export const DETAIL: ProspectDetail = {
   created_by: "u1",
   created_by_name: "Op Erator",
   converted_client: null,
+  converted_client_name: null,
   converted_at: null,
   contacts: { phone: MASKED, whatsapp: null, email: "s•••@example.test" },
 };

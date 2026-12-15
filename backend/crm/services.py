@@ -48,6 +48,11 @@ or a note on it, setting a follow-up on it, assigning it (one, or in a bulk assi
 whole) and revealing its contacts answer 409 ``prospect_lost``, recorded as refused. The refusal comes after the
 authorization checks and the version check, on the locked row, before anything is written. Moving its stage or marking
 it lost again answers 409 ``prospect_lost`` as before (not recorded). A converted prospect is not affected.
+
+**The conversion (PR C6, §3)** makes a fleet client of an open prospect, in one transaction: the actor's row (step 1),
+the prospect (step 2a), then fleet's own ``create_client`` and ``add_contact`` (step 2b: the new ``Client`` row), all
+inside ``audit.batch()`` so the audit head is the last lock. ``fleet`` never imports ``crm``; ``crm`` calls fleet's
+services, so every fleet rule (slug, reserved names, audit, registry sync) holds as for a client made by hand.
 """
 
 from __future__ import annotations
@@ -64,6 +69,8 @@ from rest_framework.exceptions import ValidationError
 from accounts.models import StaffUser
 from audit import services as audit
 from core.querysets import ALL, OWN
+from fleet import services as fleet
+from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
 from . import contacts
@@ -844,3 +851,94 @@ def mark_reminded(actor, followup: FollowUp, now: datetime | None = None) -> boo
     rows = FollowUp.objects.filter(pk=followup.pk, assignee_id=actor.pk, reminded_at__isnull=True)
     marked = rows.filter(status_filter(DUE, now) | status_filter(OVERDUE, now)).update(reminded_at=now)
     return marked == 1
+
+
+# --- the conversion to a client (PR C6, §3) ---------------------------------------------------------------------------
+
+CONTACT_ROLE = "Teacher"  # the role label of the contact a conversion copies (§3 step 4)
+
+
+def _contact_values(prospect: Prospect) -> dict:
+    """The client contact a conversion copies (§3 step 4): the prospect's name, email and phone, or its WhatsApp
+    number when it has no phone, with the role "Teacher". Read from the sealed fields under the prospect's lock."""
+    phone = contacts.unseal(prospect, "phone") or contacts.unseal(prospect, "whatsapp") or ""
+    return {
+        "name": prospect.name,
+        "email": contacts.unseal(prospect, "email") or "",
+        "phone": phone,
+        "role_label": CONTACT_ROLE,
+    }
+
+
+def _require_convertible(prospect: Prospect, permissions: dict[str, str]) -> None:
+    """Refuses a prospect that is not open, on the locked row: converted (with the client's id when the actor may
+    see clients), erased, or lost."""
+    if prospect.stage_id == WON:
+        refusal = Conflict("This prospect is already converted.", "already_converted")
+        if any(key in permissions for key in CLIENT_READERS):
+            refusal.extra = {"client_id": str(prospect.converted_client_id)}
+        raise refusal
+    if prospect.erased_at is not None:
+        raise Conflict("This prospect's personal data was erased: it cannot be converted.", "prospect_erased")
+    if prospect.stage_id == LOST:
+        raise AuditedConflict("This prospect is lost: reopen it first.", "prospect_lost")
+
+
+@audit.refusals("crm.prospect_converted", target_type="prospect", target_arg="prospect")
+def convert(
+    actor,
+    prospect: Prospect,
+    *,
+    slug: str,
+    name: str,
+    copy_contact: bool = True,
+    version: int | None,
+    request=None,
+) -> tuple[Prospect, Client]:
+    """Converts an open prospect into a new customer client (§3), once. Needs ``crm.manage`` at a scope covering the
+    prospect AND ``clients.manage``; no step-up (CQ6: the typed slug is the confirmation). No undo (CQ5).
+
+    1. the actor (step 1) and both permissions; 2. the prospect (step 2a), its version, then its state; 3. the client
+    through ``fleet.create_client`` (customer, UAT, active, support policy ``stop``; a taken slug is fleet's 409
+    ``slug_taken`` and nothing is written); 4. with ``copy_contact``, one contact through ``fleet.add_contact`` on the
+    new client's version; 5. the prospect to ``converted`` with its client, time and person, the ``converted``
+    activity, and ``crm.prospect_converted`` (ids and a flag only). Its open follow-ups stay open (§2.4)."""
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        prospect = _lock([prospect.pk])[prospect.pk]
+        _require_manage(permissions, actor, prospect)
+        if "clients.manage" not in permissions:
+            raise Forbidden("You need the clients.manage permission to make a client.", "permission_denied")
+        _check_version(version, prospect.version)
+        _require_convertible(prospect, permissions)
+        rbac.require_session(actor, request)
+        client = fleet.create_client(
+            actor,
+            data={
+                "name": name,
+                "slug": slug,
+                "kind": Client.Kind.CUSTOMER,
+                "support_policy": Client.SupportPolicy.STOP,
+            },
+            request=request,
+        )
+        if copy_contact:
+            fleet.add_contact(actor, client, data=_contact_values(prospect), version=client.version, request=request)
+        previous = prospect.stage_id
+        prospect.stage_id = WON
+        prospect.converted_client = client
+        prospect.converted_at = timezone.now()
+        prospect.converted_by = actor
+        prospect.version += 1
+        prospect.save(
+            update_fields=["stage", "converted_client", "converted_at", "converted_by", "version", "updated_at"]
+        )
+        _system(prospect, "converted", actor, from_stage=previous, to_stage=WON)
+        _record(
+            "crm.prospect_converted",
+            request,
+            actor,
+            prospect.pk,
+            {"client_id": str(client.pk), "contact_copied": bool(copy_contact), "from_stage": previous},
+        )
+    return prospect, client

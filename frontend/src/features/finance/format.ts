@@ -33,6 +33,11 @@ export function formatMinor(minor: number | null | undefined, currency: string |
   return `${currency ?? ""} ${minor < 0 ? "-" : ""}${grouped(whole)}${fraction}`.trim();
 }
 
+/** A chart axis label: ``formatMinor`` without an all-zero fraction ("EGP 18,000", but "EUR 2.50"). */
+export function formatAxis(minor: number, currency: string): string {
+  return formatMinor(minor, currency).replace(/\.0+$/, "");
+}
+
 /** An amount typed in the currency's main unit ("1500", "1500.5", "1,500.50"), as whole minor units. */
 export function parseAmount(text: string, currency: string): { minor: number | null; error?: string } {
   const value = text.trim().replace(/,/g, "");

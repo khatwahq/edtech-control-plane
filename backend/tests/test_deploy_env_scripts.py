@@ -258,6 +258,42 @@ def test_check_env_reports_a_malformed_telegram_setting_without_printing_it(depl
     assert good_token.split(":")[1] not in result.stdout + result.stderr
 
 
+# The vector's TEST key (tests/remote/vectors/deploy_frame/allowed_signers): public, and never a real release key.
+SIGNERS = (
+    'edtech-release namespaces="edtech-release-v1" ssh-ed25519 '
+    "AAAAC3NzaC1lZDI1NTE5AAAAIKiQxuHpUT4dYYVECKqPK5UpkJDk7k94sZOwdSeO38c+"
+)
+
+
+def test_check_env_accepts_the_release_key_in_single_quotes_and_notes_its_absence(deploy):
+    values = valid_env()
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 0 and "NOTE: RELEASE_SIGNERS is empty" in result.stdout
+    values["RELEASE_SIGNERS"] = f"'{SIGNERS}'"
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 0, result.stdout
+    assert "RELEASE_SIGNERS" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        f'"{SIGNERS}"',  # double quotes around a value that holds double quotes: an unmatched quote
+        SIGNERS,  # unquoted: compose and the reader disagree on the inner quotes
+        "'" + SIGNERS.replace("edtech-release-v1", "file") + "'",
+        "'" + SIGNERS.replace("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ") + "'",
+        "'" + SIGNERS + " sentinel-comment'",
+        "'sentinel-not-a-key'",
+    ],
+)
+def test_check_env_refuses_a_malformed_release_key_without_printing_it(deploy, bad):
+    values = valid_env()
+    values["RELEASE_SIGNERS"] = bad
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 1 and "FIX: RELEASE_SIGNERS" in result.stdout
+    assert "sentinel" not in result.stdout + result.stderr
+
+
 def test_check_env_reports_a_line_written_twice_once_and_not_as_missing(deploy):
     values = valid_env()
     secret = values["DJANGO_SECRET_KEY"]

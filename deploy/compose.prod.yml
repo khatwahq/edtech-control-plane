@@ -189,6 +189,8 @@ services:
       # which works for public packages only.
       GHCR_USERNAME: ${GHCR_USERNAME:-}
       GHCR_TOKEN: ${GHCR_TOKEN:-}
+      # P10: the release key (public) the mirror verifies release.json.sig with (releases.release_signature)
+      RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
       # The registry's `mirror` account (read + create on edtech/**, no update or delete). The ssh-worker gets only its
       # bcrypt hash, below.
       REGISTRY_MIRROR_PASSWORD: ${REGISTRY_MIRROR_PASSWORD:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-mirror-secret.sh}

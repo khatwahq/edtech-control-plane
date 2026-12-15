@@ -322,19 +322,34 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   when it starts and on every sync (`remote.registry.sync_access`), so after a rebuild or a restore the mirror logs in
   again without anyone typing a password. A hash is not the password: the ssh-worker gains no push right from it (it
   could already replace the line, above).
-- **The rules, as enforced.** (1) Only the tag is read from the `Release` row; the release and its `release.json`
-  asset are fetched from `api.github.com` with the read-only token, the download follows one redirect, to
-  `release-assets.githubusercontent.com` only, without the token. The file's sha256 is recorded on the first successful
-  mirror (`Release.release_json_sha256`; nothing earlier stores it) and a later different file is refused. (2) Every
+- **The rules, as enforced.** (1) Only the tag is read from the `Release` row; the release, its `release.json` asset
+  and its `release.json.sig` (P10; none for an unsigned release) are fetched from ONE asset listing on
+  `api.github.com` with the read-only token, each download following one redirect, to
+  `release-assets.githubusercontent.com` only, without the token, at most 1 MiB and 16 KiB (deploy.sh's bounds) and
+  exactly the listing's size. The pair is stored byte for byte with the file's sha256 (`Release.release_json`,
+  `release_json_sig`, `release_json_sha256`), written by the mirror job only, and sent to deploy.sh on stdin
+  (`remote.services`). With the release key pinned (`RELEASE_SIGNERS`, worker env, public), the signature must
+  verify (SSHSIG, `edtech-release-v1`, `releases.release_signature`) before anything is stored; a pair that does not
+  is fetched once more (the platform uploads release.json, then the .sig), then the run fails
+  (`release_signature_mismatch`, warning; a `.sig` gone from a release that had one fails the same way); on the 3rd
+  consecutive failing run of the same release, the critical integrity alert `release_signature_persistently_invalid`
+  (only a run whose pair verified resets the count). Without the key the pair is stored `signature_unverified`. A later
+  different file is refused, except the platform's build-client change agreed with the platform: the new pair
+  verifies with the pinned key, and compared as parsed JSON exactly one client was added or replaced, everything else
+  equal and `skipped_clients` only losing that client (audited `releases.release_json_changed`; a replaced client also
+  opens a warning, since its servers will pull other images). The same file with a new signature is accepted only if
+  it verifies (`releases.release_json_resigned`). (2) Every
   `ref` must be `ghcr.io/<owner of RELEASES_GITHUB_REPO>/<repo>@sha256:<64 hex>` with the entry's `digest` equal to
   it, and `<repo>` must be `edtech-backend` or the frontend or dashboard of the client it is listed under; a client of
   `release.json` that is not one of the panel's clients (archived, unknown or a reserved name) is not copied at all. (3)
   `skopeo copy --all --preserve-digests` by digest to `edtech/<repo>:<tag>` on `http://zot:5000`; a tag that exists
-  with the same digest is left alone, with another digest refused; after a copy the digest is read back (sha256 of the
+  with the same digest is left alone, with another digest refused (critical; the one exception, a warning
+  `release_client_rebuilt_needs_action`: a verified rebuild of one client whose tag still holds exactly the digest
+  the panel mirrored for it, checked after every other image); after a copy the digest is read back (sha256 of the
   manifest's bytes) and compared. skopeo runs with the panel's signature policy (sources from `ghcr.io` only; the
   digest is the integrity check here, the signature is P10's) and the panel's `registries.conf` (no mirror or alias).
 - **Refusals and alerts.** A rule's refusal (`foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`,
-  `release_json_changed`, an invalid or other-version `release.json`) opens a **critical** alert and records
+  `release_json_changed`, `release_signature_changed`, an invalid or other-version `release.json`) opens a **critical** alert and records
   `release.mirror_refused` (`integrity: true`); a failure (network, configuration, a copy Zot refused) a **warning**
   alert, the same event with `integrity: false`, and no automatic retry. Success records `release.mirrored` with the
   tag, repositories and digests, and `ReleaseImage` rows. No detail, log line, task argument or result carries a
@@ -698,7 +713,7 @@ Added after review:
 | `finance.view` (a client's contract, plan and commission terms, and its payments (F4); invoices later; never its sales without `clients.business_metrics`) | all | |
 | `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |
 | `finance.record_payment` (record a payment or a refund, or reverse one; reads payments back) | all | |
-| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; reserved until F8) | all | |
+| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
@@ -985,8 +1000,17 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
 
 - **Audit:** `clients.created` / `clients.updated` list the field name and add `support_whatsapp: "set"` or
   `"cleared"`. The link itself is never in the audit log, a log line, an error message or a Celery argument.
-- **Nothing sends it anywhere yet**: no task, no server, no call to WhatsApp. The panel shows it as selectable text,
-  never as a link it would open, and the CSP is unchanged.
+- **It goes to the client's servers only inside the signed features file**: the signer adds it as the top-level
+  payload field `support_whatsapp_url` when it is set and passes the same rule at signing time, and omits the field
+  otherwise (never `""` or null); a stored value that fails the rule is left out, and `features.file_signed` records
+  `support_whatsapp: "omitted_invalid"` (else `"included"` or `"not_set"`) and `support_whatsapp_changed` (whether
+  that differs from the client's previous signed file: presence, then equality), never the link. A link edited
+  during a hold never restarts it or moves its end (an editor must not be able to postpone an Owner's suspension):
+  every Owner gets a notice, `features.hold_link_changed` ("support link changed", never the link), and the file is
+  signed at the original end with the link as it is then. Its own MAC under SIGN_KEK
+  (`SigningRequest.hold_link_seal`) decides when to tell; any other change restarts the hold as before. The Features file screen
+  says only "Support link: included" or "not included". No task argument carries it and nothing calls WhatsApp. The
+  panel shows it as selectable text, never as a link it would open, and the CSP is unchanged.
 
 ### 6.2l As built in phase 3 PR 3d-2 (the features signer, backend; decision 36)
 
@@ -1138,7 +1162,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 | add a version (`POST …/<id>/versions/`) | `finance.manage` + step-up | the contract's version (428 `version_required`, 409 `stale_version`); a start strictly after the newest version's (409 `version_overlap`); not an ended contract (409 `contract_ended`) |
 | end a contract (`POST …/<id>/end/`) | `finance.manage` + step-up | the contract's version; a reason; once (409 `already_ended`); on or after the newest version's start (400 `ends_before_version`) |
 
-- `finance.record_payment` and `finance.revenue` are registered and **reserved** (F4, F8): no code uses them yet.
+- `finance.record_payment` and `finance.revenue` were registered here and reserved; F4 and F8 use them.
 - `finance.manage` is **dangerous**: a grant waits 24 h, losing it ends the holder's sessions, and every write needs a
   fresh step-up (single use, spent only on a write that would happen). A refusal (403) is audited as refused.
 - **Append-only.** Versions and commission terms are never updated or deleted (model, queryset and database triggers);
@@ -1200,7 +1224,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **No float** in the cost history or in `finance` (guard tests); one rounding per month row, `ROUND_HALF_UP`.
 - **Audit**: the cost endpoint keeps `servers.cost_updated` (field names only); the computation records
   `finance.cost_months_computed` (the month and the number of rows, never an amount).
-- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4).
+- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4). PR F8 (§6.2za) builds the entry.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
@@ -1272,6 +1296,21 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   a detail name the audit catalog refuses). Never deleted; the system stages `converted` and `lost` renamed and
   recoloured only (409 `system_stage`); one active open stage and one active lost reason always remain; every edit and
   the reorder name versions (428, 409 `stale_version`); the server makes every slug; the colour is a closed list.
+
+- **The conversion to a client** (PR C6, design/crm.md §3): `POST /api/crm/prospects/<id>/convert/` needs
+  `crm.manage` at a scope covering the prospect AND `clients.manage` (403 without either, before the body is read,
+  and again on the locked actor row). No step-up (CQ6: the typed slug is the confirmation); no undo (CQ5). One
+  transaction in the lock order (actor, prospect, then fleet's `Client` through `fleet.services.create_client` and
+  `add_contact`, so every fleet rule, its audit events and the registry sync apply as for a client made by hand),
+  inside `audit.batch()`. The prospect's version (428, 409 `stale_version`), then 409 `already_converted` (with the
+  client's id only for a caller holding a client reader permission), `prospect_erased`, `prospect_lost` (recorded as
+  refused); fleet's 409 `slug_taken` writes nothing. Twice is refused by the row lock and the version, and by the
+  database (the unique `converted_client`; the check: client, time and person set exactly on `converted`). Audited as
+  `crm.prospect_converted` (`client_id`, `contact_copied`, `from_stage`). The copied contact is plain, as every
+  `ClientContact` is today (§2.6 of the note). A converted prospect names and links its client (`converted_client`,
+  `converted_client_name` on the sheet) only to a caller who may see clients. `GET
+  /api/crm/prospects/by-client/<client id>/` ("Sales history", CRM readers) answers the prospect through `for_user`,
+  404 when there is none or it is not the caller's to see.
 
 ### 6.2t As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
 
@@ -1474,6 +1513,25 @@ table `finance_proposaldismissal` (finance migration 0013).
   import-linter contract forbids any import chain, direct or indirect, from `finance` to `features.suspension`,
   `features.signer` and the features code that drives them (tested against the real import graph). An Owner who
   agrees uses the client's Suspend action (PR 3i) with `clients.suspend`, a reason and a step-up.
+
+### 6.2za As built in PR F8 (finance: the revenue dashboard and the monthly exchange rates; design/finance.md §6, §1.7)
+
+No new env key. `finance.revenue` is no longer reserved. New step-up purpose `finance.fx`; finance migration 0014 makes
+`finance_fxrate` append-only (triggers on UPDATE, DELETE, TRUNCATE).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| the revenue dashboard (`GET /api/finance/revenue/`) | `finance.revenue` **and** `clients.business_metrics` (403 without either, before anything is read) | the cost, margin and per-provider values, and the unassigned row, only with `servers.costs` too **and** the cost API's rule (`cost_scope`: `servers.costs` alone, with no server read permission, reads no server's cost): without them the answer has **no such field** (not hidden in the browser; margin minus revenue would give the cost) and no cost or rate is read |
+| list the rates (`GET /api/finance/fx-rates/`, `?month=YYYY-MM`) | `finance.view` or `finance.manage`, through `for_user` | — |
+| enter a month's rate (`POST /api/finance/fx-rates/`) | `finance.manage` + step-up `finance.fx` | checked first (403, audited); closed input; the rate a decimal **string** (a JSON number is a 400), above zero, at most 10 significant digits and 10 decimals (400 `invalid_rate`); a month up to the current one (400 `month_in_future`); two different ISO codes (400 `same_currency`, `invalid_currency`); the rate it replaces (428 `version_required` without `replaces`, 409 `stale_version` when another rate is newest) |
+
+- **Read-only numbers.** Revenue is issued invoices minus credit notes, each by the month it was issued; void invoices
+  and their credit notes are left out; payments never change it. Sums run in the database on integer minor units.
+- **Append-only rates.** A change is a new row; the newest of a (month, from, to) wins; the model, its queryset and the
+  triggers refuse an update or a delete.
+- **Audit**: `finance.fx_rate_set` (the rate's id, the id it replaced, the month and the two currencies; **never the
+  rate**). Reading the dashboard is not audited.
+- **Nothing leaves the page** (decision 22): no export, copy or print; the charts are drawn in the page.
 
 ### 6.3 Default roles at first install (4)
 

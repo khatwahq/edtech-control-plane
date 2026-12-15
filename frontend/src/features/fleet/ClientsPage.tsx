@@ -27,7 +27,8 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { ClientDeployments } from "@/features/deployments/ClientDeployments";
-import { deployReaders, financeReaders } from "@/components/layout/navigation";
+import { clientFinanceReaders, deployReaders } from "@/components/layout/navigation";
+import { SalesHistoryLink } from "@/features/crm/SalesHistoryLink";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
@@ -177,7 +178,7 @@ function ClientSheet({
   const [archive] = useArchiveClientMutation();
   const me = useMe();
   const readsBusiness = hasPermission(me, "clients.business_metrics");
-  const readsContracts = financeReaders.some((key) => hasPermission(me, key)); // the client's contracts page (F5b)
+  const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key)); // the client's finance page (F7a)
   const canSuspend = hasPermission(me, "clients.suspend"); // PR 3i: suspend and un-suspend (the server checks again)
   const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
   // the Features file tab: signing requests and signed files (features.manage or features.sign; decision 36)
@@ -222,14 +223,15 @@ function ClientSheet({
                   Business numbers
                 </Link>
               )}
-              {readsContracts && (
+              {readsFinance && (
                 <Link
                   to={clientContractsPath(client.id)}
                   className="text-sm font-medium text-primary hover:underline"
                 >
-                  Contracts
+                  Finance
                 </Link>
               )}
+              <SalesHistoryLink clientId={client.id} />
               {(canManage || canSuspend) && (
                 <div className="ms-auto flex flex-wrap gap-2">
                   {canSuspend && <SuspendActions client={client} />}
@@ -333,8 +335,21 @@ function ClientSheet({
                     <Day value={client.support_until} />
                   </Detail>
                   <Detail label="Contract">
-                    <Day value={client.contract_start} /> –{" "}
-                    <Day value={client.contract_end} />
+                    {client.contract_start || client.contract_end ? (
+                      <>
+                        <Day value={client.contract_start} /> –{" "}
+                        <Day value={client.contract_end} />
+                      </>
+                    ) : (
+                      <>
+                        <span>—</span>
+                        {readsFinance && (
+                          <Link to={clientContractsPath(client.id)} className="ms-3 text-primary underline-offset-4 hover:underline">
+                            Record the contract
+                          </Link>
+                        )}
+                      </>
+                    )}
                   </Detail>
                   <Detail label="Support WhatsApp group link">
                     {client.support_whatsapp_url ? (

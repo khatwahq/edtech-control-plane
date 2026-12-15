@@ -13,6 +13,10 @@ export interface ApiError {
   current?: unknown;
   /** Only on `429 throttled` from a cooldown (release polling): seconds until the next attempt is accepted. */
   retry_after?: number;
+  /** Only on the CRM's `409 already_converted`, to a caller who may see clients: the client it became (PR C6). */
+  client_id?: string;
+  /** Only on finance's `409 duplicate_reference` / `possible_duplicate`: the ids of the earlier rows that match. */
+  payments?: string[];
 }
 
 function isApiErrorBody(value: unknown): value is ApiError {
@@ -24,7 +28,7 @@ function isApiErrorBody(value: unknown): value is ApiError {
 export function toApiError(error: FetchBaseQueryError): ApiError {
   if (typeof error.status === "number") {
     if (isApiErrorBody(error.data)) {
-      const { code, message, fields, purpose, version, current, retry_after: retryAfter } = error.data;
+      const { code, message, fields, purpose, version, current, retry_after: retryAfter, client_id: clientId, payments } = error.data;
       return {
         status: error.status,
         code,
@@ -33,6 +37,8 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
         ...(typeof purpose === "string" ? { purpose } : {}),
         ...(typeof version === "number" && typeof current === "object" && current !== null ? { version, current } : {}),
         ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0 ? { retry_after: retryAfter } : {}),
+        ...(typeof clientId === "string" && clientId ? { client_id: clientId } : {}),
+        ...(Array.isArray(payments) && payments.every((id) => typeof id === "string") ? { payments } : {}),
       };
     }
     return { status: error.status, code: "http_error", message: "The server returned an unexpected response.", fields: {} };

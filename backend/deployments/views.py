@@ -15,10 +15,12 @@
 
 Reading needs ``deploy.uat`` or ``deploy.live`` and a client reader; rows are scoped with ``for_user`` and limited to
 the clients the reader may see. The client's GET also lists the releases it may receive (``eligible_releases``:
-``prechecks.eligible_releases``), for the deploy screen's picker. The features delivery routes need
-``features.manage`` or ``features.sign`` (to read) and ``features.sign`` (to deliver), with a client reader. Nothing
-here returns deploy.sh's output, a features file's bytes or the installer's output. The suspension route needs a client
-reader only: the status badge and the suspend dialog read it (the actions are ``features``' suspend and unsuspend)."""
+``prechecks.eligible_releases``), for the deploy screen's picker, and the pre-checks' warnings of its servers in service
+(``server_warnings``: server id to codes, ``prechecks.server_warnings``), for the deploy dialog. The features delivery
+routes need ``features.manage`` or ``features.sign`` (to read) and ``features.sign`` (to deliver), with a client reader.
+Nothing here returns deploy.sh's output, a features file's bytes or the installer's output. The suspension route
+needs a client reader only: the status badge and the suspend dialog read it (the actions are ``features``' suspend and
+unsuspend)."""
 
 from __future__ import annotations
 
@@ -107,7 +109,10 @@ class ClientJobsView(_View):
         jobs = DeployJob.objects.for_user(request.user, _readers(request.user)[0]).filter(client=client)
         jobs = list(jobs.select_related("release", "requested_by")[:50])
         releases = EligibleReleaseSerializer(prechecks.eligible_releases(client), many=True).data
-        return Response({"results": _job_data(request.user, jobs), "eligible_releases": releases})
+        warnings = prechecks.server_warnings(client)
+        return Response(
+            {"results": _job_data(request.user, jobs), "eligible_releases": releases, "server_warnings": warnings}
+        )
 
     def post(self, request, pk):
         data = _valid(RequestSerializer, request)
