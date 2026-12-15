@@ -332,6 +332,23 @@ def test_only_the_clients_shippable_file_may_ship(boss, clock, fresh, case):
     _refused(ask_first(boss, clock, fresh), "first_gated_file_not_shippable")
 
 
+def test_a_release_that_gates_no_module_needs_no_features_file(boss, clock, fresh):
+    plain = make_release("v1.2.0", mirror_state="mirrored")  # the test catalog gates from v1.3.0
+    mirrored(plain, fresh.client)
+    _refused(ask_first(boss, clock, SimpleNamespace(**{**vars(fresh), "release": plain})), "first_gated_not_needed")
+    assert ask_plain(boss, clock, SimpleNamespace(**{**vars(fresh), "release": plain})).status_code == 202
+
+
+def test_confirm_re_checks_that_the_release_still_gates_modules(boss, clock, fresh, ssh, monkeypatch):
+    original = catalog.FEATURES
+    assert ask_first(boss, clock, fresh).status_code == 202
+    row = dry(ssh, only_row())
+    ungated = tuple(f.__class__(**{**f.__dict__, "gated_since": ""}) for f in original)
+    monkeypatch.setattr(catalog, "FEATURES", ungated)
+    response = confirm(boss, clock, row)
+    assert (response.status_code, response.json()["code"]) == (409, "first_gated_not_needed")
+
+
 def test_another_clients_file_is_not_shippable(boss, clock, fresh):
     other = make_file(make_client(slug="client-b", domain="client-b.example.com"))
     _refused(ask_first(boss, clock, fresh, file=other), "first_gated_file_not_shippable")
@@ -356,7 +373,7 @@ def test_an_update_never_takes_the_exception(fresh, clock):
     server = Server.objects.get(pk=fresh.server.pk)
     for kind in ("update", "reconcile"):
         with pytest.raises(services.CheckRefused) as refused:
-            prechecks._check_first_gated(fresh.client, server, kind, fresh.file, owner=True)
+            prechecks._check_first_gated(fresh.client, server, fresh.release, kind, fresh.file, owner=True)
         assert refused.value.code in ("not_fresh",)
 
 

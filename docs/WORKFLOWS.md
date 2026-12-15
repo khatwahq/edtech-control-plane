@@ -49,7 +49,8 @@ A user with `deploy.uat` (client `stage = uat`, or a first deploy of a client th
 file with 10 or more days left (`features_file_not_confirmed`). **The first gated deploy of a fresh server**
 ([design/first-gated-deploy.md](design/first-gated-deploy.md), GAP 11b): only a server that runs a release can
 confirm a file, so an Owner may ship the client's signed file with the first deploy of a fresh server (one server,
-the client's slug typed, step-up `deploy.first_gated`). That row is then replaced by: `owner_required`; `not_fresh`
+the client's slug typed, step-up `deploy.first_gated`). That row is then replaced by: `owner_required`;
+`first_gated_not_needed` (the release gates no module: a plain first deploy does); `not_fresh`
 (the server is `provisioned` with no installed release, its agent's last report has no `release` key at all, none of
 its deployments ever ran and no delivery to it ever reached the installer; and its dry-run's result line says
 `dry_run: true`, `exit_code: 0` and `fresh: true`, strict booleans, or the dry-run ends `not_fresh`); and

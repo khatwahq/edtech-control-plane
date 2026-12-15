@@ -19,6 +19,7 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent is new, or absent: warned, below) |
 | ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
 | ``owner_required`` (403) | a first gated deploy (``first_gated``) is asked for by someone who is not an Owner |
+| ``first_gated_not_needed`` | a first gated deploy of a release that gates no module: a plain first deploy does |
 | ``not_fresh`` | a first gated deploy to a server that is not fresh (``fresh_server``), or not of kind ``first`` |
 | ``first_gated_file_not_shippable`` | its file is not the client's shippable file (``shippable_file``) |
 | ``client_busy``, ``server_busy`` | another active job for the client, or deployment or delivery on the server |
@@ -39,7 +40,8 @@ A reconcile re-run (``check_reconcile``) runs the client, person, release (pin i
 **The first gated deploy** (GAP 11b, docs/design/first-gated-deploy.md §3-§5). A release that gates modules needs a
 confirmed features file, and only a server running a release can confirm one. So an Owner may ship the client's
 signed file with the **first** deploy of a **fresh** server (``first_gated``): the features row is then replaced by
-``owner_required``, ``not_fresh`` and ``first_gated_file_not_shippable``. Never for an ``update`` or a ``reconcile``.
+``owner_required``, ``first_gated_not_needed``, ``not_fresh`` and ``first_gated_file_not_shippable``. Never for an
+``update`` or a ``reconcile``.
 Fresh (``fresh_server``, fail closed): the server is ``provisioned`` with no installed release; its agent's last report
 has no ``release`` key at all (a version, junk or a ``features`` block all count); none of its deployments ever reached
 ``running`` and none of its deliveries ever reached the installer. The fourth signal is the server's own: the
@@ -78,6 +80,8 @@ _MESSAGES = {
     "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
     "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
     "10 or more days left.",
+    "first_gated_not_needed": "This release gates no module, so its first deploy needs no features file: request a "
+    "plain deployment.",
     "not_fresh": "This server is not fresh: it runs, ran or was sent a release or a features file. A first deploy with "
     "a features file is only for a server that has never run a release.",
     "first_gated_file_not_shippable": "The client has no features file that can ship with a first deploy: its newest "
@@ -289,9 +293,12 @@ def shippable_file(client: Client) -> FeatureFile | None:
     return newest
 
 
-def _check_first_gated(client: Client, server: Server, kind: str, file: FeatureFile, *, owner: bool) -> None:
+def _check_first_gated(client: Client, server: Server, release: Release, kind: str, file: FeatureFile, *,
+                       owner: bool) -> None:  # fmt: skip
     if not owner:
         raise Forbidden("Only an Owner may deploy a fresh server with its features file.", "owner_required")
+    if not features.gating_keys(release.tag):  # the exception only narrows what a gated release needs
+        refuse("first_gated_not_needed")
     if kind != Deployment.Kind.FIRST or not fresh_server(server):
         refuse("not_fresh")
     shippable = shippable_file(client)
@@ -369,7 +376,7 @@ def check(
         kind = Deployment.Kind.UPDATE
         _check_health_and_backup(server)
     if first_gated is not None:
-        _check_first_gated(client, server, kind, first_gated, owner=owner)
+        _check_first_gated(client, server, release, kind, first_gated, owner=owner)
     elif features.gating_keys(release.tag) and not features.confirmed_file_ok(client.pk, min_days=FEATURES_DAYS):
         refuse("features_file_not_confirmed")
     _check_busy(client, server, job=job, deployment=deployment)
