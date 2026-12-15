@@ -1533,6 +1533,29 @@ No new env key. `finance.revenue` is no longer reserved. New step-up purpose `fi
   rate**). Reading the dashboard is not audited.
 - **Nothing leaves the page** (decision 22): no export, copy or print; the charts are drawn in the page.
 
+### 6.2zb As built in GAP 11b (the first gated deploy of a fresh server; design/first-gated-deploy.md)
+
+A release that gates modules needs a confirmed features file, and only a server that runs a release can confirm one.
+So the **first** deploy of a **fresh** server may ship the client's signed file, which the ssh-worker installs right
+after the deploy, in the same job. No new permission. One new step-up purpose: **`deploy.first_gated`**.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| "First deploy with features file" (`POST /api/clients/<id>/deployments/` with `first_gated_file` and `confirm`) | **an Owner only** (`owner_required` otherwise), with the client's deploy permission and a client and server reader, one server, the client's slug typed, + step-up `deploy.first_gated` (in place of `deploy.request`) | every pre-check of a first deploy, the features row replaced by: the release gates a module (`first_gated_not_needed` otherwise); the server is fresh (provisioned, no installed release, no `release` key at all in its agent's last report, no deployment of it ever ran, no delivery to it ever reached the installer; `not_fresh`) and the file is the client's shippable one (its newest, `signed` or `delivered`, not a rotation's pair, no `suspended_mode`, signed by the active key, 10 or more days left; `first_gated_file_not_shippable`). Checked again at confirm, at run and in the ssh-worker's claim, against the same file id (the deployment keeps it: write-once, a database trigger; only on a `first` deployment, a check constraint) |
+| the dry-run | the ssh-worker | the server's own word: a result line with `dry_run: true`, `exit_code: 0` and `fresh: true`, strict JSON values (Platform PR 197). A missing or non-boolean `fresh` is not fresh: `dry_run_failed` / `not_fresh`. `previous` is never a signal |
+| the install | the ssh-worker, right after the run ended `deployed` | one `first_deploy` delivery of the stored file, linked to the deployment; it is the one delivery the busy rule and the "no release" rule let through. No second person's action: the Owner's step-up covered both |
+
+- **No delivery to a server with no release.** A person's delivery and the tick's are refused before SSH
+  (`server_has_no_release`): the platform's installer verifies inside the running image, so it would refuse the file
+  and could fail the very file the first gated deploy must ship.
+- **Audit**: `deployment.first_gated_requested` (the job, server, tag, file id, version and sha256) and
+  `deployment.first_gated_finished` (the same, the delivery id, its state and result, the file's state). Never a
+  token, the file's bytes or its signature.
+- **Alert** (critical, Telegram): `deployment.first_gated_features_failed` when the install did not confirm (refused,
+  lost, a mismatch): "deployed, gated modules OFF". The deployment still verifies normally; the Owner delivers the file
+  again (`features.deliver`), which works now that the server runs a release.
+- A `live` client is still refused `live_gate_closed`: the fresh client deploys while `uat`.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |

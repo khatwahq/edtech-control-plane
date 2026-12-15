@@ -53,6 +53,16 @@ export const REFUSAL_TEXT: Record<string, string> = {
   backup_stale: "The server has no successful nightly backup in the last 26 hours.",
   features_file_not_confirmed:
     "This release gates modules, and the client has no confirmed features file with 10 or more days left.",
+  // the first deploy of a fresh server with the client's features file (GAP 11b)
+  owner_required: "Only an Owner may deploy a fresh server with its features file.",
+  first_gated_not_needed: "This release gates no module, so its first deploy needs no features file. Request a plain deployment.",
+  not_fresh:
+    "This server is not fresh: it runs, ran or was sent a release or a features file, or its dry-run did not say it " +
+    "is fresh. A first deploy with a features file is only for a server that has never run a release. Use the " +
+    "normal deploy; the features file is then delivered as usual.",
+  first_gated_file_not_shippable:
+    "The client has no features file that can ship with a first deploy: its newest file must be signed by the " +
+    "active key, not failed, superseded or a key rotation's, not a suspension, with 10 or more days left.",
   client_busy: "Another deployment of this client is already in progress.",
   server_busy: "Another deployment on this server is already in progress.",
   // the confirmation and the run
@@ -239,7 +249,7 @@ export const QUIET_REFUSALS = new Set([
   "release_not_available", "release_not_mirrored", "release_not_built_for_client", "release_not_staging_verified",
   "above_pin", "server_not_of_client", "server_archived", "server_state", "host_key_not_pinned", "host_hold",
   "no_ssh_key", "version_unknown", "same_version", "downgrade", "server_down", "backup_stale",
-  "features_file_not_confirmed", "server_busy",
+  "features_file_not_confirmed", "server_busy", "owner_required", "first_gated_not_needed", "not_fresh", "first_gated_file_not_shippable",
 ]);
 
 /** Before the run starts: the only states Cancel works in. */

@@ -24,6 +24,9 @@ class RequestSerializer(ClosedSerializer):
     release = serializers.UUIDField()
     servers = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=10)
     reason = serializers.CharField(max_length=500)
+    # GAP 11b: an Owner's first deploy of a fresh server with the client's features file, the client's slug typed
+    first_gated_file = serializers.UUIDField(required=False)
+    confirm = serializers.CharField(max_length=63, required=False, allow_blank=True)
 
 
 class ConfirmSerializer(ClosedSerializer):
@@ -61,7 +64,7 @@ class DeploymentSerializer(StrictModelSerializer):
             "approval_rule", "from_version", "expected_version", "dry_run_at", "dry_run_result", "confirm_until",
             "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
             "finished_at", "verify_until", "settled_at", "pull_access_revoked", "backup_unverified_no_agent",
-            "created_at",
+            "first_gated_file", "created_at",
         ]  # fmt: skip
         read_only_fields = fields
 

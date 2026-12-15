@@ -56,7 +56,7 @@ export interface FeatureFile {
 
 /** A features delivery (backend deployments.serializers.DeliverySerializer): never the file, stdin or output. */
 export type DeliveryState = "queued" | "running" | "confirmed" | "refused" | "unknown" | "failed";
-export type DeliveryTrigger = "manual" | "renewal" | "renewal_retry" | "hold_release" | "suspension_retry";
+export type DeliveryTrigger = "manual" | "renewal" | "renewal_retry" | "hold_release" | "suspension_retry" | "first_deploy";
 
 export interface Delivery {
   id: string;
