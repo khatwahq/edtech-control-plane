@@ -178,3 +178,30 @@ def login_refused(*, address: str, port: int, username: str, private_key: bytes,
     """True when the pinned server refuses a login with this key (after ``harden`` or ``close`` removed the bootstrap
     key line). Opens no session and runs nothing: authentication only."""
     return asyncio.run(_login(address, port, username, _key(private_key), pinned))
+
+
+async def _scan(address, port) -> str:
+    client = _PinnedClient("")  # nothing is pinned: the key exchange stops at the host key, before any login
+    options = {**_options(client, "root", None), "client_keys": [], "public_key_auth": False}
+    try:
+        conn = await asyncssh.connect(address, port, **options)
+    except asyncssh.HostKeyNotVerifiable:
+        if client.presented:
+            return client.presented
+        raise ConnectFailed("unreachable") from None
+    except TimeoutError:
+        raise ConnectFailed("timeout") from None
+    except (OSError, asyncssh.Error):
+        if client.presented:
+            return client.presented
+        raise ConnectFailed("unreachable") from None
+    conn.close()  # never reached: an empty pin accepts no key
+    await conn.wait_closed()
+    raise ConnectFailed("unreachable")
+
+
+def scan_host_key(*, address: str, port: int) -> str:
+    """The SHA256 fingerprint of the Ed25519 host key the server presents (GAP 4, the first contact of "prepare a new
+    server"). Nothing is pinned, so the key exchange is refused at the host key: no authentication is tried, no key is
+    sent and nothing runs. ``ConnectFailed`` when no host key was presented."""
+    return asyncio.run(_scan(address, port))

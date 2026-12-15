@@ -192,3 +192,38 @@ def repository() -> str:
 def request_headers() -> dict[str, str]:
     """The headers of a request to ``api.github.com``: the token, if set, in Authorization (checked first)."""
     return _headers()
+
+
+MAX_SCRIPT = 1024 * 1024  # one server script (GAP 4); the files are a few KB to a few hundred KB
+_SCRIPT_PATH = re.compile(r"scripts/server/[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def fetch_file(git_sha: str, path: str) -> bytes:
+    """One file of the platform repository at commit ``git_sha`` (GAP 4: a server script listed in a verified
+    release.json, docs/design/prepare-server.md §2), from the contents API with the raw media type, on the fixed host
+    with the same read-only token. No redirect is followed, at most ``MAX_SCRIPT`` bytes. The caller checks the bytes
+    against the signed sha256 before anything uses them; nothing here trusts them. ``FetchError`` with a fixed code."""
+    repo = _repository()
+    if not isinstance(git_sha, str) or not _SHA.fullmatch(git_sha):
+        raise FetchError(BAD_RESPONSE)
+    if not isinstance(path, str) or not _SCRIPT_PATH.fullmatch(path) or ".." in path:
+        raise FetchError(BAD_RESPONSE)
+    headers = {**_headers(), "Accept": "application/vnd.github.raw"}
+    connection = http.client.HTTPSConnection(HOST, PORT, timeout=TIMEOUT_SECONDS, context=ssl.create_default_context())
+    try:
+        connection.request("GET", f"/repos/{repo}/contents/{path}?ref={git_sha}", headers=headers)
+        response = connection.getresponse()
+        body = response.read(MAX_SCRIPT + 1)
+        status = response.status
+        remaining = response.getheader("X-RateLimit-Remaining")
+    except (OSError, http.client.HTTPException, ValueError):
+        raise FetchError(NETWORK) from None
+    finally:
+        connection.close()
+    if status in (403, 429) and (status == 429 or remaining == "0"):
+        raise FetchError(RATE_LIMITED)
+    if status in (401, 403):
+        raise FetchError(UNAUTHORIZED)
+    if status != 200 or len(body) > MAX_SCRIPT:
+        raise FetchError(BAD_RESPONSE)
+    return body

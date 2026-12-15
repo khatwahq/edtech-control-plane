@@ -233,6 +233,28 @@ _register(
     "duration_ms",
     "bootstrap_closed",
 )
+# GAP 4, "prepare a new server" (docs/design/prepare-server.md): ids, the tag, fixed codes and the result line's typed
+# fields only; never the session's output, the result line's free text, a key, stdin or an address.
+_PREP = ("prepare_id", "tag")
+_register("server.prepare_requested", "Prepare a new server requested (Owner, label typed, step-up)", *_PREP)
+_register(
+    "server.prepare_host_key_confirmed", "Host key of a server being prepared confirmed and pinned (Owner)", *_PREP,
+    "fingerprint",
+)  # fmt: skip
+_register("server.prepare_started", "Setup of a server being prepared asked for (Owner, label typed, step-up)", *_PREP)
+_register("server.prepare_key_removal_requested", "Removal of the panel's root key asked for again (Owner)", *_PREP)
+_register("server.prepare_cancelled", "Prepare of a server cancelled before its setup ran (Owner)", *_PREP)
+_register(
+    "remote.prepare_run", "Prepare step run on a server over SSH (host-key scan, or as root: setup, key removal)",
+    "prepare_id", "step", "exit_status", "lost", "duration_ms",
+)  # fmt: skip
+_register(
+    "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
+    "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
+)  # fmt: skip
+_register(
+    "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
+)
 _register("servers.cost_updated", "Server cost edited", "fields")
 _register("servers.maintenance_started", "Server put in maintenance", "window_id", "planned_end", "owner_reentry")
 # the business source (observability O5): ids only; ``automatic`` when a server edit set or cleared it
