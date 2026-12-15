@@ -16,6 +16,7 @@ import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { useGetClientQuery } from "@/features/fleet/fleetApi";
 import { cairoToday } from "@/lib/datetime";
+import { cn } from "@/lib/utils";
 
 import { NewContractDialog, NewVersionDialog } from "./ContractDialogs";
 import { type ContractState, STATE_TEXT, contractState, firstStart, versionOn } from "./contracts";
@@ -204,7 +205,8 @@ export function ClientFinancePage() {
         )}
       </div>
       <Tabs value={tab} onValueChange={choose}>
-        <TabsList aria-label="Finance sections" className={DETAIL_TAB_LIST}>
+        {/* seven tabs: on a phone they wrap onto a second line rather than run off the screen */}
+        <TabsList aria-label="Finance sections" className={cn(DETAIL_TAB_LIST, "h-auto flex-wrap gap-x-5 gap-y-3 space-x-0")}>
           {tabs.map((item) => <TabsTrigger key={item.value} value={item.value} className={DETAIL_TAB}>{item.label}</TabsTrigger>)}
         </TabsList>
         {readsFinance && (
