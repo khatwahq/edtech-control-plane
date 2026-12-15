@@ -414,6 +414,30 @@ _register(
     "copied",
     "present",
     "skipped_clients",
+    "verification",
+)
+# P10: a re-published release.json the mirror accepted (the platform's build-client changed ONE client, and the new
+# pair verified with the pinned release key), and a new signature of the same release.json. Hashes and digests only.
+_register(
+    "releases.release_json_changed",
+    "A re-published release.json accepted: one client added or replaced (signed with the release key)",
+    "release_id",
+    "tag",
+    "old_sha256",
+    "new_sha256",
+    "slug",
+    "change",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.release_json_resigned",
+    "The same release.json with a new signature that verified with the release key",
+    "release_id",
+    "tag",
+    "change",
+    "old_sig_sha256",
+    "new_sig_sha256",
 )
 _register(
     "release.mirror_refused",

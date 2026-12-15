@@ -195,6 +195,19 @@ elif ! [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
     problem "RELEASES_GITHUB_REPO must be owner/name"
 fi
 
+# The release key (P10; optional, PUBLIC: not a secret): the one allowed_signers line a server pins at
+# /etc/edtech/release_signers, so the mirror verifies release.json.sig before storing it. Written in single quotes
+# (the line holds double quotes). Empty: the mirror stores a signature unverified and refuses a re-published
+# release.json (deploy/RUNBOOK.md, "The GHCR mirror").
+signers="$(value_of RELEASE_SIGNERS || true)"
+signers_re='^edtech-release namespaces="edtech-release-v1" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$'
+if [ -z "$signers" ]; then
+    echo "NOTE: RELEASE_SIGNERS is empty: the mirror stores release signatures unverified and refuses a re-published release.json."
+elif ! [[ "$signers" =~ $signers_re ]]; then
+    problem "RELEASE_SIGNERS must be one line, in single quotes: 'edtech-release namespaces=\"edtech-release-v1\" ssh-ed25519 <base64>' (the platform's scripts/server/release-signing.pub as an allowed_signers line)"
+fi
+unset signers signers_re
+
 panel_mode="$(value_of PANEL_MODE || true)"
 case "$panel_mode" in
     "" | standalone | proxy) ;;

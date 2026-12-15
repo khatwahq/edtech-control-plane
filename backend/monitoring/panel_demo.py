@@ -15,7 +15,10 @@ Direct writes only where no service can make the row, each named here:
 
 - ``Context.prove``: the step-up proof (above);
 - the status demo of ``monitoring.demo`` (samples, health, alerts, business numbers; its own docstring says why);
-- releases (``_releases``): the poll's service also writes the poll's own state, a row the seed did not create;
+- releases (``_releases``): the poll's service also writes the poll's own state, a row the seed did not create; and
+  the stored ``release.json`` pair of a seeded stable release (``_release_pair``), which only the mirror job writes
+  (it needs GitHub): a made-up file and a FAKE signature, both marked, stored ``signature_unverified``, so the
+  release pages show one. Only on the seed's own releases that have none yet;
 - deployments (``_deployments``): a deployment through the service needs a release mirrored by skopeo from a registry
   and a dry-run over SSH. The demo writes finished deployments only (never an active one, so no worker picks one up);
 - the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why).
@@ -42,7 +45,9 @@ through its services and models.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -67,7 +72,7 @@ from notifications import services as alerts
 from notifications.models import Alert
 from rbac import services as rbac
 from releases import services as releases
-from releases.models import Release
+from releases.models import Release, SignatureState
 
 from . import demo
 
@@ -289,6 +294,62 @@ def _sha(text: str) -> str:
     return hashlib.sha1(f"sample-platform {text}".encode(), usedforsecurity=False).hexdigest()
 
 
+# A FAKE release signature, clearly marked: the armor of an SSH signature around a text that says what it is. It
+# verifies nothing (releases.release_signature refuses it; a server would too).
+FAKE_SIGNATURE_TEXT = b"seed_panel_demo: FAKE release.json.sig of made-up data. It verifies nothing.\n"
+
+
+def _fake_signature() -> bytes:
+    encoded = base64.b64encode(FAKE_SIGNATURE_TEXT).decode("ascii")
+    lines = [encoded[i : i + 70] for i in range(0, len(encoded), 70)]
+    return ("-----BEGIN SSH SIGNATURE-----\n" + "\n".join(lines) + "\n-----END SSH SIGNATURE-----\n").encode()
+
+
+def _digest(name: str) -> str:
+    return "sha256:" + hashlib.sha256(f"seed_panel_demo image {name}".encode()).hexdigest()
+
+
+def _image(app: str, repository: str, tag: str) -> dict:
+    digest = _digest(f"{repository}:{tag}")
+    image = f"ghcr.io/demo-seed-invalid/{repository}"
+    return {"app": app, "image": image, "tags": [tag], "digest": digest, "ref": f"{image}@{digest}"}
+
+
+def _release_json(tag: str, clients: dict[str, Client]) -> bytes:
+    """A made-up stable schema 1 release.json for ``tag``, laid out as the platform writes it, marked."""
+    data = {
+        "schema": 1,
+        "version": tag,
+        "stable": True,
+        "git_sha": _sha(tag),
+        "demo_seed": MARK,
+        "images": {
+            "backend": _image("backend", "edtech-backend", tag),
+            "clients": {
+                slug: {app: _image(app, f"edtech-{app}-{slug}", tag) for app in ("frontend", "dashboard")}
+                for slug in sorted(client.slug for client in clients.values())
+            },
+        },
+        "skipped_clients": [],
+        "changelog_markdown": f"## {tag}\n\nMade-up notes of the local demo.\n",
+    }
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def _release_pair(release: Release, clients: dict[str, Client]) -> None:
+    """The made-up pair of one of the seed's own stable releases, when it has none (module docstring)."""
+    if release.prerelease or release.release_json is not None:
+        return
+    body = _release_json(release.tag, clients)
+    # guard: unscoped-ok: development data only, on the seed's own release (module docstring)
+    Release.objects.filter(pk=release.pk, release_json__isnull=True).update(
+        release_json=body,
+        release_json_sig=_fake_signature(),
+        release_json_sha256=hashlib.sha256(body).hexdigest(),
+        release_signature=SignatureState.UNVERIFIED,
+    )
+
+
 def _releases(context: Context, clients: dict[str, Client]) -> dict[str, Release]:
     """Written directly (module docstring), as a poll would record them; the withdrawal and the pin by the services."""
     start = datetime(2026, 6, 2, 9, 0, tzinfo=UTC)
@@ -307,6 +368,7 @@ def _releases(context: Context, clients: dict[str, Client]) -> dict[str, Release
                 html_url=RELEASE_URL + tag,
             )
             context.count("releases")
+        _release_pair(release, clients)
         found[tag] = release
     withdrawn = found.get(WITHDRAWN)
     if withdrawn is not None and not withdrawn.withdrawn:
