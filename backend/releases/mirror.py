@@ -5,10 +5,12 @@ credentials it needs are in no other service's env (config/settings/prod.py refu
 
 It does three things, and decides nothing (``releases.mirroring`` applies the mirror rules):
 
-1. :func:`fetch_release_json` reads one release of the platform repository from the GitHub API (``api.github.com``,
-   the host the release poll already uses, with the same read-only token) and downloads its ``release.json`` asset.
-   GitHub answers the download with a redirect; exactly one is followed, and only to
-   ``release-assets.githubusercontent.com`` over HTTPS, with no Authorization header (the address it gives is signed).
+1. :func:`fetch_release_pair` reads one release of the platform repository from the GitHub API (``api.github.com``,
+   the host the release poll already uses, with the same read-only token) and downloads its ``release.json`` asset
+   and, from the same listing, its ``release.json.sig`` when it has one (P10). GitHub answers each download with a
+   redirect; exactly one is followed, and only to ``release-assets.githubusercontent.com`` over HTTPS, with no
+   Authorization header (the address it gives is signed). Each asset is bounded (1 MiB and 16 KiB, deploy.sh's own
+   bounds) and must have exactly the size the listing gives.
 2. :meth:`Skopeo.copy` copies one image **by digest** from ``ghcr.io`` to the panel's Zot on its internal address
    (``REGISTRY_INTERNAL_URL``, ``http://zot:5000`` on the ``registry`` network; never through the edge).
    ``--all --preserve-digests`` keep the manifest (an index included) byte for byte, so its digest cannot change.
@@ -49,13 +51,13 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.conf import settings
 
-from . import github
+from . import github, release_signature
 
 API_HOST = github.HOST
 ASSET_HOST = "release-assets.githubusercontent.com"
@@ -65,7 +67,10 @@ GHCR_LAYER_HOST = "pkg-containers.githubusercontent.com"
 # API of decision 18. A test keeps this list equal to the decision and to the guards.
 OUTBOUND_HOSTS = (API_HOST, ASSET_HOST, GHCR_HOST, GHCR_LAYER_HOST)
 RELEASE_JSON = "release.json"
-MAX_RELEASE_JSON = 5 * 1024 * 1024  # WORKFLOWS.md §1, check 3
+RELEASE_SIG = "release.json.sig"
+# deploy.sh's own bounds (platform docs/DEPLOY_SCRIPT.md "Stdin"): a pair the panel stores always fits the frame
+MAX_RELEASE_JSON = release_signature.MAX_RELEASE_JSON  # 1 MiB
+MAX_SIGNATURE = release_signature.MAX_SIGNATURE  # 16 KiB
 MAX_RELEASE_BODY = 1024 * 1024  # the release's own JSON (its assets list)
 TIMEOUT_SECONDS = 20
 SKOPEO = "/usr/bin/skopeo"
@@ -193,8 +198,57 @@ def _status(status: int) -> None:
         raise MirrorError("bad_response")
 
 
-def fetch_release_json(tag: str) -> bytes:
-    """The bytes of the ``release.json`` asset of the release ``tag``, as GitHub serves it now (at most 5 MB)."""
+@dataclass(frozen=True)
+class Pair:
+    """The ``release.json`` asset of a release and its ``release.json.sig`` (None: the release has none), byte for
+    byte as GitHub served them in one run. Neither is ever shown in a repr, a log line or an error."""
+
+    release_json: bytes = field(repr=False)
+    signature: bytes | None = field(repr=False)
+
+
+def _one_asset(
+    assets: list, name: str, limit: int, *, missing: str, bad: str, too_large: str
+) -> tuple[int, int] | None:
+    """(id, size) of the one asset called ``name`` in the release's listing; None when there is none and ``missing``
+    is empty. Two of the same name, a bad id or an empty asset is ``bad``; larger than ``limit`` is ``too_large``."""
+    found = [a for a in assets if isinstance(a, dict) and a.get("name") == name]
+    if not found:
+        if missing:
+            raise MirrorError(missing)
+        return None
+    if len(found) != 1:
+        raise MirrorError(bad)
+    asset_id, size = found[0].get("id"), found[0].get("size")
+    if type(asset_id) is not int or asset_id <= 0 or type(size) is not int or size <= 0:
+        raise MirrorError(bad)
+    if size > limit:
+        raise MirrorError(too_large)
+    return asset_id, size
+
+
+def _download(repo: str, headers: dict[str, str], asset_id: int, size: int, limit: int) -> bytes:
+    """One asset's bytes: the API answers with a redirect, followed once, to the release-asset host only, without the
+    token. The bytes must be exactly the size the listing gave (and never more than ``limit``)."""
+    download = {**headers, "Accept": "application/octet-stream"}
+    status, body, location = _request(API_HOST, f"/repos/{repo}/releases/assets/{asset_id}", download, limit)
+    if status in (301, 302, 303, 307, 308):
+        host, path = _asset_redirect(location)
+        # the signed address needs no token, and the token goes to api.github.com only
+        plain = {"Accept": "application/octet-stream", "User-Agent": headers["User-Agent"]}
+        status, body, _ = _request(host, path, plain, limit)
+        if status in (301, 302, 303, 307, 308):
+            raise MirrorError("redirect")  # one hop only
+    _status(status)
+    if len(body) > limit or len(body) != size:
+        raise MirrorError("bad_response")
+    return body
+
+
+def fetch_release_pair(tag: str) -> Pair:
+    """The ``release.json`` asset of the release ``tag`` (at most :data:`MAX_RELEASE_JSON` bytes) and its
+    ``release.json.sig`` (at most :data:`MAX_SIGNATURE` bytes, or None when the release has none: an unsigned or older
+    release), both from ONE read of the release's asset listing, as GitHub serves them now."""
     try:
         repo, headers = github.repository(), github.request_headers()
     except github.FetchError:
@@ -211,25 +265,21 @@ def fetch_release_json(tag: str) -> bytes:
         raise MirrorError("bad_response")
     if release.get("tag_name") != tag or release.get("draft") is not False:
         raise MirrorError("bad_response")
-    assets = [a for a in release["assets"] if isinstance(a, dict) and a.get("name") == RELEASE_JSON]
-    if len(assets) != 1:
-        raise MirrorError("no_release_json")
-    asset_id, size = assets[0].get("id"), assets[0].get("size")
-    if type(asset_id) is not int or asset_id <= 0 or type(size) is not int or not 0 < size <= MAX_RELEASE_JSON:
-        raise MirrorError("no_release_json")
-    download = {**headers, "Accept": "application/octet-stream"}
-    status, body, location = _request(API_HOST, f"/repos/{repo}/releases/assets/{asset_id}", download, MAX_RELEASE_JSON)
-    if status in (301, 302, 303, 307, 308):
-        host, path = _asset_redirect(location)
-        # the signed address needs no token, and the token goes to api.github.com only
-        plain = {"Accept": "application/octet-stream", "User-Agent": headers["User-Agent"]}
-        status, body, _ = _request(host, path, plain, MAX_RELEASE_JSON)
-        if status in (301, 302, 303, 307, 308):
-            raise MirrorError("redirect")  # one hop only
-    _status(status)
-    if len(body) > MAX_RELEASE_JSON or len(body) != size:
-        raise MirrorError("bad_response")
-    return body
+    assets = release["assets"]
+    manifest = _one_asset(
+        assets,
+        RELEASE_JSON,
+        MAX_RELEASE_JSON,
+        missing="no_release_json",
+        bad="no_release_json",
+        too_large="release_json_too_large",
+    )
+    signed = _one_asset(
+        assets, RELEASE_SIG, MAX_SIGNATURE, missing="", bad="bad_signature_asset", too_large="signature_too_large"
+    )
+    release_json = _download(repo, headers, *manifest, MAX_RELEASE_JSON)
+    signature = _download(repo, headers, *signed, MAX_SIGNATURE) if signed is not None else None
+    return Pair(release_json, signature)
 
 
 def _asset_redirect(location: str | None) -> tuple[str, str]:

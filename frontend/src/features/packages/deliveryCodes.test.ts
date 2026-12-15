@@ -9,7 +9,14 @@ const REMOTE = readFrontendFile("../backend/remote/services.py");
 const TRANSPORT = readFrontendFile("../backend/remote/transport.py");
 
 /** Codes remote.services refuses with for a deploy only (a features install never reaches them). */
-const DEPLOY_ONLY = ["invalid_mode", "invalid_password", "invalid_version", "release_not_deployable", "release_not_found"];
+const DEPLOY_ONLY = [
+  "invalid_mode",
+  "invalid_password",
+  "invalid_version",
+  "release_json_mismatch",
+  "release_not_deployable",
+  "release_not_found",
+];
 
 function codes(text: string, pattern: RegExp): string[] {
   return [...text.matchAll(pattern)].map((match) => match[1]!);

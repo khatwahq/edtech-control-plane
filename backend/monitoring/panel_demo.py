@@ -15,9 +15,14 @@ Direct writes only where no service can make the row, each named here:
 
 - ``Context.prove``: the step-up proof (above);
 - the status demo of ``monitoring.demo`` (samples, health, alerts, business numbers; its own docstring says why);
-- releases (``_releases``): the poll's service also writes the poll's own state, a row the seed did not create;
+- releases (``_releases``): the poll's service also writes the poll's own state, a row the seed did not create; and
+  the stored ``release.json`` pair of a seeded stable release (``_release_pair``), which only the mirror job writes
+  (it needs GitHub): a made-up file and a FAKE signature, both marked, stored ``signature_unverified``, so the
+  release pages show one. Only on the seed's own releases that have none yet;
 - deployments (``_deployments``): a deployment through the service needs a release mirrored by skopeo from a registry
   and a dry-run over SSH. The demo writes finished deployments only (never an active one, so no worker picks one up);
+- one release mirrored for one client (``_no_agent``): the mirror job copies images with skopeo, so the seed writes
+  its own release's ``mirror_state`` and image rows, and the deploy dialog has a release to offer;
 - the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why).
 
 **Only its own rows** (the Supervisor's ruling on demo seeds, APPROVALS "Platform #180"). Every row the seed makes
@@ -42,7 +47,9 @@ through its services and models.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -67,7 +74,7 @@ from notifications import services as alerts
 from notifications.models import Alert
 from rbac import services as rbac
 from releases import services as releases
-from releases.models import Release
+from releases.models import MirrorState, Release, ReleaseImage, SignatureState
 
 from . import demo
 
@@ -298,6 +305,62 @@ def _sha(text: str) -> str:
     return hashlib.sha1(f"sample-platform {text}".encode(), usedforsecurity=False).hexdigest()
 
 
+# A FAKE release signature, clearly marked: the armor of an SSH signature around a text that says what it is. It
+# verifies nothing (releases.release_signature refuses it; a server would too).
+FAKE_SIGNATURE_TEXT = b"seed_panel_demo: FAKE release.json.sig of made-up data. It verifies nothing.\n"
+
+
+def _fake_signature() -> bytes:
+    encoded = base64.b64encode(FAKE_SIGNATURE_TEXT).decode("ascii")
+    lines = [encoded[i : i + 70] for i in range(0, len(encoded), 70)]
+    return ("-----BEGIN SSH SIGNATURE-----\n" + "\n".join(lines) + "\n-----END SSH SIGNATURE-----\n").encode()
+
+
+def _digest(name: str) -> str:
+    return "sha256:" + hashlib.sha256(f"seed_panel_demo image {name}".encode()).hexdigest()
+
+
+def _image(app: str, repository: str, tag: str) -> dict:
+    digest = _digest(f"{repository}:{tag}")
+    image = f"ghcr.io/demo-seed-invalid/{repository}"
+    return {"app": app, "image": image, "tags": [tag], "digest": digest, "ref": f"{image}@{digest}"}
+
+
+def _release_json(tag: str, clients: dict[str, Client]) -> bytes:
+    """A made-up stable schema 1 release.json for ``tag``, laid out as the platform writes it, marked."""
+    data = {
+        "schema": 1,
+        "version": tag,
+        "stable": True,
+        "git_sha": _sha(tag),
+        "demo_seed": MARK,
+        "images": {
+            "backend": _image("backend", "edtech-backend", tag),
+            "clients": {
+                slug: {app: _image(app, f"edtech-{app}-{slug}", tag) for app in ("frontend", "dashboard")}
+                for slug in sorted(client.slug for client in clients.values())
+            },
+        },
+        "skipped_clients": [],
+        "changelog_markdown": f"## {tag}\n\nMade-up notes of the local demo.\n",
+    }
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def _release_pair(release: Release, clients: dict[str, Client]) -> None:
+    """The made-up pair of one of the seed's own stable releases, when it has none (module docstring)."""
+    if release.prerelease or release.release_json is not None:
+        return
+    body = _release_json(release.tag, clients)
+    # guard: unscoped-ok: development data only, on the seed's own release (module docstring)
+    Release.objects.filter(pk=release.pk, release_json__isnull=True).update(
+        release_json=body,
+        release_json_sig=_fake_signature(),
+        release_json_sha256=hashlib.sha256(body).hexdigest(),
+        release_signature=SignatureState.UNVERIFIED,
+    )
+
+
 def _releases(context: Context, clients: dict[str, Client]) -> dict[str, Release]:
     """Written directly (module docstring), as a poll would record them; the withdrawal and the pin by the services."""
     start = datetime(2026, 6, 2, 9, 0, tzinfo=UTC)
@@ -316,6 +379,7 @@ def _releases(context: Context, clients: dict[str, Client]) -> dict[str, Release
                 html_url=RELEASE_URL + tag,
             )
             context.count("releases")
+        _release_pair(release, clients)
         found[tag] = release
     withdrawn = found.get(WITHDRAWN)
     if withdrawn is not None and not withdrawn.withdrawn:
@@ -388,6 +452,10 @@ DEPLOYMENTS = (
 DONE_STEPS = ("preflight", "pull", "backup", "migrate", "switch", "verify")
 
 
+# The engine's own dry-run codes (deployments.exitmap): a passed dry-run, and deploy.sh's failed preflight (exit 4)
+DRY_RUN_OK, DRY_RUN_FAILED = "dry_run_ok", "preflight"
+
+
 def _deployments(context: Context, clients: dict, servers: dict, found: dict[str, Release]) -> None:
     """Finished deployments, written directly (see the module docstring): a job each, done, with its steps."""
     now = timezone.now()
@@ -419,11 +487,11 @@ def _deployments(context: Context, clients: dict, servers: dict, found: dict[str
             from_version=from_version,
             expected_version=tag if ran else "",
             dry_run_at=at + timedelta(minutes=2),
-            dry_run_result="ok" if state != Deployment.State.DRY_RUN_FAILED else "disk_low",
+            dry_run_result=DRY_RUN_OK if state != Deployment.State.DRY_RUN_FAILED else DRY_RUN_FAILED,
             exit_status=(0 if state == Deployment.State.VERIFIED else 3) if ran else None,
             result=state if ran else "",
             running_version=tag if state == Deployment.State.VERIFIED else from_version,
-            refusal="" if ran or state != Deployment.State.DRY_RUN_FAILED else "disk_low",
+            refusal="" if ran or state != Deployment.State.DRY_RUN_FAILED else DRY_RUN_FAILED,
             started_at=at + timedelta(minutes=5) if ran else None,
             finished_at=at + timedelta(minutes=12) if ran else None,
             settled_at=at + timedelta(minutes=12 if ran else 31),
@@ -446,6 +514,11 @@ def _deployments(context: Context, clients: dict, servers: dict, found: dict[str
                 duration_ms=1200 * seq,
             )
         context.count("deployments")
+    # guard: unscoped-ok: the seed's own deployments, by their job's mark: the codes an earlier seed wrote by mistake
+    own = Deployment.objects.filter(job__reason__endswith=MARK)
+    own.filter(dry_run_result="ok").update(dry_run_result=DRY_RUN_OK)
+    own.filter(dry_run_result="disk_low").update(dry_run_result=DRY_RUN_FAILED)
+    own.filter(refusal="disk_low").update(refusal=DRY_RUN_FAILED)
 
 
 def _acknowledge(context: Context) -> None:
@@ -457,6 +530,38 @@ def _acknowledge(context: Context) -> None:
     alert = open_alerts.filter(acknowledged_at__isnull=True).order_by("opened_at", "id").first()
     if alert is not None and not open_alerts.exclude(acknowledged_at=None).exists():
         alerts.acknowledge(context.actor, alert, version=alert.version, request=context.request)
+
+
+# A server without the monitoring agent (GAP 9): the seed's servers have no health row, so moved into service, this one
+# shows the deploy dialog's warning (``backup_unverified_no_agent``) on its uat client, with this release to offer.
+NO_AGENT = ("03", "03", "v1.9.0")  # client, server, release
+DIGEST = "sha256:" + "0" * 63 + "1"  # a made-up digest, never pulled
+
+
+def _no_agent(context: Context, clients: dict, servers: dict, found: dict[str, Release]) -> None:
+    client_no, server_no, tag = NO_AGENT
+    client, server, release = clients.get(client_no), servers.get(server_no), found.get(tag)
+    if client is None or server is None or release is None:
+        return
+    server = Server.objects.get(pk=server.pk)  # guard: unscoped-ok: the seed's own row
+    if server.status == Server.Status.PLANNED and server.archived_at is None:
+        fleet.update_server(
+            context.actor, server, changes={"status": Server.Status.PROVISIONED}, version=server.version,
+            request=context.request,
+        )  # fmt: skip
+        context.count("servers in service")
+    images = [("backend", None, "edtech/edtech-backend")] + [
+        (app, client, f"edtech/edtech-{app}-{client.slug}") for app in ("frontend", "dashboard")
+    ]
+    for app, owner, repository in images:
+        # guard: unscoped-ok: development data only (module docstring), on the seed's own release
+        _, made = ReleaseImage.objects.get_or_create(
+            release=release, repository=repository, defaults={"app": app, "client": owner, "digest": DIGEST}
+        )
+        context.count("release images", int(made))
+    if release.mirror_state != MirrorState.MIRRORED:
+        # guard: unscoped-ok: development data only, the seed's own release
+        Release.objects.filter(pk=release.pk).update(mirror_state=MirrorState.MIRRORED, mirrored_at=timezone.now())
 
 
 # --- the whole seed --------------------------------------------------------------------------------------------------
@@ -478,6 +583,7 @@ def seed(stdout=None) -> Context:
         found = _releases(context, clients)
         _packages(context, clients)
         _deployments(context, clients, servers, found)
+        _no_agent(context, clients, servers, found)
         _acknowledge(context)
         with transaction.atomic(), audit.batch():
             call_command(PARTS[1], context=context, stdout=stdout)

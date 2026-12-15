@@ -6,7 +6,7 @@ import { FRONTEND_ROOT } from "@/test/files";
 
 import {
   CANCELLABLE_STATES, FINAL_STATES, MAPPED_STATE_TEXT, QUIET_REFUSALS, RECONCILABLE_STATES, REFUSAL_TEXT, REGISTRY_TEXT,
-  RESULT_TEXT, STATE_INFO, STEP_LABELS, STEP_STATUS_TEXT, describeCode,
+  RESULT_TEXT, STATE_INFO, STEP_LABELS, STEP_STATUS_TEXT, WARNING_TEXT, describeCode,
 } from "./codes";
 
 /** A backend file, read from the repository (CI checks out the whole repository; tests run from frontend/). */
@@ -101,6 +101,16 @@ describe("the deploy screen's codes cover the backend's", () => {
     expect(states).toContain("dry_running");
     expect(states).toContain("closed");
     expect(states.size).toBe(19);
+  });
+
+  it("every pre-check warning has the backend's sentence, and is no refusal", () => {
+    const block = prechecks.slice(prechecks.indexOf("\nWARNINGS = {"), prechecks.indexOf("\n}", prechecks.indexOf("\nWARNINGS = {")));
+    const warnings = Object.fromEntries(
+      [...block.matchAll(/^ {4}"([a-z_]+)": ((?:"[^"]*"\s*)+),$/gm)].map((match) => [match[1]!, all(match[2]!, /"([^"]*)"/g).join("")]),
+    );
+    expect(Object.keys(warnings)).toEqual(["backup_unverified_no_agent"]);
+    expect(WARNING_TEXT).toEqual(warnings);
+    expect(Object.keys(WARNING_TEXT).filter((code) => precheckCodes.has(code))).toEqual([]);
   });
 
   it("every pre-check refusal has a sentence", () => {

@@ -10,7 +10,12 @@ Every connection:
 - authenticates with the one private key it is given, nothing else: no agent, no password, no keyboard-interactive,
   no GSSAPI, no host-based login, no default key files;
 - runs one command in one session with **no pty, no agent or X11 forwarding, no port forwarding, no environment**;
-- writes ``stdin`` (empty for everything but a deploy's registry password) and closes it;
+- writes ``stdin`` (deploy.sh's P10 frame for a deploy or a dry-run, up to about 1.07 MB; the signed features file;
+  or nothing) and closes it. asyncssh queues the whole input on the channel at once, sends it as the SSH window
+  allows and reads the output meanwhile, so a large frame never deadlocks on output; when the remote ends before
+  reading all of it (deploy.sh with no release key pinned reads one line at most), the rest is dropped and the exit
+  status and output still count, even when the channel closed before the first byte was written (``_feed``;
+  tests/remote/test_transport_frame.py, over a real in-process SSH server);
 - returns the exit status and the output lines (bounded), or ``lost`` when the session ended without an exit status.
 
 Nothing here logs a command's stdin, the private key or the output.
@@ -121,14 +126,27 @@ async def _connect(address, port, username, key, pinned):
         raise ConnectFailed("unreachable") from None
 
 
+def _feed(process, stdin: bytes) -> None:
+    """Queues ``stdin`` on the channel and closes it (EOF). asyncssh sends it as the window allows while the output is
+    read. A remote that already ended (deploy.sh with no release key pinned may exit before reading the frame) has
+    closed the channel: writing then raises BrokenPipeError, which is harmless here; its exit status and output are
+    still the result (``asyncssh``'s own ``input=`` would lose them)."""
+    try:
+        if stdin:
+            process.stdin.write(stdin)
+        process.stdin.write_eof()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+
+
 async def _run(address, port, username, key, pinned, command, stdin, timeout) -> Outcome:
     started = time.monotonic()
     conn = await _connect(address, port, username, key, pinned)
     try:
         async with conn:
-            result = await conn.run(
-                command, input=stdin, check=False, timeout=timeout, request_pty=False, encoding=None, env={}
-            )
+            process = await conn.create_process(command, request_pty=False, encoding=None, env={})
+            _feed(process, stdin)
+            result = await process.wait(check=False, timeout=timeout)
     except (asyncssh.Error, OSError, TimeoutError):
         return Outcome(None, [], True, int((time.monotonic() - started) * 1000))
     status = result.exit_status

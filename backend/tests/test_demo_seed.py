@@ -266,6 +266,39 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
     assert "payment (DEMO-SEED-PAY-0002)" in out
 
 
+def test_seeded_stable_releases_carry_a_made_up_release_json_and_a_marked_fake_signature(seeded):
+    """P10: the seed's own stable releases get a pair (the mirror job writes it for real ones), marked as made up, the
+    signature a fake that verifies nothing, stored ``signature_unverified``; a second run leaves it as it is."""
+    import hashlib
+
+    from releases import release_signature
+    from releases.models import Release
+    from tests.releases.signing import TestKey
+
+    ours = Release.objects.filter(html_url__startswith=panel_demo.RELEASE_URL)  # guard: unscoped-ok: test
+    stable = [row for row in ours if not row.prerelease]
+    assert stable and all(row.release_json is not None for row in stable)
+    assert all(row.release_json is None for row in ours if row.prerelease)
+    for row in stable:
+        body, sig = bytes(row.release_json), bytes(row.release_json_sig)
+        data = json.loads(body)
+        assert data["version"] == row.tag and data["stable"] is True and data["demo_seed"] == panel_demo.MARK
+        # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+        assert row.release_json_sha256 == hashlib.sha256(body).hexdigest()
+        # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+        assert row.release_signature == "signature_unverified" and b"FAKE" in base64_body(sig)
+        assert not release_signature.verify(TestKey().public, body, sig)
+    before = snapshot(stable)
+    run()
+    assert snapshot(stable) == before
+
+
+def base64_body(armored: bytes) -> bytes:
+    import base64
+
+    return base64.b64decode(b"".join(armored.splitlines()[1:-1]))
+
+
 def test_the_seed_session_is_revoked_and_staff_cannot_sign_in(seeded):
     from accounts.models import StaffUser, UserSession
 
@@ -348,6 +381,25 @@ def test_every_tab_of_the_contracts_page_has_a_contract(seeded):
 def test_the_owner_has_follow_ups_overdue_due_today_and_upcoming(seeded):
     tabs = _get(seeded, "crm/follow-ups/counts/")["tabs"]
     assert all(tabs[name] for name in ("overdue", "today", "upcoming")), tabs
+
+
+def test_a_uat_client_has_a_server_without_the_agent_and_a_release_to_offer(seeded):
+    """The deploy dialog's warning (GAP 9) shows in the demo: Sample Client 03 (uat) has a release it may receive and a
+    server in service that the agent never reported from."""
+    client = _get(seeded, "clients/?search=sample-client-03")["results"][0]
+    body = _get(seeded, f"clients/{client['id']}/deployments/")
+    server = _get(seeded, "servers/?search=sample-srv-03")["results"][0]
+    assert [row["tag"] for row in body["eligible_releases"]] == ["v1.9.0"]
+    assert body["server_warnings"] == {server["id"]: ["backup_unverified_no_agent"]}
+    assert server["status"] == "provisioned"
+
+
+def test_the_seeded_dry_runs_carry_the_engine_own_codes(seeded):
+    """A passed dry-run is ``dry_run_ok`` and a failed one an exit-map code: never a code the page would show as a
+    refusal of its own (``Refused or stopped: ok``)."""
+    rows = _get(seeded, "deployments/")["results"]
+    results = {row["dry_run_result"] for row in rows}
+    assert results == {"dry_run_ok", "preflight"}  # preflight: deploy.sh's exit 4 (deployments.exitmap)
 
 
 # --- the map follows the router --------------------------------------------------------------------------------------

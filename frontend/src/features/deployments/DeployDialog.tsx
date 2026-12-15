@@ -1,4 +1,4 @@
-import { Info, Lock, Rocket } from "lucide-react";
+import { Info, Lock, Rocket, TriangleAlert } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -17,7 +17,7 @@ import { fieldErrors } from "@/lib/api/errorMessages";
 import { type ClientDetail, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { ELIGIBILITY_TEXT, SERVER_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
 
-import { REFUSAL_TEXT } from "./codes";
+import { REFUSAL_TEXT, WARNING_TEXT } from "./codes";
 import { type EligibleRelease, useRequestDeploymentMutation } from "./deploymentsApi";
 import { deployErrorText } from "./logic";
 
@@ -35,7 +35,22 @@ export function LiveGateNote() {
   );
 }
 
-function DeployForm({ client, releases, onDone }: { client: ClientDetail; releases: EligibleRelease[]; onDone: (deploymentId?: string) => void }) {
+/** A pre-check warning on one server: the deployment may go ahead (deployments.prechecks WARNINGS). */
+function ServerWarning({ id, code }: { id: string; code: string }) {
+  return (
+    <div id={id} role="note" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-foreground">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
+      <p>{WARNING_TEXT[code] ?? `Pre-check warning: ${code.replaceAll("_", " ")}.`}</p>
+    </div>
+  );
+}
+
+function DeployForm({ client, releases, warnings, onDone }: {
+  client: ClientDetail;
+  releases: EligibleRelease[];
+  warnings: Record<string, string[]>;
+  onDone: (deploymentId?: string) => void;
+}) {
   const servers = useGetServersQuery({
     client: client.id, status: "", provider: "", assigned: "", search: "", archived: "", page: 1, page_size: 200,
   });
@@ -92,21 +107,27 @@ function DeployForm({ client, releases, onDone }: { client: ClientDetail; releas
         ) : candidates.length ? (
           candidates.map((server) => {
             const checked = chosen.includes(server.id);
+            const codes = warnings[server.id] ?? [];
+            const noteIds = codes.map((code) => `deploy-server-${server.id}-${code}`);
             return (
-              <div key={server.id} className="flex items-start gap-3 rounded-lg border border-border bg-white px-3 py-2">
-                <Checkbox
-                  id={`deploy-server-${server.id}`}
-                  checked={checked}
-                  className="mt-0.5"
-                  onCheckedChange={(next) =>
-                    setChosen((current) => (next === true ? [...current, server.id] : current.filter((value) => value !== server.id)))}
-                />
-                <Label htmlFor={`deploy-server-${server.id}`} className="grid gap-0.5 font-normal">
-                  <span className="font-medium text-gray-900">{server.label}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {labelOf(SERVER_STATUS_LABELS, server.status)} · {server.installed_release_tag ? `runs ${server.installed_release_tag}` : "no version recorded"}
-                  </span>
-                </Label>
+              <div key={server.id} className="grid gap-2 rounded-lg border border-border bg-white px-3 py-2">
+                <div className="flex items-start gap-3">
+                  <Checkbox
+                    id={`deploy-server-${server.id}`}
+                    checked={checked}
+                    className="mt-0.5"
+                    aria-describedby={noteIds.length ? noteIds.join(" ") : undefined}
+                    onCheckedChange={(next) =>
+                      setChosen((current) => (next === true ? [...current, server.id] : current.filter((value) => value !== server.id)))}
+                  />
+                  <Label htmlFor={`deploy-server-${server.id}`} className="grid gap-0.5 font-normal">
+                    <span className="font-medium text-gray-900">{server.label}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {labelOf(SERVER_STATUS_LABELS, server.status)} · {server.installed_release_tag ? `runs ${server.installed_release_tag}` : "no version recorded"}
+                    </span>
+                  </Label>
+                </div>
+                {codes.map((code, index) => <ServerWarning key={code} id={noteIds[index]!} code={code} />)}
               </div>
             );
           })
@@ -130,10 +151,16 @@ function DeployForm({ client, releases, onDone }: { client: ClientDetail; releas
 
 /**
  * "Deploy" on a client (design/phase-3.md §5.1 step 1): pick one of the releases the client may receive, its servers
- * and a reason; the server runs the pre-checks and asks for a fresh code (step-up `deploy.request`). A live client
- * shows the closed live gate instead, and a client that may not receive updates says why.
+ * and a reason; the server runs the pre-checks and asks for a fresh code (step-up `deploy.request`). A server with a
+ * pre-check warning (no monitoring agent yet) shows it under its name: its deployment may go ahead. A live client shows
+ * the closed live gate instead, and a client that may not receive updates says why.
  */
-export function DeployDialog({ client, releases }: { client: ClientDetail; releases: EligibleRelease[] | undefined }) {
+export function DeployDialog({ client, releases, warnings }: {
+  client: ClientDetail;
+  releases: EligibleRelease[] | undefined;
+  /** The pre-checks' warnings by server id (the client's deployments answer); none while it loads. */
+  warnings?: Record<string, string[]>;
+}) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const live = client.stage === "live";
@@ -164,6 +191,7 @@ export function DeployDialog({ client, releases }: { client: ClientDetail; relea
             <DeployForm
               client={client}
               releases={releases}
+              warnings={warnings ?? {}}
               onDone={(deploymentId) => {
                 setOpen(false);
                 if (deploymentId) navigate(`/deployments/${encodeURIComponent(deploymentId)}`);
