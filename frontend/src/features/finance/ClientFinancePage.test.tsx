@@ -10,7 +10,7 @@ import type { Contract, Invoice, InvoiceSend, Payment, Recipient } from "./finan
 // Made-up client, invoices and payments, in the test currency XXX. Amounts are whole minor units.
 const CLIENT = { id: "c1", name: "Demo Client A", slug: "demo-a" };
 const CONTRACT: Contract = {
-  id: "k1", client: CLIENT, number: "A-001", ends_on: null, end_reason: "", ended_at: null, version: 1, created_at: "2019-12-20T10:00:00Z",
+  id: "k1", client: CLIENT, number: "A-001", ends_on: null, end_reason: "", ended_at: null, version: 1, created_at: "2019-12-20T10:00:00Z", commission: "shown",
   versions: [{
     id: "v1", version: 1, starts_on: "2020-01-01", ends_on: null, plan: "Standard", package: null, base_fee_minor: 150_000, currency: "XXX",
     billing_period: "month", payment_terms_days: null, signed_on: "2019-12-20", created_at: "2019-12-20T10:00:00Z", commission_terms: null,
@@ -177,11 +177,11 @@ afterEach(() => {
 });
 
 describe("A client's finance page: the tabs", () => {
-  it("shows Contract, Invoices and Payments to finance.view, keeps the tab in the address, and offers no write", async () => {
+  it("shows Contract, Plan, Transactions, Invoices and Payments to finance.view, keeps the tab in the address, and offers no write", async () => {
     const user = userEvent.setup();
     const { router, fetch } = renderApp("/finance/contracts/c1", meWith("finance.view"), serve().handler);
     expect(await screen.findByRole("heading", { name: "Demo Client A: finance" })).toBeVisible();
-    expect(tabNames()).toEqual(["Contract", "Invoices", "Payments"]);
+    expect(tabNames()).toEqual(["Contract", "Plan", "Transactions", "Invoices", "Payments"]);
     expect(await screen.findByRole("table", { name: "Versions of contract A-001" })).toBeVisible();
 
     await user.click(screen.getByRole("tab", { name: "Invoices" }));
@@ -208,14 +208,14 @@ describe("A client's finance page: the tabs", () => {
   });
 
   it("an unknown tab in the address falls back to the Contract tab", async () => {
-    renderApp("/finance/contracts/c1?tab=transactions", meWith("finance.view"), serve().handler);
+    renderApp("/finance/contracts/c1?tab=ledger", meWith("finance.view"), serve().handler);
     expect(await screen.findByRole("table", { name: "Versions of contract A-001" })).toBeVisible();
   });
 
   it("finance.record_payment alone reads and records payments, and nothing else", async () => {
-    const { fetch } = renderApp("/finance/contracts/c1", meWith("finance.record_payment"), serve().handler);
+    const { fetch } = renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), serve().handler);
     expect(await screen.findByRole("table", { name: "Payments" })).toBeVisible();
-    expect(tabNames()).toEqual(["Payments"]);
+    expect(tabNames()).toEqual(["Transactions", "Payments"]);
     expect(screen.getByRole("button", { name: /Record payment/ })).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Reverse" }).length).toBe(3); // not the reversal, not the reversed row
     expect(requestsOf(fetch).filter((line) => line.includes("/contracts/") || line.includes("/invoices/"))).toEqual([]);
@@ -224,7 +224,7 @@ describe("A client's finance page: the tabs", () => {
   it("finance.manage alone has no Payments tab (the API's payment readers are finance.view and the recorder)", async () => {
     const { fetch } = renderApp("/finance/contracts/c1", meWith("finance.manage"), serve().handler);
     expect(await screen.findByRole("table", { name: "Versions of contract A-001" })).toBeVisible();
-    expect(tabNames()).toEqual(["Contract", "Invoices"]);
+    expect(tabNames()).toEqual(["Contract", "Plan", "Transactions", "Invoices"]);
     expect(requestsOf(fetch).filter((line) => line.includes("/payments/"))).toEqual([]);
   });
 

@@ -13,6 +13,7 @@ urlpatterns = [
         views.ClientBusinessSourceView.as_view(),
         name="fleet-client-business-source",
     ),
+    path("clients/<uuid:pk>/running/", views.ClientRunningView.as_view(), name="fleet-client-running"),
     path("clients/<uuid:pk>/archive/", views.ClientArchiveView.as_view(), name="fleet-client-archive"),
     path("clients/<uuid:pk>/restore/", views.ClientRestoreView.as_view(), name="fleet-client-restore"),
     path("clients/<uuid:pk>/contacts/", views.ClientContactListView.as_view(), name="fleet-client-contacts"),

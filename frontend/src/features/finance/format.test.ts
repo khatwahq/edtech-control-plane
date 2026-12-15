@@ -1,4 +1,4 @@
-import { amountText, exponent, formatAxis, formatMinor, formatRate, parseAmount, parseRate, rateText, termsLine } from "./format";
+import { amountText, exponent, decimalMinor, formatAxis, formatMinor, formatRate, parseAmount, parseRate, rateText, termsLine } from "./format";
 
 describe("finance numbers", () => {
   it("writes minor units in the currency's decimals, never through a float", () => {
@@ -48,5 +48,15 @@ describe("finance numbers", () => {
     expect(formatAxis(1_234, "JPY")).toBe("JPY 1,234");
     expect(formatAxis(-500_000, "XXX")).toBe("XXX -5,000");
     expect(formatAxis(1_000, "KWD")).toBe("KWD 1");
+  });
+
+  it("turns an API decimal string into whole minor units without a float", () => {
+    expect(decimalMinor("21.00", "EUR")).toBe(2_100);
+    expect(decimalMinor("1075.1", "USD")).toBe(107_510);
+    expect(decimalMinor("540.00", "JPY")).toBe(540);
+    expect(decimalMinor("0.125", "KWD")).toBe(125);
+    expect(decimalMinor("1.005", "EUR")).toBeNull();
+    expect(decimalMinor("-3.00", "EUR")).toBeNull();
+    expect(decimalMinor("abc", "EUR")).toBeNull();
   });
 });

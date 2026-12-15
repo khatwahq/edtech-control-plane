@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { DETAIL_TAB, DETAIL_TAB_LIST } from "@/components/crm/DetailTabs";
 import { PageHeader } from "@/components/crm/PageHeader";
-import { clientReaders, financeReaders, paymentReaders } from "@/components/layout/navigation";
+import { clientReaders, deployReaders, financeReaders, paymentReaders, releaseReaders, serverReaders } from "@/components/layout/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Day } from "@/components/ui/day";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -16,19 +16,30 @@ import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { useGetClientQuery } from "@/features/fleet/fleetApi";
 import { cairoToday } from "@/lib/datetime";
+import { cn } from "@/lib/utils";
 
 import { NewContractDialog, NewVersionDialog } from "./ContractDialogs";
 import { type ContractState, STATE_TEXT, contractState, firstStart, versionOn } from "./contracts";
-import { type Contract, type FinanceTab, useGetClientPaymentsQuery, useGetContractsQuery, useGetInvoicesQuery } from "./financeApi";
-import { formatMinor, termsLine } from "./format";
+import { type Contract, type FinanceTab, type VisibleTerms, useGetClientPaymentsQuery, useGetContractsQuery, useGetInvoicesQuery } from "./financeApi";
+import { MODEL_TEXT, formatMinor, termsLine } from "./format";
 import { InvoicesTab } from "./Invoices";
 import { PaymentsTab } from "./Payments";
+import { PlanTab } from "./Plan";
+import { ReleasesTab, ServersTab } from "./ServerTabs";
 import { TermsSummary } from "./Terms";
+import { TransactionsTab } from "./Transactions";
+
+/** Terms with every number the API sent; a number it left out reads as not set (only shown when not hidden). */
+function fullTerms(terms: VisibleTerms | null) {
+  if (!terms) return null;
+  return { ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null, tiers: terms.tiers ?? null };
+}
 
 const STATE_BADGE: Record<ContractState, "success" | "secondary" | "orange"> = { in_force: "success", upcoming: "orange", ended: "secondary" };
 
 function ContractCard({ contract, canManage, today }: { contract: Contract; canManage: boolean; today: string }) {
   const state = contractState(contract, today);
+  const hidden = contract.commission === "hidden";
   const current = versionOn(contract, today);
   const headingId = `contract-${contract.id}`;
   return (
@@ -66,7 +77,9 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
                 <TableCell>{version.plan}</TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{version.base_fee_minor === null ? "None" : formatMinor(version.base_fee_minor, version.currency)}</TableCell>
                 <TableCell>
-                  {termsLine(version.commission_terms, version.commission_terms?.currency ?? version.currency)}
+                  {hidden && version.commission_terms
+                    ? `${MODEL_TEXT[version.commission_terms.model] ?? version.commission_terms.model} · commission: hidden`
+                    : termsLine(fullTerms(version.commission_terms), version.commission_terms?.currency ?? version.currency)}
                   {version.commission_terms && !version.commission_terms.has_rate && (
                     <Badge variant="orange" className="ml-2">No commission line</Badge>
                   )}
@@ -80,9 +93,14 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
       {current && (
         <div className="rounded-lg border border-gray-200 p-4">
           <h3 className="mb-1 text-base font-medium">{`Commission terms of v${current.version}`}</h3>
-          {current.commission_terms ? (
+          {current.commission_terms && hidden ? (
+            <p className="text-sm">
+              {MODEL_TEXT[current.commission_terms.model] ?? current.commission_terms.model}
+              <span className="text-muted-foreground"> · commission: hidden (its rates and amounts need clients.business_metrics)</span>
+            </p>
+          ) : current.commission_terms ? (
             <>
-              <TermsSummary terms={current.commission_terms} currency={current.commission_terms.currency} />
+              <TermsSummary terms={fullTerms(current.commission_terms)!} currency={current.commission_terms.currency} />
               {!current.commission_terms.has_rate && (
                 <p className="mt-2 text-sm text-muted-foreground">
                   A number this model needs is not set, so this version gives no commission line. Record a new version with it.
@@ -122,18 +140,26 @@ function sortedContracts(rows: Contract[] | undefined): Contract[] {
   return [...(rows ?? [])].sort((a, b) => (firstStart(b) ?? "").localeCompare(firstStart(a) ?? ""));
 }
 
+// design/finance.md §8's order; Plan, Servers, Releases and Transactions are read only (PR F7b)
 const TABS: { value: FinanceTab; label: string }[] = [
   { value: "contract", label: "Contract" },
+  { value: "plan", label: "Plan" },
+  { value: "servers", label: "Servers" },
+  { value: "releases", label: "Releases" },
+  { value: "transactions", label: "Transactions" },
   { value: "invoices", label: "Invoices" },
   { value: "payments", label: "Payments" },
 ];
 
 /**
  * A client's finance page (Finance > Contracts > the client, or Finance on the client's sheet), laid out as the Deal
- * CRM's lead profile: the header, then the Contract, Invoices and Payments tabs (PR F7a; Plan, Servers, Releases and
- * Transactions come with F7b). The tab is in the address (`?tab=`), never in browser storage. Each tab is shown only to
- * a reader of its API: Contract and Invoices to finance.view or finance.manage, Payments to finance.view or
- * finance.record_payment. A page of its own rather than a tab of the client sheet: the sheet is the client readers',
+ * CRM's lead profile: the header, then the Contract, Plan, Servers, Releases, Transactions, Invoices and Payments tabs
+ * (PR F7a; the read-only Plan, Servers, Releases and Transactions with F7b). The tab is in the address (`?tab=`), never
+ * in browser storage. Each tab is shown only to a reader of its API: Contract, Plan and Invoices to finance.view or
+ * finance.manage, Payments to finance.view or finance.record_payment, Transactions to either, Servers to the servers'
+ * readers, Releases to them, to a release reader (releases.view alone, §8) or to a deployments reader who reads
+ * clients too (decision 21: the finance page grants nothing there). A page of its own rather than a tab of the client
+ * sheet: the sheet is the client readers',
  * and a finance role needs no client permission (design/finance.md §7.1). Its business numbers link shows only with
  * clients.business_metrics, as the sheet's does. The route stays `/finance/contracts/:clientId`, so every earlier link
  * still lands here, on the Contract tab.
@@ -147,7 +173,19 @@ export function ClientFinancePage() {
   const readsFinance = financeReaders.some((key) => hasPermission(me, key));
   const readsPayments = paymentReaders.some((key) => hasPermission(me, key));
   const readsClient = clientReaders.some((key) => hasPermission(me, key));
-  const tabs = TABS.filter((tab) => (tab.value === "payments" ? readsPayments : readsFinance));
+  const readsServers = serverReaders.some((key) => hasPermission(me, key));
+  const readsReleases = releaseReaders.some((key) => hasPermission(me, key));
+  const readsDeployments = readsClient && deployReaders.some((key) => hasPermission(me, key));
+  const reads: Record<FinanceTab, boolean> = {
+    contract: readsFinance,
+    plan: readsFinance,
+    servers: readsServers,
+    releases: readsServers || readsReleases || readsDeployments,
+    transactions: readsFinance || readsPayments,
+    invoices: readsFinance,
+    payments: readsPayments,
+  };
+  const tabs = TABS.filter((tab) => reads[tab.value]);
   const wanted = params.get("tab");
   const tab = tabs.find((candidate) => candidate.value === wanted)?.value ?? tabs[0]?.value ?? "contract";
 
@@ -183,12 +221,33 @@ export function ClientFinancePage() {
         )}
       </div>
       <Tabs value={tab} onValueChange={choose}>
-        <TabsList aria-label="Finance sections" className={DETAIL_TAB_LIST}>
+        {/* seven tabs: on a phone they wrap onto a second line rather than run off the screen */}
+        <TabsList aria-label="Finance sections" className={cn(DETAIL_TAB_LIST, "h-auto flex-wrap gap-x-5 gap-y-3 space-x-0")}>
           {tabs.map((item) => <TabsTrigger key={item.value} value={item.value} className={DETAIL_TAB}>{item.label}</TabsTrigger>)}
         </TabsList>
         {readsFinance && (
           <TabsContent value="contract" className="bg-white rounded-lg p-6">
             <ContractTab clientId={clientId} name={name} canManage={canManage} />
+          </TabsContent>
+        )}
+        {reads.plan && (
+          <TabsContent value="plan" className="bg-white rounded-lg p-6">
+            <PlanTab clientId={clientId} />
+          </TabsContent>
+        )}
+        {reads.servers && (
+          <TabsContent value="servers" className="bg-white rounded-lg p-6">
+            <ServersTab clientId={clientId} />
+          </TabsContent>
+        )}
+        {reads.releases && (
+          <TabsContent value="releases" className="bg-white rounded-lg p-6">
+            <ReleasesTab clientId={clientId} readsServers={readsServers} readsRunning={readsServers || readsReleases} readsDeployments={readsDeployments} />
+          </TabsContent>
+        )}
+        {reads.transactions && (
+          <TabsContent value="transactions" className="bg-white rounded-lg p-6">
+            <TransactionsTab clientId={clientId} readsInvoices={readsFinance} readsPayments={readsPayments} />
           </TabsContent>
         )}
         {readsFinance && (

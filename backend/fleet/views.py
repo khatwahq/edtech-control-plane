@@ -13,6 +13,7 @@ server: they are archived and restored.
 | ``/api/clients/<id>/pin/`` | | clients.manage (+ a release reader to set one) | |
 | ``/api/clients/choices/`` | any client or server reader | | |
 | ``/api/clients/<id>/business-source/`` | | servers.manage | |
+| ``/api/clients/<id>/running/`` | a server or release reader: the release each server in service runs (read only) | | |
 | ``/api/servers/`` | servers.view, servers.manage or servers.set_host_key | servers.manage (create) | |
 | ``/api/servers/<id>/`` | servers.view, servers.manage or servers.set_host_key | | servers.manage |
 | ``/api/servers/<id>/archive/``, ``restore/`` | | servers.manage | |
@@ -39,11 +40,21 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rbac import services as rbac
+from releases.models import RELEASE_READERS
 
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import CLIENT_READERS, IN_SERVICE_SERVERS, SERVER_READERS, Client, ClientContact, MaintenanceWindow, Server
+from .models import (
+    CLIENT_READERS,
+    IN_SERVICE_SERVERS,
+    SERVER_READERS,
+    Client,
+    ClientContact,
+    MaintenanceWindow,
+    Server,
+    attention,
+)
 
 
 class Pages(PageNumberPagination):
@@ -313,6 +324,53 @@ class ClientChoicesView(APIView):
             {
                 "results": s.ClientChoiceSerializer(rows[:CHOICES_CAP], many=True).data,
                 "truncated": len(rows) > CHOICES_CAP,
+            }
+        )
+
+
+class ClientRunningView(APIView):
+    """What runs on a client's servers (the client finance page's Releases tab, PR F7b; design/finance.md §8): for each
+    of its servers that is not archived or decommissioned, its label and the release recorded as running on it (id,
+    tag, when it was recorded, ``attention``). Read only. Open to a server reader (through ``for_user``) and to a
+    release reader: ``releases.view`` alone may see which release runs where (Supervisor, 15 Dec 21:25), and nothing
+    else of a server (no address, plan, cost or notes) and nothing of the client (no name)."""
+
+    readers = (*SERVER_READERS, *RELEASE_READERS)
+    http_method_names = ["get", "head", "options"]
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*self.readers)]
+
+    def get(self, request, pk):
+        # guard: unscoped-ok: whether the client named exists; every reader here reads with scope all
+        if not Client.objects.filter(pk=pk).exists():
+            raise NotFound
+        held = rbac.effective_permissions(request.user)
+        server_key = next((key for key in SERVER_READERS if key in held), None)
+        # guard: unscoped-ok: a release reader (scope all) reads only each server's label and its release
+        unscoped = Server.objects.all()
+        servers = Server.objects.for_user(request.user, server_key) if server_key is not None else unscoped
+        rows = (
+            servers.filter(client_id=pk, archived_at__isnull=True)
+            .exclude(status=Server.Status.DECOMMISSIONED)
+            .select_related("installed_release")
+            .order_by("label")
+        )
+        return Response(
+            {
+                "results": [
+                    {
+                        "server": {"id": str(row.pk), "label": row.label},
+                        "release": (
+                            {"id": str(row.installed_release_id), "tag": row.installed_release.tag}
+                            if row.installed_release_id
+                            else None
+                        ),
+                        "recorded_at": row.installed_recorded_at,
+                        "attention": attention(row.installed_release) if row.installed_release_id else None,
+                    }
+                    for row in rows[:200]
+                ]
             }
         )
 
