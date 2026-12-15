@@ -58,7 +58,8 @@ export const REFUSAL_TEXT: Record<string, string> = {
   first_gated_not_needed: "This release gates no module, so its first deploy needs no features file. Request a plain deployment.",
   not_fresh:
     "This server is not fresh: it runs, ran or was sent a release or a features file, or its dry-run did not say it " +
-    "is fresh. A first deploy with a features file is only for a server that has never run a release.",
+    "is fresh. A first deploy with a features file is only for a server that has never run a release. Use the " +
+    "normal deploy; the features file is then delivered as usual.",
   first_gated_file_not_shippable:
     "The client has no features file that can ship with a first deploy: its newest file must be signed by the " +
     "active key, not failed, superseded or a key rotation's, not a suspension, with 10 or more days left.",
