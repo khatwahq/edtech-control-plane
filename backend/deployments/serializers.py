@@ -60,7 +60,8 @@ class DeploymentSerializer(StrictModelSerializer):
             "reconciles", "stage", "state", "requested_by", "reason",
             "approval_rule", "from_version", "expected_version", "dry_run_at", "dry_run_result", "confirm_until",
             "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
-            "finished_at", "verify_until", "settled_at", "pull_access_revoked", "created_at",
+            "finished_at", "verify_until", "settled_at", "pull_access_revoked", "backup_unverified_no_agent",
+            "created_at",
         ]  # fmt: skip
         read_only_fields = fields
 

@@ -6,6 +6,16 @@ import type { Severity } from "@/components/ui/severity";
  * backend/remote/, and fails when a code there has no sentence here.
  */
 
+/**
+ * The pre-checks' warnings (backend deployments.prechecks WARNINGS): a deployment with one goes ahead, and the deploy
+ * dialog shows it on the server it concerns (the client's deployments answer, `server_warnings`).
+ */
+export const WARNING_TEXT: Record<string, string> = {
+  backup_unverified_no_agent:
+    "This server has no monitoring agent yet, so the panel cannot see its nightly backups. deploy.sh takes its own " +
+    "backup before it changes anything.",
+};
+
 /** Why a deployment was refused or stopped before anything ran on the server (or why a request was not accepted). */
 export const REFUSAL_TEXT: Record<string, string> = {
   // the client (decision 23)
