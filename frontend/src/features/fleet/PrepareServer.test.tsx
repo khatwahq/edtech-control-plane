@@ -65,8 +65,13 @@ async function openPrepare(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "fresh-box" }));
   const sheet = within(await screen.findByRole("dialog", { name: "fresh-box" }));
   await user.click(await sheet.findByRole("button", { name: "Prepare server" }));
-  return within(await screen.findByRole("dialog", { name: "Prepare fresh-box" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Prepare fresh-box" }));
+  // the state has arrived: one of the steps is shown (a slow runner may still be loading it)
+  await waitFor(() => expect(dialog.queryAllByText(STEP_MARKS).length).toBeGreaterThan(0));
+  return dialog;
 }
+
+const STEP_MARKS = /^(1\. Add the panel|Confirm the server|Run the setup$|Reading the server|Running the setup|Removing the panel|.* is prepared\.$|The prepare failed\.$|The setup worked)/;
 
 describe("Prepare server", () => {
   it("is offered to an Owner only, on a planned or provisioned server", async () => {
