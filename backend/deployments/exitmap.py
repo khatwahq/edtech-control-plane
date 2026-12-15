@@ -26,6 +26,12 @@ The map, by deploy.sh's exit status and its result line (``{"step":"result","sta
 | 126 | (dispatcher refused, no result line) | ``failed_nothing_changed`` | critical |
 | 130 | (no result line) before a ``switch`` step | ``failed_nothing_changed`` | warning |
 | 130 after a switch; a lost session; no result line; a result that disagrees; other | | ``unknown`` | critical |
+
+**Fresh** (GAP 11b; docs/design/first-gated-deploy.md §3 (4); platform PR 197): deploy.sh adds
+``"fresh": true|false`` to every result line. A server is fresh in the server's own word only when a dry-run's result
+line has ``dry_run: true``, ``exit_code: 0`` and ``fresh: true``, each a strict JSON value (``fresh_dry_run``): a
+missing ``fresh`` (an older deploy.sh), a string, a number or null is **not** fresh (fail closed). ``previous`` is kept
+as information only and is never a freshness signal.
 """
 
 from __future__ import annotations
@@ -70,7 +76,7 @@ class Step:
 @dataclass
 class Parsed:
     steps: list[Step] = field(default_factory=list)
-    result: dict | None = None  # status, exit_status, version, previous (validated values only)
+    result: dict | None = None  # status, exit_status, version, previous, dry_run, fresh (validated values only)
     in_progress: bool = False  # the result names a corrupt in_progress marker (exit 4: a human decides)
     digest: str = ""
 
@@ -107,7 +113,9 @@ def parse(lines: list[str]) -> Parsed:
                 "status": status[:32],
                 "exit_status": _int(data.get("exit_code")),
                 "version": _version(data.get("version")),
-                "previous": _version(data.get("previous")),
+                "previous": _version(data.get("previous")),  # information only: never a freshness signal
+                "dry_run": data.get("dry_run") is True,  # strict booleans: anything but JSON true is False
+                "fresh": data.get("fresh") is True,
             }
             output = data.get("output")
             parsed.in_progress = isinstance(output, str) and "in_progress" in output
@@ -168,6 +176,20 @@ def map_run(exit_status: int | None, lost: bool, parsed: Parsed) -> Mapped:
     if exit_status == 21 and status in ("rollback_failed",):
         return Mapped("needs_human", "rollback_failed", CRITICAL)
     return _unknown("unexpected_exit")
+
+
+def fresh_dry_run(exit_status: int | None, lost: bool, parsed: Parsed) -> bool:
+    """The server's own word that it has never run a release (the 4th freshness signal): the process ended 0, not
+    lost, and its result line says ``dry_run: true``, ``exit_code: 0`` and ``fresh: true``. Anything else is False."""
+    result = parsed.result
+    return (
+        not lost
+        and exit_status == 0
+        and result is not None
+        and result["dry_run"] is True
+        and result["exit_status"] == 0
+        and result["fresh"] is True
+    )
 
 
 @dataclass(frozen=True)

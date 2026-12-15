@@ -51,6 +51,8 @@ export interface Deployment {
   pull_access_revoked: boolean | null;
   /** It went ahead with the pre-checks' warning backup_unverified_no_agent (a server without the monitoring agent). */
   backup_unverified_no_agent: boolean;
+  /** GAP 11b: the features file this first deploy of a fresh server ships (installed right after it), or null. */
+  first_gated_file: string | null;
   created_at: string;
   /** In the one-deployment answer only. */
   steps?: DeploymentStep[];
@@ -87,6 +89,10 @@ export interface DeployRequest {
   release: string;
   servers: string[];
   reason: string;
+  /** GAP 11b, an Owner only: the client's signed features file shipped with this first deploy of a fresh server. */
+  first_gated_file?: string;
+  /** With first_gated_file: the client's slug, typed. */
+  confirm?: string;
 }
 
 const id = (value: string) => encodeURIComponent(value);

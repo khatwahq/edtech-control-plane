@@ -2,7 +2,9 @@
 
 | Route | GET | POST |
 | --- | --- | --- |
-| ``/api/clients/<id>/deployments/`` | the client's jobs, newest first | request a job (step-up ``deploy.request``) |
+| ``/api/clients/<id>/deployments/`` | the client's jobs, newest first | request a job (step-up ``deploy.request``; an
+Owner's first deploy of a fresh server with its features file: ``first_gated_file`` and ``confirm``, step-up
+``deploy.first_gated``) |
 | ``/api/deployments/`` | the newest deployments the reader may see | |
 | ``/api/deployments/<id>/`` | one deployment with its parsed steps | |
 | ``/api/deployments/<id>/confirm/`` | | the requester confirms, typing the slug (step-up ``deploy.confirm``) |
@@ -119,6 +121,7 @@ class ClientJobsView(_View):
         client = self._client(request, pk)
         job = services.request(
             request.user, client, release_id=data["release"], server_ids=data["servers"], reason=data["reason"],
+            first_gated_file_id=data.get("first_gated_file"), confirm_slug=data.get("confirm", ""),
             request=request._request,
         )  # fmt: skip
         return Response(_job_data(request.user, [job])[0], status=status.HTTP_202_ACCEPTED)

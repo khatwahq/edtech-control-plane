@@ -45,6 +45,21 @@ A user with `deploy.uat` (client `stage = uat`, or a first deploy of a client th
 | server health | `health_state ≠ down`, detailed probe < 10 min old, version = `current_version` | not applicable (nothing runs); the bootstrap verification (§4 step 7) passed < 7 days ago |
 | backup | an ok nightly signal ≤ 26 h old (§9). Not required in the first 26 h after `ready_at`: deploy.sh's own pre-deploy backup covers that window. A server **without the agent** (no health row, or the agent never reported) has no backup the panel can see: not refused, but warned (`backup_unverified_no_agent`, in the deploy dialog), the deployment keeps it (its page shows the backup line as a warning, not a pass) and the run's `deployment.started` event records it. A server with the agent and no fresh backup is refused | not applicable: no data yet; deploy.sh still makes its pre-deploy backup. A server without the agent shows the same warning |
 
+**Features file** (design/phase-3.md §3.8 item 5): a release that gates modules needs the client's newest confirmed
+file with 10 or more days left (`features_file_not_confirmed`). **The first gated deploy of a fresh server**
+([design/first-gated-deploy.md](design/first-gated-deploy.md), GAP 11b): only a server that runs a release can
+confirm a file, so an Owner may ship the client's signed file with the first deploy of a fresh server (one server,
+the client's slug typed, step-up `deploy.first_gated`). That row is then replaced by: `owner_required`; `not_fresh`
+(the server is `provisioned` with no installed release, its agent's last report has no `release` key at all, none of
+its deployments ever ran and no delivery to it ever reached the installer; and its dry-run's result line says
+`dry_run: true`, `exit_code: 0` and `fresh: true`, strict booleans, or the dry-run ends `not_fresh`); and
+`first_gated_file_not_shippable` (the client's newest file, signed or delivered, signed by the active key, not a
+rotation's pair, no `suspended_mode`, 10 or more days left). The deploy dialog offers it only when the refusal says
+`first_gated_available`. Right after the run ends `deployed`, the ssh-worker installs the file in the same job
+(`features install`, a `first_deploy` delivery); an install that does not confirm is a critical alert ("deployed,
+gated modules OFF") and the deployment still verifies normally. A delivery to a server with no release is refused
+before SSH (`server_has_no_release`).
+
 A reconcile re-run (§2.4) runs the permission, release and support-policy rows again (a release withdrawn, under an
 integrity alert, no longer mirrored for the client or now above the pin is refused) and the server's own checks
 (state, host key, SSH key); it skips the version, migrations, health, backup and features rows (deployments.prechecks

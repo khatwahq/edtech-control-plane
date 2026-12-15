@@ -14,11 +14,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { formatInstantDay } from "@/lib/datetime";
 import { fieldErrors } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
 import { type ClientDetail, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { ELIGIBILITY_TEXT, SERVER_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
 
 import { REFUSAL_TEXT, WARNING_TEXT } from "./codes";
 import { type EligibleRelease, useRequestDeploymentMutation } from "./deploymentsApi";
+import { FirstGatedDialog, FirstGatedOption } from "./FirstGatedDialog";
 import { deployErrorText } from "./logic";
 
 const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
@@ -60,7 +62,12 @@ function DeployForm({ client, releases, warnings, onDone }: {
   const [reason, setReason] = useState("");
   const [send, sending] = useRequestDeploymentMutation();
   const [error, setError] = useState<unknown>(null);
+  const [firstGatedOpen, setFirstGatedOpen] = useState(false);
   const fields = fieldErrors(error);
+  // GAP 11b: the API offers an Owner's first deploy with the client's features file on this refusal only
+  const offer = (error as ApiError | null)?.code === "features_file_not_confirmed" && (error as ApiError).first_gated_available
+    ? (error as ApiError).first_gated ?? null
+    : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -140,6 +147,22 @@ function DeployForm({ client, releases, warnings, onDone }: {
       </Field>
       <FormError message={fields.reason?.join(" ")} />
       <FormError message={error && !fields.reason ? deployErrorText(error) : null} />
+      {offer && (
+        <>
+          <FirstGatedOption onChoose={() => setFirstGatedOpen(true)} />
+          <FirstGatedDialog
+            client={client}
+            offer={offer}
+            reason={reason.trim()}
+            open={firstGatedOpen}
+            onOpenChange={setFirstGatedOpen}
+            onDone={(deploymentId) => {
+              setFirstGatedOpen(false);
+              onDone(deploymentId);
+            }}
+          />
+        </>
+      )}
       <DialogFooter>
         <Button type="submit" disabled={sending.isLoading || !release || !chosen.length || !reason.trim()}>
           Request deployment

@@ -40,7 +40,8 @@ function deployment(fields: Partial<Deployment> = {}): Deployment {
     from_version: "v1.0.0", expected_version: "", dry_run_at: "2026-12-08T09:55:00Z", dry_run_result: "dry_run_ok",
     confirm_until: "2026-12-08T10:25:00Z", confirmed_at: null, exit_status: null, lost: false, result: "",
     running_version: "", refusal: "", started_at: null, finished_at: null, verify_until: null, settled_at: null,
-    pull_access_revoked: null, backup_unverified_no_agent: false, created_at: "2026-12-08T09:54:00Z", steps: DRY_STEPS,
+    pull_access_revoked: null, backup_unverified_no_agent: false, first_gated_file: null, created_at: "2026-12-08T09:54:00Z",
+    steps: DRY_STEPS,
     ...fields,
   };
 }
@@ -200,6 +201,81 @@ describe("Deploy on a client", () => {
     await user.type(dialog.getByRole("textbox", { name: "Reason" }), "monthly update");
     await user.click(dialog.getByRole("button", { name: "Request deployment" }));
     expect(await dialog.findByText("The server has no successful nightly backup in the last 26 hours.")).toBeInTheDocument();
+  });
+
+  it("offers an Owner's first deploy with the features file when the API says so, with the slug and a fresh code", async () => {
+    const user = userEvent.setup();
+    const bodies: Record<string, unknown>[] = [];
+    const proofs: unknown[] = [];
+    let proven = false;
+    let plain = 0;
+    const offer = {
+      file: "f1", version: 1800000000, sha256_prefix: "0123456789ab", modules: ["lecture_chapters"],
+      expires_at: "2027-01-14T10:00:00Z", server: "s1", server_label: "server-one", release: "r2", tag: "v1.2.0",
+    };
+    const { router } = renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") {
+        proofs.push(await request.json());
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/clients/c1/deployments/" && request.method === "POST") {
+        const body = await request.json() as Record<string, unknown>;
+        if (!body.first_gated_file) plain += 1;
+        if (!body.first_gated_file) return apiError(409, "features_file_not_confirmed", { first_gated_available: true, first_gated: offer });
+        if (!proven) return apiError(403, "step_up_required", { purpose: "deploy.first_gated" });
+        bodies.push(body);
+        return Response.json({ id: "j1", deployments: [deployment({ kind: "first", state: "dry_running", steps: undefined })] }, { status: 202 });
+      }
+      if (url.pathname === "/api/deployments/d1/") return Response.json(deployment({ kind: "first", state: "dry_running", steps: [] }));
+      return undefined;
+    }));
+    const dialog = await openDeployDialog(user);
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Release" }), /^v1\.2\.0/);
+    await user.click(await dialog.findByRole("checkbox", { name: /server-one/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "first deploy");
+    await user.click(dialog.getByRole("button", { name: "Request deployment" }));
+    expect(await dialog.findByText(/the client has no confirmed features file/)).toBeInTheDocument();
+    await user.click(await dialog.findByRole("button", { name: "First deploy with features file" }));
+    const gated = within(await screen.findByRole("dialog", { name: "First deploy with features file" }));
+    expect(gated.getByText("This server has never run a release. Gated modules stay OFF until the file is installed, " +
+      "right after the deploy.")).toBeInTheDocument();
+    expect(gated.getByText(/Version 1800000000/)).toHaveTextContent("Version 1800000000 · sha256 0123456789ab…");
+    expect(gated.getByText("14 Jan 2027")).toBeInTheDocument();
+    const submit = gated.getByRole("button", { name: "Request first deploy" });
+    expect(submit).toBeDisabled();
+    await user.type(gated.getByRole("textbox", { name: "Type client-a to confirm" }), "client-b");
+    expect(submit).toBeDisabled();
+    await user.clear(gated.getByRole("textbox", { name: "Type client-a to confirm" }));
+    await user.type(gated.getByRole("textbox", { name: "Type client-a to confirm" }), "client-a");
+    await user.click(submit);
+    const stepUp = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    expect(stepUp).toHaveTextContent("Deploy a fresh server for the first time with its features file");
+    // the dialog's submit never reaches the deploy form around it: no second plain request, the slug still typed
+    expect(plain).toBe(1);
+    expect(gated.getByRole("textbox", { name: "Type client-a to confirm", hidden: true })).toHaveValue("client-a");
+    await user.type(within(stepUp).getByLabelText("Authenticator code"), "123456");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/deployments/d1"));
+    expect(proofs).toEqual([{ purpose: "deploy.first_gated", code: "123456" }]);
+    expect(bodies).toEqual([{ release: "r2", servers: ["s1"], reason: "first deploy", first_gated_file: "f1", confirm: "client-a" }]);
+  });
+
+  it("does not offer the first deploy with the features file when the API does not", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, (request, url) => {
+      if (url.pathname === "/api/clients/c1/deployments/" && request.method === "POST") {
+        return apiError(409, "features_file_not_confirmed", { first_gated_available: false });
+      }
+      return undefined;
+    }));
+    const dialog = await openDeployDialog(user);
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Release" }), /^v1\.2\.0/);
+    await user.click(await dialog.findByRole("checkbox", { name: /server-one/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "first deploy");
+    await user.click(dialog.getByRole("button", { name: "Request deployment" }));
+    expect(await dialog.findByText(/the client has no confirmed features file/)).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "First deploy with features file" })).toBeNull();
   });
 
   it("warns on a server without the monitoring agent, and the request still goes ahead", async () => {

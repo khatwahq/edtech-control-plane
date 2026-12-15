@@ -25,8 +25,18 @@ rotation file with its first new-key file in one call is not agreed with the pla
 
 **Pre-checks** (``check_delivery``, again in the ssh-worker before it connects): the client is not archived; the
 server is the client's and in service; its host key is pinned; no host hold; an ``edtech-ops`` key; no other active
-deployment or delivery on the server. The file is the client's newest, not failed or superseded, and not a rotation's
-paired file.
+deployment or delivery on the server; the server runs a release (``server_has_no_release`` otherwise, for a person and
+for the tick: the platform's installer verifies inside the running image, so a server with none would refuse the file
+and could fail the very file its first gated deploy must ship). The file is the client's newest, not failed or
+superseded, and not a rotation's paired file.
+
+**The first gated deploy** (GAP 11b, docs/design/first-gated-deploy.md §4 steps 6-8): right after a first deploy of a
+fresh server ends ``deployed``, the ssh-worker, still in the deployment's job, creates and runs one ``first_deploy``
+delivery of the deployment's ``first_gated_file`` (``create_first_deploy``). It is the one delivery the busy rule and
+the "no release" rule let through (its server's release is the one just deployed, not recorded yet). Its end is
+recorded on the deployment too (``deployment.first_gated_finished``); anything but a confirmation opens the critical
+``deployment.first_gated_features_failed`` ("deployed, gated modules OFF"): the Owner retries with a normal delivery,
+which works now that the server runs a release.
 
 **The file's state** (``features.FeatureFile``): ``delivered`` once a delivery reached its server's installer;
 ``confirmed`` once every server of the client in service has confirmed it (older files of the client become
@@ -75,7 +85,7 @@ from rbac import services as rbac
 
 from . import prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden
-from .models import DeliveryEvent, Deployment, FeatureDelivery
+from .models import DeliveryEvent, DeployEvent, Deployment, FeatureDelivery
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +121,7 @@ MISMATCH_ALERT = "features.file_mismatch"
 RENEWAL_ALERT = "features.renewal_not_confirmed"
 EXPIRED_ALERT = "features.expired"
 RENEWAL_CAUSES = ("10_days", "3_days", "expired")
+FIRST_GATED_ALERT = "deployment.first_gated_features_failed"  # GAP 11b: deployed, gated modules OFF (critical)
 
 
 # --- the result line, read (pure functions) -------------------------------------------------------------------------
@@ -252,12 +263,18 @@ def check_file(file: FeatureFile) -> None:
 
 
 def check_delivery(client: Client, server: Server, *, delivery: FeatureDelivery | None = None) -> None:
-    """The pre-checks of one delivery (the module's docstring), with the deploy engine's stable codes."""
+    """The pre-checks of one delivery (the module's docstring), with the deploy engine's stable codes. A
+    ``first_deploy`` delivery is its deployment's own: that deployment is not busy for it, and its server's release is
+    the one that deployment just deployed."""
     if client.status == Client.Status.ARCHIVED:
         prechecks.refuse("client_archived")
     prechecks.check_channel(client, server)
+    linked = delivery.deployment_id if delivery is not None and delivery.trigger == T.FIRST_DEPLOY else None
+    if linked is None and not prechecks.known_version(server):
+        prechecks.refuse("server_has_no_release")
     # guard: unscoped-ok: the server's active deployments, for the one-job-per-server rule
-    if Deployment.objects.filter(server=server, state__in=Deployment.ACTIVE).exists():
+    deployments = Deployment.objects.filter(server=server, state__in=Deployment.ACTIVE)
+    if (deployments.exclude(pk=linked) if linked is not None else deployments).exists():
         prechecks.refuse("server_busy")
     # guard: unscoped-ok: the server's active deliveries, for the same rule
     active = FeatureDelivery.objects.filter(server=server, state__in=FeatureDelivery.ACTIVE)
@@ -362,6 +379,11 @@ def _lock_client(pk) -> Client:
     if client is None:
         raise Conflict("The client no longer exists.", "not_found")
     return client
+
+
+def lock_file(pk) -> FeatureFile:
+    """``_lock_file`` for the deploy engine's first gated deploy (``services.start_first_gated_delivery``)."""
+    return _lock_file(pk)
 
 
 def _lock_file(pk) -> FeatureFile:
@@ -574,6 +596,8 @@ def _finish(row: FeatureDelivery, file: FeatureFile, mapped: Mapped, *, outcome)
         _confirm(row, file, via="installer")
     elif row.trigger in (T.RENEWAL, T.RENEWAL_RETRY):
         _event(row, "features.renewal_failed", _details(row, file, result=row.result), outcome=audit.REFUSED)
+    if row.trigger == T.FIRST_DEPLOY:
+        _first_gated_finished(row.deployment_id, file, delivery=row, state=row.state, result=row.result)
 
 
 def _may_hold(file: FeatureFile, server_id) -> bool:
@@ -650,6 +674,77 @@ def _confirm(row: FeatureDelivery, file: FeatureFile, *, via: str) -> None:
     _event(row, "features.file_confirmed", _details(row, file, via=via, file_state=file.state))
     if whole and file.request.kind in (SigningRequest.Kind.RENEWAL,):
         _event(row, "features.file_renewed", _details(row, file, expires_at=file.expires_at.isoformat()))
+
+
+# --- the first gated deploy's install (GAP 11b; the ssh-worker, in the deployment's job) ----------------------------
+
+
+def _first_gated_finished(deployment_id, file: FeatureFile, *, delivery: FeatureDelivery | None, state: str,
+                          result: str) -> None:  # fmt: skip
+    """The deployment's ``deployment.first_gated_finished`` outbox row (``DeployEvent``, chained by
+    ``services.chain_events``): ids, the version, the sha256, the delivery's state and result, the file's state; never
+    the file's bytes or its signature. Anything but a confirmation carries the critical alert."""
+    # guard: unscoped-ok: the deployment the delivery installs the file of (a system read)
+    deployment = Deployment.objects.select_related("release", "server", "client").get(pk=deployment_id)
+    confirmed = state == D.CONFIRMED
+    action = "deployment.first_gated_finished"
+    details = {
+        "job_id": str(deployment.job_id), "server_id": str(deployment.server_id), "tag": deployment.release.tag,
+        "file_id": str(file.pk), "version": file.version, "sha256": file.sha256,
+        "delivery_id": str(delivery.pk) if delivery is not None else None, "state": state, "result": result,
+        "file_state": file.state,
+    }  # fmt: skip
+    alert = ("", "", "")
+    if not confirmed and result != "not_deployed":
+        alert = (
+            FIRST_GATED_ALERT,
+            Severity.CRITICAL,
+            f"Release {deployment.release.tag} was deployed to server {deployment.server.label} "
+            f"({deployment.client.name}), but its features file version {file.version} was not installed ({result}): "
+            "gated modules are OFF. Deliver the file again from the client's features file page.",
+        )
+    DeployEvent.objects.create(  # guard: unscoped-ok: the ssh-worker's own outbox row (a system write)
+        action=action,
+        deployment=deployment,
+        outcome=audit.SUCCESS if confirmed else audit.REFUSED,
+        details=audit.clean_details(action, details, audit.SUCCESS if confirmed else audit.REFUSED),
+        alert_kind=alert[0],
+        alert_severity=alert[1],
+        alert_text=alert[2][:500],
+    )
+    transaction.on_commit(_send_deploy_chain)
+
+
+def _send_deploy_chain() -> None:
+    from . import tasks
+
+    try:
+        tasks.chain_events.delay()
+    except Exception:  # beat chains it within a minute
+        logger.warning("could not queue chain_events; beat will chain the deploy events")
+
+
+def create_first_deploy(deployment: Deployment, file: FeatureFile, server: Server) -> FeatureDelivery | None:
+    """Right after ``deployment`` (a first gated deploy) ended ``deployed``: its one ``first_deploy`` delivery of
+    ``file``, ``queued``, for the ssh-worker to claim at once in the same job. Called with the client, the file, the
+    server and the deployment locked, in that order (``services.start_first_gated_delivery``). None when it exists
+    already (a redelivered task) or the deployment did not deploy (``deployment.first_gated_finished`` says so,
+    once)."""
+    # guard: unscoped-ok: whether this deployment's delivery exists already (a system read)
+    if FeatureDelivery.objects.filter(deployment=deployment).exists():
+        return None
+    if deployment.state != Deployment.State.VERIFYING or deployment.result not in ("deployed",):
+        # guard: unscoped-ok: whether the not-started end was recorded already (a system read)
+        done = DeployEvent.objects.filter(deployment=deployment, action=DeployEvent.Action.FIRST_GATED_FINISHED)
+        if not done.exists():
+            _first_gated_finished(deployment.pk, file, delivery=None, state="not_started", result="not_deployed")
+        return None
+    try:
+        with transaction.atomic():
+            return _create(file, server, T.FIRST_DEPLOY, actor=deployment.job.requested_by, deployment=deployment)
+    except IntegrityError:  # another delivery holds the server: nothing ran; recorded, with the critical alert
+        _first_gated_finished(deployment.pk, file, delivery=None, state=D.REFUSED, result="server_busy")
+        return None
 
 
 # --- the default worker: chain the events, settle, deliver automatically, alert -------------------------------------

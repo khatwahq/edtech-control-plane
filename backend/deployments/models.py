@@ -6,6 +6,9 @@
   re-run aside, which has its own index).
 - ``DeploymentStep``: one JSON step line, parsed: the step name, its status, exit code and duration. **Never** its
   output text, and never a raw line.
+- ``Deployment.first_gated_file`` (GAP 11b, docs/design/first-gated-deploy.md): the client's signed features file a
+  first deploy of a fresh server ships, installed right after the deploy in the same ssh-worker job (an Owner, step-up
+  ``deploy.first_gated``). Set only on a ``first`` deployment (a check constraint) and write-once (a database trigger).
 - ``DeployEvent``: the ssh-worker's outbox (like ``fleet.SshEvent``): it has no ``DATA_KEK``, SMTP or Telegram, so it
   writes a row here and the default worker turns it into the audit event and the alert.
 
@@ -127,6 +130,11 @@ class Deployment(BaseModel):
     requester_session = models.ForeignKey(
         "accounts.UserSession", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # GAP 11b: the features file a first gated deploy ships (installed right after ``deployed``); kind ``first`` only,
+    # set when the row is created and never changed (the trigger of migration 0006)
+    first_gated_file = models.ForeignKey(
+        "features.FeatureFile", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
@@ -166,6 +174,10 @@ class Deployment(BaseModel):
             models.CheckConstraint(
                 condition=Q(kind="reconcile", reconciles__isnull=False) | (~Q(kind="reconcile") & Q(reconciles=None)),
                 name="deployments_reconcile_names_its_original",
+            ),
+            models.CheckConstraint(
+                condition=Q(first_gated_file__isnull=True) | Q(kind="first"),
+                name="deployments_first_gated_only_first",
             ),
         ]
 
@@ -209,6 +221,7 @@ class DeployEvent(BaseModel):
         STARTED = "deployment.started"
         FINISHED = "deployment.finished"
         PULL_REVOKED = "deployment.pull_password_revoked"
+        FIRST_GATED_FINISHED = "deployment.first_gated_finished"  # GAP 11b: the install after a first gated deploy
 
     action = models.CharField(max_length=40, choices=Action.choices)
     deployment = models.ForeignKey(Deployment, on_delete=models.PROTECT, related_name="+")
@@ -245,8 +258,10 @@ class FeatureDelivery(BaseModel):
     file on stdin (``remote.install_features``), like a deployment's run. ``trigger`` says who asked: a person
     (``manual``, ``features.sign`` and a step-up), the renewal (``renewal``, and ``renewal_retry`` every hour until it
     is confirmed) or the end of a signing hold (``hold_release``; for a suspend or un-suspend file, then
-    ``suspension_retry`` every hour until it is confirmed, PR 3i). Only the installer's one result line is kept, parsed
-    (``result``, ``reported_*``): never its raw output, never the file (``FeatureFile.content`` keeps it).
+    ``suspension_retry`` every hour until it is confirmed, PR 3i), or a first gated deploy (``first_deploy``, GAP 11b:
+    the ssh-worker installs the deployment's ``first_gated_file`` right after ``deployed``, linked by ``deployment``).
+    Only the installer's one result line is kept, parsed (``result``, ``reported_*``): never its raw output, never the
+    file (``FeatureFile.content`` keeps it).
 
     ``queued`` → ``running`` → ``confirmed`` (installed or unchanged with the expected version and sha256, or the
     server's report of that version after a lost session), ``refused`` (nothing installed: a pre-check, the channel, the
@@ -260,6 +275,7 @@ class FeatureDelivery(BaseModel):
         RENEWAL_RETRY = "renewal_retry"
         HOLD_RELEASE = "hold_release"
         SUSPENSION_RETRY = "suspension_retry"  # PR 3i: a suspend or un-suspend file, again every hour until confirmed
+        FIRST_DEPLOY = "first_deploy"  # GAP 11b: right after a first gated deploy, in the same ssh-worker job
 
     class State(models.TextChoices):
         QUEUED = "queued"
@@ -273,6 +289,8 @@ class FeatureDelivery(BaseModel):
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
     trigger = models.CharField(max_length=16, choices=Trigger.choices)
+    # GAP 11b: the first gated deployment this delivery installs the file of (trigger ``first_deploy`` only)
+    deployment = models.ForeignKey(Deployment, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
@@ -303,7 +321,17 @@ class FeatureDelivery(BaseModel):
                 fields=["server"],
                 condition=Q(state__in=["queued", "running"]),
                 name="deployments_one_active_delivery_per_server",
-            )
+            ),
+            models.CheckConstraint(
+                condition=(Q(trigger="first_deploy") & Q(deployment__isnull=False))
+                | (~Q(trigger="first_deploy") & Q(deployment__isnull=True)),
+                name="deployments_first_deploy_names_its_deployment",
+            ),
+            models.UniqueConstraint(
+                fields=["deployment"],
+                condition=Q(deployment__isnull=False),
+                name="deployments_one_first_deploy_delivery",
+            ),
         ]
 
     def __str__(self) -> str:

@@ -1,9 +1,11 @@
-# GAP 11b: the first gated deploy of a fresh server (status: proposed, 2026-12-10)
+# GAP 11b: the first gated deploy of a fresh server (status: accepted, 2026-12-15)
 
 Decision (Supervisor, 10 Dec 06:25): a server with no running release can take its first v1.3.0+ deploy from the
 panel, and the panel ships the client's signed features file with it: Owner only, step-up, audited, refused if the
 server reports any running version. Servers already running a release (v1.2.0) follow the deploy-day d12 order; this
-note gives them no new path. Docs only; references are to panel `main` and platform `main` unless a PR is named.
+note gives them no new path. References are to panel `main` and platform `main` unless a PR is named. Approved by the
+Supervisor (15 Dec 11:40) with the answers of §8; the freshness signal of §3 (4) was replaced by Platform PR 197
+(15 Dec 13:16). Built in the GAP 11b PR (`feat/first-gated-deploy`).
 
 ## 1. The problem
 
@@ -27,8 +29,10 @@ note gives them no new path. Docs only; references are to panel `main` and platf
   replaces it.
 - **Between the switch and the install, gated modules are OFF** ("No file = every signed feature OFF",
   `docs/SERVER_CONTRACT.md:181`). On a fresh server that is safe: there is no data and no user yet.
-- **The server tells us it is fresh.** deploy.sh sets `PREVIOUS=$CURRENT` after preflight (`deploy.sh:791`) and its
-  result line carries `"previous":"none"` when `.deploy/current_version` is empty (`deploy.sh:143`), dry-run included.
+- **The server tells us it is fresh.** Platform PR 197 adds an explicit `"fresh":true|false` to every deploy.sh result
+  line, dry-run included. `"previous":"none"` is **not** a freshness signal: an exit-0 dry-run can print it on a server
+  that IS running a release (an interrupted first deploy, a first deploy that failed after the switch, or a junk
+  `current_version`). `previous` is information only.
 - `features install` is a plain dispatch request (`scripts/server/edtech-ops-dispatch:46`); it needs only
   `current_version`, no `in_progress`, and the local image of that version (`FEATURES_INSTALL.md:77-85`). All three
   hold right after a healthy first deploy.
@@ -49,9 +53,10 @@ Panel signals, checked at request, confirm, run and again in the ssh-worker (`fr
    `ServerHealth.current.detail.release` exists in any form (a version, junk, or a `features` block).
 3. No `Deployment` of this server ever reached `running` (any kind, any outcome), and no `FeatureDelivery` to it ever
    reached the installer (`confirmed`, `refused` by the installer, `unknown`, mismatch).
-4. **The server's own word:** the dry-run's result line says `"previous":"none"`. `exitmap._version` turns "none" into
-   "" today (`exitmap.py:90-91, 110`), so the parser must keep the literal `none` apart from a missing or junk field.
-   Anything else ends the dry-run `dry_run_failed` / `not_fresh`.
+4. **The server's own word** (Platform PR 197, 15 Dec 13:16): a `step:"result"` line with `dry_run:true`,
+   `exit_code:0` **and** `fresh:true`, each a strict JSON value (`exitmap.fresh_dry_run`). A missing `fresh` (an older
+   deploy.sh) is **not** fresh: fail closed; so is a string (`"true"`), a number or null. `previous` stays information
+   only: never a freshness signal. Anything else ends the dry-run `dry_run_failed` / `not_fresh`.
 
 `ServerHealth.first_report_at` is **not** a freshness signal: an agent may report before any release (it is the backup
 grace only, `prechecks.py:151`). The last word is the server's: if deploy.sh finds a `current_version` at run time,
@@ -96,7 +101,8 @@ Panel (an Owner, on a fresh server, a release with `gating_keys` non-empty):
 - `delivery.py`: a delivery to a server with no release is refused before SSH (`server_has_no_release`), for persons
   and the tick (`_auto_files`, `delivery.py:806-817`). Otherwise an installer 40 could fail the very file the first
   gated deploy must ship (`_fail_if_on_no_server`, `delivery.py:598`). Trigger `first_deploy`; busy exception.
-- `exitmap.parse`: keep `previous == "none"` as its own value.
+- `exitmap.parse`: keep `fresh` as a strict boolean (Platform PR 197); missing or non-boolean is not fresh. `previous`
+  is information only.
 - Models: `Deployment.first_gated_file` (nullable FK, PROTECT); a check constraint: set only with kind `first`.
 - Step-up purpose `deploy.first_gated`; audit `deployment.first_gated_requested`, `deployment.first_gated_finished`,
   alert `deployment.first_gated_features_failed` (`audit/catalog.py:443-470`).
@@ -107,7 +113,7 @@ Panel (an Owner, on a fresh server, a release with `gating_keys` non-empty):
 
 | Threat | What stops it |
 | --- | --- |
-| A non-fresh server pretends to be fresh (lost agent report, a hand-cleared panel record) | Four signals, all needed; the server's own `previous: none` from the dry-run. If `current_version` exists at run time, deploy.sh runs its own gate with it and refuses 15 for any uncovered module with data. A server whose `current_version` was deleted by hand has a root-level problem the panel cannot see; the gate then passes, and data on gated modules would be OFF until the install a minute later (not lost: OFF hides, never deletes). |
+| A non-fresh server pretends to be fresh (lost agent report, a hand-cleared panel record) | Four signals, all needed; the server's own `fresh: true` from the dry-run (a missing or non-boolean `fresh` is not fresh). If `current_version` exists at run time, deploy.sh runs its own gate with it and refuses 15 for any uncovered module with data. A server whose `current_version` was deleted by hand has a root-level problem the panel cannot see; the gate then passes, and data on gated modules would be OFF until the install a minute later (not lost: OFF hides, never deletes). |
 | A stolen session uses the exception | Owner only, step-up `deploy.first_gated` used once, the typed slug, audit; the exception never covers `update` or a server with a release. |
 | Replay of the request or of the file | The step-up proof is single-use; the file id is pinned on the row and re-checked at every step; the server's floor refuses an older version (20) and an equal one that differs (21) (`FEATURES_INSTALL.md:215-221`). A second first-gated deploy to the same server is impossible: after step 5 it is not fresh. |
 | A stale file | Shippable only with 10+ days left, re-checked in the ssh-worker before SSH; the installer refuses `expired` (19). A file failed or superseded meanwhile is refused. |
@@ -119,23 +125,28 @@ Panel (an Owner, on a fresh server, a release with `gating_keys` non-empty):
 - prechecks: each §3 signal alone refuses; a junk `release` key refuses; kind `update`/`reconcile` never takes the
   exception; non-Owner, no step-up, a used step-up, a file with < 10 days, failed, superseded, a rotation pair, a
   `suspended_mode` file, another client's file.
-- exitmap: `previous` `none`, missing, junk, a version; dry-run with `previous: v1.2.0` ends `not_fresh`.
+- exitmap (Platform PR 197): `fresh` true, false, missing, `"true"` (a string), and a non-zero exit with `fresh:true`;
+  only the first is fresh. `previous` (`none`, a version) never decides. A first gated dry-run that is not fresh ends
+  `dry_run_failed` / `not_fresh`.
 - engine: run `deployed` then install `installed` makes the file `confirmed` and the next deploy passes the plain
   precheck; install refused (40, 19), lost, mismatch give the critical alert and a verified deployment; the busy
   exception covers only the linked delivery; the tick never delivers to a server with no release.
 - Remote: the in-process SSH server answers the deploy and then `features install` in one job.
 - Audit: the new events carry no token, file bytes or signature.
 
-## 8. Open questions
+## 8. Questions, answered (Supervisor, 15 Dec 11:40; item 4 by Platform, 15 Dec 13:16)
 
 1. A client with two servers, one fresh and one on v1.2.0: the file becomes `confirmed` only when both confirm
-   (`delivery.py:638`). Proposal: allowed; the v1.2.0 server confirms by the d12 order.
-2. A `live` client is still refused `live_gate_closed` (`prechecks.py:96-100`) until PR 3j. Is the fresh client
-   `uat` for this deploy, or does this wait for 3j?
-3. Should step 6 wait for the deployment's `verified` (the agent's report, up to 10 min) instead of deploy.sh's
-   `deployed`? Proposal: no; the installer's own checks (`current_version`, no `in_progress`, the running image)
-   are stricter.
-4. Platform: please confirm `"previous":"none"` on a dry-run with empty `current_version` is contract
-   (DEPLOY_SCRIPT.md shows `previous` only for a real run, line 148). No code change asked.
+   (`delivery.py:638`). **Answer: allowed; the v1.2.0 server confirms by the d12 order.** (A person's delivery is
+   refused `server_has_no_release` while the fresh server is among its targets: deploy the fresh server first; its
+   confirmation then excludes it from the next delivery, which goes to the v1.2.0 server only.)
+2. A `live` client is still refused `live_gate_closed` (`prechecks.py:96-100`) until PR 3j. **Answer: the fresh client
+   deploys while `uat`; `live_gate_closed` is unchanged.**
+3. Should step 6 wait for the deployment's `verified` instead of deploy.sh's `deployed`? **Answer: no; install on
+   `deployed`.** The installer's own checks (`current_version`, no `in_progress`, the running image) are stricter.
+4. ~~Platform: confirm `"previous":"none"` on a dry-run with empty `current_version` is contract.~~ **Replaced by
+   Platform PR 197:** `previous:"none"` is not a freshness signal (an exit-0 dry-run can print it on a server that IS
+   running a release). deploy.sh adds `"fresh":true|false` to every result line, and the 4th signal is exactly a
+   `step:"result"` line with `dry_run:true`, `exit_code:0` and `fresh:true` (§3 (4)).
 
 **Effort:** M, about 10-14 hours (backend 6-8, frontend 2-3, tests and docs 2-3).

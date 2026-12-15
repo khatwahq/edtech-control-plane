@@ -21,12 +21,17 @@ from features.models import ChosenPackage, FeatureFile, SigningRequest
 from fleet.models import Client
 from notifications.models import Alert
 
-from .conftest import add_key, dry, events, make_client, ready_server, sign_in
+from .conftest import add_key, dry, events, make_client, make_release, ready_server, sign_in
 from .test_delivery import result_line, run
 
 A, B = "interactive_questions", "lecture_chapters"
 PERMS = {"clients.suspend": "all", "clients.view": "all"}
 D = FeatureDelivery.State
+
+
+def running_server(**fields):
+    """A ready server that runs a release: a delivery needs one (``server_has_no_release``, GAP 11b)."""
+    return ready_server(**{"installed_release": make_release(), "installed_recorded_at": timezone.now(), **fields})
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +51,7 @@ def key(db, settings):
 def place(db, request, key):
     request.getfixturevalue("ssh_kek")
     client = make_client(slug="client-a", domain="client-a.example.com")
-    server = ready_server(client=client)
+    server = running_server(client=client)
     add_key(server)
     return client, server
 
