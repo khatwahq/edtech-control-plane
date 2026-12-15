@@ -335,8 +335,21 @@ function ClientSheet({
                     <Day value={client.support_until} />
                   </Detail>
                   <Detail label="Contract">
-                    <Day value={client.contract_start} /> –{" "}
-                    <Day value={client.contract_end} />
+                    {client.contract_start || client.contract_end ? (
+                      <>
+                        <Day value={client.contract_start} /> –{" "}
+                        <Day value={client.contract_end} />
+                      </>
+                    ) : (
+                      <>
+                        <span>—</span>
+                        {readsContracts && (
+                          <Link to={clientContractsPath(client.id)} className="ms-3 text-primary underline-offset-4 hover:underline">
+                            Record the contract
+                          </Link>
+                        )}
+                      </>
+                    )}
                   </Detail>
                   <Detail label="Support WhatsApp group link">
                     {client.support_whatsapp_url ? (

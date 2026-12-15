@@ -18,3 +18,16 @@ export function clientSlugError(slug: string): string | null {
   if (RESERVED_CLIENT_SLUGS.includes(slug)) return "This name is reserved for a service account. Choose another.";
   return null;
 }
+
+/** A slug suggested from a name: ASCII letters and digits in lower case, runs of anything else become one hyphen, cut to the limit. */
+export function slugifyClientName(name: string): string {
+  const slug = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, CLIENT_SLUG_MAX)
+    .replace(/-+$/g, "");
+  return slug;
+}

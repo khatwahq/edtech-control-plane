@@ -36,6 +36,12 @@ async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   return within(await screen.findByRole("dialog", { name: "Convert Sample Prospect 1 to a client" }));
 }
 
+/** The slug is prefilled from the name: replace it with what this test types. */
+async function typeSlug(user: ReturnType<typeof userEvent.setup>, dialog: ReturnType<typeof within>, slug: string) {
+  await user.clear(dialog.getByLabelText("Slug"));
+  await user.type(dialog.getByLabelText("Slug"), slug);
+}
+
 describe("Convert to client: who sees it", () => {
   it("crm.manage with clients.manage gets Convert to client on an open lead", async () => {
     open(CONVERTER);
@@ -72,17 +78,34 @@ describe("Convert to client: the dialog", () => {
     expect(dialog.getByText(/customer client in UAT/)).toBeVisible();
     expect(dialog.getByText("What stays on the lead")).toBeVisible();
     const convert = dialog.getByRole("button", { name: "Convert" });
-    expect(convert).toBeDisabled(); // the slug is typed: it is the confirmation
-    await user.type(dialog.getByLabelText("Slug"), "Sample_Teacher");
+    expect(dialog.getByLabelText("Slug")).toHaveValue("sample-brand");
+    await typeSlug(user, dialog, "Sample_Teacher");
     expect(dialog.getByText(/^Lower-case letters, digits and single hyphens only/)).toBeVisible();
     expect(convert).toBeDisabled();
     await user.clear(dialog.getByLabelText("Slug"));
-    await user.type(dialog.getByLabelText("Slug"), "mirror");
+    await typeSlug(user, dialog, "mirror");
     expect(dialog.getByText(/reserved for a service account/)).toBeVisible();
     expect(convert).toBeDisabled();
     await user.clear(dialog.getByLabelText("Slug"));
-    await user.type(dialog.getByLabelText("Slug"), "sample-teacher");
+    await typeSlug(user, dialog, "sample-teacher");
     expect(convert).toBeEnabled();
+  });
+
+  it("prefills the slug from the client name, follows the name live, and stops once the slug is edited by hand", async () => {
+    const user = userEvent.setup();
+    open();
+    const dialog = await openDialog(user);
+    const name = dialog.getByLabelText("Client name");
+    const slug = dialog.getByLabelText("Slug");
+    expect(slug).toHaveValue("sample-brand"); // from the client name, not the contact's name
+    await user.clear(name);
+    await user.type(name, "Sample Brand 03");
+    expect(slug).toHaveValue("sample-brand-03");
+    await user.type(slug, "-x");
+    expect(slug).toHaveValue("sample-brand-03-x");
+    await user.type(name, " More");
+    expect(slug).toHaveValue("sample-brand-03-x");
+    expect(name).toHaveValue("Sample Brand 03 More");
   });
 
   it("the name falls back to the lead's name when there is no brand", async () => {
@@ -101,7 +124,7 @@ describe("Convert to client: the dialog", () => {
     await user.clear(dialog.getByLabelText("Client name"));
     await user.type(dialog.getByLabelText("Client name"), "  Sample Teacher Brand ");
     await user.click(dialog.getByRole("checkbox", { name: "Copy the contact to the client" }));
-    await user.type(dialog.getByLabelText("Slug"), "sample-teacher");
+    await typeSlug(user, dialog, "sample-teacher");
     await user.click(dialog.getByRole("button", { name: "Convert" }));
     const done = within(await screen.findByRole("dialog", { name: "Sample Prospect 1 is now a client" }));
     expect(bodies).toEqual([{ version: 3, slug: "sample-teacher", name: "Sample Teacher Brand", copy_contact: false }]);
@@ -117,7 +140,7 @@ describe("Convert to client: the dialog", () => {
       ? Response.json(CONVERTED) : post(request, url));
     open(CONVERTER, handler);
     const dialog = await openDialog(user);
-    await user.type(dialog.getByLabelText("Slug"), "sample-teacher");
+    await typeSlug(user, dialog, "sample-teacher");
     await user.click(dialog.getByRole("button", { name: "Convert" }));
     const done = within(await screen.findByRole("dialog", { name: "Sample Prospect 1 is now a client" }));
     expect(await screen.findByRole("note", { hidden: true })).toHaveTextContent(/Converted to Sample Teacher Brand/); // the refetch landed
@@ -133,7 +156,7 @@ describe("Convert to client: the dialog", () => {
     const { handler } = capture(() => Response.json({ prospect: CONVERTED, client: "c9" }, { status: 201 }));
     open(CONVERTER_WITH_FINANCE, handler);
     const dialog = await openDialog(user);
-    await user.type(dialog.getByLabelText("Slug"), "sample-teacher");
+    await typeSlug(user, dialog, "sample-teacher");
     await user.click(dialog.getByRole("button", { name: "Convert" }));
     const done = within(await screen.findByRole("dialog", { name: "Sample Prospect 1 is now a client" }));
     expect(done.getByRole("link", { name: "Record the contract" })).toHaveAttribute("href", "/finance/contracts/c9");
@@ -146,7 +169,7 @@ describe("Convert to client: the dialog", () => {
     const { bodies, handler } = capture(() => new Promise<Response>((resolve) => { finish = resolve; }));
     open(CONVERTER, handler);
     const dialog = await openDialog(user);
-    await user.type(dialog.getByLabelText("Slug"), "sample-teacher");
+    await typeSlug(user, dialog, "sample-teacher");
     const convert = dialog.getByRole("button", { name: "Convert" });
     await user.dblClick(convert);
     expect(await dialog.findByRole("button", { name: "Converting…" })).toBeDisabled();
@@ -163,7 +186,7 @@ describe("Convert to client: refusals in words", () => {
     const { bodies, handler } = capture(response);
     open(CONVERTER, handler);
     const dialog = await openDialog(user);
-    await user.type(dialog.getByLabelText("Slug"), slug);
+    await typeSlug(user, dialog, slug);
     await user.click(dialog.getByRole("button", { name: "Convert" }));
     return { user, dialog, bodies };
   }
@@ -173,7 +196,7 @@ describe("Convert to client: refusals in words", () => {
     expect(await dialog.findByText("Another client already has this slug. Nothing was created: choose another slug.")).toBeVisible();
     expect(dialog.getByLabelText("Slug")).toHaveValue("sample-teacher");
     await user.clear(dialog.getByLabelText("Slug"));
-    await user.type(dialog.getByLabelText("Slug"), "sample-teacher-2");
+    await typeSlug(user, dialog, "sample-teacher-2");
     await user.click(dialog.getByRole("button", { name: "Convert" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toMatchObject({ slug: "sample-teacher-2", version: 3 });

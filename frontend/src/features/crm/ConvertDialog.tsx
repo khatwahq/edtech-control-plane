@@ -13,7 +13,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { clientPagePath } from "@/features/fleet/clientPath";
-import { CLIENT_SLUG_HINT, CLIENT_SLUG_MAX, clientSlugError } from "@/features/fleet/clientSlug";
+import { CLIENT_SLUG_HINT, CLIENT_SLUG_MAX, clientSlugError, slugifyClientName } from "@/features/fleet/clientSlug";
 import type { ApiError } from "@/lib/api/errors";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
@@ -56,7 +56,11 @@ function ClientLinks({ clientId, name }: { clientId: string; name?: string }) {
  */
 export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
   const [open, setOpen] = useState(false);
-  const start = () => ({ name: prospect.brand_name || prospect.name, slug: "", copy: true });
+  // The slug follows the client's name until the person edits the slug by hand (`typedSlug`), then it stays theirs.
+  const start = () => {
+    const name = prospect.brand_name || prospect.name;
+    return { name, slug: slugifyClientName(name), typedSlug: false, copy: true };
+  };
   const [draft, setDraft] = useState(start);
   const [version, setVersion] = useState(prospect.version);
   const [error, setError] = useState<unknown>(null);
@@ -123,13 +127,16 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
               <form className="flex min-h-0 flex-1 flex-col gap-4" onSubmit={submit} aria-label="Convert to client">
                 <div className="grid min-h-0 flex-1 gap-2 space-y-2 overflow-y-auto -mx-1 px-1 py-2">
                   <Field label="Client name" hint="Prefilled from the lead's brand. You can change it here or later.">
-                    <Input required maxLength={200} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+                    <Input required maxLength={200} value={draft.name} onChange={(event) => {
+                      const name = event.target.value;
+                      setDraft({ ...draft, name, slug: draft.typedSlug ? draft.slug : slugifyClientName(name) });
+                    }} />
                   </Field>
                   <FormError message={fields.name?.join(" ")} />
                   <Field label="Slug" hint={`${CLIENT_SLUG_HINT} Typing it confirms the conversion.`}>
                     <Input required maxLength={CLIENT_SLUG_MAX} dir="ltr" autoComplete="off" spellCheck={false} placeholder="sample-teacher"
                       aria-invalid={slugError || fields.slug ? true : undefined} value={draft.slug}
-                      onChange={(event) => setDraft({ ...draft, slug: event.target.value.trim() })} />
+                      onChange={(event) => setDraft({ ...draft, slug: event.target.value.trim(), typedSlug: true })} />
                   </Field>
                   <FormError message={slugError ?? fields.slug?.join(" ")} />
                   <div className="flex items-start gap-2 pt-2">
