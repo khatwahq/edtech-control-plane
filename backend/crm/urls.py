@@ -29,12 +29,19 @@ urlpatterns = [
     path("crm/assignees/", views.AssigneesView.as_view(), name="crm-assignees"),
     path("crm/prospects/assign/", views.ProspectBulkAssignView.as_view(), name="crm-prospects-assign"),
     path("crm/prospects/lookup/", views.ProspectLookupView.as_view(), name="crm-prospects-lookup"),
+    # PR C6: "Sales history" on a client's page (the prospect it was converted from), and the conversion
+    path(
+        "crm/prospects/by-client/<uuid:client_id>/",
+        views.ProspectByClientView.as_view(),
+        name="crm-prospect-by-client",
+    ),
     path("crm/prospects/<uuid:pk>/", views.ProspectDetailView.as_view(), name="crm-prospect"),
     path("crm/prospects/<uuid:pk>/stage/", views.ProspectStageView.as_view(), name="crm-prospect-stage"),
     path("crm/prospects/<uuid:pk>/lost/", views.ProspectLostView.as_view(), name="crm-prospect-lost"),
     path("crm/prospects/<uuid:pk>/reopen/", views.ProspectReopenView.as_view(), name="crm-prospect-reopen"),
     path("crm/prospects/<uuid:pk>/assign/", views.ProspectAssignView.as_view(), name="crm-prospect-assign"),
     path("crm/prospects/<uuid:pk>/reveal/", views.ProspectRevealView.as_view(), name="crm-prospect-reveal"),
+    path("crm/prospects/<uuid:pk>/convert/", views.ProspectConvertView.as_view(), name="crm-prospect-convert"),
     # PR C2: the timeline, activities and notes, follow-ups. No route edits or deletes an activity (append-only).
     path("crm/prospects/<uuid:pk>/timeline/", views.ProspectTimelineView.as_view(), name="crm-prospect-timeline"),
     path("crm/prospects/<uuid:pk>/activities/", views.ProspectActivitiesView.as_view(), name="crm-prospect-activities"),

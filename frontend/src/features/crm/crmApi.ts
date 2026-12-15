@@ -87,7 +87,9 @@ export interface ProspectDetail extends Prospect {
   lost_at: string | null;
   created_by: string;
   created_by_name: string;
+  /** The client it was converted into (PR C6): its id and name only for a reader who may see clients, else null. */
   converted_client: string | null;
+  converted_client_name: string | null;
   converted_at: string | null;
   contacts: Record<ContactField, string | null>;
 }
@@ -163,6 +165,21 @@ export interface FollowUpInput {
   title: string;
   due_on: string;
   due_time?: string | null;
+}
+
+/** The conversion (PR C6, §3): the new client's slug (typed: it is also the confirmation) and name. */
+export interface ConvertInput {
+  id: string;
+  version: number;
+  slug: string;
+  name: string;
+  copy_contact: boolean;
+}
+
+export interface ConvertResult {
+  prospect: ProspectDetail;
+  /** The new client's id. */
+  client: string;
 }
 
 export interface ActivityInput {
@@ -287,6 +304,18 @@ export const crmApi = api.injectEndpoints({
       query: ({ id: followUpId, ...body }) => ({ url: `crm/follow-ups/${id(followUpId)}/reschedule/`, method: "POST", body }),
       ...write,
     }),
+    /** Converts an open prospect into a new client (PR C6): once; no undo. It also adds a client (and its contact). */
+    convertProspect: build.mutation<ConvertResult, ConvertInput>({
+      query: ({ id: prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}convert/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? (error.code === "stale_version" || error.code === "already_converted" ? ["Prospects"] : []) : ["Prospects", "Clients"]),
+    }),
+    /** "Sales history" on a client's page (PR C6): the prospect it was converted from, if the reader may see it. */
+    getProspectByClient: build.query<ProspectDetail, string>({
+      query: (clientId) => `crm/prospects/by-client/${id(clientId)}/`,
+      providesTags: ["Prospects"],
+      extraOptions: { silent: true },
+    }),
     /** The Pipeline settings (PR C7, pipeline.configure): add a row; the server makes its slug. */
     addPipelineRow: build.mutation<Stage | LostReason | Source, { list: PipelineList } & PipelineChanges & { name: string }>({
       query: ({ list, ...body }) => ({ url: `crm/pipeline/${list}/`, method: "POST", body }),
@@ -312,4 +341,5 @@ export const {
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
   useAssignProspectMutation, useBulkAssignMutation, useLogActivityMutation, useAddNoteMutation,
   useCompleteFollowUpMutation, useCancelFollowUpMutation, useRescheduleFollowUpMutation,
+  useConvertProspectMutation, useGetProspectByClientQuery,
 } = crmApi;

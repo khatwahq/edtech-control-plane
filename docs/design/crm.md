@@ -240,6 +240,13 @@ links to the new client's finance page ("Record the contract"), and that page ne
 step-up. Until F1, the success state links to the client's page. If finance's FQ10 (3) is confirmed, contracts,
 subscriptions and payments leave phase 4 for the Revenue phase.
 
+**As built (PR C6).** `crm.services.convert`, in the order above. The refusals after the version: `already_converted`,
+then `prospect_erased` (the prospect's `erased_at`, a §2.1 field added here and set by C8), then `prospect_lost`
+(recorded as refused, as every write on a lost prospect). The database check also requires `converted_by` with the
+client and time. The dialog's success links to "Record the contract" (`/finance/contracts/<client id>`, finance F1
+is merged) for `finance.view` or `finance.manage` holders, and to the client. "Sales history" is a link in the client
+sheet's header to the prospect's sheet, shown when `by-client/` finds one the reader may see.
+
 ## 4. Permissions
 
 ### 4.1 The meaning of `own` here
