@@ -153,7 +153,7 @@ export function clientContractsPath(clientId: string): string {
   return `/finance/contracts/${encodeURIComponent(clientId)}`;
 }
 
-export type FinanceTab = "contract" | "invoices" | "payments";
+export type FinanceTab = "contract" | "plan" | "servers" | "releases" | "transactions" | "invoices" | "payments";
 
 /** A client's finance page on one of its tabs (the tab lives in the address, never in browser storage). */
 export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"): string {
@@ -371,6 +371,40 @@ export const invoiceApi = api.injectEndpoints({
     }),
   }),
 });
+
+/** A commission term's numbers: the API sends them only to a holder of clients.business_metrics too (PR F7b). */
+export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor";
+
+/**
+ * One contract version on the Plan tab (PR F7b; backend finance/views.py ClientPlanView): read with finance.view or
+ * finance.manage. Without clients.business_metrics the answer leaves the commission numbers out (the keys are
+ * absent, never null) and says `commission: "hidden"`: the screen then says so and shows the model only.
+ */
+export interface PlanVersion extends Omit<ContractVersion, "commission_terms"> {
+  contract: { id: string; number: string; ends_on: string | null };
+  in_force: boolean;
+  commission_terms: (Omit<CommissionTerms, CommissionNumbers> & Partial<Pick<CommissionTerms, CommissionNumbers>>) | null;
+}
+
+export interface ClientPlan {
+  commission: "shown" | "hidden";
+  /** The Settings' payment terms, which a version without its own takes. */
+  default_payment_terms_days: number;
+  /** The one in force first, then the newest first. */
+  results: PlanVersion[];
+}
+
+export const planApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getClientPlan: build.query<ClientPlan, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/plan/`,
+      providesTags: ["Contracts"],
+      extraOptions: { silent: true },
+    }),
+  }),
+});
+
+export const { useGetClientPlanQuery } = planApi;
 
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,

@@ -430,6 +430,21 @@ def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
     assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
 
 
+def test_the_client_finance_pages_read_only_tabs_have_rows(seeded):
+    """PR F7b: the first client's Plan tab has its two versions, the one in force first with its commission terms; its
+    Servers and Releases tabs a server with the release recorded as running on it and a monthly cost; and its deploy
+    history the seed's deployments."""
+    params = _params(seeded)
+    client = params["contract_client"]
+    plan = _get(seeded, f"finance/clients/{client}/plan/")
+    assert plan["commission"] == "shown" and len(plan["results"]) == 2
+    assert plan["results"][0]["in_force"] and plan["results"][0]["commission_terms"]
+    servers = _get(seeded, f"monitoring/fleet/?client={client}")["results"]
+    assert servers and all(row["version"] for row in servers)
+    assert all(row["monthly_cost"] for row in servers)
+    assert _get(seeded, f"clients/{client}/deployments/")["results"]
+
+
 def test_an_invoice_with_a_commission_line_shows_hidden_without_business_metrics(seeded, clock):
     """The fourth client's issued invoice carries a commission line (flat terms): its total and line are shown to the
     Owner, and hidden (``"commission": "hidden"``) from a ``finance.view`` holder without

@@ -54,6 +54,20 @@ export function parseAmount(text: string, currency: string): { minor: number | n
   return { minor };
 }
 
+/**
+ * A decimal amount as an API string ("21.00", the fleet's monthly cost) in whole minor units, by string steps only
+ * (never a float); trailing zeros past the currency's places are dropped. Null when the text is not such an amount.
+ */
+export function decimalMinor(text: string, currency: string): number | null {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text.trim());
+  if (!match) return null;
+  const places = exponent(currency);
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  if (fraction.length > places) return null;
+  const minor = Number(`${match[1]}${fraction.padEnd(places, "0")}`);
+  return Number.isSafeInteger(minor) ? minor : null;
+}
+
 /** The text an amount field starts with for a stored amount ("" when not set). */
 export function amountText(minor: number | null | undefined, currency: string): string {
   if (minor === null || minor === undefined) return "";

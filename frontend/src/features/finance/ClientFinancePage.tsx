@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { DETAIL_TAB, DETAIL_TAB_LIST } from "@/components/crm/DetailTabs";
 import { PageHeader } from "@/components/crm/PageHeader";
-import { clientReaders, financeReaders, paymentReaders } from "@/components/layout/navigation";
+import { clientReaders, deployReaders, financeReaders, paymentReaders, serverReaders } from "@/components/layout/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Day } from "@/components/ui/day";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -23,7 +23,10 @@ import { type Contract, type FinanceTab, useGetClientPaymentsQuery, useGetContra
 import { formatMinor, termsLine } from "./format";
 import { InvoicesTab } from "./Invoices";
 import { PaymentsTab } from "./Payments";
+import { PlanTab } from "./Plan";
+import { ReleasesTab, ServersTab } from "./ServerTabs";
 import { TermsSummary } from "./Terms";
+import { TransactionsTab } from "./Transactions";
 
 const STATE_BADGE: Record<ContractState, "success" | "secondary" | "orange"> = { in_force: "success", upcoming: "orange", ended: "secondary" };
 
@@ -122,18 +125,25 @@ function sortedContracts(rows: Contract[] | undefined): Contract[] {
   return [...(rows ?? [])].sort((a, b) => (firstStart(b) ?? "").localeCompare(firstStart(a) ?? ""));
 }
 
+// design/finance.md §8's order; Plan, Servers, Releases and Transactions are read only (PR F7b)
 const TABS: { value: FinanceTab; label: string }[] = [
   { value: "contract", label: "Contract" },
+  { value: "plan", label: "Plan" },
+  { value: "servers", label: "Servers" },
+  { value: "releases", label: "Releases" },
+  { value: "transactions", label: "Transactions" },
   { value: "invoices", label: "Invoices" },
   { value: "payments", label: "Payments" },
 ];
 
 /**
  * A client's finance page (Finance > Contracts > the client, or Finance on the client's sheet), laid out as the Deal
- * CRM's lead profile: the header, then the Contract, Invoices and Payments tabs (PR F7a; Plan, Servers, Releases and
- * Transactions come with F7b). The tab is in the address (`?tab=`), never in browser storage. Each tab is shown only to
- * a reader of its API: Contract and Invoices to finance.view or finance.manage, Payments to finance.view or
- * finance.record_payment. A page of its own rather than a tab of the client sheet: the sheet is the client readers',
+ * CRM's lead profile: the header, then the Contract, Plan, Servers, Releases, Transactions, Invoices and Payments tabs
+ * (PR F7a; the read-only Plan, Servers, Releases and Transactions with F7b). The tab is in the address (`?tab=`), never
+ * in browser storage. Each tab is shown only to a reader of its API: Contract, Plan and Invoices to finance.view or
+ * finance.manage, Payments to finance.view or finance.record_payment, Transactions to either, Servers to the servers'
+ * readers, Releases to them or to a deployments reader who reads clients too (decision 21: the finance page grants
+ * nothing there). A page of its own rather than a tab of the client sheet: the sheet is the client readers',
  * and a finance role needs no client permission (design/finance.md §7.1). Its business numbers link shows only with
  * clients.business_metrics, as the sheet's does. The route stays `/finance/contracts/:clientId`, so every earlier link
  * still lands here, on the Contract tab.
@@ -147,7 +157,18 @@ export function ClientFinancePage() {
   const readsFinance = financeReaders.some((key) => hasPermission(me, key));
   const readsPayments = paymentReaders.some((key) => hasPermission(me, key));
   const readsClient = clientReaders.some((key) => hasPermission(me, key));
-  const tabs = TABS.filter((tab) => (tab.value === "payments" ? readsPayments : readsFinance));
+  const readsServers = serverReaders.some((key) => hasPermission(me, key));
+  const readsDeployments = readsClient && deployReaders.some((key) => hasPermission(me, key));
+  const reads: Record<FinanceTab, boolean> = {
+    contract: readsFinance,
+    plan: readsFinance,
+    servers: readsServers,
+    releases: readsServers || readsDeployments,
+    transactions: readsFinance || readsPayments,
+    invoices: readsFinance,
+    payments: readsPayments,
+  };
+  const tabs = TABS.filter((tab) => reads[tab.value]);
   const wanted = params.get("tab");
   const tab = tabs.find((candidate) => candidate.value === wanted)?.value ?? tabs[0]?.value ?? "contract";
 
@@ -189,6 +210,26 @@ export function ClientFinancePage() {
         {readsFinance && (
           <TabsContent value="contract" className="bg-white rounded-lg p-6">
             <ContractTab clientId={clientId} name={name} canManage={canManage} />
+          </TabsContent>
+        )}
+        {reads.plan && (
+          <TabsContent value="plan" className="bg-white rounded-lg p-6">
+            <PlanTab clientId={clientId} />
+          </TabsContent>
+        )}
+        {reads.servers && (
+          <TabsContent value="servers" className="bg-white rounded-lg p-6">
+            <ServersTab clientId={clientId} />
+          </TabsContent>
+        )}
+        {reads.releases && (
+          <TabsContent value="releases" className="bg-white rounded-lg p-6">
+            <ReleasesTab clientId={clientId} readsServers={readsServers} readsDeployments={readsDeployments} />
+          </TabsContent>
+        )}
+        {reads.transactions && (
+          <TabsContent value="transactions" className="bg-white rounded-lg p-6">
+            <TransactionsTab clientId={clientId} readsInvoices={readsFinance} readsPayments={readsPayments} />
           </TabsContent>
         )}
         {readsFinance && (

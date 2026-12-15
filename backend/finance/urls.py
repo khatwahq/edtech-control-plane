@@ -35,6 +35,8 @@ urlpatterns = [
         payment_views.ClientPaymentsView.as_view(),
         name="finance-client-payments",
     ),
+    # the client's plan (PR F7b): read only, its commission numbers with clients.business_metrics only
+    path("finance/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="finance-client-plan"),
     path("finance/payments/<uuid:pk>/", payment_views.PaymentDetailView.as_view(), name="finance-payment"),
     path(
         "finance/payments/<uuid:pk>/reverse/",
