@@ -31,10 +31,12 @@ and could fail the very file its first gated deploy must ship). The file is the 
 superseded, and not a rotation's paired file.
 
 **The first gated deploy** (GAP 11b, docs/design/first-gated-deploy.md §4 steps 6-8): right after a first deploy of a
-fresh server ends ``deployed``, the ssh-worker, still in the deployment's job, creates and runs one ``first_deploy``
-delivery of the deployment's ``first_gated_file`` (``create_first_deploy``). It is the one delivery the busy rule and
-the "no release" rule let through (its server's release is the one just deployed, not recorded yet). Its end is
-recorded on the deployment too (``deployment.first_gated_finished``); anything but a confirmation opens the critical
+fresh server ends ``deployed``, the run's own record queues one ``first_deploy`` delivery of the deployment's
+``first_gated_file`` (``create_first_deploy``), and the ssh-worker, still in the deployment's job, runs it. One that
+never runs still ends with the alert (``abandon_first_deploy``, ``_expire``, ``_first_gated_orphans``). It is the one
+delivery the busy rule and the "no release" rule let through (its server's release is the one just deployed, not
+recorded yet). Its end is recorded on the deployment too (``deployment.first_gated_finished``); anything but a
+confirmation opens the critical
 ``deployment.first_gated_features_failed`` ("deployed, gated modules OFF"): the Owner retries with a normal delivery,
 which works now that the server runs a release.
 
@@ -110,6 +112,7 @@ INSTALLER_REFUSED = "installer_refused"
 # --- times -----------------------------------------------------------------------------------------------------------
 RUN_LIMIT = timedelta(minutes=10)  # a running delivery with no result after this is unknown (the 2 min transport limit)
 QUEUE_LIMIT = timedelta(minutes=30)  # a queued delivery the ssh-worker never claimed: failed, nothing ran
+ORPHAN_AFTER = timedelta(minutes=10)  # GAP 11b: a first gated deploy that deployed with no delivery: not_started
 RETRY_EVERY = timedelta(hours=1)  # a renewal not confirmed is delivered again
 RENEW_AT = timedelta(days=10)
 LATE = timedelta(hours=1)  # the renewal alert: not confirmed 1 h after the 10-days-left point
@@ -382,7 +385,7 @@ def _lock_client(pk) -> Client:
 
 
 def lock_file(pk) -> FeatureFile:
-    """``_lock_file`` for the deploy engine's first gated deploy (``services.start_first_gated_delivery``)."""
+    """``_lock_file`` for the deploy engine's first gated deploy (``services.record_run``)."""
     return _lock_file(pk)
 
 
@@ -725,15 +728,14 @@ def _send_deploy_chain() -> None:
 
 
 def create_first_deploy(deployment: Deployment, file: FeatureFile, server: Server) -> FeatureDelivery | None:
-    """Right after ``deployment`` (a first gated deploy) ended ``deployed``: its one ``first_deploy`` delivery of
-    ``file``, ``queued``, for the ssh-worker to claim at once in the same job. Called with the client, the file, the
-    server and the deployment locked, in that order (``services.start_first_gated_delivery``). None when it exists
-    already (a redelivered task) or the deployment did not deploy (``deployment.first_gated_finished`` says so,
-    once)."""
+    """In ``services.record_run``'s transaction, when ``deployment`` (a first gated deploy) ended: with the result
+    ``deployed``, its one ``first_deploy`` delivery of ``file``, ``queued``, for the ssh-worker to claim at once in the
+    same job. Called with the client, the file, the server and the deployment locked, in that order. None when it
+    exists already or the deployment did not deploy (``deployment.first_gated_finished`` says so, once)."""
     # guard: unscoped-ok: whether this deployment's delivery exists already (a system read)
     if FeatureDelivery.objects.filter(deployment=deployment).exists():
         return None
-    if deployment.state != Deployment.State.VERIFYING or deployment.result not in ("deployed",):
+    if deployment.result not in ("deployed",):  # the result, not the state: the verify tick may have moved it on
         # guard: unscoped-ok: whether the not-started end was recorded already (a system read)
         done = DeployEvent.objects.filter(deployment=deployment, action=DeployEvent.Action.FIRST_GATED_FINISHED)
         if not done.exists():
@@ -745,6 +747,66 @@ def create_first_deploy(deployment: Deployment, file: FeatureFile, server: Serve
     except IntegrityError:  # another delivery holds the server: nothing ran; recorded, with the critical alert
         _first_gated_finished(deployment.pk, file, delivery=None, state=D.REFUSED, result="server_busy")
         return None
+
+
+def abandon_first_deploy(deployment_id) -> None:
+    """The ssh-worker could not start or finish the install of ``deployment_id``'s file in its job (an error, not a
+    result): its queued delivery is failed now (``never_started``, nothing ran), a running one is ``unknown``
+    (``worker_error``, never assumed); either records ``deployment.first_gated_finished`` with the critical alert. No
+    delivery at all: the deployment's own end (``_first_gated_orphan``)."""
+    # guard: unscoped-ok: the delivery linked to the deployment the task names (a system read)
+    pk = FeatureDelivery.objects.filter(deployment_id=deployment_id).values_list("pk", flat=True).first()
+    if pk is None:
+        _first_gated_orphan(deployment_id)
+        return
+    with transaction.atomic():
+        locked = _lock_chain(pk)
+        if locked is None or locked[2].state not in FeatureDelivery.ACTIVE:
+            return  # it ended already (its own result was recorded)
+        _, file, row = locked
+        if row.state == D.RUNNING:
+            _finish(row, file, Mapped(D.UNKNOWN, "worker_error", Severity.CRITICAL), outcome=None)
+        else:
+            _finish(row, file, Mapped(D.FAILED, "never_started", Severity.WARNING), outcome=None)
+
+
+def _first_gated_orphan(deployment_id) -> None:
+    """A first gated deploy that ended ``deployed`` with no delivery and no ``deployment.first_gated_finished``: it is
+    recorded ``not_started``, with the critical alert. Under the client, the file and the deployment locks."""
+    # guard: unscoped-ok: the ids of the deployment (they never change), to lock in order
+    ids = Deployment.objects.filter(pk=deployment_id).values_list("client_id", "first_gated_file_id").first()
+    if ids is None or ids[1] is None:
+        return
+    with transaction.atomic():
+        _lock_client(ids[0])
+        file = _lock_file(ids[1])
+        # guard: unscoped-ok: the deployment, locked after its client and file
+        row = Deployment.objects.select_for_update(no_key=True).filter(pk=deployment_id).first()
+        if row is None or row.result not in ("deployed",):
+            return
+        # guard: unscoped-ok: whether its delivery or its end exists (a system read)
+        if FeatureDelivery.objects.filter(deployment=row).exists() or DeployEvent.objects.filter(
+            deployment=row, action=DeployEvent.Action.FIRST_GATED_FINISHED
+        ).exists():  # fmt: skip
+            return
+        _first_gated_finished(row.pk, file, delivery=None, state="not_started", result="not_started")
+
+
+def _first_gated_orphans(now) -> None:
+    """The tick's safety net (GAP 11b): a first gated deploy that ended ``deployed`` more than ``ORPHAN_AFTER`` ago
+    with no linked delivery and no recorded end. ``record_run`` queues the delivery in the run's own transaction, so
+    this finds only what nothing else can."""
+    # guard: unscoped-ok: system sweep over first gated deploys that deployed
+    due = Deployment.objects.filter(
+        first_gated_file__isnull=False, result="deployed", finished_at__lt=now - ORPHAN_AFTER
+    )
+    # guard: unscoped-ok: system sweep: the deployments that have their delivery
+    linked = FeatureDelivery.objects.filter(deployment__isnull=False).values("deployment_id")
+    # guard: unscoped-ok: system sweep: the deployments whose end is recorded
+    ended = DeployEvent.objects.filter(action=DeployEvent.Action.FIRST_GATED_FINISHED).values("deployment_id")
+    due = due.exclude(pk__in=linked).exclude(pk__in=ended)
+    for pk in list(due.values_list("pk", flat=True)[:200]):
+        _first_gated_orphan(pk)
 
 
 # --- the default worker: chain the events, settle, deliver automatically, alert -------------------------------------
@@ -1020,7 +1082,15 @@ def tick(now=None) -> None:
     """Beat, every minute, on the default worker."""
     now = now or timezone.now()
     chain_events()
-    for step in (_expire, _settle_from_reports, _fail_expired, _deliver_automatically, _renewal_alerts):
+    steps = (
+        _expire,
+        _first_gated_orphans,
+        _settle_from_reports,
+        _fail_expired,
+        _deliver_automatically,
+        _renewal_alerts,
+    )
+    for step in steps:
         try:
             step(now)
         except Exception:

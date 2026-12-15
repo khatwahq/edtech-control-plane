@@ -513,6 +513,69 @@ def test_a_redelivered_run_task_installs_once(boss, clock, fresh, ssh):
     assert [c["command"] for c in ssh.fake.calls].count("features install") == 1
 
 
+def _ended_with_the_alert(row, result):
+    """The deploy still verifies; its features install ended ``result`` with the critical alert, recorded once."""
+    services.chain_events()
+    delivery.chain_events()
+    (finished,) = events("deployment.first_gated_finished")
+    assert (finished.outcome, finished.details["result"]) == ("refused", result)
+    (alert,) = open_alerts(FAILED_ALERT)
+    assert alert.severity == "critical" and "gated modules are OFF" in alert.text
+    assert Deployment.objects.get(pk=row.pk).state == "verifying"
+
+
+@pytest.mark.parametrize("where", ["start", "install"])
+def test_an_install_that_raises_in_the_job_is_recorded_with_the_alert(boss, clock, fresh, ssh, monkeypatch, where):
+    def boom(*args, **kwargs):
+        raise RuntimeError("worker error")
+
+    target = (services, "start_first_gated_delivery") if where == "start" else (deploy_jobs.feature_jobs, "install")
+    monkeypatch.setattr(*target, boom)
+    row = run_job(ssh, to_queued(boss, clock, ssh, fresh), [installed(fresh.file)])
+    assert "features install" not in [c["command"] for c in ssh.fake.calls]
+    assert (first_delivery().state, first_delivery().result) == ("failed", "never_started")  # at once, not by the tick
+    _ended_with_the_alert(row, "never_started")
+
+
+def test_a_worker_dying_between_the_run_and_the_install_leaves_a_queued_delivery(boss, clock, fresh, ssh, monkeypatch):
+    monkeypatch.setattr(deploy_jobs, "_first_gated_install", lambda deployment_id: None)  # died after record_run
+    row = run_job(ssh, to_queued(boss, clock, ssh, fresh), [installed(fresh.file)])
+    assert first_delivery().state == "queued"  # committed with the run's result
+    deploy_jobs.run(str(row.pk))  # the redelivered task stops at the claim
+    assert "features install" not in [c["command"] for c in ssh.fake.calls]
+    delivery.tick(timezone.now() + delivery.QUEUE_LIMIT + timedelta(minutes=1))
+    assert (first_delivery().state, first_delivery().result) == ("failed", "never_started")
+    _ended_with_the_alert(row, "never_started")
+
+
+def test_the_tick_ends_a_deployed_first_gated_deploy_with_no_delivery(boss, clock, fresh, ssh, monkeypatch):
+    monkeypatch.setattr(delivery, "create_first_deploy", lambda *args: None)  # nothing queued, nothing recorded
+    row = run_job(ssh, to_queued(boss, clock, ssh, fresh), [installed(fresh.file)])
+    assert not FeatureDelivery.objects.exists()
+    delivery.tick(timezone.now() + timedelta(minutes=1))
+    services.chain_events()
+    assert not events("deployment.first_gated_finished")  # not before ORPHAN_AFTER
+    delivery.tick(timezone.now() + delivery.ORPHAN_AFTER + timedelta(minutes=1))
+    delivery.tick(timezone.now() + delivery.ORPHAN_AFTER + timedelta(minutes=2))  # once
+    _ended_with_the_alert(row, "not_started")
+
+
+def test_a_run_with_no_result_found_running_the_release_opens_the_alert(boss, clock, fresh, ssh):
+    row = to_queued(boss, clock, ssh, fresh)
+    ssh.set("deploy", RUN_OK[:2], lost=True)
+    deploy_jobs.run(str(row.pk))
+    assert Deployment.objects.get(pk=row.pk).state == "unknown"
+    assert not FeatureDelivery.objects.exists()  # installed only after "deployed"
+    base = timezone.now()
+    for seconds in (1, 2, 3):
+        report(fresh.server, TAG, base + timedelta(seconds=seconds))
+    services.tick()
+    row = Deployment.objects.get(pk=row.pk)
+    assert (row.state, row.result) == ("reconciled", "succeeded_unrecorded")
+    (alert,) = open_alerts(FAILED_ALERT)
+    assert alert.severity == "critical" and "never installed" in alert.text
+
+
 def test_the_busy_exception_covers_only_the_linked_delivery(boss, clock, fresh, ssh):
     row = to_queued(boss, clock, ssh, fresh)
     ssh.set("deploy", RUN_OK)

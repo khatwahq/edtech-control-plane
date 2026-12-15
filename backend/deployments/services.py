@@ -38,9 +38,12 @@ file with the first deploy of a fresh server (``request(..., first_gated_file_id
 client's slug typed, step-up ``deploy.first_gated`` in place of ``deploy.request``). The row keeps the file
 (``first_gated_file``, write-once) and every step re-checks the exception against it (``prechecks.check``'s
 ``first_gated``): confirm, run and the ssh-worker's claim. The dry-run must say the server is fresh in its own words
-(``exitmap.fresh_dry_run``), else ``dry_run_failed`` / ``not_fresh``. Right after a ``deployed`` run, in the same
-ssh-worker job, ``start_first_gated_delivery`` queues the ``first_deploy`` delivery of that file
-(``deployments.delivery`` claims and records it; the busy rule lets that one delivery through). Its end is recorded as
+(``exitmap.fresh_dry_run``), else ``dry_run_failed`` / ``not_fresh``. ``record_run`` queues the ``first_deploy``
+delivery of that file in the run's own transaction when the result is ``deployed``, and the same ssh-worker job
+installs it at once (``deployments.delivery`` claims and records it; the busy rule lets that one delivery through). An
+install that never starts is still ended with the alert: by the job (``first_gated_install_failed``), by the delivery
+tick's queue limit (``never_started``), or by its safety net for a deploy with no delivery (``not_started``); a run
+with no result later found running the release opens the same alert. Its end is recorded as
 ``deployment.first_gated_finished``; anything but a confirmation opens the critical
 ``deployment.first_gated_features_failed`` ("deployed, gated modules OFF"): the deployment still verifies normally.
 
@@ -78,7 +81,7 @@ from releases.models import Release
 
 from . import delivery, exitmap, prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
-from .models import DeployEvent, DeployJob, Deployment, DeploymentStep
+from .models import DeployEvent, DeployJob, Deployment, DeploymentStep, FeatureDelivery
 
 logger = logging.getLogger(__name__)
 
@@ -578,7 +581,19 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
         mapped = exitmap.Mapped(S.UNKNOWN, "worker_error", Severity.CRITICAL)
     else:
         mapped = exitmap.map_run(outcome.exit_status, outcome.lost, parsed)
+    # GAP 11b: a first gated deploy queues its features delivery in this same transaction, so the lock order starts
+    # with its client, file and server (they never change: read unlocked first)
+    # guard: unscoped-ok: the ids of the deployment the task names, read unlocked (they never change)
+    gated = Deployment.objects.filter(pk=deployment_id, first_gated_file__isnull=False).values_list(
+        "client_id", "first_gated_file_id", "server_id"
+    ).first()  # fmt: skip
     with transaction.atomic():
+        file = server = None
+        if gated is not None:
+            _lock_client(gated[0])
+            file = delivery.lock_file(gated[1])
+            # guard: unscoped-ok: the deployment's server, locked (after the file, before the deployment)
+            server = Server.objects.select_for_update(no_key=True).get(pk=gated[2])
         row = _lock(deployment_id)
         if row is None:
             return
@@ -623,28 +638,25 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
             original = _lock(row.reconciles_id)
             if original is not None and original.state in (S.UNKNOWN, S.NEEDS_HUMAN):
                 _set(original, S.RECONCILED, result=f"rerun_{mapped.state}"[:32])
+        if file is not None:
+            # in the run's own transaction: a worker that dies before the install leaves a queued delivery, which the
+            # tick fails (never_started) with the critical alert; a run that did not deploy says so, once
+            delivery.create_first_deploy(row, file, server)
 
 
 def start_first_gated_delivery(deployment_id):
-    """GAP 11b, in the ssh-worker right after ``record_run``: the id of the ``first_deploy`` delivery of a first gated
-    deploy that ended ``deployed``, queued for the same job to claim and run at once; None for any other deployment
-    (``deployments.delivery.create_first_deploy``). Lock order: the client, the file, the server, the deployment."""
-    # guard: unscoped-ok: the ids of the deployment the task names, read unlocked (they never change)
-    ids = Deployment.objects.filter(pk=deployment_id).values_list("client_id", "first_gated_file_id", "server_id")
-    found = ids.first()
-    if found is None or found[1] is None:
-        return None
-    client_id, file_id, server_id = found
-    with transaction.atomic():
-        _lock_client(client_id)
-        file = delivery.lock_file(file_id)
-        # guard: unscoped-ok: the deployment's server, locked (after the file, before the deployment)
-        server = Server.objects.select_for_update(no_key=True).get(pk=server_id)
-        row = _lock(deployment_id)
-        if row is None:
-            return None
-        created = delivery.create_first_deploy(row, file, server)
-        return None if created is None else created.pk
+    """GAP 11b, in the ssh-worker right after ``record_run``: the id of the deployment's ``first_deploy`` delivery
+    while it is still queued (``record_run`` queued it with the result ``deployed``), for the same job to claim and
+    run at once; None for any other deployment. A read only."""
+    # guard: unscoped-ok: the queued delivery linked to the deployment the task names (a system read)
+    found = FeatureDelivery.objects.filter(deployment_id=deployment_id, state=FeatureDelivery.State.QUEUED)
+    return found.values_list("pk", flat=True).first()
+
+
+def first_gated_install_failed(deployment_id) -> None:
+    """GAP 11b: the ssh-worker could not start or finish the install of a first gated deploy's file in its job. Ended
+    now, with the critical alert (``deployments.delivery.abandon_first_deploy``)."""
+    delivery.abandon_first_deploy(deployment_id)
 
 
 def claim_delivery(delivery_id) -> delivery.Claim | None:
@@ -782,6 +794,17 @@ def _verify(row: Deployment, now) -> None:
         _alert(VERIFY_FAILED, Severity.WARNING, row.pk, row.server_id, text)
 
 
+def _first_gated_unrecorded(row: Deployment) -> None:
+    """GAP 11b: a first gated deploy whose run had no result, found running its release afterwards: the release runs
+    but its features file was never installed (the run's job installs only after ``deployed``). The same critical
+    alert as a failed install."""
+    file = row.first_gated_file
+    text = (f"Release {row.release.tag} is running on server {_label(row)} after a run with no result, but its "
+            f"features file version {file.version} was never installed: gated modules are OFF. Deliver the file again "
+            "from the client's features file page.")  # fmt: skip
+    _alert(delivery.FIRST_GATED_ALERT, Severity.CRITICAL, row.pk, row.server_id, text)
+
+
 def _observe(row: Deployment, now) -> None:
     """Never assume success: an unknown or unclear deployment settles only from a stable reported version."""
     after = row.finished_at or row.started_at or row.created_at
@@ -789,6 +812,8 @@ def _observe(row: Deployment, now) -> None:
     if version and version in (row.release.tag, row.from_version):
         result = "succeeded_unrecorded" if version in (row.release.tag,) else "not_switched_or_rolled_back"
         _set(row, S.RECONCILED, result=result, running_version=version)
+        if result in ("succeeded_unrecorded",) and row.first_gated_file_id is not None:
+            _first_gated_unrecorded(row)
         audit.record(
             "deployment.reconciled", actor=audit.SYSTEM, target_type="deployment", target_id=row.pk,
             details=_details(row, state=S.RECONCILED, result=result, reported=version),
