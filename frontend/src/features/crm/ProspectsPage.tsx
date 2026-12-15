@@ -244,7 +244,7 @@ export function ProspectsPage() {
       cell: ({ row: { original: prospect } }) => <span className="whitespace-nowrap">{formatInstantDay(prospect.created_at)}</span>,
     },
     {
-      id: "actions", header: "Actions", enableSorting: false,
+      id: "actions", header: "Actions", enableSorting: false, meta: { label: "Actions", stickyEnd: true },
       cell: ({ row }) => <ViewButton onClick={() => void navigate(`/crm/leads/${row.original.id}`)} />,
     },
   ], [stages, options, navigate]);

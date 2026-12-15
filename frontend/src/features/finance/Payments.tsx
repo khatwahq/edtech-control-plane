@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { cairoToday, formatDay } from "@/lib/datetime";
+import { useNarrow } from "@/lib/useNarrow";
 
 import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
@@ -65,6 +66,8 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
   );
 }
 
+const AMOUNT_HEAD = <TableHead className="text-right">Amount</TableHead>;
+
 /**
  * The Payments tab of a client's finance page (the Deal CRM's lead tabs; the list as the CRM's reservation fees
  * table): every payment, refund and reversal as the API gives it, newest first. A payment carries no invoice link
@@ -73,6 +76,8 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
  */
 export function PaymentsTab({ clientId, canRecord, currency }: { clientId: string; canRecord: boolean; currency: string }) {
   const payments = useGetClientPaymentsQuery(clientId);
+  // On a phone the Amount is the 2nd column (after the date), so it shows without scrolling; on a desktop it keeps its place.
+  const narrow = useNarrow();
   const rows = payments.currentData?.results ?? [];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const fallback = rows[0]?.currency ?? currency;
@@ -89,8 +94,8 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
         <Table aria-label="Payments">
           <TableHeader>
             <TableRow>
-              <TableHead>Received on</TableHead><TableHead>Kind</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
-              <TableHead className="text-right">Amount</TableHead><TableHead>Details</TableHead>
+              <TableHead>Received on</TableHead>{narrow && AMOUNT_HEAD}<TableHead>Kind</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
+              {!narrow && AMOUNT_HEAD}<TableHead>Details</TableHead>
               {canRecord && <TableHead><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
           </TableHeader>
@@ -98,10 +103,11 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
             {rows.map((row) => (
               <TableRow key={row.id} id={rowId(row.id)}>
                 <TableCell className="whitespace-nowrap"><Day value={row.received_on} /></TableCell>
+                {narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
                 <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{labelOf(PAYMENT_KIND_TEXT, row.kind)}</Badge></TableCell>
                 <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
                 <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
-                <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>
+                {!narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
                 <TableCell className="min-w-56"><Marks row={row} byId={byId} /></TableCell>
                 {canRecord && (
                   <TableCell>{row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}</TableCell>

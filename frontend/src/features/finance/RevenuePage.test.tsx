@@ -132,6 +132,7 @@ describe("the revenue dashboard", () => {
         expect(cell).toHaveClass(name);
       }
       expect(cell.className).not.toMatch(/rounded-t-|bg-transparent|\/\d+\b/);  // no rounded corner, no see-through colour
+      expect(cell).toHaveClass("max-[479px]:static");  // under 480 px the names would hold ~60% of the phone: not fixed
     }
   });
 

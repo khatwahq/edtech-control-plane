@@ -366,7 +366,6 @@ function ClientSheet({
                   <Detail label="Updates">
                     <EligibilityBadge eligibility={client.update_eligibility} />
                   </Detail>
-                  <Detail label="Version">{client.version}</Detail>
                 </dl>
                 {client.status !== "archived" && <SuspensionNote clientId={client.id} />}
                 <p className="text-xs text-muted-foreground">

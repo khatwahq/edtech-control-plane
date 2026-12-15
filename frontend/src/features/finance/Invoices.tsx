@@ -21,6 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import { formatMonth } from "@/lib/datetime";
+import { useNarrow } from "@/lib/useNarrow";
 
 import {
   INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf,
@@ -58,6 +59,8 @@ function numberText(invoice: Pick<Invoice, "number">): string {
  * is kept in the address (`?tab=invoices&invoice=<id>`).
  */
 export function InvoicesTab({ clientId, canManage }: { clientId: string; canManage: boolean }) {
+  // On a phone the Total is the 2nd column (after the number), so it shows without scrolling; on a desktop it keeps its place.
+  const narrow = useNarrow();
   const invoices = useGetInvoicesQuery({ client: clientId });
   const [params, setParams] = useSearchParams();
   const open = params.get("invoice");
@@ -82,8 +85,9 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
         <Table aria-label="Invoices">
           <TableHeader>
             <TableRow>
-              <TableHead>Number</TableHead><TableHead>Month</TableHead><TableHead>Issued on</TableHead><TableHead>Due on</TableHead>
-              <TableHead>Status</TableHead><TableHead>Total</TableHead><TableHead>Days overdue</TableHead>
+              <TableHead>Number</TableHead>{narrow && <TableHead>Total</TableHead>}
+              <TableHead>Month</TableHead><TableHead>Issued on</TableHead><TableHead>Due on</TableHead>
+              <TableHead>Status</TableHead>{!narrow && <TableHead>Total</TableHead>}<TableHead>Days overdue</TableHead>
               <TableHead><span className="sr-only">Open</span></TableHead>
             </TableRow>
           </TableHeader>
@@ -91,11 +95,12 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
             {rows.map((invoice) => (
               <TableRow key={invoice.id}>
                 <TableCell className="whitespace-nowrap font-medium">{numberText(invoice)}</TableCell>
+                {narrow && <TableCell className="whitespace-nowrap tabular-nums">{amount(invoice.total_minor, invoice.currency, invoice.commission === "hidden")}</TableCell>}
                 <TableCell className="whitespace-nowrap">{formatMonth(invoice.period)}</TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={invoice.issued_on} /></TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={invoice.due_on} /></TableCell>
                 <TableCell><InvoiceStatusBadge status={invoice.status} /></TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{amount(invoice.total_minor, invoice.currency, invoice.commission === "hidden")}</TableCell>
+                {!narrow && <TableCell className="whitespace-nowrap tabular-nums">{amount(invoice.total_minor, invoice.currency, invoice.commission === "hidden")}</TableCell>}
                 <TableCell className="tabular-nums">{invoice.status === "overdue" ? invoice.days_overdue : "—"}</TableCell>
                 <TableCell><ViewButton onClick={() => show(invoice.id)} /></TableCell>
               </TableRow>
