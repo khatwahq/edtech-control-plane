@@ -30,6 +30,7 @@ export const FINANCE_REFUSAL_TEXT: Record<string, string> = {
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
   invalid_count_source: "Choose which student count picks the band.",
   invalid_days: "Give a whole number of days from 1 to 365.",
+  invalid_name: "Give the company's name on one line, at most 200 characters.",
   stale_version: "Someone else changed this meanwhile, so nothing was saved. It has been reloaded: review it and save again.",
   version_required: "This page is out of date. Reload it and try again.",
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
@@ -129,6 +130,29 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
 export function invoiceErrorText(error: unknown): string {
   const code = errorCode(error);
   return code && Object.hasOwn(INVOICE_REFUSAL_TEXT, code) ? INVOICE_REFUSAL_TEXT[code]! : describeApiError(error);
+}
+
+/**
+ * Every code an invoice's email is refused with (PR F9; backend finance/delivery.py, and the invoice lookups it shares
+ * with finance/invoices.py), in plain words. A test (codes.test.ts) reads delivery.py and fails when a code there has no
+ * sentence here. None repeats an amount or an address.
+ */
+export const SEND_REFUSAL_TEXT: Record<string, string> = {
+  permission_denied: "You need the finance.manage permission to email an invoice.",
+  contacts_hidden: "You need the clients.view permission to see this client's contacts, so you cannot choose who receives it.",
+  business_numbers_hidden:
+    "This invoice carries a commission line, which shows the client's sales: you also need the clients.business_metrics permission.",
+  not_found: "This invoice or credit note no longer exists. Reload the page.",
+  not_issued: "Only an issued invoice is emailed. Issue this draft first.",
+  invoice_void: "This invoice is void, so it is not emailed.",
+  invalid_contact: "Choose one of this client's contacts that has an email address.",
+  company_name_missing: "Set the company name in the finance settings first: the email names who it is from.",
+  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
+};
+
+export function sendErrorText(error: unknown): string {
+  const code = errorCode(error);
+  return code && Object.hasOwn(SEND_REFUSAL_TEXT, code) ? SEND_REFUSAL_TEXT[code]! : describeApiError(error);
 }
 
 /**

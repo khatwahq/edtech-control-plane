@@ -635,6 +635,12 @@ _register(
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
 
+# --- finance: invoice delivery by email (design/finance.md §4.4, §7.3; PR F9) -----------------------------------------
+# The number and the contact's id: NEVER the address (a client contact is personal data, decision 20), never an amount.
+# Recorded as two events, as a deployment is: the record written before the email goes out, then how it went.
+_F9 = ("send_id", "invoice_id", "client_id", "number", "credit_note_number", "contact_id")
+_register("finance.invoice_send_started", "Invoice or credit note email started (recorded before it goes out)", *_F9)
+_register("finance.invoice_sent", "Invoice or credit note emailed to a client contact (or failed)", *_F9, "result")
 # --- finance: the monthly exchange rates (design/finance.md §1.7, §6.3, §7.3; PR F8) ---------------------------------
 
 _register(

@@ -13,6 +13,9 @@ Everything through finance's own services, with a step-up proof for each write t
   issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``); and an issued one
   of the fourth client with a commission line (its flat terms need no report), hidden from a reader without
   ``clients.business_metrics``;
+- one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``), and the finance
+  Settings' company name that an email names (``_company``: ``COMPANY``, the seed's own made-up value, through
+  ``finance_settings.change``, only while the name is empty: a name someone set is left alone and reported);
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
   month on), for the seed's clients only;
 - the revenue dashboard (PR F8): 12 months of history. Issued invoices of earlier months for the seed's clients
@@ -33,7 +36,7 @@ references, is left alone and reported.
 Not seeded, and why:
 
 - the finance Settings: one row for the whole panel, which the seed did not create and so never changes (the Settings
-  page shows the payment terms and the proposal days it has);
+  page shows the payment terms and the proposal days it has), but for the company name while it is empty (above);
 - an invoice issued through ``invoices.issue``: it takes the next number of the panel's invoice counter (a row the
   seed does not own) and is due from today, never in the past. The two overdue invoices are drafts built by the
   service, then issued directly (``_overdue``: the one direct write here) as ``issue`` would, with dates in the past
@@ -42,6 +45,9 @@ Not seeded, and why:
   the void ones are issued the same way (``DEMO-SEED-0003`` to ``DEMO-SEED-0005``);
 - a credit note through ``invoices.credit``: it takes the next number of the panel's credit note counter. The seed's
   one is written as ``credit`` writes it, with a reserved number (``DEMO-SEED-CN-0001``) instead;
+- the email itself: the seed sends nothing (no mail leaves a seed run). The send record is written directly
+  (``_sent``) as ``delivery.send`` records one, for the seed's own invoice ``DEMO-SEED-0001`` and the seed's own
+  contact only;
 - monthly reports and their conflict (``/finance/conflicts/:id``): a report is accepted only when signed with the
   sending server's Ed25519 key, and no app module may import the signing API (the import-linter contract on
   ``cryptography``). Seeding one needs that contract to name a demo module: the owner's decision, not this seed's;
@@ -62,12 +68,13 @@ from finance.models import (
     CreditNote,
     FxRate,
     Invoice,
+    InvoiceSend,
     MonthlyReport,
     Payment,
     ServerCostMonth,
 )
 from finance.server_costs import exponent
-from fleet.models import Client, Server
+from fleet.models import Client, ClientContact, Server
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
@@ -75,6 +82,7 @@ CURRENCY = "EGP"
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no notes)
 REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
+COMPANY = "Khatwa (demo)"  # the Settings' company name (PR F9): the seed's own value, set only while the name is empty
 FX_MARK = "DEMO-SEED: made-up rate of the local demo"  # a rate's mark (its source note: 100 characters at most)
 FX_GAP = 2  # the closed month (counted back) left without a rate: the dashboard's "No rate"
 HISTORY = (
@@ -116,6 +124,8 @@ class Command(BaseCommand):
         self._payments()
         self._reversal()
         self._invoices()
+        self._sent()
+        self._company()
         self._history()
         self._costs()
         self._rate()
@@ -338,6 +348,30 @@ class Command(BaseCommand):
         overdue.raise_alerts(invoice, today=today, proposal_days=proposal_days)
         self.context.count("overdue invoices")
 
+    def _sent(self) -> None:
+        """One recorded send of the seed's invoice overdue a day, to its client's seed contact (module docstring)."""
+        client = self.clients.get("02")
+        if client is None:
+            return
+        # guard: unscoped-ok: the seed's own issued invoice, by its reserved number
+        invoice = Invoice.objects.filter(client=client, number=f"{REFERENCE}0001").first()
+        # guard: unscoped-ok: the seed's own contact of the seed's own client
+        contact = ClientContact.objects.filter(client=client, name="Sample Contact 02").exclude(email="").first()
+        if invoice is None or contact is None or invoice.status not in invoices.LIVE:
+            return
+        if InvoiceSend.objects.filter(invoice=invoice).exists():  # guard: unscoped-ok: made by an earlier run
+            return
+        # guard: unscoped-ok: the seed's record of a send of its own invoice
+        row = InvoiceSend.objects.create(
+            invoice=invoice,
+            contact_id=contact.pk,
+            sent_by=self.context.actor,
+            sent_at=timezone.now() - timedelta(hours=2),
+            outcome=InvoiceSend.Outcome.SENDING,  # every record starts so (finance.delivery.send)
+        )
+        row.settle(InvoiceSend.Outcome.SENT)
+        self.context.count("invoice sends")
+
     def _history(self) -> None:
         """Earlier months' invoices, issued on the 5th of the next month, for the revenue dashboard (PR F8)."""
         for number, oldest, newest in HISTORY:
@@ -462,6 +496,21 @@ class Command(BaseCommand):
         invoice.version += 1
         invoice.save()
         self.context.count("credit notes")
+
+    def _company(self) -> None:
+        """The seller an emailed invoice names (PR F9), while the Settings have none: through the service, with a fresh
+        step-up ``finance.settings``. A name someone set (not ``COMPANY``) is left alone and reported."""
+        row = finance_settings.current()
+        if row.company_name == COMPANY:
+            return
+        if row.company_name:
+            self.context.skipped.append("finance settings (company name)")
+            return
+        self._prove(finance_settings.PURPOSE)
+        finance_settings.change(
+            self.context.actor, changes={"company_name": COMPANY}, version=row.version, request=self.context.request
+        )
+        self.context.count("company name")
 
     def _missing(self) -> None:
         """The hourly check's warning (``monthly.check_missing``), opened for the seed's own clients only."""
