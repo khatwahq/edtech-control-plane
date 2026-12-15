@@ -380,8 +380,8 @@ function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined): 
 
 /**
  * The files list in the client sheet, condensed to two columns for the sheet's width: "File" holds the version, its
- * state, the package, the enabled feature count, when it was issued, when it expires and the signing key (short; the
- * whole fingerprint on hover); "Delivery" holds, per server of the client in service, its newest delivery of the file
+ * state, the package, the enabled feature count, when it was issued, when it expires, the signing key (short; the
+ * whole fingerprint on hover) and whether the client's support WhatsApp link is in the file (never the link); "Delivery" holds, per server of the client in service, its newest delivery of the file
  * and what the server reports of its own file.
  */
 function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<FeatureFile, unknown>[] {
@@ -402,6 +402,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
             <p className="text-xs">Issued <RelativeTime value={file.issued_at} now={now} /></p>
             <p className="text-xs">Expires <RelativeTime value={file.expires_at} now={now} /></p>
             <p className="whitespace-nowrap text-xs">Key <code title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
+            <p className="text-xs">Support link: {file.support_link_included ? "included" : "not included"}</p>
           </div>
         );
       },

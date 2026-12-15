@@ -109,7 +109,9 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
   overdue past the proposal days (the suspension proposal, for Owners only). The first client's finance page has
   every kind on its Invoices and Payments tabs: also an issued invoice with a credit note (its own reserved number,
-  never the panel's counter), a void one, a refund, and a reversed payment with its reversal. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  never the panel's counter), a void one, a refund, and a reversed payment with its reversal. Sample Client 03 (uat) gets a release to
+  offer (v1.9.0, its images rows written by the seed) and its server `sample-srv-03` in service with no agent, so its
+  deploy dialog shows the "no monitoring agent" warning. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is

@@ -20,6 +20,10 @@ Field names avoid ``key``/``keys``: the credential-name guard reads them as secr
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
@@ -180,6 +184,9 @@ class SigningRequest(BaseModel):
     hold_started_at = models.DateTimeField(null=True, blank=True)  # written by the signer only, from its own clock
     # a MAC of the hold's start under a key derived from SIGN_KEK (features.signer): a start web writes has none
     hold_seal = models.CharField(max_length=64, blank=True)
+    # a MAC under SIGN_KEK of the support link the held file would carry, as the Owners were last told (features.signer
+    # ._hold_link_seal): a change only sends a notice, it never restarts the hold
+    hold_link_seal = models.CharField(max_length=64, blank=True)
     # a rotation's mark from the host command, a MAC under SIGN_KEK (web cannot write a rotation the signer accepts)
     origin_seal = models.CharField(max_length=64, blank=True)
     refusal = models.CharField(max_length=40, blank=True)
@@ -231,6 +238,18 @@ class FeatureFile(BaseModel):
     class Meta:
         ordering = ["-version", "id"]
         constraints = [models.UniqueConstraint(fields=["client", "version"], name="features_file_version_unique")]
+
+    @property
+    def support_link_included(self) -> bool:
+        """Whether the signed payload carries the client's support WhatsApp link (``support_whatsapp_url``), read from
+        the file's own bytes, for the Features file screen. Only yes or no: the link is a join credential and is never
+        shown here. Display only: no signature is checked (the signer checked its own output before keeping it)."""
+        try:
+            text = json.loads(bytes(self.content).decode("utf-8"))["payload"]
+            payload = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode("utf-8"))
+        except (KeyError, TypeError, ValueError, RecursionError, binascii.Error):
+            return False
+        return isinstance(payload, dict) and isinstance(payload.get("support_whatsapp_url"), str)
 
 
 class RotationFile(BaseModel):
@@ -306,6 +325,7 @@ class SignEvent(BaseModel):
         FILE_SIGNED = "features.file_signed"
         SIGN_REFUSED = "features.sign_refused"
         HOLD_STARTED = "features.hold_started"
+        HOLD_LINK_CHANGED = "features.hold_link_changed"  # the support link changed during a hold: a notice only
         CLIENT_HOLD_SET = "features.client_hold_set"
         KEY_GENERATED = "features.key_generated"
         KEY_RETIRED = "features.key_retired"

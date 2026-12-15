@@ -16,12 +16,20 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``version_unknown`` | a ``ready`` server with no known version (record what it runs first) |
 | ``same_version``, ``downgrade`` | not older than or equal to what runs (deploy.sh has no downgrade guard: P5) |
 | ``server_down`` | an update while the outside probe says the server is down |
-| ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent reported for less than 26 h) |
+| ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent is new, or absent: warned, below) |
 | ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
 | ``client_busy``, ``server_busy`` | another active job for the client, or deployment or delivery on the server |
 
 No staging gate (decision 39, amending decision 3): a customer client is deployed to directly, with no verified
 deployment of the release on an internal client first. Testing on an internal client is our own practice.
+
+**Warnings** (``warnings``, ``server_warnings``) let a deployment go ahead and are shown before it is requested:
+``backup_unverified_no_agent``, a server without the monitoring agent (no ``ServerHealth`` row, or one with no
+``first_report_at``: the agent never reported, so no ``BackupRun`` can exist). An update to it is not refused
+``backup_stale`` (a first deploy never checks the probe or the backup). For both kinds the deploy dialog shows the
+warning and the run's ``deployment.started`` event records it (``backup_unverified_no_agent``); deploy.sh takes its own
+backup before it changes anything. An update to a server with the agent and no fresh backup is still refused, and an
+update to a down server too. A reconcile never checks the backup (below) and carries no warning.
 
 A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks only.
 
@@ -62,6 +70,13 @@ _MESSAGES = {
     "rotation_pair_not_deliverable": "This file goes with a key rotation, and delivering a rotation is not built yet.",
     "no_server": "This client has no server in service to deliver to.",
 }
+
+# A warning lets the deployment go ahead; the deploy dialog shows its text (frontend deployments/codes.ts WARNING_TEXT)
+WARNINGS = {
+    "backup_unverified_no_agent": "This server has no monitoring agent yet, so the panel cannot see its nightly "
+    "backups. deploy.sh takes its own backup before it changes anything.",
+}
+BACKUP_UNVERIFIED = "backup_unverified_no_agent"
 
 
 def refuse(code: str):
@@ -142,13 +157,39 @@ def check_channel(client: Client, server: Server) -> None:
     _check_server(client, server)
 
 
+def _has_agent(health: ServerHealth | None) -> bool:
+    """The agent has reported at least once: only its reports set ``first_report_at`` and write ``BackupRun`` rows
+    (monitoring.ingest). A health row the outside probe made alone has none."""
+    return health is not None and health.first_report_at is not None
+
+
+def warnings(server: Server) -> list[str]:
+    """The warnings of a new deployment (kind ``first`` or ``update``) to ``server``: codes of ``WARNINGS``."""
+    # guard: unscoped-ok: the server's health row, read for the pre-check's warning
+    return [] if _has_agent(ServerHealth.objects.filter(server=server).first()) else [BACKUP_UNVERIFIED]
+
+
+def server_warnings(client: Client) -> dict[str, list[str]]:
+    """``warnings`` of each of ``client``'s servers in service, by server id (only those with one), for the deploy
+    dialog. Read only."""
+    # guard: unscoped-ok: the servers of a client the reader may see, for the deploy dialog's warnings
+    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=IN_SERVICE)
+    ids = list(servers.values_list("pk", flat=True))
+    # guard: unscoped-ok: the health rows of those servers whose agent has reported
+    reporting = set(ServerHealth.objects.filter(server_id__in=ids, first_report_at__isnull=False)
+                    .values_list("server_id", flat=True))  # fmt: skip
+    return {str(pk): [BACKUP_UNVERIFIED] for pk in ids if pk not in reporting}
+
+
 def _check_health_and_backup(server: Server) -> None:
     # guard: unscoped-ok: the server's health row, read for the pre-check
     health = ServerHealth.objects.filter(server=server).first()
     if health is not None and health.down:
         refuse("server_down")
+    if not _has_agent(health):
+        return  # no agent, so no backup can be seen: warned (``warnings``), not refused (deploy.sh backs up first)
     now = timezone.now()
-    if health is not None and health.first_report_at and now - health.first_report_at < BACKUP_FRESH:
+    if now - health.first_report_at < BACKUP_FRESH:
         return  # the agent is new: deploy.sh's own pre-deploy backup covers the first 26 h (WORKFLOWS.md §2.2)
     # guard: unscoped-ok: the server's newest ok nightly backup, read for the pre-check
     nightly = BackupRun.objects.filter(
