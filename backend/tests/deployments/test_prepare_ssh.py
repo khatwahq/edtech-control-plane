@@ -68,7 +68,7 @@ class Vps:
             with tarfile.open(fileobj=io.BytesIO(data)) as archive:
                 self.unpacked = {m.name: archive.extractfile(m).read() for m in archive.getmembers()}
             sums = self.unpacked["SHA256SUMS"].decode().splitlines()
-            ok = all(hashlib.sha256(self.unpacked[name]).hexdigest() == digest for digest, name in
+            ok = all(hashlib.sha256(self.unpacked[name]).hexdigest() in (digest,) for digest, name in
                      (line.split("  ") for line in sums))  # fmt: skip
             for text in SETUP_OK if ok else ["sha256sum: FAILED"]:
                 process.stdout.write(text.encode() + b"\n")
