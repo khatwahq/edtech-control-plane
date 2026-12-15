@@ -109,6 +109,24 @@ describe("Convert to client: the dialog", () => {
     expect(done.queryByRole("link", { name: "Record the contract" })).toBeNull(); // no finance permission
   });
 
+  it("the success outlives the refetch that shows the lead converted; once closed, Convert is gone", async () => {
+    const user = userEvent.setup();
+    let convertedYet = false;
+    const { handler: post } = capture(() => { convertedYet = true; return Response.json({ prospect: CONVERTED, client: "c9" }, { status: 201 }); });
+    const handler: Handler = (request, url) => (url.pathname === "/api/crm/prospects/p1/" && request.method === "GET" && convertedYet
+      ? Response.json(CONVERTED) : post(request, url));
+    open(CONVERTER, handler);
+    const dialog = await openDialog(user);
+    await user.type(dialog.getByLabelText("Slug"), "sample-teacher");
+    await user.click(dialog.getByRole("button", { name: "Convert" }));
+    const done = within(await screen.findByRole("dialog", { name: "Sample Prospect 1 is now a client" }));
+    expect(await screen.findByRole("note", { hidden: true })).toHaveTextContent(/Converted to Sample Teacher Brand/); // the refetch landed
+    expect(done.getByRole("link", { name: "Open Sample Brand" })).toBeVisible();
+    await user.click(done.getAllByRole("button", { name: "Close" }).at(-1)!); // the footer Close (the X is named Close too)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Convert to client" })).toBeNull();
+  });
+
   it("for a finance reader, the success links to the client's finance page to record the contract", async () => {
     const user = userEvent.setup();
     const { handler } = capture(() => Response.json({ prospect: CONVERTED, client: "c9" }, { status: 201 }));

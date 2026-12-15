@@ -51,6 +51,8 @@ function ClientLinks({ clientId, name }: { clientId: string; name?: string }) {
  * second anyway: §9.3). No undo (CQ5).
  *
  * Success: links to the new client's finance page ("Record the contract", for finance readers) and to the client.
+ * The page keeps the dialog mounted on a converted lead: the success refetches the lead (now converted), and the
+ * success state must outlive that; once closed, a converted lead offers no Convert.
  */
 export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
   const [open, setOpen] = useState(false);
@@ -86,6 +88,8 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
     }
     setDone({ clientId: result.data.client, name });
   }
+
+  if (prospect.stage === "converted" && !open) return null;
 
   return (
     <Dialog open={open} onOpenChange={reset}>

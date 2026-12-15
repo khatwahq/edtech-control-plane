@@ -352,7 +352,7 @@ export function ProspectPage() {
   const lost = data.stage === "lost";
   const converted = data.stage === "converted";
   const canWork = canManage && !lost; // a lost prospect: Reopen only
-  const canConvert = canWork && !converted && makesClients;
+  const canConvert = canWork && makesClients; // ConvertDialog hides itself on a converted lead, once closed
   const actions = canWork || (canAssign && !lost) || (canManage && lost);
   const reason = options?.lost_reasons.find((item) => item.slug === data.lost_reason)?.name ?? data.lost_reason;
   const source = options?.sources.find((item) => item.slug === data.source)?.name ?? data.source;
