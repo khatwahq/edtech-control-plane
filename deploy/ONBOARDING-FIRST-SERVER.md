@@ -1,8 +1,8 @@
 # Onboarding the first real server
 
 For the owner. It brings one client server that already runs the platform under the panel's watch: its record in the
-panel and the outside probe; later (steps 4 and 5, skipped for now) the `edtech-ops` user and the agent's reports on
-Fleet status.
+panel and the outside probe; the agent's reports on Fleet status (step 5); later (step 4, skipped for now) the
+`edtech-ops` user.
 
 **Nothing here was run against a real host.** Claude Code and CI never run it. Only you run it, by hand, at the places
 named in each step. The panel's SSH channel (phase 3e) has no page or job yet, so the panel connects to nothing on the server: every
@@ -89,8 +89,7 @@ The panel will later reach the server as `edtech-ops`, a user whose key can only
 **Decision (Supervisor for Moataz, 2026-12-07): skip this step until the panel's bootstrap flow ships.** The panel's
 SSH channel (3e) is merged and generates the panel's own key for each server (`manage.py ssh_key generate`, in the
 ssh-worker), but it has no page and no bootstrap flow yet, so nothing in the panel uses the `edtech-ops` user. No
-interim key is made on the panel VPS. Nothing else in this document needs this step; go on with step 6 (step 5 is
-skipped too).
+interim key is made on the panel VPS. Nothing else in this document needs this step; go on with step 5.
 
 The procedure below is kept for reference only. **Do not run it now**: it will be rewritten for the panel's own key
 when the bootstrap flow ships.
@@ -138,28 +137,112 @@ On the first connection, check the host-key fingerprint ssh asks you to accept a
 **You should see:** `exit 126` for `id` (refused by the dispatcher), and an exit code **other than 126** for the
 `deploy ... --dry-run` line (the dispatcher passed it to `deploy.sh`, which refuses the unknown version itself).
 
-## 5. The agent and its report token (SKIPPED until the platform's agent, A3 and A4, is released)
+## 5. The agent and its report token
 
-**Decision (Supervisor for Moataz, 2026-12-07): no report token is issued before the platform's agent (A3 and A4) is
-released.** Skip this step today; the server shows on Fleet status from the outside probe alone.
+The platform's reporting agent (A3), its token installer `report-token-install.sh` (A4) and its switch
+`observability-setup.sh` (A5) are on the platform's `main` (platform docs/SERVER_CONTRACT.md §5.6 and
+docs/EDTECH_OPS.md, `report-token install`), but **not in a release yet**: the platform's latest tag is `v1.2.0`, which
+has no `reporting_agent`. This step needs the first platform release with `reporting_agent` (SERVER_CONTRACT.md §5.6
+plans it as `v1.3.0`), deployed on the server. Until that release exists and the server runs it, skip this step; the
+server shows on Fleet status from the outside probe alone. The panel does not deliver the token over SSH yet (that is O2b's token
+delivery, and step 4 is skipped), so you carry it by hand, once, in this step.
 
-The reporting agent (platform A3) and its token install command `report-token install` (A4) are not on the platform's
-`main` yet (docs/design/observability.md §8.1). The panel side is ready: the ingest endpoint on
-`https://hooks.panel.khatwahq.com/hooks/report/` and the token. **Do not issue a token before the agent can be installed
-in the same sitting**: a live token with no report opens "agent silent" (a warning after 15 minutes, critical after 60).
+**Do not issue a token unless you install the agent in the same sitting**: a live token with no report opens "agent
+silent" (a warning after 15 minutes, critical after 60). Do every check under a) first; issue the token only at c).
 
-When A3 and A4 are merged and released, the step will be:
+Words used here: **`<HOOKS_DOMAIN>`** is the panel's `HOOKS_DOMAIN` (its `deploy/.env`), the agents' report host.
+**`<server-id>`** is the server's id in the panel: **Servers** → the server → **Open the system status**; it is the
+long id in the browser's address bar, `/fleet/servers/<server-id>/status` (a UUID such as
+`0b6f1c2e-...`).
 
-a) Panel → **Servers** → the server → **Report token** → **Issue token** (an Owner holding `servers.secrets`, with a fresh
-authenticator code). The token (`<key id>.<secret>`) is shown **once**. Do not paste it into chat, a ticket or a file
-on your computer.
+a) Checks, before any token exists:
 
-b) On the server, as root: install the agent from the same platform release and give it the token on standard input with
-the platform's documented install command (A4), which writes the agent's env file (root, mode 0600) and starts the agent.
-Then click **I have installed it** in the panel, which drops the token from the page.
+- The panel's report host answers. On a panel on a **shared** server, its host nginx site comes first:
+  deploy/RUNBOOK-shared-server.md, "The agents' report host (before the first agent)". Then, **on your Mac**:
+  ```sh
+  curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://<HOOKS_DOMAIN>/hooks/report/
+  ```
+  **You should see:** `401` (no token). Anything else: stop here; the agent could not report either.
+- **On the server (Linux), as root:** the server runs the first platform release with `reporting_agent` or a later
+  one (see above), its `deploy.conf` names the app directory, and its backend has a stats secret the agent accepts:
+  ```sh
+  cat <app-dir>/.deploy/current_version
+  grep -E '^APP_DIR=' /etc/edtech/deploy.conf
+  grep -E '^INTERNAL_STATS_SECRET=' <app-dir>/backend/.env.prod | tail -n 1 | cut -d= -f2- | grep -cE '^[^[:space:]]{32,256}$'
+  grep -E '^ALLOWED_HOSTS=' <app-dir>/backend/.env.prod
+  ```
+  **You should see:** that release's version or a later one; `APP_DIR=<app-dir>`; `1`; `ALLOWED_HOSTS=api.<domain>`.
+  The count applies the agent's own rule (`^\S{32,256}$` in platform backend/reporting_agent/agent.py): 32 to 256
+  characters with no space and no quote marks around them. If it prints `0`, the secret is missing, too short, too
+  long, quoted or has a space in it; the agent would copy it as it is, refuse it and never start. Stop here and issue
+  no token. **CHECK:** adding the secret to `backend/.env.prod` needs the platform's backend to be
+  restarted; that procedure is not in the platform's docs yet.
+- The release's files on the server. **On your Mac**, from a checkout of the platform repository:
+  ```sh
+  git archive --format=tar.gz -o edtech-agent-<tag>.tar.gz <tag> docker-compose.agent.yml scripts/server
+  shasum -a 256 edtech-agent-<tag>.tar.gz
+  scp edtech-agent-<tag>.tar.gz <you>@<server-ip>:
+  ```
+  `<tag>` is exactly the release the server runs (the version printed above); `<you>` is your own login on the server.
+  **On the server (Linux), as root:**
+  ```sh
+  install -d -m 700 /root/edtech-agent-<tag>
+  sha256sum ~<you>/edtech-agent-<tag>.tar.gz     # the same hash as shasum printed on your Mac
+  tar -xzf ~<you>/edtech-agent-<tag>.tar.gz -C /root/edtech-agent-<tag>
+  ```
+
+b) **On the server (Linux), as root:** the agent's env file `/etc/edtech/agent.env`, root 0600, without the token. The
+stats secret is copied from `backend/.env.prod` inside the shell (no command line, no screen); `<HOOKS_DOMAIN>`,
+`<server-id>` and `<domain>` you type in:
+
+```sh
+test ! -e /etc/edtech/agent.env \
+&& S=$(grep -E '^INTERNAL_STATS_SECRET=' <app-dir>/backend/.env.prod | tail -n 1 | cut -d= -f2-) \
+&& (umask 077; printf '%s\n' \
+     'EDTECH_REPORT_URL=https://<HOOKS_DOMAIN>/hooks/report/' \
+     'EDTECH_SERVER_ID=<server-id>' \
+     "INTERNAL_STATS_SECRET=$S" \
+     'EDTECH_STATS_HOST=api.<domain>' > /etc/edtech/agent.env); unset S
+stat -c '%U %a' /etc/edtech/agent.env
+grep -oE '^[A-Z_]+=' /etc/edtech/agent.env
+```
+
+**You should see:** `root 600`, then the four names `EDTECH_REPORT_URL=`, `EDTECH_SERVER_ID=`,
+`INTERNAL_STATS_SECRET=`, `EDTECH_STATS_HOST=` (the values are not printed). The URL is the whole report URL, `https`
+only, with the trailing `/`; `EDTECH_STATS_HOST` is the platform's `ALLOWED_HOSTS` entry printed in a).
+(`test ! -e` refuses to overwrite an existing file: if one is there, read it with `nano` and ask the developer.)
+
+c) **In the panel (browser):** Panel → **Servers** → the server → **Report token** → **Issue token** (an Owner holding
+`servers.secrets`, with a fresh authenticator code). The token (`<key id>.<secret>`) is shown **once**. Keep the dialog
+open. Do not paste it into chat, a ticket, an email or a file on your computer.
+
+d) **On the server (Linux), as root**, straight away. The token goes on the installer's standard input, never as an
+argument: `read -rs` takes it without showing it and without writing it into the shell history. Paste it after the first
+line and press Enter:
+
+```sh
+cd /root/edtech-agent-<tag>
+read -rs T && printf '%s\n' "$T" | bash scripts/server/report-token-install.sh; unset T
+bash scripts/server/observability-setup.sh on
+bash scripts/server/observability-setup.sh status
+```
+
+**You should see:** `{"step":"report-token","status":"installed","agent":"not_enabled","exit_code":0}`; then
+`checker installed; timer enabled`, `REPORTING_AGENT=on` and `OK: on (agent running at <tag>; ...)`; then
+`switch:  REPORTING_AGENT=on`, `timer:   active / enabled`, `agent:   running` and `OK: status`.
+
+If the installer prints `"status":"refused"` (exit 2), the pasted line was not exactly the token: run the `read` line
+again. Any other `FAILED: ...` or `"status"` line: stop, send that line (it never holds the token) to the developer,
+and revoke the token in the panel (**Revoke**) so it does not stay live and silent. `observability-setup.sh off`
+undoes `on` (SERVER_CONTRACT.md §5.6).
+
+e) **In the panel (browser):** click **I have installed it**, which drops the token from the page.
 
 The agent's reports are accepted only from `<server-ip>` (the server's recorded address) and only while the server is
-`ready` or in maintenance. A report from any other address is refused and opens a critical alert.
+`ready` or in maintenance. A report from any other address is refused and opens a critical alert. Before you deploy a
+release older than the first one with `reporting_agent` to this server, turn the agent off first (`observability-setup.sh off`, §5.6). When a new
+release changes `docker-compose.agent.yml`, run `observability-setup.sh on` again from that release's files after
+deploying it.
 
 ## 6. Verify on Fleet status (browser)
 
