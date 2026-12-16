@@ -333,15 +333,21 @@ describe("A client's finance page: invoices", () => {
         return undefined;
       },
     });
-    const { fetch } = renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const { fetch, store } = renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
     const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
     await user.click(await detail.findByRole("button", { name: "Issue" }));
     const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
     expect(await confirm.findByText(/Someone else changed this invoice meanwhile/)).toBeVisible();
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/invoices/i-draft/").length).toBeGreaterThan(1));
+    // The reloaded invoice must be in the cache (not only fetched) before the next try: a click while the reload is
+    // still in flight would send version 3 (the CI flake of 15 Dec).
+    const cachedVersion = () =>
+      Object.values((store.getState() as { api: { queries: Record<string, { endpointName?: string; data?: unknown }> } }).api.queries)
+        .filter((query) => query.endpointName === "getInvoice")
+        .map((query) => (query.data as Invoice | undefined)?.version);
+    await waitFor(() => expect(cachedVersion()).toContain(4));
     await act(async () => {
-      await Promise.all(fetch.mock.results.map((result) => result.value));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
