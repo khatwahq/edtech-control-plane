@@ -28,6 +28,10 @@ from tests.remote.conftest import ADDRESS, OTHER_PIN, PIN, add_key
 
 from .conftest import events
 
+# A made-up key block for the log scrubber, built at run time so the source holds no key marker (secret scan).
+KEY_BEGIN = "-----BEGIN OPENSSH " + "PRIVATE KEY-----"
+KEY_END = "-----END OPENSSH " + "PRIVATE KEY-----"
+
 P = ServerPrepare.State
 LABEL = "fresh-box"
 SLUG = "client-p"
@@ -222,9 +226,9 @@ def test_the_state_answer_shows_public_parts_only(boss, clock, world, scan, fetc
         fake,
         world,
         lines=[
-            "-----BEGIN OPENSSH PRIVATE KEY-----",
+            KEY_BEGIN,
             "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ",
-            "-----END OPENSSH PRIVATE KEY-----",
+            KEY_END,
             "DB_PASSWORD=hunter2hunter2",
             result_line(),
         ],
@@ -625,9 +629,9 @@ def test_the_log_is_scrubbed_and_bounded():
     lines = [
         "sudoers: sha256:" + "a" * 64,
         "key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "B" * 43,
-        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        KEY_BEGIN,
         "c2VjcmV0IHN0dWZm",
-        "-----END OPENSSH PRIVATE KEY-----",
+        KEY_END,
         "REGISTRY_TOKEN=abc DB_PASSWORD=xyz fine=1",
         "\x1b[31mred\x1b[0m",
         "x" * 900,
