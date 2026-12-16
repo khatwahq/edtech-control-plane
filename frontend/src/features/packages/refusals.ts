@@ -31,6 +31,7 @@ export const MAC_ROTATION_TEXT: Record<string, string> = {
   request_pending: "A signing request for this client is still waiting.",
   no_server: "This client has no server in service to move.",
   archived: "An archived client cannot be moved.",
+  base_not_genuine: "The client's current features file does not verify with a known key. Nothing was stored.",
 };
 
 /** The verifier's codes the signer may also refuse with after the hold (it checks the stored bytes again). */
