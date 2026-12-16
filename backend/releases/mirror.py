@@ -91,7 +91,8 @@ _SERVICE = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")  # one DNS label: a
 _REPOSITORY = re.compile(r"edtech/edtech-(backend|(frontend|dashboard)-[a-z0-9]+(-[a-z0-9]+)*)")
 _SOURCE = re.compile(r"ghcr\.io/[a-z0-9]([a-z0-9-]{0,38})/[a-z0-9]+(-[a-z0-9]+)*@sha256:[0-9a-f]{64}")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-_ABSENT = re.compile(rb"manifest unknown|name unknown|not found", re.I)
+# skopeo 1.18 says "repository name not known to registry" for a repository Zot has never stored (rehearsal BUG-5).
+_ABSENT = re.compile(rb"manifest unknown|name unknown|not found|repository name not known to registry", re.I)
 # A run's own directory on the tmpfs: tempfile.mkdtemp's name, this prefix and 8 characters of its alphabet. The
 # cleaner (remove_stale_directories) removes nothing else.
 DIRECTORY_PREFIX = "edtech-mirror-"
