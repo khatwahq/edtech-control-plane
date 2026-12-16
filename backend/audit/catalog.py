@@ -217,7 +217,7 @@ _register(
 _register("server.ssh_key_destroyed", "Server SSH key destroyed", "credential_id", "kind", "fingerprint", "reason")
 _register(
     "remote.command_run",
-    "Fixed command run on a server over SSH (deploy, dry-run or features install)",
+    "Fixed command run on a server over SSH (deploy, dry-run, features install or panel-endpoints show/set)",
     "command",
     "version",
     "exit_status",
@@ -257,6 +257,16 @@ _register(
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
 )
+# GAP 15, panel endpoints (deployments.endpoints): ids, fixed codes and the result line's typed fields only; never a
+# value the server sent back, its backup path, stdin or an address.
+_register(
+    "server.endpoints_requested", "Panel endpoints of a server looked at or updated (Owner; an update: step-up)",
+    "job_id", "action", "batch_id", "scope",
+)  # fmt: skip
+_register(
+    "server.endpoints_finished", "Panel endpoints job finished (a failed update opens an alert)", "job_id", "action",
+    "batch_id", "state", "failure", "result_status", "result_exit", "retagged", "untagged", "agent",
+)  # fmt: skip
 _register("servers.cost_updated", "Server cost edited", "fields")
 _register("servers.maintenance_started", "Server put in maintenance", "window_id", "planned_end", "owner_reentry")
 # the business source (observability O5): ids only; ``automatic`` when a server edit set or cleared it

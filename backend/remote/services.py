@@ -1,8 +1,9 @@
 """``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features``,
-``rotate_features`` (GAP 7) and the four steps of "prepare a new server", ``prepare_scan``, ``prepare_baseline``
-(GAP 4b), ``prepare`` and ``prepare_close`` (GAP 4, docs/design/prepare-server.md) (ARCHITECTURE.md §4,
-design/phase-3.md §2, §3.6). Runs only in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call
-is refused before it reads a key.
+``rotate_features`` (GAP 7), the four steps of "prepare a new server", ``prepare_scan``, ``prepare_baseline``
+(GAP 4b), ``prepare`` and ``prepare_close`` (GAP 4, docs/design/prepare-server.md), and the two panel-endpoints verbs,
+``endpoints_show`` and ``endpoints_update`` (GAP 15, deployments.endpoints) (ARCHITECTURE.md §4, design/phase-3.md §2,
+§3.6). Runs only in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is refused before it
+reads a key.
 
 Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
 else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin;
@@ -53,7 +54,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
-from deployments.models import ServerPrepareFile
+from deployments.models import EndpointsJob, ServerPrepareFile
 from features.models import FeatureFile, MacRotation
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
@@ -69,6 +70,8 @@ __all__ = [
     "bootstrap",
     "deploy",
     "dry_run",
+    "endpoints_show",
+    "endpoints_update",
     "install_features",
     "prepare",
     "prepare_baseline",
@@ -90,6 +93,9 @@ TIMEOUTS = {
     RemoteAction.PREPARE_BASELINE: 20 * 60,  # apt on a fresh VPS: the platform asks for at least 15 minutes
     RemoteAction.PREPARE: 15 * 60,
     RemoteAction.PREPARE_CLOSE: 2 * 60,
+    # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
+    RemoteAction.ENDPOINTS_SHOW: 60,
+    RemoteAction.ENDPOINTS_UPDATE: 5 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -321,7 +327,7 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
     return result
 
 
-# --- the surface: exactly these eight ------------------------------------------------------------------------------
+# --- the surface: exactly these ten ---------------------------------------------------------------------------------
 
 
 def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
@@ -668,3 +674,68 @@ def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:
     if result is not None and result.exit_status != 0:
         return False
     return _destroy_if_refused(target)
+
+
+# --- GAP 15: the panel endpoints a server holds (deployments.endpoints) ------------------------------------------
+
+
+def _panel_endpoints() -> tuple[str, str]:
+    """The panel's own values (``fleet.endpoints.configured``), checked by the platform's rules: never a value typed by
+    a person. ``RemoteRefused`` (``not_configured``, ``invalid_registry_host``, ``invalid_hooks_base_url``)
+    otherwise."""
+    code = fleet.endpoint_rules.problem()
+    if code:
+        raise RemoteRefused(code)
+    return fleet.endpoint_rules.configured()
+
+
+def _endpoints(server_id, action: str, command: str, stdin: bytes) -> transport.Outcome:
+    target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+    return _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
+
+
+def endpoints_show(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> panel-endpoints show``, stdin closed at once: the server prints its current values as
+    its result line and changes nothing. ``job_id`` names the panel's record of the look (checked to be this
+    server's)."""
+    action = RemoteAction.ENDPOINTS_SHOW
+    try:
+        _require_ssh_worker()
+        _endpoints_job(job_id, server_id, EndpointsJob.Action.SHOW)
+        result = _endpoints(server_id, action, actions.endpoints_show_command(), b"")
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result
+
+
+def _endpoints_job(job_id, server_id, kind: str) -> EndpointsJob:
+    # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
+    row = EndpointsJob.objects.filter(pk=job_id).first()
+    if row is None or row.server_id != server_id or row.action != kind:
+        raise RemoteRefused("job_not_found")
+    return row
+
+
+def endpoints_update(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> panel-endpoints set`` with ONE line on stdin (``actions.endpoints_stdin``): the panel's
+    own registry host and hooks base URL, read from its settings here and checked again, and refused
+    (``values_changed``) unless they are still exactly the ones the Owner confirmed on the job."""
+    action = RemoteAction.ENDPOINTS_UPDATE
+    try:
+        _require_ssh_worker()
+        row = _endpoints_job(job_id, server_id, EndpointsJob.Action.SET)
+        registry, hooks = _panel_endpoints()
+        if (row.registry_host, row.hooks_base_url) != (registry, hooks):
+            raise RemoteRefused("values_changed")
+        try:
+            stdin = actions.endpoints_stdin(registry, hooks)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _endpoints(server_id, action, actions.endpoints_update_command(), stdin)
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result

@@ -196,6 +196,8 @@ export const DELIVERY_TEXT: Record<string, string> = {
   rotation_expired: "The Mac-signed rotation has expired: sign a new one on the Mac and upload it.",
   file_not_the_pair: "The file is not the one that goes with this rotation.",
   rotation_framing: "The rotation file was reformatted, so the server could not split it from its file. Nothing was sent.",
+  job_not_found: "The SSH worker could not find the job it was asked to run.",
+  values_changed: "The panel's own values changed after the update was confirmed.",
 };
 
 /** A delivery code in plain words, or the code itself when the map does not know it. */

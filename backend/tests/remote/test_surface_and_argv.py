@@ -1,8 +1,8 @@
 """ARCHITECTURE.md §4, "tests that prove there is no generic run-command path", extended in PR 3e:
 
 1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` (PR 3h),
-   ``rotate_features`` (GAP 7) and the four prepare steps (GAP 4, 4b), with model ids and enums for parameters (and the
-   deploy's registry password as bytes, for stdin);
+   ``rotate_features`` (GAP 7), the four prepare steps (GAP 4, 4b) and the two panel-endpoints verbs (GAP 15), with
+   model ids and enums for parameters (and the deploy's registry password as bytes, for stdin);
 2. only ``remote.services`` reaches the SSH client, and ``asyncssh`` is imported only by ``remote.transport``;
 3. the argv corpus: hostile inputs either raise before any connection or build exactly the dispatcher's form.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 import uuid
 from pathlib import Path
 
@@ -83,11 +84,11 @@ HOSTILE_DOMAINS = [
 
 SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
-    "prepare", "prepare_close",
+    "prepare", "prepare_close", "endpoints_show", "endpoints_update",
 }  # fmt: skip
 
 
-def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate_features_and_the_prepare_steps():
+def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate_features_prepare_and_endpoints():
     public = {name for name, value in vars(remote).items() if callable(value) and not name.startswith("_")}
     own = {name for name in public if getattr(vars(remote)[name], "__module__", "") == remote.__name__}
     assert own - {"RemoteRefused"} == SURFACE
@@ -107,6 +108,8 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.prepare_baseline, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
+        (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (remote.endpoints_update, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -331,6 +334,87 @@ def test_the_close_command_removes_exactly_the_panels_own_line():
 def test_a_script_name_is_a_plain_file_name(name):
     with pytest.raises(actions.InvalidArgument):
         actions.check_script_name(name)
+
+
+# --- GAP 15: panel-endpoints show and set (platform EDTECH_OPS.md "Panel endpoints", v1.3.0) -------------------------
+
+GOOD_REGISTRY = "registry.example.com/edtech"
+GOOD_HOOKS = "https://hooks.example.com"
+# The platform's own refusal corpus (scripts/server/tests/panel-endpoints.sh), with made-up names.
+HOSTILE_REGISTRIES = [
+    "",
+    "Registry.example.com/edtech",
+    "registry.example.com/../edtech",
+    "registry.example.com/./x",
+    "registry.example.com/x/..",
+    "registry.example.com:0/edtech",
+    "registry.example.com:70000",
+    "registry.example.com:01",
+    "-reg.example/edtech",
+    "reg-.example",
+    "reg..example",
+    "reg.example;id",
+    "reg.example$(id)",
+    'reg.example"x',
+    "reg.exampleA",
+    "reg.example/edtech/",
+    "reg.example/Edtech",
+    "reg.example/a b",
+    "reg.example\nX=1",
+    "reg.example\\x",
+    "https://reg.example",
+    "a" * 201,
+    "r\u0435g.example",
+    None,
+    5,
+    b"reg.example",
+]
+HOSTILE_HOOKS = [
+    "", "http://hooks.example.com", "https://hooks.example.com/", "https://hooks.example.com/hooks",
+    "https://user@hooks.example.com", "https://hooks.example.com?x=1", "https://hooks.example.com:99999",
+    "https://hooks.example.com:0", "https://hooks.example.com#x", "https://hooks.example.com\nEDTECH_REPORT_TOKEN=x",
+    "https://Hooks.example.com", "hooks.example.com", "https://hooks.example.com:443/x", "https://" + "a" * 200,
+    'https://hooks.example.com"', None,
+]  # fmt: skip
+
+
+def test_the_endpoints_commands_are_the_two_literals_with_no_argument():
+    assert actions.endpoints_show_command() == "panel-endpoints show"
+    assert actions.endpoints_update_command() == "panel-endpoints set"
+    for command in ("panel-endpoints", "panel-endpoints show x", "panel-endpoints  show", "panel-endpoints set; id",
+                    "panel-endpoints reset", " panel-endpoints show", "panel-endpoints show\n"):  # fmt: skip
+        assert not actions.ENDPOINTS_FORM.fullmatch(command)
+    assert not actions.DISPATCHER.fullmatch("panel-endpoints set")
+
+
+@pytest.mark.parametrize("value", HOSTILE_REGISTRIES)
+def test_a_hostile_registry_host_never_reaches_stdin(value):
+    with pytest.raises(actions.InvalidArgument):
+        actions.endpoints_stdin(value, GOOD_HOOKS)
+
+
+@pytest.mark.parametrize("value", HOSTILE_HOOKS)
+def test_a_hostile_hooks_url_never_reaches_stdin(value):
+    with pytest.raises(actions.InvalidArgument):
+        actions.endpoints_stdin(GOOD_REGISTRY, value)
+
+
+@pytest.mark.parametrize(
+    "registry",
+    ["registry.example.com", "registry.example.com:5000/edtech", "reh-panel-registry:5000/reh", "r.example/a/b.c_d-e",
+     "localhost:65535", "a" * 63 + ".example"],
+)  # fmt: skip
+def test_good_values_build_exactly_the_one_compact_line(registry):
+    line = actions.endpoints_stdin(registry, "https://hooks.example.com:8443")
+    assert line == json.dumps({"registry_host": registry, "hooks_base_url": "https://hooks.example.com:8443"},
+                              separators=(",", ":")).encode() + b"\n"  # fmt: skip
+    assert line.count(b"\n") == 1 and b" " not in line and len(line) <= actions.ENDPOINTS_STDIN_MAX
+    assert list(json.loads(line)) == ["registry_host", "hooks_base_url"]
+
+
+def test_the_line_never_exceeds_the_platforms_limit():
+    registry = "/".join(["r.example", *["a" * 60] * 3])[:200]
+    assert len(actions.endpoints_stdin(registry, GOOD_HOOKS)) <= 512
 
 
 # --- GAP 4b: the baseline's root command ------------------------------------------------------------------------------

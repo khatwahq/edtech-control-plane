@@ -45,6 +45,7 @@ from rbac import services as rbac
 from releases import services as releases
 from releases.models import Release
 
+from . import prechecks
 from .exceptions import Conflict, Forbidden, Invalid
 from .models import Deployment, ServerPrepare, ServerPrepareFile
 
@@ -181,6 +182,8 @@ def _busy(server: Server, *, exclude=None) -> None:
     # guard: unscoped-ok: whether a deployment of the server (locked) is under way
     if Deployment.objects.filter(server=server, state__in=Deployment.ACTIVE).exists():
         raise Conflict("A deployment of this server is under way.", "server_busy")
+    if prechecks.endpoints_busy(server):  # GAP 15
+        raise Conflict("A panel-endpoints job of this server is under way.", "server_busy")
 
 
 def _verified_releases() -> list[Release]:
