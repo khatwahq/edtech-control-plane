@@ -43,6 +43,7 @@ import { RolesPage } from "@/features/rbac/RolesPage";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { TodayPage } from "@/features/today/TodayPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { RouteErrorPage } from "@/pages/RouteErrorPage";
 
@@ -62,7 +63,9 @@ export const routes: RouteObject[] = [
             // Inside the shell: a page that throws shows the error page there, the sidebar and header stay.
             errorElement: <RouteErrorPage />,
             children: [
-              { index: true, element: <OverviewPage /> },
+              // the page after sign-in: the staff's daily work; the Overview stays one click away
+              { index: true, element: <TodayPage /> },
+              { path: "overview", element: <OverviewPage /> },
               { path: "account", element: <AccountPage /> },
               { path: "account/security", element: <Navigate to="/account" replace /> },
               // Operations

@@ -44,7 +44,7 @@ describe("protected layout", () => {
 
   it("renders the shell for a signed-in user, from the server's answer", async () => {
     const user = userEvent.setup();
-    renderAt("/", 200, ME);
+    renderAt("/overview", 200, ME);
     await user.click(await screen.findByRole("button", { name: "User menu: Op Erator" }));
     expect(await screen.findByText("Op Erator")).toBeInTheDocument();
     await user.keyboard("{Escape}");

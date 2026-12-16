@@ -7,7 +7,7 @@ import type { Me } from "@/lib/api/api";
 import { PRODUCT_LABEL } from "@/lib/brand";
 
 import { CollapsibleItem } from "./CollapsibleItem";
-import { HOME_ITEM, NAV_GROUPS, type NavGroup, settingsPages, visibleNavGroups } from "./navigation";
+import { HOME_ITEM, NAV_GROUPS, OVERVIEW_ITEM, type NavGroup, settingsPages, visibleNavGroups } from "./navigation";
 import { SidebarItem } from "./SideBarItem";
 
 export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false, counts }: {
@@ -35,6 +35,7 @@ export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false, counts }: 
         <nav id="main-nav" aria-label="Main" className="h-full flex flex-col justify-between flex-1 overflow-y-auto overflow-x-hidden px-4 py-2">
           <div className="space-y-1">
             <SidebarItem item={HOME_ITEM} showLabel={isOpen} />
+            <SidebarItem item={OVERVIEW_ITEM} showLabel={isOpen} />
             {visibleGroups.map((group) => <CollapsibleItem
               key={group.label} group={group} isOpen={isOpen} counts={counts}
               icon={group.label === "Admin" ? ShieldCheck : group.label === "Business" ? BriefcaseBusiness : group.label === "Finance" ? Landmark : Layers}

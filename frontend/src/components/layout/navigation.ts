@@ -1,6 +1,6 @@
 import {
   Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, ClipboardList, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
-  PackageCheck, Rocket, ScrollText, Server, SlidersHorizontal, TrendingUp, Users, type LucideIcon,
+  PackageCheck, Rocket, ScrollText, Server, SlidersHorizontal, Sun, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -64,7 +64,8 @@ export const revenueReaders = ["finance.revenue", "clients.business_metrics"];
 // the monthly exchange rates (§6.3): read by finance readers, entered with finance.manage only
 export const FX_RATES_PATH = "/finance/rates";
 
-export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
+export const HOME_ITEM: NavItem = { label: "Today", to: "/", icon: Sun };
+export const OVERVIEW_ITEM: NavItem = { label: "Overview", to: "/overview", icon: LayoutDashboard };
 
 /**
  * The panel's sections (DECISIONS.md decision 21): Operations, Business, Finance, Admin. Feature PRs add their pages to a group
@@ -115,7 +116,7 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /** Every entry, home first, in sidebar order. */
-export const NAV_ITEMS: NavItem[] = [HOME_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
+export const NAV_ITEMS: NavItem[] = [HOME_ITEM, OVERVIEW_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
 
 function canOpen(me: Me, { permission, anyPermission, allPermissions }: NavItem): boolean {
   return (!permission || hasPermission(me, permission)) &&
