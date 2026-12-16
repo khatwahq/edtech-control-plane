@@ -338,7 +338,8 @@ def test_deploys_deliveries_and_prepares_wait_for_an_endpoints_job(boss, world):
         ([line("set", "refused", 2)], 2, "refused_by_server"),
         ([line("set", "busy", 3)], 3, "deploy_lock_busy"),
         ([line("set", "failed", 4)], 4, "config_problem"),
-        ([line("set", "refused", 4)], 4, "config_problem"),
+        ([line("set", "refused", 4)], 4, "unexpected_result"),  # exit 4 carries "failed" only (the contract)
+        ([line("set", "busy", 4)], 4, "unexpected_result"),
         ([line("set", "failed", 5)], 5, "write_failed"),
         ([updated(exit_code=6, agent="restart_failed")], 6, "agent_restart_failed"),
         ([line("set", "unchanged", 6, REGISTRY, HOOKS, agent="restart_failed")], 6, "agent_restart_failed"),
@@ -383,10 +384,38 @@ def test_a_lost_session_is_never_assumed_done(boss, clock, world, fake):
     assert run(fake, world.server, [], lost=True).failure_code in ("lost",)
 
 
-def test_values_are_kept_from_a_refusal_too_and_extra_keys_are_ignored(boss, clock, world, fake):
+def test_extra_keys_are_ignored(boss, clock, world, fake):
     update(boss, clock, world.server)
-    row = run(fake, world.server, [line("set", "busy", 3, sha256={"panel_endpoints": "0" * 64})], 3)
-    assert row.failure_code in ("deploy_lock_busy",) and row.result_known and row.result_registry_host == OLD_REGISTRY
+    row = run(fake, world.server, [updated(sha256={"panel_endpoints": "0" * 64})])
+    assert row.state == E.DONE and row.result_known and row.result_registry_host == REGISTRY
+
+
+@pytest.mark.parametrize(
+    ("lines", "exit_status", "code"),
+    [
+        ([line("set", "busy", 3, REGISTRY, HOOKS)], 3, "deploy_lock_busy"),
+        ([line("set", "refused", 2, REGISTRY, HOOKS)], 2, "refused_by_server"),
+        ([line("set", "failed", 4, REGISTRY, HOOKS)], 4, "config_problem"),
+        ([line("set", "updated", 0, REGISTRY, HOOKS)], 4, "result_mismatch"),
+        ([line("set", "updated", 9, REGISTRY, HOOKS)], 9, "unexpected_result"),
+        ([line("set", "refused", 4, REGISTRY, HOOKS)], 4, "unexpected_result"),
+    ],
+)
+def test_only_a_clean_result_counts_as_known(boss, clock, world, fake, lines, exit_status, code):
+    """A failure, a mismatch or an unexpected line names the panel's registry, yet is never what the server holds:
+    nothing is kept, and the registry precheck still runs on the next update."""
+    update(boss, clock, world.server)
+    row = run(fake, world.server, lines, exit_status)
+    assert row.failure_code in (code,) and not row.result_known and row.result_registry_host == ""
+    assert endpoints.last_known(world.server.pk) is None
+    ReleaseImage.objects.filter(release=world.release, app="dashboard").delete()  # guard: unscoped-ok: test
+    assert update(boss, clock, world.server).json()["code"] in ("registry_missing_images",)
+
+
+def test_a_restart_failure_keeps_the_written_values(boss, clock, world, fake):
+    update(boss, clock, world.server)
+    row = run(fake, world.server, [updated(exit_code=6, agent="restart_failed")], 6)
+    assert row.failure_code in ("agent_restart_failed",) and row.result_known and row.result_registry_host == REGISTRY
 
 
 def test_the_backup_path_never_decides(boss, clock, world, fake):
@@ -483,6 +512,30 @@ def test_a_batch_of_the_clients_servers_skips_a_busy_one_and_says_why(boss, cloc
     assert [(item["server"]["label"], item["code"]) for item in body["skipped"]] == [("box-three", "server_busy")]
     rows = EndpointsJob.objects.filter(action="set")  # guard: unscoped-ok: test
     assert rows.count() == 2 and len({row.batch for row in rows}) == 1 and rows.first().batch is not None
+
+
+def test_a_batch_audits_each_skipped_server_by_id_and_code(boss, clock, world, fake):
+    third = ready_server(
+        label="box-three", client=world.client, installed_release=world.release, installed_recorded_at=timezone.now()
+    )
+    add_key(third)
+    look(boss, third)  # busy
+    assert update(boss, clock, world.server, scope="client", confirm=world.client.slug).status_code == 202
+    refused = [event for event in events("server.endpoints_requested") if event.outcome == "refused"]
+    assert len(refused) == 1 and str(refused[0].target_id) == str(third.pk)
+    batch = latest(world.server).batch
+    assert refused[0].details == {"action": "set", "batch_id": str(batch), "scope": "client", "refusal": "server_busy"}
+
+
+def test_a_batch_locks_its_servers_in_primary_key_order(boss, clock, world, monkeypatch):
+    """Deploys and deliveries lock servers by primary key: a batch does too, so two requests never deadlock."""
+    for label in ("box-zeta", "box-alpha", "box-mid"):
+        add_key(ready_server(label=label, client=world.client, installed_release=world.release,
+                             installed_recorded_at=timezone.now()))  # fmt: skip
+    locked, real = [], endpoints._lock_server
+    monkeypatch.setattr(endpoints, "_lock_server", lambda pk: locked.append(pk) or real(pk))
+    assert update(boss, clock, world.server, scope="client", confirm=world.client.slug).status_code == 202
+    assert len(locked) == 4 and locked == sorted(locked)
 
 
 def test_a_batch_of_all_servers_covers_every_client(boss, clock, world):

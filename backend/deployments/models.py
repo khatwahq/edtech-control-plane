@@ -501,8 +501,9 @@ class EndpointsJob(BaseModel):
 
     ``queued`` → ``running`` → ``done`` or ``failed`` (``failure_code``: a fixed code, deployments.endpoints
     FAILURE_CODES). At most one active row per server. ``result_*``: the server's result line, kept only when it parsed
-    (``result_known``); its values are the ones in force on the server after the run (on a refusal, the current ones),
-    "" for its ``null``. ``result_backup`` is informational, never decided on."""
+    as a clean ok / unchanged / updated (``result_known``; never on a mismatch, an unexpected result or a failure); its
+    values are the ones in force on the server after the run, "" for its ``null``. ``result_backup`` is informational,
+    never decided on."""
 
     class Action(models.TextChoices):
         SHOW = "show"

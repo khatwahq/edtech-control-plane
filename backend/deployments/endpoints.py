@@ -134,6 +134,14 @@ def _lock_server(pk) -> Server:
     return server
 
 
+def _read_server(pk) -> Server:
+    # guard: unscoped-ok: the server the view found (an Owner reads every server), read without a lock
+    server = Server.objects.select_related("client").filter(pk=pk).first()
+    if server is None:
+        raise Conflict("The server no longer exists.", "not_found")
+    return server
+
+
 def _lock(pk) -> EndpointsJob | None:
     rows = EndpointsJob.objects.select_related("server", "client")  # guard: unscoped-ok: the view's (Owner) or task's
     return rows.select_for_update(no_key=True, of=("self",)).filter(pk=pk).first()
@@ -232,7 +240,7 @@ def _targets(server: Server, scope: str) -> list[Server]:
     )
     if scope == "client":
         rows = rows.filter(client_id=server.client_id)
-    return list(rows.order_by("label"))
+    return list(rows.order_by("pk"))  # the lock order of deploys and deliveries: by primary key
 
 
 def _confirm(server: Server, scope: str, typed: str) -> None:
@@ -306,7 +314,9 @@ def request_update(actor, server: Server, *, scope: str, confirm: str, request=N
     with transaction.atomic():
         actor, _permissions = rbac.lock_actor(actor)
         _owner(actor)
-        server = _lock_server(server.pk)
+        # a batch locks its servers one by one in primary-key order (as deploys and deliveries do), so two requests
+        # never wait on each other; a single update locks its one server
+        server = _lock_server(server.pk) if scope == "server" else _read_server(server.pk)
         _confirm(server, scope, confirm)
         values = panel_values()
         targets = _targets(server, scope)
@@ -317,7 +327,7 @@ def request_update(actor, server: Server, *, scope: str, confirm: str, request=N
         batch = None if scope == "server" else uuid.uuid4()
         created, skipped = [], []
         for target in targets:
-            locked = target if target.pk == server.pk else _lock_server(target.pk)
+            locked = server if scope == "server" else _lock_server(target.pk)
             if scope != "server":
                 try:
                     with transaction.atomic():
@@ -336,6 +346,12 @@ def request_update(actor, server: Server, *, scope: str, confirm: str, request=N
             audit.record(
                 "server.endpoints_requested", actor=actor, target_type="server", target_id=row.server_id,
                 request=request, details=_details(row, scope=scope),
+            )  # fmt: skip
+        for skip in skipped:  # each server the batch skipped: its id and code only
+            audit.record(
+                "server.endpoints_requested", actor=actor, target_type="server", target_id=skip.server_id,
+                outcome=audit.REFUSED, request=request,
+                details={"action": A.SET, "batch_id": str(batch), "scope": scope, "refusal": skip.code},
             )  # fmt: skip
         ids = [row.pk for row in created]
         transaction.on_commit(lambda: [_send(SSH_SET, pk) for pk in ids])
@@ -492,13 +508,17 @@ _OUTCOMES = {
     0: (("ok", "unchanged", "updated"), ""),
     2: (("refused",), "refused_by_server"),
     3: (("busy",), "deploy_lock_busy"),
-    4: (("failed", "refused"), "config_problem"),
+    4: (("failed",), "config_problem"),
     5: (("failed",), "write_failed"),
     6: (("updated", "unchanged"), "agent_restart_failed"),
     7: (("failed",), "retag_failed"),
 }
 DONE_STATUSES = {A.SHOW: ("ok",), A.SET: ("unchanged", "updated")}
 DISPATCH_REJECTED = 126
+# the outcomes whose result line counts as known (``last_known``, the registry precheck): exit 0 with ok / unchanged /
+# updated, and exit 6 (updated / unchanged: the values were written, only the agent's restart failed). Never a
+# mismatch, an unexpected result or a failure.
+KNOWN_OUTCOMES = ("", "agent_restart_failed")
 
 
 def outcome_code(result: Result, action: str) -> str:
@@ -515,7 +535,8 @@ def outcome_code(result: Result, action: str) -> str:
 
 def record(job_id, outcome, *, refusal: str = "") -> None:
     """What the session returned. Exit 126 is the dispatcher's rejection (``scripts_too_old``); otherwise the result
-    line decides (:func:`outcome_code`), and its values are kept whenever it parsed."""
+    line decides (:func:`outcome_code`), and its values are kept only when it is a clean ok / unchanged / updated
+    (``KNOWN_OUTCOMES``)."""
     with transaction.atomic():
         row = _lock(job_id)
         if row is None or row.state != E.RUNNING:
@@ -534,16 +555,17 @@ def record(job_id, outcome, *, refusal: str = "") -> None:
         if result is None:
             _end(row, E.FAILED, "no_result_line")
             return
-        row.result_known = True
-        row.result_status, row.result_exit_code = result.status, result.exit_code
-        row.result_registry_host, row.result_hooks_base_url = result.registry_host, result.hooks_base_url
-        row.result_report_url, row.result_monthly_url = result.report_url, result.monthly_url
-        row.result_retagged, row.result_untagged = result.retagged, result.untagged
-        row.result_agent, row.result_backup = result.agent, result.backup
         if result.exit_code != outcome.exit_status:
             _end(row, E.FAILED, "result_mismatch")
             return
         code = outcome_code(result, row.action)
+        if code in KNOWN_OUTCOMES:  # a clean ok / unchanged / updated line: its values are what the server holds
+            row.result_known = True
+            row.result_status, row.result_exit_code = result.status, result.exit_code
+            row.result_registry_host, row.result_hooks_base_url = result.registry_host, result.hooks_base_url
+            row.result_report_url, row.result_monthly_url = result.report_url, result.monthly_url
+            row.result_retagged, row.result_untagged = result.retagged, result.untagged
+            row.result_agent, row.result_backup = result.agent, result.backup
         _end(row, E.FAILED if code else E.DONE, code)
 
 
