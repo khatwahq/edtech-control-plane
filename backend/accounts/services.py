@@ -1004,6 +1004,8 @@ def send_password_reset_email(user_id: str) -> None:
         "Open this link within 30 minutes to choose a new password. You will need your authenticator code.\n\n"
         f"{url}\n\n"
         "If you did not ask for this, ignore this email.",
+        kind="Password reset",
+        expires_in="30 minutes",
     )
 
 
@@ -1139,6 +1141,8 @@ def send_invitation(user: StaffUser, url: str, *, again: bool = False) -> None:
         ("A new invitation link was issued; earlier links no longer work.\n\n" if again else "")
         + "Open this link within 30 minutes, enter this email address, choose a password and enrol an "
         f"authenticator app:\n\n{url}\n\nIf you did not expect this, ignore this email.",
+        kind="Staff invite",
+        expires_in="30 minutes",
     )
 
 

@@ -30,14 +30,14 @@ def test_the_product_label_is_the_frontends():
 def test_a_panel_link_becomes_a_button_with_the_address_written_under_it(panel):
     url = f"{panel}/reset-password#token=abc.def"
     html = layout.staff_html("Reset your password", f"Open this link within 30 minutes.\n\n{url}\n\nIgnore otherwise.")
-    assert html.count("<a ") == 1 and f'href="{url}"' in html and ">Open the link</a>" in html
+    assert html.count("<a ") == 1 and f'href="{url}"' in html and ">Open the link <span" in html
     assert html.count(url) == 2  # the button and the written address
     assert "<h1" in html and "Reset your password" in html and "Open this link within 30 minutes." in html
 
 
 def test_a_labelled_panel_link_uses_its_label(panel):
     html = layout.staff_html("[WARNING] Disk", f"An alert was opened.\n\nSee it in the panel: {panel}/alerts/7")
-    assert ">See it in the panel</a>" in html and f'href="{panel}/alerts/7"' in html
+    assert ">See it in the panel <span" in html and f'href="{panel}/alerts/7"' in html
 
 
 @pytest.mark.parametrize(
@@ -74,6 +74,8 @@ def test_a_document_has_no_image_link_or_script_and_names_its_sender_not_the_pro
     for forbidden in FORBIDDEN_IN_DOCUMENTS:
         assert forbidden not in lowered, forbidden
     assert "Acme" in html and layout.PRODUCT_LABEL not in html
+    assert "<a" not in html and "Pay" not in html
+    assert ">MONTHLY INVOICE</td>" in html
     assert "font-weight:bold" in html.split("Total")[1][:400]  # the total line is strong
 
 
@@ -82,15 +84,18 @@ def test_arabic_is_right_to_left_and_amounts_sit_at_the_left():
     html = layout.document_html("فاتورة", [("من", "خطوة")], rows, "شكرا", sender="خطوة", lang="ar")
     assert '<html lang="ar" dir="rtl">' in html and "direction:rtl" in html and "text-align:left" in html
     english = layout.document_html("Invoice", [], [("Total", "EGP 1.00")], "Thanks", sender="Acme")
-    assert 'dir="ltr"' in english and "text-align:right;white-space:nowrap" in english
+    assert 'dir="ltr"' in english and "text-align:right" in english
     assert layout.direction("ar-EG") == "rtl" and layout.direction("en") == "ltr"
 
 
 def test_nothing_is_fetched_and_there_is_no_web_font():
     html = layout.staff_html("Notice", "Text only.")
     lowered = html.lower()
-    for forbidden in ("<img", "src=", "url(", "@import", "<link", "<script", "@font-face"):
+    for forbidden in ("<img", "src=", "url(", "@import", "<link", "<script", "@font-face", "<svg", "background-image"):
         assert forbidden not in lowered, forbidden
+    assert 'name="color-scheme" content="light dark"' in html
+    assert 'name="supported-color-schemes" content="light dark"' in html
+    assert "@media (prefers-color-scheme: dark)" in html
 
 
 @pytest.mark.django_db
@@ -109,7 +114,7 @@ def test_a_staff_email_is_multipart_with_the_text_unchanged(panel):
 
 def test_trailing_punctuation_is_not_part_of_the_link(panel):
     html = layout.staff_html("Notice", f"Open it: {panel}/x.")
-    assert f'href="{panel}/x"' in html and ">Open it</a>" in html
+    assert f'href="{panel}/x"' in html and ">Open it <span" in html
 
 
 def test_a_long_or_colon_label_is_not_a_button(panel):

@@ -26,12 +26,15 @@ from .models import StaffUser
 logger = logging.getLogger("accounts.notify")
 
 
-def email_user(user: StaffUser, subject: str, body: str) -> bool:
+def email_user(user: StaffUser, subject: str, body: str, *, kind: str = "Staff notice", expires_in: str = "") -> bool:
     """True once the mail backend accepted the message. Plain text (``body`` as written) with the panel's HTML layout
     as the alternative (core/email.py)."""
     try:
         message = EmailMultiAlternatives(f"[Control Plane] {subject}", body, settings.DEFAULT_FROM_EMAIL, [user.email])
-        message.attach_alternative(staff_html(subject, body), "text/html")
+        html = staff_html(
+            subject, body, kind=kind, access_email=user.email if expires_in else "", expires_in=expires_in
+        )
+        message.attach_alternative(html, "text/html")
         message.send()
     except Exception:  # an email outage must not break a login or a recovery; it is logged without the body
         logger.error("email to user %s failed: %s", user.pk, subject)

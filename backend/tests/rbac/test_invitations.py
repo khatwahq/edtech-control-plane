@@ -62,7 +62,8 @@ def manager(clock):
 # --- invite -----------------------------------------------------------------------------------------------------------
 
 
-def test_an_invitation_creates_an_invited_account_and_emails_the_link_after_commit(manager, caplog):
+def test_an_invitation_creates_an_invited_account_and_emails_the_link_after_commit(manager, caplog, settings):
+    settings.PUBLIC_BASE_URL = "https://panel.example.test"
     caplog.set_level(logging.DEBUG)
     role = make_role({"users.view": "all"})
     response = _invite(manager, "New.Person@Example.test", [role], name="New Person")
@@ -76,6 +77,16 @@ def test_an_invitation_creates_an_invited_account_and_emails_the_link_after_comm
     assert [r.role_id for r in UserRole.objects.filter(user=invited)] == [role.pk]
     assert len(_invitations()) == 1 and _invitations()[0].to == ["new.person@example.test"]
     url = _link_from_mail()
+    (message,) = _invitations()
+    assert message.body == (
+        "Open this link within 30 minutes, enter this email address, choose a password and enrol an "
+        f"authenticator app:\n\n{url}\n\nIf you did not expect this, ignore this email."
+    )
+    ((html, mime),) = message.alternatives
+    assert mime == "text/html" and "STAFF INVITE" in html
+    assert "Email address" in html and html.count(invited.email) == 1 and manager.user.email not in html
+    assert "Expires in" in html and "Environment" in html
+    assert f'href="{url}"' in html and html.count(url) == 2
     token = _token(url)
     secret_part = token.split(".", 1)[1]
     # the link is never returned, logged or audited

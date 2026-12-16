@@ -448,7 +448,8 @@ def _send(row: Notification) -> None:
     message = EmailMultiAlternatives(
         f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
     )
-    message.attach_alternative(staff_html(row.subject, row.body), "text/html")  # the layout (core/email.py)
+    kind = "Staff notice" if row.event == Notification.Event.MESSAGE else "Alert"
+    message.attach_alternative(staff_html(row.subject, row.body, kind=kind), "text/html")
     try:
         message.send()
     except Exception:  # an SMTP outage, a refused address: the error text may quote the server; dropped

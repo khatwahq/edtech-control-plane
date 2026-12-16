@@ -95,6 +95,7 @@ def day(iso: str) -> str:
 
 
 _ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+_ITEM_PERIOD = re.compile(r", (\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2})$")
 
 
 def in_words(text: str) -> str:
@@ -125,21 +126,43 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
     doc = json.loads(snapshot_text)
     number, currency, places = doc["number"], doc["currency"], doc["exponent"]
     title = f"Invoice {number}"
+    due = day(doc["due_on"])
+    period = f"{day(doc['period_start'])} to {day(doc['period_end'])}"
     facts = [
         ("From", company),
         ("To", doc["client"]["name"]),
         ("Invoice number", number),
         ("Issued on", day(doc["issued_on"])),
-        ("Due on", day(doc["due_on"])),
-        ("Period", f"{day(doc['period_start'])} to {day(doc['period_end'])}"),
+        ("Due on", due),
+        ("Period", period),
     ]
-    rows = [(in_words(line["description"]), money(line["amount_minor"], places, currency)) for line in doc["lines"]]
-    rows.append(("Total", money(doc["total_minor"], places, currency)))
-    closing = f"Please pay by {day(doc['due_on'])}, quoting {number}. This email is the invoice: it has no attachment."
+    rows, items, periods = [], [], []
+    for line in doc["lines"]:
+        description = line["description"]
+        label = in_words(description)
+        amount = money(line["amount_minor"], places, currency)
+        rows.append((label, amount))
+        match = _ITEM_PERIOD.search(description)
+        items.append((in_words(description[: match.start()]) if match else label, amount))
+        periods.append(in_words(match[1]) if match else "")
+    total = ("Total", money(doc["total_minor"], places, currency))
+    rows.append(total)
+    items.append(total)
+    closing_detail = "This email is the invoice: it has no attachment."
+    closing = f"Please pay by {due}, quoting {number}. {closing_detail}"
     return Email(
         subject=f"Invoice {number} from {company}",
         text=_text(title, facts, rows, closing),
-        html=document_html(title, facts, rows, closing, sender=company),
+        html=document_html(
+            title,
+            facts,
+            items,
+            f"Please pay by {due}.",
+            sender=company,
+            subtitle=f"Your invoice for the period {period}.",
+            periods=periods,
+            closing_detail=closing_detail,
+        ),
     )
 
 
@@ -157,11 +180,12 @@ def render_credit_note(snapshot_text: str, company: str) -> Email:
         ("Reason", doc["reason"]),
     ]
     rows = [("Amount credited", money(doc["amount_minor"], doc["exponent"], doc["currency"]))]
-    closing = f"This credits invoice {doc['invoice']['number']}. This email is the credit note: it has no attachment."
+    subtitle = f"This credits invoice {doc['invoice']['number']}."
+    closing = "This email is the credit note: it has no attachment."
     return Email(
         subject=f"Credit note {number} from {company}",
-        text=_text(title, facts, rows, closing),
-        html=document_html(title, facts, rows, closing, sender=company),
+        text=_text(title, facts, rows, f"{subtitle} {closing}"),
+        html=document_html(title, facts, rows, closing, sender=company, kind="Credit note", subtitle=subtitle),
     )
 
 
