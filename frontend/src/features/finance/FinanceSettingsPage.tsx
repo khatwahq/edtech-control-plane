@@ -42,7 +42,7 @@ function Value({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-2 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 text-foreground">{children}</dd>
+      <dd className="col-span-2 break-words text-foreground">{children}</dd>
     </div>
   );
 }
