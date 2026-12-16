@@ -6,6 +6,7 @@
 | ``/api/finance/contracts/<id>/`` | a contract, its versions and their commission terms | |
 | ``/api/finance/contracts/<id>/versions/`` | | a new version (append-only) |
 | ``/api/finance/contracts/<id>/end/`` | | the contract's end, once |
+| ``/api/finance/clients/<id>/plan/`` | the client's contract versions, the one in force first (PR F7b) | |
 | ``/api/finance/monthly-reports/`` | the monthly reports (``?client=<id>``, ``?period=YYYY-MM``) | |
 | ``/api/finance/report-keys/`` | the servers' report keys (``?server=<id>``) | |
 | ``/api/finance/report-keys/<id>/trust/`` | | trust a pending key (its fingerprint, compared) |
@@ -18,6 +19,8 @@
 
 Reading contracts and reports needs ``finance.view`` (or ``finance.manage``), through ``for_user``. A report's totals
 and its mismatch days are the client's sales: shown only with ``clients.business_metrics`` as well (decision 33 (3)).
+So are a contract's commission numbers (rates, bands, tiers, minimum and cap; Supervisor, 15 Dec 21:55): without that
+permission the contracts read and the plan leave them out and say ``"commission": "hidden"``; the terms carry the model.
 Report keys are read by finance readers and ``servers.secrets`` holders. Writing a contract needs ``finance.manage``
 and a fresh step-up (``finance.contract``); a key change needs an Owner or ``servers.secrets`` and a fresh step-up
 (``finance.report_key``). The conflicts need ``finance.view`` itself (403 without it, whatever else is held); resolving
@@ -39,17 +42,20 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from fleet.models import Client
 from rbac import services as rbac
 
 from . import conflicts, monthly, report_keys, services
 from .exceptions import StaleVersion
 from .models import (
     KEY_READERS,
+    PAYMENT_TERMS_DAYS,
     READERS,
     VIEW,
     CommissionTerms,
     Contract,
     ContractVersion,
+    FinanceSettings,
     MonthlyReport,
     MonthlyReportCandidate,
     ReportSigningKey,
@@ -63,6 +69,7 @@ from .serializers import (
     ResolveConflictSerializer,
     TrustKeySerializer,
 )
+from .server_costs import cairo_today
 
 BUSINESS = "clients.business_metrics"  # a client's sales figures (decision 33 (3))
 
@@ -86,10 +93,17 @@ def _valid(serializer_class, request) -> dict:
     return dict(serializer.validated_data)
 
 
-def _terms_data(terms: CommissionTerms | None) -> dict | None:
+# A commission term's numbers (rates, bands, tiers, minimum, cap): with a payment's amount, which finance.view reads,
+# and the base fee they let a reader work back to the client's sales, so they come only with clients.business_metrics
+# too (Supervisor, 15 Dec 21:55). Without it they are left out of the answer (not nulled: null means "not set"), and
+# the contract says ``"commission": "hidden"``. The model, base, currency and whether a rate is set stay.
+COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor")
+
+
+def _terms_data(terms: CommissionTerms | None, sales: bool) -> dict | None:
     if terms is None:
         return None
-    return {
+    data = {
         "model": terms.model,
         "rate_bp": terms.rate_bp,
         "tiers": terms.tiers,
@@ -100,10 +114,12 @@ def _terms_data(terms: CommissionTerms | None) -> dict | None:
         "currency": terms.currency,
         "has_rate": terms.has_rate,
     }
+    return data if sales else {key: value for key, value in data.items() if key not in COMMISSION_NUMBERS}
 
 
 def _contracts_data(user, contracts: list[Contract]) -> list[dict]:
     reader = _reader(user)
+    sales = BUSINESS in rbac.effective_permissions(user)
     ids = [contract.pk for contract in contracts]
     versions: dict = {}
     for row in ContractVersion.objects.for_user(user, reader).filter(contract_id__in=ids).order_by("version"):
@@ -133,7 +149,7 @@ def _contracts_data(user, contracts: list[Contract]) -> list[dict]:
                     "payment_terms_days": row.payment_terms_days,
                     "signed_on": row.signed_on,
                     "created_at": row.created_at,
-                    "commission_terms": _terms_data(terms.get(row.pk)),
+                    "commission_terms": _terms_data(terms.get(row.pk), sales),
                 }
             )
         data.append(
@@ -146,6 +162,7 @@ def _contracts_data(user, contracts: list[Contract]) -> list[dict]:
                 "ended_at": contract.ended_at,
                 "version": contract.version,
                 "created_at": contract.created_at,
+                "commission": "shown" if sales else "hidden",
                 "versions": out,
             }
         )
@@ -269,6 +286,48 @@ class ContractEndView(_ContractWrite):
                 version=data.get("version"),
                 request=request._request,
             ),
+        )
+
+
+# --- the client's plan (PR F7b): read only ------------------------------------------------------------------------
+
+
+def _in_force(contract: dict, version: dict, today) -> bool:
+    if contract["ends_on"] is not None and contract["ends_on"] < today:
+        return False
+    return version["starts_on"] <= today and (version["ends_on"] is None or version["ends_on"] >= today)
+
+
+class ClientPlanView(_FinanceView):
+    """A client's contract versions, newest first with the one in force at the top: each with its payment terms,
+    currency, billing period and commission terms, whose numbers come only with ``clients.business_metrics`` too, as on
+    the contracts read (``COMMISSION_NUMBERS``; ``commission`` says ``"hidden"`` without it).
+    ``default_payment_terms_days``: the Settings' days, which an invoice of a version without its own takes (read,
+    never made here: an absent Settings row is the default). Nothing is written."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, pk):
+        # guard: unscoped-ok: whether the client named exists; the caller reads every client's contracts (scope all)
+        if not Client.objects.filter(pk=pk).exists():
+            raise NotFound
+        user = request.user
+        sales = BUSINESS in rbac.effective_permissions(user)
+        contracts = _contracts_data(user, list(_readable(user).filter(client_id=pk)))
+        today = cairo_today()
+        rows = []
+        for contract in contracts:
+            head = {"id": contract["id"], "number": contract["number"], "ends_on": contract["ends_on"]}
+            for version in contract["versions"]:
+                rows.append({**version, "contract": head, "in_force": _in_force(contract, version, today)})
+        rows.sort(key=lambda row: (not row["in_force"], -row["starts_on"].toordinal()))
+        settings_row = FinanceSettings.objects.for_user(user, _reader(user)).filter(singleton=True).first()
+        return Response(
+            {
+                "commission": "shown" if sales else "hidden",
+                "default_payment_terms_days": settings_row.payment_terms_days if settings_row else PAYMENT_TERMS_DAYS,
+                "results": rows,
+            }
         )
 
 

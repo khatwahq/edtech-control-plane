@@ -108,12 +108,16 @@
     },
     "/finance/contracts/:clientId": {
       "page": "/finance/contracts/{contract_client}",
-      "note": "the client's finance page (PR F7a); the tab is ?tab=, the Contract tab has none",
+      "note": "the client's finance page (PRs F7a, F7b); the tab is ?tab=, the Contract tab has none. Transactions merges the invoices, their credit notes and the payments the two reads give (no read of its own)",
       "api": ["finance/contracts/?client={contract_client}"],
       "tabs": {
         "contract": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
         "invoices": {"page": "/finance/contracts/{contract_client}?tab=invoices", "api": ["finance/invoices/?client={contract_client}"]},
-        "payments": {"page": "/finance/contracts/{contract_client}?tab=payments", "api": ["finance/clients/{contract_client}/payments/"]}
+        "payments": {"page": "/finance/contracts/{contract_client}?tab=payments", "api": ["finance/clients/{contract_client}/payments/"]},
+        "plan": {"page": "/finance/contracts/{contract_client}?tab=plan", "api": [{"path": "finance/clients/{contract_client}/plan/", "check": ["results", "default_payment_terms_days"]}]},
+        "servers": {"page": "/finance/contracts/{contract_client}?tab=servers", "api": [{"path": "monitoring/fleet/?client={contract_client}", "check": ["results"]}]},
+        "releases": {"page": "/finance/contracts/{contract_client}?tab=releases", "api": [{"path": "monitoring/fleet/?client={contract_client}", "check": ["results"]}, "clients/{contract_client}/deployments/"]},
+        "transactions": {"page": "/finance/contracts/{contract_client}?tab=transactions", "api": ["finance/invoices/?client={contract_client}", "finance/clients/{contract_client}/payments/"]}
       }
     },
     "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart until payments are linked to invoices (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},

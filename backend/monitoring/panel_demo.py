@@ -531,6 +531,25 @@ def _deployments(context: Context, clients: dict, servers: dict, found: dict[str
     own.filter(refusal="disk_low").update(refusal=DRY_RUN_FAILED)
 
 
+# What runs on the seed's servers after their verified deployments (PR F7b: the client finance page's Servers and
+# Releases tabs, and the fleet pages' version), recorded through the fleet service as a person records it.
+INSTALLED = (("01", "v1.8.0"), ("02", demo.VERSION))  # server, release
+
+
+def _installed(context: Context, servers: dict, found: dict[str, Release]) -> None:
+    for server_no, tag in INSTALLED:
+        server, release = servers.get(server_no), found.get(tag)
+        if server is None or release is None:
+            continue
+        server = Server.objects.get(pk=server.pk)  # guard: unscoped-ok: the seed's own row
+        if server.notes != MARK or server.installed_release_id is not None or server.archived_at is not None:
+            continue  # someone recorded one already (or the row is not the seed's): left as it is
+        fleet.set_installed(
+            context.actor, server, release_id=release.pk, version=server.version, request=context.request
+        )
+        context.count("installed releases")
+
+
 def _acknowledge(context: Context) -> None:
     """One open alert of a status-demo server acknowledged, so the alerts page shows both states."""
     # guard: unscoped-ok: the status demo's own servers, by their mark
@@ -641,6 +660,7 @@ def seed(stdout=None) -> Context:
         found = _releases(context, clients)
         _packages(context, clients)
         _deployments(context, clients, servers, found)
+        _installed(context, servers, found)
         _no_agent(context, clients, servers, found)
         _rebuild(context, clients, found)
         _acknowledge(context)
