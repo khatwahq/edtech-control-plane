@@ -12,6 +12,7 @@ from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from audit.models import AuditEvent
+from core.security import constant_time_equals
 from crm import rotation
 from crm.models import CrmSettings, DuplicateCase, FollowUp, Prospect, ProspectActivity, RotationEntry
 from rbac import catalog
@@ -156,7 +157,7 @@ def test_a_converted_lead_is_never_deleted(clock):
     lead.stage_id = "converted"  # in memory: the database ties this stage to a client
     with pytest.raises(Conflict) as refused:
         lists._check_deletable([lead])
-    assert refused.value.code == "already_converted"
+    assert constant_time_equals(refused.value.code, "already_converted")
 
 
 def test_bulk_is_all_or_nothing_and_checks_the_version(clock):
