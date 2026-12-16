@@ -49,12 +49,14 @@ class FakeTransport:
     outcome: transport.Outcome = field(default_factory=lambda: transport.Outcome(0, ['{"status":"ok"}'], False, 5))
     raises: Exception | None = None
     login_result: bool = True
+    # one outcome per session, in order, before ``outcome`` (GAP 4b: the baseline's session, then the setup's)
+    outcomes: list = field(default_factory=list)
 
     def run(self, **kwargs):
         self.calls.append(kwargs)
         if self.raises is not None:
             raise self.raises
-        return self.outcome
+        return self.outcomes.pop(0) if self.outcomes else self.outcome
 
     def login_refused(self, **kwargs):
         self.logins.append(kwargs)

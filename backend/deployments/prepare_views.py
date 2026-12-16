@@ -58,6 +58,18 @@ def _valid(serializer_class, request) -> dict:
     return dict(serializer.validated_data)
 
 
+BASELINE_FIELDS = (
+    "status", "exit_code", "changed", "installed", "docker", "compose", "swap", "ssh_include", "timezone", "reason",
+)  # fmt: skip
+
+
+def _baseline_data(summary) -> dict | None:
+    """The stored summary (written only by ``provisioning.parse_baseline``), its known keys only; None before it ran."""
+    if not isinstance(summary, dict) or not summary:
+        return None
+    return {name: summary.get(name) for name in BASELINE_FIELDS}
+
+
 def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
     if row is None:
         return None
@@ -84,6 +96,10 @@ def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
             "reason": row.result_reason,
         },
         "log": row.log,
+        # GAP 4b: the baseline's typed summary (empty until it ran), its session exit status and scrubbed log
+        "baseline": _baseline_data(row.baseline),
+        "baseline_exit_status": row.baseline_exit_status,
+        "baseline_log": row.baseline_log,
         "root_line_removed": row.root_line_removed,
         "app_dir": f"/opt/edtech/{slug}" if slug else "",
         "version": row.version,
@@ -137,6 +153,10 @@ class _Base(APIView):
             "edtech_ops_key": None if ops is None else {"fingerprint": ops.fingerprint},
             "from_configured": bool(provisioning.configured_from()),
             "releases": [{"id": str(release.pk), "tag": release.tag} for release in provisioning.usable_releases()],
+            # verified releases not offered, with the fixed code (``baseline_missing``: built before the baseline)
+            "refused_releases": [
+                {"tag": release.tag, "code": code} for release, code in provisioning.refused_releases()
+            ],
             "host_commands": {
                 "provisioning_key": f"{HOST_COMMAND} {server.label} --kind bootstrap",
                 "edtech_ops_key": f"{HOST_COMMAND} {server.label}",

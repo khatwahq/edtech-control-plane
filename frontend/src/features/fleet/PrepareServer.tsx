@@ -16,7 +16,7 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import { SelectableValue } from "./SelectableValue";
 import { prepareFailureText } from "./prepareCodes";
 import {
-  PREPARE_POLL_MS, type PrepareRun, firstDeployPath, type PrepareView, WORKING, useCancelPrepareMutation, useConfirmHostKeyMutation,
+  type BaselineSummary, PREPARE_POLL_MS, type PrepareRun, firstDeployPath, type PrepareView, WORKING, useCancelPrepareMutation, useConfirmHostKeyMutation,
   useGetPrepareQuery, useRemovePrepareKeyMutation, useRequestPrepareMutation, useRunPrepareMutation,
 } from "./prepareApi";
 
@@ -68,7 +68,7 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
   if (!server.address) missing.push("Record the server's address first (Set address and host key).");
   if (!view.edtech_ops_key) missing.push("Generate the server's edtech-ops key with the host command below.");
   if (!view.from_configured) missing.push("The panel's address for the server key (REMOTE_PREPARE_FROM) is not set on the panel host.");
-  if (!view.releases.length) missing.push("No verified release lists server scripts yet (v1.3.0 or later).");
+  if (!view.releases.length) missing.push("No verified release has the server baseline and setup scripts yet (v1.3.0 or later).");
   const ready = missing.length === 0 && Boolean(view.provisioning_key);
 
   async function submit(event: FormEvent) {
@@ -82,11 +82,11 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
   return (
     <form onSubmit={submit} className="grid gap-4">
       <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
-        <p className="font-medium">Before you start: install the server&apos;s baseline by hand.</p>
+        <p className="font-medium">Before you start: a fresh Ubuntu 24.04 server, with root key login on.</p>
         <p>
-          The setup does not install packages. It refuses a server without Docker, sudo, flock and the SSH server&apos;s
-          Include line, so install the baseline first. Keep root key login on until the prepare has finished: the panel
-          logs in as root with the key below.
+          The panel first runs the platform&apos;s server baseline: it installs Docker and the packages the setup needs,
+          sets the time zone, and adds a 4 GB swap file if the server has none. Then it runs the setup. Keep root key
+          login on until the prepare has finished: the panel logs in as root with the key below.
         </p>
       </Note>
       <section aria-labelledby="prepare-key-heading" className="space-y-2">
@@ -131,6 +131,16 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
         <h3 id="prepare-run-heading" className="text-sm font-semibold text-gray-900">2. Choose the release whose setup runs</h3>
         <LabeledSelect label="Release" value={release} onValueChange={setRelease} disabled={!view.releases.length}
           options={view.releases.map((item) => ({ value: item.id, label: item.tag }))} />
+        {view.refused_releases.length > 0 && (
+          <div className="text-sm text-gray-700">
+            <p className="font-medium text-gray-900">Not offered</p>
+            <ul className="list-disc space-y-1 ps-5" aria-label="Releases not offered">
+              {view.refused_releases.map((item) => (
+                <li key={item.tag}><span className="font-medium" dir="ltr">{item.tag}</span>: {prepareFailureText(item.code)}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p className="text-xs text-gray-500">
           Next the panel reads the server&apos;s SSH host key (without logging in) and shows its fingerprint for you to
           compare with the provider&apos;s console. Nothing runs before you confirm it.
@@ -225,9 +235,11 @@ function RunStep({ view, run }: { view: PrepareView; run: PrepareRun }) {
         ["App folder", <code key="a" dir="ltr">{run.app_dir}</code>],
       ]} />
       <p className="text-sm text-gray-700">
-        The panel fetches the release&apos;s server scripts, checks each against the signed release.json, and runs
-        <code> edtech-ops-setup.sh</code> as root over the pinned connection. It creates the edtech-ops user and its
-        locked-down key, the app and backup folders, and the deploy tools. Then the panel removes its own root key.
+        The panel fetches the release&apos;s server scripts and checks each against the signed release.json. Then it
+        runs, as root over the pinned connection, first <code>server-baseline.sh</code> (packages, Docker, time zone,
+        swap; this can take several minutes) and, only if it ends ok, <code>edtech-ops-setup.sh</code>. The setup
+        creates the edtech-ops user and its locked-down key, the app and backup folders, and the deploy tools. Then the
+        panel removes its own root key.
       </p>
       {held && (
         <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
@@ -248,12 +260,20 @@ function RunStep({ view, run }: { view: PrepareView; run: PrepareRun }) {
 const WORKING_TEXT: Record<string, string> = {
   requested: "Reading the server's SSH host key (no login)…",
   fetching: "Fetching the release's server scripts and checking each sha256…",
+  baseline: "Running the server baseline on the server as root (packages and Docker: this can take several minutes)…",
   running: "Running the setup on the server as root…",
   closing: "Removing the panel's root key from the server…",
 };
 
+const STEP_LABEL: Record<string, string> = {
+  fetching: "Fetch and check the scripts",
+  baseline: "Server baseline",
+  running: "Platform setup",
+  closing: "Remove the panel's root key",
+};
+
 function Working({ run }: { run: PrepareRun }) {
-  const steps = ["fetching", "running", "closing"];
+  const steps = ["fetching", "baseline", "running", "closing"];
   return (
     <div className="grid gap-3" aria-live="polite">
       <p className="flex items-center gap-2 text-sm font-medium text-gray-900"><Spinner />{WORKING_TEXT[run.state]}</p>
@@ -265,21 +285,46 @@ function Working({ run }: { run: PrepareRun }) {
             return (
               <li key={name} className={mark === "next" ? "text-gray-400" : "text-gray-900"}>
                 {mark === "done" ? "✓ " : mark === "now" ? "→ " : "· "}
-                {{ fetching: "Fetch and check the scripts", running: "Run the setup", closing: "Remove the panel's root key" }[name]}
+                {STEP_LABEL[name]}
               </li>
             );
           })}
         </ol>
       )}
       {run.deadline && <p className="text-xs text-gray-500">This step stops by itself at {formatExact(run.deadline)} at the latest.</p>}
+      {run.baseline && <BaselineRows baseline={run.baseline} />}
     </div>
+  );
+}
+
+const row = (term: string, value: ReactNode): [string, ReactNode] => [term, value];
+
+/** GAP 4b: the server baseline's result line, in words (status and exit code decided; the rest is shown). */
+function BaselineRows({ baseline }: { baseline: BaselineSummary }) {
+  return (
+    <section aria-labelledby="prepare-baseline-heading" className="space-y-1">
+      <h4 id="prepare-baseline-heading" className="text-sm font-semibold text-gray-900">Server baseline</h4>
+      <Rows rows={[
+        row("Result", `${baseline.status} (exit code ${baseline.exit_code ?? "—"})`),
+        ...(baseline.installed != null ? [row("Packages installed", String(baseline.installed))] : []),
+        ...(baseline.docker ? [row("Docker", baseline.docker)] : []),
+        ...(baseline.compose ? [row("Docker Compose", baseline.compose)] : []),
+        ...(baseline.swap ? [row("Swap", baseline.swap)] : []),
+        ...(baseline.timezone ? [row("Time zone", baseline.timezone)] : []),
+        ...(baseline.ssh_include ? [row("SSH Include line", baseline.ssh_include)] : []),
+        ...(baseline.changed != null ? [row("Changes made", String(baseline.changed))] : []),
+        ...(baseline.reason ? [row("Reason", baseline.reason)] : []),
+      ]} />
+    </section>
   );
 }
 
 function ResultRows({ run }: { run: PrepareRun }) {
   const { result } = run;
   return (
-    <Rows rows={[
+    <section aria-labelledby="prepare-setup-heading" className="space-y-1">
+      <h4 id="prepare-setup-heading" className="text-sm font-semibold text-gray-900">Platform setup</h4>
+      <Rows rows={[
       ["Release", run.release.tag],
       ["Result", result.status ? `${result.status} (exit code ${result.exit_code ?? "—"})` : "No result line"],
       ...(run.exit_status != null ? [["Session exit status", String(run.exit_status)] as [string, ReactNode]] : []),
@@ -287,15 +332,17 @@ function ResultRows({ run }: { run: PrepareRun }) {
       ...(result.floor ? [["Release floor", result.floor] as [string, ReactNode]] : []),
       ...(result.release_key ? [["Release signing key", result.release_key] as [string, ReactNode]] : []),
       ...(result.reason ? [["Reason", result.reason] as [string, ReactNode]] : []),
-    ]} />
+      ]} />
+    </section>
   );
 }
 
-function Log({ text }: { text: string }) {
+function Log({ text, title = "Log (the end, secrets removed)" }: { text: string; title?: string }) {
+  const headingId = useId();
   if (!text) return null;
   return (
-    <section aria-labelledby="prepare-log-heading" className="space-y-1">
-      <h4 id="prepare-log-heading" className="text-sm font-semibold text-gray-900">Log (the end, secrets removed)</h4>
+    <section aria-labelledby={headingId} className="space-y-1">
+      <h4 id={headingId} className="text-sm font-semibold text-gray-900">{title}</h4>
       <pre dir="ltr" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-gray-900 p-3 font-mono text-xs text-gray-100">
         {text}
       </pre>
@@ -315,6 +362,7 @@ function Done({ view, run }: { view: PrepareView; run: PrepareRun }) {
             : "The setup reported ok. The provisioning key expired and is destroyed; root did not confirm the line's removal, so check /root/.ssh/authorized_keys by hand."}
         </p>
       </Note>
+      {run.baseline && <BaselineRows baseline={run.baseline} />}
       <ResultRows run={run} />
       {client && (
         <Note icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />}>
@@ -327,20 +375,25 @@ function Done({ view, run }: { view: PrepareView; run: PrepareRun }) {
           </p>
         </Note>
       )}
-      <Log text={run.log} />
+      <Log text={run.log} title="Setup log (the end, secrets removed)" />
     </div>
   );
 }
 
 function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; onAgain: () => void }) {
+  // the setup's result is shown only when the setup ran (a baseline failure stops the prepare before it)
+  const setupRan = !run.failure_code.startsWith("baseline_")
+    && (Boolean(run.result.status) || run.exit_status != null || run.lost || Boolean(run.log));
   return (
     <div className="grid gap-4">
       <Note tone="danger" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />}>
         <p className="font-medium">The prepare failed.</p>
         <p>{prepareFailureText(run.failure_code)}</p>
       </Note>
-      <ResultRows run={run} />
-      <Log text={run.log} />
+      {run.baseline && <BaselineRows baseline={run.baseline} />}
+      {setupRan && <ResultRows run={run} />}
+      <Log text={run.baseline_log} title="Server baseline log (the end, secrets removed)" />
+      <Log text={run.log} title="Setup log (the end, secrets removed)" />
       {!view.server.archived && (
         <DialogFooter><Button type="button" onClick={onAgain}>Run again</Button></DialogFooter>
       )}

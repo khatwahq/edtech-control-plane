@@ -131,7 +131,7 @@ forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]
 ignore_imports = ["remote.transport -> asyncssh", "releases.mirror -> subprocess"]
 
 [[tool.importlinter.contracts]]
-name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap, install_features, rotate_features and the three prepare steps (GAP 4)"
+name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap, install_features, rotate_features (GAP 7), the four prepare steps (GAP 4, 4b) and panel-endpoints show and set (GAP 15)"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.registry", "remote.zot", "remote.tasks", "features", "deployments", "crm", "finance"]
 forbidden_modules = ["remote.transport"]

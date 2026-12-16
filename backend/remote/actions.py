@@ -12,18 +12,27 @@ the result is checked again against the form the server accepts, so a bug in one
   platform has not shipped the installer, §7.1 item 3).
 - ``features rotate``: the literal, with no argument (GAP 7; platform FEATURES_INSTALL.md "Key rotation"). On stdin a
   Mac-signed rotation file, then its paired features file, verbatim, with no separator (``rotation_stdin``).
-- the two root commands of "prepare a new server" (GAP 4, docs/design/prepare-server.md), with the one-time
-  provisioning key only: :func:`prepare_command` (unpack the release's server scripts from stdin, check their sha256
-  again, run ``edtech-ops-setup.sh`` with fixed flags) and :func:`prepare_close_command` (remove the panel's own key
-  line from root's ``authorized_keys``). Each is one fixed text with checked values, matched again against its form.
+- the three root commands of "prepare a new server" (GAP 4 and 4b, docs/design/prepare-server.md), with the one-time
+  provisioning key only: :func:`prepare_baseline_command` (unpack the release's server scripts from stdin, check their
+  sha256 again, run ``server-baseline.sh --swap 4``: one literal, no value at all), :func:`prepare_command` (the same
+  unpack and check, then ``edtech-ops-setup.sh`` with fixed flags) and :func:`prepare_close_command` (remove the panel's
+  own key line from root's ``authorized_keys``). Each is one fixed text with checked values, matched again against its
+  form.
+- ``panel-endpoints show`` and ``panel-endpoints set`` (GAP 15, deployments.endpoints; platform
+  EDTECH_OPS.md "Panel endpoints", v1.3.0): the literals, no argument. ``set`` takes ONE compact JSON line on stdin
+  (:func:`endpoints_stdin`), its two values checked by the platform's own rules first. A dispatcher older than v1.3.0
+  answers 126.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 
 from django.db import models
+
+from fleet.services import endpoint_rules as endpoints
 
 # ASCII digits only ([0-9], never \d, which also matches other scripts' digits), no leading zeros, at most 32 chars.
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -59,8 +68,11 @@ class RemoteAction(models.TextChoices):
     INSTALL_FEATURES = "install_features"
     FEATURES_ROTATE = "rotate_features"  # GAP 7: a Mac rotation and its paired file, one stdin
     PREPARE_SCAN = "prepare_scan"  # GAP 4: read the host key the server presents; no login, nothing runs
+    PREPARE_BASELINE = "prepare_baseline"  # GAP 4b: the server scripts on stdin, server-baseline.sh as root
     PREPARE = "prepare"  # GAP 4: the server scripts on stdin, edtech-ops-setup.sh as root
     PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
+    ENDPOINTS_SHOW = "endpoints_show"  # GAP 15: ``panel-endpoints show``, read only
+    ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
 
 
 class BootstrapMode(models.TextChoices):
@@ -181,6 +193,18 @@ _PREPARE = (
     'rc=0; bash "$d/edtech-ops-setup.sh" --pubkey "$d/edtech-ops.pub" --app-dir /opt/edtech/{slug} '
     '--backup-dir /opt/edtech/{slug}/backups --from {cidr} || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
 )
+# GAP 4b (platform #211; EDTECH_OPS.md "Baseline before setup"): the baseline runs first, as root, from the same checked
+# folder. Its argv is one literal: ``--swap 4`` (the time zone keeps its default, Africa/Cairo). Never
+# ``--accept-dropins`` (a refusal there is the Owner's to read, never the panel's to override), never ``--no-reload``.
+# It reads no stdin (``</dev/null``: the tar on the session's stdin is for ``tar`` only).
+BASELINE_SCRIPT = "server-baseline.sh"
+BASELINE_ARGV = "--swap 4"
+_BASELINE = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-baseline.sh" --swap 4 </dev/null || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+)
+PREPARE_BASELINE_FORM = re.compile(re.escape(_BASELINE))  # the second check: exactly the literal
 PREPARE_FORM = re.compile(
     re.escape(_PREPARE.split("{slug}")[0])
     + r"(?P<slug>[a-z0-9]+(-[a-z0-9]+)*)"
@@ -225,6 +249,17 @@ def check_script_name(value) -> str:
     if not _ascii(value) or not SCRIPT_NAME.fullmatch(value) or value in RESERVED_NAMES or ".." in value:
         raise InvalidArgument("script name")
     return value
+
+
+def prepare_baseline_command() -> str:
+    """The baseline's one root command: unpack the tar on stdin into a fresh ``/root/edtech-prepare``, check each file
+    with ``sha256sum -c`` against the panel's list, run ``server-baseline.sh --swap 4`` with no stdin, remove the folder
+    and exit with the script's code. No value goes in: nothing typed by anyone reaches it. stderr is folded into stdout,
+    so the baseline's JSON result line stays the last line."""
+    command = _BASELINE
+    if not PREPARE_BASELINE_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
 
 
 def prepare_command(slug: str, cidr: str) -> str:
@@ -274,3 +309,54 @@ def check_prepare_stdin(value) -> bytes:
     if not isinstance(value, bytes) or not 0 < len(value) <= PREPARE_STDIN_MAX:
         raise InvalidArgument("scripts")
     return value
+
+
+# --- GAP 15: the panel endpoints a server holds (deployments.endpoints) ------------------------------------------
+
+ENDPOINTS_SHOW = "panel-endpoints show"
+ENDPOINTS_SET_VERB = "panel-endpoints set"
+ENDPOINTS_FORM = re.compile(r"panel-endpoints (show|set)")  # the second check: exactly one of the two literals
+ENDPOINTS_STDIN_MAX = 512  # the platform's limit for the one line, its newline included here (fail closed)
+ENDPOINTS_LINE = re.compile(r'\{"registry_host":"[^"\\]*","hooks_base_url":"[^"\\]*"\}\n')
+
+
+def check_registry_host(value) -> str:
+    """``REGISTRY_HOST`` as the platform accepts it (``fleet.endpoints``: the platform's own rules, copied)."""
+    if not endpoints.registry_host_ok(value):
+        raise InvalidArgument("registry host")
+    return value
+
+
+def check_hooks_base_url(value) -> str:
+    """The hooks base URL as the platform accepts it (``fleet.endpoints``)."""
+    if not endpoints.hooks_base_url_ok(value):
+        raise InvalidArgument("hooks base url")
+    return value
+
+
+def endpoints_show_command() -> str:
+    command = ENDPOINTS_SHOW
+    if not ENDPOINTS_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def endpoints_update_command() -> str:
+    command = ENDPOINTS_SET_VERB
+    if not ENDPOINTS_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def endpoints_stdin(registry_host, hooks_base_url) -> bytes:
+    """The one stdin line of ``panel-endpoints set``: ``json.dumps({"registry_host": r, "hooks_base_url": h},
+    separators=(",", ":"))`` (exactly these keys, in this order, no space) and a newline, at most 512 bytes. Both values
+    are checked first, and the line is matched again against its one form."""
+    body = json.dumps(
+        {"registry_host": check_registry_host(registry_host), "hooks_base_url": check_hooks_base_url(hooks_base_url)},
+        separators=(",", ":"),
+    )
+    line = (body + "\n").encode("ascii")
+    if len(line) > ENDPOINTS_STDIN_MAX or not ENDPOINTS_LINE.fullmatch(line.decode("ascii")):
+        raise InvalidArgument("endpoints")
+    return line
