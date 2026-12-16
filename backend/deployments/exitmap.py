@@ -13,11 +13,12 @@ The map, by deploy.sh's exit status and its result line (``{"step":"result","sta
 | 0 | ``deployed``, no ``warning`` step | ``succeeded`` | info |
 | 0 | ``deployed``, a ``warning`` step (prune) | ``succeeded_with_warning`` | warning |
 | 0 | ``unchanged`` | ``unchanged`` | info |
+| 0 | ``updated_images`` with a non-empty ``changed_services`` | ``succeeded`` (result ``updated_images``) | info |
 | 2 | (no result line: bad arguments) | ``failed_nothing_changed`` | warning |
 | 3 | ``busy`` | ``failed_nothing_changed`` | warning |
 | 4 | ``aborted`` | ``failed_nothing_changed`` | warning; critical when the output names ``in_progress`` |
 | 10 | ``aborted`` (backup) | ``failed_nothing_changed`` | critical |
-| 11, 12 | ``aborted`` | ``failed_nothing_changed`` | warning |
+| 11, 12 | ``aborted`` (a failed ``same_version_check`` step: that code) | ``failed_nothing_changed`` | warning |
 | 13 | ``aborted`` (migration gate) | ``blocked_by_migration_gate`` | warning |
 | 14 | ``aborted`` (migrate) | ``failed_after_migrate`` | warning |
 | 15 | ``aborted`` (features gate) | ``failed_nothing_changed`` | critical (design/phase-3.md §6.2) |
@@ -32,6 +33,14 @@ The map, by deploy.sh's exit status and its result line (``{"step":"result","sta
 line has ``dry_run: true``, ``exit_code: 0`` and ``fresh: true``, each a strict JSON value (``fresh_dry_run``): a
 missing ``fresh`` (an older deploy.sh), a string, a number or null is **not** fresh (fail closed). ``previous`` is kept
 as information only and is never a freshness signal.
+
+**Same version, new signed images** (GAP 8b; platform PR #205, DEPLOY_SCRIPT.md "Same version, new signed images"):
+``changed_services`` is kept only as a JSON array of ``"frontend"``/``"dashboard"`` (each at most once); anything else,
+or no key, is None. A real run's ``updated_images`` (exit 0) needs a non-empty one, else ``unknown``; a
+``rolled_back`` (20) that carries a non-empty one ran the same version again (the old web images restored), so the
+version running afterwards is the result's ``version``, not ``previous``. A dry-run's images will change only when it
+ends 0 with a non-empty ``changed_services`` (``[]``: only the signed backend is not local, the real run ends
+``unchanged``).
 """
 
 from __future__ import annotations
@@ -46,11 +55,12 @@ STEPS = frozenset(
     {
         "arguments", "dispatch", "preflight", "lock", "recover", "recover_verify", "images", "unchanged", "backup",
         "verify_images", "dependencies", "check_deploy", "migration_gate", "features_gate", "migrate", "switch",
-        "verify", "rollback", "rollback_verify", "prune", "registry_logout",
+        "verify", "rollback", "rollback_verify", "prune", "registry_logout", "same_version_check", "update_images",
     }
 )  # fmt: skip
 STATUSES = frozenset({"ok", "failed", "planned", "warning", "skipped", "rejected"})
 MAX_STEPS = 64
+SERVICES = ("frontend", "dashboard")  # what ``changed_services`` may name (GAP 8b)
 INFO, WARNING, CRITICAL = "info", "warning", "critical"
 
 # exit status -> (the result line's status, the state, the result code, the alert severity)
@@ -76,7 +86,7 @@ class Step:
 @dataclass
 class Parsed:
     steps: list[Step] = field(default_factory=list)
-    result: dict | None = None  # status, exit_status, version, previous, dry_run, fresh (validated values only)
+    result: dict | None = None  # status, exit_status, version, previous, dry_run, fresh, changed (validated only)
     in_progress: bool = False  # the result names a corrupt in_progress marker (exit 4: a human decides)
     digest: str = ""
 
@@ -95,6 +105,15 @@ def _int(value) -> int | None:
 
 def _version(value) -> str:
     return value if isinstance(value, str) and len(value) <= 32 and VERSION.fullmatch(value) else ""
+
+
+def _services(value) -> tuple[str, ...] | None:
+    """``changed_services``: a JSON array of distinct known services, else None (absent, or not that shape)."""
+    if not isinstance(value, list) or len(value) > len(SERVICES):
+        return None
+    if not all(isinstance(item, str) and item in SERVICES for item in value) or len(set(value)) != len(value):
+        return None
+    return tuple(value)
 
 
 def parse(lines: list[str]) -> Parsed:
@@ -116,6 +135,7 @@ def parse(lines: list[str]) -> Parsed:
                 "previous": _version(data.get("previous")),  # information only: never a freshness signal
                 "dry_run": data.get("dry_run") is True,  # strict booleans: anything but JSON true is False
                 "fresh": data.get("fresh") is True,
+                "changed": _services(data.get("changed_services")),
             }
             output = data.get("output")
             parsed.in_progress = isinstance(output, str) and "in_progress" in output
@@ -164,15 +184,22 @@ def map_run(exit_status: int | None, lost: bool, parsed: Parsed) -> Mapped:
         return Mapped(state, "deployed", WARNING if warned else INFO, result["version"])
     if exit_status == 0 and status in ("unchanged",):
         return Mapped("unchanged", "unchanged", INFO, result["version"])
+    if exit_status == 0 and status in ("updated_images",):
+        if not result["changed"]:
+            return _unknown("result_disagrees")
+        return Mapped("succeeded", "updated_images", INFO, result["version"])
     if exit_status == 3 and status in ("busy",):
         return Mapped("failed_nothing_changed", "lock_busy", WARNING)
     if exit_status in _ABORTED and status in ("aborted",):
         state, code, severity = _ABORTED[exit_status]
         if exit_status == 4 and parsed.in_progress:
             severity = CRITICAL
+        if exit_status == 11 and _has(parsed, "same_version_check", "failed"):
+            code = "same_version_check"
         return Mapped(state, code, severity)
     if exit_status == 20 and status in ("rolled_back",):
-        return Mapped("rolled_back", "rolled_back", WARNING, result["previous"])
+        running = result["version"] if result["changed"] else result["previous"]  # same version: old images back
+        return Mapped("rolled_back", "rolled_back", WARNING, running)
     if exit_status == 21 and status in ("rollback_failed",):
         return Mapped("needs_human", "rollback_failed", CRITICAL)
     return _unknown("unexpected_exit")
@@ -198,6 +225,7 @@ class DryRun:
     result: str  # "dry_run_ok", or the code of the failure
     recover: bool  # an unfinished switch was found (a reconcile, never an update, may go on)
     unchanged: bool  # the target already runs
+    changed: tuple[str, ...] | None = None  # GAP 8b: the services whose images will change (None: not said)
 
 
 def map_dry_run(exit_status: int | None, lost: bool, parsed: Parsed) -> DryRun:
@@ -210,11 +238,13 @@ def map_dry_run(exit_status: int | None, lost: bool, parsed: Parsed) -> DryRun:
         and result["status"] in ("dry-run",)
         and result["exit_status"] == 0
     ):
-        return DryRun(True, "dry_run_ok", recover, unchanged)
+        return DryRun(True, "dry_run_ok", recover, unchanged, result["changed"])
     if lost or exit_status is None:
         code = "lost"
     elif exit_status in (3,):
         code = "lock_busy"
+    elif exit_status in (11,) and _has(parsed, "same_version_check", "failed"):
+        code = "same_version_check"
     elif exit_status in _ABORTED or exit_status in (13, 15):
         code = _ABORTED[exit_status][1]
     else:

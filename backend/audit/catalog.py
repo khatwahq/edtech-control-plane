@@ -450,6 +450,47 @@ _register(
     "old_sig_sha256",
     "new_sig_sha256",
 )
+# GAP 8b: a client's images rebuilt under the same version, mirrored under a derived tag and accepted by an Owner.
+# Hashes, digests, the slug and the tags only; never the pair itself.
+_register(
+    "releases.client_rebuild_mirrored",
+    "A client's rebuilt images mirrored under a derived tag, pending an Owner's acceptance",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+    "old_sha256",
+    "new_sha256",
+    "repositories",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.client_rebuild_accepted",
+    "A client's rebuild accepted by an Owner: deploys send its release.json and pull the new digests",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+    "old_sha256",
+    "new_sha256",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.client_rebuild_superseded",
+    "A pending client rebuild superseded (a newer rebuild, or GitHub no longer serves its release.json)",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+)
 _register(
     "release.mirror_refused",
     "Mirror of a release refused or failed (integrity: refused by a mirror rule; critical alert)",
@@ -485,7 +526,7 @@ _register(
 )  # fmt: skip
 _register(
     "deployment.dry_run_finished", "Deployment dry-run finished", *_D, "state", "result", "exit_status", "lost",
-    "recover", "unchanged",
+    "recover", "unchanged", "changed_services",
 )  # fmt: skip
 _register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
 _register("deployment.run_requested", "Deployment run asked for", *_D)
@@ -493,7 +534,7 @@ _register("deployment.cancelled", "Deployment cancelled before its run", *_D, "p
 _register("deployment.started", "Deployment run started on the server", *_D, "backup_unverified_no_agent")
 _register(
     "deployment.finished", "Deployment run finished (or ended without a run)", *_D, "state", "result", "exit_status",
-    "lost", "running_version",
+    "lost", "running_version", "changed_services",
 )  # fmt: skip
 _register(
     "deployment.pull_password_revoked", "Per-deploy registry pull password revoked (never the password)", *_D,

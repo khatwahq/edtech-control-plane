@@ -14,7 +14,8 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``server_not_of_client``, ``server_archived``, ``server_state`` | the server is the client's, in service |
 | ``host_key_not_pinned``, ``host_hold``, ``no_ssh_key`` | the channel can be used (decision 25, §2.1) |
 | ``version_unknown`` | a ``ready`` server with no known version (record what it runs first) |
-| ``same_version``, ``downgrade`` | not older than or equal to what runs (deploy.sh has no downgrade guard: P5) |
+| ``same_version``, ``downgrade`` | not older than or equal to what runs (deploy.sh has no downgrade guard: P5); the one
+same-version deploy let through is a rebuild to deliver (``rebuild_due``, below) |
 | ``server_down`` | an update while the outside probe says the server is down |
 | ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent is new, or absent: warned, below) |
 | ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
@@ -47,6 +48,14 @@ has no ``release`` key at all (a version, junk or a ``features`` block all count
 ``running`` and none of its deliveries ever reached the installer. The fourth signal is the server's own: the
 dry-run's result line (``exitmap.fresh_dry_run``), checked by the engine when the dry-run ends.
 
+**A rebuild to deliver** (GAP 8b; platform PR #205, its DEPLOY_SCRIPT.md "Same version, new signed images"). After an
+Owner accepts a client's rebuild, the release's pair names the new frontend and dashboard digests, and a server that
+already runs that version takes them only from a deploy of the same version. So ``same_version`` lets it through when
+``rebuild_due``: the client has an accepted rebuild of the release newer than the start of the server's last deploy of
+it that delivered images (``deployed`` or ``updated_images``, then ``verified`` or ``degraded``). The engine then needs
+the dry-run to say images will change (a non-empty ``changed_services``) and records a real run's ``unchanged`` as not
+delivered (``deployments.services``).
+
 Not checkable yet, so not checked here (deploy.sh checks them itself): the migration gate (no ``ReleaseMigration``
 rows: deploy.sh's gate is the line, exit 13) and the server files (no ``ServerFileSet``: P3/P4).
 """
@@ -63,7 +72,7 @@ from features.models import FeatureFile, RotationFile, SigningKey
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
-from releases.models import MirrorState, Release, ReleaseImage
+from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
@@ -370,7 +379,7 @@ def check(
             refuse("version_unknown")
         kind = Deployment.Kind.FIRST
     else:
-        if semver(release.tag) == semver(current):
+        if semver(release.tag) == semver(current) and not rebuild_due(client, server, release):
             refuse("same_version")
         if semver(release.tag) < semver(current):
             refuse("downgrade")
@@ -382,6 +391,32 @@ def check(
         refuse("features_file_not_confirmed")
     _check_busy(client, server, job=job, deployment=deployment)
     return kind
+
+
+# a run that delivered the release's images: deploy.sh's result, then the panel's verification
+_DELIVERED_RESULTS = ("deployed", "updated_images")
+_DELIVERED_STATES = (Deployment.State.VERIFIED, Deployment.State.DEGRADED)
+
+
+def rebuild_due(client: Client, server: Server, release: Release) -> bool:
+    """GAP 8b: the client has an accepted rebuild of ``release`` that the server has not been deployed since: no run
+    of that release to the server that delivered images (``_DELIVERED_RESULTS``, then ``_DELIVERED_STATES``) started
+    after the acceptance. The server is then expected to run the release's old images. Read only."""
+    # guard: unscoped-ok: a system read of the client's accepted rebuilds of the release, for the version rule
+    accepted = ReleaseRebuild.objects.filter(release=release, client=client, state=ReleaseRebuild.State.ACCEPTED)
+    last = accepted.order_by("-accepted_at").values_list("accepted_at", flat=True).first()
+    if last is None:
+        return False
+    # guard: unscoped-ok: a system read of the server's deployments of the release, for the version rule
+    delivered = Deployment.objects.filter(
+        server=server, release=release, result__in=_DELIVERED_RESULTS, state__in=_DELIVERED_STATES, started_at__gt=last
+    )
+    return not delivered.exists()
+
+
+def same_version_deploy(row: Deployment) -> bool:
+    """A deployment let through by ``rebuild_due``: an update to the version the server already ran when asked."""
+    return row.kind == Deployment.Kind.UPDATE and bool(row.from_version) and row.from_version in (row.release.tag,)
 
 
 def eligible_releases(client: Client, limit: int = 50) -> list[Release]:
