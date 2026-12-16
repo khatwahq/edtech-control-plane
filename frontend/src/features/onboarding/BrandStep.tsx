@@ -20,18 +20,18 @@ type Values = Record<BrandField, string>;
 /** What a colour picker shows while the typed colour is not complete (the picker needs some value). */
 const BLACK = `#${(0).toString(16).padStart(6, "0")}`;
 
-function ColourField({ spec, value, error, onChange }: { spec: FieldSpec; value: string; error?: string; onChange: (value: string) => void }) {
+function ColourField({ spec, value, errors, onChange }: { spec: FieldSpec; value: string; errors?: string[]; onChange: (value: string) => void }) {
   return (
     <div>
       <Field label={spec.label} hint={spec.hint}>
         <div className="flex w-full items-center gap-3">
           <Input dir="ltr" value={value} maxLength={7} placeholder="Type or pick a colour" spellCheck={false} autoComplete="off"
-            aria-invalid={error ? true : undefined} onChange={(event) => onChange(event.target.value.trim())} />
+            aria-invalid={errors?.length ? true : undefined} onChange={(event) => onChange(event.target.value.trim())} />
           <input type="color" aria-label={`${spec.label}: pick a colour`} className="h-12 w-14 shrink-0 cursor-pointer rounded-md border bg-white p-1"
             value={HEX.test(value) && value.length === 7 ? value : BLACK} onChange={(event) => onChange(event.target.value)} />
         </div>
       </Field>
-      <FormError message={error} />
+      {errors?.map((message) => <FormError key={message} message={message} />)}
     </div>
   );
 }
@@ -189,7 +189,7 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
 
         <section aria-labelledby="g-colours" className="space-y-4 rounded-lg border bg-white p-5">
           <div><h3 id="g-colours" className="text-lg font-semibold">Colours</h3><p className="text-sm text-muted-foreground">Type a colour or pick one. The preview updates as you go.</p></div>
-          {COLOUR_FIELDS.map((spec) => <ColourField key={spec.name} spec={spec} value={values[spec.name]} error={problems[spec.name]?.join(" ")} onChange={set(spec.name)} />)}
+          {COLOUR_FIELDS.map((spec) => <ColourField key={spec.name} spec={spec} value={values[spec.name]} errors={problems[spec.name]} onChange={set(spec.name)} />)}
         </section>
 
         <section aria-labelledby="g-fonts" className="space-y-4 rounded-lg border bg-white p-5">

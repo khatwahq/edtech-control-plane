@@ -53,7 +53,7 @@ describe("the onboarding wizard (W-1)", () => {
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
     const steps = within(await screen.findByRole("navigation", { name: "Onboarding steps" }));
     expect(steps.getAllByRole("listitem")).toHaveLength(10);
-    expect(steps.getAllByText(/coming next/)).toHaveLength(9);
+    expect(steps.getAllByText("Coming next")).toHaveLength(9);
     expect(screen.getByRole("form", { name: "Brand" })).toBeInTheDocument();
   });
 
@@ -62,7 +62,7 @@ describe("the onboarding wizard (W-1)", () => {
     const user = userEvent.setup();
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
     await user.click(await screen.findByRole("button", { name: /Step contract/ }));
-    expect(await screen.findByText("Coming next")).toBeInTheDocument();
+    expect(await screen.findByText(/not part of the wizard yet/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open that screen" })).toHaveAttribute("href", "/finance/contracts");
   });
 

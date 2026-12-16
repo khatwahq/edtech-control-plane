@@ -282,6 +282,8 @@ def build(slug: str, draft: dict, assets: dict[str, str]) -> dict:
 
 def _plain(path: str, message: str, field: str, value: str, limit: int | None) -> str:
     label = LABELS.get(field, "This field")
+    if value == "" and field in FIELDS:
+        return "Fill this in."
     if "missing" in message or "empty or too short" in message:
         return "Fill this in."
     if "line break" in message:

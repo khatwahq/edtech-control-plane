@@ -33,7 +33,7 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: stri
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{index + 1}. {step.title}</span>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  {STATE_TEXT[step.state]}{step.live ? "" : " · coming next"}
+                  {step.live ? STATE_TEXT[step.state] : "Coming next"}
                 </span>
               </span>
             </Button>
