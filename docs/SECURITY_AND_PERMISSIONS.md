@@ -1281,6 +1281,14 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
 | `crm.manage` | all, own | also: create (`POST /api/crm/prospects/`), edit (`PATCH /<id>/`), `stage/`, `lost/`, `reopen/`, and `reveal/` (one contact in clear) |
 | `crm.assign` | all | `/<id>/assign/` and the bulk `/api/crm/prospects/assign/` (at most 50, all or nothing); choosing an assignee other than oneself at creation |
 | `crm.erase` | all | reserved: erasure on request (PR C8), with a step-up at each use |
+| `crm.archive` | all, own | PR C-A (design/crm.md §12): `POST /api/crm/prospects/archive/` and `unarchive/` (at most 50, all or nothing). No role default |
+| `crm.delete` | all, own | PR C-A: `POST /api/crm/prospects/delete/` (soft: the lead moves to Deleted). No role default |
+| `crm.restore` | all, own | PR C-A: `POST /api/crm/prospects/restore/`. No role default |
+| `crm.view_deleted` | all, own | PR C-A: the Deleted list and a deleted lead's sheet. No role default |
+| `crm.view_rotated` | all, own | PR C-A: the Rotated list. No role default |
+| `crm.purge` | all | PR C-A: `POST /api/crm/prospects/purge/` (deleted leads only, typed confirmation, audited, no way back). No role default |
+| `crm.duplicates` | all | PR C-A: the duplicate cases, the scan and each decision (`/api/crm/duplicates/`). No role default |
+| `crm.rotation_settings` | all | PR C-A: `GET`/`PATCH /api/crm/rotation/` (the rotation's switch, OFF by default, and its minutes). No role default |
 | `pipeline.configure` | all | PR C7: `POST /api/crm/pipeline/<list>/` (add), `PATCH /<list>/<id>/` (rename, recolour, deactivate, reactivate), `POST /<list>/order/` (the full new order) for `stages`, `lost-reasons` and `sources`; also `GET /api/crm/options/`. Checked before the body or the row is read (403 before any 400 or 404) and again under the actor's lock |
 
 - **`own` = the prospects whose `assignee` is the user** (§4.1 of the note; the creator is not an owner).

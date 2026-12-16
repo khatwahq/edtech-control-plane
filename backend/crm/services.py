@@ -86,6 +86,7 @@ from .models import (
     TIMED_KINDS,
     WON,
     FollowUp,
+    Kind,
     LostReason,
     Prospect,
     ProspectActivity,
@@ -95,7 +96,7 @@ from .models import (
 )
 
 BULK_MAX = 50
-TEXT_FIELDS = ("name", "brand_name", "subject", "notes")
+TEXT_FIELDS = ("name", "brand_name", "subject", "notes", "kind")  # kind: fresh or cold (validated by the serializer)
 OWN_SCOPED = ("crm.view", "crm.manage")  # the CRM permissions that allow 'own' (rule 3 compares these)
 BACKDATE_MAX = timedelta(days=30)  # an activity may be logged up to 30 days late, never ahead (§2.3)
 
@@ -308,10 +309,12 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
             sealed.update(contacts.seal(pk, field, value))
         prospect = Prospect.objects.create(
             id=pk,
-            **{name: data.get(name) or "" for name in TEXT_FIELDS},
+            **{name: data.get(name) or "" for name in TEXT_FIELDS if name != "kind"},
             source_id=source,
             stage=stage,
             assignee_id=(target.pk if target else None) if chosen else actor.pk,
+            assigned_at=timezone.now() if (target or not chosen) else None,
+            kind=data.get("kind") or Kind.FRESH,
             created_by=actor,
             **sealed,
         )
@@ -377,6 +380,7 @@ def _pipeline_write(actor, prospect: Prospect, version, request) -> tuple:
     prospect = _lock([prospect.pk])[prospect.pk]
     _require_manage(permissions, actor, prospect)
     _check_version(version, prospect.version)
+    _require_workable(prospect)
     return actor, prospect
 
 
@@ -508,8 +512,10 @@ def assign(actor, items: list[tuple], *, assignee_id, bulk: bool = False, reques
                 continue
             previous = prospect.assignee_id
             prospect.assignee = target
+            prospect.assigned_at = timezone.now() if target else None  # the rotation's clock starts here
+            prospect.is_rotated = False  # a manual assignment clears "rotated" (history is kept)
             prospect.version += 1
-            prospect.save(update_fields=["assignee", "version", "updated_at"])
+            prospect.save(update_fields=["assignee", "assigned_at", "is_rotated", "version", "updated_at"])
             for followup in moving[prospect.pk]:
                 followup.assignee = target
                 followup.reminded_at = None  # the new assignee has not been reminded of it (PR C5)
@@ -663,8 +669,20 @@ def add_note(actor, prospect: Prospect, *, body: str, request=None) -> ProspectA
 # --- follow-ups (§2.4) -----------------------------------------------------------------------------------------------
 
 
+def _require_workable(prospect: Prospect) -> None:
+    """A deleted, archived or duplicate lead is read-only (PR C-A, §10): restore it, unarchive it or resolve its
+    duplicate case first. Refused and recorded, on the locked row."""
+    if prospect.deleted_at is not None:
+        raise AuditedConflict("This lead is deleted: restore it first.", "prospect_deleted")
+    if prospect.archived_at is not None:
+        raise AuditedConflict("This lead is archived: unarchive it first.", "prospect_archived")
+    if prospect.duplicate_case_id is not None:
+        raise AuditedConflict("This lead is in a duplicate case: decide the case first.", "prospect_duplicate")
+
+
 def _require_not_lost(prospect: Prospect) -> None:
     """A lost prospect allows only Reopen: every other write on it, and the reveal, is refused and recorded."""
+    _require_workable(prospect)
     if prospect.stage_id == LOST:
         raise AuditedConflict("This prospect is lost: reopen it first.", "prospect_lost")
 
@@ -873,6 +891,7 @@ def _contact_values(prospect: Prospect) -> dict:
 def _require_convertible(prospect: Prospect, permissions: dict[str, str]) -> None:
     """Refuses a prospect that is not open, on the locked row: converted (with the client's id when the actor may
     see clients), erased, or lost."""
+    _require_workable(prospect)
     if prospect.stage_id == WON:
         refusal = Conflict("This prospect is already converted.", "already_converted")
         if any(key in permissions for key in CLIENT_READERS):
