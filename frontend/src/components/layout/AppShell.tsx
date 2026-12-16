@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet } from "react-router";
 
 import { useMe } from "@/features/auth/useMe";
+import { LeadSubLists } from "@/features/crm/LeadSubLists";
 import { useFollowUpReminders } from "@/features/crm/useFollowUpReminders";
 
 import { Header } from "./Header";
@@ -39,7 +40,8 @@ export function AppShell() {
   return (
     <section className="min-h-screen">
       <Sidebar me={me} collapsed={!isSidebarOpen}
-        counts={{ [FOLLOW_UPS_PATH]: { value: attention, label: `${attention} due or overdue` } }} />
+        counts={{ [FOLLOW_UPS_PATH]: { value: attention, label: `${attention} due or overdue` } }}
+        extras={{ "/crm/leads": <LeadSubLists /> }} />
       <Header me={me} isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
       <main className={`transition-all duration-300 ${isSidebarOpen ? "pl-64" : "pl-20"} py-16`}>
         <Outlet context={me} />

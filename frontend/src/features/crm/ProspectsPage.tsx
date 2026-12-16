@@ -22,10 +22,11 @@ import { useFilterSet } from "@/lib/useFilterSet";
 
 import { crmErrorText } from "./codes";
 import {
-  type Prospect, type ProspectFilters, useGetAssigneesQuery, useGetCrmOptionsQuery, useGetProspectCountsQuery,
+  type LeadList, type Prospect, type ProspectFilters, useGetAssigneesQuery, useGetCrmOptionsQuery, useGetProspectCountsQuery,
   useGetProspectsQuery, useLookupProspectsMutation,
 } from "./crmApi";
 import { looksLikeContact, maySearchAsYouType, shortTime } from "./format";
+import { ListActionButton } from "./LeadListActions";
 import { FollowUpStatusPill, StageBadge } from "./look";
 import { AssignDialog } from "./PipelineDialogs";
 import { ProspectsBoard, ViewToggle } from "./ProspectsBoard";
@@ -34,11 +35,11 @@ import { ProspectEditor } from "./ProspectForm";
 // Only list filters, never a contact: a phone number or an email address goes through the POST lookup (§2.6, §7).
 // `view` is the table/board toggle (PR C4): in the URL, never in browser storage.
 const FILTERS = [
-  "search", "stage", "assignee", "source", "subject", "next", "lost_reason", "include_closed",
+  "list", "search", "stage", "assignee", "source", "subject", "next", "lost_reason", "include_closed",
   "created_from", "created_to", "activity_from", "activity_to", "sort", "view",
 ] as const;
 type Values = Record<(typeof FILTERS)[number], string>;
-type DrawerField = Exclude<keyof Values, "search" | "sort" | "view">;
+type DrawerField = Exclude<keyof Values, "list" | "search" | "sort" | "view">;
 /** What the board leaves out of the list's filters: its columns are the stages, and it has no pages of its own. */
 const NOT_ON_BOARD = ["stage", "include_closed"] as const;
 
@@ -55,7 +56,19 @@ const SORTABLE: Record<string, string> = {
 const WIDE = 1600;
 
 /** A lost prospect allows only Reopen (docs/design/crm.md §2.2): it is never selected for a bulk assignment. */
-const selectable = (prospect: Prospect) => prospect.stage !== "lost";
+const assignable = (prospect: Prospect) => prospect.stage !== "lost";
+
+/** The sub-lists (docs/design/crm.md §12): their page titles and what an empty one says. */
+const LISTS: Record<LeadList, { title: string; empty: string }> = {
+  all: { title: "Leads", empty: "No leads yet" },
+  fresh: { title: "Fresh leads", empty: "No fresh leads" },
+  cold: { title: "Cold leads", empty: "No cold leads" },
+  mine: { title: "My leads", empty: "No leads are assigned to you" },
+  rotated: { title: "Rotated leads", empty: "No lead has been rotated" },
+  archived: { title: "Archived leads", empty: "No archived leads" },
+  deleted: { title: "Deleted leads", empty: "No deleted leads" },
+};
+const listOf = (value: string): LeadList => (Object.hasOwn(LISTS, value) ? (value as LeadList) : "all");
 
 function sortingOf(sort: string): SortingState {
   if (!sort) return [];
@@ -108,9 +121,12 @@ export function ProspectsPage() {
   const navigate = useNavigate();
   const canManage = hasPermission(me, "crm.manage");
   const canAssign = hasPermission(me, "crm.assign", "all");
+  const [canArchive, canDelete, canRestore, canPurge] = ["crm.archive", "crm.delete", "crm.restore", "crm.purge"].map((key) => hasPermission(me, key));
   const readsAll = hasPermission(me, "crm.view", "all") || hasPermission(me, "crm.manage", "all");
   const { values, page, apply, setPage } = useFilterSet(FILTERS);
-  const board = values.view === "board";
+  const list = listOf(values.list);
+  const work = list !== "archived" && list !== "deleted"; // the lists whose leads are being worked
+  const board = values.view === "board" && list === "all";
   const manageAll = hasPermission(me, "crm.manage", "all");
   const options = useGetCrmOptionsQuery().currentData;
   const people = useGetAssigneesQuery(undefined, { skip: !readsAll && !canAssign }).currentData?.results;
@@ -141,7 +157,7 @@ export function ProspectsPage() {
   const listValues: Omit<Values, "view"> = { ...values };
   delete (listValues as Partial<Values>).view;
   const filters: ProspectFilters = { ...listValues, page };
-  const prospects = useGetProspectsQuery(filters, { skip: lookup !== null || board });
+  const prospects = useGetProspectsQuery({ ...filters, list: list === "all" ? "" : list }, { skip: lookup !== null || board });
   // the pills' counts: the search and the drawer apply; the pills' own filters (stage, next, "Mine") do not
   const countFilters: ProspectFilters = { ...listValues, stage: "", next: "", include_closed: "", sort: "", assignee: values.assignee === "me" ? "" : values.assignee };
   const counts = useGetProspectCountsQuery(countFilters, { skip: board }).currentData;
@@ -156,7 +172,16 @@ export function ProspectsPage() {
   const [selection, setSelection] = useState<RowSelectionState>({});
   const listKey = JSON.stringify([values, page, lookup]);
   useEffect(() => setSelection({}), [listKey]);
-  const chosen = rows.filter((prospect) => selection[prospect.id] && selectable(prospect));
+  const selectedRows = rows.filter((prospect) => selection[prospect.id]);
+  const chosen = selectedRows.filter(assignable);
+  // what the selected rows may be given, by list and permission (the server decides again, per action)
+  const bulk = {
+    assign: canAssign && work && chosen.length > 0,
+    archive: canArchive && work, unarchive: canArchive && list === "archived",
+    delete: canDelete && list !== "deleted", restore: canRestore && list === "deleted", purge: canPurge && list === "deleted",
+  };
+  const listActions = (canArchive && (work || list === "archived")) || (canDelete && list !== "deleted") || (canRestore && list === "deleted") || (canPurge && list === "deleted");
+  const canSelect = listActions || (canAssign && work);
 
   const stages = options?.stages;
   const openStages = (stages ?? []).filter((stage) => stage.kind === "open" && (stage.is_active || (counts?.stages[stage.slug] ?? 0) > 0));
@@ -220,6 +245,18 @@ export function ProspectsPage() {
         </div>
       ),
     },
+    {
+      id: "kind", accessorFn: (prospect) => (prospect.kind === "cold" ? "Cold" : "Fresh"), meta: { label: "Type", hideable: true }, header: "Type", enableSorting: false,
+    },
+    ...(work ? [] : [    {
+        id: "removed", meta: { label: list === "deleted" ? "Deleted" : "Archived" }, header: list === "deleted" ? "Deleted" : "Archived", enableSorting: false,
+        accessorFn: (prospect) => (list === "deleted" ? prospect.deleted_at : prospect.archived_at) ?? "",
+        cell: ({ row: { original: prospect } }) => {
+          const at = list === "deleted" ? prospect.deleted_at : prospect.archived_at;
+          const by = list === "deleted" ? prospect.deleted_by_name : prospect.archived_by_name;
+          return <span className="whitespace-nowrap">{at ? formatInstantDay(at) : "—"}{by ? `, ${by}` : ""}</span>;
+        },
+      } as ColumnDef<Prospect, unknown>]),
     { id: "brand", accessorFn: (prospect) => prospect.brand_name || "—", meta: { label: "Brand", hideable: true }, header: "Brand", enableSorting: false },
     {
       id: "stage", meta: { label: "Stage", hideable: true }, header: "Stage", enableSorting: false,
@@ -247,15 +284,15 @@ export function ProspectsPage() {
       id: "actions", header: "Actions", enableSorting: false, meta: { label: "Actions", stickyEnd: true },
       cell: ({ row }) => <ViewButton onClick={() => void navigate(`/crm/leads/${row.original.id}`)} />,
     },
-  ], [stages, options, navigate]);
+  ], [stages, options, navigate, list, work]);
 
   const filtered = Boolean(values.search || Object.values(drawerValues).some(Boolean));
   const empty = lookup === null && !filtered && prospects.currentData?.count === 0 && pillOf(values) === "open";
   const sorting = sortingOf(values.sort);
   const emptyState = (
-    <EmptyState icon={Contact} title="No leads yet"
-      description={canManage ? "Add the first lead: a teacher you are talking to." : "Leads assigned to you show here."}
-      action={canManage ? <ProspectEditor onCreated={(created) => void navigate(`/crm/leads/${created}`)} /> : undefined} />
+    <EmptyState icon={Contact} title={LISTS[list].empty}
+      description={list !== "all" ? "Nothing here at the moment." : canManage ? "Add the first lead: a teacher you are talking to." : "Leads assigned to you show here."}
+      action={canManage && list === "all" ? <ProspectEditor onCreated={(created) => void navigate(`/crm/leads/${created}`)} /> : undefined} />
   );
   // a card may be dragged by a crm.manage holder who may manage it: at scope all any, at own only their own
   const canDrag = (prospect: Prospect) => manageAll || (canManage && prospect.assignee === me?.id);
@@ -263,8 +300,8 @@ export function ProspectsPage() {
 
   return (
     <section className="container min-w-0">
-      <PageHeader title="Leads" />
-      {!board && <div className="mt-4">
+      <PageHeader title={LISTS[list].title} />
+      {!board && list === "all" && <div className="mt-4">
         <StatusPills aria-label="Lead views" selectedStage={lookup !== null ? "" : pillOf(values)}
           onStageChange={(value) => {
             const pill = pills.find((candidate) => candidate.value === value);
@@ -283,8 +320,8 @@ export function ProspectsPage() {
           filter={(
             <>
               <FilterDrawer groups={filterGroups} values={drawerValues} onApply={apply} count={board ? (lookup !== null ? rows.length : boardTotal) : prospects.currentData?.count} />
-              <ViewToggle board={board}
-                onChange={(next) => apply(next ? { view: "board", stage: "", include_closed: "" } : { view: "" })} />
+              {list === "all" && <ViewToggle board={board}
+                onChange={(next) => apply(next ? { view: "board", stage: "", include_closed: "" } : { view: "" })} />}
             </>
           )} />
         {lookup !== null && (
@@ -303,7 +340,7 @@ export function ProspectsPage() {
             empty={lookup === null && !filtered ? emptyState : undefined} />
         ) : empty ? emptyState : (
           <CrmDataTable label="Leads" noun="leads" data={rows} columns={columns} getRowId={(prospect) => prospect.id}
-            selectable={canAssign} canSelect={selectable} rowLabel={(prospect) => prospect.name} selection={selection} onSelectionChange={setSelection}
+            selectable={canSelect} canSelect={(prospect) => listActions || assignable(prospect)} rowLabel={(prospect) => prospect.name} selection={selection} onSelectionChange={setSelection}
             sorting={sorting}
             onSortingChange={(next) => {
               const first = next[0];
@@ -319,9 +356,14 @@ export function ProspectsPage() {
         )}
       </div>
 
-      {canAssign && !board && (
-        <SelectionBar count={chosen.length} noun={["lead", "leads"]} onClear={() => setSelection({})}>
-          <AssignDialog bulk prospects={chosen} onDone={() => setSelection({})} />
+      {!board && (
+        <SelectionBar count={selectedRows.length} noun={["lead", "leads"]} onClear={() => setSelection({})}>
+          {bulk.assign && <AssignDialog bulk prospects={chosen} onDone={() => setSelection({})} />}
+          {bulk.archive && <ListActionButton bar action="archive" prospects={selectedRows} onDone={() => setSelection({})} />}
+          {bulk.unarchive && <ListActionButton bar action="unarchive" prospects={selectedRows} onDone={() => setSelection({})} />}
+          {bulk.delete && <ListActionButton bar action="delete" prospects={selectedRows} onDone={() => setSelection({})} />}
+          {bulk.restore && <ListActionButton bar action="restore" prospects={selectedRows} onDone={() => setSelection({})} />}
+          {bulk.purge && <ListActionButton bar action="purge" prospects={selectedRows} onDone={() => setSelection({})} />}
         </SelectionBar>
       )}
     </section>

@@ -287,7 +287,7 @@ LISTS = ("all", "fresh", "cold", "mine", "rotated", "archived", "deleted")  # "d
 
 
 def list_base(user, which: str):
-    """The leads of one sub-list (PR C-A, §10), as the Deal CRM defines them, adapted: All, Fresh, Cold and Mine are the
+    """The leads of one sub-list (PR C-A, §12), as the Deal CRM defines them, adapted: All, Fresh, Cold and Mine are the
     work lists (not archived, deleted or in a duplicate case); Rotated needs ``crm.view_rotated``, Deleted
     ``crm.view_deleted``; Archived is every lead the caller's reader permission reaches that is archived."""
     if which not in LISTS:

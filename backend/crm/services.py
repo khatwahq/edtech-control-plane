@@ -670,7 +670,7 @@ def add_note(actor, prospect: Prospect, *, body: str, request=None) -> ProspectA
 
 
 def _require_workable(prospect: Prospect) -> None:
-    """A deleted, archived or duplicate lead is read-only (PR C-A, §10): restore it, unarchive it or resolve its
+    """A deleted, archived or duplicate lead is read-only (PR C-A, §12): restore it, unarchive it or resolve its
     duplicate case first. Refused and recorded, on the locked row."""
     if prospect.deleted_at is not None:
         raise AuditedConflict("This lead is deleted: restore it first.", "prospect_deleted")

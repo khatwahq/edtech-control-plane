@@ -1,4 +1,5 @@
 import { BriefcaseBusiness, Landmark, Layers, Settings, ShieldCheck } from "lucide-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { BrandMark } from "@/components/brand/BrandMark";
@@ -10,12 +11,14 @@ import { CollapsibleItem } from "./CollapsibleItem";
 import { HOME_ITEM, NAV_GROUPS, type NavGroup, settingsPages, visibleNavGroups } from "./navigation";
 import { SidebarItem } from "./SideBarItem";
 
-export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false, counts }: {
+export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false, counts, extras }: {
   me: Me;
   groups?: NavGroup[];
   collapsed?: boolean;
   /** A count beside an entry, by its path (My follow-ups: my due and overdue follow-ups). */
   counts?: Record<string, { value: number; label: string }>;
+  /** More under an entry, by its path (Leads: its sub-lists with their counts). */
+  extras?: Record<string, ReactNode>;
 }) {
   const isOpen = !collapsed;
   const visibleGroups = visibleNavGroups(me, groups);
@@ -36,7 +39,7 @@ export function Sidebar({ me, groups = NAV_GROUPS, collapsed = false, counts }: 
           <div className="space-y-1">
             <SidebarItem item={HOME_ITEM} showLabel={isOpen} />
             {visibleGroups.map((group) => <CollapsibleItem
-              key={group.label} group={group} isOpen={isOpen} counts={counts}
+              key={group.label} group={group} isOpen={isOpen} counts={counts} extras={extras}
               icon={group.label === "Admin" ? ShieldCheck : group.label === "Business" ? BriefcaseBusiness : group.label === "Finance" ? Landmark : Layers}
             />)}
           </div>

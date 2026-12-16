@@ -81,7 +81,20 @@
         "months": {"page": "/clients/{business_client}/business?range=months", "api": [{"path": "clients/{business_client}/business/", "check": ["months"]}]}
       }
     },
-    "/crm/leads": {"page": "/crm/leads", "api": ["crm/prospects/", {"path": "crm/prospects/counts/", "check": ["stages"]}, "crm/assignees/"]},
+    "/crm/leads": {
+      "page": "/crm/leads",
+      "api": ["crm/prospects/", {"path": "crm/prospects/counts/", "check": ["stages"]}, "crm/assignees/", {"path": "crm/prospects/lists/", "check": ["all", "fresh", "cold", "archived", "rotated", "deleted", "duplicate"]}],
+      "tabs": {
+        "fresh": {"page": "/crm/leads?list=fresh", "note": "PR C-A: the sub-lists, each with a made-up lead", "api": ["crm/prospects/?list=fresh"]},
+        "cold": {"page": "/crm/leads?list=cold", "api": ["crm/prospects/?list=cold"]},
+        "mine": {"page": "/crm/leads?list=mine", "api": ["crm/prospects/?list=mine"]},
+        "rotated": {"page": "/crm/leads?list=rotated", "api": ["crm/prospects/?list=rotated"]},
+        "archived": {"page": "/crm/leads?list=archived", "api": ["crm/prospects/?list=archived"]},
+        "deleted": {"page": "/crm/leads?list=deleted", "api": ["crm/prospects/?list=deleted"]}
+      }
+    },
+    "/crm/duplicates": {"page": "/crm/duplicates", "note": "PR C-A: one open case of two made-up leads", "api": ["crm/duplicates/"]},
+    "/crm/rotation": {"page": "/crm/rotation", "note": "PR C-A: the rotation's settings (off in the seed)", "api": [{"path": "crm/rotation/", "check": ["rotation_minutes"]}]},
     "/crm/leads/:id": {
       "page": "/crm/leads/{prospect}",
       "api": ["crm/prospects/{prospect}/"],

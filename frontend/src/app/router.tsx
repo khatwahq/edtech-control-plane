@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
+  alertPageReaders, auditReaders, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, duplicateReaders, rotationReaders, financeReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -19,7 +19,9 @@ import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { LegacyCrmRedirect } from "@/features/crm/LegacyCrmRedirect";
+import { DuplicatesPage } from "@/features/crm/DuplicatesPage";
 import { FollowUpsPage } from "@/features/crm/FollowUpsPage";
+import { RotationSettingsPage } from "@/features/crm/RotationSettingsPage";
 import { PipelineSettingsPage } from "@/features/crm/PipelineSettingsPage";
 import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
@@ -85,6 +87,8 @@ export const routes: RouteObject[] = [
               // the sales CRM (phase 4): crm.view or crm.manage, as the API asks
               { path: "crm/leads", element: <RequirePermission anyOf={crmReaders}><ProspectsPage /></RequirePermission> },
               { path: "crm/leads/:id", element: <RequirePermission anyOf={crmReaders}><ProspectPage /></RequirePermission> },
+              // the duplicate cases (PR C-A): crm.duplicates, as the API asks
+              { path: "crm/duplicates", element: <RequirePermission anyOf={duplicateReaders}><DuplicatesPage /></RequirePermission> },
               { path: "crm/follow-ups", element: <RequirePermission anyOf={crmReaders}><FollowUpsPage /></RequirePermission> },
               // the old "Prospects" paths (before the rename to Leads): old links and bookmarks still land
               { path: "crm", element: <LegacyCrmRedirect /> },
@@ -114,6 +118,8 @@ export const routes: RouteObject[] = [
                   { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
+                  // the lead rotation's switch and minutes (PR C-A): crm.rotation_settings
+                  { path: "crm/rotation", element: <RequirePermission anyOf={rotationReaders}><RotationSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
                   { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
