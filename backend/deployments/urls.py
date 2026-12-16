@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import prepare_views, views
 
 # The API the deploy screen (PR 3g) needs. No route returns deploy.sh's output or a raw line.
 urlpatterns = [
@@ -16,4 +16,24 @@ urlpatterns = [
     path("features/files/<uuid:pk>/deliver/", views.FileDeliverView.as_view(), name="features-file-deliver"),
     # the suspension's state (PR 3i): the actions are features' clients/<id>/suspend/ and unsuspend/
     path("clients/<uuid:pk>/suspension/", views.ClientSuspensionView.as_view(), name="client-suspension"),
+    # GAP 4, prepare a new server (Owners only): no route returns a private key, stdin or an unscrubbed line
+    path("servers/<uuid:pk>/prepare/", prepare_views.PrepareView.as_view(), name="server-prepare"),
+    path(
+        "servers/<uuid:pk>/prepare/<uuid:prepare_pk>/confirm-host-key/",
+        prepare_views.ConfirmHostKeyView.as_view(),
+        name="server-prepare-confirm-host-key",
+    ),
+    path(
+        "servers/<uuid:pk>/prepare/<uuid:prepare_pk>/run/", prepare_views.RunView.as_view(), name="server-prepare-run"
+    ),
+    path(
+        "servers/<uuid:pk>/prepare/<uuid:prepare_pk>/remove-key/",
+        prepare_views.RemoveKeyView.as_view(),
+        name="server-prepare-remove-key",
+    ),
+    path(
+        "servers/<uuid:pk>/prepare/<uuid:prepare_pk>/cancel/",
+        prepare_views.CancelView.as_view(),
+        name="server-prepare-cancel",
+    ),
 ]
