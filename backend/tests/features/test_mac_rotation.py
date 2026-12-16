@@ -616,7 +616,7 @@ def _partly_moved(place, mac, *, expires_in=timedelta(days=25)):
     FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
         file=base, client=place, server=a, trigger="hold_release", state="confirmed"
     )
-    raw = rotation(mac)
+    raw = rotation(mac, issued_at=now_s() - 8 * 86400)  # the first move's upload: other bytes than a new one
     issued = timezone.now() - timedelta(days=8)
     MacRotation.objects.create(  # guard: unscoped-ok: test setup
         client=place, request=base.request, uploaded_by=make_user("first.move@example.test")[0],
@@ -680,3 +680,19 @@ def test_a_waiting_move_of_the_mac_servers_never_holds_back_the_others_renewal(a
     )  # fmt: skip
     assert signer.renew_due() == 1  # A is in its renewal window: renewed while B's move waits
     assert FeatureFile.objects.get(request__kind="renewal").enabled == base.enabled  # guard: unscoped-ok: test
+
+
+def test_a_renewal_signed_during_the_moves_hold_does_not_refuse_the_move(boss, clock, active, mac, place, monkeypatch):
+    """A's renewal is signed while B's move is held: at the hold's end the move is signed all the same (the renewal
+    goes to A only, the move to B only), so the Owner never uploads it again."""
+    _, _, base = _partly_moved(place, mac, expires_in=timedelta(days=5))
+    response, _ = ask(boss, clock, place, rotation(mac))
+    assert response.status_code == 202, response.content
+    move = MacRotation.objects.exclude(state="partial").get()
+    assert signer.sign(move.request_id) == "held"
+    assert signer.renew_due() == 1  # A's renewal, during the hold
+    assert FeatureFile.objects.get(request__kind="renewal").state == "signed"  # guard: unscoped-ok: test
+    later(monkeypatch, 61)
+    assert signer.sign(move.request_id) == "signed"
+    paired = FeatureFile.objects.get(request_id=move.request_id)  # guard: unscoped-ok: test
+    assert paired.enabled == base.enabled

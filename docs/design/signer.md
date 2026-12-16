@@ -282,7 +282,9 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
    `remote.rotate_features`: the literal `features rotate`, stdin = the rotation's bytes then the paired file's,
    verbatim, no separator, then closed (`remote.actions.rotation_stdin` refuses any rotation the installer would not
    split back byte for byte). Same pre-checks and one-job-per-server rule (`server_busy`) as every delivery; an
-   expired rotation is refused before connecting. The paired file never goes by `features install`.
+   expired rotation is refused before connecting. While its rotation is under way the paired file goes only with it
+   (`features rotate`), never by `features install`; once the rotation is confirmed it is an ordinary file for the
+   client's other servers (below).
 6. **Confirm.** A server is confirmed only by exit 0 with `rotated` or `unchanged`, the rotation's sha256, the paired
    file's version and sha256, `paired_status` installed or unchanged, and `new_fingerprint` the rotation's new key;
    anything else with exit 0 is a mismatch (critical). When every server of the client in service confirmed it, the
@@ -296,11 +298,14 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
    file, and a new Mac rotation is accepted for the client and sent to them only (`delivery.targets`). One status set
    (`fleet.models.DELIVERY_STATUSES`: provisioned, ready, maintenance) decides "in service" for both the delivery and
    the signer's `servers_on_mac_key`. That second move's paired file carries the set the other servers run
-   (`signer.rotation_modules`), not every module, so nobody's modules change; its confirmation supersedes no file a
-   server still runs, and its file then goes to the other servers as an ordinary install (or is confirmed at once
-   when they run a newer one). The renewal is timed by the earliest-expiring file a server actually runs
-   (`signer.running_expiry`), and a move still waiting for the Mac-key servers never holds back the others' renewal.
-   A server still on the Mac key whose reported file has 10 days or fewer left raises a warning per server
+   (`signer.rotation_modules`), not every module: the panel-key servers' modules do not change, and the Mac-key
+   servers move to the client's set (shown to the Owner before confirming; it may differ from their Mac file's). Its
+   confirmation supersedes no file a server still runs, and its file then goes to the other servers as an ordinary
+   install (or is confirmed at once when they run a newer confirmed or delivered one). The renewal and its alerts are
+   timed by the earliest-expiring file a server actually runs (`running_expiry`, in the signer and the delivery). A
+   move waiting for the Mac-key servers never holds back the others' renewal, and a renewal signed during the move's
+   hold does not refuse the move (`file_pending` ignores it). A server still on the Mac key whose reported file has 10
+   days or fewer left raises a warning per server
    (`features.mac_key_expiring`): only a new Mac rotation reaches it. The
    health answer's `features.trusted_fingerprint` / `trust_source` is not read by the panel yet (deferred: the agent's
    report does not carry it); the installer's result line is the confirmation.

@@ -396,10 +396,16 @@ def check_file(file: FeatureFile, *, rotation: MacRotation | None = None) -> Non
     if file.state in (F.FAILED, F.SUPERSEDED):
         prechecks.refuse("file_not_current")
     pair = mac_rotation_of(file)
-    if pair is not None and pair.state in (MacRotation.State.CONFIRMED,):  # (a state, not a secret)
+    moved = pair is not None and pair.state in (MacRotation.State.CONFIRMED,)  # (a state, not a secret)
+    if moved:
         pair = None  # the move is done: its file is an ordinary file for the client's other servers
     # guard: unscoped-ok: the client's newest file version, for the delivery pre-check
     newest = FeatureFile.objects.filter(client_id=file.client_id).order_by("-version").values_list("pk", flat=True)
+    if moved:
+        newest = newest.exclude(state=F.FAILED)  # a failed newer file runs nowhere: the move's file still goes on
+    if pair is None and on_mac_key(file.client_id):
+        # a partly moved client: a move under way for its Mac-key servers is not "newer" for the others' files
+        newest = newest.exclude(request__mac_rotation__state__in=MacRotation.OPEN)
     # a rotation under way waits for the servers on the Mac key only: a renewal of the others may be newer than it
     if newest.first() != file.pk and (pair is None or pair.state not in MacRotation.OPEN):
         prechecks.refuse("file_not_current")
@@ -909,7 +915,9 @@ def _confirm(row: FeatureDelivery, file: FeatureFile, *, via: str) -> None:
             moved = (rotation, len(servers))
     whole = set(targets(file).values_list("pk", flat=True)) <= _confirmed_on(file)
     # guard: unscoped-ok: whether the client has a newer file (a system read, under the client's lock)
-    newer = FeatureFile.objects.filter(client_id=file.client_id, version__gt=file.version).exists()
+    newer = FeatureFile.objects.filter(
+        client_id=file.client_id, version__gt=file.version, state__in=(F.CONFIRMED, F.DELIVERED)
+    ).exists()  # a failed (or never sent) newer file runs nowhere: the move's file still goes to the others
     if (whole or (moved and newer)) and file.state != F.CONFIRMED:
         file.state = F.CONFIRMED
         file.save(update_fields=["state", "updated_at"])
@@ -1383,6 +1391,25 @@ def _mac_key_alerts(now) -> None:
         alerts.resolve_alert(mac_key_dedupe(server_id))
 
 
+def running_expiry(client_id, expires_at: datetime) -> datetime:
+    """GAP 7: the earliest expiry of the file each server of the client in service actually runs (its newest
+    confirmed delivery), or ``expires_at`` (the newest confirmed file's) if that is earlier or nothing was delivered.
+    While a client is partly moved its servers may run different files: one server's expiry is never hidden by
+    another's newer file. The signer's renewal uses the same rule (``features.signer.running_expiry``)."""
+    newest: dict = {}
+    # guard: unscoped-ok: the confirmed deliveries of the client's servers in service (a system read)
+    rows = FeatureDelivery.objects.filter(
+        client_id=client_id,
+        state=D.CONFIRMED,
+        server__status__in=prechecks.IN_SERVICE,
+        server__archived_at__isnull=True,
+    ).values_list("server_id", "file__version", "file__expires_at")
+    for server_id, version, expires in rows:
+        if server_id not in newest or version > newest[server_id][0]:
+            newest[server_id] = (version, expires)
+    return min([expires_at, *(expires for _, expires in newest.values())])
+
+
 def _renewal_alerts(now) -> None:
     """Per client that is not archived, from its newest confirmed file: the critical alerts of design/phase-3.md §3.6,
     each deduplicated per client and cause, resolved once the condition is gone (a newer file confirmed)."""
@@ -1395,7 +1422,7 @@ def _renewal_alerts(now) -> None:
     for client in Client.objects.all():
         file = newest.get(client.pk)
         active = client.status != Client.Status.ARCHIVED and file is not None
-        expires = file.expires_at if file is not None else None
+        expires = running_expiry(client.pk, file.expires_at) if file is not None else None
         causes = {
             "10_days": active and now >= expires - RENEW_AT + LATE,
             "3_days": active and now >= expires - LAST_DAYS,

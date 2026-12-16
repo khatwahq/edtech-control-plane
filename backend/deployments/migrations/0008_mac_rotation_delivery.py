@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('accounts', '0006_staffuser_roles_version'),
-        ('deployments', '0006_first_gated_deploy'),
+        ('deployments', '0007_server_prepare'),
         ('features', '0007_mac_rotation'),
         ('fleet', '0008_server_cost_history'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

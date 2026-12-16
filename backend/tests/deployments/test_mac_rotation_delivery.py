@@ -380,3 +380,34 @@ def test_a_server_on_the_mac_key_near_its_files_expiry_raises_a_warning(pair, fa
                          expires_at=int((timezone.now() + timedelta(days=40)).timestamp()))  # fmt: skip
     delivery.tick()
     assert not Alert.objects.filter(kind=delivery.MAC_KEY_ALERT, resolved_at__isnull=True).exists()
+
+
+def test_a_failed_newer_file_does_not_settle_the_second_move_for_a(pair, fake, owner_actor, clock):
+    client, _, file, _, _, rows = _partly_moved(pair, fake, owner_actor, clock)
+    a = rows[0].server_id
+    second = _second_move(client, file)
+    (row,) = _tick_and_rows(second)
+    make_file(client, version=second.version + 10, state="failed")  # never ran anywhere
+    run(fake, row, [rotated(second, MacRotation.objects.get(request=second.request))])
+    assert refresh(second).state == "delivered" and refresh(file).state == "confirmed"
+    delivery.tick()
+    assert FeatureDelivery.objects.filter(file=second, server_id=a).exists()  # A still gets it
+
+
+def test_the_renewal_alerts_read_the_file_each_server_runs(pair):
+    """B confirmed a newer file (25 days left) while A still runs one with 2 days left: the client's alerts follow
+    A's file, never hidden by B's."""
+    from notifications.models import Alert
+
+    client, servers, file, _ = pair
+    file.delete()
+    older = make_file(client, version=1_700_000_000, state="confirmed", expires_in=timedelta(days=2))
+    newer = make_file(client, version=1_800_000_000, state="confirmed", expires_in=timedelta(days=25))
+    for server, confirmed in ((servers[0], older), (servers[1], newer)):
+        FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
+            file=confirmed, client=client, server=server, trigger="hold_release", state="confirmed"
+        )
+    assert delivery.running_expiry(client.pk, newer.expires_at) == older.expires_at
+    delivery.tick()
+    kinds = set(Alert.objects.filter(subject_id=client.pk, resolved_at__isnull=True).values_list("dedupe", flat=True))
+    assert any(kind.endswith("3_days") for kind in kinds), kinds

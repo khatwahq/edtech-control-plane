@@ -730,6 +730,10 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     waiting = FeatureFile.objects.filter(client=client, state__in=pending)
     if req.kind in (Kind.RENEWAL,):
         waiting = waiting.exclude(request_id__in=_open_pairs(client))  # GAP 7: never holds back the others' renewal
+    if req.kind in (Kind.MAC_ROTATION,) and _partly(client):
+        # GAP 7: a renewal of the servers on the panel's key (signed during this move's hold) goes to them only;
+        # this move goes to the Mac-key servers only, so neither holds the other back
+        waiting = waiting.exclude(request__kind=Kind.RENEWAL)
     has_pending = waiting.exists()
     if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION, Kind.MAC_ROTATION) and has_pending:
         raise Refusal("file_pending")
@@ -1527,12 +1531,18 @@ def servers_on_mac_key(client: Client) -> bool:
 def rotation_modules(client: Client) -> list[str]:
     """GAP 7: the set a Mac rotation's paired file carries: every released module for a client's first move (owner
     answer Q3); for a client partly moved already (``servers_on_mac_key``), the set its other servers run (the newest
-    confirmed file's), so every server of the client runs one set again and nobody's modules change."""
+    confirmed file's), so every server of the client runs one set again: the panel-key servers' modules do not change,
+    the Mac-key servers move to that set (shown to the Owner before confirming)."""
     if servers_on_mac_key(client):
         base = base_of(client)
         if base.enabled is not None:
             return [key for key in base.enabled if key != SUSPENDED_MODE]
     return every_module()
+
+
+def _partly(client: Client) -> bool:
+    # guard: unscoped-ok: whether the client has a partly confirmed move, under its lock
+    return MacRotation.objects.filter(client=client, state=MacRotation.State.PARTIAL).exists()
 
 
 def _open_pairs(client: Client):
