@@ -32,6 +32,7 @@ REQUIRED = (
     "report-token-install.sh",
     "features-install.sh",
     "features-trust-reset.sh",
+    "panel-endpoints.sh",  # platform #210 (GAP 15): v1.3.0's setup stops without it
 )
 # GAP 4b (platform #211, INBOX_CP 16 Dec 10:50): the baseline the panel runs before the setup. A release that lists
 # scripts but not this one (built before #211) is refused ``baseline_missing``: prepare needs v1.3.0 or later.
