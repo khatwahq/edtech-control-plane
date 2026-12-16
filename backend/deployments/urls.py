@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import prepare_views, views
+from . import endpoints_views, prepare_views, views
 
 # The API the deploy screen (PR 3g) needs. No route returns deploy.sh's output or a raw line.
 urlpatterns = [
@@ -36,4 +36,8 @@ urlpatterns = [
         prepare_views.CancelView.as_view(),
         name="server-prepare-cancel",
     ),
+    # GAP 15, panel endpoints (Owners only): no route takes a value to send, or returns stdin or raw output
+    path("servers/<uuid:pk>/endpoints/", endpoints_views.EndpointsView.as_view(), name="server-endpoints"),
+    path("servers/<uuid:pk>/endpoints/show/", endpoints_views.ShowView.as_view(), name="server-endpoints-show"),
+    path("servers/<uuid:pk>/endpoints/set/", endpoints_views.SetView.as_view(), name="server-endpoints-set"),
 ]

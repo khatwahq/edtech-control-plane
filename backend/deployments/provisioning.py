@@ -9,8 +9,11 @@ host-key scan (``remote.prepare_jobs.scan``: no login, nothing runs). ``record_s
 echoed) pins it through ``fleet.set_host_key`` (step-up ``servers.set_host_key``, every Owner told, the 1-hour hold).
 ``run`` (an Owner, the label typed, step-up ``deploy.provision``, the hold over) queues the default worker's
 ``fetch`` (the release's scripts from its commit, each checked against the signed sha256), which queues the
-ssh-worker's run (``remote.prepare_jobs.run``): the scripts on stdin, ``edtech-ops-setup.sh`` as root. ``record_run``
-decides on the result line's ``status`` and ``exit_code`` only (:func:`parse_result`); on ``ok`` the server becomes
+ssh-worker's run (``remote.prepare_jobs.run``). That job runs two root sessions, each with the scripts on stdin:
+first the platform's ``server-baseline.sh --swap 4`` (GAP 4b, ``baseline``; :func:`record_baseline` decides on its
+result line's ``status`` and ``exit_code`` only, :func:`parse_baseline`), and only when it ended ``ok``,
+``edtech-ops-setup.sh`` (``running``). ``record_run`` decides on the setup's result line the same way
+(:func:`parse_result`); on ``ok`` the server becomes
 ``provisioned`` and the same job removes the panel's root key line (``record_close``): ``ok``, or ``key_left`` when
 root still accepts the key (a critical alert; ``remove_key`` tries again). Any failure ends ``failed`` with a fixed
 ``failure_code`` and its scrubbed log; "Run again" is a new request (the setup is idempotent).
@@ -42,6 +45,7 @@ from rbac import services as rbac
 from releases import services as releases
 from releases.models import Release
 
+from . import prechecks
 from .exceptions import Conflict, Forbidden, Invalid
 from .models import Deployment, ServerPrepare, ServerPrepareFile
 
@@ -53,6 +57,7 @@ STATES = (Server.Status.PLANNED, Server.Status.PROVISIONED)  # a server that may
 SCAN_LIMIT = timedelta(minutes=5)
 CONFIRM_LIMIT = timedelta(hours=24)  # the provisioning key lives 24 h from its issue anyway
 FETCH_LIMIT = timedelta(minutes=10)
+BASELINE_LIMIT = timedelta(minutes=25)  # the transport's 20 minutes (apt on a fresh VPS), and a margin
 RUN_LIMIT = timedelta(minutes=20)  # the transport's 15 minutes, and a margin
 CLOSE_LIMIT = timedelta(minutes=10)
 # The ssh-worker runs one task at a time, so a prepare's SSH step may wait behind a deploy (15 minutes each, several in
@@ -69,6 +74,8 @@ FAILURE_CODES = (
     # the job itself
     "cancelled", "timeout", "lost", "no_result_line", "setup_failed", "host_key_mismatch", "host_key_changed",
     "requester_not_owner", "server_state", "worker_error",
+    # the baseline before the setup (GAP 4b): its result line decides, as the setup's does
+    "baseline_missing", "baseline_failed", "baseline_no_result", "baseline_lost",
     # the release and its scripts (releases.server_scripts, the GitHub fetch)
     "release_not_deployable", "invalid_version", "release_not_verified", "no_server_scripts", "bad_server_scripts",
     "server_scripts_incomplete", "git_sha_mismatch", "script_not_listed", "script_too_large", "script_sha256_mismatch",
@@ -152,11 +159,17 @@ def _check_keys(server: Server) -> None:
         raise Conflict("The server has no edtech-ops key: generate one with the host command.", "no_edtech_ops_key")
 
 
+RELEASE_REFUSALS = {
+    "no_server_scripts": "This release lists no server scripts; prepare needs v1.3.0 or later.",
+    "baseline_missing": "This release has no server-baseline.sh; prepare needs v1.3.0 or later.",
+}
+
+
 def _check_release(release: Release) -> None:
     try:
         releases.listed_server_scripts(release)
     except releases.ScriptsRefused as exc:
-        raise Conflict("This release cannot prepare a server.", exc.code) from None
+        raise Conflict(RELEASE_REFUSALS.get(exc.code, "This release cannot prepare a server."), exc.code) from None
 
 
 def _busy(server: Server, *, exclude=None) -> None:
@@ -169,13 +182,33 @@ def _busy(server: Server, *, exclude=None) -> None:
     # guard: unscoped-ok: whether a deployment of the server (locked) is under way
     if Deployment.objects.filter(server=server, state__in=Deployment.ACTIVE).exists():
         raise Conflict("A deployment of this server is under way.", "server_busy")
+    if prechecks.endpoints_busy(server):  # GAP 15
+        raise Conflict("A panel-endpoints job of this server is under way.", "server_busy")
+
+
+def _verified_releases() -> list[Release]:
+    # guard: unscoped-ok: an Owner's list of releases for the prepare dialog (releases are not client data)
+    rows = Release.objects.filter(withdrawn=False, integrity_alert=False, release_signature="verified")
+    return list(rows.order_by("-published_at", "-tag")[:50])
 
 
 def usable_releases() -> list[Release]:
-    """The releases a server may be prepared from, newest first: verified, with ``server_scripts``."""
-    # guard: unscoped-ok: an Owner's list of releases for the prepare dialog (releases are not client data)
-    rows = Release.objects.filter(withdrawn=False, integrity_alert=False, release_signature="verified")
-    return [release for release in rows.order_by("-published_at", "-tag")[:50] if releases.usable_for_prepare(release)]
+    """The releases a server may be prepared from, newest first: verified, with ``server_scripts`` and the baseline."""
+    return [release for release in _verified_releases() if releases.usable_for_prepare(release)]
+
+
+def refused_releases(limit: int = 5) -> list[tuple[Release, str]]:
+    """The newest verified releases that cannot prepare a server, each with its fixed code (``baseline_missing`` for
+    one built before the platform's baseline): the dialog says why they are not offered."""
+    out = []
+    for release in _verified_releases():
+        try:
+            releases.listed_server_scripts(release)
+        except releases.ScriptsRefused as exc:
+            out.append((release, exc.code))
+            if len(out) >= limit:
+                break
+    return out
 
 
 # --- the Owner's steps (web) -----------------------------------------------------------------------------------------
@@ -370,6 +403,9 @@ def _finished_event(row: ServerPrepare, **extra) -> None:
             floor=row.result_floor,
             release_pin=row.result_release_pin,
             root_line_removed=row.root_line_removed,
+            baseline_status=row.baseline.get("status", ""),
+            baseline_exit=row.baseline.get("exit_code"),
+            baseline_changed=row.baseline.get("changed"),
             **extra,
         ),
         alert_text=alert,
@@ -465,18 +501,18 @@ def fetch(prepare_id) -> None:
             ServerPrepareFile.objects.create(  # guard: unscoped-ok: system write under the prepare's lock
                 prepare=row, name=name, sha256=listing.files[name], content=content
             )
-        row.state, row.deadline, row.claimed_at = P.RUNNING, timezone.now() + QUEUE_LIMIT, None
+        row.state, row.deadline, row.claimed_at = P.BASELINE, timezone.now() + QUEUE_LIMIT, None
         row.version += 1
         row.save()
         transaction.on_commit(lambda: _send(SSH_RUN, row.pk))
 
 
-def claim_run(prepare_id) -> Claim | None:
-    """The ssh-worker takes the run once: the state, the requester still an Owner, the server still preparable, and the
-    pin still the one the Owner confirmed (else ``host_key_changed``)."""
+def _claim_root_step(prepare_id, state, limit) -> Claim | None:
+    """The ssh-worker takes a root step (the baseline, then the setup) once: the state, the requester still an Owner,
+    the server still preparable, and the pin still the one the Owner confirmed (else ``host_key_changed``)."""
     with transaction.atomic():
         row = _lock(prepare_id)
-        if row is None or row.state != P.RUNNING or row.claimed_at is not None:
+        if row is None or row.state != state or row.claimed_at is not None:
             return None
         server = _lock_server(row.server_id)
         code = ""
@@ -491,9 +527,17 @@ def claim_run(prepare_id) -> Claim | None:
             _finished_event(row)
             return None
         row.claimed_at = timezone.now()
-        row.deadline = row.claimed_at + RUN_LIMIT  # the step's own limit starts now (QUEUE_LIMIT)
+        row.deadline = row.claimed_at + limit  # the step's own limit starts now (QUEUE_LIMIT)
         row.save(update_fields=["claimed_at", "deadline", "updated_at"])
         return Claim(row.pk, row.server_id, row.release_id)
+
+
+def claim_baseline(prepare_id) -> Claim | None:
+    return _claim_root_step(prepare_id, P.BASELINE, BASELINE_LIMIT)
+
+
+def claim_run(prepare_id) -> Claim | None:
+    return _claim_root_step(prepare_id, P.RUNNING, RUN_LIMIT)
 
 
 # --- the result line and the log -------------------------------------------------------------------------------------
@@ -588,8 +632,87 @@ def parse_result(lines: list[str]) -> Result | None:
         changed=changed if type(changed) is int else None,
         floor=floor[:10] if isinstance(floor, str) else "",
         release_key=key[:12] if isinstance(key, str) else "",
-        reason=_scrub_line(_CONTROL.sub("", reason))[:300] if isinstance(reason, str) else "",
+        reason=_text(reason, 300),
     )
+
+
+def _text(value, limit: int) -> str:
+    """A display field of a result line: a string, control characters out, scrubbed, at most ``limit`` characters."""
+    return _scrub_line(_CONTROL.sub("", value))[:limit] if isinstance(value, str) else ""
+
+
+@dataclass(frozen=True)
+class Baseline:
+    ok: bool
+    summary: dict
+
+
+def parse_baseline(lines: list[str]) -> Baseline | None:
+    """The baseline's result line (GAP 4b; platform EDTECH_OPS.md "Baseline before setup"): the LAST line, one JSON
+    object with ``step`` "result" and ``tool`` "server-baseline". None when it is missing or does not parse: a failure.
+    Only ``status`` and ``exit_code`` decide (strict types, as :func:`parse_result`); the rest is a summary for the
+    Owner (``installed`` as a count), ``reason`` scrubbed display text, never parsed."""
+    if not lines:
+        return None
+    try:
+        data = json.loads(lines[-1], parse_constant=_reject_constant)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("step") != "result" or data.get("tool") != "server-baseline":
+        return None
+    status, code = data.get("status"), data.get("exit_code")
+    if status not in ("ok", "failed") or type(code) is not int:
+        return None
+    changed, installed = data.get("changed"), data.get("installed")
+    names = installed if isinstance(installed, list) and all(isinstance(n, str) for n in installed) else None
+    summary = {
+        "status": status,
+        "exit_code": code,
+        "changed": changed if type(changed) is int else None,
+        "installed": len(names) if names is not None else None,
+        "docker": _text(data.get("docker"), 16),
+        "compose": _text(data.get("compose"), 16),
+        "swap": _text(data.get("swap"), 10),
+        "ssh_include": _text(data.get("ssh_include"), 10),
+        "timezone": _text(data.get("timezone"), 64),
+        "reason": _text(data.get("reason"), 300),
+    }
+    return Baseline(ok=status == "ok" and code == 0, summary=summary)
+
+
+def record_baseline(prepare_id, outcome, *, refusal: str = "") -> bool:
+    """The baseline's outcome. True when it ended ``ok`` (its result line says so and the session exited 0): the setup
+    is next (``running``, claimed by the same job). Anything else ends the prepare ``failed``: nothing else runs, and
+    the provisioning key stays usable for "Run again" until its 24 h, as after a failed setup."""
+    with transaction.atomic():
+        row = _lock(prepare_id)
+        if row is None or row.state != P.BASELINE:
+            return False
+        if outcome is None:
+            _end(row, refusal or "worker_error")
+            _finished_event(row)
+            return False
+        row.baseline_exit_status, row.lost = outcome.exit_status, bool(outcome.lost)
+        row.baseline_log = scrub(outcome.lines)
+        parsed = parse_baseline(outcome.lines)
+        if parsed is not None:
+            row.baseline = parsed.summary
+        if outcome.lost:
+            code = "baseline_lost"
+        elif parsed is None:
+            code = "baseline_no_result"
+        elif not parsed.ok or outcome.exit_status != 0:
+            code = "baseline_failed"
+        else:
+            code = ""
+        if code:
+            _end(row, code)
+            _finished_event(row)
+            return False
+        row.state, row.deadline, row.claimed_at = P.RUNNING, timezone.now() + QUEUE_LIMIT, None
+        row.version += 1
+        row.save()
+        return True
 
 
 def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:

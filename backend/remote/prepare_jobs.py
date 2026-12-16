@@ -4,8 +4,9 @@ The argument is the prepare's id, nothing else; no result (``ignore_result``). `
 step (re-validating it) and records what happened; this module only calls ``remote.services``:
 
 - ``scan``: the host key the server presents (no login, nothing runs);
-- ``run``: the release's checked scripts on stdin and ``edtech-ops-setup.sh`` as root with the provisioning key; when
-  the setup ended ``ok``, the same job removes the panel's root key line at once (``close``'s work);
+- ``run``: the release's checked scripts on stdin and, as root with the provisioning key, first the platform's
+  ``server-baseline.sh --swap 4`` (GAP 4b), then, only when it ended ``ok``, ``edtech-ops-setup.sh``; when the setup
+  ended ``ok``, the same job removes the panel's root key line at once (``close``'s work);
 - ``close``: that removal again, when the Owner asks (``key_left``).
 """
 
@@ -22,7 +23,12 @@ from .actions import RemoteAction
 
 logger = logging.getLogger(__name__)
 
-RUN_SOFT_LIMIT = services.TIMEOUTS[RemoteAction.PREPARE] + services.TIMEOUTS[RemoteAction.PREPARE_CLOSE] + 2 * 60
+RUN_SOFT_LIMIT = (
+    services.TIMEOUTS[RemoteAction.PREPARE_BASELINE]
+    + services.TIMEOUTS[RemoteAction.PREPARE]
+    + services.TIMEOUTS[RemoteAction.PREPARE_CLOSE]
+    + 3 * 60
+)
 CLOSE_SOFT_LIMIT = services.TIMEOUTS[RemoteAction.PREPARE_CLOSE] + 60
 
 
@@ -56,19 +62,34 @@ def _close(prepare_id) -> None:
     deployments.prepare.record_close(claim.prepare_id, removed, refusal=refusal)
 
 
+def _session(step, claim):
+    """One root session (``services.prepare_baseline`` or ``services.prepare``): its outcome, or None and a code."""
+    try:
+        return step(claim.server_id, claim.prepare_id, claim.release_id), ""
+    except services.RemoteRefused as exc:  # refused before or at the connection: nothing ran
+        return None, exc.code
+    except Exception as exc:  # the soft time limit or a worker error: never assumed done
+        logger.error("prepare %s stopped in the worker (%s)", claim.prepare_id, type(exc).__name__)
+        return None, "worker_error"
+
+
+def _baseline(prepare_id) -> bool:
+    """GAP 4b: the baseline first. True when it ended ``ok`` (or this attempt is already past it: a repeated task)."""
+    claim = deployments.prepare.claim_baseline(prepare_id)
+    if claim is None:
+        return True  # not at the baseline: claim_run decides whether anything is left to do
+    outcome, refusal = _session(services.prepare_baseline, claim)
+    return deployments.prepare.record_baseline(claim.prepare_id, outcome, refusal=refusal)
+
+
 @shared_task(ignore_result=True, soft_time_limit=RUN_SOFT_LIMIT, time_limit=RUN_SOFT_LIMIT + 60)
 def run(prepare_id: str) -> None:
+    if not _baseline(prepare_id):
+        return
     claim = deployments.prepare.claim_run(prepare_id)
     if claim is None:
         return
-    outcome, refusal = None, ""
-    try:
-        outcome = services.prepare(claim.server_id, claim.prepare_id, claim.release_id)
-    except services.RemoteRefused as exc:  # refused before or at the connection: nothing ran
-        refusal = exc.code
-    except Exception as exc:  # the soft time limit or a worker error: never assumed done
-        logger.error("prepare %s stopped in the worker (%s)", claim.prepare_id, type(exc).__name__)
-        refusal = "worker_error"
+    outcome, refusal = _session(services.prepare, claim)
     if deployments.prepare.record_run(claim.prepare_id, outcome, refusal=refusal):
         _close(claim.prepare_id)
 

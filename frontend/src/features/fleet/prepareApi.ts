@@ -6,7 +6,25 @@ import { api } from "@/lib/api/api";
  * fingerprints, the setup's result fields and its scrubbed log. Never a private key.
  */
 export type PrepareState =
-  | "requested" | "host_key_shown" | "confirmed" | "fetching" | "running" | "closing" | "ok" | "key_left" | "failed";
+  | "requested" | "host_key_shown" | "confirmed" | "fetching" | "baseline" | "running" | "closing" | "ok" | "key_left" | "failed";
+
+/**
+ * GAP 4b: the summary of the platform's server-baseline.sh result line, run before the setup (null until it ran). Only
+ * status and exit_code decided; the rest is shown. `installed` is the count of packages it installed; `reason` is the
+ * server's own words, scrubbed.
+ */
+export interface BaselineSummary {
+  status: string;
+  exit_code: number | null;
+  changed: number | null;
+  installed: number | null;
+  docker: string;
+  compose: string;
+  swap: string;
+  ssh_include: string;
+  timezone: string;
+  reason: string;
+}
 
 export interface PrepareRun {
   id: string;
@@ -26,6 +44,10 @@ export interface PrepareRun {
   /** The setup's own result line (status and exit_code decide; the rest is shown). */
   result: { status: string; exit_code: number | null; changed: number | null; floor: string; release_key: string; reason: string };
   log: string;
+  baseline: BaselineSummary | null;
+  baseline_exit_status: number | null;
+  /** The baseline's own output, scrubbed (secrets removed), the end only. */
+  baseline_log: string;
   root_line_removed: boolean;
   app_dir: string;
   version: number;
@@ -40,12 +62,14 @@ export interface PrepareView {
   edtech_ops_key: { fingerprint: string } | null;
   from_configured: boolean;
   releases: { id: string; tag: string }[];
+  /** Verified releases not offered, with the reason's code (`baseline_missing`: built before the baseline). */
+  refused_releases: { tag: string; code: string }[];
   host_commands: { provisioning_key: string; edtech_ops_key: string };
   prepare: PrepareRun | null;
 }
 
 /** The states in which a worker is busy: the dialog asks again every few seconds while one lasts. */
-export const WORKING: readonly PrepareState[] = ["requested", "fetching", "running", "closing"];
+export const WORKING: readonly PrepareState[] = ["requested", "fetching", "baseline", "running", "closing"];
 export const PREPARE_POLL_MS = 3_000;
 
 /** Where the next step lives: the client's Deployments tab offers "First deploy with features file" (GAP 11b). */
