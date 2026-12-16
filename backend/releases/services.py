@@ -29,7 +29,7 @@ from django.utils import timezone
 from audit import services as audit
 from rbac import services as rbac
 
-from . import github
+from . import github, server_scripts
 from .exceptions import Conflict, CoolingDown, Forbidden, NotFound, PollFailed, StaleVersion, VersionRequired
 from .models import Release, ReleasePollState
 
@@ -233,3 +233,23 @@ def withdraw(actor, release: Release, *, version: int | None, request=None) -> R
 @audit.refusals("release.restore", target_type="release", target_arg="release")
 def restore(actor, release: Release, *, version: int | None, request=None) -> Release:
     return _set_withdrawn(actor, release, version, request, withdrawn=False)
+
+
+# --- GAP 4: a release's server scripts (docs/design/prepare-server.md §2) ---------------------------------------------
+# The one way other apps reach them: deployments (the default worker's fetch) and remote (the ssh-worker's check).
+
+ScriptsRefused = server_scripts.Refused
+ScriptsListed = server_scripts.Listed
+SCRIPTS_PREFIX = server_scripts.PREFIX
+listed_server_scripts = server_scripts.listed
+usable_for_prepare = server_scripts.usable
+check_server_script = server_scripts.check_file
+check_server_scripts = server_scripts.check_all
+FetchError = github.FetchError
+
+
+def fetch_server_script(listing: server_scripts.Listed, name: str) -> bytes:
+    """One listed script from the release's commit (``github.fetch_file``), checked against its signed sha256."""
+    content = github.fetch_file(listing.git_sha, server_scripts.PREFIX + name)
+    server_scripts.check_file(listing, name, content)
+    return content

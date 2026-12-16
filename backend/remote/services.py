@@ -1,6 +1,7 @@
-"""``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` and
-``rotate_features`` (GAP 7) (ARCHITECTURE.md §4, design/phase-3.md §2, §3.6). Runs only in the ssh-worker, the one
-process with ``SSH_KEK``; anywhere else every call is refused before it reads a key.
+"""``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features``,
+``rotate_features`` (GAP 7) and the three steps of "prepare a new server", ``prepare_scan``, ``prepare`` and
+``prepare_close`` (GAP 4, docs/design/prepare-server.md) (ARCHITECTURE.md §4, design/phase-3.md §2, §3.6). Runs only
+in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is refused before it reads a key.
 
 Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
 else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin;
@@ -39,8 +40,10 @@ as ``lost`` (the deploy engine maps it to ``unknown`` and the reconcile flow, WO
 from __future__ import annotations
 
 import hashlib
+import io
 import ipaddress
 import logging
+import tarfile
 import uuid
 from dataclasses import dataclass, field
 
@@ -49,9 +52,11 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
+from deployments.models import ServerPrepareFile
 from features.models import FeatureFile, MacRotation
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
+from releases import services as releases
 from releases.models import MAX_RELEASE_JSON, Release
 from releases.models import MAX_RELEASE_SIG as MAX_SIG
 from vault import services as vault
@@ -59,7 +64,16 @@ from vault import services as vault
 from . import actions, transport
 from .actions import BootstrapMode, RemoteAction
 
-__all__ = ["bootstrap", "deploy", "dry_run", "install_features", "rotate_features"]
+__all__ = [
+    "bootstrap",
+    "deploy",
+    "dry_run",
+    "install_features",
+    "prepare",
+    "prepare_close",
+    "prepare_scan",
+    "rotate_features",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +84,9 @@ TIMEOUTS = {
     RemoteAction.BOOTSTRAP: 25 * 60,
     RemoteAction.INSTALL_FEATURES: 2 * 60,
     RemoteAction.FEATURES_ROTATE: 3 * 60,  # the installer reads stdin for up to 120 s, then verifies in a container
+    RemoteAction.PREPARE_SCAN: 30,
+    RemoteAction.PREPARE: 15 * 60,
+    RemoteAction.PREPARE_CLOSE: 2 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -301,7 +318,7 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
     return result
 
 
-# --- the surface: exactly these five -------------------------------------------------------------------------------
+# --- the surface: exactly these eight ------------------------------------------------------------------------------
 
 
 def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
@@ -484,3 +501,157 @@ def _destroy_if_refused(target: _Target) -> bool:
         logger.warning("bootstrap key of server %s still accepted after the step; kept", target.server_id)
         return False
     return fleet.destroy_ssh_key(target.credential.pk, reason="bootstrap_done")
+
+
+# --- GAP 4: prepare a new server (docs/design/prepare-server.md) ------------------------------------------------------
+
+PREPARE_STATES = (Server.Status.PLANNED, Server.Status.PROVISIONED)
+
+
+def _prepare_event(server_id, prepare_id, step: str, *, result=None, refusal: str = "", root: bool = False) -> None:
+    """``remote.prepare_run``: one per session (or refusal). Every root session is told to all Owners."""
+    details = {"prepare_id": str(prepare_id), "step": step}
+    if result is not None:
+        details.update(exit_status=result.exit_status, lost=result.lost, duration_ms=result.duration_ms)
+    if refusal:
+        details["refusal"] = refusal
+    owners = None
+    if root:
+        status = f"refused ({refusal})" if refusal else (
+            "lost (no exit status)" if result is None or result.lost else f"exit {result.exit_status}"
+        )  # fmt: skip
+        owners = (
+            f"Server prepare: root step '{step}' {status}",
+            f"The panel used a server's one-time provisioning key as root for the prepare step '{step}': {status}. "
+            "Every use of that key is told to all Owners.",
+        )
+    with transaction.atomic():
+        fleet.ssh_event(
+            "remote.prepare_run", actor=audit.SYSTEM, server_id=server_id,
+            outcome=audit.REFUSED if refusal else audit.SUCCESS, details=details, owners=owners,
+        )  # fmt: skip
+
+
+def prepare_scan(server_id: uuid.UUID, prepare_id: uuid.UUID) -> str:
+    """The SHA256 fingerprint of the Ed25519 host key the server presents now: nothing is pinned for this one look, no
+    login is tried and nothing runs (``transport.scan_host_key``). The caller compares it with the pin and shows it to
+    the Owner. ``RemoteRefused`` when the server is not one that may be prepared or presented no key."""
+    step = RemoteAction.PREPARE_SCAN
+    try:
+        _require_ssh_worker()
+        with transaction.atomic():
+            # guard: unscoped-ok: the ssh-worker re-reads the server it was asked to reach (a system action)
+            server = Server.objects.filter(pk=server_id).first()
+            if server is None:
+                raise RemoteRefused("server_not_found")
+            if server.archived_at is not None or server.status not in PREPARE_STATES:
+                raise RemoteRefused("server_state")
+            if not server.address or not _public(server.address):
+                raise RemoteRefused("address_not_public")
+            address = server.address
+        try:
+            presented = transport.scan_host_key(address=address, port=SSH_PORT)
+        except transport.ConnectFailed as exc:
+            raise RemoteRefused(exc.reason) from None
+    except RemoteRefused as exc:
+        _prepare_event(server_id, prepare_id, step, refusal=exc.code)
+        raise
+    _prepare_event(server_id, prepare_id, step)
+    return presented
+
+
+def _prepare_files(prepare_id, release_id) -> dict[str, bytes]:
+    """The stored scripts, checked again here against the release's stored, verified release.json."""
+    # guard: unscoped-ok: the ssh-worker re-reads the release of the prepare it was asked to run (a system action)
+    release = Release.objects.filter(pk=release_id).first()
+    if release is None:
+        raise RemoteRefused("release_not_deployable")
+    try:
+        listing = releases.listed_server_scripts(release)
+        # guard: unscoped-ok: the files of the prepare it was asked to run
+        rows = ServerPrepareFile.objects.filter(prepare_id=prepare_id).values_list("name", "content")
+        files = {name: bytes(content) for name, content in rows}
+        releases.check_server_scripts(listing, files)
+    except releases.ScriptsRefused as exc:
+        raise RemoteRefused(exc.code) from None
+    return files
+
+
+def _tar(files: dict[str, bytes], pubkey: str) -> bytes:
+    """The stdin of the prepare command: a plain tar (no compression, fixed owner, mode and time) of the scripts, the
+    edtech-ops public key line and the panel's ``SHA256SUMS`` of all of them (checked on the server too)."""
+    members = dict(files)
+    members[actions.PREPARE_PUBKEY] = (pubkey.strip() + "\n").encode("ascii")
+    sums = "".join(f"{hashlib.sha256(members[name]).hexdigest()}  {name}\n" for name in sorted(members))
+    members[actions.PREPARE_SUMS] = sums.encode("ascii")
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name in sorted(members):
+            info = tarfile.TarInfo(actions.check_script_name(name) if name not in actions.RESERVED_NAMES else name)
+            info.size, info.mode, info.mtime, info.uid, info.gid = len(members[name]), 0o600, 0, 0, 0
+            info.uname = info.gname = "root"
+            archive.addfile(info, io.BytesIO(members[name]))
+    return buffer.getvalue()
+
+
+def _prepare_target(server_id) -> _Target:
+    return _target(
+        server_id, RemoteAction.PREPARE, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES,
+        mode=BootstrapMode.RUN,
+    )  # fmt: skip
+
+
+def prepare(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """``ssh root@<server> <the prepare command>`` with the server's one-time provisioning key, the tar of the release's
+    checked scripts on stdin (``actions.prepare_command``): the setup's output comes back, its JSON result line last.
+    Refused before any connection when anything is out of place: the server, its pin and hold, the key (and its 24 h),
+    the edtech-ops key to install, ``REMOTE_PREPARE_FROM``, the release and every file's sha256."""
+    step = RemoteAction.PREPARE
+    try:
+        _require_ssh_worker()
+        files = _prepare_files(prepare_id, release_id)
+        target = _prepare_target(server_id)
+        ops_key = fleet.active_ssh_key(server_id, ServerCredential.Kind.SSH_EDTECH_OPS)
+        if ops_key is None:
+            raise RemoteRefused("no_key")
+        try:
+            command = actions.prepare_command(target.slug, str(getattr(settings, "REMOTE_PREPARE_FROM", "") or ""))
+            stdin = actions.check_prepare_stdin(_tar(files, ops_key.public_key))
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=stdin)
+    except RemoteRefused as exc:
+        _prepare_event(server_id, prepare_id, step, refusal=exc.code, root=True)
+        raise
+    _prepare_event(server_id, prepare_id, step, result=result, root=True)
+    return result
+
+
+def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:
+    """The last step: as root with the provisioning key itself, remove every line holding that key from root's
+    ``authorized_keys`` (``actions.prepare_close_command``), then check that root now REFUSES the key, and only then
+    destroy it ("close first, destroy second", WORKFLOWS.md §4). True when the key was refused and destroyed. A login
+    already refused (the Owner removed the line by hand) counts as removed."""
+    step = RemoteAction.PREPARE_CLOSE
+    result = None
+    try:
+        _require_ssh_worker()
+        target = _target(
+            server_id, step, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES, mode=BootstrapMode.CLOSE
+        )
+        try:
+            command = actions.prepare_close_command(target.credential.public_key)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what}") from None
+        try:
+            result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=b"")
+        except RemoteRefused as exc:
+            if exc.code not in ("auth_refused",):
+                raise
+    except RemoteRefused as exc:
+        _prepare_event(server_id, prepare_id, step, refusal=exc.code, root=True)
+        return False
+    _prepare_event(server_id, prepare_id, step, result=result, root=True)
+    if result is not None and result.exit_status != 0:
+        return False
+    return _destroy_if_refused(target)

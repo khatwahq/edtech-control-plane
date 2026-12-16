@@ -54,6 +54,9 @@ x-backend-env: &backend_env
   EMAIL_USE_TLS: ${EMAIL_USE_TLS:-}
   DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
   RELEASES_GITHUB_REPO: ${RELEASES_GITHUB_REPO:-}
+  # GAP 4 (docs/design/prepare-server.md): the panel's address for the from= of a prepared server's edtech-ops key;
+  # empty: "prepare a new server" is refused. The ssh-worker gets it too (below).
+  REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
   RELEASES_GITHUB_TOKEN: ${RELEASES_GITHUB_TOKEN:-}
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
   TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
@@ -230,6 +233,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
       SSH_KEK: ${SSH_KEK:?run deploy/scripts/generate-secrets.sh first}
+      # GAP 4: the from= written into a prepared server's edtech-ops key line (not a secret)
+      REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
       # The image registry (decision 34; backend/remote/registry.py): the one writer of Zot's htpasswd and generated
       # config.json, on the zot-auth volume; Zot's internal address for the login check; the base config from git.
       REGISTRY_INTERNAL_URL: http://zot:5000

@@ -59,6 +59,7 @@ STEP_UP_PURPOSES = {
     "deploy.confirm": "confirm a deployment after its dry-run, typing the client's slug (PR 3f)",
     "deploy.reconcile": "re-run a lost or unclear deployment (PR 3f)",
     "deploy.first_gated": "deploy a fresh server for the first time with the client's features file (Owner; GAP 11b)",
+    "deploy.provision": "prepare a new server: the platform's setup as root, then the panel's root key removed (GAP 4)",
     "finance.contract": "record a client's contract, a new contract version or its end (design/finance.md §7.2)",
     "finance.report_key": "trust, retire or revoke a server's monthly report key (design/finance.md §2.3, §7.2)",
     "finance.payment": "record a client's payment or refund, or reverse one (design/finance.md §1.3, §7.2)",

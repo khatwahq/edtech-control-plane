@@ -1,8 +1,8 @@
 """ARCHITECTURE.md §4, "tests that prove there is no generic run-command path", extended in PR 3e:
 
-1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` (PR 3h) and
-   ``rotate_features`` (GAP 7), with model
-   ids and enums for parameters (and the deploy's registry password as bytes, for stdin);
+1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` (PR 3h),
+   ``rotate_features`` (GAP 7) and the three prepare steps (GAP 4), with model ids and enums for parameters (and the
+   deploy's registry password as bytes, for stdin);
 2. only ``remote.services`` reaches the SSH client, and ``asyncssh`` is imported only by ``remote.transport``;
 3. the argv corpus: hostile inputs either raise before any connection or build exactly the dispatcher's form.
 """
@@ -81,10 +81,12 @@ HOSTILE_DOMAINS = [
 ]
 
 
-SURFACE = {"deploy", "dry_run", "bootstrap", "install_features", "rotate_features"}
+SURFACE = {
+    "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare", "prepare_close",
+}  # fmt: skip
 
 
-def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_and_rotate_features():
+def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate_features_and_the_prepare_steps():
     public = {name for name, value in vars(remote).items() if callable(value) and not name.startswith("_")}
     own = {name for name in public if getattr(vars(remote)[name], "__module__", "") == remote.__name__}
     assert own - {"RemoteRefused"} == SURFACE
@@ -100,6 +102,9 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_and_ro
         (remote.bootstrap, {"server_id": uuid.UUID, "mode": BootstrapMode}),
         (remote.install_features, {"server_id": uuid.UUID, "file_id": uuid.UUID}),
         (remote.rotate_features, {"server_id": uuid.UUID, "rotation_id": uuid.UUID, "file_id": uuid.UUID}),
+        (remote.prepare_scan, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
+        (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -268,3 +273,59 @@ def test_a_rotation_without_the_installers_framing_is_never_sent(rotation):
 def test_each_part_is_a_bounded_byte_string(rotation, paired):
     with pytest.raises(actions.InvalidArgument):
         actions.rotation_stdin(rotation, paired)
+
+
+# --- GAP 4: the two root commands of "prepare a new server" -----------------------------------------------------------
+
+BLOB = "AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
+HOSTILE_FROM = [
+    "", " ", "192.0.2.4;id", "192.0.2.4 && id", "$(id)", "192.0.2.4/33", "198.51.100.1/8", "192.0.2.4\n", "example.com",
+    "192.0.2.4,", ",192.0.2.4", "192.0.2", "192.0.2.4 198.51.100.8", "192.0.2.4'", None, 1, "1" * 300,
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("slug", HOSTILE_SLUGS)
+def test_a_hostile_slug_never_reaches_the_prepare_command(slug):
+    with pytest.raises(actions.InvalidArgument):
+        actions.prepare_command(slug, "203.0.113.5")
+
+
+@pytest.mark.parametrize("value", HOSTILE_FROM)
+def test_a_hostile_from_never_reaches_the_prepare_command(value):
+    with pytest.raises(actions.InvalidArgument):
+        actions.prepare_command("client-a", value)
+
+
+def test_the_prepare_command_has_its_one_fixed_form():
+    command = actions.prepare_command("client-a", "203.0.113.5, 2001:db8::/32")
+    assert actions.PREPARE_FORM.fullmatch(command)
+    assert "--app-dir /opt/edtech/client-a --backup-dir /opt/edtech/client-a/backups" in command
+    assert "--from 203.0.113.5,2001:db8::/32 " in command
+    assert "sha256sum -c --quiet --strict SHA256SUMS" in command and "curl" not in command and "wget" not in command
+    assert command.startswith("set -eu; umask 077; exec 2>&1; ")
+    # another slug in the backup folder than in the app folder does not match the form
+    assert not actions.PREPARE_FORM.fullmatch(command.replace("/opt/edtech/client-a/backups", "/opt/edtech/x/backups"))
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["", "ssh-rsa " + BLOB, "ssh-ed25519 " + BLOB[:-1], "ssh-ed25519 " + BLOB + "'", "ssh-ed25519 '$(id)'",
+     "ssh-ed25519", "ssh-ed25519 " + BLOB.replace("A", "/", 30), None],
+)  # fmt: skip
+def test_the_close_command_takes_only_an_ed25519_public_key(line):
+    with pytest.raises(actions.InvalidArgument):
+        actions.prepare_close_command(line)
+
+
+def test_the_close_command_removes_exactly_the_panels_own_line():
+    command = actions.prepare_close_command(f"ssh-ed25519 {BLOB} cp-bootstrap-server-1")
+    assert actions.PREPARE_CLOSE_FORM.fullmatch(command)
+    assert f"grep -v -F -- '{BLOB}' " in command and "cp-bootstrap" not in command
+
+
+@pytest.mark.parametrize(
+    "name", ["", ".hidden", "a/b", "../x", "a..b", "edtech-ops.pub", "SHA256SUMS", "x" * 65, "a b"]
+)
+def test_a_script_name_is_a_plain_file_name(name):
+    with pytest.raises(actions.InvalidArgument):
+        actions.check_script_name(name)

@@ -6,6 +6,7 @@
     "contract_client": {"from": "finance/contracts/?client={client}", "field": "client.id"},
     "server": {"from": "servers/?search=demo-", "field": "id"},
     "status_server": {"from": "servers/?search=demo-bluebird-1", "field": "id"},
+    "prepare_server": {"from": "servers/?search=sample-srv-07", "field": "id"},
     "deployment": {"from": "deployments/", "field": "id"},
     "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"},
     "converted_prospect": {"from": "crm/prospects/?stage=converted&search=Sample Prospect 19", "field": "id"},
@@ -41,7 +42,10 @@
     "/servers": {
       "page": "/servers",
       "api": ["servers/"],
-      "tabs": {"details": {"page": "/servers?server={server}", "api": ["servers/{server}/"]}}
+      "tabs": {
+        "details": {"page": "/servers?server={server}", "api": ["servers/{server}/"]},
+        "prepare": {"page": "/servers?server={prepare_server}", "note": "the Owner's Prepare server dialog (GAP 4): a planned server with an address and no host key; the seed makes no SSH key (host command only), so the dialog opens on the key to add", "api": [{"path": "servers/{prepare_server}/prepare/", "check": ["server.address", "host_commands.provisioning_key"]}]}
+      }
     },
     "/fleet/status": {"page": "/fleet/status", "api": [{"path": "monitoring/fleet/", "check": ["results", "summary.servers"]}]},
     "/fleet/servers/:id/status": {

@@ -204,6 +204,7 @@ SERVERS = (
     ("04", "04", "VPS S", (Decimal("9.90"), Decimal("9.90"))),
     ("05", None, "VPS M", (Decimal("18.50"), Decimal("16.00"))),
     ("06", None, "VPS XL", None),
+    ("07", "04", "VPS S", None),  # PREPARE: planned, with an address, for "Prepare server" (GAP 4)
 )
 
 
@@ -307,6 +308,28 @@ def _servers(context: Context, clients: dict[str, Client]) -> dict[str, Server]:
                 )
         found[number] = server
     return found
+
+
+# GAP 4 (docs/design/prepare-server.md): one planned server of a client with an address and no host key yet, so the
+# Servers sheet offers "Prepare server" to an Owner. The address is from a documentation range: nothing is contacted.
+# The seed makes no SSH key (keys are made only by the ``ssh_key`` host command, with SSH_KEK), so the dialog opens on
+# its first step: the provisioning key to make and add.
+PREPARE = ("07", "192.0.2.77")  # server, address
+
+
+def _prepare(context: Context, servers: dict) -> None:
+    server_no, address = PREPARE
+    server = servers.get(server_no)
+    if server is None:
+        return
+    server = Server.objects.get(pk=server.pk)  # guard: unscoped-ok: the seed's own row
+    if server.notes != MARK or server.address or server.status != Server.Status.PLANNED or server.archived_at:
+        return  # someone set it already (or the row is not the seed's): left as it is
+    context.prove(fleet.HOST_KEY_PURPOSE)
+    fleet.set_host_key(
+        context.actor, server, changes={"address": address}, version=server.version, request=context.request
+    )
+    context.count("servers to prepare")
 
 
 # --- releases, packages and deployments ------------------------------------------------------------------------------
@@ -734,6 +757,7 @@ def seed(stdout=None) -> Context:
         demo.seed()  # the status pages and the business numbers (``seed_status_demo``'s own rows)
         clients = _clients(context)
         servers = _servers(context, clients)
+        _prepare(context, servers)
         found = _releases(context, clients)
         _packages(context, clients)
         _deployments(context, clients, servers, found)

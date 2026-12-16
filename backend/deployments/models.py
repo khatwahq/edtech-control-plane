@@ -384,3 +384,105 @@ class DeliveryEvent(BaseModel):
 
     def __str__(self) -> str:
         return self.action
+
+
+# --- GAP 4: prepare a new server (docs/design/prepare-server.md) ------------------------------------------------------
+
+
+class ServerPrepare(BaseModel):
+    """One attempt to prepare a server: the platform's ``edtech-ops-setup.sh`` from a verified release, run as root
+    with the server's one-time provisioning key (``ssh_bootstrap``), then that key's line removed (Owner only;
+    step-up ``deploy.provision``; docs/design/prepare-server.md §3).
+
+    ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``running`` → ``closing`` → ``ok``, or
+    ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a fixed code). At most one
+    active row per server. Kept: the parsed result line (``result_*``; ``result_reason`` is display text only, never
+    decided on) and ``log``, the session's output scrubbed and bounded (no key blob or PEM block), shown to Owners
+    only. Never stdin, a private key or a password."""
+
+    class State(models.TextChoices):
+        REQUESTED = "requested"  # the host-key scan is queued
+        HOST_KEY_SHOWN = "host_key_shown"  # the Owner compares the presented fingerprint with the provider's console
+        CONFIRMED = "confirmed"  # pinned (and its 1-hour hold, if the pin was new); the Owner runs it
+        FETCHING = "fetching"  # the default worker fetches and checks the scripts
+        RUNNING = "running"  # the ssh-worker runs the setup as root
+        CLOSING = "closing"  # setup ok; the panel removes its root key line and checks root refuses it
+        KEY_LEFT = "key_left"  # setup ok, but root still accepts the panel's key: no first deploy offered
+        OK = "ok"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    release = models.ForeignKey(Release, on_delete=models.PROTECT, related_name="+")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    state = models.CharField(max_length=16, choices=State.choices, default=State.REQUESTED, db_index=True)
+    failure_code = models.CharField(max_length=48, blank=True)
+    presented_fingerprint = models.CharField(max_length=50, blank=True)  # public: what the server presented
+    confirmed_fingerprint = models.CharField(max_length=50, blank=True)  # the pin the Owner confirmed
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    started_at = models.DateTimeField(null=True, blank=True)
+    deadline = models.DateTimeField(null=True, blank=True)  # the tick fails a step still in progress after it
+    claimed_at = models.DateTimeField(null=True, blank=True)  # a worker took the current step: a repeat does nothing
+    finished_at = models.DateTimeField(null=True, blank=True)
+    exit_status = models.IntegerField(null=True, blank=True)
+    lost = models.BooleanField(default=False)
+    result_status = models.CharField(max_length=8, blank=True)  # "ok" or "failed", from the result line
+    result_exit_code = models.IntegerField(null=True, blank=True)
+    result_changed = models.IntegerField(null=True, blank=True)
+    result_floor = models.CharField(max_length=10, blank=True)
+    result_release_pin = models.CharField(max_length=12, blank=True)
+    result_reason = models.CharField(max_length=300, blank=True)  # free text from the server: shown, never parsed
+    log = models.TextField(blank=True)  # scrubbed, bounded (deployments.provisioning.scrub); Owners only
+    root_line_removed = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    ACTIVE = (
+        State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.RUNNING, State.CLOSING,
+        State.KEY_LEFT,
+    )  # fmt: skip
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"],
+                condition=Q(
+                    state__in=["requested", "host_key_shown", "confirmed", "fetching", "running", "closing", "key_left"]
+                ),
+                name="deployments_one_active_prepare_per_server",
+            ),
+            models.CheckConstraint(
+                condition=Q(state="failed") | Q(failure_code=""), name="deployments_prepare_code_only_failed"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"prepare {self.pk}: {self.state}"
+
+
+class ServerPrepareFile(BaseModel):
+    """One server script of a prepare, as the default worker fetched it from the release's commit and checked it
+    against the signed ``server_scripts`` (``releases.server_scripts``). The ssh-worker checks it again before sending
+    it. A script is public code of the platform: no secret."""
+
+    prepare = models.ForeignKey(ServerPrepare, on_delete=models.PROTECT, related_name="files")
+    name = models.CharField(max_length=64)
+    sha256 = models.CharField(max_length=64)
+    content = models.BinaryField(editable=False)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["prepare", "name"]
+        constraints = [models.UniqueConstraint(fields=["prepare", "name"], name="deployments_prepare_file_unique")]
+
+    def __str__(self) -> str:
+        return self.name

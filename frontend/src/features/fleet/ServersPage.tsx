@@ -40,7 +40,7 @@ import {
 import { SelectableValue } from "./SelectableValue";
 import { HostHold } from "./HostHold";
 import { HostKeyDialog } from "./HostKeyDialog";
-import { hostAccess } from "./hostRules";
+import { hostAccess, isOwner } from "./hostRules";
 import { HostWarning } from "./HostWarning";
 import { SERVER_STATUS_LABELS, labelOf, options } from "./labels";
 import { InstalledSection } from "./ReleaseLinks";
@@ -48,6 +48,7 @@ import { ServerEditor } from "./ServerForm";
 import { BusinessSource } from "./BusinessSource";
 import { ReportTokens } from "./ReportTokens";
 import { CostEditor, EndMaintenance, StartMaintenance } from "./ServerOps";
+import { PrepareServer } from "./PrepareServer";
 
 const FILTERS = [
   "search",
@@ -352,6 +353,16 @@ function ServerSheet({
                 </p>
               )}
             </section>
+            {isOwner(me) && open && (server.status === "planned" || server.status === "provisioned") && (
+              <section aria-labelledby="prepare-heading" className="space-y-2 border-t border-border pt-4">
+                <h3 id="prepare-heading" className="text-base font-semibold text-gray-900">Prepare the server</h3>
+                <p className="text-xs text-gray-500">
+                  Owners only. Runs the platform&apos;s setup on a new server as root, once: the deploy user and its key,
+                  the folders and the deploy tools. Then the panel removes its own root key.
+                </p>
+                <PrepareServer server={server} />
+              </section>
+            )}
             <InstalledSection server={server} canManage={canManage} />
             <ReportTokens server={server} canChange={holdsSecrets} />
             <section aria-labelledby="status-link-heading" className="space-y-2 border-t border-border pt-4">
