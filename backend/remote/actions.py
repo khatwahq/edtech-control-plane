@@ -10,10 +10,15 @@ the result is checked again against the form the server accepts, so a bug in one
 - ``features install``: the literal, with no argument (design/phase-3.md §3.6, PR 3h). The signed features file goes on
   stdin, at most ``FEATURES_STDIN_MAX`` bytes. A dispatcher that does not know it answers 126 (every server today: the
   platform has not shipped the installer, §7.1 item 3).
+- the two root commands of "prepare a new server" (GAP 4, docs/design/prepare-server.md), with the one-time
+  provisioning key only: :func:`prepare_command` (unpack the release's server scripts from stdin, check their sha256
+  again, run ``edtech-ops-setup.sh`` with fixed flags) and :func:`prepare_close_command` (remove the panel's own key
+  line from root's ``authorized_keys``). Each is one fixed text with checked values, matched again against its form.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
 
 from django.db import models
@@ -48,6 +53,9 @@ class RemoteAction(models.TextChoices):
     DRY_RUN = "dry_run"
     BOOTSTRAP = "bootstrap"
     INSTALL_FEATURES = "install_features"
+    PREPARE_SCAN = "prepare_scan"  # GAP 4: read the host key the server presents; no login, nothing runs
+    PREPARE = "prepare"  # GAP 4: the server scripts on stdin, edtech-ops-setup.sh as root
+    PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
 
 
 class BootstrapMode(models.TextChoices):
@@ -128,4 +136,112 @@ def check_features_stdin(value) -> bytes:
     verify; the panel checks only that it is a bounded byte string."""
     if not isinstance(value, bytes) or not 0 < len(value) <= FEATURES_STDIN_MAX:
         raise InvalidArgument("features file")
+    return value
+
+
+# --- GAP 4: prepare a new server (docs/design/prepare-server.md) ------------------------------------------------------
+
+PREPARE_DIR = "/root/edtech-prepare"
+PREPARE_PUBKEY = "edtech-ops.pub"  # the server's edtech-ops public key, written by the panel next to the scripts
+PREPARE_SUMS = "SHA256SUMS"  # the panel's list, checked on the server with sha256sum -c (the second end)
+PREPARE_STDIN_MAX = 4 * 1024 * 1024  # the tar of the scripts: a few hundred KB today
+# The server scripts' own names (``scripts/server/<name>`` in release.json): a plain file name, never a path, and never
+# one of the two names the panel writes itself.
+SCRIPT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+RESERVED_NAMES = frozenset({PREPARE_PUBKEY, PREPARE_SUMS})
+# What edtech-ops-setup.sh needs next to it (it refuses without them): a release whose list lacks one is refused before
+# any connection.
+REQUIRED_SCRIPTS = (
+    "edtech-ops-setup.sh",
+    "deploy.sh",
+    "edtech-ops-dispatch",
+    "report-token-install.sh",
+    "features-install.sh",
+    "features-trust-reset.sh",
+)
+FROM_MAX = 200
+_FROM = re.compile(r"[0-9a-f.:/]+(,[0-9a-f.:/]+)*")
+_PREPARE = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/edtech-ops-setup.sh" --pubkey "$d/edtech-ops.pub" --app-dir /opt/edtech/{slug} '
+    '--backup-dir /opt/edtech/{slug}/backups --from {cidr} || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+)
+PREPARE_FORM = re.compile(
+    re.escape(_PREPARE.split("{slug}")[0])
+    + r"(?P<slug>[a-z0-9]+(-[a-z0-9]+)*)"
+    + re.escape(" --backup-dir /opt/edtech/")
+    + r"(?P=slug)"
+    + re.escape("/backups --from ")
+    + r"[0-9a-f.:/]+(,[0-9a-f.:/]+)*"
+    + re.escape(_PREPARE.split("{cidr}")[1])
+)
+KEY_BLOB = re.compile(r"AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")  # an ssh-ed25519 public key's base64 (68 chars)
+_CLOSE = (
+    'set -eu; umask 077; f=/root/.ssh/authorized_keys; test -f "$f" || {{ echo absent; exit 0; }}; '
+    't=$(mktemp /root/.ssh/.cp-prepare.XXXXXX); grep -v -F -- \'{blob}\' "$f" > "$t" || [ $? -eq 1 ]; '
+    'chmod 600 "$t"; mv -f -- "$t" "$f"; echo removed'
+)
+PREPARE_CLOSE_FORM = re.compile(
+    re.escape(_CLOSE.split("{blob}")[0].replace("{{", "{").replace("}}", "}"))
+    + KEY_BLOB.pattern
+    + re.escape(_CLOSE.split("{blob}")[1])
+)
+
+
+def check_from(value) -> str:
+    """``--from`` of edtech-ops-setup.sh: one or more IP addresses or networks, comma-separated, each parsed by
+    ``ipaddress`` and written back in its own normal form (so nothing but digits, hex, dots, colons and slashes)."""
+    if not _ascii(value) or not value or len(value) > FROM_MAX:
+        raise InvalidArgument("from")
+    parts = []
+    for part in value.split(","):
+        part = part.strip()
+        try:  # an address stays an address; a network must have no host bits set
+            parts.append(str(ipaddress.ip_network(part, strict=True) if "/" in part else ipaddress.ip_address(part)))
+        except ValueError:
+            raise InvalidArgument("from") from None
+    out = ",".join(parts)
+    if len(out) > FROM_MAX or not _FROM.fullmatch(out):
+        raise InvalidArgument("from")
+    return out
+
+
+def check_script_name(value) -> str:
+    if not _ascii(value) or not SCRIPT_NAME.fullmatch(value) or value in RESERVED_NAMES or ".." in value:
+        raise InvalidArgument("script name")
+    return value
+
+
+def prepare_command(slug: str, cidr: str) -> str:
+    """The one root command of a prepare: unpack the tar on stdin into a fresh ``/root/edtech-prepare``, check each file
+    with ``sha256sum -c`` against the panel's list, run the setup with fixed flags (app folder ``/opt/edtech/<slug>``,
+    its backups below it, ``--from`` the panel's address), remove the folder and exit with the setup's code. stderr is
+    folded into stdout, so the setup's JSON result line stays the last line."""
+    command = _PREPARE.format(slug=check_slug(slug), cidr=check_from(cidr))
+    if not PREPARE_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def key_blob(public_key: str) -> str:
+    """The base64 of an ssh-ed25519 public key line, checked: the only value of the close command."""
+    parts = public_key.split() if _ascii(public_key) else []
+    if len(parts) < 2 or parts[0] != "ssh-ed25519" or not KEY_BLOB.fullmatch(parts[1]):
+        raise InvalidArgument("key")
+    return parts[1]
+
+
+def prepare_close_command(public_key: str) -> str:
+    """Removes every line of root's ``authorized_keys`` that holds the panel's own provisioning key (its base64 blob,
+    matched as a fixed string), through a temporary file in the same folder; an absent file is nothing to remove."""
+    command = _CLOSE.format(blob=key_blob(public_key))
+    if not PREPARE_CLOSE_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def check_prepare_stdin(value) -> bytes:
+    if not isinstance(value, bytes) or not 0 < len(value) <= PREPARE_STDIN_MAX:
+        raise InvalidArgument("scripts")
     return value

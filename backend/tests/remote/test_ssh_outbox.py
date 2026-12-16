@@ -5,6 +5,7 @@ host-key alert and tells the Owners. A host-key mismatch still fails closed at o
 
 from __future__ import annotations
 
+import hashlib
 import os
 from datetime import timedelta
 
@@ -20,8 +21,8 @@ from fleet import services as fleet
 from fleet.models import Server, ServerCredential, SshEvent
 from notifications import services as alerts
 from notifications.models import Alert, Notification
+from remote import prepare_jobs, transport
 from remote import services as remote
-from remote import transport
 from remote.actions import BootstrapMode
 from tests.fleet.conftest import make_server, sign_in
 
@@ -57,7 +58,9 @@ def _no_data_kek(settings, monkeypatch):
 def test_every_ssh_worker_path_runs_without_data_kek_and_records_nothing_itself(
     ssh_kek, fake, settings, monkeypatch, clock
 ):
-    sign_in(clock, "outbox-owner@example.test", owner=True)
+    owner = sign_in(clock, "outbox-owner@example.test", owner=True).user
+    settings.REMOTE_PREPARE_FROM = "203.0.113.5"
+    kept, failing = _prepare_running(owner, "prep-1"), _prepare_running(owner, "prep-2")
     server = ready_server()
     boot_server = ready_server(status="provisioned", label="boot-1")
     release = make_release("v2.0.2")
@@ -70,6 +73,13 @@ def test_every_ssh_worker_path_runs_without_data_kek_and_records_nothing_itself(
     assert remote.dry_run(server.pk, release.pk).exit_status == 0  # also destroys the rotated key
     remote.deploy(server.pk, release.pk, PASSWORD)
     remote.bootstrap(boot_server.pk, BootstrapMode.HARDEN)  # destroys the bootstrap key once root refuses it
+    # GAP 4: a setup that worked while root still accepts the key (key_left), and one that failed
+    from tests.deployments.test_prepare import SETUP_OK
+
+    fake.login_result, fake.outcome = False, transport.Outcome(0, SETUP_OK, False, 5)
+    prepare_jobs.run(str(kept.pk))
+    fake.outcome = transport.Outcome(1, ["setup: missing docker"], False, 5)
+    prepare_jobs.run(str(failing.pk))
     fake.raises = transport.HostKeyRefused(OTHER_PIN)
     _refused(lambda: remote.dry_run(server.pk, release.pk), "host_key_mismatch")
 
@@ -83,8 +93,36 @@ def test_every_ssh_worker_path_runs_without_data_kek_and_records_nothing_itself(
     recorded = list(AuditEvent.objects.order_by("seq").values_list("action", flat=True))[before[0] :]
     # one event each, in the order they happened (the alert's own "alert.opened" comes with the mismatch)
     assert [action for action in recorded if action in SshEvent.Action.values] == pending
-    assert recorded.count("alert.opened") == 1
+    assert recorded.count("alert.opened") == 3  # the mismatch, the key left on a server, the failed prepare
     assert Alert.objects.filter(kind="server.host_key_mismatch", severity="critical").count() == 1
+    assert Alert.objects.filter(kind="server.prepare_root_key_left", severity="critical").count() == 1
+    assert Alert.objects.filter(kind="server.prepare_failed", severity="warning").count() == 1
+
+
+def _prepare_running(owner, label):
+    """A GAP 4 prepare at ``running`` (the default worker fetched and checked the scripts already)."""
+    from deployments.models import ServerPrepare, ServerPrepareFile
+    from tests.deployments.test_prepare import SCRIPTS, verified_release
+
+    server = ready_server(status="planned", label=label)
+    add_key(server)
+    add_key(server, ServerCredential.Kind.SSH_BOOTSTRAP)
+    release = verified_release(f"v1.3.{label[-1]}")
+    row = ServerPrepare.objects.create(  # guard: unscoped-ok: test
+        server=server,
+        client=server.client,
+        release=release,
+        requested_by=owner,
+        started_by=owner,
+        state="running",
+        presented_fingerprint=PIN,
+        confirmed_fingerprint=PIN,
+    )
+    for name, content in SCRIPTS.items():
+        ServerPrepareFile.objects.create(  # guard: unscoped-ok: test
+            prepare=row, name=name, sha256=hashlib.sha256(content).hexdigest(), content=content
+        )
+    return row
 
 
 def test_a_mismatch_fails_closed_at_once_and_its_alert_is_never_lost(target, fake, monkeypatch):

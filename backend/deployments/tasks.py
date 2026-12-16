@@ -4,7 +4,7 @@ alerts). Arguments are ids only; no results. The ssh-worker's tasks are ``remote
 
 from celery import shared_task
 
-from . import delivery, services
+from . import delivery, provisioning, services
 
 
 @shared_task(ignore_result=True)
@@ -32,3 +32,17 @@ def features_tick() -> None:
     the server's report, deliver renewals and files signed after their hold (and retry renewals hourly), and the
     renewal alerts."""
     delivery.tick()
+
+
+@shared_task(ignore_result=True, soft_time_limit=8 * 60, time_limit=9 * 60)
+def prepare_fetch(prepare_id: str) -> None:
+    """Sent at commit when an Owner runs a prepare (GAP 4): the release's server scripts, fetched from its commit and
+    checked against the signed sha256 here, on the default worker (the one with the GitHub token); the ssh-worker's
+    run follows."""
+    provisioning.fetch(prepare_id)
+
+
+@shared_task(ignore_result=True)
+def prepare_tick() -> None:
+    """Beat, every minute (GAP 4): a prepare step past its deadline ends; a root key left behind is followed."""
+    provisioning.tick()

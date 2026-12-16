@@ -118,6 +118,10 @@ FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
 # Never set in production (prod.py refuses it).
 REMOTE_ALLOW_PRIVATE_ADDRESSES = False
+# GAP 4 (docs/design/prepare-server.md): the panel's own address (or network), as edtech-ops-setup.sh --from writes it
+# into the server's edtech-ops key line (from="..."): one or more IP addresses or CIDR networks, comma-separated. Empty:
+# every "prepare a new server" is refused (not_configured). Read by web (the request) and the ssh-worker (the command).
+REMOTE_PREPARE_FROM = env_str("REMOTE_PREPARE_FROM", "")
 
 # The image registry (decision 34; design/registry.md; remote.registry). Set for the ssh-worker only, by
 # deploy/compose.prod.yml; empty everywhere else, and then every registry call is refused:
@@ -305,6 +309,9 @@ CELERY_BEAT_SCHEDULE = {
     # the deploy engine (PR 3f), on the default worker: the ssh-worker's deploy events become audit events and alerts;
     # unconfirmed deployments expire; finished runs are verified against the reported version; unknown ones observed.
     "deployments-tick": {"task": "deployments.tasks.tick", "schedule": 60},
+    # GAP 4, prepare a new server (docs/design/prepare-server.md): a step past its deadline ends (timeout, or key_left
+    # for the key removal); a prepare whose root key was left is followed until the key is gone.
+    "deployments-prepare-tick": {"task": "deployments.tasks.prepare_tick", "schedule": 60},
     # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
@@ -338,13 +345,14 @@ CELERY_TASK_ROUTES = {
     "remote.tasks.*": {"queue": SSH_QUEUE},
     "remote.deploy_jobs.*": {"queue": SSH_QUEUE},  # the deploy engine's dry-run and run (PR 3f)
     "remote.feature_jobs.*": {"queue": SSH_QUEUE},  # features delivery: features install (PR 3h)
+    "remote.prepare_jobs.*": {"queue": SSH_QUEUE},  # GAP 4: prepare a new server (scan, setup as root, key removal)
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},
 }
 # The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
 # client), so Celery imports them here; web sends them by name.
-CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs"]
+CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs", "remote.prepare_jobs"]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 

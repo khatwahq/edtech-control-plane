@@ -470,6 +470,11 @@ class SshEvent(BaseModel):
         SSH_KEY_DESTROYED = "server.ssh_key_destroyed"
         COMMAND_RUN = "remote.command_run"
         BOOTSTRAP_RUN = "remote.bootstrap_run"
+        # GAP 4, "prepare a new server" (docs/design/prepare-server.md): each SSH session, the job's end (the warning
+        # alert ``server.prepare_failed`` when it failed) and the root key left on the server (a critical alert)
+        PREPARE_RUN = "remote.prepare_run"
+        PREPARE_FINISHED = "server.prepare_finished"
+        PREPARE_KEY_LEFT = "server.prepare_key_left"
 
     class Actor(models.TextChoices):
         HOST = "host"  # the Owner's host command (ssh_key)
