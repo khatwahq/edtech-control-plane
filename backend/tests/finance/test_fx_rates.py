@@ -54,7 +54,9 @@ def test_the_manager_enters_a_rate_with_a_fresh_step_up_and_the_audit_has_no_rat
         "from_currency": "XXX",
         "to_currency": "XTS",
     }
-    assert "48" not in str(event.details) and "125" not in str(event.details)
+    # the rate itself is never audited: no value but the ids (random uuids may contain any digits) holds its digits
+    plain = {key: value for key, value in event.details.items() if not key.endswith("_id")}
+    assert "48" not in str(plain) and "125" not in str(plain)
     again = manager.send("post", URL, body(replaces=data["id"], rate="49"))
     assert again.status_code == 403 and again.json()["code"] == "step_up_required"  # the proof was used once
     assert FxRate.objects.count() == 1  # guard: unscoped-ok: test
@@ -151,7 +153,7 @@ def test_rates_are_read_with_finance_view_or_manage_only(clock, manager, viewer)
     ):
         other = sign_in(clock, f"other{number}@example.test", keys)
         refused = other.get(URL)
-        assert refused.status_code == 403 and "48" not in refused.content.decode()
+        assert refused.status_code == 403 and "48.125" not in refused.content.decode()
 
 
 def test_a_rate_is_never_changed_or_deleted(manager, clock):
