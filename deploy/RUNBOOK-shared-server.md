@@ -370,17 +370,23 @@ burst of 40):
 The file holds the hop secret too: root only.
 
 ```sh
-REGISTRY_DOMAIN=$(deploy/scripts/env-value.sh REGISTRY_DOMAIN) && PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
-&& . deploy/scripts/lib/env-file.sh && env_read deploy/.env PANEL_PROXY_SECRET && SECRET="$ENV_VALUE" && [ -n "$SECRET" ] \
-&& (umask 077; REGISTRY_DOMAIN="$REGISTRY_DOMAIN" PANEL_LOCAL_PORT="$PORT" \
-  PANEL_PROXY_SECRET="$SECRET" \
-  envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' < deploy/nginx/registry.conf.template \
-  > /etc/nginx/sites-available/control-plane-registry.conf)
-chmod 600 /etc/nginx/sites-available/control-plane-registry.conf
-ln -s /etc/nginx/sites-available/control-plane-registry.conf /etc/nginx/sites-enabled/control-plane-registry.conf
-nginx -t && systemctl reload nginx
-certbot --nginx -d "$REGISTRY_DOMAIN"
-curl -sS -o /dev/null -w '%{http_code}\n' "https://$REGISTRY_DOMAIN/v2/"
+cd /opt/control-plane
+if REGISTRY_DOMAIN=$(deploy/scripts/env-value.sh REGISTRY_DOMAIN) \
+   && PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
+   && . deploy/scripts/lib/env-file.sh && env_read deploy/.env PANEL_PROXY_SECRET && SECRET="$ENV_VALUE" && [ -n "$SECRET" ] \
+   && (umask 077; REGISTRY_DOMAIN="$REGISTRY_DOMAIN" PANEL_LOCAL_PORT="$PORT" PANEL_PROXY_SECRET="$SECRET" \
+       envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' < deploy/nginx/registry.conf.template \
+       > /etc/nginx/sites-available/control-plane-registry.conf) \
+   && chmod 600 /etc/nginx/sites-available/control-plane-registry.conf \
+   && ln -s /etc/nginx/sites-available/control-plane-registry.conf /etc/nginx/sites-enabled/control-plane-registry.conf \
+   && nginx -t; then
+  systemctl reload nginx
+  certbot --nginx -d "$REGISTRY_DOMAIN"
+  curl -sS -o /dev/null -w '%{http_code}\n' "https://$REGISTRY_DOMAIN/v2/"
+else
+  echo "STOP: REGISTRY_DOMAIN or PANEL_PROXY_SECRET in deploy/.env is missing or malformed, or nginx -t failed; nginx was not reloaded"
+fi
+unset SECRET ENV_VALUE
 ```
 
 **You should see:** `test is successful`, certbot's `Successfully deployed certificate`, then `401` (Zot asks for a
