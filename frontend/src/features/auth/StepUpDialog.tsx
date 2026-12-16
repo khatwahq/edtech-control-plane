@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { setStepUpHandler } from "@/lib/api/stepUp";
 
 import { authErrorMessage } from "./authErrors";
-import { STEP_UP_LABELS, useStepUpMutation } from "./authApi";
+import { STEP_UP_LABELS, sentence, useStepUpMutation } from "./authApi";
 
 interface Pending {
   purpose: string;
@@ -60,8 +60,8 @@ export function StepUpDialog() {
       <DialogContent>
         <DialogTitle>Confirm it is you</DialogTitle>
         <DialogDescription>
-          {(pending && STEP_UP_LABELS[pending.purpose]) ?? "This action needs a fresh code."} Enter the code from your
-          authenticator app.
+          {sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? "This action needs a fresh code.")} Enter the code
+          from your authenticator app.
         </DialogDescription>
         <form className="mt-4 space-y-4" onSubmit={submit}>
           <Field label="Authenticator code">

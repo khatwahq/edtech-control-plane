@@ -97,6 +97,11 @@ export const {
 } = authApi;
 
 /** Labels for the step-up purposes the server knows (accounts.services.STEP_UP_PURPOSES). */
+/** A purpose label is a phrase ("Sign a features file"): end it with a full stop before the next sentence. */
+export function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 export const STEP_UP_LABELS: Record<string, string> = {
   "step_up.test": "Test the confirmation step",
   "recovery_codes.regenerate": "Replace your recovery codes",
