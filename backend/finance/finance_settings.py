@@ -25,6 +25,7 @@ from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
 from .models import COMPANY_NAME_MAX, CURRENCY, MANAGE, MAX_DAYS_SETTING, CommissionTerms, FinanceSettings
 from .services import check_bands, check_model
 
+BUSINESS = "clients.business_metrics"
 PURPOSE = "finance.settings"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 TERMS_COLUMNS = {
     "model": "commission_model",
@@ -66,6 +67,13 @@ def _require(permissions: dict) -> None:
 def may_change(actor, *, request=None) -> None:
     """Checked by the view before it reads the request: a refused caller gets 403 (audited), never a 400."""
     _require(rbac.effective_permissions(actor))
+
+
+@audit.refusals("finance.settings_changed", target_type="finance_settings")
+def refuse_terms(actor, *, request=None) -> None:
+    """The default terms' numbers are read only with ``clients.business_metrics``: a writer without it may not change
+    them (it would blank or overwrite what it cannot see). Always refuses; the view calls it for that writer."""
+    raise Forbidden("Changing the default commission terms needs clients.business_metrics too.", "permission_denied")
 
 
 def _checked_terms(terms) -> dict:
@@ -113,6 +121,11 @@ def change(actor, *, changes: dict, version: int | None, request=None) -> Financ
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
+        if "commission_terms" in changes and BUSINESS not in permissions:
+            # re-checked under the lock, as MANAGE is: a revoke mid-request cannot still change the terms
+            raise Forbidden(
+                "Changing the default commission terms needs clients.business_metrics too.", "permission_denied"
+            )
         row = current()
         # guard: unscoped-ok: the single Settings row, locked by the service that writes it
         row = FinanceSettings.objects.select_for_update().get(pk=row.pk)
