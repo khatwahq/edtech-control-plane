@@ -298,6 +298,34 @@ def test_v3_the_mirror_creates_tags_but_cannot_overwrite_or_delete_one(reg, mirr
     record("V3", "pass: overwrite of an existing tag 403, delete 403, a new tag 201; the tag kept its digest")
 
 
+def test_v3b_a_rebuild_goes_under_its_derived_tag_and_the_client_pulls_it_by_digest(reg, mirror):
+    """GAP 8b: Zot takes ``<version>-r<N>`` as a tag from the ``mirror`` account (create, no update), the version tag
+    keeps its digest, and the client pulls the rebuilt image by digest through its own repository."""
+    clients("it-rebuild")
+    synced(reg)
+    repo = "edtech/edtech-frontend-it-rebuild"
+    old = layer("rb.txt", b"old build\n")
+    put, old_digest = push_image(repo, "v8.0.0", mirror, SHARED, old)
+    assert put.status == 201
+    new = layer("rb.txt", b"rebuilt\n")
+    put, new_digest = push_image(repo, "v8.0.0-r1", mirror, SHARED, new)
+    assert put.status == 201 and new_digest not in (old_digest,)
+    put, _ = push_image(repo, "v8.0.0-r1", mirror, SHARED, layer("rb.txt", b"another\n"))
+    assert put.status == 403  # the derived tag is as immutable as the version tag
+    got = call("GET", f"/v2/{repo}/manifests/v8.0.0", auth=mirror, headers={"Accept": OCI_MANIFEST})
+    assert got.status == 200 and digest(got.body) in (old_digest,)
+    tags = call("GET", f"/v2/{repo}/tags/list", auth=mirror).json()["tags"]
+    assert sorted(tags) == ["v8.0.0", "v8.0.0-r1"]
+    password = reg.set_password("it-rebuild")
+    try:
+        auth = ("it-rebuild", password)
+        pulled = call("GET", f"/v2/{repo}/manifests/{new_digest}", auth=auth, headers={"Accept": OCI_MANIFEST})
+        assert pulled.status == 200 and digest(pulled.body) in (new_digest,)
+    finally:
+        reg.revoke("it-rebuild", password)
+    record("V3b", "pass: <version>-r<N> is a tag Zot takes (201, then 403 on overwrite); the client pulls it by digest")
+
+
 # --- V4 and V4b: one client cannot reach another's images ------------------------------------------------------------
 
 

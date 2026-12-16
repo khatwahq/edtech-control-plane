@@ -492,6 +492,21 @@ def test_a_uat_client_has_a_server_without_the_agent_and_a_release_to_offer(seed
     assert server["status"] == "provisioned"
 
 
+def test_the_release_mirrored_for_a_uat_client_has_one_pending_rebuild_that_never_verifies(seeded):
+    """GAP 8b: the release page shows a client's pending rebuild and the Owner's Accept action. The seeded pair is
+    made up and marked, its signature the seed's FAKE one: accepting it is refused (``not_verified``)."""
+    from releases.models import ReleaseRebuild
+
+    release = _get(seeded, "releases/?search=v1.9.0")["results"][0]
+    (row,) = _get(seeded, f"releases/{release['id']}/rebuilds/")
+    assert (row["state"], row["tag"], row["slug"]) == ("pending", "v1.9.0-r1", "sample-client-03")
+    rebuild = ReleaseRebuild.objects.get(pk=row["id"])  # guard: unscoped-ok: test
+    assert panel_demo.MARK.encode() in bytes(rebuild.release_json)
+    assert b"FAKE" in base64_body(bytes(rebuild.release_json_sig))
+    response = seeded.send("post", f"/api/releases/{release['id']}/rebuilds/{row['id']}/accept/", {"version": 1})
+    assert response.status_code == 409 and response.json()["code"] == "not_verified"
+
+
 def test_the_seeded_dry_runs_carry_the_engine_own_codes(seeded):
     """A passed dry-run is ``dry_run_ok`` and a failed one an exit-map code: never a code the page would show as a
     refusal of its own (``Refused or stopped: ok``)."""

@@ -47,6 +47,15 @@ with no result later found running the release opens the same alert. Its end is 
 ``deployment.first_gated_finished``; anything but a confirmation opens the critical
 ``deployment.first_gated_features_failed`` ("deployed, gated modules OFF"): the deployment still verifies normally.
 
+**A rebuild to deliver** (GAP 8b; platform PR #205): an update to the version the server already runs, let through
+by ``prechecks.rebuild_due`` after an Owner accepted a client's rebuild (``prechecks.same_version_deploy``). Its dry-run
+must say images will change (exit 0 and a non-empty ``changed_services``), else ``dry_run_failed``:
+``rebuild_images_unchanged`` (``[]``) or ``deploy_script_too_old`` (no ``changed_services``: a deploy.sh without #205
+answers ``unchanged``). A real run's ``updated_images`` verifies like any run (the server reports the version) and is
+then the delivery of the new digests; its ``unchanged`` is NOT a delivery: ``failed_nothing_changed``
+(``rebuild_not_delivered``) with a warning saying so; ``rolled_back`` (20) restored the old images (verified as
+``verified_rolled_back``), and nothing retries it.
+
 **Muting**: from the run's start until 5 minutes after its result (``Deployment.mute_until``), the outside probe's down
 alert for that server is not opened (``monitoring.services``); resolving is never muted.
 
@@ -98,6 +107,10 @@ SSH_DRY_RUN, SSH_RUN = "remote.deploy_jobs.dry_run", "remote.deploy_jobs.run"
 S = Deployment.State
 TERMINAL = frozenset(S.values) - set(Deployment.ACTIVE)
 SUCCESS_STATES = ("succeeded", "succeeded_with_warning", "unchanged", "rolled_back")
+TOO_OLD = (
+    "This server's deploy.sh is too old to pick up rebuilt images; re-run the v1.3.0 setup (or the server already "
+    "runs these images)."
+)
 FAILED, VERIFY_FAILED, UNSETTLED, NOT_REVOKED = (
     "deploy.failed", "deploy.verify_failed", "deploy.unknown", "deploy.pull_password_not_revoked",
 )  # fmt: skip
@@ -497,6 +510,10 @@ def record_dry_run(deployment_id, outcome, *, refusal: str = "") -> None:
             state, result = S.DRY_RUN_FAILED, "unfinished_switch"  # an earlier switch is unfinished: reconcile it
         elif row.first_gated_file_id is not None and not exitmap.fresh_dry_run(exit_status, lost, parsed):
             state, result = S.DRY_RUN_FAILED, "not_fresh"  # GAP 11b: the server does not say it is fresh
+        elif prechecks.same_version_deploy(row) and not mapped.changed:
+            # GAP 8b: a rebuild to deliver goes on only when the server says its images will change
+            state = S.DRY_RUN_FAILED
+            result = "rebuild_images_unchanged" if mapped.changed is not None else "deploy_script_too_old"
         else:
             state = S.AWAITING_CONFIRMATION
         fields = {"dry_run_at": timezone.now(), "dry_run_digest": parsed.digest, "dry_run_result": result}
@@ -507,9 +524,16 @@ def record_dry_run(deployment_id, outcome, *, refusal: str = "") -> None:
         _event(
             row, "deployment.dry_run_finished",
             {"state": state, "result": result, "exit_status": exit_status, "lost": lost,
-             "recover": bool(mapped and mapped.recover), "unchanged": bool(mapped and mapped.unchanged)},
+             "recover": bool(mapped and mapped.recover), "unchanged": bool(mapped and mapped.unchanged),
+             "changed_services": list(mapped.changed) if mapped and mapped.changed is not None else None},
             outcome=audit.REFUSED if refusal else audit.SUCCESS,
         )  # fmt: skip
+
+
+def _changed(parsed: exitmap.Parsed) -> list[str] | None:
+    """GAP 8b: the services whose images a same-version run changed, from its result line (None: not said)."""
+    changed = (parsed.result or {}).get("changed")
+    return list(changed) if changed is not None else None
 
 
 def _save(row: Deployment, fields: dict) -> None:
@@ -604,6 +628,9 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
             return
         now = timezone.now()
         _steps(row, DeploymentStep.Phase.RUN, parsed)
+        rebuild_missed = prechecks.same_version_deploy(row) and mapped.state in ("unchanged",)
+        if rebuild_missed:  # GAP 8b: the rebuilt images were not picked up: never recorded as delivered
+            mapped = exitmap.Mapped(S.FAILED_NOTHING_CHANGED, "rebuild_not_delivered", Severity.WARNING)
         state = S.VERIFYING if mapped.state in SUCCESS_STATES else mapped.state
         expected = (
             (row.release.tag if mapped.state != "rolled_back" else mapped.running) if state == S.VERIFYING else ""
@@ -617,11 +644,14 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
         alert = None
         if mapped.severity in (Severity.WARNING, Severity.CRITICAL):
             text = f"Deployment of {row.release.tag} to server {_label(row)}: {mapped.state} ({mapped.result})."
+            if rebuild_missed:
+                text = (f"Deployment of {row.release.tag} to server {_label(row)} did not deliver the client's rebuilt "
+                        f"images: deploy.sh answered unchanged. {TOO_OLD}")  # fmt: skip
             alert = (FAILED, mapped.severity, text)
         _event(
             row, "deployment.finished",
             {"state": mapped.state, "result": mapped.result, "exit_status": row.exit_status, "lost": row.lost,
-             "running_version": mapped.running},
+             "running_version": mapped.running, "changed_services": _changed(parsed)},
             outcome=audit.REFUSED if refusal else audit.SUCCESS, alert=alert,
         )  # fmt: skip
         if revoked is not None:

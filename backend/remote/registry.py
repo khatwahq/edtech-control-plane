@@ -16,7 +16,8 @@ The password is never a Celery argument or result, a log line, an ``SshEvent`` f
 ``read`` on ``edtech/edtech-backend``, ``edtech/edtech-frontend-<slug>`` and ``edtech/edtech-dashboard-<slug>``, nothing
 else; the ``mirror`` account's ``read``+``create`` is copied from the base file's ``edtech/**`` entry into each of those
 entries (Zot applies the longest matching pattern only). Tag retention keeps, in front of the base file's "last 5 per
-repository", every tag a client is pinned to or a server of it runs. An archived client's account and entries go.
+repository", every tag a client is pinned to or a server of it runs, and in that client's own repositories the derived
+tags of its pending and accepted rebuilds of those releases (GAP 8b). An archived client's account and entries go.
 Zot reloads the file without a restart (check V2). It runs when a client is added, archived or restored (sent at
 commit by fleet) and every 10 minutes (beat), and when the ssh-worker starts; it rewrites only when something changed.
 
@@ -52,6 +53,7 @@ from django.conf import settings
 from django.db.models import Q
 
 from fleet.models import RESERVED_SLUGS, Client, Server
+from releases.models import REBUILD_TAG_PATTERN, ReleaseRebuild
 from vault import services as vault
 
 from . import actions, zot
@@ -73,6 +75,7 @@ REPOSITORY = "edtech"
 BACKEND_REPO = f"{REPOSITORY}/edtech-backend"
 MIRROR_PATTERN = f"{REPOSITORY}/**"
 _USER = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+_REBUILD_TAG = re.compile(REBUILD_TAG_PATTERN)  # a rebuild's derived tag, `<version>-r<N>` (releases.models)
 MIRROR_ACCOUNT = "mirror"
 MIRROR_HASH_ENV = "REGISTRY_MIRROR_HTPASSWD_HASH"
 # A bcrypt hash as htpasswd -B and the bcrypt module write it (Zot reads any of these prefixes): nothing else is written
@@ -314,11 +317,30 @@ def _clients() -> dict[str, set[str]]:
     return needed
 
 
+def _rebuilt(needed: dict[str, set[str]]) -> dict[str, set[str]]:
+    """GAP 8b: per client, the derived tags (``<version>-r<N>``) of its pending and accepted rebuilds of the releases it
+    still needs. An accepted one holds the images its servers pull; a pending one, those an Owner may accept."""
+    # guard: unscoped-ok: the ssh-worker builds the registry's retention from every client's rebuilds (a system action)
+    rows = ReleaseRebuild.objects.filter(
+        slug__in=list(needed),
+        release__tag__in=sorted(set().union(*needed.values())) if needed else [],
+        state__in=[ReleaseRebuild.State.PENDING, ReleaseRebuild.State.ACCEPTED],
+    ).values_list("slug", "release__tag", "tag")
+    rebuilt: dict[str, set[str]] = {}
+    for slug, release_tag, tag in rows:
+        if release_tag in needed.get(slug, ()):
+            rebuilt.setdefault(slug, set()).add(tag)
+    return rebuilt
+
+
 def _tag_pattern(tag: str) -> str | None:
     try:
         return "^" + re.escape(actions.check_version(tag)) + "$"
     except actions.InvalidArgument:
-        return None
+        pass
+    if _REBUILD_TAG.fullmatch(tag or ""):
+        return "^" + re.escape(tag) + "$"
+    return None
 
 
 def _entry(base_entry: dict, users: Iterable[str]) -> dict:
@@ -329,9 +351,10 @@ def _entry(base_entry: dict, users: Iterable[str]) -> dict:
     return {"policies": policies, "defaultPolicy": [], "anonymousPolicy": []}
 
 
-def render(base: dict, clients: dict[str, set[str]]) -> dict:
+def render(base: dict, clients: dict[str, set[str]], rebuilt: dict[str, set[str]] | None = None) -> dict:
     """Zot's configuration: ``base`` with one access entry per client repository and the backend's, and retention
-    that keeps every needed tag in front of the base policy for ``edtech/**``. Pure; the input is not changed."""
+    that keeps every needed tag in front of the base policy for ``edtech/**``, plus, in a client's frontend and
+    dashboard repositories only, its ``rebuilt`` derived tags. Pure; the input is not changed."""
     config = json.loads(json.dumps(base))
     try:
         access = config["http"]["accessControl"]
@@ -355,7 +378,8 @@ def render(base: dict, clients: dict[str, set[str]]) -> dict:
         keep: dict[str, set[str]] = {BACKEND_REPO: set().union(*clients.values()) if clients else set()}
         for slug, tags in clients.items():
             _, frontend, dashboard = _repos(slug)
-            keep[frontend], keep[dashboard] = set(tags), set(tags)
+            own = set(tags) | set((rebuilt or {}).get(slug, ()))
+            keep[frontend], keep[dashboard] = own, set(own)
         pinned = []
         for repo in sorted(keep):
             patterns = sorted(filter(None, (_tag_pattern(tag) for tag in keep[repo])))
@@ -397,7 +421,7 @@ def sync_access() -> bool:
     base = _base_config()
     clients = _clients()
     mirror = _mirror_hash()
-    text = json.dumps(render(base, clients), indent=2, sort_keys=False) + "\n"
+    text = json.dumps(render(base, clients, _rebuilt(clients)), indent=2, sort_keys=False) + "\n"
     changed = False
     with _locked(directory):
         try:

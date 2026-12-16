@@ -7,7 +7,7 @@ from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
 
-from .models import Release, ReleasePollState
+from .models import Release, ReleasePollState, ReleaseRebuild
 
 
 class ClosedSerializer(serializers.Serializer):
@@ -36,6 +36,36 @@ class ReleaseSerializer(StrictModelSerializer):
             "mirrored_at",
         )
         read_only_fields = fields
+
+
+class ReleaseRebuildSerializer(StrictModelSerializer):
+    """A client's rebuild under the release's version (GAP 8b): the client's slug, the derived tag, the old and new
+    digests and the state. Never the pair itself."""
+
+    accepted_by = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ReleaseRebuild
+        fields = (
+            "id",
+            "slug",
+            "number",
+            "tag",
+            "state",
+            "old_frontend_digest",
+            "old_dashboard_digest",
+            "new_frontend_digest",
+            "new_dashboard_digest",
+            "created_at",
+            "accepted_by",
+            "accepted_at",
+            "superseded_at",
+            "version",
+        )
+        read_only_fields = fields
+
+    def get_accepted_by(self, row) -> str | None:
+        return row.accepted_by.email if row.accepted_by_id else None
 
 
 class PollStateSerializer(StrictModelSerializer):
