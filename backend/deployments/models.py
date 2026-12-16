@@ -267,7 +267,12 @@ class FeatureDelivery(BaseModel):
     server's report of that version after a lost session), ``refused`` (nothing installed: a pre-check, the channel, the
     dispatcher's 126 or the installer's refusal), ``unknown`` (the session was lost: never retried, except by the
     renewal's hourly retry, a new delivery of the same bytes) or ``failed`` (a result that is not the expected one, or
-    a delivery that never started)."""
+    a delivery that never started).
+
+    GAP 7: a delivery with ``mac_rotation`` sends that Mac-signed rotation and ``file`` (its paired file, signed by the
+    active key) on one stdin with ``features rotate`` (``remote.rotate_features``), never ``features install``. It is
+    confirmed only when the installer says ``rotated`` or ``unchanged`` for exactly those two byte strings and names the
+    rotation's new key (``reported_fingerprint``)."""
 
     class Trigger(models.TextChoices):
         MANUAL = "manual"
@@ -291,6 +296,10 @@ class FeatureDelivery(BaseModel):
     trigger = models.CharField(max_length=16, choices=Trigger.choices)
     # GAP 11b: the first gated deployment this delivery installs the file of (trigger ``first_deploy`` only)
     deployment = models.ForeignKey(Deployment, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    # GAP 7: the Mac rotation this delivery sends with ``file`` (its paired file) by ``features rotate``, one stdin
+    mac_rotation = models.ForeignKey(
+        "features.MacRotation", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
@@ -304,6 +313,7 @@ class FeatureDelivery(BaseModel):
     reported_status = models.CharField(max_length=10, blank=True)  # installed, unchanged or refused
     reported_version = models.BigIntegerField(null=True, blank=True)
     reported_sha256 = models.CharField(max_length=64, blank=True)
+    reported_fingerprint = models.CharField(max_length=71, blank=True)  # GAP 7: the new key the installer now trusts
     exit_status = models.IntegerField(null=True, blank=True)
     lost = models.BooleanField(default=False)
     confirmed_via = models.CharField(max_length=10, blank=True)  # "installer" or "report"
@@ -332,6 +342,10 @@ class FeatureDelivery(BaseModel):
                 condition=Q(deployment__isnull=False),
                 name="deployments_one_first_deploy_delivery",
             ),
+            models.CheckConstraint(
+                condition=Q(mac_rotation__isnull=True) | Q(trigger__in=["manual", "hold_release"]),
+                name="deployments_mac_rotation_manual_or_hold_release",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -348,6 +362,7 @@ class DeliveryEvent(BaseModel):
         MISMATCH = "features.file_mismatch"
         RENEWED = "features.file_renewed"
         RENEWAL_FAILED = "features.renewal_failed"
+        MAC_ROTATION_CONFIRMED = "features.mac_rotation_confirmed"  # GAP 7: every server of the client confirmed
 
     action = models.CharField(max_length=40, choices=Action.choices)
     delivery = models.ForeignKey(FeatureDelivery, on_delete=models.PROTECT, related_name="+")

@@ -40,6 +40,7 @@ NEW_FINGERPRINT = "sha256:8cbd66f5d5d2cb48b1539d81ee759c662381a78b7d8cf446efbadf
 CHANGED_AT = 98  # the byte changed in the copy: one character of the payload's base64url text
 NOW = ISSUED_AT + 60
 FILES = [
+    "README.md",
     "features-new-key.json",
     "new_public_key.txt",
     "old_public_key.txt",

@@ -239,6 +239,9 @@ class Server(BaseModel):
 
 
 IN_SERVICE = ("ready", "maintenance")  # Server.Status values of a server in service: one in maintenance still reports
+# the statuses a features file is delivered to and a deploy may target (``deployments.prechecks.IN_SERVICE``), shared
+# with the signer (GAP 7: which servers of a partly moved client are still on the Mac key)
+DELIVERY_STATUSES = ("provisioned", "ready", "maintenance")
 
 
 def in_service_server_ids(client_id, limit: int = 2) -> list:

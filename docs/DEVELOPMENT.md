@@ -111,14 +111,16 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   every kind on its Invoices and Payments tabs: also an issued invoice with a credit note (its own reserved number,
   never the panel's counter), a void one, a refund, and a reversed payment with its reversal. Sample Client 03 (uat) gets a release to
   offer (v1.9.0, its images rows written by the seed) and its server `sample-srv-03` in service with no agent, so its
-  deploy dialog shows the "no monitoring agent" warning. For the revenue dashboard (PR F8) it adds
+  deploy dialog shows the "no monitoring agent" warning. Sample Client 04's Features file tab shows a move from the
+  Mac key to the panel's key part way through (GAP 7): a made-up rotation with a FAKE signature, its paired file and a
+  delivery whose answer was lost, written directly (no signer key in a local demo). For the revenue dashboard (PR F8) it adds
   12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and a made-up exchange rate
   (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". Payments carry no invoice link yet, so the daily overdue sweep will later mark
   those past-due history invoices overdue and raise their alerts, as it would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
-  not seeded (a monthly-report conflict, a signed features file, a suspended client). One lead, `Sample Prospect 19`,
+  not seeded (a monthly-report conflict, a features file signed by the signer, a suspended client). One lead, `Sample Prospect 19`,
   is converted through the conversion service into the seed's client `sample-client-06` (PR C6).
 - For a look at the Alerts page as someone other than the Owner: `demo-seed-staff3@example.test` (role
   `Sample Finance`, with `finance.view`) and `demo-seed-staff4@example.test` (`Sample Support`, without it) are

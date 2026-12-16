@@ -34,11 +34,11 @@ function deliveryCodes(): string[] {
     ...codes(DELIVERY, /refuse\("([a-z0-9_]+)"\)/g),
     ...codes(DELIVERY, /Mapped\(D\.[A-Z]+, "([a-z0-9_]+)"/g),
     ...codes(DELIVERY, /return "((?:requester|permission)_[a-z_]+)"/g),
-    ...codes(DELIVERY, /^(?:CANNOT_RECEIVE|INSTALLER_REFUSED) = "([a-z_]+)"/gm),
+    ...codes(DELIVERY, /^(?:CANNOT_RECEIVE|CANNOT_ROTATE|INSTALLER_REFUSED) = "([a-z_]+)"/gm),
     ...codes(body(PRECHECKS, "_check_server"), /refuse\("([a-z_]+)"\)/g),
     ...codes(REMOTE, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !DEPLOY_ONLY.includes(code)),
     ...codes(TRANSPORT, /ConnectFailed\("([a-z_]+)"\)/g),
-    "installed", "unchanged", // the installer's own statuses, stored as the result of a confirmed delivery
+    "installed", "unchanged", "rotated", // the installer's own statuses, stored as the result of a confirmed delivery
   ];
 }
 
@@ -47,6 +47,7 @@ describe("delivery codes in plain words", () => {
     expect(deliveryCodes()).toEqual(expect.arrayContaining([
       "server_cannot_receive_features", "installer_refused", "lost", "mismatch", "server_busy", "host_hold",
       "no_ssh_key", "requester_session_ended", "file_too_large", "unreachable", "nothing_to_deliver",
+      "server_cannot_rotate", "rotation_pair_needs_rotate", "rotation_expired", "file_not_the_pair", "rotation_framing",
     ]));
   });
 

@@ -3,7 +3,7 @@ import { api } from "@/lib/api/api";
 import type { ClientPackage } from "./packagesApi";
 
 /** A signing request (backend features.serializers.SigningRequestSerializer). Never a file's bytes or a seal. */
-export type RequestKind = "sign" | "renewal" | "rotation" | "suspend" | "unsuspend";
+export type RequestKind = "sign" | "renewal" | "rotation" | "suspend" | "unsuspend" | "mac_rotation";
 export type RequestState = "pending" | "held" | "signed" | "refused" | "cancelled";
 
 export interface SigningRequest {
@@ -49,6 +49,8 @@ export interface FeatureFile {
   signer_fingerprint: string;
   /** A key rotation's paired file: the Deliver button never sends it (a rotation's delivery is not built). */
   rotation: boolean;
+  /** GAP 7: the Mac rotation this file goes with (Deliver sends both, as features rotate; Owner only), or null. */
+  mac_rotation: string | null;
   /** Whether the signed payload carries the client's support WhatsApp link: yes or no, never the link itself. */
   support_link_included: boolean;
   created_at: string;
@@ -56,6 +58,37 @@ export interface FeatureFile {
 
 /** A features delivery (backend deployments.serializers.DeliverySerializer): never the file, stdin or output. */
 export type DeliveryState = "queued" | "running" | "confirmed" | "refused" | "unknown" | "failed";
+/** GAP 7: an uploaded Mac rotation (backend MacRotationSerializer). Never its bytes. */
+export type MacRotationState = "held" | "signed" | "delivered" | "confirmed" | "partial" | "failed" | "refused" | "cancelled";
+
+export interface MacRotation {
+  id: string;
+  client: string;
+  request: string;
+  /** The paired file, once the signer signed it. */
+  file: string | null;
+  uploaded_by: string | null;
+  old_fingerprint: string;
+  new_fingerprint: string;
+  issued_at: string;
+  expires_at: string;
+  sha256: string;
+  state: MacRotationState;
+  confirmed_at: string | null;
+  created_at: string;
+}
+
+/** What an uploaded rotation says, and the set its paired file turns on (nothing stored). */
+export interface MacRotationCheck {
+  old_fingerprint: string;
+  new_fingerprint: string;
+  issued_at: string;
+  expires_at: string;
+  sha256: string;
+  features: string[];
+  hold_minutes: number;
+}
+
 export type DeliveryTrigger = "manual" | "renewal" | "renewal_retry" | "hold_release" | "suspension_retry" | "first_deploy";
 
 export interface Delivery {
@@ -94,6 +127,8 @@ export interface DeliveryServer {
   label: string;
   status: string;
   reported: ReportedFeatures | null;
+  /** GAP 7: still trusts only the Mac key after a partly confirmed move: only a new Mac rotation goes to it. */
+  on_mac_key?: boolean;
 }
 
 export interface Deliveries {
@@ -137,6 +172,21 @@ export const signerApi = api.injectEndpoints({
       // a stale version reloads the chosen set, so the dialog shows what would be signed now
       invalidatesTags: (_result, error) => (!error ? ["Signing"] : (error as { code?: string }).code === "stale_version" ? ["ChosenPackage"] : []),
     }),
+    getMacRotations: build.query<{ results: MacRotation[] }, string>({
+      query: (clientId) => signerPath(clientId, "mac-rotation"),
+      providesTags: ["Signing"],
+    }),
+    // GAP 7: Owner with features.sign. Verifies the upload and says what it does; stores nothing.
+    checkMacRotation: build.mutation<MacRotationCheck, { clientId: string; rotation: string }>({
+      query: ({ clientId, rotation }) => ({ url: signerPath(clientId, "mac-rotation/check"), method: "POST", body: { rotation } }),
+      extraOptions: { silent: true },
+    }),
+    // 403 step_up_required first (purpose features.mac_rotation): the base query asks for a fresh code and sends it once more.
+    requestMacRotation: build.mutation<MacRotation, { clientId: string; rotation: string; reason: string }>({
+      query: ({ clientId, ...body }) => ({ url: signerPath(clientId, "mac-rotation"), method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (!error ? ["Signing"] : []),
+    }),
     // Owner only, with a step-up (purpose features.hold_cancel).
     cancelSigningRequest: build.mutation<SigningRequest, string>({
       query: (id) => ({ url: `features/requests/${encodeURIComponent(id)}/cancel/`, method: "POST", body: {} }),
@@ -154,4 +204,7 @@ export const {
   useDeliverFileMutation,
   useSignFeaturesMutation,
   useCancelSigningRequestMutation,
+  useGetMacRotationsQuery,
+  useCheckMacRotationMutation,
+  useRequestMacRotationMutation,
 } = signerApi;
