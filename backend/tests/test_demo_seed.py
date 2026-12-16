@@ -30,6 +30,18 @@ MAP = json.loads((Path(__file__).parent / "demo_coverage.json").read_text())
 ROUTER = scanners.FRONTEND_SRC / "app" / "router.tsx"
 # Rows a run always adds, by design: its audit events, its own (revoked) session, the alerts' messages.
 GROWING = {"audit.auditevent", "audit.auditchainhead", "accounts.usersession", "notifications.notification"}
+# The demo servers' rolling monitoring window, cleared and drawn again each run up to "now" minus each server's silent
+# minutes: how many hours or minutes it holds depends on the minute of the hour the run happens at (a run at :13 and
+# the next at :15 differ by one hour for a server silent 14 minutes). Unique constraints on (server, hour/day[,
+# route]) already rule out duplicates, so their counts are left out of "nothing new".
+ROLLING = {
+    "monitoring.metrichour",
+    "monitoring.metricday",
+    "monitoring.routestathour",
+    "monitoring.reportsample",
+    "monitoring.probesample",
+    "monitoring.uptimeday",
+}
 FORBIDDEN = re.compile(
     r"academy|school|institut|college|universit|tamleha|mally|madrasa|akadem|captain|saeed|sa3id", re.I
 )
@@ -39,7 +51,7 @@ def counts() -> dict:
     return {
         model._meta.label_lower: model._base_manager.count()  # guard: unscoped-ok: test
         for model in apps.get_models()
-        if model._meta.label_lower not in GROWING
+        if model._meta.label_lower not in GROWING | ROLLING
     }
 
 
