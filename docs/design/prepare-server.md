@@ -6,9 +6,9 @@ label, audited, one server per request. The panel never handles a password. It r
 VERIFIED `release.json` `server_scripts` (platform PR 204; EDTECH_OPS.md "Unattended runs and the result line";
 RELEASES.md). It decides on the result line's `status` and `exit_code` only. Fail closed everywhere.
 
-This replaces TOMORROW_PROD **e5 (pin) + e6 (keys shown) + e7 (setup)**. It does **not** replace e4.1-e4.6 (the
-Owner's hardening, the package baseline with Docker, the app folder, the env files, nginx, the certificate): the
-setup script itself refuses a server without `docker`, `sudo`, `flock` and the sshd `Include` line (§6, Q2).
+This replaces TOMORROW_PROD **e5 (pin) + e6 (keys shown) + e7 (setup)** and, since GAP 4b (§8), e4.2's package
+baseline: the panel runs the platform's `server-baseline.sh` before the setup. It does **not** replace the Owner's
+hardening, the env files, nginx sites or the certificate.
 
 ## 1. Which key and which user
 
@@ -57,7 +57,8 @@ setup script itself refuses a server without `docker`, `sudo`, `flock` and the s
 row locked at request); refused while the server has an active deployment.
 
 `requested` → (ssh-worker: host-key scan, no login) → `host_key_shown` → (Owner confirms) → `confirmed` → (Owner
-runs, after the pin's 1-hour hold) → `fetching` (default worker) → `running` (ssh-worker, as root) → `closing` →
+runs, after the pin's 1-hour hold) → `fetching` (default worker) → `baseline` (ssh-worker, as root; §8) → `running`
+(ssh-worker, as root) → `closing` →
 **`ok`** | **`key_left`**; any step → **`failed`** with a fixed `failure_code`. Each step claims the row in its
 state, so a lost or repeated task does nothing. The beat tick fails a row stuck past its deadline (`timeout`).
 Transport timeout 15 min (each step's limit starts when the ssh-worker claims it, §7); the log (stdout and stderr, scrubbed: no key blob, no PEM block, at most 400 lines) and the
@@ -103,7 +104,8 @@ code, result fields; alert `server.prepare_failed`, warning, resolved by a later
 ## 6. Platform questions, answered (Supervisor, 16 Dec 03:10)
 
 - **Q1: yes.** The panel removes its own root key line, with the fixed command above, as the last step (§1).
-- **Q2: the Owner installs the baseline by hand for now.** Setup needs e4.2's packages (`docker`, `sudo`, `flock`,
+- **Q2: the Owner installs the baseline by hand for now** (superseded by GAP 4b, §8: the platform shipped
+  `server-baseline.sh`, and the panel runs it first). Setup needs e4.2's packages (`docker`, `sudo`, `flock`,
   the sshd `Include` line) and does not create the env files, nginx or the certificate. The dialog's first step says
   so ("Before you start"). e4.1's `PermitRootLogin no` comes **after** prepare: the panel logs in as root with the
   provisioning key. A platform baseline step in `server_scripts` is a later follow-up.
@@ -122,3 +124,53 @@ code, result fields; alert `server.prepare_failed`, warning, resolved by a later
   - the same rules apply to the result line's `reason`.
 - **Deploys wait.** A deployment is refused `server_busy` while a prepare of the same server is active (`key_left`
   included).
+
+## 8. GAP 4b: the baseline before the setup (platform #211, 9eddebe)
+
+Contract: INBOX_CP "Platform → CP 16 Dec 10:50", its 11:05 addendum and 11:55; platform EDTECH_OPS.md "Baseline before
+setup".
+
+- **A new state, `baseline`, between `fetching` and `running`.** The fetch now ends in `baseline` and queues the same
+  ssh-worker job as before (`remote.prepare_jobs.run`). That job runs **two root sessions** with the same checked tar on
+  stdin: first the baseline (`claim_baseline` → `remote.prepare_baseline` → `record_baseline`), then, only when it ended
+  `ok`, the setup (`claim_run` → `remote.prepare` → `record_run`), then the key removal as before. Each claim checks the
+  requester is still an Owner, the server still preparable and the pin still the confirmed one. Separate sessions keep
+  each result line the last line of its own output, and give each step its own limit.
+- **The command is one literal** (`remote.actions.prepare_baseline_command`, no parameter): unpack and `sha256sum -c`
+  as for the setup, then `bash "$d/server-baseline.sh" --swap 4 </dev/null`. The time zone keeps its default
+  (Africa/Cairo). The panel **never** passes `--accept-dropins` or `--no-reload`. A refusal at the sshd Include step is
+  the Owner's to read. Nothing typed by anyone reaches the command: it is matched again against its fixed form, and the
+  surface and argv tests pin it.
+- **Limits.** The transport gives the session 20 minutes (the platform asks for at least 15: apt on a fresh VPS);
+  the step's deadline is 25 minutes from the claim; the job's soft limit covers baseline + setup + close.
+- **Decision**, as for the setup (`provisioning.parse_baseline`): `ok` only when the LAST line is a JSON object with
+  `step:"result"`, `tool:"server-baseline"`, `status:"ok"`, `exit_code:0` (strict types) **and** the session exited 0.
+  Otherwise the prepare ends `failed`:
+  - `baseline_failed`: the line says failed, or the exit codes disagree;
+  - `baseline_no_result`: the last line is missing or unparsable;
+  - `baseline_lost`: the session ended without an exit status (the transport's limit included);
+  - `timeout`: the tick, past the step's deadline;
+  - a connection refusal: its own code, as for the setup.
+
+  Nothing else runs after a failure. The provisioning key is not removed, because "Run again" needs it. It is destroyed
+  at its 24 h either way.
+- **Kept on the row**:
+  - `baseline`, a typed summary: status, exit_code, changed, the `installed` list's **count**, docker, compose, swap,
+    ssh_include, timezone;
+  - `reason`, scrubbed and capped at 300 characters exactly like the setup's. It is display text only, never parsed.
+    "another server-baseline run is in progress" and "nothing was removed" are reasons like any other;
+  - `baseline_exit_status` and `baseline_log` (scrubbed, bounded, like `log`).
+
+  The audit event `server.prepare_finished` gains `baseline_status`, `baseline_exit` and `baseline_changed`, never the
+  log or the reason.
+- **Releases.** `releases.server_scripts.listed` now requires `server-baseline.sh`. A release that lists scripts without
+  it (built before #211) is refused `baseline_missing`: "This release has no server-baseline.sh; prepare needs v1.3.0
+  or later". The refusal comes at request and at run (409), at the fetch, and again in the ssh-worker. The dialog lists
+  such releases under "Not offered" with that sentence. The setup's result line may carry more `sha256` keys
+  (`panel_endpoints`, GAP 15): they are ignored, and the line still decides.
+- **Run again** after a baseline failure is a new attempt, as today. The pin is known, so the attempt goes straight to
+  `confirmed`, and the same provisioning key is used while it is valid. The baseline is idempotent (`changed: 0` on a
+  re-run). With an expired key, the request is refused `provisioning_key_expired`, as before.
+- **The dialog** shows the progress as "Fetch and check the scripts", "Server baseline", "Platform setup" and "Remove the
+  panel's root key". After the baseline it shows its summary (packages installed, Docker, Compose, swap). On a failure
+  it shows the reason and the baseline's log.

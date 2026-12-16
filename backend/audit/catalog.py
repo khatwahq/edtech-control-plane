@@ -245,12 +245,14 @@ _register("server.prepare_started", "Setup of a server being prepared asked for 
 _register("server.prepare_key_removal_requested", "Removal of the panel's root key asked for again (Owner)", *_PREP)
 _register("server.prepare_cancelled", "Prepare of a server cancelled before its setup ran (Owner)", *_PREP)
 _register(
-    "remote.prepare_run", "Prepare step run on a server over SSH (host-key scan, or as root: setup, key removal)",
+    "remote.prepare_run",
+    "Prepare step run on a server over SSH (host-key scan, or as root: baseline, setup, key removal)",
     "prepare_id", "step", "exit_status", "lost", "duration_ms",
 )  # fmt: skip
 _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
+    "baseline_status", "baseline_exit", "baseline_changed",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
