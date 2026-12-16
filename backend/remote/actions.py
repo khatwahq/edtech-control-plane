@@ -16,14 +16,21 @@ the result is checked again against the form the server accepts, so a bug in one
   provisioning key only: :func:`prepare_command` (unpack the release's server scripts from stdin, check their sha256
   again, run ``edtech-ops-setup.sh`` with fixed flags) and :func:`prepare_close_command` (remove the panel's own key
   line from root's ``authorized_keys``). Each is one fixed text with checked values, matched again against its form.
+- ``panel-endpoints show`` and ``panel-endpoints set`` (GAP 15, deployments.endpoints; platform
+  EDTECH_OPS.md "Panel endpoints", v1.3.0): the literals, no argument. ``set`` takes ONE compact JSON line on stdin
+  (:func:`endpoints_stdin`), its two values checked by the platform's own rules first. A dispatcher older than v1.3.0
+  answers 126.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 
 from django.db import models
+
+from fleet.services import endpoint_rules as endpoints
 
 # ASCII digits only ([0-9], never \d, which also matches other scripts' digits), no leading zeros, at most 32 chars.
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -61,6 +68,8 @@ class RemoteAction(models.TextChoices):
     PREPARE_SCAN = "prepare_scan"  # GAP 4: read the host key the server presents; no login, nothing runs
     PREPARE = "prepare"  # GAP 4: the server scripts on stdin, edtech-ops-setup.sh as root
     PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
+    ENDPOINTS_SHOW = "endpoints_show"  # GAP 15: ``panel-endpoints show``, read only
+    ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
 
 
 class BootstrapMode(models.TextChoices):
@@ -274,3 +283,54 @@ def check_prepare_stdin(value) -> bytes:
     if not isinstance(value, bytes) or not 0 < len(value) <= PREPARE_STDIN_MAX:
         raise InvalidArgument("scripts")
     return value
+
+
+# --- GAP 15: the panel endpoints a server holds (deployments.endpoints) ------------------------------------------
+
+ENDPOINTS_SHOW = "panel-endpoints show"
+ENDPOINTS_SET_VERB = "panel-endpoints set"
+ENDPOINTS_FORM = re.compile(r"panel-endpoints (show|set)")  # the second check: exactly one of the two literals
+ENDPOINTS_STDIN_MAX = 512  # the platform's limit for the one line, its newline included here (fail closed)
+ENDPOINTS_LINE = re.compile(r'\{"registry_host":"[^"\\]*","hooks_base_url":"[^"\\]*"\}\n')
+
+
+def check_registry_host(value) -> str:
+    """``REGISTRY_HOST`` as the platform accepts it (``fleet.endpoints``: the platform's own rules, copied)."""
+    if not endpoints.registry_host_ok(value):
+        raise InvalidArgument("registry host")
+    return value
+
+
+def check_hooks_base_url(value) -> str:
+    """The hooks base URL as the platform accepts it (``fleet.endpoints``)."""
+    if not endpoints.hooks_base_url_ok(value):
+        raise InvalidArgument("hooks base url")
+    return value
+
+
+def endpoints_show_command() -> str:
+    command = ENDPOINTS_SHOW
+    if not ENDPOINTS_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def endpoints_update_command() -> str:
+    command = ENDPOINTS_SET_VERB
+    if not ENDPOINTS_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def endpoints_stdin(registry_host, hooks_base_url) -> bytes:
+    """The one stdin line of ``panel-endpoints set``: ``json.dumps({"registry_host": r, "hooks_base_url": h},
+    separators=(",", ":"))`` (exactly these keys, in this order, no space) and a newline, at most 512 bytes. Both values
+    are checked first, and the line is matched again against its one form."""
+    body = json.dumps(
+        {"registry_host": check_registry_host(registry_host), "hooks_base_url": check_hooks_base_url(hooks_base_url)},
+        separators=(",", ":"),
+    )
+    line = (body + "\n").encode("ascii")
+    if len(line) > ENDPOINTS_STDIN_MAX or not ENDPOINTS_LINE.fullmatch(line.decode("ascii")):
+        raise InvalidArgument("endpoints")
+    return line

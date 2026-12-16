@@ -486,3 +486,82 @@ class ServerPrepareFile(BaseModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+# --- GAP 15: the panel endpoints a server holds (deployments.endpoints) -----------------------------------------------
+
+
+class EndpointsJob(BaseModel):
+    """One look at (``show``) or one update of (``set``) the values a client server holds that point at the panel:
+    ``REGISTRY_HOST`` and the agent's report and monthly URLs, over the edtech-ops forced command
+    (``panel-endpoints show|set``, platform v1.3.0). Owner only; ``set`` with step-up ``servers.endpoints`` and always
+    the panel's OWN configured values (``registry_host``, ``hooks_base_url``: what was confirmed, and what the
+    ssh-worker checks again before sending), never typed text. A batch ("all servers of this client", "all servers")
+    is one row per server, sharing ``batch``.
+
+    ``queued`` → ``running`` → ``done`` or ``failed`` (``failure_code``: a fixed code, deployments.endpoints
+    FAILURE_CODES). At most one active row per server. ``result_*``: the server's result line, kept only when it parsed
+    as a clean ok / unchanged / updated (``result_known``; never on a mismatch, an unexpected result or a failure); its
+    values are the ones in force on the server after the run, "" for its ``null``. ``result_backup`` is informational,
+    never decided on."""
+
+    class Action(models.TextChoices):
+        SHOW = "show"
+        SET = "set"
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"  # the ssh-worker claimed it
+        DONE = "done"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=4, choices=Action.choices)
+    batch = models.UUIDField(null=True, blank=True)  # the rows of one batch request share it
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    registry_host = models.CharField(max_length=200, blank=True)  # set: the panel's own value, as confirmed
+    hooks_base_url = models.CharField(max_length=200, blank=True)  # set: the panel's own value, as confirmed
+    state = models.CharField(max_length=8, choices=State.choices, default=State.QUEUED, db_index=True)
+    failure_code = models.CharField(max_length=48, blank=True)
+    deadline = models.DateTimeField(null=True, blank=True)  # the tick fails a job still active after it
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    exit_status = models.IntegerField(null=True, blank=True)
+    lost = models.BooleanField(default=False)
+    result_known = models.BooleanField(default=False)
+    result_status = models.CharField(max_length=10, blank=True)
+    result_exit_code = models.IntegerField(null=True, blank=True)
+    result_registry_host = models.CharField(max_length=200, blank=True)
+    result_hooks_base_url = models.CharField(max_length=200, blank=True)
+    result_report_url = models.CharField(max_length=220, blank=True)
+    result_monthly_url = models.CharField(max_length=220, blank=True)
+    result_retagged = models.IntegerField(null=True, blank=True)
+    result_untagged = models.IntegerField(null=True, blank=True)
+    result_agent = models.CharField(max_length=16, blank=True)
+    result_backup = models.CharField(max_length=200, blank=True)  # informational only
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"],
+                condition=Q(state__in=["queued", "running"]),
+                name="deployments_one_active_endpoints_job_per_server",
+            ),
+            models.CheckConstraint(
+                condition=Q(state="failed") | Q(failure_code=""), name="deployments_endpoints_code_only_failed"
+            ),
+            models.CheckConstraint(
+                condition=Q(action="set") | Q(registry_host="", hooks_base_url=""),
+                name="deployments_endpoints_values_only_set",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"panel endpoints {self.action} {self.pk}: {self.state}"

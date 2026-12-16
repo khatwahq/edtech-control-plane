@@ -57,6 +57,10 @@ x-backend-env: &backend_env
   # GAP 4 (docs/design/prepare-server.md): the panel's address for the from= of a prepared server's edtech-ops key;
   # empty: "prepare a new server" is refused. The ssh-worker gets it too (below).
   REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
+  # GAP 15 (backend/deployments/endpoints.py): the panel's own values a client server must hold, derived from the
+  # registry and hooks names (never typed in the UI). The ssh-worker gets them too (below).
+  PANEL_REGISTRY_HOST: ${REGISTRY_DOMAIN:?set REGISTRY_DOMAIN in deploy/.env}/edtech
+  PANEL_HOOKS_BASE_URL: https://${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
   RELEASES_GITHUB_TOKEN: ${RELEASES_GITHUB_TOKEN:-}
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
   TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
@@ -235,6 +239,9 @@ services:
       SSH_KEK: ${SSH_KEK:?run deploy/scripts/generate-secrets.sh first}
       # GAP 4: the from= written into a prepared server's edtech-ops key line (not a secret)
       REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
+      # GAP 15: the panel's own values, checked again just before "panel-endpoints set" sends them (not secrets)
+      PANEL_REGISTRY_HOST: ${REGISTRY_DOMAIN:?set REGISTRY_DOMAIN in deploy/.env}/edtech
+      PANEL_HOOKS_BASE_URL: https://${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
       # The image registry (decision 34; backend/remote/registry.py): the one writer of Zot's htpasswd and generated
       # config.json, on the zot-auth volume; Zot's internal address for the login check; the base config from git.
       REGISTRY_INTERNAL_URL: http://zot:5000

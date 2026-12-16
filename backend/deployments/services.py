@@ -89,6 +89,7 @@ from rbac import services as rbac
 from releases.models import Release
 
 from . import delivery, exitmap, prechecks
+from . import endpoints as endpoints  # GAP 15: the ssh-worker's way in, remote.endpoint_jobs
 from . import provisioning as prepare  # noqa: F401  (GAP 4: the ssh-worker's way in, remote.prepare_jobs)
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
 from .models import DeployEvent, DeployJob, Deployment, DeploymentStep, FeatureDelivery

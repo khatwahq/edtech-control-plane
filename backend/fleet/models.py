@@ -478,6 +478,9 @@ class SshEvent(BaseModel):
         PREPARE_RUN = "remote.prepare_run"
         PREPARE_FINISHED = "server.prepare_finished"
         PREPARE_KEY_LEFT = "server.prepare_key_left"
+        # GAP 15, panel endpoints (deployments.endpoints): a show or set job's end (a failed set: the warning alert
+        # ``server.endpoints_failed``; a later set that ends done resolves it). Each session: ``remote.command_run``.
+        ENDPOINTS_FINISHED = "server.endpoints_finished"
 
     class Actor(models.TextChoices):
         HOST = "host"  # the Owner's host command (ssh_key)
