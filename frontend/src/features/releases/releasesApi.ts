@@ -24,7 +24,7 @@ export interface Release {
 
 /**
  * A client's images rebuilt by the platform under the same version (GAP 8b). The panel keeps them in the registry under
- * `tag` (`<version>-r<N>`); the client's servers keep the old images until an Owner accepts the rebuild.
+ * `tag` (`<version>-r<N>`); the client's servers keep the old images until an Owner accepts it and deploys the version to them again.
  */
 export interface ReleaseRebuild {
   id: string;

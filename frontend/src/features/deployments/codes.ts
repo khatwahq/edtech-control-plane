@@ -47,7 +47,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   unknown_server: "That server does not exist.",
   invalid_servers: "Choose 1 to 10 different servers.",
   version_unknown: "The panel does not know which version this ready server runs. Record its installed release first.",
-  same_version: "The server already runs this release.",
+  same_version: "The server already runs this release (and has no accepted client rebuild of it to receive).",
   downgrade: "The server runs a newer release. Deploying an older one is not allowed (deploy.sh has no downgrade guard yet).",
   server_down: "The outside probe says the server is down.",
   backup_stale: "The server has no successful nightly backup in the last 26 hours.",
@@ -126,6 +126,31 @@ export const RESULT_TEXT: Record<string, ResultInfo> = {
   dry_run_ok: { text: "The dry-run passed: deploy.sh's plan is below.", severity: null },
   deployed: { text: "deploy.sh deployed the release.", severity: "info" },
   unchanged: { text: "The release was already running. deploy.sh verified it; nothing was switched.", severity: "info" },
+  updated_images: {
+    text: "The same version runs with the client's rebuilt website and dashboard images: deploy.sh pulled and started them.",
+    severity: "info",
+  },
+  // a same-version deploy of an accepted client rebuild (GAP 8b)
+  rebuild_images_unchanged: {
+    text: "The dry-run says no image would change: the server already runs the rebuilt website and dashboard images.",
+    severity: "warning",
+  },
+  deploy_script_too_old: {
+    text:
+      "The dry-run did not say which images would change. This server's deploy.sh is too old to pick up rebuilt " +
+      "images; re-run the v1.3.0 setup (or the server already runs these images).",
+    severity: "warning",
+  },
+  rebuild_not_delivered: {
+    text:
+      "deploy.sh answered unchanged, so the rebuilt images were not delivered. This server's deploy.sh is too old to " +
+      "pick up rebuilt images; re-run the v1.3.0 setup (or the server already runs these images).",
+    severity: "warning",
+  },
+  same_version_check: {
+    text: "The signed release names another backend image than the one running (exit 11). Nothing changed; tell the developer.",
+    severity: "warning",
+  },
   lock_busy: { text: "Another run held the server's deploy lock (exit 3). Nothing changed.", severity: "warning" },
   bad_arguments: { text: "deploy.sh refused its arguments (exit 2, a panel bug). Nothing changed.", severity: "warning" },
   preflight: { text: "deploy.sh's preflight failed (exit 4). Nothing changed.", severity: "warning" },
@@ -281,6 +306,8 @@ export const STEP_LABELS: Record<string, string> = {
   rollback_verify: "Verify the rollback",
   prune: "Prune old images",
   registry_logout: "Registry logout",
+  same_version_check: "Check the backend is unchanged",
+  update_images: "Start the rebuilt images",
   other: "Other step",
 };
 

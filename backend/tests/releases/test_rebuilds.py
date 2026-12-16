@@ -126,7 +126,8 @@ def test_a_verified_rebuild_is_mirrored_under_the_derived_tag_and_waits_for_an_o
     }
     (warning,) = open_alerts(mirroring.REBUILD_ALERT)
     assert warning.severity == "warning" and warning.audience == "owners" and warning.link == "/releases"
-    assert warning.text.startswith("Client client-a's images were rebuilt; accept to use them.")
+    expected = f"Client client-a's images were rebuilt: accept, then deploy {TAG} to its servers again."
+    assert warning.text.startswith(expected)
     assert not open_alerts(mirroring.REFUSED_ALERT) and not events("releases.release_json_changed")
 
 

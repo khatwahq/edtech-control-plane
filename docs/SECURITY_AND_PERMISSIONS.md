@@ -1588,10 +1588,18 @@ No new permission. One new step-up purpose: **`releases.accept_rebuild`**. Migra
 - **What a deploy sends.** One stored pair per release (`Release.release_json`), the one `remote.services` frames: the
   old pair until acceptance, the rebuild's verified pair after. The two differ only in the rebuilt client's entry, so
   every other client's deploys pull the same digests either way. The pending pair waits on the `ReleaseRebuild` row.
+- **Delivery to servers already on the version** (platform PR #205, DEPLOY_SCRIPT.md "Same version, new signed
+  images"): accept, then deploy vX to its servers again. The `same_version` pre-check lets it through only while the
+  client has an accepted rebuild newer than the start of the server's last deploy of vX that delivered images
+  (`deployed` or `updated_images`, then verified or degraded). Its dry-run must end 0 with a non-empty
+  `changed_services`, else `dry_run_failed`: `rebuild_images_unchanged` (`[]`) or `deploy_script_too_old` (none). A run's
+  `updated_images` verifies like any deploy and is the delivery; `unchanged` is `rebuild_not_delivered` (a warning:
+  "this server's deploy.sh is too old to pick up rebuilt images; re-run the v1.3.0 setup"); exit 11 at
+  `same_version_check` changed nothing; `rolled_back` (20) restored the old images and is never retried.
 - **Audit**: `releases.client_rebuild_mirrored`, `releases.client_rebuild_accepted` (the slug, N, the derived tag, the
   old and new sha256 and digests), `releases.client_rebuild_superseded`. Never the pair's bytes.
 - **Alert** (warning, Owners only, never Telegram): `release.client_rebuild_pending`, "Client <slug>'s images were
-  rebuilt; accept to use them", resolved by the acceptance or when superseded.
+  rebuilt: accept, then deploy vX to its servers again", resolved by the acceptance or when superseded.
 - **One more client changed on top of a pending rebuild** (one client changed against the pending rebuild's file):
   refused as `rebuild_pending_blocks`, a WARNING (`release.mirror_refused`, cause `rebuild_pending_blocks`), never the
   integrity refusal. The release stays `mirrored` with its pair, so every client's deploys of it go on; the newer file

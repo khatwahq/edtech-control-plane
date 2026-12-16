@@ -526,7 +526,7 @@ _register(
 )  # fmt: skip
 _register(
     "deployment.dry_run_finished", "Deployment dry-run finished", *_D, "state", "result", "exit_status", "lost",
-    "recover", "unchanged",
+    "recover", "unchanged", "changed_services",
 )  # fmt: skip
 _register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
 _register("deployment.run_requested", "Deployment run asked for", *_D)
@@ -534,7 +534,7 @@ _register("deployment.cancelled", "Deployment cancelled before its run", *_D, "p
 _register("deployment.started", "Deployment run started on the server", *_D, "backup_unverified_no_agent")
 _register(
     "deployment.finished", "Deployment run finished (or ended without a run)", *_D, "state", "result", "exit_status",
-    "lost", "running_version",
+    "lost", "running_version", "changed_services",
 )  # fmt: skip
 _register(
     "deployment.pull_password_revoked", "Per-deploy registry pull password revoked (never the password)", *_D,

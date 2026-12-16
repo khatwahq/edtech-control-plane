@@ -74,15 +74,16 @@ function AcceptRebuild({ releaseId, releaseTag, rebuild }: { releaseId: string; 
       trigger="Accept rebuild"
       title={`Accept client ${rebuild.slug}'s rebuild?`}
       confirmLabel="Accept rebuild"
-      success={`Rebuild accepted. The next deployment of ${releaseTag} to ${rebuild.slug} uses the new images.`}
+      success={`Rebuild accepted. Now deploy ${releaseTag} to ${rebuild.slug}'s servers again.`}
       describe={describe}
       description={
         <>
           <p>
             The platform rebuilt client <strong>{rebuild.slug}</strong>&rsquo;s images for {releaseTag}, signed with the
-            release key. After you accept, every deployment of {releaseTag} to this client sends the new release.json and
-            its servers pull these images, which the registry keeps under <code dir="ltr">{rebuild.tag}</code>. Servers
-            change only at their next deployment.
+            release key. Accept, then deploy {releaseTag} to its servers again: from then on every deployment of{" "}
+            {releaseTag} to this client sends the new release.json and its servers pull these images, which the registry
+            keeps under <code dir="ltr">{rebuild.tag}</code>. Servers already on {releaseTag} keep the old images until
+            that deployment.
           </p>
           <div className="space-y-2 rounded-md border border-border p-3">
             {(
@@ -123,8 +124,8 @@ export function ReleaseRebuilds({ releaseId, releaseTag }: { releaseId: string; 
     <section aria-label="Client rebuilds" className="space-y-3">
       <h3 className="text-sm font-semibold text-gray-900">Client rebuilds</h3>
       <p className="text-sm text-gray-500">
-        The platform rebuilt a client&rsquo;s images under this version. Its servers keep the images they have until an
-        Owner accepts the rebuild.
+        The platform rebuilt a client&rsquo;s images under this version. Its servers keep the images they have: an
+        Owner accepts, then deploys {releaseTag} to its servers again.
       </p>
       <ul className="space-y-3">
         {rows.map((rebuild) => (

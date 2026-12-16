@@ -242,7 +242,7 @@ class ReleaseRebuild(BaseModel):
     deleted."""
 
     class State(models.TextChoices):
-        PENDING = "pending"  # mirrored and verified; servers keep the old images until an Owner accepts
+        PENDING = "pending"  # mirrored and verified; servers keep the old images (accept, then deploy again)
         ACCEPTED = "accepted"  # the release's pair is this one: deploys send it and pull the new digests
         SUPERSEDED = "superseded"  # a newer rebuild came, or GitHub no longer serves this file; never accepted
 

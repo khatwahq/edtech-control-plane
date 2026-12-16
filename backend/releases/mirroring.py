@@ -646,9 +646,10 @@ def _record_rebuild(row: Release, actor, fetched: Fetched, plan_: PlannedRebuild
         Severity.WARNING,
         subject_type=Subject.CLIENT,
         subject_id=plan_.client.pk,
-        text=f"Client {plan_.slug}'s images were rebuilt; accept to use them. Release {row.tag} was re-published with "
-        f"new images for this client only, signed with the release key, and mirrored under {plan_.tag}. Its servers "
-        "keep the old images until an Owner accepts the rebuild on the release's page.",
+        text=f"Client {plan_.slug}'s images were rebuilt: accept, then deploy {row.tag} to its servers again. Release "
+        f"{row.tag} was re-published with new images for this client only, signed with the release key, and mirrored "
+        f"under {plan_.tag}. Its servers keep the old images until an Owner accepts the rebuild on the release's page "
+        f"and {row.tag} is deployed to them again.",
         dedupe=rebuild_dedupe(rebuild),
         audience=OWNERS,
         link="/releases",
