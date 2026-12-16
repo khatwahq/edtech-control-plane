@@ -444,11 +444,12 @@ def _send(row: Notification) -> None:
         except telegram.SendError as exc:
             raise ChannelError(exc.code) from None
         return
+    # built before the try: a rendering bug is not an SMTP outage (no "email down" alert for it)
+    message = EmailMultiAlternatives(
+        f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
+    )
+    message.attach_alternative(staff_html(row.subject, row.body), "text/html")  # the layout (core/email.py)
     try:
-        message = EmailMultiAlternatives(
-            f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
-        )
-        message.attach_alternative(staff_html(row.subject, row.body), "text/html")  # the layout (core/email.py)
         message.send()
     except Exception:  # an SMTP outage, a refused address: the error text may quote the server; dropped
         raise ChannelError(_E.SMTP) from None

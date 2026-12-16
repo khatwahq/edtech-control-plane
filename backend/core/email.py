@@ -4,7 +4,8 @@ the text the caller wrote (unchanged by this module), the HTML part is rendered 
 
 **Nothing is fetched and nothing tracks.** Inline styles only: no image (the mark is a coloured box with a letter, not
 a picture), no web font (the font stack falls back to the reader's), no script, no pixel. A document email (an invoice,
-a credit note: ``document_html``) has no link at all, as finance/delivery.py requires (decision 22). A staff email
+a credit note: ``document_html``) has no link at all, as finance/delivery.py requires (design/finance.md §4.4; no
+attachment: decision 22). A staff email
 (``staff_html``) turns a link into the panel's own address (``PUBLIC_BASE_URL``) into a button, the address still
 written under it; any other address stays plain text, never a link.
 
@@ -37,7 +38,8 @@ INK_SOFT = "#475569"  # --ui-ink-soft
 INK_MUTED = "#5b6a7e"  # --ui-ink-muted
 FONT = "'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif"  # --ui-font-body, then system fonts
 
-_URL = re.compile(r"https://\S+")
+# a panel link line: the URL alone, or "Label: URL" (a short label without a colon); anything else stays plain text
+_LINK_LINE = re.compile(r"^\s*(?:(?P<label>[^:\n]{1,60}):\s+)?(?P<url>https://\S+?)[.,;:!?)\]'\"]*\s*$")
 
 
 def direction(lang: str) -> str:
@@ -69,7 +71,8 @@ def layout(title: str, content_html: str, *, footer: str, name: str = PRODUCT_LA
         f'line-height:1.6;direction:{dir_};text-align:{align}">'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{PAGE}">'
         '<tr><td style="padding:28px 12px">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto">'
+        '<table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" '
+        'style="width:100%;max-width:600px;margin:0 auto">'
         f'<tr><td style="padding:0 4px 16px">{_mark(name)}</td></tr>'
         f'<tr><td style="background:{CARD};border:1px solid {LINE};border-radius:16px;padding:28px 24px">'
         f'<h1 style="margin:0 0 16px;font-size:20px;line-height:1.35;color:{INK}">{escape(title)}</h1>'
@@ -83,23 +86,24 @@ def layout(title: str, content_html: str, *, footer: str, name: str = PRODUCT_LA
 def _button(label: str, url: str) -> str:
     return (
         '<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 6px">'
-        f'<tr><td style="background:{PRIMARY};border-radius:10px">'
-        f'<a href="{escape(url)}" style="display:inline-block;padding:11px 22px;color:{ON_PRIMARY};'
+        f'<tr><td style="background:{PRIMARY};border-radius:10px;padding:11px 22px">'
+        f'<a href="{escape(url)}" style="display:inline-block;color:{ON_PRIMARY};'
         f'font-weight:bold;text-decoration:none">{escape(label)}</a></td></tr></table>'
         f'<p style="margin:0 0 14px;font-size:12px;color:{INK_MUTED};word-break:break-all">{escape(url)}</p>'
     )
 
 
 def _panel_link(line: str) -> tuple[str, str] | None:
-    """(label, url) when the line is a link into the panel, alone or after "Some label: ", else None."""
-    match = _URL.search(line)
+    """(label, url) when the line is a link into the panel, alone or as "Label: URL", else None. Trailing punctuation
+    is not part of the URL."""
+    match = _LINK_LINE.match(line)
     base = settings.PUBLIC_BASE_URL.rstrip("/")
-    if match is None or match.end() != len(line.rstrip()):
+    if match is None or not base.startswith("https://"):
         return None
-    url = match.group()
-    if not base.startswith("https://") or not (url == base or url.startswith(base + "/")):
+    url = match.group("url")
+    if not (url == base or url.startswith(base + "/")):
         return None
-    label = line[: match.start()].strip().rstrip(":").strip()
+    label = (match.group("label") or "").strip()
     return (label or "Open the link", url)
 
 
@@ -125,9 +129,10 @@ def staff_html(subject: str, body: str, *, lang: str = "en") -> str:
     return layout(subject, "".join(blocks), footer=footer, lang=lang)
 
 
-def facts_html(facts: Sequence[tuple[str, str]]) -> str:
+def facts_html(facts: Sequence[tuple[str, str]], *, lang: str = "en") -> str:
+    gap = "padding-left" if direction(lang) == "rtl" else "padding-right"  # physical sides: Outlook has no inline-end
     rows = "".join(
-        f'<tr><td style="padding:3px 0;padding-inline-end:16px;color:{INK_SOFT};white-space:nowrap;vertical-align:top">'
+        f'<tr><td style="padding:3px 0;{gap}:16px;color:{INK_SOFT};white-space:nowrap;vertical-align:top">'
         f'{escape(label)}</td><td style="padding:3px 0">{escape(value)}</td></tr>'
         for label, value in facts
     )
@@ -167,7 +172,7 @@ def document_html(
     image. The mark carries the sender's name (the company of the finance Settings), not the product label: a client
     reads it."""
     content = (
-        facts_html(facts)
+        facts_html(facts, lang=lang)
         + rows_html(rows, strong_last=True, lang=lang)
         + f'<p style="margin:20px 0 0;color:{INK_SOFT}">{escape(closing)}</p>'
     )

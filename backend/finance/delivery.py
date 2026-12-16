@@ -110,12 +110,6 @@ def in_words(text: str) -> str:
     return _ISO_DAY.sub(word, text)
 
 
-def _page(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]], closing: str, company: str) -> str:
-    """A whole HTML document in the panel's email layout (core/email.py ``document_html``): inline styles only, no
-    image, no link, no script, nothing fetched from anywhere."""
-    return document_html(title, facts, rows, closing, sender=company)
-
-
 def _text(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]], closing: str) -> str:
     width = max(len(label) for label, _ in facts)
     lines = [title, "=" * len(title), ""]
@@ -145,7 +139,7 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
     return Email(
         subject=f"Invoice {number} from {company}",
         text=_text(title, facts, rows, closing),
-        html=_page(title, facts, rows, closing, company),
+        html=document_html(title, facts, rows, closing, sender=company),
     )
 
 
@@ -167,7 +161,7 @@ def render_credit_note(snapshot_text: str, company: str) -> Email:
     return Email(
         subject=f"Credit note {number} from {company}",
         text=_text(title, facts, rows, closing),
-        html=_page(title, facts, rows, closing, company),
+        html=document_html(title, facts, rows, closing, sender=company),
     )
 
 

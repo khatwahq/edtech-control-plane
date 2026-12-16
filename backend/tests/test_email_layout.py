@@ -47,6 +47,9 @@ def test_a_labelled_panel_link_uses_its_label(panel):
         "https://panel.example.test.evil.example/x",  # a host that only starts like the panel's
         "Click https://panel.example.test/x now",  # not at the end of its line
         "http://panel.example.test/x",  # not https
+        "https://panel.example.test@evil.example/x",  # userinfo: the host is evil.example
+        "Click here https://panel.example.test/x",  # text before the URL without a "Label:" form
+        "(https://panel.example.test/x)",  # in brackets
     ],
 )
 def test_any_other_address_stays_plain_text(panel, line):
@@ -102,3 +105,14 @@ def test_a_staff_email_is_multipart_with_the_text_unchanged(panel):
     assert message.subject == "[Control Plane] Welcome" and message.body == body and message.to == [user.email]
     ((html, kind),) = message.alternatives
     assert kind == "text/html" and "Line one<br>Line two" in html and f"{panel}/enrol#token=a.b" in html
+
+
+def test_trailing_punctuation_is_not_part_of_the_link(panel):
+    html = layout.staff_html("Notice", f"Open it: {panel}/x.")
+    assert f'href="{panel}/x"' in html and ">Open it</a>" in html
+
+
+def test_a_long_or_colon_label_is_not_a_button(panel):
+    long_label = "x" * 61
+    assert "<a " not in layout.staff_html("Notice", f"{long_label}: {panel}/x")
+    assert "<a " not in layout.staff_html("Notice", f"Kind: a: {panel}/x")
