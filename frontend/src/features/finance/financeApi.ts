@@ -72,15 +72,18 @@ export interface Contract {
 /** The Settings' default commission terms: a model and any of its numbers (what is not set stays null). */
 export interface DefaultTerms {
   model: Exclude<CommissionModel, "tiered">;
-  rate_bp: number | null;
-  minimum_minor: number | null;
-  bands: Band[] | null;
+  /** The numbers are absent without clients.business_metrics (the Settings say `commission: "hidden"`). */
+  rate_bp?: number | null;
+  minimum_minor?: number | null;
+  bands?: Band[] | null;
   currency: string | null;
 }
 
 export type CountSource = "active_30d" | "students_total";
 
 export interface FinanceSettings {
+  /** "hidden": the reader lacks clients.business_metrics, so the default terms carry the model and currency only. */
+  commission: "shown" | "hidden";
   commission_terms: DefaultTerms | null;
   student_count_source: CountSource | null;
   payment_terms_days: number;

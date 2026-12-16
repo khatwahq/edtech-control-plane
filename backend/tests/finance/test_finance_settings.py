@@ -283,3 +283,106 @@ def test_student_band_terms_are_stored_with_their_bands(manager, clock):
     contract = create(manager, clock, make_client(), commission=given)
     stored = contract["versions"][0]["commission_terms"]
     assert stored["bands"] == BANDS and stored["rate_bp"] == 111 and stored["has_rate"] is True
+
+
+# --- the default terms' numbers come only with clients.business_metrics too (Supervisor, 16 Dec 00:05) --------------
+
+NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor")
+
+
+@pytest.mark.parametrize("perms", [{"finance.view": "all"}, {"finance.manage": "all"}])
+def test_without_business_metrics_the_default_numbers_are_left_out(manager, clock, perms):
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    reader = sign_in(clock, "settings.hidden@example.test", perms)
+    response = reader.get(URL)
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["commission"] == "hidden"
+    assert body["commission_terms"] == {"model": "student_band", "currency": "XXX"}
+    text = response.content.decode()
+    for key in NUMBERS:
+        assert f'"{key}"' not in text
+    for value in ("12345", "777", "10000"):
+        assert value not in text
+
+
+def test_with_business_metrics_the_default_numbers_are_there(manager, clock):
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    body = manager.get(URL).json()
+    assert body["commission"] == "shown" and body["commission_terms"] == DEFAULT
+    reader = sign_in(clock, "settings.sales@example.test", {"finance.view": "all", "clients.business_metrics": "all"})
+    assert reader.get(URL).json()["commission_terms"] == DEFAULT
+
+
+def test_a_writer_without_business_metrics_cannot_change_the_default_terms(manager, clock):
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    writer = sign_in(clock, "settings.writer@example.test", {"finance.manage": "all"})
+    for terms in (None, {"model": "student_band", "currency": "XXX"}, DEFAULT):
+        writer.step_up(clock, PURPOSE)
+        response = writer.send("patch", URL, {"version": finance_settings.current().version, "commission_terms": terms})
+        assert response.status_code == 403 and response.json()["code"] == "permission_denied", response.content
+    row = finance_settings.current()
+    assert row.version == 2 and row.commission_minimum_minor == 12_345 and row.commission_bands == BANDS
+    assert any(e.outcome == "refused" for e in events("finance.settings_changed"))
+
+
+def test_that_writer_still_saves_the_rest_and_the_answer_hides_the_numbers(manager, clock):
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    writer = sign_in(clock, "settings.writer@example.test", {"finance.manage": "all"})
+    writer.step_up(clock, PURPOSE)
+    response = writer.send("patch", URL, {"version": finance_settings.current().version, "payment_terms_days": 21})
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["commission"] == "hidden" and body["commission_terms"] == {"model": "student_band", "currency": "XXX"}
+    assert body["payment_terms_days"] == 21
+    row = finance_settings.current()
+    assert (
+        row.commission_minimum_minor == 12_345
+        and row.commission_bands == BANDS
+        and row.commission_model == "student_band"
+    )
+
+
+def test_a_new_version_still_copies_the_real_defaults_for_a_writer_without_business_metrics(manager, clock):
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    writer = sign_in(clock, "settings.writer@example.test", {"finance.manage": "all"})
+    writer.step_up(clock, "finance.contract")
+    body = {
+        "client": str(make_client().pk),
+        "number": "C-9",
+        "first_version": first_version(),
+        "commission_from_settings": True,
+    }
+    response = writer.send("post", CONTRACTS, body)
+    assert response.status_code == 201, response.content
+    stored = response.json()["versions"][0]["commission_terms"]
+    assert all(key not in stored for key in NUMBERS)  # the answer hides them
+    row = _terms_of(response.json()["id"], 1)  # the server copied the real ones
+    assert row.model == "student_band" and row.minimum_minor == 12_345 and row.bands == BANDS
+
+
+def test_malformed_terms_from_a_writer_without_business_metrics_are_an_audited_403_not_a_400(manager, clock):
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    writer = sign_in(clock, "settings.writer@example.test", {"finance.manage": "all"})
+    before = len([e for e in events("finance.settings_changed") if e.outcome == "refused"])
+    for terms in ("nonsense", {"model": "no-such-model", "bands": 5}, []):
+        response = writer.send("patch", URL, {"version": 2, "commission_terms": terms})
+        assert response.status_code == 403 and response.json()["code"] == "permission_denied", response.content
+    assert len([e for e in events("finance.settings_changed") if e.outcome == "refused"]) == before + 3
+
+
+def test_change_rechecks_business_metrics_under_the_lock(manager, clock):
+    from django.test import RequestFactory
+
+    from accounts.models import StaffUser
+    from finance.exceptions import Forbidden
+
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    writer = sign_in(clock, "settings.writer2@example.test", {"finance.manage": "all"})
+    user = StaffUser.objects.get(email="settings.writer2@example.test")  # guard: unscoped-ok: test
+    with pytest.raises(Forbidden):
+        finance_settings.change(
+            user, changes={"commission_terms": None}, version=2, request=RequestFactory().patch("/")
+        )
+    assert finance_settings.current().commission_minimum_minor == 12_345
+    assert writer  # the writer holds finance.manage, so only the terms check refused
