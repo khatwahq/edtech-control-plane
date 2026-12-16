@@ -1,0 +1,294 @@
+{
+  "all fields, logo and favicon uploaded": {
+    "slug": "example-co",
+    "values": {
+      "name_primary": "Example Co",
+      "name_accent": "Studio",
+      "legal_name": "Example Co LLC",
+      "legal_name_en": "Example Co LLC",
+      "color_primary": "#1f3a8a",
+      "color_secondary": "#3b5bdb",
+      "color_accent": "#f2b01e",
+      "font_body": "Cairo",
+      "font_display": "Cairo",
+      "phone": "+20 100 000 0001",
+      "whatsapp": "+20 100 000 0002",
+      "email": "hello@example.test",
+      "address": "1 Sample Street, Cairo",
+      "address_en": "1 Sample Street, Cairo",
+      "support_url": "https://example.test/help",
+      "facebook": "https://example.test/feed",
+      "instagram": "https://example.test/photos",
+      "youtube": "https://example.test/videos",
+      "tiktok": "https://example.test/clips",
+      "meta_title": "Example Co home",
+      "meta_description": "Find out more about Example Co.",
+      "admin_title": "Example Co staff",
+      "lang": "ar",
+      "currency_code": "EGP",
+      "currency_symbol": "ج.م",
+      "jurisdiction": "Egypt",
+      "jurisdiction_en": "Egypt",
+      "effective_date": "2026-12",
+      "team_name": "Example team",
+      "rights_year": "2026"
+    },
+    "names": {
+      "logo": "logo.png",
+      "favicon": "favicon.ico"
+    },
+    "brand": {
+      "schema": "edtech-brand/1",
+      "slug": "example-co",
+      "name": {
+        "primary": "Example Co",
+        "accent": "Studio"
+      },
+      "legalName": "Example Co LLC",
+      "legalNameEn": "Example Co LLC",
+      "contact": {
+        "phone": "+20 100 000 0001",
+        "email": "hello@example.test",
+        "address": "1 Sample Street, Cairo",
+        "addressEn": "1 Sample Street, Cairo",
+        "whatsapp": "+20 100 000 0002"
+      },
+      "social": {
+        "facebook": "https://example.test/feed",
+        "instagram": "https://example.test/photos",
+        "youtube": "https://example.test/videos",
+        "tiktok": "https://example.test/clips"
+      },
+      "supportUrl": "https://example.test/help",
+      "meta": {
+        "title": "Example Co home",
+        "description": "Find out more about Example Co.",
+        "adminTitle": "Example Co staff",
+        "lang": "ar",
+        "dir": "rtl"
+      },
+      "assets": {
+        "logoDark": "/logo.png",
+        "iconmark": "/logo.png",
+        "favicon": "/favicon.ico"
+      },
+      "colors": {
+        "primary": "#1f3a8a",
+        "secondary": "#3b5bdb",
+        "accent": "#f2b01e"
+      },
+      "fonts": {
+        "body": "\"Cairo\", sans-serif",
+        "display": "\"Cairo\", sans-serif",
+        "googleFontsHref": "https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap"
+      },
+      "currency": {
+        "code": "EGP",
+        "symbolAr": "ج.م"
+      },
+      "legal": {
+        "jurisdiction": "Egypt",
+        "effectiveDate": "2026-12",
+        "jurisdictionEn": "Egypt"
+      },
+      "copy": {
+        "teamName": "Example team",
+        "rightsYear": 2026
+      },
+      "apiOrigin": null
+    }
+  },
+  "english, odd font, no uploads, year not a number": {
+    "slug": "example-co",
+    "values": {
+      "name_primary": "Example Co",
+      "name_accent": "Studio",
+      "legal_name": "Example Co LLC",
+      "legal_name_en": "Example Co LLC",
+      "color_primary": "#1f3a8a",
+      "color_secondary": "#3b5bdb",
+      "color_accent": "#f2b01e",
+      "font_body": "Bad\"Font",
+      "font_display": "IBM Plex Sans Arabic",
+      "phone": "+20 100 000 0001",
+      "whatsapp": "+20 100 000 0002",
+      "email": "hello@example.test",
+      "address": "1 Sample Street, Cairo",
+      "address_en": "1 Sample Street, Cairo",
+      "support_url": "https://example.test/help",
+      "facebook": "https://example.test/feed",
+      "instagram": "https://example.test/photos",
+      "youtube": "https://example.test/videos",
+      "tiktok": "https://example.test/clips",
+      "meta_title": "Example Co home",
+      "meta_description": "Find out more about Example Co.",
+      "admin_title": "Example Co staff",
+      "lang": "en",
+      "currency_code": "EGP",
+      "currency_symbol": "ج.م",
+      "jurisdiction": "Egypt",
+      "jurisdiction_en": "Egypt",
+      "effective_date": "2026-12",
+      "team_name": "Example team",
+      "rights_year": "n/a"
+    },
+    "names": {},
+    "brand": {
+      "schema": "edtech-brand/1",
+      "slug": "example-co",
+      "name": {
+        "primary": "Example Co",
+        "accent": "Studio"
+      },
+      "legalName": "Example Co LLC",
+      "legalNameEn": "Example Co LLC",
+      "contact": {
+        "phone": "+20 100 000 0001",
+        "email": "hello@example.test",
+        "address": "1 Sample Street, Cairo",
+        "addressEn": "1 Sample Street, Cairo",
+        "whatsapp": "+20 100 000 0002"
+      },
+      "social": {
+        "facebook": "https://example.test/feed",
+        "instagram": "https://example.test/photos",
+        "youtube": "https://example.test/videos",
+        "tiktok": "https://example.test/clips"
+      },
+      "supportUrl": "https://example.test/help",
+      "meta": {
+        "title": "Example Co home",
+        "description": "Find out more about Example Co.",
+        "adminTitle": "Example Co staff",
+        "lang": "en",
+        "dir": "ltr"
+      },
+      "assets": {
+        "logoDark": "/logo.png",
+        "iconmark": "/logo.png",
+        "favicon": "/favicon.ico"
+      },
+      "colors": {
+        "primary": "#1f3a8a",
+        "secondary": "#3b5bdb",
+        "accent": "#f2b01e"
+      },
+      "fonts": {
+        "body": "Bad\"Font",
+        "display": "\"IBM Plex Sans Arabic\", sans-serif",
+        "googleFontsHref": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap"
+      },
+      "currency": {
+        "code": "EGP",
+        "symbolAr": "ج.م"
+      },
+      "legal": {
+        "jurisdiction": "Egypt",
+        "effectiveDate": "2026-12",
+        "jurisdictionEn": "Egypt"
+      },
+      "copy": {
+        "teamName": "Example team",
+        "rightsYear": "n/a"
+      },
+      "apiOrigin": null
+    }
+  },
+  "padded values, small mark only": {
+    "slug": "example-co",
+    "values": {
+      "name_primary": "  Padded  ",
+      "name_accent": "Studio",
+      "legal_name": "Example Co LLC",
+      "legal_name_en": "Example Co LLC",
+      "color_primary": "#1f3a8a",
+      "color_secondary": "#3b5bdb",
+      "color_accent": "#f2b01e",
+      "font_body": "Cairo",
+      "font_display": "Cairo",
+      "phone": "+20 100 000 0001",
+      "whatsapp": "+20 100 000 0002",
+      "email": "hello@example.test",
+      "address": "1 Sample Street, Cairo",
+      "address_en": "1 Sample Street, Cairo",
+      "support_url": "https://example.test/help",
+      "facebook": "",
+      "instagram": "https://example.test/photos",
+      "youtube": "https://example.test/videos",
+      "tiktok": "https://example.test/clips",
+      "meta_title": "Example Co home",
+      "meta_description": "Find out more about Example Co.",
+      "admin_title": "Example Co staff",
+      "lang": "ar",
+      "currency_code": "EGP",
+      "currency_symbol": "ج.م",
+      "jurisdiction": "Egypt",
+      "jurisdiction_en": "Egypt",
+      "effective_date": "2026-12",
+      "team_name": "Example team",
+      "rights_year": "2026"
+    },
+    "names": {
+      "iconmark": "iconmark.svg"
+    },
+    "brand": {
+      "schema": "edtech-brand/1",
+      "slug": "example-co",
+      "name": {
+        "primary": "Padded",
+        "accent": "Studio"
+      },
+      "legalName": "Example Co LLC",
+      "legalNameEn": "Example Co LLC",
+      "contact": {
+        "phone": "+20 100 000 0001",
+        "email": "hello@example.test",
+        "address": "1 Sample Street, Cairo",
+        "addressEn": "1 Sample Street, Cairo",
+        "whatsapp": "+20 100 000 0002"
+      },
+      "social": {
+        "instagram": "https://example.test/photos",
+        "youtube": "https://example.test/videos",
+        "tiktok": "https://example.test/clips"
+      },
+      "supportUrl": "https://example.test/help",
+      "meta": {
+        "title": "Example Co home",
+        "description": "Find out more about Example Co.",
+        "adminTitle": "Example Co staff",
+        "lang": "ar",
+        "dir": "rtl"
+      },
+      "assets": {
+        "logoDark": "/logo.png",
+        "iconmark": "/iconmark.svg",
+        "favicon": "/favicon.ico"
+      },
+      "colors": {
+        "primary": "#1f3a8a",
+        "secondary": "#3b5bdb",
+        "accent": "#f2b01e"
+      },
+      "fonts": {
+        "body": "\"Cairo\", sans-serif",
+        "display": "\"Cairo\", sans-serif",
+        "googleFontsHref": "https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap"
+      },
+      "currency": {
+        "code": "EGP",
+        "symbolAr": "ج.م"
+      },
+      "legal": {
+        "jurisdiction": "Egypt",
+        "effectiveDate": "2026-12",
+        "jurisdictionEn": "Egypt"
+      },
+      "copy": {
+        "teamName": "Example team",
+        "rightsYear": 2026
+      },
+      "apiOrigin": null
+    }
+  }
+}

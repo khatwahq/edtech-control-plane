@@ -118,6 +118,8 @@ http://:8090 {
 				}
 
 				reverse_proxy /api/* backend:8000
+				# W-1b: the platform's brand preview: Django serves it, with its own headers (releases/preview_views.py)
+				reverse_proxy /preview/* backend:8000
 				reverse_proxy spa:8080
 			}
 		}

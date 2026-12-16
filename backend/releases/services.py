@@ -29,7 +29,7 @@ from django.utils import timezone
 from audit import services as audit
 from rbac import services as rbac
 
-from . import github, server_scripts
+from . import github, preview_jobs, server_scripts
 from .exceptions import Conflict, CoolingDown, Forbidden, NotFound, PollFailed, StaleVersion, VersionRequired
 from .models import Release, ReleasePollState
 
@@ -253,3 +253,12 @@ def fetch_server_script(listing: server_scripts.Listed, name: str) -> bytes:
     content = github.fetch_file(listing.git_sha, server_scripts.PREFIX + name)
     server_scripts.check_file(listing, name, content)
     return content
+
+
+# --- the wizard's brand preview (W-1b) -------------------------------------------------------------------------
+
+
+def brand_preview_status() -> dict:
+    """The newest release whose brand preview is ready ({state, version, url}) or the reason there is none. For the
+    onboarding wizard (``onboarding.views``); it does its own permission check."""
+    return preview_jobs.status()

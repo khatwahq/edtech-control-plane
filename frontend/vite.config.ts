@@ -19,6 +19,8 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api/": { target: apiTarget, changeOrigin: false },
+      // W-1b: the platform's brand preview is served by Django too (the same origin as the page that frames it)
+      "/preview/": { target: apiTarget, changeOrigin: false },
     },
   },
   build: {

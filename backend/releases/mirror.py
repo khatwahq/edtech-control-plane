@@ -246,14 +246,8 @@ def _download(repo: str, headers: dict[str, str], asset_id: int, size: int, limi
     return body
 
 
-def fetch_release_pair(tag: str) -> Pair:
-    """The ``release.json`` asset of the release ``tag`` (at most :data:`MAX_RELEASE_JSON` bytes) and its
-    ``release.json.sig`` (at most :data:`MAX_SIGNATURE` bytes, or None when the release has none: an unsigned or older
-    release), both from ONE read of the release's asset listing, as GitHub serves them now."""
-    try:
-        repo, headers = github.repository(), github.request_headers()
-    except github.FetchError:
-        raise MirrorError("not_configured") from None
+def _release_assets(repo: str, headers: dict[str, str], tag: str) -> list:
+    """The asset listing of the published release ``tag`` (one read of GitHub's release record)."""
     if not isinstance(tag, str) or len(tag) > github.MAX_TAG or not github._TAG.fullmatch(tag):
         raise MirrorError("bad_tag")
     status, body, _ = _request(API_HOST, f"/repos/{repo}/releases/tags/{tag}", headers, MAX_RELEASE_BODY)
@@ -266,7 +260,18 @@ def fetch_release_pair(tag: str) -> Pair:
         raise MirrorError("bad_response")
     if release.get("tag_name") != tag or release.get("draft") is not False:
         raise MirrorError("bad_response")
-    assets = release["assets"]
+    return release["assets"]
+
+
+def fetch_release_pair(tag: str) -> Pair:
+    """The ``release.json`` asset of the release ``tag`` (at most :data:`MAX_RELEASE_JSON` bytes) and its
+    ``release.json.sig`` (at most :data:`MAX_SIGNATURE` bytes, or None when the release has none: an unsigned or older
+    release), both from ONE read of the release's asset listing, as GitHub serves them now."""
+    try:
+        repo, headers = github.repository(), github.request_headers()
+    except github.FetchError:
+        raise MirrorError("not_configured") from None
+    assets = _release_assets(repo, headers, tag)
     manifest = _one_asset(
         assets,
         RELEASE_JSON,
@@ -281,6 +286,22 @@ def fetch_release_pair(tag: str) -> Pair:
     release_json = _download(repo, headers, *manifest, MAX_RELEASE_JSON)
     signature = _download(repo, headers, *signed, MAX_SIGNATURE) if signed is not None else None
     return Pair(release_json, signature)
+
+
+def fetch_release_asset(tag: str, name: str, limit: int) -> bytes:
+    """One named asset of the release ``tag`` (W-1b: the brand preview's tarball), by the same path as the
+    ``release.json``: the listing, then the one redirect to the release-asset host. At most ``limit`` bytes; the
+    caller checks them against the signed size and sha256. ``MirrorError`` with a fixed code otherwise
+    (``asset_missing`` when the release has no such asset, ``asset_too_large`` when the listing says it is over)."""
+    try:
+        repo, headers = github.repository(), github.request_headers()
+    except github.FetchError:
+        raise MirrorError("not_configured") from None
+    assets = _release_assets(repo, headers, tag)
+    found = _one_asset(assets, name, limit, missing="asset_missing", bad="bad_response", too_large="asset_too_large")
+    if found is None:
+        raise MirrorError("asset_missing")
+    return _download(repo, headers, *found, limit)
 
 
 def _asset_redirect(location: str | None) -> tuple[str, str]:

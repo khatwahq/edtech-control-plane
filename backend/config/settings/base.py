@@ -113,6 +113,9 @@ SIGN_KEK = env_str("SIGN_KEK", "")
 # The onboarding wizard's "Create brand request" (opens the platform's pull request): OFF, and no setting turns it on in
 # W-1. It needs a GitHub token only the owner can make (INBOX_CP, QUESTIONS); nothing here reads or stores one.
 ONBOARDING_BRAND_REQUEST = False
+# W-1b: where the platform's brand-preview bundles are unpacked (releases.preview). The worker writes it, the backend
+# serves it read-only at /preview/ (a named volume in deploy/compose.prod.yml). Outside the repository by default.
+PREVIEW_DATA_DIR = env_str("PREVIEW_DATA_DIR", BASE_DIR / "preview-data")
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
 # finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
 # later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
@@ -218,8 +221,15 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
-CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+CONTENT_SECURITY_POLICY = "; ".join(
+    [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-src 'self'",  # W-1b: the Brand step frames /preview/ (same origin) and nothing else
+        "frame-ancestors 'none'",
+        "object-src 'none'",
+    ]
 )
 # HSTS is set in two steps (SECURITY_AND_PERMISSIONS.md §2): prod.py starts short and is raised by configuration.
 SECURE_HSTS_SECONDS = 0
@@ -277,6 +287,8 @@ CELERY_BEAT_SCHEDULE = {
     # the GHCR mirror (decision 34): a run the hard time limit killed (its own ending never ran) is failed with the
     # warning alert, and the run directories it left on the worker's tmpfs are removed
     "releases-mirror-sweep": {"task": "releases.tasks.mirror_sweep", "schedule": 5 * 60},
+    # W-1b: the platform's brand preview of a verified release is fetched and unpacked (releases.preview_jobs)
+    "releases-preview-sweep": {"task": "releases.tasks.preview_sweep", "schedule": 10 * 60},
     "accounts-announce-returned-permissions": {
         "task": "accounts.tasks.announce_returned_permissions",
         "schedule": 5 * 60,

@@ -1,8 +1,9 @@
-from django.urls import include, path
+from django.urls import include, path, re_path
 
 from core import views as core_views
 from finance import views as finance_views
 from monitoring import views as monitoring_views
+from releases import preview_views
 
 handler404 = "core.views.not_found"
 handler500 = "core.views.server_error"
@@ -21,6 +22,8 @@ urlpatterns = [
     path("api/", include("crm.urls")),
     path("api/", include("finance.urls")),
     path("api/", include("onboarding.urls")),
+    # W-1b: the platform's brand preview of a release (releases.preview_views): public files, nothing else served here
+    re_path(r"^preview/(?P<rest>.*)$", preview_views.serve, name="preview"),
     # the agent's reports (design/observability.md §5): served on the hooks host only (deploy/edge/Caddyfile)
     path("hooks/report/", monitoring_views.report, name="hooks-report"),
     # the signed monthly report (design/finance.md §2.1): the same host, token and source rule, its own path

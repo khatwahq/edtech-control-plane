@@ -4,7 +4,7 @@ from contextlib import suppress
 
 from celery import shared_task
 
-from . import mirror, mirroring, services
+from . import mirror, mirroring, preview_jobs, services
 from .exceptions import CoolingDown, NotFound, PollFailed
 
 
@@ -36,3 +36,17 @@ def mirror_sweep() -> None:
     """Beat, every 5 minutes: a mirror run killed by the hard time limit becomes ``failed`` with the warning alert,
     and the run directories such runs left on the worker's tmpfs are removed (releases.mirroring.sweep)."""
     mirroring.sweep()
+
+
+@shared_task(ignore_result=True, soft_time_limit=120, time_limit=180)
+def fetch_preview(release_id: str) -> None:
+    """The brand preview of one release (releases.preview_jobs): fetched, checked and unpacked on the ``worker`` (the
+    egress and the writable preview volume are there). The argument is the release id only; the outcome is a fixed code
+    on the release's preview record."""
+    preview_jobs.run(release_id)
+
+
+@shared_task(ignore_result=True)
+def preview_sweep() -> None:
+    """Beat, every 10 minutes: asks for the preview of verified releases that have no record and retries the failed."""
+    preview_jobs.request_missing()

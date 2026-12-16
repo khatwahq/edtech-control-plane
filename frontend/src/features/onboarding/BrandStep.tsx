@@ -1,5 +1,5 @@
 import { Check, ImageUp, Lock, Trash2 } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
@@ -9,10 +9,15 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
 import { BrandPreview } from "./BrandPreview";
+import { buildBrandJson } from "./buildBrandJson";
+import { PlatformPreview } from "./PlatformPreview";
+import { fieldOfProblem, type PreviewProblem } from "./previewProtocol";
+import { previewReason } from "./previewReasons";
+import { assetNames, usePreviewAssets } from "./usePreviewAssets";
 import { ASSET_SPECS, COLOUR_FIELDS, FONT_FIELDS, FONT_SUGGESTIONS, MORE_GROUPS, NAME_GROUP, HEX, LANGUAGES, type FieldSpec } from "./brandFields";
 import {
   type AssetRole, type BrandField, type OnboardingDetail, assetUrl, brandZipUrl, useFinishBrandMutation,
-  useRemoveAssetMutation, useSaveBrandMutation, useUploadAssetMutation,
+  useGetBrandPreviewQuery, useRemoveAssetMutation, useSaveBrandMutation, useUploadAssetMutation,
 } from "./onboardingApi";
 
 type Values = Record<BrandField, string>;
@@ -113,6 +118,16 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
   const [finish, finishing] = useFinishBrandMutation();
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [frameProblems, setFrameProblems] = useState<PreviewProblem[]>([]);
+  const fields = useRef<HTMLDivElement>(null);
+  const previewStatus = useGetBrandPreviewQuery(undefined, { refetchOnMountOrArgChange: true });
+  const previewUrl = previewStatus.data?.state === "ok" ? previewStatus.data.url : null;
+  // the preview follows every keystroke: brand.json is built here from the typed values, not fetched
+  const names = assetNames(detail.assets);
+  const namesKey = JSON.stringify(names);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `namesKey` is the content of `names`
+  const brandJson = useMemo(() => buildBrandJson(detail.client.slug, values, names), [detail.client.slug, values, namesKey]);
+  const previewAssets = usePreviewAssets(detail, previewUrl !== null);
   const dirty = (Object.keys(values) as BrandField[]).some((name) => values[name] !== detail.brand[name]);
   const done = Boolean(detail.brand_done);
   // a problem is shown for a field the person has not edited since the last save: a changed field is rechecked on save
@@ -120,11 +135,25 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
   for (const [name, list] of Object.entries(detail.problems)) {
     if (!(name in values) || values[name as BrandField] === detail.brand[name as BrandField]) problems[name] = list;
   }
+  // what the platform's own pages say is wrong, beside the field it belongs to (the server's sentence wins when it has one)
+  for (const item of frameProblems) {
+    const field = fieldOfProblem(item.path);
+    if (field && !problems[field]?.length) problems[field] = [`The preview cannot draw this: ${item.message}`];
+  }
   const busy = saving.isLoading || finishing.isLoading;
   const problemCount = Object.keys(detail.problems).length;
 
   const set = (name: BrandField) => (value: string) => { setNotice(null); setValues((current) => ({ ...current, [name]: value })); };
   const first = (name: string) => problems[name]?.[0];
+
+  /** "N fields need a look": the first field that needs attention gets the focus and scrolls into view. */
+  function focusFirstProblem() {
+    const target = fields.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
+    if (!target) return;
+    if (!target.matches("input, textarea, button, select")) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
 
   async function persist(): Promise<number | null> {
     setFailure(null);
@@ -155,6 +184,7 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
       setFailure(error.code === "brand_has_problems"
         ? "Some fields need a look before this step can be finished. They are marked below."
         : describeApiError(error));
+      if (error.code === "brand_has_problems") window.setTimeout(focusFirstProblem, 100);
       return;
     }
     setNotice("Brand step finished.");
@@ -162,7 +192,7 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
 
   return (
     <form onSubmit={(event) => void onSave(event)} aria-label="Brand" className="grid gap-6 lg:grid-cols-3">
-      <div className="min-w-0 space-y-6 lg:col-span-2">
+      <div ref={fields} className="min-w-0 space-y-6 lg:col-span-2">
         {done && !dirty && (
           <div role="status" className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm">
             <Check className="mt-0.5 h-5 w-5 shrink-0 text-green-600" aria-hidden="true" />
@@ -223,7 +253,11 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
         <div className="sticky bottom-0 z-10 -mx-1 space-y-2 border-t bg-white/95 px-1 py-4 backdrop-blur">
           {failure && <FormError message={failure} />}
           {!failure && problemCount > 0 && (
-            <p role="status" className="text-sm text-red-600">{problemCount === 1 ? "1 field needs a look." : `${problemCount} fields need a look.`}</p>
+            <p role="status" className="text-sm text-red-600">
+              <button type="button" onClick={focusFirstProblem} className="text-left underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2">
+                {problemCount === 1 ? "1 field needs a look." : `${problemCount} fields need a look.`}
+              </button>{" "}Click to go to the first one.
+            </p>
           )}
           {notice && !failure && <p role="status" className="text-sm text-green-700">{notice}</p>}
           <div className="flex flex-wrap items-center gap-3">
@@ -234,9 +268,24 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
         </div>
       </div>
 
-      <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
-        <BrandPreview primary={values.color_primary} accent={values.color_accent} namePrimary={values.name_primary} nameAccent={values.name_accent}
-          fontDisplay={values.font_display} surfaces={detail.preview} logoUrl={detail.assets.logo.present ? assetUrl(detail.id, "logo") : null} />
+      <aside className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start">
+        {previewUrl ? (
+          <PlatformPreview src={previewUrl} brand={brandJson} assets={previewAssets} onProblems={setFrameProblems} />
+        ) : (
+          <>
+            {previewStatus.data?.state === "none" && (
+              <div role="status" className="space-y-2 rounded-lg border bg-white p-4 text-sm">
+                <p className="font-medium">{previewReason(previewStatus.data.reason)}</p>
+                {previewStatus.data.reason !== "none" && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => void previewStatus.refetch()}>Check again</Button>
+                )}
+                <p className="text-muted-foreground">The headers below still show your colours. Everything else works as usual.</p>
+              </div>
+            )}
+            <BrandPreview primary={values.color_primary} accent={values.color_accent} namePrimary={values.name_primary} nameAccent={values.name_accent}
+              fontDisplay={values.font_display} surfaces={detail.preview} logoUrl={detail.assets.logo.present ? assetUrl(detail.id, "logo") : null} />
+          </>
+        )}
       </aside>
     </form>
   );

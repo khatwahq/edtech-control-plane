@@ -55,6 +55,8 @@ http://127.0.0.1:2080 {
 
 		# The API: straight to gunicorn. Caddy sets X-Forwarded-For (the peer), X-Forwarded-Proto and Host.
 		reverse_proxy /api/* backend:8000
+		# W-1b: the platform's brand preview: Django serves it, with its own headers (releases/preview_views.py)
+		reverse_proxy /preview/* backend:8000
 
 		# Everything else: the SPA image, which sets its own security headers.
 		reverse_proxy spa:8080

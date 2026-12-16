@@ -31,6 +31,9 @@ RUN rm -rf tests requirements/dev.* && python -m compileall -q . >/dev/null
 # The ssh-worker's mount point of the zot-auth volume (deploy/compose.prod.yml): an empty named volume takes this
 # directory's owner when it is first mounted, so the ssh-worker (the registry's one writer) can write there.
 RUN mkdir -p /var/lib/zot-auth && chown app:app /var/lib/zot-auth && chmod 0755 /var/lib/zot-auth
+# The brand preview's volume (W-1b; deploy/compose.prod.yml): the worker unpacks the platform's bundle here, the backend
+# serves it read-only at /preview/. Owned by app so a first-mounted empty volume is writable for the worker.
+RUN mkdir -p /var/lib/preview && chown app:app /var/lib/preview && chmod 0755 /var/lib/preview
 USER app
 EXPOSE 8000
 # Workers and the rest come from deploy/compose.prod.yml; this default is only a fallback.

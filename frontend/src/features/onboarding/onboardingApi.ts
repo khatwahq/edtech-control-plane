@@ -71,6 +71,9 @@ export interface OnboardingDetail extends OnboardingSummary {
   preview: { light_surface: string; dark_surface: string; header_text: string };
 }
 
+/** Which platform preview the Brand step can show: the newest release whose bundle the panel unpacked, or why none. */
+export type BrandPreviewStatus = { state: "ok"; version: string; url: string } | { state: "none"; reason: string };
+
 function onboardingPath(id: string): string {
   return `onboarding/${encodeURIComponent(id)}/`;
 }
@@ -96,6 +99,10 @@ const onboardingApi = api.injectEndpoints({
     getOnboardingClients: build.query<{ results: ClientChoice[] }, void>({
       query: () => "onboarding/clients/",
       providesTags: ["Onboarding"],
+    }),
+    getBrandPreview: build.query<BrandPreviewStatus, void>({
+      query: () => "onboarding/preview/",
+      extraOptions: { silent: true },
     }),
     getOnboarding: build.query<OnboardingDetail, string>({
       query: onboardingPath,
@@ -144,6 +151,7 @@ export const {
   useGetOnboardingsQuery,
   useGetOnboardingClientsQuery,
   useGetOnboardingQuery,
+  useGetBrandPreviewQuery,
   useStartOnboardingMutation,
   useSaveBrandMutation,
   useFinishBrandMutation,

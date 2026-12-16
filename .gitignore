@@ -32,3 +32,4 @@ deploy/.update.lock
 htpasswd
 htpasswd.*
 deploy/zot/*.generated.json
+backend/preview-data/

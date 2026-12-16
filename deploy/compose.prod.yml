@@ -54,6 +54,8 @@ x-backend-env: &backend_env
   EMAIL_USE_TLS: ${EMAIL_USE_TLS:-}
   DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
   RELEASES_GITHUB_REPO: ${RELEASES_GITHUB_REPO:-}
+  # W-1b: where the platform's brand preview is unpacked (the worker writes it, the backend serves it at /preview/)
+  PREVIEW_DATA_DIR: /var/lib/preview
   # GAP 4 (docs/design/prepare-server.md): the panel's address for the from= of a prepared server's edtech-ops key;
   # empty: "prepare a new server" is refused. The ssh-worker gets it too (below).
   REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
@@ -162,6 +164,8 @@ services:
         exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers "$${GUNICORN_WORKERS:-3}"
         --worker-tmp-dir /dev/shm --timeout 30 --graceful-timeout 20 --max-requests 2000 --max-requests-jitter 200
     networks: [web, data]
+    volumes:
+      - preview-data:/var/lib/preview:ro      # the platform's brand preview, served at /preview/ (read-only here)
     healthcheck:
       # Through Django: the Host and X-Forwarded-Proto the edge would send, so ALLOWED_HOSTS and the HTTPS redirect pass.
       # The Host is the panel's name only: DJANGO_ALLOWED_HOSTS also lists HOOKS_DOMAIN, after a comma.
@@ -211,6 +215,8 @@ services:
     # pkg-containers.githubusercontent.com, release-assets.githubusercontent.com; decision 34, D6).
     # registry: zot, to push the mirrored images.
     networks: [data, egress, registry]
+    volumes:
+      - preview-data:/var/lib/preview         # read-write: the worker fetches and unpacks the brand preview (W-1b)
     healthcheck:
       test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
       interval: 60s
@@ -429,6 +435,8 @@ networks:
 
 volumes:
   pgdata:
+  # The platform's brand preview bundles (W-1b), unpacked by the worker. Not backed up: fetched again from GitHub.
+  preview-data:
   edge_data:
   edge_config:
   # The registry's images. Not backed up (re-mirrored from GHCR; deploy/RESTORE.md).

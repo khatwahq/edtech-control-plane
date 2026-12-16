@@ -327,3 +327,40 @@ def accepted_rebuild_tags(release_id) -> dict[str, str]:
     accepted = ReleaseRebuild.objects.filter(release_id=release_id, state=ReleaseRebuild.State.ACCEPTED)
     rows = accepted.order_by("number").values_list("slug", "tag")
     return {f"edtech/edtech-{app}-{slug}": tag for slug, tag in rows for app in ("frontend", "dashboard")}
+
+
+class ReleasePreview(BaseModel):
+    """What the panel knows of one release's brand preview (W-1b; ``releases.preview``): written by the worker's task
+    only. ``ok``: unpacked and served at ``/preview/<tag>/``; ``none``: the release has no ``artifacts.brand_preview``;
+    ``refused``: the bundle broke a rule (``code`` says which; nothing was stored); ``failed``: the fetch did not work
+    (``code``; asked again later). ``code`` is a fixed code, never text from the network or the archive."""
+
+    class State(models.TextChoices):
+        OK = "ok"
+        NONE = "none"
+        REFUSED = "refused"
+        FAILED = "failed"
+
+    release = models.OneToOneField(Release, on_delete=models.PROTECT, related_name="preview")
+    state = models.CharField(max_length=8, choices=State.choices)
+    code = models.CharField(max_length=24, blank=True, default="")
+    sha256 = models.CharField(max_length=64, blank=True, default="")  # of the archive; the bundle's directory name
+    archive_size = models.PositiveIntegerField(default=0)
+    files = models.PositiveSmallIntegerField(default=0)
+    unpacked_bytes = models.PositiveIntegerField(default=0)
+
+    objects = ScopedManager.from_queryset(ReleaseQuerySet)()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(state__in=["ok", "none", "refused", "failed"]), name="releases_preview_state_fixed"
+            ),
+            models.CheckConstraint(
+                condition=Q(sha256="") | Q(sha256__regex=SHA256_PATTERN), name="releases_preview_sha256_hex64"
+            ),
+            models.CheckConstraint(condition=~Q(state="ok") | ~Q(sha256=""), name="releases_preview_ok_has_sha256"),
+        ]
+
+    def __str__(self) -> str:
+        return f"Release preview {self.pk}"

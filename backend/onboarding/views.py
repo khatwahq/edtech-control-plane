@@ -3,6 +3,7 @@
 | route | method | what |
 | ``/api/onboarding/`` | GET, POST | the onboardings in progress; start one for a client |
 | ``/api/onboarding/clients/`` | GET | the clients that have no onboarding yet |
+| ``/api/onboarding/preview/`` | GET | the newest platform preview that is ready, or why there is none |
 | ``/api/onboarding/<id>/`` | GET | the steps, the Brand step's values and problems, the uploads |
 | ``/api/onboarding/<id>/brand/`` | PUT | save the typed values (the draft may be incomplete) |
 | ``/api/onboarding/<id>/brand/finish/`` | POST | finish the step (refused while a field has a problem) |
@@ -22,6 +23,7 @@ from rest_framework.views import APIView
 from core.querysets import ALL
 from fleet.models import Client
 from rbac import services as rbac
+from releases import services as releases
 
 from . import brand_form, services
 from .exceptions import Invalid, NotFound, StaleVersion
@@ -148,6 +150,15 @@ class ClientChoicesView(_View):
         return _no_store(
             Response({"results": [{"id": str(c["id"]), "name": c["name"], "slug": c["slug"]} for c in clients]})
         )
+
+
+class PreviewView(_View):
+    """Which platform preview the Brand step shows: the newest release whose bundle the panel unpacked (state ``ok``),
+    else the reason in a fixed word (the page turns it into a sentence). Asking also queues the fetch for a release
+    the panel has not looked at yet, so the first visit after a release starts it."""
+
+    def get(self, request):
+        return _no_store(Response(releases.brand_preview_status()))
 
 
 class OnboardingDetailView(_View):
