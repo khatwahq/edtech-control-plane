@@ -612,9 +612,7 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
         if ops_key is None:
             raise RemoteRefused("no_key")
         try:
-            if step == RemoteAction.PREPARE_BASELINE:
-                if actions.BASELINE_SCRIPT not in files:
-                    raise RemoteRefused("baseline_missing")
+            if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
                 command = actions.prepare_baseline_command()
             else:
                 command = actions.prepare_command(target.slug, str(getattr(settings, "REMOTE_PREPARE_FROM", "") or ""))

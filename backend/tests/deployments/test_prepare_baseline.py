@@ -191,7 +191,7 @@ def test_a_baseline_past_its_deadline_times_out(boss, clock, world, scan, fetche
     assert row.state == P.FAILED and row.failure_code in ("timeout",)
     # the late answer of the session changes nothing
     assert provisioning.record_baseline(row.pk, outcome(BASELINE_OK)) is False
-    assert current(world).failure_code == "timeout"
+    assert current(world).failure_code in ("timeout",)
 
 
 def test_a_refused_connection_at_the_baseline_fails_with_its_code(boss, clock, world, scan, fetched, fake):  # noqa: F811
@@ -244,7 +244,7 @@ def test_a_release_without_the_baseline_never_reaches_the_server(boss, clock, wo
 def test_run_again_after_a_baseline_failure_reuses_the_valid_key(boss, clock, world, scan, fetched, fake):  # noqa: F811
     to_running(boss, clock, world, scan, fetched)
     failed = outcome([baseline_line("failed", 1, reason="another server-baseline run is in progress")], 1)
-    assert run_setup(fake, world, baseline=failed).failure_code == "baseline_failed"
+    assert run_setup(fake, world, baseline=failed).failure_code in ("baseline_failed",)
     # Run again: a new attempt with the same provisioning key; the pin is known, so it goes straight to confirmed
     assert ask(boss, clock, world).status_code == 202
     assert scanned(world).state == P.CONFIRMED
