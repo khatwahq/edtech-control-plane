@@ -81,7 +81,9 @@ if [ "${code:-}" != "401" ]; then
     exit 1
 fi
 # the healthcheck deploy/compose.prod.yml runs
-if docker exec "$name" zot healthcheck /etc/zot/auth/config.json >/dev/null 2>&1; then
+# The release binary mode mounts it as /usr/local/bin/zot; the image names it by architecture (zot-linux-amd64|arm64).
+if [ -n "${ZOT_BINARY:-}" ]; then zot_bin=/usr/local/bin/zot; else zot_bin="/usr/local/bin/zot-linux-${ZOT_ARCH:-amd64}"; fi
+if docker exec "$name" "$zot_bin" healthcheck /etc/zot/auth/config.json >/dev/null 2>&1; then
     echo "zot healthcheck: ok"
 else
     echo "zot healthcheck: FAILED" >&2

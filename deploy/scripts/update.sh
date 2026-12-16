@@ -129,10 +129,19 @@ main() {
 
     echo "== 3/8 checkout"
     # "$commit^{commit}" names the commit object itself: `git checkout <name>` would prefer a local branch called <name>.
-    git -C "$repo" checkout --quiet --detach "$commit^{commit}" \
+    # umask 022 for the checkout only: under the script's 077 the files came out 0600 and the image's `COPY . .` could
+    # not read them (rehearsal BUG-2: PermissionError on config/settings/base.py, exit 9).
+    (umask 022 && git -C "$repo" checkout --quiet --detach "$commit^{commit}") \
         || finish 5 "STOPPED at the checkout: run git status and ask for help"
     [ "$(git -C "$repo" rev-parse HEAD)" = "$commit" ] \
         || finish 5 "STOPPED at the checkout: HEAD is not $commit; nothing was built; run git status and ask for help"
+    # Every tracked file readable and every tracked folder enterable by the image build, whatever umask wrote them: an
+    # older update.sh (077) may already have left them 0600/0700, and a checkout that changes nothing never rewrites
+    # them (rehearsal BUG-2). Untracked files (deploy/.env, backups) are not touched.
+    (cd "$repo" && git ls-files | sed 's|^|./|' | tr '\n' '\0' | xargs -0 -r chmod go+r \
+        && git ls-files | awk -F/ '{p="."; for (i = 1; i < NF; i++) { p = p "/" $i; print p }}' | sort -u \
+            | tr '\n' '\0' | xargs -0 -r chmod go+rx) \
+        || finish 5 "STOPPED at the checkout: could not make the checked-out files readable; ask for help"
     git -C "$repo" log -1 --format='%H %s'
 
     echo "== 4/8 check-env"
@@ -140,7 +149,9 @@ main() {
         || finish 6 "STOPPED at check-env: fix the FIX lines in deploy/.env, then run this again; services and database unchanged"
 
     echo "== 5/8 build"
-    compose build || finish 7 "STOPPED at the build: the old services still run; the database is unchanged"
+    # --profile tools: the one-shot `migrate` service has its own image; without the profile it stayed the old one and
+    # step 6 found "No migrations to apply" (rehearsal BUG-3).
+    compose --profile tools build || finish 7 "STOPPED at the build: the old services still run; the database is unchanged"
 
     echo "== 6/8 migrate"
     compose run --rm migrate || finish 8 "STOPPED at migrate: the old services still run; ask for help before trying again"
