@@ -81,7 +81,7 @@ if [ "${code:-}" != "401" ]; then
     exit 1
 fi
 # the healthcheck deploy/compose.prod.yml runs
-if docker exec "$name" zot healthcheck /etc/zot/auth/config.json >/dev/null 2>&1; then
+if docker exec "$name" "/usr/local/bin/zot-linux-${ZOT_ARCH:-amd64}" healthcheck /etc/zot/auth/config.json >/dev/null 2>&1; then
     echo "zot healthcheck: ok"
 else
     echo "zot healthcheck: FAILED" >&2

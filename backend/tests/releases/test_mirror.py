@@ -1146,3 +1146,19 @@ def _now():
     from django.utils import timezone
 
     return timezone.now()
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        b"reading manifest: manifest unknown",
+        b"name unknown: repository name not known to registry",
+        b"reading manifest latest in reg/edtech/new: repository name not known to registry",  # skopeo 1.18, BUG-5
+    ],
+)
+def test_a_target_the_registry_never_stored_reads_as_absent(stderr):
+    assert mirror._ABSENT.search(stderr)
+
+
+def test_a_real_read_failure_is_not_absent():
+    assert not mirror._ABSENT.search(b"unauthorized: authentication required")

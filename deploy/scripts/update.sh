@@ -129,7 +129,9 @@ main() {
 
     echo "== 3/8 checkout"
     # "$commit^{commit}" names the commit object itself: `git checkout <name>` would prefer a local branch called <name>.
-    git -C "$repo" checkout --quiet --detach "$commit^{commit}" \
+    # umask 022 for the checkout only: under the script's 077 the files came out 0600 and the image's `COPY . .` could
+    # not read them (rehearsal BUG-2: PermissionError on config/settings/base.py, exit 9).
+    (umask 022 && git -C "$repo" checkout --quiet --detach "$commit^{commit}") \
         || finish 5 "STOPPED at the checkout: run git status and ask for help"
     [ "$(git -C "$repo" rev-parse HEAD)" = "$commit" ] \
         || finish 5 "STOPPED at the checkout: HEAD is not $commit; nothing was built; run git status and ask for help"
@@ -140,7 +142,9 @@ main() {
         || finish 6 "STOPPED at check-env: fix the FIX lines in deploy/.env, then run this again; services and database unchanged"
 
     echo "== 5/8 build"
-    compose build || finish 7 "STOPPED at the build: the old services still run; the database is unchanged"
+    # --profile tools: the one-shot `migrate` service has its own image; without the profile it stayed the old one and
+    # step 6 found "No migrations to apply" (rehearsal BUG-3).
+    compose --profile tools build || finish 7 "STOPPED at the build: the old services still run; the database is unchanged"
 
     echo "== 6/8 migrate"
     compose run --rm migrate || finish 8 "STOPPED at migrate: the old services still run; ask for help before trying again"
