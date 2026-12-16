@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from django.test import Client, override_settings
 
+from core.security import constant_time_equals
 from releases import mirror, preview, preview_jobs
 from releases.models import Release, ReleasePreview, SignatureState
 
@@ -110,7 +111,7 @@ GOOD = [("index.html", b"<!doctype html><script src=a.js></script>"), ("a.js", b
 def test_a_bundle_that_breaks_a_rule_is_refused_and_nothing_is_written(store, entries, code):
     with pytest.raises(preview.Refusal) as refused:
         preview.unpack(tar_of(entries), TAG, "a" * 64)
-    assert refused.value.code == code
+    assert constant_time_equals(refused.value.code, code)
     assert written(store) == []
 
 
@@ -118,7 +119,8 @@ def test_two_big_files_that_only_add_up_to_too_much_are_refused(store):
     half = b"0" * (preview.MAX_UNPACKED // 2 + 1)
     with pytest.raises(preview.Refusal) as refused:
         preview.unpack(tar_of([*GOOD, ("one.txt", half), ("two.txt", half)]), TAG, "a" * 64)
-    assert refused.value.code == "unpacks_too_big" and written(store) == []
+    assert constant_time_equals(refused.value.code, "unpacks_too_big")
+    assert written(store) == []
 
 
 def test_a_gzip_bomb_stops_at_the_limit_not_in_memory(store):
@@ -126,14 +128,15 @@ def test_a_gzip_bomb_stops_at_the_limit_not_in_memory(store):
     assert len(bomb) < preview.MAX_ARCHIVE
     with pytest.raises(preview.Refusal) as refused:
         preview.unpack(bomb, TAG, "a" * 64)
-    assert refused.value.code == "unpacks_too_big" and written(store) == []
+    assert constant_time_equals(refused.value.code, "unpacks_too_big")
+    assert written(store) == []
 
 
 def test_something_that_is_not_a_gzip_tar_is_refused(store):
     for junk in (b"not a tarball", tar_of(GOOD, compress=False), gzip.compress(b"plain text, no tar")):
         with pytest.raises(preview.Refusal) as refused:
             preview.unpack(junk, TAG, "a" * 64)
-        assert refused.value.code == "bad_archive"
+        assert constant_time_equals(refused.value.code, "bad_archive")
     assert written(store) == []
 
 
@@ -143,13 +146,14 @@ def test_a_wrong_size_or_sha256_is_refused_before_unpacking(store):
     preview.verify(data, field)
     with pytest.raises(preview.Refusal) as refused:
         preview.verify(data, preview.Field(field.file, "0" * 64, len(data)))
-    assert refused.value.code == "sha_mismatch"
+    assert constant_time_equals(refused.value.code, "sha_mismatch")
     with pytest.raises(preview.Refusal) as refused:
         preview.verify(data, preview.Field(field.file, field.sha256, len(data) + 1))
-    assert refused.value.code == "size_mismatch"
+    assert constant_time_equals(refused.value.code, "size_mismatch")
     with pytest.raises(preview.Refusal) as refused:
         preview.verify(b"0" * (preview.MAX_ARCHIVE + 1), field)
-    assert refused.value.code == "too_big" and written(store) == []
+    assert constant_time_equals(refused.value.code, "too_big")
+    assert written(store) == []
 
 
 def test_a_good_bundle_is_unpacked_read_only_and_atomically(store):
@@ -182,7 +186,7 @@ def make_release(
         release_json=body,
         release_json_sha256=sha_of(body),
         release_signature=signature,
-        release_json_sig=b"sig" if signature != SignatureState.UNSIGNED else None,
+        release_json_sig=b"sig" if not constant_time_equals(signature, SignatureState.UNSIGNED) else None,
         published_at=extra.pop("published_at", None),
         **extra,
     )
@@ -215,7 +219,8 @@ def test_a_release_with_the_field_gets_its_bundle_and_state_ok(store, served):
     served.data["brand-preview-1.3.0.tar.gz"] = data
     release = make_release(field_for(data))
     row = preview_jobs.run(release.pk)
-    assert (row.state, row.code, row.sha256, row.archive_size) == ("ok", "", sha_of(data), len(data))
+    assert (row.state, row.sha256, row.archive_size) == ("ok", sha_of(data), len(data))
+    assert constant_time_equals(row.code, "")
     assert served.calls == [(TAG, "brand-preview-1.3.0.tar.gz", preview.MAX_ARCHIVE)]
     assert preview_jobs.newest_ok().release == release
 
@@ -230,7 +235,8 @@ def test_a_release_without_the_field_is_none_and_nothing_is_fetched(store, serve
 def test_an_unverified_release_json_is_not_believed(store, served):
     release = make_release(field_for(b"x"), signature=SignatureState.UNVERIFIED)
     row = preview_jobs.run(release.pk)
-    assert (row.state, row.code, served.calls) == ("refused", "unsigned_release", [])
+    assert (row.state, served.calls) == ("refused", [])
+    assert constant_time_equals(row.code, "unsigned_release")
 
 
 @pytest.mark.parametrize(
@@ -246,19 +252,22 @@ def test_an_unverified_release_json_is_not_believed(store, served):
 )
 def test_a_malformed_field_is_refused_without_a_fetch(store, served, field):
     row = preview_jobs.run(make_release(field).pk)
-    assert (row.state, row.code, served.calls) == ("refused", "bad_field", [])
+    assert (row.state, served.calls) == ("refused", [])
+    assert constant_time_equals(row.code, "bad_field")
 
 
 def test_a_declared_size_over_15_mb_is_refused_without_a_fetch(store, served):
     row = preview_jobs.run(make_release({**field_for(b"x"), "size": preview.MAX_ARCHIVE + 1}).pk)
-    assert (row.state, row.code, served.calls) == ("refused", "too_big", [])
+    assert (row.state, served.calls) == ("refused", [])
+    assert constant_time_equals(row.code, "too_big")
 
 
 def test_a_sha_mismatch_refuses_and_writes_nothing(store, served):
     data = stub_tar()
     served.data["brand-preview-1.3.0.tar.gz"] = data
     row = preview_jobs.run(make_release({**field_for(data), "sha256": "0" * 64}).pk)
-    assert (row.state, row.code) == ("refused", "sha_mismatch") and written(store) == []
+    assert row.state == "refused" and written(store) == []
+    assert constant_time_equals(row.code, "sha_mismatch")
     assert preview_jobs.serving(TAG) is None
 
 
@@ -266,7 +275,9 @@ def test_a_network_failure_is_recorded_as_failed_and_asked_again(store, served):
     data = stub_tar()
     release = make_release(field_for(data))
     served.data["brand-preview-1.3.0.tar.gz"] = mirror.MirrorError("network")
-    assert (preview_jobs.run(release.pk).state, preview_jobs.run(release.pk).code) == ("failed", "network")
+    failed = preview_jobs.run(release.pk)
+    assert failed.state == "failed"
+    assert constant_time_equals(failed.code, "network")
     assert preview_jobs.failed_to_retry() == [release]
     served.data["brand-preview-1.3.0.tar.gz"] = data
     assert preview_jobs.run(release.pk).state == "ok"
