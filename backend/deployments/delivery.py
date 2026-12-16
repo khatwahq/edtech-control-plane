@@ -283,6 +283,8 @@ def check_delivery(client: Client, server: Server, *, delivery: FeatureDelivery 
     active = FeatureDelivery.objects.filter(server=server, state__in=FeatureDelivery.ACTIVE)
     if (active.exclude(pk=delivery.pk) if delivery is not None else active).exists():
         prechecks.refuse("server_busy")
+    if prechecks.endpoints_busy(server):  # GAP 15: a panel-endpoints job of the server
+        prechecks.refuse("server_busy")
 
 
 def _confirmed_on(file: FeatureFile) -> set:

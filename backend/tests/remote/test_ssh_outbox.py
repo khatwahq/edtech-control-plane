@@ -21,7 +21,7 @@ from fleet import services as fleet
 from fleet.models import Server, ServerCredential, SshEvent
 from notifications import services as alerts
 from notifications.models import Alert, Notification
-from remote import prepare_jobs, transport
+from remote import endpoint_jobs, prepare_jobs, transport
 from remote import services as remote
 from remote.actions import BootstrapMode
 from tests.fleet.conftest import make_server, sign_in
@@ -80,6 +80,13 @@ def test_every_ssh_worker_path_runs_without_data_kek_and_records_nothing_itself(
     prepare_jobs.run(str(kept.pk))
     fake.outcome = transport.Outcome(1, ["setup: missing docker"], False, 5)
     prepare_jobs.run(str(failing.pk))
+    # GAP 15: a panel-endpoints update the server refused (exit 2): its end goes through the outbox, with its alert
+    job = _endpoints_queued(owner, server, settings)
+    fake.outcome = transport.Outcome(2, ['{"step":"panel-endpoints","action":"set","status":"refused",'
+                                         '"registry_host":null,"hooks_base_url":null,"report_url":null,'
+                                         '"monthly_url":null,"retagged":0,"untagged":0,"agent":"not_run",'
+                                         '"backup":null,"exit_code":2}'], False, 5)  # fmt: skip
+    endpoint_jobs.update(str(job.pk))
     fake.raises = transport.HostKeyRefused(OTHER_PIN)
     _refused(lambda: remote.dry_run(server.pk, release.pk), "host_key_mismatch")
 
@@ -93,10 +100,26 @@ def test_every_ssh_worker_path_runs_without_data_kek_and_records_nothing_itself(
     recorded = list(AuditEvent.objects.order_by("seq").values_list("action", flat=True))[before[0] :]
     # one event each, in the order they happened (the alert's own "alert.opened" comes with the mismatch)
     assert [action for action in recorded if action in SshEvent.Action.values] == pending
-    assert recorded.count("alert.opened") == 3  # the mismatch, the key left on a server, the failed prepare
+    # the mismatch, the key left on a server, the failed prepare, the failed endpoints update
+    assert recorded.count("alert.opened") == 4
     assert Alert.objects.filter(kind="server.host_key_mismatch", severity="critical").count() == 1
     assert Alert.objects.filter(kind="server.prepare_root_key_left", severity="critical").count() == 1
     assert Alert.objects.filter(kind="server.prepare_failed", severity="warning").count() == 1
+    assert Alert.objects.filter(kind="server.endpoints_failed", severity="warning").count() == 1
+
+
+def _endpoints_queued(owner, server, settings):
+    """A GAP 15 panel-endpoints update, queued with the panel's own (made-up) values."""
+    from deployments.models import EndpointsJob
+
+    settings.PANEL_REGISTRY_HOST, settings.PANEL_HOOKS_BASE_URL = (
+        "registry.cp.example.com/edtech",
+        "https://hooks.cp.example.com",
+    )
+    return EndpointsJob.objects.create(  # guard: unscoped-ok: test
+        server=server, client=server.client, action="set", requested_by=owner,
+        registry_host=settings.PANEL_REGISTRY_HOST, hooks_base_url=settings.PANEL_HOOKS_BASE_URL,
+    )  # fmt: skip
 
 
 def _prepare_running(owner, label):

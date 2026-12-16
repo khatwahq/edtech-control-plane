@@ -7,6 +7,7 @@
     "server": {"from": "servers/?search=demo-", "field": "id"},
     "status_server": {"from": "servers/?search=demo-bluebird-1", "field": "id"},
     "prepare_server": {"from": "servers/?search=sample-srv-07", "field": "id"},
+    "endpoints_server": {"from": "servers/?search=sample-srv-03", "field": "id"},
     "deployment": {"from": "deployments/", "field": "id"},
     "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"},
     "converted_prospect": {"from": "crm/prospects/?stage=converted&search=Sample Prospect 19", "field": "id"},
@@ -43,7 +44,8 @@
       "api": ["servers/"],
       "tabs": {
         "details": {"page": "/servers?server={server}", "api": ["servers/{server}/"]},
-        "prepare": {"page": "/servers?server={prepare_server}", "note": "the Owner's Prepare server dialog (GAP 4): a planned server with an address and no host key; the seed makes no SSH key (host command only), so the dialog opens on the key to add", "api": [{"path": "servers/{prepare_server}/prepare/", "check": ["server.address", "host_commands.provisioning_key"]}]}
+        "prepare": {"page": "/servers?server={prepare_server}", "note": "the Owner's Prepare server dialog (GAP 4): a planned server with an address and no host key; the seed makes no SSH key (host command only), so the dialog opens on the key to add", "api": [{"path": "servers/{prepare_server}/prepare/", "check": ["server.address", "host_commands.provisioning_key"]}]},
+        "endpoints": {"page": "/servers?server={endpoints_server}", "note": "the Owner's Panel endpoints section (GAP 15): a server in service read once (made up) and found pointing at another panel", "api": [{"path": "servers/{endpoints_server}/endpoints/", "check": ["current.registry_host", "current.hooks_base_url", "latest.id"]}]}
       }
     },
     "/fleet/status": {"page": "/fleet/status", "api": [{"path": "monitoring/fleet/", "check": ["results", "summary.servers"]}]},

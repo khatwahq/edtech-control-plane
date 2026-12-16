@@ -48,7 +48,11 @@ import { ServerEditor } from "./ServerForm";
 import { BusinessSource } from "./BusinessSource";
 import { ReportTokens } from "./ReportTokens";
 import { CostEditor, EndMaintenance, StartMaintenance } from "./ServerOps";
+import { PanelEndpoints } from "./PanelEndpoints";
 import { PrepareServer } from "./PrepareServer";
+
+/** Servers that may hold panel endpoints (deployments.prechecks.IN_SERVICE). */
+const IN_SERVICE = ["provisioned", "ready", "maintenance"];
 
 const FILTERS = [
   "search",
@@ -361,6 +365,16 @@ function ServerSheet({
                   the folders and the deploy tools. Then the panel removes its own root key.
                 </p>
                 <PrepareServer server={server} />
+              </section>
+            )}
+            {isOwner(me) && open && server.client && !server.archived_at && IN_SERVICE.includes(server.status) && (
+              <section aria-labelledby="endpoints-heading" className="space-y-2 border-t border-border pt-4">
+                <h3 id="endpoints-heading" className="text-base font-semibold text-gray-900">Panel endpoints</h3>
+                <p className="text-xs text-gray-500">
+                  Owners only. Where this server pulls its images from and where its reporting agent reports to. After
+                  the panel moves, point every server at it from here.
+                </p>
+                <PanelEndpoints serverId={server.id} />
               </section>
             )}
             <InstalledSection server={server} canManage={canManage} />
