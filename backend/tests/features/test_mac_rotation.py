@@ -538,3 +538,65 @@ def test_no_private_key_or_rotation_bytes_reach_the_audit_log_or_the_api(boss, c
         assert signature not in text and payload not in text and private_text not in text
         assert "PRIVATE" not in text
     assert SigningKey.objects.get(state="external").private_ciphertext is None
+
+
+# --- the review's findings --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", ["bad_signature", "wrong_client", "not_panel_key", "expired"])
+def test_a_refused_check_leaves_its_audit_row(boss, clock, active, mac, place, case):
+    """The screen stops at /check/ for a forged or wrong upload: the refusal is still in the audit log."""
+    _refused(check(boss, place, _bad_upload(mac, active, place, case)), case)
+    (event,) = events("features.mac_rotation_checked")
+    assert event.outcome == "refused" and event.details == {"refusal": case}
+    assert not events("features.mac_rotation_requested")
+
+
+def test_a_passed_check_is_audited_with_its_sha256_and_fingerprints_never_its_bytes(boss, clock, active, mac, place):
+    raw = rotation(mac)
+    assert check(boss, place, raw).status_code == 200
+    (event,) = events("features.mac_rotation_checked")
+    assert event.outcome == "success"
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert event.details == {"sha256": hashlib.sha256(raw).hexdigest(), "new_fingerprint": active.fingerprint,
+                             "old_fingerprint": signer.fingerprint_of(mac.public_key().public_bytes_raw())}  # fmt: skip
+
+
+def test_a_revived_request_ends_its_rotation_too(boss, clock, active, mac, place, monkeypatch):
+    row = _requested(boss, clock, place, mac)
+    signer.sign(row.request_id)
+    MacRotation.objects.filter(pk=row.pk).update(content=bytes(row.content).replace(b'"format"', b'"Format"'))
+    later(monkeypatch, 61)
+    assert signer.sign(row.request_id) == "refused"
+    # web may write any row: the request back to waiting, its rotation back to held
+    SigningRequest.objects.filter(pk=row.request_id).update(state="pending")
+    MacRotation.objects.filter(pk=row.pk).update(state="held")
+    signer.sign(row.request_id)
+    assert SigningRequest.objects.get(pk=row.request_id).state == "refused"
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert MacRotation.objects.get(pk=row.pk).state == "refused"
+
+
+def test_the_module_list_the_owner_confirmed_is_the_one_signed_or_nothing(boss, clock, active, mac, place, monkeypatch):
+    row = _requested(boss, clock, place, mac)
+    assert signer.sign(row.request_id) == "held"
+    shown = list(SigningRequest.objects.get(pk=row.request_id).features)
+    monkeypatch.setattr(signer, "every_module", lambda: [*shown, "a_new_module"])  # the catalog changed meanwhile
+    later(monkeypatch, 61)
+    assert signer.sign(row.request_id) == "refused"
+    assert SigningRequest.objects.get(pk=row.request_id).refusal == "modules_changed"
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert not FeatureFile.objects.exists() and MacRotation.objects.get().state == "refused"
+
+
+def test_mac_retired_counts_a_server_not_yet_in_service(active, mac, place):
+    file = _file(place, state="confirmed")
+    for server in Server.objects.filter(client=place):
+        FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
+            file=file, client=place, server=server, trigger="manual", state="confirmed"
+        )
+    other = make_client(slug="client-b", domain="client-b.example.com")
+    make_server(client=other, status="planned")  # may have been installed with a Mac-signed file
+    with pytest.raises(CommandError) as refused:
+        call_command("features_key", "mac-retired", _mac_fingerprint(mac))
+    assert "client-b" in str(refused.value) and "client-a" not in str(refused.value)

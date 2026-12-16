@@ -597,3 +597,25 @@ describe("Moving a client to the panel's key (GAP 7)", () => {
     expect(STEP_UP_LABELS["features.mac_rotation"]).toBe("Move a client from the Mac key to the panel's key");
   });
 });
+
+describe("A partly done move (GAP 7)", () => {
+  it("says which servers keep the Mac key, and offers an ordinary file only to the others", async () => {
+    const user = userEvent.setup();
+    const deliveries: Deliveries = {
+      servers: [{ id: "s1", label: "app-1", status: "ready", reported: null, on_mac_key: false },
+        { id: "s2", label: "app-2", status: "ready", reported: null, on_mac_key: true }],
+      confirmed: null,
+      results: [],
+    };
+    renderApp("/clients", OWNER_SIGNER, serve([], [{ ...FILE, version: 1765200000 }], (_request, url) =>
+      url.pathname === "/api/clients/c1/features/mac-rotation/" ? Response.json({ results: [{ ...ROTATION, state: "partial" }] }) : undefined, deliveries));
+    const panel = await openTab(user);
+    const status = within(await panel.findByRole("region", { name: "Move to the panel's key" }));
+    expect(status.getByText("Partly done: some servers still on the Mac key")).toBeVisible();
+    expect(panel.getByRole("button", { name: "Move to the panel's key" })).toBeVisible(); // a new rotation for app-2
+    await user.click(panel.getByRole("button", { name: "Deliver" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Deliver version 1765200000/ }));
+    expect(dialog.getByText("app-1")).toBeVisible();
+    expect(dialog.queryByText("app-2")).toBeNull();
+  });
+});

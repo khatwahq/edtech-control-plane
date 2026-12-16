@@ -222,6 +222,7 @@ class RotateResult:
     paired_status: str  # installed, unchanged, refused, absent; "" otherwise
     new_fingerprint: str
     reason: str
+    exit_code: int | None = None  # the installer's own report of its exit status (compared with the real one)
 
 
 def _text(value, pattern) -> str:
@@ -254,9 +255,11 @@ def parse_rotate_result(lines: list[str]) -> RotateResult | None:
         reason = ""
     elif not isinstance(reason, str) or not REASON.fullmatch(reason):
         reason = "unreadable"
+    code = data.get("exit_code")
     return RotateResult(
         status, version, _text(data.get("sha256"), SHA256), _text(data.get("paired_sha256"), SHA256), paired,
         _text(data.get("new_fingerprint"), FINGERPRINT), reason,
+        code if type(code) is int and 0 <= code <= 255 else None,
     )  # fmt: skip
 
 
@@ -271,6 +274,8 @@ def map_rotate(exit_status: int | None, lost: bool, parsed: RotateResult | None,
         return Mapped(D.REFUSED, CANNOT_ROTATE, Severity.WARNING)
     if parsed is None:
         return Mapped(D.UNKNOWN, "no_result", Severity.CRITICAL)
+    if parsed.exit_code != exit_status:
+        return Mapped(D.UNKNOWN, "result_disagrees", Severity.CRITICAL)  # the line's exit code is not the real one
     if exit_status == 0 and parsed.status in ("rotated", "unchanged"):
         same = (parsed.version, parsed.paired_sha256, parsed.sha256, parsed.new_fingerprint) == (
             version, sha256, rotation_sha256, new_fingerprint,
@@ -340,6 +345,32 @@ def in_service(client_id):
     """The client's servers a file is delivered to: not archived, in service."""
     # guard: unscoped-ok: a system read of the client's servers, for delivery
     return Server.objects.filter(client_id=client_id, archived_at__isnull=True, status__in=prechecks.IN_SERVICE)
+
+
+def on_mac_key(client_id) -> set:
+    """GAP 7: the client's servers in service that still trust only the Mac key after a partly confirmed move (a Mac
+    rotation ``partial``: it expired, or failed, after some servers confirmed it): those with no confirmed delivery of
+    any file. Empty for every other client. Such a server gets no ordinary file (it would refuse a panel signature)
+    and does not hold one back; only a new Mac rotation reaches it."""
+    # guard: unscoped-ok: whether the client has a partly confirmed move (a system read)
+    if not MacRotation.objects.filter(client_id=client_id, state=MacRotation.State.PARTIAL).exists():
+        return set()
+    # guard: unscoped-ok: the servers that confirmed any file of the client: they trust a panel key
+    trusted = FeatureDelivery.objects.filter(client_id=client_id, state=D.CONFIRMED).values("server_id")
+    return set(in_service(client_id).exclude(pk__in=trusted).values_list("pk", flat=True))
+
+
+def targets(file: FeatureFile):
+    """The servers ``file`` is delivered to, and must be confirmed on to count as confirmed: every server of the client
+    in service, except (GAP 7) those still on the Mac key (``on_mac_key``) for an ordinary file. A Mac rotation's paired
+    file goes to the servers that confirmed no other file (the ones that trust no panel key yet)."""
+    servers = in_service(file.client_id)
+    if mac_rotation_of(file) is not None:
+        # guard: unscoped-ok: the servers that confirmed another file of the client (they trust a panel key already)
+        other = FeatureDelivery.objects.filter(client_id=file.client_id, state=D.CONFIRMED).exclude(file=file)
+        return servers.exclude(pk__in=other.values("server_id"))
+    stranded = on_mac_key(file.client_id)
+    return servers.exclude(pk__in=stranded) if stranded else servers
 
 
 def mac_rotation_of(file: FeatureFile) -> MacRotation | None:
@@ -560,7 +591,7 @@ def request(actor, file: FeatureFile, *, request=None) -> list[FeatureDelivery]:
             raise Forbidden("Only an Owner can send the move to the panel's key.", "owner_required")
         check_file(file, rotation=pair)
         done = _confirmed_on(file)
-        servers = list(in_service(client.pk).select_for_update(no_key=True).order_by("pk"))
+        servers = list(targets(file).select_for_update(no_key=True).order_by("pk"))
         if not servers:
             prechecks.refuse("no_server")
         servers = [server for server in servers if server.pk not in done]
@@ -776,7 +807,7 @@ def _fail_if_on_no_server(file: FeatureFile) -> None:
     # guard: unscoped-ok: whether an installer refused this file (a system read)
     if not FeatureDelivery.objects.filter(file=file, result=INSTALLER_REFUSED).exists():
         return
-    if any(_may_hold(file, pk) for pk in in_service(file.client_id).values_list("pk", flat=True)):
+    if any(_may_hold(file, pk) for pk in targets(file).values_list("pk", flat=True)):
         return
     file.state = F.FAILED  # no server holds these bytes: the client is free for its next file
     file.save(update_fields=["state", "updated_at"])
@@ -852,7 +883,7 @@ def _confirm(row: FeatureDelivery, file: FeatureFile, *, via: str) -> None:
     the client's older files are ``superseded``."""
     row.state, row.confirmed_via = D.CONFIRMED, via
     row.save(update_fields=["state", "confirmed_via", "updated_at"])
-    servers = set(in_service(file.client_id).values_list("pk", flat=True))
+    servers = set(targets(file).values_list("pk", flat=True))
     whole = servers <= _confirmed_on(file)
     if whole and file.state != F.CONFIRMED:
         file.state = F.CONFIRMED
@@ -1152,19 +1183,37 @@ def _fail_expired_rotations(now) -> None:
             rotation = _lock_rotation(pk)
             if rotation is None or rotation.state not in (MacRotation.State.SIGNED, MacRotation.State.DELIVERED):
                 continue
-            if file.state in (F.SIGNED, F.DELIVERED) and not _confirmed_on(file):
+            confirmed = _confirmed_on(file)
+            if file.state in (F.SIGNED, F.DELIVERED) and not confirmed:
                 file.state = F.FAILED
                 file.save(update_fields=["state", "updated_at"])
-            rotation.state = MacRotation.State.FAILED
+            rotation.state = MacRotation.State.PARTIAL if confirmed else MacRotation.State.FAILED
             rotation.save(update_fields=["state", "updated_at"])
+            if confirmed:
+                _settle_partial(file)
             audit.record(
                 "features.mac_rotation_failed",
                 actor=audit.SYSTEM,
                 target_type="client",
                 target_id=client_id,
                 outcome=audit.REFUSED,
-                details={"rotation_id": str(pk), "file_id": str(file.pk), "cause": "expired"},
-            )
+                details={"rotation_id": str(pk), "file_id": str(file.pk), "cause": "expired",
+                         "servers_confirmed": len(confirmed)},
+            )  # fmt: skip
+
+
+def _settle_partial(file: FeatureFile) -> None:
+    """GAP 7: a Mac rotation expired after some servers confirmed its paired file (now ``partial``). Those servers
+    trust the panel's key and run the file: it is ``confirmed`` for them (the client's older files ``superseded``), so
+    it is renewed as usual and nothing goes OFF. The others keep the Mac key and their Mac-signed file; they are left
+    out of every ordinary delivery (``on_mac_key``) until a new Mac rotation moves them. Never pending again."""
+    if file.state not in (F.SIGNED, F.DELIVERED):
+        return
+    file.state = F.CONFIRMED
+    file.save(update_fields=["state", "updated_at"])
+    # guard: unscoped-ok: the client's older files, settled under the client's lock
+    older = FeatureFile.objects.filter(client_id=file.client_id, version__lt=file.version)
+    older.filter(state__in=(F.CONFIRMED, F.SIGNED, F.DELIVERED)).update(state=F.SUPERSEDED, updated_at=timezone.now())
 
 
 def _mismatched(file: FeatureFile, server_id) -> bool:
@@ -1224,7 +1273,7 @@ def _deliver_automatically(now) -> None:
                     continue  # a newer file exists, or it failed meanwhile: nothing to deliver
                 renewal = file.request.kind in (SigningRequest.Kind.RENEWAL,)
                 done = _confirmed_on(file)
-                for server in in_service(client.pk).select_for_update(no_key=True).order_by("pk"):
+                for server in targets(file).select_for_update(no_key=True).order_by("pk"):
                     if server.pk in done:
                         continue
                     trigger = _due(file, server, renewal, now)

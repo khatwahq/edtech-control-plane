@@ -254,7 +254,8 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
    a client reader, checked before the upload is read: 403 first) uploads the `rotation.json` the Mac wrote with
    `features_sign.py sign --rotation=<the panel's active public key>`. `…/mac-rotation/check/` verifies it and shows
    what it says (both fingerprints, its expiry, its sha256 to compare with the one the Mac printed) and the paired
-   file's set: **every released module ON** (Q3). Nothing is stored by the check.
+   file's set: **every released module ON** (Q3). Nothing is stored by the check; the check itself is audited
+   (`features.mac_rotation_checked`: a refused upload with its code, a passed one with its sha256 and fingerprints).
 2. **Verify before storing** (`features.signer.verify_mac_rotation`, the platform's `verify_rotation` order and codes):
    size (`too_large`), JSON with no duplicate key (`bad_json`), `bad_format`, `unsigned`, `bad_encoding`, the
    installer's framing (`no_envelope_end`: its last line must be its first line that is exactly `}`), the signature by
@@ -271,7 +272,9 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
    (`features.mac_rotation_requested`).
 4. **The hold (Q2).** The signer holds it for `FEATURES_HOLD_MINUTES`, tells every Owner (the move, both fingerprints,
    the modules), and any Owner may cancel it. The seal covers both fingerprints and the rotation's sha256. Then the
-   signer verifies the stored bytes **again** (`web` may write any row; it cannot forge the Mac's signature), checks
+   signer verifies the stored bytes **again** (`web` may write any row; it cannot forge the Mac's signature), refuses
+   `modules_changed` when the released modules differ from the list pinned on the request at confirm time, locks the
+   active key from the plan to the signature (refused `not_panel_key` if it changed), checks
    the requester is still an active Owner with `features.sign` and a step-up fresh when asked, and signs the paired
    file with the **active** key through the normal path (version `max(last + 1, now)`, 30 days, the support link).
 5. **Delivery** (`deployments.delivery`): a `FeatureDelivery` per server in service, naming the rotation; the tick
@@ -285,12 +288,17 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
    anything else with exit 0 is a mismatch (critical). When every server of the client in service confirmed it, the
    rotation is `confirmed` (`features.mac_rotation_confirmed`): **this client trusts the panel's key**, and its later
    files are signed and delivered as usual. Refused everywhere, or expired before every server confirmed: `failed`
-   (`features.mac_rotation_failed`); the servers keep the Mac key and their Mac-signed file, nothing goes OFF. The
+   (`features.mac_rotation_failed`); the servers keep the Mac key and their Mac-signed file, nothing goes OFF. A
+   result line whose `exit_code` is not the real exit status is `result_disagrees`. **Partly confirmed**: while the
+   rotation is valid an Owner may send it again (only to the servers that did not confirm it). At its expiry it
+   becomes `partial`: the paired file is `confirmed` for the servers that confirmed it (renewed as usual, never
+   pending again); the others (`deployments.delivery.on_mac_key`) keep the Mac key and their file, get no ordinary
+   file, and a new Mac rotation is accepted for the client and sent to them only (`delivery.targets`). The
    health answer's `features.trusted_fingerprint` / `trust_source` is not read by the panel yet (deferred: the agent's
    report does not carry it); the installer's result line is the confirmation.
 7. **`mac-retired` (Q4), the LAST step of deploy day.** The host command `features_key mac-retired <fingerprint>` is
-   refused (listing the clients) while any client that is not archived has a server in service that never confirmed a
-   panel-signed file, or a move under way. When it passes it is audited and the stored `external` key gets
+   refused (listing the clients) while any client that is not archived has a server (not archived or decommissioned,
+   in service or not yet) that never confirmed a panel-signed file, or a move under way. When it passes it is audited and the stored `external` key gets
    `retired_at`: the panel then verifies nothing with it and accepts no rotation it signed. It stays a host command
    (§6.4: run as root on the panel's server, so no step-up), never a screen; the panel never held the Mac key.
 

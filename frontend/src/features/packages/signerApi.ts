@@ -59,7 +59,7 @@ export interface FeatureFile {
 /** A features delivery (backend deployments.serializers.DeliverySerializer): never the file, stdin or output. */
 export type DeliveryState = "queued" | "running" | "confirmed" | "refused" | "unknown" | "failed";
 /** GAP 7: an uploaded Mac rotation (backend MacRotationSerializer). Never its bytes. */
-export type MacRotationState = "held" | "signed" | "delivered" | "confirmed" | "failed" | "refused" | "cancelled";
+export type MacRotationState = "held" | "signed" | "delivered" | "confirmed" | "partial" | "failed" | "refused" | "cancelled";
 
 export interface MacRotation {
   id: string;
@@ -127,6 +127,8 @@ export interface DeliveryServer {
   label: string;
   status: string;
   reported: ReportedFeatures | null;
+  /** GAP 7: still trusts only the Mac key after a partly confirmed move: only a new Mac rotation goes to it. */
+  on_mac_key?: boolean;
 }
 
 export interface Deliveries {

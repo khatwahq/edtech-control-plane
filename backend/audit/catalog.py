@@ -407,6 +407,13 @@ _register(
 _register("features.mac_key_retired", "The owner's old (Mac) features key recorded as destroyed (host)", "fingerprint")
 # GAP 7 (design/signer.md §6.6): an Owner uploads a Mac-signed rotation; every server of the client confirms it.
 _register(
+    "features.mac_rotation_checked",
+    "Owner checked a Mac-signed key rotation before asking for the move (nothing stored)",
+    "sha256",
+    "old_fingerprint",
+    "new_fingerprint",
+)
+_register(
     "features.mac_rotation_requested",
     "Owner uploaded a Mac-signed key rotation to move a client to the panel's key",
     "request_id",
@@ -432,6 +439,7 @@ _register(
     "rotation_id",
     "file_id",
     "cause",
+    "servers_confirmed",
 )
 
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------

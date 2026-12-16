@@ -442,7 +442,7 @@ class ClientMacRotationCheckView(_MacRotationWrite):
     def post(self, request, pk):
         client = self._client(request, pk)
         data = _valid(MacRotationCheckSerializer, request)
-        return Response(signing.check_mac_rotation(request.user, client, rotation=data["rotation"]))
+        return Response(signing.check_mac_rotation(request.user, client, rotation=data["rotation"], request=request))
 
 
 class ClientMacRotationView(_MacRotationWrite):

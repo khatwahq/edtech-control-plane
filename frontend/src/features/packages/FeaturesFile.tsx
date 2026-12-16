@@ -380,7 +380,11 @@ function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined, o
   const newest = [...files].sort((a, b) => b.version - a.version)[0];
   if (!newest || newest.rotation || !["signed", "delivered"].includes(newest.state) || !deliveries) return undefined;
   if (newest.mac_rotation && !owner) return undefined;
-  const servers = deliveries.servers;
+  // GAP 7: a server still on the Mac key gets only a new Mac rotation (the backend's delivery.targets)
+  const stranded = deliveries.servers.filter((server) => server.on_mac_key);
+  const servers = newest.mac_rotation
+    ? (stranded.length ? stranded : deliveries.servers)
+    : deliveries.servers.filter((server) => !server.on_mac_key);
   const open = servers.filter((server) => deliveriesOf(deliveries, newest.id, server.id)[0]?.state !== "confirmed");
   const busy = servers.some((server) => ["queued", "running"].includes(deliveriesOf(deliveries, newest.id, server.id)[0]?.state ?? ""));
   return open.length > 0 && !busy ? { file: newest, servers: open } : undefined;
@@ -555,8 +559,9 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
   // GAP 7: an Owner with features.sign may move a client still on the Mac key (the server checks it all again)
   // (hidden once a panel-signed file was confirmed: those servers trust the panel's key already)
   const onPanelKey = (files.currentData?.results ?? []).some((file) => ["confirmed", "superseded"].includes(file.state));
-  const canMove = owner && canSign && !archived && !onPanelKey && files.currentData !== undefined
-    && !rotations.some((row) => ["held", "signed", "delivered", "confirmed"].includes(row.state));
+  const stranded = (deliveries.currentData?.servers ?? []).some((server) => server.on_mac_key);
+  const canMove = owner && canSign && !archived && (!onPanelKey || stranded) && files.currentData !== undefined
+    && !rotations.some((row) => ["held", "signed", "delivered"].includes(row.state) || (row.state === "confirmed" && !stranded));
   const latest = rows[0];
   const held = rows.filter((row) => row.state === "held");
   return (

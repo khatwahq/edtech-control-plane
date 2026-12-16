@@ -122,6 +122,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   rotation_missing: "The uploaded rotation of this request is missing. Nothing was signed; an alert was raised.",
   rotation_not_held: "The uploaded rotation is no longer waiting for its hold. Nothing was signed; an alert was raised.",
   rotation_changed: "The stored rotation changed after it was uploaded. Nothing was signed; an alert was raised.",
+  modules_changed: "The modules released changed after the Owner confirmed the move. Nothing was signed: upload the rotation again to confirm the new list.",
   already_on_panel_key: "This client's servers already trust the panel's key.",
   ...MAC_ROTATION_TEXT_FOR_SIGNER(),
 };

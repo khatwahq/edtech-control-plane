@@ -937,6 +937,9 @@ def _unlock(key: SigningKey, *, purpose: str, req: SigningRequest) -> Ed25519Pri
 
 def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> FeatureFile:
     key = _key_for(FEATURES, req)
+    if req.kind in (Kind.MAC_ROTATION,) and key.fingerprint != the_plan.new_fingerprint:
+        # GAP 7: the active key (locked since the plan) must still be the one the rotation moves to
+        raise Refusal("not_panel_key", alert=True)
     return _write_file(req, client, the_plan, now, key, _unlock(key, purpose=FEATURES, req=req))
 
 
@@ -1158,6 +1161,7 @@ def recorded_decision(req: SigningRequest) -> str | None:
 def _refuse_revived(req: SigningRequest, client: Client, decided: str) -> None:
     req.state = decided
     req.save(update_fields=["state", "updated_at"])
+    _mac_rotation_decided(req, MacRotation.State.REFUSED)  # GAP 7: an uploaded rotation never stays held
     _event(
         "features.sign_refused",
         actor="system",
@@ -1272,14 +1276,16 @@ FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
 
 def clients_on_mac_key() -> list[str]:
     """GAP 7, owner answer Q4: the slugs of the clients that may still trust only the Mac key, so ``mac-retired`` is
-    refused while any is left. Fail closed: a client that is not archived counts unless **every** server of it in
-    service has confirmed a panel-signed file (an installer verified it with a panel key, so that server trusts a panel
-    key), and a client with a Mac rotation still under way (held, signed or delivered) always counts."""
+    refused while any is left. Fail closed: a client that is not archived counts unless **every** server of it that is
+    not archived or decommissioned (in service or not yet) has confirmed a panel-signed file (an installer verified it
+    with a panel key, so that server trusts a panel key), and a client with a Mac rotation still under way (held,
+    signed or delivered) always counts."""
     from deployments.models import FeatureDelivery  # here: deployments imports this app's models
 
-    in_service = ("provisioned", "ready", "maintenance")
+    # every server of a client that is not archived or decommissioned, in service or not yet (planned, provisioned):
+    # a server not yet in service may still have been installed with a Mac-signed file
     # guard: unscoped-ok: the host command's system read of every client's servers
-    servers = Server.objects.filter(client__isnull=False, archived_at__isnull=True, status__in=in_service)
+    servers = Server.objects.filter(client__isnull=False, archived_at__isnull=True).exclude(status="decommissioned")
     servers = servers.exclude(client__status=Client.Status.ARCHIVED)
     # guard: unscoped-ok: the same system read: the servers that confirmed a panel-signed file
     confirmed = FeatureDelivery.objects.filter(state=FeatureDelivery.State.CONFIRMED).values("server_id")
@@ -1496,6 +1502,22 @@ def every_module() -> list[str]:
     return _product([feature.key for feature in catalog.choosable()])
 
 
+def servers_on_mac_key(client: Client) -> bool:
+    """GAP 7: whether a server of the client in service still trusts only the Mac key after a partly confirmed move
+    (a Mac rotation ``partial``): one with no confirmed delivery of any file. Such a client takes a new Mac rotation
+    (sent only to those servers, ``deployments.delivery.targets``)."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    # guard: unscoped-ok: whether the client has a partly confirmed move, under its lock
+    if not MacRotation.objects.filter(client=client, state=MacRotation.State.PARTIAL).exists():
+        return False
+    # guard: unscoped-ok: the servers of the client that confirmed a file (they trust a panel key)
+    trusted = FeatureDelivery.objects.filter(client=client, state=FeatureDelivery.State.CONFIRMED).values("server_id")
+    # guard: unscoped-ok: the client's servers in service
+    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=("ready", "maintenance"))
+    return servers.exclude(pk__in=trusted).exists()
+
+
 def trusts_panel_key(client: Client) -> bool:
     """Whether the client's servers already installed a panel-signed file (one was confirmed, or a Mac rotation of
     it was): a Mac rotation would then be refused there, so none is accepted."""
@@ -1514,18 +1536,30 @@ def _plan_mac_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
     row = MacRotation.objects.select_for_update(no_key=True).filter(request=req).first()
     if row is None or row.client_id != client.pk:
         raise Refusal("rotation_missing", alert=True)
+    # the active key, locked from here to the signature (``_sign`` takes the same row and checks it is still this one)
+    # guard: unscoped-ok: the one active key, locked
+    SigningKey.objects.select_for_update().filter(state=SigningKey.State.ACTIVE).first()
     if row.state not in (MacRotation.State.HELD,):
         raise Refusal("rotation_not_held", alert=True)
     checked = verify_mac_rotation(bytes(row.content), client.slug, now=timezone.now())
     stored = (row.sha256, row.old_fingerprint, row.new_fingerprint)
     if stored != (checked.sha256, checked.old_fingerprint, checked.new_fingerprint):
         raise Refusal("rotation_changed", alert=True)
-    if base.enabled is not None or trusts_panel_key(client):
+    if (base.enabled is not None or trusts_panel_key(client)) and not servers_on_mac_key(client):
         raise Refusal("already_on_panel_key")
     if client.status == Client.Status.SUSPENDED:
         raise Refusal("client_suspended")
+    if list(req.features or []) != every_module():
+        # the set the Owner saw and confirmed is pinned on the request; the catalog changed since: ask again
+        raise Refusal("modules_changed")
     return Plan(
-        every_module(), True, base, [], checked.old_fingerprint, checked.new_fingerprint, rotation_sha256=checked.sha256
+        list(req.features),
+        True,
+        base,
+        [],
+        checked.old_fingerprint,
+        checked.new_fingerprint,
+        rotation_sha256=checked.sha256,
     )
 
 

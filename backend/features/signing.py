@@ -213,7 +213,7 @@ def _check_upload(client: Client, raw: bytes, now: datetime):
     # guard: unscoped-ok: the client's key move under way, under its lock
     if MacRotation.objects.filter(client=client, state__in=MacRotation.OPEN).exists():
         raise _rotation_refused("rotation_pending")
-    if signer.trusts_panel_key(client):
+    if signer.trusts_panel_key(client) and not signer.servers_on_mac_key(client):
         raise _rotation_refused("already_on_panel_key")
     if client.status == Client.Status.SUSPENDED:
         raise _rotation_refused("client_suspended")
@@ -254,10 +254,12 @@ def _summary(checked, enabled: list[str]) -> dict:
     }
 
 
-def check_mac_rotation(actor, client: Client, *, rotation: str) -> dict:
-    """GAP 7, step 1 (nothing is stored): an Owner with ``features.sign`` uploads the Mac-signed rotation and sees what
-    it says and what the paired file will turn on (every released module, owner answer Q3) before confirming. The
-    permission is checked before the upload is read (403 first)."""
+@audit.refusals("features.mac_rotation_checked", target_type="client", target_arg="client")
+def check_mac_rotation(actor, client: Client, *, rotation: str, request=None) -> dict:
+    """GAP 7, step 1 (no rotation is stored): an Owner with ``features.sign`` uploads the Mac-signed rotation and sees
+    what it says and what the paired file will turn on (every released module, owner answer Q3) before confirming. The
+    permission is checked before the upload is read (403 first). Audited either way: a refused upload (a forged or
+    wrong file) leaves its refusal code, a passed one its sha256 and fingerprints (never the bytes)."""
     from . import signer
 
     with transaction.atomic():
@@ -266,6 +268,15 @@ def check_mac_rotation(actor, client: Client, *, rotation: str) -> dict:
         raw = _rotation_bytes(rotation)
         client = _lock_client(client.pk)
         checked = _check_upload(client, raw, timezone.now())
+        audit.record(
+            "features.mac_rotation_checked",
+            actor=actor,
+            target_type="client",
+            target_id=client.pk,
+            request=request,
+            details={"sha256": checked.sha256, "old_fingerprint": checked.old_fingerprint,
+                     "new_fingerprint": checked.new_fingerprint},
+        )  # fmt: skip
         return _summary(checked, signer.every_module())
 
 

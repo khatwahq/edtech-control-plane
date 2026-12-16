@@ -185,6 +185,7 @@ const STATE_TEXT: Record<MacRotationState, string> = {
   signed: "File signed: waiting for its delivery",
   delivered: "Being delivered",
   confirmed: "Done: the client trusts the panel's key",
+  partial: "Partly done: some servers still on the Mac key",
   failed: "Failed: the servers keep the Mac key",
   refused: "Refused by the signer",
   cancelled: "Cancelled",
@@ -195,6 +196,7 @@ const STATE_VARIANTS: Record<MacRotationState, "secondary" | "orange" | "success
   signed: "secondary",
   delivered: "secondary",
   confirmed: "success",
+  partial: "orange",
   failed: "destructive",
   refused: "destructive",
   cancelled: "silver",
@@ -235,6 +237,12 @@ export function MacRotationStatus({ rotation, deliveries }: { rotation: MacRotat
         <dt className="text-muted-foreground">Rotation expires</dt>
         <dd><time dateTime={rotation.expires_at}>{formatExact(rotation.expires_at)}</time> (Cairo time)</dd>
       </dl>
+      {rotation.state === "partial" && (
+        <p className="text-xs">
+          The servers that confirmed it trust the panel&apos;s key and are renewed as usual. The others keep the Mac key
+          and their Mac-signed file, and get no other file: sign a new rotation on the Mac to move them.
+        </p>
+      )}
       {rotation.state === "failed" && (
         <p className="text-xs">Nothing was switched off: the servers keep their Mac-signed file. Sign a new rotation on the Mac to try again.</p>
       )}

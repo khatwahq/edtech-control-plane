@@ -315,8 +315,10 @@ class MacRotation(BaseModel):
 
     The content is public (a signature, never a key). ``state`` is ``held`` until the signer decides, ``signed`` (the
     paired file exists), ``delivered`` once an installer saw the pair, ``confirmed`` once every server of the client in
-    service confirmed it (the client's servers then trust the panel's key), ``failed`` (refused everywhere, or expired
-    before every server confirmed it), ``refused`` (the signer refused the request) or ``cancelled`` (an Owner cancelled
+    service confirmed it (the client's servers then trust the panel's key), ``partial`` (it expired after some servers
+    confirmed it: those trust the panel's key and their file is renewed as usual; the others keep the Mac key and need
+    a new rotation, ``deployments.delivery.on_mac_key``), ``failed`` (refused everywhere, or expired before any server
+    confirmed it), ``refused`` (the signer refused the request) or ``cancelled`` (an Owner cancelled
     the request during its hold)."""
 
     class State(models.TextChoices):
@@ -324,6 +326,7 @@ class MacRotation(BaseModel):
         SIGNED = "signed"
         DELIVERED = "delivered"
         CONFIRMED = "confirmed"
+        PARTIAL = "partial"
         FAILED = "failed"
         REFUSED = "refused"
         CANCELLED = "cancelled"
@@ -331,7 +334,7 @@ class MacRotation(BaseModel):
     OPEN = (State.HELD, State.SIGNED, State.DELIVERED)
     # a row in these states keeps its bytes from being stored again (the reuse rule): only a cancelled or refused upload
     # (nothing was ever sent) may be uploaded again
-    USED = (State.HELD, State.SIGNED, State.DELIVERED, State.CONFIRMED, State.FAILED)
+    USED = (State.HELD, State.SIGNED, State.DELIVERED, State.CONFIRMED, State.PARTIAL, State.FAILED)
 
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
     request = models.OneToOneField(SigningRequest, on_delete=models.PROTECT, related_name="mac_rotation")
@@ -358,7 +361,7 @@ class MacRotation(BaseModel):
             ),
             models.UniqueConstraint(
                 fields=["sha256"],
-                condition=Q(state__in=["held", "signed", "delivered", "confirmed", "failed"]),
+                condition=Q(state__in=["held", "signed", "delivered", "confirmed", "partial", "failed"]),
                 name="features_mac_rotation_used_once",
             ),
             models.CheckConstraint(

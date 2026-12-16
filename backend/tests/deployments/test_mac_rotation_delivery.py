@@ -53,10 +53,10 @@ def pair(db, request):
     return client, servers, file, rotation
 
 
-def _user():
+def _user(email="uploader@example.test"):
     from tests.accounts.conftest import make_user
 
-    return make_user("uploader@example.test")[0]
+    return make_user(email)[0]
 
 
 def rotated(file, rotation, *, status="rotated", **changes) -> str:
@@ -107,7 +107,8 @@ def test_after_the_hold_the_tick_sends_the_rotation_and_its_file_on_one_stdin_to
 def test_it_is_sent_once_after_the_hold_never_retried_by_the_tick(pair, fake, queued):
     _, _, file, rotation = pair
     rows = _tick_and_rows(file)
-    run(fake, rows[0], exit_status=1, lines=[rotated(file, rotation, status="refused", reason="runtime_too_old")])
+    refused = rotated(file, rotation, status="refused", reason="runtime_too_old", exit_code=1)
+    run(fake, rows[0], exit_status=1, lines=[refused])
     later = timezone.now() + timedelta(hours=3)
     delivery.tick(later)
     assert FeatureDelivery.objects.filter(file=file).count() == 2
@@ -136,7 +137,8 @@ def test_the_map(pair):
     assert delivery.map_rotate(None, True, good, **kw).result == "lost"
     assert delivery.map_rotate(126, False, None, **kw).result == "server_cannot_rotate"
     assert delivery.map_rotate(0, False, None, **kw).result == "no_result"
-    refused = delivery.parse_rotate_result([rotated(file, rotation, status="refused", reason="paired_refused")])
+    line = rotated(file, rotation, status="refused", reason="paired_refused", exit_code=59)
+    refused = delivery.parse_rotate_result([line])
     mapped = delivery.map_rotate(59, False, refused, **kw)
     assert (mapped.state, mapped.result, mapped.reason) == (D.REFUSED, "installer_refused", "paired_refused")
     assert delivery.map_rotate(0, False, refused, **kw).result == "result_disagrees"
@@ -147,7 +149,8 @@ def test_the_map(pair):
 def test_a_refusal_on_every_server_fails_the_file_and_the_rotation(pair, fake):
     _, _, file, rotation = pair
     for row in _tick_and_rows(file):
-        run(fake, row, exit_status=15, lines=[rotated(file, rotation, status="refused", reason="bad_signature")])
+        line = rotated(file, rotation, status="refused", reason="bad_signature", exit_code=15)
+        run(fake, row, exit_status=15, lines=[line])
     # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
     assert refresh(file).state == "failed" and MacRotation.objects.get().state == "failed"
     (failed,) = events("features.mac_rotation_failed")
@@ -235,3 +238,91 @@ def test_the_record_and_api_never_carry_the_bytes(pair, fake, owner_actor):
     assert "test-only-rotation" not in body and "test-only-payload" not in body
     # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
     assert one_delivery(state=D.CONFIRMED).mac_rotation_id == rotation.pk
+
+
+def test_the_line_must_report_the_real_exit_status(pair):
+    _, _, file, rotation = pair
+    kw = {"version": file.version, "sha256": file.sha256, "rotation_sha256": rotation.sha256, "new_fingerprint": NEW}
+    for code in (1, None, "0"):
+        line = delivery.parse_rotate_result([rotated(file, rotation, exit_code=code)])
+        mapped = delivery.map_rotate(0, False, line, **kw)
+        assert (mapped.state, mapped.result) == (D.UNKNOWN, "result_disagrees")
+    refused = delivery.parse_rotate_result([rotated(file, rotation, status="refused", reason="x", exit_code=15)])
+    assert delivery.map_rotate(59, False, refused, **kw).result == "result_disagrees"
+
+
+# --- a move confirmed on some servers only (the review's blocker 1) ------------------------------------------------
+
+
+def _partly_moved(pair, fake, owner_actor, clock):
+    """Server A confirms, B refuses (the platform's runtime too old); B is sent again by an Owner while the rotation is
+    valid (only B), refuses again; then the rotation expires."""
+    client, servers, file, rotation = pair
+    older = make_file(client, version=1_700_000_000, state="superseded")
+    rows = _tick_and_rows(file)
+    run(fake, rows[0], [rotated(file, rotation)])
+    run(fake, rows[1], exit_status=51, lines=[rotated(file, rotation, status="refused", reason="runtime_too_old",
+                                                       exit_code=51)])  # fmt: skip
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert refresh(file).state == "delivered" and MacRotation.objects.get().state == "delivered"
+    response = deliver(owner_actor, clock, file)
+    assert response.status_code == 202, response.content
+    (again,) = FeatureDelivery.objects.filter(file=file, trigger="manual")
+    assert again.server_id == rows[1].server_id  # A confirmed it: only B is sent it again
+    run(fake, again, exit_status=126)
+    MacRotation.objects.filter(pk=rotation.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+    delivery.tick()
+    return client, servers, file, rotation, older, rows
+
+
+def test_a_partly_confirmed_move_settles_at_expiry_and_holds_nothing_back(pair, fake, owner_actor, clock):
+    client, _, file, rotation, older, rows = _partly_moved(pair, fake, owner_actor, clock)
+    moved = MacRotation.objects.get()
+    assert moved.state == "partial"
+    assert refresh(file).state == "confirmed"  # for A, which runs it: renewable, never pending again
+    assert FeatureFile.objects.get(pk=older.pk).state == "superseded"
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert delivery.on_mac_key(client.pk) == {rows[1].server_id}
+    assert not FeatureFile.objects.filter(client=client, state__in=("signed", "delivered")).exists()
+    (failed,) = events("features.mac_rotation_failed")
+    assert failed.details == {"rotation_id": str(rotation.pk), "file_id": str(file.pk), "cause": "expired",
+                              "servers_confirmed": 1}  # fmt: skip
+    from features import signer
+
+    assert signer.servers_on_mac_key(client) and signer.trusts_panel_key(client)  # a new Mac rotation is accepted
+
+
+def test_after_a_partial_move_a_renews_and_b_is_never_sent_an_ordinary_file(pair, fake, owner_actor, clock):
+    client, _, file, _, _, rows = _partly_moved(pair, fake, owner_actor, clock)
+    a, b = rows[0].server_id, rows[1].server_id
+    renewal = make_file(client, kind="renewal", version=file.version + 100, content=CONTENT)
+    delivery.tick()
+    (row,) = FeatureDelivery.objects.filter(file=renewal)
+    assert row.server_id == a and row.trigger == "renewal"  # B keeps the Mac key and its Mac file: nothing goes OFF
+    done = run(fake, row, [json.dumps({"step": "features", "status": "installed", "version": renewal.version,
+                                        "sha256": renewal.sha256, "reason": None})])  # fmt: skip
+    assert done.state == D.CONFIRMED and refresh(renewal).state == "confirmed"
+    assert refresh(file).state == "superseded"
+    delivery.tick(timezone.now() + timedelta(hours=3))
+    assert not FeatureDelivery.objects.filter(file=renewal, server_id=b).exists()
+
+
+def test_after_a_partial_move_a_new_rotation_goes_to_b_only_and_confirms_the_client(pair, fake, owner_actor, clock):
+    client, _, file, _, _, rows = _partly_moved(pair, fake, owner_actor, clock)
+    b = rows[1].server_id
+    second = make_file(client, kind="mac_rotation", version=file.version + 50, risky=True, held=True)
+    content = ROTATION.replace(b"test-only-rotation", b"test-only-rotation-2")
+    MacRotation.objects.create(  # guard: unscoped-ok: test setup
+        client=client, request=second.request, uploaded_by=_user("uploader2@example.test"),
+        old_fingerprint="sha256:" + "a" * 64, new_fingerprint=NEW, issued_at=timezone.now(), not_before=timezone.now(),
+        expires_at=timezone.now() + timedelta(days=6), content=content, sha256=hashlib.sha256(content).hexdigest(),
+        state="signed",
+    )  # fmt: skip
+    (row,) = _tick_and_rows(second)
+    assert row.server_id == b
+    again = MacRotation.objects.get(request=second.request)
+    run(fake, row, [rotated(second, again)])
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert MacRotation.objects.get(pk=again.pk).state == "confirmed" and refresh(second).state == "confirmed"
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert delivery.on_mac_key(client.pk) == set()
