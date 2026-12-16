@@ -130,6 +130,8 @@ export const DELIVERY_TEXT: Record<string, string> = {
   file_not_found: "The file no longer exists.",
   file_not_for_server: "The file is for another client than this server's.",
   file_too_large: "The file is larger than the platform accepts.",
+  job_not_found: "The SSH worker could not find the job it was asked to run.",
+  values_changed: "The panel's own values changed after the update was confirmed.",
 };
 
 /** A delivery code in plain words, or the code itself when the map does not know it. */
