@@ -6,6 +6,7 @@ across sessions."""
 from __future__ import annotations
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.utils import timezone
@@ -27,14 +28,20 @@ def grace_on(settings):
     settings.ACCOUNTS = {**settings.ACCOUNTS, "STEP_UP_GRACE_SECONDS": GRACE}
 
 
-def _step_up(client, secret, clock, purpose="step_up.test"):
+GRACE_PURPOSE = "finance.settings"  # a grace-allowed purpose; the service call below is what the permission class makes
+
+
+def _step_up(client, secret, clock, purpose=GRACE_PURPOSE):
     response = post(client, "/api/auth/step-up/", {"purpose": purpose, "code": code(secret, clock)})
     clock.tick()
     return response
 
 
 def _guarded(client):
-    return post(client, "/api/auth/step-up/test/")  # purpose step_up.test: grace allowed
+    """What a dangerous action of a grace-allowed purpose does at the door: the very call the permission class and
+    ``require_step_up`` make. 200 when it passes, 403 when a code is asked."""
+    passed = services.consume_step_up(_session(client), GRACE_PURPOSE)
+    return SimpleNamespace(status_code=200 if passed else 403, json=lambda: {"ok": True})
 
 
 def _always_ask(client):
@@ -93,7 +100,7 @@ def test_me_tells_the_window_and_the_always_ask_list(signed_in, clock):
     client, _, secret = signed_in
     before = client.get("/api/me/").json()["step_up"]
     assert before["grace_seconds"] == GRACE and before["grace_until"] is None
-    assert "features.sign" in before["always_ask"] and "step_up.test" not in before["always_ask"]
+    assert "features.sign" in before["always_ask"] and GRACE_PURPOSE not in before["always_ask"]
     _step_up(client, secret, clock)
     assert client.get("/api/me/").json()["step_up"]["grace_until"] is not None
 
@@ -156,8 +163,8 @@ def test_grace_ends_when_the_session_is_revoked(signed_in, clock):
     session = _session(client)
     services.revoke(session, "revoked_by_user")
     assert services.grace_until(session) is None
-    assert services.consume_step_up(session, "step_up.test") is False
-    assert _guarded(client).status_code == 401
+    assert services.consume_step_up(session, GRACE_PURPOSE) is False
+    assert _guarded(client).status_code == 403
 
 
 def test_grace_ends_when_the_password_changes(signed_in, clock):
@@ -165,7 +172,7 @@ def test_grace_ends_when_the_password_changes(signed_in, clock):
     _step_up(client, secret, clock)
     session = _session(client)
     services.revoke_all(staff, "password_changed")  # what a reset does to every session
-    assert services.grace_until(session) is None and _guarded(client).status_code == 401
+    assert services.grace_until(session) is None and _guarded(client).status_code == 403
 
 
 def test_grace_ends_when_the_persons_roles_change(signed_in, clock):
@@ -197,3 +204,12 @@ def test_a_step_up_again_extends_the_window(signed_in, clock):
     UserSession.objects.update(step_up_grace_until=timezone.now() + timedelta(seconds=20))
     _step_up(client, secret, clock)
     assert services.grace_until(_session(client)) - timezone.now() > timedelta(seconds=GRACE - 10)
+
+
+def test_the_harmless_test_step_up_opens_no_window_and_money_and_deploys_always_ask(signed_in, clock):
+    client, _, secret = signed_in
+    assert _step_up(client, secret, clock, "step_up.test").status_code == 204
+    assert services.grace_until(_session(client)) is None and _guarded(client).status_code == 403
+    for purpose in ("step_up.test", "finance.payment", "deploy.request"):
+        assert purpose in services.ALWAYS_ASK and purpose not in services.GRACE_ALLOWED
+    assert len(services.GRACE_ALLOWED) == 9

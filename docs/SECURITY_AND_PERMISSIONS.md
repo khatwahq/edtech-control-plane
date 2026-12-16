@@ -492,12 +492,18 @@ never covered). A purpose in neither list asks every time, and a test fails unti
   at logout, at any revocation of the session (a password change, TOTP reset, deactivation, "revoke" by the person),
   at any change of the person's role set (`roles_version` differs from the one when the window began), and when the
   session's network changes. A step-up for an always-ask purpose does not open a window.
-- **Always ask** (grace never covers them; none had its step-up removed): recovery-code replacement, TOTP reset,
-  ending a waiting period, dangerous grants, inviting, re-inviting and deactivating, the network-changed step-up,
-  server host key, report token and endpoints, features signing (also `take_step_up`: a fresh proof every time),
-  cancelling a held signing, the MAC rotation, suspending a client, deployment confirm, the first gated deploy,
-  provisioning, report-key trust, and accepting a rebuild. The signer's freshness proofs (`take_step_up`) never
-  honour grace in code.
+- **Grace allowed (9, proposed):** `features.manage`, `features.deliver`, `deploy.reconcile`, `finance.contract`,
+  `finance.settings`, `finance.invoice`, `finance.report_resolve`, `finance.send` (borderline: it emails a client),
+  `finance.fx`. The owner may move any of them to always-ask, or move one of the next list back.
+- **Always ask** (grace never covers them; none had its step-up removed): the harmless `step_up.test` (it opens no window,
+  so it cannot unlock the real ones), money in and out (`finance.payment`, refunds and reversals included), `deploy.request`
+  (pushes a release to client servers), recovery-code replacement, TOTP reset, ending a waiting period, dangerous grants,
+  inviting, re-inviting and deactivating, the network-changed step-up, server host key, report token and endpoints,
+  features signing (also `take_step_up`: a fresh proof every time), cancelling a held signing, the MAC rotation,
+  suspending a client, deployment confirm, the first gated deploy, provisioning, report-key trust, and accepting a
+  rebuild. The signer's freshness proofs (`take_step_up`) never honour grace in code.
+- Note: editing a role's permissions does not raise a user's `roles_version`, so a grace window survives it; the
+  permission checks of every request still apply.
 - `GET /api/me/` carries `step_up: {grace_seconds, grace_until, always_ask}`; the step-up dialog says when the window
   ends ("No code needed again until 14:32") or that the action always asks.
 
@@ -513,7 +519,7 @@ only if ALL hold: the password is right; the cookie names a device of THIS user 
 `vault.verify_digest`); the device is not revoked and not past its expiry (`TRUSTED_DEVICE_DAYS` from the day it was
 trusted, max 30, not extended by use); and the TOTP was last confirmed on this device on the SAME calendar day
 (`Africa/Cairo`, `TIME_ZONE`). The first sign-in of each new day asks the TOTP once (no tick needed again) and moves
-`mfa_day` to that day. A skipped TOTP still creates a normal session with the same idle (30 min) and absolute (12 h)
+`mfa_day` to that day. The device row is locked and re-checked (live, not expired, same day) inside the sign-in's transaction, so a device revoked at the same moment never skips the code. A skipped TOTP still creates a normal session with the same idle (30 min) and absolute (12 h)
 lengths, the new-sign-in notice and the audit event `auth.signed_in` (`via: trusted_device`). Lockout and throttles are
 unchanged: a wrong password counts as before, and a locked address is refused alike with or without a cookie.
 

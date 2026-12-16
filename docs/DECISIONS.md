@@ -263,8 +263,9 @@ own list; that number is given in brackets. References in the code and docs use 
 47. **Trusted devices and a step-up grace window** (PROPOSED by the Supervisor from the owner's request, 2026-12-16; the
     owner has NOT confirmed the numbers yet; merges only after his explicit yes). One password and one TOTP per calendar
     day (Africa/Cairo) per trusted device, trusted for up to 30 days and revocable (SECURITY_AND_PERMISSIONS.md §5.1b);
-    after a step-up, a 10-minute grace window covers the other dangerous actions of the same session except the
-    "always ask" list (§5.1a). Session lengths (idle 30 min, absolute 12 h), the step-up proof length (5 min) and every
+    after a step-up, a 10-minute grace window covers 9 listed dangerous actions of the same session (finance contract, settings,
+    invoice, report resolve, send and FX rates; features manage and deliver; deploy reconcile); money movements, deploy
+    requests and everything else always ask (§5.1a). Session lengths (idle 30 min, absolute 12 h), the step-up proof length (5 min) and every
     lockout stay as they are.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02

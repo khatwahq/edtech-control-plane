@@ -81,13 +81,10 @@ IP_CHANGED_PURPOSE = "session.ip_changed"
 # makes the next person classify it. ``take_step_up`` (the signer's freshness proofs) never honours grace at all.
 GRACE_ALLOWED = frozenset(
     {
-        "step_up.test",
         "features.manage",
         "features.deliver",
-        "deploy.request",
         "deploy.reconcile",
         "finance.contract",
-        "finance.payment",
         "finance.settings",
         "finance.invoice",
         "finance.report_resolve",
@@ -96,6 +93,9 @@ GRACE_ALLOWED = frozenset(
     }
 )
 ALWAYS_ASK = {
+    "step_up.test": "the harmless test action: it opens no grace window, so it cannot unlock the real ones",
+    "finance.payment": "records or reverses money, refunds included",
+    "deploy.request": "pushes a release to a client's servers",
     "recovery_codes.regenerate": "replaces the codes that can open the account",
     "users.reset_totp": "removes another person's second factor",
     "users.cancel_wait": "ends another person's waiting period for dangerous permissions",
@@ -678,7 +678,15 @@ def revoke_devices(user: StaffUser, reason: str, request=None, *, actor=audit.SY
 
 
 def _skip_totp(user: StaffUser, session: UserSession, device: TrustedDevice, request) -> bool:
-    """Inside password_login's transaction: this sign-in already has its TOTP for today on this device."""
+    """Inside password_login's transaction: this sign-in already has its TOTP for today on this device. The device row
+    is locked and checked again (live, same Cairo day) before anything is written, so a revocation that committed
+    first, or one that comes later and waits for this transaction, never lets a revoked device skip the code. Fails
+    closed: False leaves the session at the code step."""
+    owned = TrustedDevice.objects.for_user(user, SELF).filter(
+        pk=device.pk, revoked_at__isnull=True, expires_at__gt=timezone.now(), mfa_day=timezone.localdate()
+    )
+    if not _ordered_lock(owned):
+        return False
     if not rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now(), sign_in_network=_network(request)):
         return False
     _touch_device(device, request, totp_confirmed=False)
