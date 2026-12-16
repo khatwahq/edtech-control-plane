@@ -37,6 +37,18 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
   `Referrer-Policy: same-origin`, a `Permissions-Policy` that denies the features listed in
   `frontend/nginx/security-headers.conf` (any feature not listed keeps its browser default, so the list is reviewed when
   a browser adds a feature) and COOP/CORP `same-origin` (DEVELOPMENT.md, "SPA security headers and CSP"). HSTS is set by the edge, which terminates TLS, not by the SPA image.
+- **`/preview/<version>/`** (W-1b, the onboarding wizard's live preview). The platform's brand-preview bundle of a release
+  (`artifacts.brand_preview` in the signed `release.json`: file, sha256, size) is fetched by the worker through the
+  mirror's own GitHub path, checked against the signed size and sha256 (at most 15 MB), unpacked under caps (40 MB, 400
+  files, regular files and directories only, relative names with no `..`, only the content types the preview serves,
+  an `index.html`; every check before the first byte is written) into the `preview-data` volume, and served read-only by
+  **Django** (the edge routes `/preview/*` to the backend, in both Caddyfiles). The files are the platform's public
+  sample, so there is no login there, but only a release whose preview state is `ok` and only the unpacked files are
+  served. Headers: the platform's CSP exactly on `index.html`; `Access-Control-Allow-Origin: *` on assets (the frame
+  has an opaque origin); `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` on everything under
+  `/preview/`. The rest of the panel keeps its headers (`DENY`, `frame-ancestors 'none'`); Django's CSP only gains
+  `frame-src 'self'`. The Brand step frames it with `sandbox="allow-scripts"`, never `allow-same-origin`, and talks to
+  it by `postMessage` (protocol v1, only from that frame's window, `v === 1`, nothing secret in a message).
 - **Edge** (`deploy/edge/Caddyfile`, `deploy/compose.prod.yml`, added before the first deployment). Caddy, pinned by
   digest and running as an unprivileged user with every capability dropped, is the only container that publishes ports:
   80 and 443, TCP, IPv4 (the panel's DNS has an A record and no AAAA). It gets the certificate for `PANEL_DOMAIN`

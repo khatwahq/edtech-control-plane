@@ -191,8 +191,8 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
   }
 
   return (
-    <form onSubmit={(event) => void onSave(event)} aria-label="Brand" className="grid gap-6 lg:grid-cols-3">
-      <div ref={fields} className="min-w-0 space-y-6 lg:col-span-2">
+    <form onSubmit={(event) => void onSave(event)} aria-label="Brand" className="grid gap-6 lg:grid-cols-5">
+      <div ref={fields} className="min-w-0 space-y-6 lg:col-span-3">
         {done && !dirty && (
           <div role="status" className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm">
             <Check className="mt-0.5 h-5 w-5 shrink-0 text-green-600" aria-hidden="true" />
@@ -268,7 +268,7 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
         </div>
       </div>
 
-      <aside className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start">
+      <aside className="min-w-0 space-y-4 lg:col-span-2 lg:sticky lg:top-4 lg:self-start">
         {previewUrl ? (
           <PlatformPreview src={previewUrl} brand={brandJson} assets={previewAssets} onProblems={setFrameProblems} />
         ) : (
