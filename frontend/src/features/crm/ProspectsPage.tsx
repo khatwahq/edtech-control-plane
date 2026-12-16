@@ -27,6 +27,7 @@ import {
 } from "./crmApi";
 import { looksLikeContact, maySearchAsYouType, shortTime } from "./format";
 import { ListActionButton } from "./LeadListActions";
+import { LeadListChips } from "./LeadSubLists";
 import { FollowUpStatusPill, StageBadge } from "./look";
 import { AssignDialog } from "./PipelineDialogs";
 import { ProspectsBoard, ViewToggle } from "./ProspectsBoard";
@@ -240,7 +241,7 @@ export function ProspectsPage() {
       meta: { label: "Name" },
       header: "Name",
       cell: ({ row: { original: prospect } }) => (
-        <div className="text-left w-40 font-medium">
+        <div className="text-left w-28 sm:w-40 font-medium">
           <Link to={`/crm/leads/${prospect.id}`} className="text-primary hover:underline break-words">{prospect.name}</Link>
         </div>
       ),
@@ -301,6 +302,7 @@ export function ProspectsPage() {
   return (
     <section className="container min-w-0">
       <PageHeader title={LISTS[list].title} />
+      <LeadListChips />
       {!board && list === "all" && <div className="mt-4">
         <StatusPills aria-label="Lead views" selectedStage={lookup !== null ? "" : pillOf(values)}
           onStageChange={(value) => {

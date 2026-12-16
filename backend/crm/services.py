@@ -791,6 +791,7 @@ def _followup_write(actor, prospect: Prospect, followup: FollowUp, version, requ
     actor, permissions = rbac.lock_actor(actor)
     prospect = _lock([prospect.pk])[prospect.pk]
     _require_manage(permissions, actor, prospect)
+    _require_workable(prospect)
     followup = _lock_followup(prospect, followup.pk)
     _check_version(version, followup.version)
     _require_followup_open(followup)

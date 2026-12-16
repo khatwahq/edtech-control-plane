@@ -46,3 +46,35 @@ export function LeadSubLists() {
     </ul>
   );
 }
+
+/**
+ * The same lists as a row of chips above the table, for a phone: the sidebar is only icons there, so without this a
+ * person on a phone could not reach Fresh, Cold, Archived or Deleted. It scrolls sideways and is hidden from `md` up,
+ * where the sidebar shows the lists.
+ */
+export function LeadListChips() {
+  const counts = useGetProspectListsQuery().currentData;
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  if (!counts) return null;
+  const current = params.get("list") || "all";
+  return (
+    <nav aria-label="Lead lists on a small screen" className="-mx-1 mt-4 overflow-x-auto px-1 md:hidden">
+      <ul className="flex w-max gap-2 pb-1">
+        {SUB_LISTS.filter((entry) => counts[entry.key] !== null).map((entry) => {
+          const here = entry.key === "duplicate" ? pathname.startsWith("/crm/duplicates") : pathname === "/crm/leads" && current === entry.key;
+          return (
+            <li key={entry.key}>
+              <Link to={entry.to} aria-current={here ? "page" : undefined}
+                className={`flex h-9 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-sm font-medium ${
+                  here ? "border-primary bg-brand-soft text-primary" : "border-gray-200 bg-white text-gray-700"
+                }`}>
+                {entry.label} <span className="text-xs text-gray-500">{counts[entry.key]}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

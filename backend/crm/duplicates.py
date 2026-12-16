@@ -40,7 +40,7 @@ from rbac import services as rbac
 
 from . import lists, services
 from .exceptions import Conflict, Forbidden, NotFound
-from .models import WON, DuplicateCase, Prospect
+from .models import LOST, WON, DuplicateCase, Prospect
 
 RESOLUTIONS = ("keep_separate", "merge", "reassign", "delete")
 _STATUS = {"keep_separate": "kept_separate", "merge": "merged", "reassign": "reassigned", "delete": "deleted"}
@@ -70,8 +70,8 @@ def scan(actor, *, request=None) -> dict:
         _require(permissions)
         pool = (
             Prospect.objects.for_user(actor, "crm.duplicates")
-            .filter(deleted_at__isnull=True)
-            .exclude(stage_id=WON)
+            .filter(deleted_at__isnull=True, archived_at__isnull=True)
+            .exclude(stage_id__in=[WON, LOST])
             .order_by("created_at", "id")
         )
         groups: dict[str, dict] = defaultdict(dict)
@@ -183,7 +183,13 @@ def resolve(
             new_primary = remaining[0].pk
         if resolution == "reassign":
             _release(remaining)
-            fresh = [(p.pk, p.version) for p in remaining]
+            # a lead that was lost or archived after the case opened stays as it is: it cannot be assigned
+            workable = [p for p in remaining if p.stage_id != LOST and p.archived_at is None]
+            if not workable:
+                raise ValidationError(
+                    {"assignee": ["Every lead left in this case is lost or archived: nothing to give."]}
+                )
+            fresh = [(p.pk, p.version) for p in workable]
             services.assign(actor, fresh, assignee_id=assignee_id, bulk=len(fresh) > 1, request=request)
         elif resolution == "delete" and len(remaining) >= 2:
             _release([p for p in remaining if p.pk == new_primary])  # the primary never waits

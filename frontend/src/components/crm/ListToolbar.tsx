@@ -41,8 +41,8 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
   useEffect(() => () => clearTimeout(timer.current), []);
 
   return (
-    <div className={cn("flex items-center justify-between space-x-2", className)}>
-      <div className="flex space-x-2 w-full flex-1">
+    <div className={cn("flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-0 sm:space-x-2", className)}>
+      <div className="flex flex-wrap gap-2 w-full flex-1 sm:flex-nowrap sm:gap-0 sm:space-x-2">
         <form className="flex max-w-sm w-full" onSubmit={(event) => {
           event.preventDefault();
           clearTimeout(timer.current);
@@ -61,7 +61,7 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
         </form>
         {filter}
       </div>
-      {actions && <div className="space-x-2 flex">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2 sm:flex-nowrap sm:gap-0 sm:space-x-2">{actions}</div>}
     </div>
   );
 }

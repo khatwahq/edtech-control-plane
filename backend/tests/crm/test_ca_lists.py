@@ -383,3 +383,88 @@ def test_rotated_list_needs_view_rotated(sales_team, clock):
     assert get_list(seller, "rotated").json()["results"] == []
     touch(lead, assignee=seller.user)
     assert len(get_list(seller, "rotated").json()["results"]) == 1
+
+
+# --- review fixes (round 2) ---
+
+
+def test_a_deleted_leads_follow_ups_are_in_no_list_count_or_reminder(clock):
+    actor = sign_in(clock, "a@example.test", {**ALL_PERMS, "crm.view_deleted": "all"})
+    reader = sign_in(clock, "r@example.test", {"crm.view": "all", "crm.manage": "all"})
+    lead = make_prospect(actor.user, assignee=reader.user)
+    due = make_followup(lead, assignee=reader.user, due_on=timezone.localdate())
+    assert post(actor, "delete", lead).status_code == 200
+    assert refreshed_followup(due).cancelled_at is not None
+    for url in (
+        "/api/crm/follow-ups/",
+        "/api/crm/follow-ups/?tab=done",
+        "/api/crm/follow-ups/?status=cancelled",
+        "/api/crm/follow-ups/?assignee=anyone&status=cancelled",
+    ):
+        assert reader.send("get", url).json()["results"] == [], url
+    counts = reader.send("get", "/api/crm/follow-ups/counts/").json()
+    assert set(counts["tabs"].values()) == {0}
+    assert reader.send("get", "/api/crm/follow-ups/reminders/").json() == {"attention": 0, "to_remind": []}
+    assert reader.send("post", f"/api/crm/follow-ups/{due.pk}/reminded/").status_code == 404
+    # the lead's own page, gated by crm.view_deleted, still shows them
+    assert len(actor.send("get", f"/api/crm/prospects/{lead.pk}/follow-ups/").json()["results"]) == 1
+
+
+def test_a_frozen_lead_refuses_follow_up_writes(clock):
+    actor = sign_in(clock, "a@example.test", ALL_PERMS)
+    lead = make_prospect(actor.user)
+    open_one = make_followup(lead)
+    touch(lead, archived_at=timezone.now(), archived_by=actor.user)
+    tomorrow = str(timezone.localdate() + timedelta(days=2))
+    for action, body in (("complete", {}), ("reschedule", {"due_on": tomorrow}), ("cancel", {})):
+        response = actor.send(
+            "post",
+            f"/api/crm/follow-ups/{open_one.pk}/{action}/",
+            {**body, "version": refreshed_followup(open_one).version},
+        )
+        assert (response.status_code, error_of(response)) == (409, "prospect_archived"), action
+    assert refreshed_followup(open_one).done_at is None
+
+
+def test_delete_restore_and_view_deleted_have_an_own_scope(clock):
+    seller = sign_in(
+        clock, "s@example.test", {**SALES, "crm.delete": "own", "crm.restore": "own", "crm.view_deleted": "own"}
+    )
+    other = staff("o@example.test", SALES)
+    mine, theirs = make_prospect(seller.user), make_prospect(other)
+    assert post(seller, "delete", theirs).status_code == 404
+    assert post(seller, "delete", mine).status_code == 200
+    touch(theirs, deleted_at=timezone.now(), deleted_by=other)
+    assert [r["id"] for r in get_list(seller, "deleted").json()["results"]] == [str(mine.pk)]
+    assert seller.send("get", f"/api/crm/prospects/{theirs.pk}/").status_code == 404
+    assert seller.send("get", f"/api/crm/prospects/{mine.pk}/").status_code == 200
+    assert post(seller, "restore", theirs).status_code == 404
+    assert post(seller, "restore", mine).status_code == 200
+
+
+def test_the_scan_leaves_lost_and_archived_leads_out_and_reassign_skips_ones_that_became_so(twins):
+    actor, older, newer = twins
+    third = make_prospect(actor.user, phone=phone(7))
+    touch(third, archived_at=timezone.now(), archived_by=actor.user)
+    actor.send("post", "/api/crm/duplicates/scan/")
+    assert fresh(third).duplicate_case_id is None
+    assert len(actor.send("get", "/api/crm/duplicates/").json()["results"][0]["leads"]) == 2
+    seller = staff("s@example.test", {"crm.view": "all", "crm.manage": "all"})
+    touch(newer, stage_id="lost", lost_reason_id="price", lost_at=timezone.now())  # lost after the case opened
+    response = _resolve(actor, "reassign", assignee=str(seller.pk))
+    assert response.status_code == 200, response.content
+    assert fresh(older).assignee_id == seller.pk and fresh(newer).assignee_id != seller.pk
+    # and when nothing is left to give, a plain message rather than a server error
+    other_case = make_prospect(actor.user, phone=phone(8))
+    twin = make_prospect(actor.user, phone=phone(8))
+    touch(other_case, created_at=timezone.now() - timedelta(days=3))
+    actor.send("post", "/api/crm/duplicates/scan/")
+    case = DuplicateCase.objects.get(status="open")
+    touch(other_case, stage_id="lost", lost_reason_id="price", lost_at=timezone.now())
+    touch(twin, archived_at=timezone.now(), archived_by=actor.user)
+    refused = actor.send(
+        "post",
+        f"/api/crm/duplicates/{case.pk}/resolve/",
+        {"resolution": "reassign", "version": case.version, "assignee": str(seller.pk)},
+    )
+    assert refused.status_code == 400

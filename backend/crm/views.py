@@ -696,9 +696,12 @@ class PipelineOrderView(_PipelineView):
 # --- activities and follow-ups (PR C2) --------------------------------------------------------------------------------
 
 
-def visible_followups(user):
-    """Follow-ups of the prospects the caller may see (``own``: assigned to them), whoever their own assignee is."""
-    return FollowUp.objects.for_user(user, reader_key(user)).select_related("prospect", "assignee")
+def visible_followups(user, *, deleted: bool = False):
+    """Follow-ups of the prospects the caller may see (``own``: assigned to them), whoever their own assignee is. The
+    follow-ups of a deleted lead are left out of every list, count and reminder; only the lead's own page (gated by
+    ``crm.view_deleted``) asks for them with ``deleted=True``."""
+    rows = FollowUp.objects.for_user(user, reader_key(user)).select_related("prospect", "assignee")
+    return rows if deleted else rows.filter(prospect__deleted_at__isnull=True)
 
 
 def _followups(rows, request) -> list:
@@ -794,7 +797,7 @@ class ProspectFollowUpsView(_ProspectView):
 
     def get(self, request, pk):
         prospect = self._prospect(request, pk)
-        rows = visible_followups(request.user).filter(prospect=prospect)
+        rows = visible_followups(request.user, deleted=True).filter(prospect=prospect)
         closed = rows.exclude(done_at__isnull=True, cancelled_at__isnull=True).order_by("-updated_at", "-id")
         ordered = [*rows.open(), *closed]
         return _no_store(Response({"results": _followups(ordered, request)}))

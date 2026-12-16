@@ -250,3 +250,13 @@ describe("a frozen lead's sheet", () => {
     expect(screen.queryByRole("toolbar", { name: "Lead actions" })).toBeNull();
   });
 });
+
+describe("the lists on a phone", () => {
+  it("offers the same lists as chips above the table, with the open one marked", async () => {
+    renderApp("/crm/leads?list=cold", BOSS, server());
+    const chips = within(await screen.findByRole("navigation", { name: "Lead lists on a small screen" }));
+    expect(chips.getByRole("link", { name: /^Fresh\s*4$/ })).toHaveAttribute("href", "/crm/leads?list=fresh");
+    expect(chips.getByRole("link", { name: /^Cold\s*2$/ })).toHaveAttribute("aria-current", "page");
+    expect(chips.getByRole("link", { name: /^Deleted\s*2$/ })).toHaveAttribute("href", "/crm/leads?list=deleted");
+  });
+});
