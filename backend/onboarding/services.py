@@ -254,3 +254,20 @@ def export_zip(actor, onboarding: Onboarding, *, request=None) -> bytes:
         _require(permissions)
         _record("onboarding.brand_downloaded", request, actor, onboarding.pk, {"step": STEP})
     return buffer.getvalue()
+
+
+# --- W-2, a client's brand edit: what the bot's task (releases.tasks.brand_edit_tick) calls --------------------------
+
+
+def brand_edit_enabled() -> bool:
+    """Whether brand edits are switched on (``CLIENT_BRAND_EDIT``). Off: nothing is asked of GitHub."""
+    from . import brand_edits
+
+    return brand_edits.enabled()
+
+
+def brand_edit_tick(repo) -> None:
+    """One run of the brand-edit bot (onboarding.brand_edits.tick) with the platform repository's client."""
+    from . import brand_edits
+
+    brand_edits.tick(repo)

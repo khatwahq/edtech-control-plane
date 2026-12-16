@@ -35,6 +35,8 @@ export const auditReaders = ["audit.view"];
 export const clientReaders = ["clients.view", "clients.manage"];
 // the onboarding wizard (W-1): clients.onboard itself; it has no role default, an Owner assigns it
 export const onboardReaders = ["clients.onboard"];
+// a client's brand edit (W-2): clients.brand.edit itself; no role default, an Owner assigns it
+export const brandEditors = ["clients.brand.edit"];
 export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
 export const releaseReaders = ["releases.view", "releases.manage"];
 export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLOY_READERS

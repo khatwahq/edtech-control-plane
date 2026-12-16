@@ -103,3 +103,30 @@ export const FIELD_NAMES: BrandField[] = [
   "instagram", "youtube", "tiktok", "meta_title", "meta_description", "admin_title", "lang", "currency_code",
   "currency_symbol", "jurisdiction", "jurisdiction_en", "effective_date", "team_name", "rights_year",
 ];
+
+/** Every field and picture of the form, in the order the page shows them: "the first that needs a look" follows it. */
+export const DISPLAY_ORDER: string[] = [
+  ...NAME_GROUP.fields.map((spec) => spec.name),
+  ...COLOUR_FIELDS.map((spec) => spec.name),
+  ...FONT_FIELDS.map((spec) => spec.name),
+  ...ASSET_SPECS.map((spec) => spec.role),
+  ...MORE_GROUPS.flatMap((group) => [...(group.id === "page" ? ["lang"] : []), ...group.fields.map((spec) => spec.name)]),
+];
+
+/**
+ * Moves focus to the first field that needs a look, and scrolls it into view (Supervisor 19:37): its input, or the
+ * button of a picture. Returns false when none of them is on the page.
+ */
+export function focusFirstProblem(container: HTMLElement | null, problems: Record<string, unknown>): boolean {
+  if (!container) return false;
+  for (const name of DISPLAY_ORDER) {
+    if (!(name in problems)) continue;
+    const holder = container.querySelector<HTMLElement>(`[data-brand-field="${name}"]`);
+    const target = holder?.querySelector<HTMLElement>("input:not([type=color]):not([type=file]), button, [tabindex]:not([tabindex='-1'])");
+    if (!holder || !target) continue;
+    holder.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    target.focus({ preventScroll: true });
+    return true;
+  }
+  return false;
+}
