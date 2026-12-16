@@ -541,7 +541,9 @@ def test_the_deliveries_answer(place, person, clock, fake):
     file = make_file(client)
     answer = person.get(f"/api/clients/{client.pk}/features/deliveries/").json()
     assert answer["confirmed"]["days_left"] == 12 and answer["results"] == []
-    assert answer["servers"] == [{"id": str(server.pk), "label": server.label, "status": "ready", "reported": None}]
+    assert answer["servers"] == [
+        {"id": str(server.pk), "label": server.label, "status": "ready", "reported": None, "on_mac_key": False}
+    ]
     run(fake, _queued(place, person, clock, file), [], exit_status=126)
     report(server, version=1_700_000_000, state="valid", expires_at="2099-01-01T00:00:00Z")
     answer = person.get(f"/api/clients/{client.pk}/features/deliveries/").json()

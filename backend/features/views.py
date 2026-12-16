@@ -30,11 +30,24 @@ from rbac import services as rbac
 
 from . import catalog, services, signing, suspension
 from .exceptions import StaleVersion
-from .models import PERMISSION, READERS, SIGN, ChosenPackage, FeatureFile, Package, SignEvent, SigningRequest
+from .models import (
+    PERMISSION,
+    READERS,
+    SIGN,
+    ChosenPackage,
+    FeatureFile,
+    MacRotation,
+    Package,
+    SignEvent,
+    SigningRequest,
+)
 from .serializers import (
     CancelSerializer,
     ChooseSerializer,
     FeatureFileSerializer,
+    MacRotationCheckSerializer,
+    MacRotationRequestSerializer,
+    MacRotationSerializer,
     PackageCreateSerializer,
     PackageEditSerializer,
     PackageSerializer,
@@ -403,6 +416,53 @@ class RequestCancelView(_RequestView):
             raise NotFound
         row = signing.cancel(request.user, row, request=request._request)
         return Response(_requests_data(request, row))
+
+
+# --- GAP 7: move a client from the Mac key to the panel's key (design/signer.md §6.6) ---------------------------------
+# | ``/api/clients/<id>/features/mac-rotation/check/`` | | verify an uploaded Mac rotation; nothing stored |
+# | ``/api/clients/<id>/features/mac-rotation/`` | the client's uploaded rotations | store it and ask the signer |
+# The writes: an Owner with ``features.sign`` and a client reader, checked before the upload is read (403 first); the
+# request takes a fresh step-up (purpose ``features.mac_rotation``). No route returns a rotation's bytes.
+
+
+class _Owner(BasePermission):
+    message = "Only an Owner can move a client to the panel's key."
+    code = "owner_required"
+
+    def has_permission(self, request, view):
+        return rbac.is_owner(request.user)
+
+
+class _MacRotationWrite(_ClientPackageView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(SIGN), _Holds(*CLIENT_READERS), _Owner()]
+
+
+class ClientMacRotationCheckView(_MacRotationWrite):
+    def post(self, request, pk):
+        client = self._client(request, pk)
+        data = _valid(MacRotationCheckSerializer, request)
+        return Response(signing.check_mac_rotation(request.user, client, rotation=data["rotation"], request=request))
+
+
+class ClientMacRotationView(_MacRotationWrite):
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [IsAuthenticated(), _Holds(*READERS), _Holds(*CLIENT_READERS)]
+        return super().get_permissions()
+
+    def get(self, request, pk):
+        client = self._client(request, pk)
+        rows = MacRotation.objects.for_user(request.user, _signer_reader(request.user)).filter(client=client)
+        return Response({"results": MacRotationSerializer(rows.select_related("uploaded_by")[:50], many=True).data})
+
+    def post(self, request, pk):
+        client = self._client(request, pk)
+        data = _valid(MacRotationRequestSerializer, request)
+        row = signing.request_mac_rotation(
+            request.user, client, rotation=data["rotation"], reason=data["reason"], request=request._request
+        )
+        return Response(MacRotationSerializer(row).data, status=status.HTTP_202_ACCEPTED)
 
 
 # --- suspension (design/phase-3.md §4; PR 3i) -------------------------------------------------------------------------
