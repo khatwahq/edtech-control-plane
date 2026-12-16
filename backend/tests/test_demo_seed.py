@@ -31,28 +31,33 @@ ROUTER = scanners.FRONTEND_SRC / "app" / "router.tsx"
 # Rows a run always adds, by design: its audit events, its own (revoked) session, the alerts' messages.
 GROWING = {"audit.auditevent", "audit.auditchainhead", "accounts.usersession", "notifications.notification"}
 # The demo servers' rolling monitoring window, cleared and drawn again each run up to "now" minus each server's silent
-# minutes: how many hours or minutes it holds depends on the minute of the hour the run happens at (a run at :13 and
-# the next at :15 differ by one hour for a server silent 14 minutes). Unique constraints on (server, hour/day[,
-# route]) already rule out duplicates, so their counts are left out of "nothing new".
+# minutes: how many rows it holds depends on the minute of the hour (or the day) the run happens at (a run at :13 and
+# the next at :15 differ by one hour for a server silent 14 minutes). Their row counts are left out of "nothing new";
+# unique constraints rule out duplicates in the summaries, and DUPLICATES below counts them in the raw samples, which
+# have none.
 ROLLING = {
     "monitoring.metrichour",
     "monitoring.metricday",
     "monitoring.routestathour",
     "monitoring.reportsample",
     "monitoring.probesample",
-    "monitoring.uptimeday",
 }
+DUPLICATES = {"monitoring.reportsample": ("server", "sampled_at"), "monitoring.probesample": ("server", "at")}
 FORBIDDEN = re.compile(
     r"academy|school|institut|college|universit|tamleha|mally|madrasa|akadem|captain|saeed|sa3id", re.I
 )
 
 
 def counts() -> dict:
-    return {
+    found = {
         model._meta.label_lower: model._base_manager.count()  # guard: unscoped-ok: test
         for model in apps.get_models()
         if model._meta.label_lower not in GROWING | ROLLING
     }
+    for label, fields in DUPLICATES.items():  # a re-run that stopped clearing the samples would add a second copy
+        rows = apps.get_model(label)._base_manager  # guard: unscoped-ok: test
+        found[f"{label} duplicates"] = rows.count() - rows.values_list(*fields).distinct().count()
+    return found
 
 
 def run(command: str = "seed_panel_demo", **options) -> str:
