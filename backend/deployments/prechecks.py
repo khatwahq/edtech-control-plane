@@ -70,7 +70,7 @@ from django.utils import timezone
 from features import services as features
 from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
-from fleet.models import Client, Server, ServerCredential
+from fleet.models import DELIVERY_STATUSES, Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
 from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild
 
@@ -79,7 +79,7 @@ from .exitmap import VERSION
 from .models import DeployJob, Deployment, FeatureDelivery
 
 UAT, LIVE = "deploy.uat", "deploy.live"
-IN_SERVICE = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
+IN_SERVICE = DELIVERY_STATUSES  # provisioned, ready, maintenance (fleet.models: one set, shared with the signer)
 BACKUP_FRESH = timedelta(hours=26)
 FEATURES_DAYS = 10
 

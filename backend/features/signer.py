@@ -61,7 +61,7 @@ from django.utils import timezone
 
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
-from fleet.models import SUPPORT_WHATSAPP_MAX_LENGTH, Client, Server, validate_support_whatsapp_url
+from fleet.models import DELIVERY_STATUSES, SUPPORT_WHATSAPP_MAX_LENGTH, Client, Server, validate_support_whatsapp_url
 from rbac import services as rbac
 from vault import services as vault
 
@@ -727,7 +727,10 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     base = base_of(client)
     pending = FeatureFile.State.SIGNED, FeatureFile.State.DELIVERED
     # guard: unscoped-ok: the pending rule, under the client's lock
-    has_pending = FeatureFile.objects.filter(client=client, state__in=pending).exists()
+    waiting = FeatureFile.objects.filter(client=client, state__in=pending)
+    if req.kind in (Kind.RENEWAL,):
+        waiting = waiting.exclude(request_id__in=_open_pairs(client))  # GAP 7: never holds back the others' renewal
+    has_pending = waiting.exists()
     if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION, Kind.MAC_ROTATION) and has_pending:
         raise Refusal("file_pending")
     if req.kind in (Kind.ROTATION,):
@@ -1213,15 +1216,18 @@ def renew_due(now: datetime | None = None) -> int:
                 base = base_of(client)
             except Refusal:
                 continue  # the next signing for this client is refused with the alert
-            if base.enabled is None or base.expires_at - int(now.timestamp()) > RENEW_AT.total_seconds():
+            if base.enabled is None or running_expiry(client, base) - int(now.timestamp()) > RENEW_AT.total_seconds():
                 continue
             if removed_by_newer(client, base):
                 continue  # never re-adds what a newer file removed; the renewal alerts of 3h stay open
             # guard: unscoped-ok: an undecided renewal of this client already waits
             if SigningRequest.objects.filter(client=client, kind=Kind.RENEWAL, state__in=("pending", "held")).exists():
                 continue
-            # guard: unscoped-ok: a newer file waits for its confirmation (3h): renewing now would be refused
-            if FeatureFile.objects.filter(client=client, state__in=("signed", "delivered")).exists():
+            # a newer file waits for its confirmation (3h): renewing now would be refused. A Mac rotation's paired file
+            # waits for the servers on the Mac key only: it never holds back the others' renewal
+            # guard: unscoped-ok: the client's files waiting for confirmation, under its lock
+            waiting = FeatureFile.objects.filter(client=client, state__in=("signed", "delivered"))
+            if waiting.exclude(request_id__in=_open_pairs(client)).exists():
                 continue
             # guard: unscoped-ok: the system's renewal request (no person: design/phase-3.md §3.5)
             req = SigningRequest.objects.create(client=client, kind=Kind.RENEWAL, features=list(base.enabled))
@@ -1513,9 +1519,52 @@ def servers_on_mac_key(client: Client) -> bool:
         return False
     # guard: unscoped-ok: the servers of the client that confirmed a file (they trust a panel key)
     trusted = FeatureDelivery.objects.filter(client=client, state=FeatureDelivery.State.CONFIRMED).values("server_id")
-    # guard: unscoped-ok: the client's servers in service
-    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=("ready", "maintenance"))
+    # guard: unscoped-ok: the client's servers in service (the delivery's own set: ``deployments.delivery.on_mac_key``)
+    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=DELIVERY_STATUSES)
     return servers.exclude(pk__in=trusted).exists()
+
+
+def rotation_modules(client: Client) -> list[str]:
+    """GAP 7: the set a Mac rotation's paired file carries: every released module for a client's first move (owner
+    answer Q3); for a client partly moved already (``servers_on_mac_key``), the set its other servers run (the newest
+    confirmed file's), so every server of the client runs one set again and nobody's modules change."""
+    if servers_on_mac_key(client):
+        base = base_of(client)
+        if base.enabled is not None:
+            return [key for key in base.enabled if key != SUSPENDED_MODE]
+    return every_module()
+
+
+def _open_pairs(client: Client):
+    """For a client partly moved already (a ``partial`` Mac rotation): the paired files of its Mac rotations still
+    under way. They wait for the servers on the Mac key only, so they never hold back the renewal of the servers on
+    the panel's key. Nothing for any other client (during a first move every server is on the Mac key)."""
+    # guard: unscoped-ok: the client's Mac rotations, under its lock
+    rotations = MacRotation.objects.filter(client=client)
+    if not rotations.filter(state=MacRotation.State.PARTIAL).exists():
+        return rotations.none().values("request_id")
+    return rotations.filter(state__in=MacRotation.OPEN).values("request_id")
+
+
+def running_expiry(client: Client, base: Base) -> int:
+    """GAP 7: when the earliest file a server of the client actually runs expires (seconds), for the renewal's timing:
+    the base's, or earlier when a server confirmed an older file only (servers may run different files while a client
+    is partly moved). Earliest wins, so no server goes past its file's expiry."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    earliest = base.expires_at
+    # guard: unscoped-ok: the confirmed deliveries of the client's servers in service, under its lock
+    rows = FeatureDelivery.objects.filter(
+        client=client, state=FeatureDelivery.State.CONFIRMED, server__status__in=DELIVERY_STATUSES,
+        server__archived_at__isnull=True,
+    ).values_list("server_id", "file__version", "file__expires_at")  # fmt: skip
+    newest: dict = {}
+    for server_id, version, expires_at in rows:
+        if server_id not in newest or version > newest[server_id][0]:
+            newest[server_id] = (version, expires_at)
+    for _version, expires_at in newest.values():
+        earliest = min(earliest, int(expires_at.timestamp())) if earliest else int(expires_at.timestamp())
+    return earliest
 
 
 def trusts_panel_key(client: Client) -> bool:
@@ -1530,8 +1579,8 @@ def trusts_panel_key(client: Client) -> bool:
 
 def _plan_mac_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
     """GAP 7: the paired file of an uploaded Mac rotation. The rotation's bytes are verified again here (``web`` may
-    write any row, but cannot forge the Mac's signature), and the set is every released module (owner answer Q3),
-    always held (§5, owner answer Q2)."""
+    write any row, but cannot forge the Mac's signature), and the set is ``rotation_modules`` (every released module,
+    owner answer Q3; for a partly moved client the set its other servers run), always held (§5, owner answer Q2)."""
     # guard: unscoped-ok: the uploaded rotation of this request, under the client's lock
     row = MacRotation.objects.select_for_update(no_key=True).filter(request=req).first()
     if row is None or row.client_id != client.pk:
@@ -1549,7 +1598,7 @@ def _plan_mac_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
         raise Refusal("already_on_panel_key")
     if client.status == Client.Status.SUSPENDED:
         raise Refusal("client_suspended")
-    if list(req.features or []) != every_module():
+    if list(req.features or []) != rotation_modules(client):
         # the set the Owner saw and confirmed is pinned on the request; the catalog changed since: ask again
         raise Refusal("modules_changed")
     return Plan(

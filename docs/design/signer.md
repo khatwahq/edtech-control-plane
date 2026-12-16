@@ -293,7 +293,15 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
    rotation is valid an Owner may send it again (only to the servers that did not confirm it). At its expiry it
    becomes `partial`: the paired file is `confirmed` for the servers that confirmed it (renewed as usual, never
    pending again); the others (`deployments.delivery.on_mac_key`) keep the Mac key and their file, get no ordinary
-   file, and a new Mac rotation is accepted for the client and sent to them only (`delivery.targets`). The
+   file, and a new Mac rotation is accepted for the client and sent to them only (`delivery.targets`). One status set
+   (`fleet.models.DELIVERY_STATUSES`: provisioned, ready, maintenance) decides "in service" for both the delivery and
+   the signer's `servers_on_mac_key`. That second move's paired file carries the set the other servers run
+   (`signer.rotation_modules`), not every module, so nobody's modules change; its confirmation supersedes no file a
+   server still runs, and its file then goes to the other servers as an ordinary install (or is confirmed at once
+   when they run a newer one). The renewal is timed by the earliest-expiring file a server actually runs
+   (`signer.running_expiry`), and a move still waiting for the Mac-key servers never holds back the others' renewal.
+   A server still on the Mac key whose reported file has 10 days or fewer left raises a warning per server
+   (`features.mac_key_expiring`): only a new Mac rotation reaches it. The
    health answer's `features.trusted_fingerprint` / `trust_source` is not read by the panel yet (deferred: the agent's
    report does not carry it); the installer's result line is the confirmation.
 7. **`mac-retired` (Q4), the LAST step of deploy day.** The host command `features_key mac-retired <fingerprint>` is

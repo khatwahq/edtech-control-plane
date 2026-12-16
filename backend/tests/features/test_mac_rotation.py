@@ -600,3 +600,83 @@ def test_mac_retired_counts_a_server_not_yet_in_service(active, mac, place):
     with pytest.raises(CommandError) as refused:
         call_command("features_key", "mac-retired", _mac_fingerprint(mac))
     assert "client-b" in str(refused.value) and "client-a" not in str(refused.value)
+
+
+# --- a partly moved client: what each server runs (GAP 7, review round 3) -------------------------------------------
+
+
+def _partly_moved(place, mac, *, expires_in=timedelta(days=25)):
+    """Server A confirmed a panel file (the first move settled ``partial``); server B is still on the Mac key."""
+    from tests.accounts.conftest import make_user
+    from tests.features.test_signer import A, confirmed_file
+
+    a = Server.objects.get(client=place)
+    b = make_server(client=place, status="ready")
+    base = confirmed_file(place, [A], version=10, expires_in=expires_in)
+    FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
+        file=base, client=place, server=a, trigger="hold_release", state="confirmed"
+    )
+    raw = rotation(mac)
+    issued = timezone.now() - timedelta(days=8)
+    MacRotation.objects.create(  # guard: unscoped-ok: test setup
+        client=place, request=base.request, uploaded_by=make_user("first.move@example.test")[0],
+        old_fingerprint=_mac_fingerprint(mac), new_fingerprint=SigningKey.objects.get(state="active").fingerprint,
+        issued_at=issued, not_before=issued, expires_at=issued + timedelta(days=7), content=raw,
+        sha256=hashlib.sha256(raw).hexdigest(), state="partial",
+    )  # fmt: skip
+    return a, b, base
+
+
+def test_a_provisioned_server_on_the_mac_key_counts_for_the_delivery_and_the_signer_alike(active, mac, place):
+    from deployments import delivery
+
+    _, b, _ = _partly_moved(place, mac)
+    Server.objects.filter(pk=b.pk).update(status="provisioned")
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert delivery.on_mac_key(place.pk) == {b.pk}  # it gets no ordinary file...
+    assert signer.servers_on_mac_key(place)  # ...so a new Mac rotation for it is accepted, never already_on_panel_key
+
+
+def test_a_second_move_pairs_the_set_the_other_servers_run_not_every_module(active, mac, place):
+    _, _, base = _partly_moved(place, mac)
+    # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
+    assert signer.rotation_modules(place) == list(base.enabled) != signer.every_module()
+
+
+def test_the_renewal_is_timed_by_the_earliest_file_a_server_runs(active, mac, place):
+    """B moved with a second rotation (its file is the client's newest confirmed one, 25 days left) while A still
+    runs the first move's file, 5 days left: the renewal is due now, with A's set, so A never goes OFF."""
+    from tests.features.test_signer import A, confirmed_file
+
+    _a, b, first = _partly_moved(place, mac, expires_in=timedelta(days=5))
+    second = confirmed_file(place, [A], version=20, expires_in=timedelta(days=25))
+    FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
+        file=second, client=place, server=b, trigger="hold_release", state="confirmed"
+    )
+    assert signer.running_expiry(place, signer.base_of(place)) == int(first.expires_at.timestamp())
+    assert signer.renew_due() == 1
+    renewal = FeatureFile.objects.get(request__kind="renewal")  # guard: unscoped-ok: test
+    assert renewal.enabled == first.enabled == second.enabled  # A's modules unchanged
+
+
+def test_a_waiting_move_of_the_mac_servers_never_holds_back_the_others_renewal(active, mac, place):
+    _, _, base = _partly_moved(place, mac, expires_in=timedelta(days=5))
+    raw = rotation(mac, issued_at=now_s() - 60)  # another upload: other bytes
+    waiting = SigningRequest.objects.create(  # guard: unscoped-ok: test setup
+        client=place, kind="mac_rotation", state="signed", features=list(base.enabled)
+    )
+    FeatureFile.objects.create(  # guard: unscoped-ok: test setup
+        client=place, version=20, issued_at=timezone.now(), expires_at=timezone.now() + timedelta(days=30),
+        enabled=list(base.enabled), request=waiting, content=b"{}\n", sha256="1" * 64, state="signed",
+        signer_fingerprint="x",
+    )  # fmt: skip
+    from tests.accounts.conftest import make_user
+
+    MacRotation.objects.create(  # guard: unscoped-ok: test setup
+        client=place, request=waiting, uploaded_by=make_user("second.move@example.test")[0],
+        old_fingerprint=_mac_fingerprint(mac), new_fingerprint=SigningKey.objects.get(state="active").fingerprint,
+        issued_at=timezone.now(), not_before=timezone.now(), expires_at=timezone.now() + timedelta(days=6),
+        content=raw, sha256=hashlib.sha256(raw).hexdigest(), state="signed",
+    )  # fmt: skip
+    assert signer.renew_due() == 1  # A is in its renewal window: renewed while B's move waits
+    assert FeatureFile.objects.get(request__kind="renewal").enabled == base.enabled  # guard: unscoped-ok: test

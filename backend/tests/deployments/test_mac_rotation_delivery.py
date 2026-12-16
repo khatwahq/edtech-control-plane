@@ -307,9 +307,7 @@ def test_after_a_partial_move_a_renews_and_b_is_never_sent_an_ordinary_file(pair
     assert not FeatureDelivery.objects.filter(file=renewal, server_id=b).exists()
 
 
-def test_after_a_partial_move_a_new_rotation_goes_to_b_only_and_confirms_the_client(pair, fake, owner_actor, clock):
-    client, _, file, _, _, rows = _partly_moved(pair, fake, owner_actor, clock)
-    b = rows[1].server_id
+def _second_move(client, file):
     second = make_file(client, kind="mac_rotation", version=file.version + 50, risky=True, held=True)
     content = ROTATION.replace(b"test-only-rotation", b"test-only-rotation-2")
     MacRotation.objects.create(  # guard: unscoped-ok: test setup
@@ -318,11 +316,67 @@ def test_after_a_partial_move_a_new_rotation_goes_to_b_only_and_confirms_the_cli
         expires_at=timezone.now() + timedelta(days=6), content=content, sha256=hashlib.sha256(content).hexdigest(),
         state="signed",
     )  # fmt: skip
+    return second
+
+
+def test_renewal_after_the_second_rotation_confirms(pair, fake, owner_actor, clock):
+    """The first move reached A only; a second one reaches B. A's file is never superseded under it: the second
+    move's file (A's own set) goes to A as an ordinary file, then the client is one again and the renewal reaches
+    both servers. Nothing goes OFF and A's modules never change."""
+    client, _, file, _, _, rows = _partly_moved(pair, fake, owner_actor, clock)
+    a, b = rows[0].server_id, rows[1].server_id
+    second = _second_move(client, file)
     (row,) = _tick_and_rows(second)
-    assert row.server_id == b
+    assert row.server_id == b and row.mac_rotation_id is not None
     again = MacRotation.objects.get(request=second.request)
     run(fake, row, [rotated(second, again)])
     # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
-    assert MacRotation.objects.get(pk=again.pk).state == "confirmed" and refresh(second).state == "confirmed"
+    assert MacRotation.objects.get(pk=again.pk).state == "confirmed" and delivery.on_mac_key(client.pk) == set()
+    assert refresh(file).state == "confirmed"  # A still runs it: not superseded, it times A's renewal
+    assert refresh(second).state == "delivered"
+    delivery.tick()
+    (to_a,) = FeatureDelivery.objects.filter(file=second, server_id=a)
+    assert to_a.mac_rotation_id is None and to_a.trigger == "hold_release"  # an ordinary install: A trusts the panel
+    assert second.enabled == file.enabled  # A's own set: its modules do not change
+    run(fake, to_a, [json.dumps({"step": "features", "status": "installed", "version": second.version,
+                                 "sha256": second.sha256, "reason": None})])  # fmt: skip
+    assert refresh(second).state == "confirmed" and refresh(file).state == "superseded"
+    renewal = make_file(client, kind="renewal", version=second.version + 100, content=CONTENT)
+    delivery.tick()
+    assert set(FeatureDelivery.objects.filter(file=renewal).values_list("server_id", flat=True)) == {a, b}
+
+
+def test_a_renewal_of_a_while_bs_move_waits_goes_to_a_and_leaves_bs_move_alone(pair, fake, owner_actor, clock):
+    client, _, file, _, _, rows = _partly_moved(pair, fake, owner_actor, clock)
+    a, _b = rows[0].server_id, rows[1].server_id
+    second = _second_move(client, file)
+    (row,) = _tick_and_rows(second)
+    renewal = make_file(client, kind="renewal", version=second.version + 10, content=CONTENT)
+    delivery.tick()
+    (to_a,) = FeatureDelivery.objects.filter(file=renewal)
+    assert to_a.server_id == a
+    run(fake, to_a, [json.dumps({"step": "features", "status": "installed", "version": renewal.version,
+                                 "sha256": renewal.sha256, "reason": None})])  # fmt: skip
+    assert refresh(renewal).state == "confirmed" and refresh(second).state == "signed"  # B's move still waits
+    run(fake, row, [rotated(second, MacRotation.objects.get(request=second.request))])
+    # A runs a newer file already: the move's file is confirmed for the client without being sent to A
+    assert refresh(second).state == "confirmed" and refresh(renewal).state == "confirmed"
+    assert not FeatureDelivery.objects.filter(file=second, server_id=a).exists()
     # guard: not-a-secret: Mac rotation states, ids and public fingerprints (GAP 7)
     assert delivery.on_mac_key(client.pk) == set()
+
+
+def test_a_server_on_the_mac_key_near_its_files_expiry_raises_a_warning(pair, fake, owner_actor, clock):
+    from notifications.models import Alert
+
+    _client, _, _, _, _, rows = _partly_moved(pair, fake, owner_actor, clock)
+    b = rows[1].server
+    test_delivery.report(b, version=1_600_000_000, valid=True,
+                         expires_at=int((timezone.now() + timedelta(days=4)).timestamp()))  # fmt: skip
+    delivery.tick()
+    (alert,) = Alert.objects.filter(kind=delivery.MAC_KEY_ALERT, resolved_at__isnull=True)
+    assert alert.subject_id == b.pk and alert.severity == "warning" and "Mac key" in alert.text
+    test_delivery.report(b, version=1_600_000_000, valid=True,
+                         expires_at=int((timezone.now() + timedelta(days=40)).timestamp()))  # fmt: skip
+    delivery.tick()
+    assert not Alert.objects.filter(kind=delivery.MAC_KEY_ALERT, resolved_at__isnull=True).exists()

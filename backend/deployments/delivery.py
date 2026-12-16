@@ -139,6 +139,7 @@ DELIVERY_ALERT = "features.delivery_failed"
 MISMATCH_ALERT = "features.file_mismatch"
 RENEWAL_ALERT = "features.renewal_not_confirmed"
 EXPIRED_ALERT = "features.expired"
+MAC_KEY_ALERT = "features.mac_key_expiring"  # GAP 7: a server still on the Mac key, its Mac-signed file near expiry
 RENEWAL_CAUSES = ("10_days", "3_days", "expired")
 FIRST_GATED_ALERT = "deployment.first_gated_features_failed"  # GAP 11b: deployed, gated modules OFF (critical)
 
@@ -360,12 +361,20 @@ def on_mac_key(client_id) -> set:
     return set(in_service(client_id).exclude(pk__in=trusted).values_list("pk", flat=True))
 
 
+def open_rotation_of(file: FeatureFile) -> MacRotation | None:
+    """GAP 7: the Mac rotation ``file`` is the paired file of, while that rotation is under way (held, signed,
+    delivered): then the file goes only with it (``features rotate``). Once the rotation is confirmed its file is an
+    ordinary file for the client's other servers (``features install``)."""
+    pair = mac_rotation_of(file)
+    return pair if pair is not None and pair.state in MacRotation.OPEN else None
+
+
 def targets(file: FeatureFile):
     """The servers ``file`` is delivered to, and must be confirmed on to count as confirmed: every server of the client
     in service, except (GAP 7) those still on the Mac key (``on_mac_key``) for an ordinary file. A Mac rotation's paired
     file goes to the servers that confirmed no other file (the ones that trust no panel key yet)."""
     servers = in_service(file.client_id)
-    if mac_rotation_of(file) is not None:
+    if open_rotation_of(file) is not None:
         # guard: unscoped-ok: the servers that confirmed another file of the client (they trust a panel key already)
         other = FeatureDelivery.objects.filter(client_id=file.client_id, state=D.CONFIRMED).exclude(file=file)
         return servers.exclude(pk__in=other.values("server_id"))
@@ -386,16 +395,19 @@ def check_file(file: FeatureFile, *, rotation: MacRotation | None = None) -> Non
     file."""
     if file.state in (F.FAILED, F.SUPERSEDED):
         prechecks.refuse("file_not_current")
+    pair = mac_rotation_of(file)
+    if pair is not None and pair.state in (MacRotation.State.CONFIRMED,):  # (a state, not a secret)
+        pair = None  # the move is done: its file is an ordinary file for the client's other servers
     # guard: unscoped-ok: the client's newest file version, for the delivery pre-check
     newest = FeatureFile.objects.filter(client_id=file.client_id).order_by("-version").values_list("pk", flat=True)
-    if newest.first() != file.pk:
+    # a rotation under way waits for the servers on the Mac key only: a renewal of the others may be newer than it
+    if newest.first() != file.pk and (pair is None or pair.state not in MacRotation.OPEN):
         prechecks.refuse("file_not_current")
     if file.expires_at <= timezone.now():
         prechecks.refuse("file_expired")  # the server's verifier would refuse it; a renewal signs a new one
     # guard: unscoped-ok: whether the file is a rotation's paired file (never delivered here)
     if RotationFile.objects.filter(paired_file_id=file.pk).exists():
         prechecks.refuse("rotation_pair_not_deliverable")
-    pair = mac_rotation_of(file)
     if pair is None and rotation is None:
         return
     if pair is None or rotation is None or pair.pk != rotation.pk:
@@ -550,7 +562,7 @@ def _create(file: FeatureFile, server: Server, trigger: str, *, actor=None, sess
         trigger=trigger,
         requested_by=actor,
         requester_session=session,
-        mac_rotation=mac_rotation_of(file),
+        mac_rotation=open_rotation_of(file),
         **fields,
     )
 
@@ -585,7 +597,7 @@ def request(actor, file: FeatureFile, *, request=None) -> list[FeatureDelivery]:
             raise Forbidden("You need to be able to see clients and servers to deliver.", "reader_required")
         client = _lock_client(file.client_id)
         file = _lock_file(file.pk)
-        pair = mac_rotation_of(file)
+        pair = open_rotation_of(file)
         if pair is not None and not rbac.is_owner(actor):
             # GAP 7 (owner answer Q1): sending a Mac rotation is an Owner's act
             raise Forbidden("Only an Owner can send the move to the panel's key.", "owner_required")
@@ -879,17 +891,31 @@ def _rotation_failed(row: FeatureDelivery, file: FeatureFile, *, cause: str) -> 
 
 
 def _confirm(row: FeatureDelivery, file: FeatureFile, *, via: str) -> None:
-    """A server confirmed the file. The file is ``confirmed`` once every server of the client in service has; then
-    the client's older files are ``superseded``."""
+    """A server confirmed the file. The file is ``confirmed`` once every server it goes to has (``targets``); then
+    the client's older files are ``superseded``, except a Mac rotation's file still under way (it waits for the servers
+    on the Mac key, which run their own file). GAP 7: a Mac rotation is confirmed once every server it goes to
+    confirmed it; its file is then an ordinary file for the client's other servers: delivered to them when it is the
+    client's newest file, else ``confirmed`` at once (those servers run a newer one) without touching what they run."""
     row.state, row.confirmed_via = D.CONFIRMED, via
     row.save(update_fields=["state", "confirmed_via", "updated_at"])
-    servers = set(targets(file).values_list("pk", flat=True))
-    whole = servers <= _confirmed_on(file)
-    if whole and file.state != F.CONFIRMED:
+    moved = None
+    if row.mac_rotation_id:
+        servers = set(targets(file).values_list("pk", flat=True))
+        rotation = _lock_rotation(row.mac_rotation_id)
+        if servers <= _confirmed_on(file) and rotation is not None and rotation.state in MacRotation.OPEN:
+            # every server it goes to runs the paired file, so each one trusts the panel's key
+            rotation.state, rotation.confirmed_at = MacRotation.State.CONFIRMED, timezone.now()
+            rotation.save(update_fields=["state", "confirmed_at", "updated_at"])
+            moved = (rotation, len(servers))
+    whole = set(targets(file).values_list("pk", flat=True)) <= _confirmed_on(file)
+    # guard: unscoped-ok: whether the client has a newer file (a system read, under the client's lock)
+    newer = FeatureFile.objects.filter(client_id=file.client_id, version__gt=file.version).exists()
+    if (whole or (moved and newer)) and file.state != F.CONFIRMED:
         file.state = F.CONFIRMED
         file.save(update_fields=["state", "updated_at"])
         # guard: unscoped-ok: the client's older files, settled under the client's lock
         older = FeatureFile.objects.filter(client_id=file.client_id, version__lt=file.version)
+        older = older.exclude(request__mac_rotation__state__in=MacRotation.OPEN)
         older.filter(state__in=(F.CONFIRMED, F.SIGNED, F.DELIVERED)).update(
             state=F.SUPERSEDED, updated_at=timezone.now()
         )
@@ -897,16 +923,12 @@ def _confirm(row: FeatureDelivery, file: FeatureFile, *, via: str) -> None:
         file.state = F.DELIVERED
         file.save(update_fields=["state", "updated_at"])
     _event(row, "features.file_confirmed", _details(row, file, via=via, file_state=file.state))
-    if whole and row.mac_rotation_id:
-        rotation = _lock_rotation(row.mac_rotation_id)
-        if rotation is not None and rotation.state in MacRotation.OPEN:
-            # every server of the client in service runs the paired file, so each one trusts the panel's key
-            rotation.state, rotation.confirmed_at = MacRotation.State.CONFIRMED, timezone.now()
-            rotation.save(update_fields=["state", "confirmed_at", "updated_at"])
-            _event(row, "features.mac_rotation_confirmed", {
-                "rotation_id": str(rotation.pk), "file_id": str(file.pk), "new_fingerprint": rotation.new_fingerprint,
-                "servers": len(servers),
-            })  # fmt: skip
+    if moved:
+        rotation, count = moved
+        _event(row, "features.mac_rotation_confirmed", {
+            "rotation_id": str(rotation.pk), "file_id": str(file.pk), "new_fingerprint": rotation.new_fingerprint,
+            "servers": count,
+        })  # fmt: skip
     if whole and file.request.kind in (SigningRequest.Kind.RENEWAL,):
         _event(row, "features.file_renewed", _details(row, file, expires_at=file.expires_at.isoformat()))
 
@@ -1213,6 +1235,7 @@ def _settle_partial(file: FeatureFile) -> None:
     file.save(update_fields=["state", "updated_at"])
     # guard: unscoped-ok: the client's older files, settled under the client's lock
     older = FeatureFile.objects.filter(client_id=file.client_id, version__lt=file.version)
+    older = older.exclude(request__mac_rotation__state__in=MacRotation.OPEN)
     older.filter(state__in=(F.CONFIRMED, F.SIGNED, F.DELIVERED)).update(state=F.SUPERSEDED, updated_at=timezone.now())
 
 
@@ -1268,7 +1291,7 @@ def _deliver_automatically(now) -> None:
                 client = _lock_client(candidate.client_id)
                 file = _lock_file(candidate.pk)
                 try:
-                    check_file(file, rotation=mac_rotation_of(file))
+                    check_file(file, rotation=open_rotation_of(file))
                 except CheckRefused:
                     continue  # a newer file exists, or it failed meanwhile: nothing to deliver
                 renewal = file.request.kind in (SigningRequest.Kind.RENEWAL,)
@@ -1322,6 +1345,42 @@ def _start(client: Client, file: FeatureFile, server: Server, trigger: str, now)
         return  # another delivery took the server meanwhile: the next tick tries again
     _record_requested(row, file)
     transaction.on_commit(lambda: _send(row.pk))
+
+
+def mac_key_dedupe(server_id) -> str:
+    return f"{MAC_KEY_ALERT}:server:{server_id}"
+
+
+def _mac_key_alerts(now) -> None:
+    """GAP 7: a warning per server still on the Mac key (``on_mac_key``) whose Mac-signed file, as the server reports
+    it, has 10 days or fewer left: the panel cannot renew it (only the owner's Mac signs for that server), so only a new
+    Mac rotation reaches it. Resolved once the server is off the Mac key or its file has more time."""
+    from notifications.models import Alert
+
+    due: set = set()
+    # guard: unscoped-ok: the clients with a partly confirmed move (a system sweep)
+    partial = MacRotation.objects.filter(state=MacRotation.State.PARTIAL).values_list("client_id", flat=True)
+    # guard: unscoped-ok: their names, for the alert's text (a system read)
+    for client in Client.objects.filter(pk__in=partial).exclude(status=Client.Status.ARCHIVED):
+        # guard: unscoped-ok: the servers of the client still on the Mac key (a system read)
+        for server in Server.objects.filter(pk__in=on_mac_key(client.pk)):
+            reported = reported_features(server.pk)
+            if reported is None or reported.expires_at is None or reported.expires_at - now > RENEW_AT:
+                continue
+            due.add(server.pk)
+            alerts.open_alert(
+                MAC_KEY_ALERT, Severity.WARNING, subject_type=Subject.SERVER, subject_id=server.pk,
+                text=(
+                    f"Server {server.label} of {client.name} ({client.slug}) still runs a features file signed by the "
+                    f"Mac key, expiring on {_cairo_day(reported.expires_at)} (Cairo). The panel cannot renew it: "
+                    "move the server to the panel's key with a new Mac rotation."
+                ),
+                dedupe=mac_key_dedupe(server.pk),
+            )  # fmt: skip
+    # guard: unscoped-ok: the open alerts of this kind whose condition is gone (a system read)
+    open_ = Alert.objects.filter(kind=MAC_KEY_ALERT, resolved_at__isnull=True).values_list("subject_id", flat=True)
+    for server_id in set(open_) - due:
+        alerts.resolve_alert(mac_key_dedupe(server_id))
 
 
 def _renewal_alerts(now) -> None:
@@ -1378,6 +1437,7 @@ def tick(now=None) -> None:
         _fail_expired_rotations,
         _deliver_automatically,
         _renewal_alerts,
+        _mac_key_alerts,
     )
     for step in steps:
         try:

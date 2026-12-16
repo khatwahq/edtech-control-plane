@@ -172,6 +172,7 @@ MAC_ROTATION_MESSAGES = {
     "request_pending": "A signing request for this client is still waiting.",
     "no_server": "This client has no server in service to move.",
     "archived": "An archived client cannot be moved.",
+    "base_not_genuine": "The client's current features file does not verify with a known key. Nothing was stored.",
 }
 # the hold, and an hour for the delivery after it, must fit before the rotation expires
 DELIVERY_MARGIN = timedelta(hours=1)
@@ -230,6 +231,15 @@ def _check_upload(client: Client, raw: bytes, now: datetime):
     return checked
 
 
+def _rotation_modules(client: Client) -> list[str]:
+    from . import signer
+
+    try:
+        return signer.rotation_modules(client)
+    except signer.Refusal as refusal:  # the client's confirmed file does not verify: the signer alerts on it too
+        raise _rotation_refused(refusal.code) from None
+
+
 def _rotation_bytes(text) -> bytes:
     """The upload's exact bytes: the text as sent, UTF-8, unchanged (no strip, no newline added), at most 65 536."""
     from .signer import MAX_FILE_BYTES
@@ -257,10 +267,10 @@ def _summary(checked, enabled: list[str]) -> dict:
 @audit.refusals("features.mac_rotation_checked", target_type="client", target_arg="client")
 def check_mac_rotation(actor, client: Client, *, rotation: str, request=None) -> dict:
     """GAP 7, step 1 (no rotation is stored): an Owner with ``features.sign`` uploads the Mac-signed rotation and sees
-    what it says and what the paired file will turn on (every released module, owner answer Q3) before confirming. The
-    permission is checked before the upload is read (403 first). Audited either way: a refused upload (a forged or
+    what it says and what the paired file will turn on (every released module, owner answer Q3; for a partly moved
+    client the set its other servers run) before confirming. The permission is checked before the upload is read (403
+    first). Audited either way: a refused upload (a forged or
     wrong file) leaves its refusal code, a passed one its sha256 and fingerprints (never the bytes)."""
-    from . import signer
 
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
@@ -277,7 +287,7 @@ def check_mac_rotation(actor, client: Client, *, rotation: str, request=None) ->
             details={"sha256": checked.sha256, "old_fingerprint": checked.old_fingerprint,
                      "new_fingerprint": checked.new_fingerprint},
         )  # fmt: skip
-        return _summary(checked, signer.every_module())
+        return _summary(checked, _rotation_modules(client))
 
 
 @audit.refusals("features.mac_rotation_requested", target_type="client", target_arg="client")
@@ -286,7 +296,6 @@ def request_mac_rotation(actor, client: Client, *, rotation: str, reason: str, r
     signing request (every released module), with a fresh step-up (purpose ``features.mac_rotation``) whose time is
     recorded. The signer holds it (every Owner told, any Owner may cancel), verifies the bytes again, signs the paired
     file with the active key, and the delivery engine sends both with ``features rotate``."""
-    from . import signer
 
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
@@ -296,7 +305,7 @@ def request_mac_rotation(actor, client: Client, *, rotation: str, reason: str, r
         reason = _clean_reason(reason)
         now = timezone.now()
         checked = _check_upload(client, raw, now)
-        enabled = signer.every_module()
+        enabled = _rotation_modules(client)
         rbac.require_session(actor, request)
         session = getattr(request, "staff_session", None)
         step_up_at = accounts.take_step_up(session, MAC_ROTATION_PURPOSE)
