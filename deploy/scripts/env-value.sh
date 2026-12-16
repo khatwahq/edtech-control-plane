@@ -3,7 +3,8 @@
 #
 #   deploy/scripts/env-value.sh NAME [DEFAULT]
 #
-# NAME is one of PANEL_DOMAIN, PANEL_LOCAL_PORT (the only names the runbook reads; secrets are never printed).
+# NAME is one of PANEL_DOMAIN, PANEL_LOCAL_PORT, HOOKS_DOMAIN, REGISTRY_DOMAIN (the public names the runbook reads;
+# secrets are never printed: the runbook reads PANEL_PROXY_SECRET into a shell variable with lib/env-file.sh's env_read).
 # The file is read by the shared reader (lib/env-file.sh), never sourced. The value is printed exactly as written,
 # without a newline. Anything the runbook could misread stops instead of being guessed at: every malformed line the
 # reader reports (the line written twice, leading spaces or "export", a carriage return, a comment after the value),
@@ -20,8 +21,8 @@ name="${1:-}"
 . "$script_dir/lib/env-file.sh"
 
 case "$name" in
-    PANEL_DOMAIN | PANEL_LOCAL_PORT) ;;
-    *) echo "usage: $0 PANEL_DOMAIN|PANEL_LOCAL_PORT [DEFAULT]" >&2; exit 2 ;;
+    PANEL_DOMAIN | PANEL_LOCAL_PORT | HOOKS_DOMAIN | REGISTRY_DOMAIN) ;;
+    *) echo "usage: $0 PANEL_DOMAIN|PANEL_LOCAL_PORT|HOOKS_DOMAIN|REGISTRY_DOMAIN [DEFAULT]" >&2; exit 2 ;;
 esac
 if [ ! -f "$env_file" ] || [ ! -r "$env_file" ]; then
     echo "STOP: $env_file not found or not readable" >&2
