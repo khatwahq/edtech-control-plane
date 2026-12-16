@@ -61,13 +61,23 @@ from django.utils import timezone
 
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
-from fleet.models import SUPPORT_WHATSAPP_MAX_LENGTH, Client, validate_support_whatsapp_url
+from fleet.models import DELIVERY_STATUSES, SUPPORT_WHATSAPP_MAX_LENGTH, Client, Server, validate_support_whatsapp_url
 from rbac import services as rbac
 from vault import services as vault
 
 from . import catalog
 from .exceptions import Invalid
-from .models import SIGN, SUSPEND, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
+from .models import (
+    SIGN,
+    SUSPEND,
+    FeatureFile,
+    FeaturesHold,
+    MacRotation,
+    RotationFile,
+    SignEvent,
+    SigningKey,
+    SigningRequest,
+)
 
 logger = logging.getLogger("features.signer")
 
@@ -93,7 +103,7 @@ KEY_PURPOSE = "features-signing-key"  # with the row id, the associated data of 
 _NONCE_BYTES = 12
 _B64URL = re.compile(r"^[A-Za-z0-9_-]*={0,2}$")
 Kind, State = SigningRequest.Kind, SigningRequest.State
-PERSON_KINDS = (Kind.SIGN, Kind.SUSPEND, Kind.UNSUSPEND)
+PERSON_KINDS = (Kind.SIGN, Kind.SUSPEND, Kind.UNSUSPEND, Kind.MAC_ROTATION)
 HOLD_ALERT = "features.hold"
 REFUSAL_ALERT = "features.sign_refused"
 
@@ -141,6 +151,8 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
     only decides whether the Owners are told that it changed."""
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-seal").derive(_kek())
     rotation = [the_plan.old_fingerprint, the_plan.new_fingerprint] if req.kind in (Kind.ROTATION,) else []
+    if req.kind in (Kind.MAC_ROTATION,):  # GAP 7: the uploaded rotation's bytes and both keys
+        rotation = [the_plan.old_fingerprint, the_plan.new_fingerprint, the_plan.rotation_sha256]
     message = json.dumps(
         [
             "features-hold-seal/2",
@@ -228,11 +240,20 @@ def _valid_payload(data: dict, client_slug: str) -> bool:
 VERIFY_STATES = (SigningKey.State.ACTIVE, SigningKey.State.NEXT, SigningKey.State.RETIRED, SigningKey.State.EXTERNAL)
 
 
+def _verifying_keys():
+    """The keys a signature may verify with: active, next, retired and external, never revoked, and never an external
+    (Mac) key once ``features_key mac-retired`` recorded its destruction (GAP 7: after it the panel trusts nothing the
+    Mac key signed)."""
+    # guard: unscoped-ok: the signer's own key rows (public parts), read to verify a signature
+    keys = SigningKey.objects.filter(state__in=VERIFY_STATES)
+    return keys.exclude(state=SigningKey.State.EXTERNAL, retired_at__isnull=False).order_by("created_at")
+
+
 def verify_genuine(raw: bytes, client_slug: str) -> tuple[dict, SigningKey] | None:
     """The payload of a genuine file for this client (signed by an active, next, retired or external key; never a
-    revoked one; expiry not checked: a base may be expired) and the key that signed it, else None."""
-    # guard: unscoped-ok: the signer's own key rows (public parts), read to verify a signature
-    for key in SigningKey.objects.filter(state__in=VERIFY_STATES).order_by("created_at"):
+    revoked one, nor a retired Mac key; expiry not checked: a base may be expired) and the key that signed it, else
+    None."""
+    for key in _verifying_keys():
         data = read_signed_payload(raw, b64url_decode(key.public_key))
         if data is not None and _valid_payload(data, client_slug):
             return data, key
@@ -550,8 +571,9 @@ class Plan:
     risky: bool
     base: Base
     removed: list[str]
-    old_fingerprint: str = ""  # a rotation: the active key, which signs the rotation file
-    new_fingerprint: str = ""  # a rotation: the next key, which signs the paired features file
+    old_fingerprint: str = ""  # a rotation: the active key, which signs the rotation file (GAP 7: the Mac key)
+    new_fingerprint: str = ""  # a rotation: the next key, which signs the paired features file (GAP 7: the active key)
+    rotation_sha256: str = ""  # GAP 7: the sha256 of the uploaded Mac rotation the paired file goes with
     # the client's support link as the file would carry it (``support_link_of``, read under the client's lock), what
     # became of it, and whether that differs from what the client's previous signed file carried. A join credential:
     # kept out of the repr, never audited, logged or put in a notice
@@ -596,6 +618,8 @@ def _check_requester(req: SigningRequest) -> None:
     needed = SUSPEND if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) else SIGN
     if needed not in rbac.effective_permissions(user):
         raise Refusal("requester_lacks_permission")
+    if req.kind in (Kind.MAC_ROTATION,) and not rbac.is_owner(user):
+        raise Refusal("requester_not_owner")  # GAP 7, owner answer Q1: an Owner only
     step_up_at, made_at = req.step_up_at, req.created_at
     window = timedelta(seconds=settings.ACCOUNTS["STEP_UP_SECONDS"])
     if step_up_at is None or req.step_up_session_ref is None or not step_up_at <= made_at <= step_up_at + window:
@@ -703,11 +727,20 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     base = base_of(client)
     pending = FeatureFile.State.SIGNED, FeatureFile.State.DELIVERED
     # guard: unscoped-ok: the pending rule, under the client's lock
-    has_pending = FeatureFile.objects.filter(client=client, state__in=pending).exists()
-    if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION) and has_pending:
+    waiting = FeatureFile.objects.filter(client=client, state__in=pending)
+    if req.kind in (Kind.RENEWAL,):
+        waiting = waiting.exclude(request_id__in=_open_pairs(client))  # GAP 7: never holds back the others' renewal
+    if req.kind in (Kind.MAC_ROTATION,) and _partly(client):
+        # GAP 7: a renewal of the servers on the panel's key (signed during this move's hold) goes to them only;
+        # this move goes to the Mac-key servers only, so neither holds the other back
+        waiting = waiting.exclude(request__kind=Kind.RENEWAL)
+    has_pending = waiting.exists()
+    if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION, Kind.MAC_ROTATION) and has_pending:
         raise Refusal("file_pending")
     if req.kind in (Kind.ROTATION,):
         return _with_link(client, _plan_rotation(req, client, base))
+    if req.kind in (Kind.MAC_ROTATION,):
+        return _with_link(client, _plan_mac_rotation(req, client, base))
     suspended = client.status == Client.Status.SUSPENDED
     if req.kind in (Kind.SIGN, Kind.RENEWAL) and base.enabled is not None and base.suspended != suspended:
         raise Refusal("suspended_mode_mismatch", alert=True)  # only a suspend or un-suspend may change it
@@ -800,6 +833,11 @@ def _hold_ended(req: SigningRequest, the_plan: Plan, now: datetime) -> bool | No
 def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
     if req.kind in (Kind.ROTATION,):
         change = f"key rotation from {the_plan.old_fingerprint} to {the_plan.new_fingerprint}"
+    elif req.kind in (Kind.MAC_ROTATION,):
+        change = (
+            f"move from the Mac key {the_plan.old_fingerprint} to the panel's key {the_plan.new_fingerprint}, with "
+            f"every module ON ({', '.join(the_plan.enabled)})"
+        )
     elif req.kind in (Kind.SUSPEND, Kind.UNSUSPEND):
         change = "suspend" if req.kind in (Kind.SUSPEND,) else "un-suspend"
     else:
@@ -906,6 +944,9 @@ def _unlock(key: SigningKey, *, purpose: str, req: SigningRequest) -> Ed25519Pri
 
 def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> FeatureFile:
     key = _key_for(FEATURES, req)
+    if req.kind in (Kind.MAC_ROTATION,) and key.fingerprint != the_plan.new_fingerprint:
+        # GAP 7: the active key (locked since the plan) must still be the one the rotation moves to
+        raise Refusal("not_panel_key", alert=True)
     return _write_file(req, client, the_plan, now, key, _unlock(key, purpose=FEATURES, req=req))
 
 
@@ -1066,8 +1107,10 @@ def sign(request_id) -> str:
                     _sign_rotation(req, client, the_plan, now)
                 else:
                     _sign(req, client, the_plan, now)
+                    _mac_rotation_decided(req, MacRotation.State.SIGNED)
         except Refusal as refusal:
             _refuse(req, client, refusal, now)
+            _mac_rotation_decided(req, MacRotation.State.REFUSED)
             return State.REFUSED
     return State.SIGNED
 
@@ -1125,6 +1168,7 @@ def recorded_decision(req: SigningRequest) -> str | None:
 def _refuse_revived(req: SigningRequest, client: Client, decided: str) -> None:
     req.state = decided
     req.save(update_fields=["state", "updated_at"])
+    _mac_rotation_decided(req, MacRotation.State.REFUSED)  # GAP 7: an uploaded rotation never stays held
     _event(
         "features.sign_refused",
         actor="system",
@@ -1176,15 +1220,18 @@ def renew_due(now: datetime | None = None) -> int:
                 base = base_of(client)
             except Refusal:
                 continue  # the next signing for this client is refused with the alert
-            if base.enabled is None or base.expires_at - int(now.timestamp()) > RENEW_AT.total_seconds():
+            if base.enabled is None or running_expiry(client, base) - int(now.timestamp()) > RENEW_AT.total_seconds():
                 continue
             if removed_by_newer(client, base):
                 continue  # never re-adds what a newer file removed; the renewal alerts of 3h stay open
             # guard: unscoped-ok: an undecided renewal of this client already waits
             if SigningRequest.objects.filter(client=client, kind=Kind.RENEWAL, state__in=("pending", "held")).exists():
                 continue
-            # guard: unscoped-ok: a newer file waits for its confirmation (3h): renewing now would be refused
-            if FeatureFile.objects.filter(client=client, state__in=("signed", "delivered")).exists():
+            # a newer file waits for its confirmation (3h): renewing now would be refused. A Mac rotation's paired file
+            # waits for the servers on the Mac key only: it never holds back the others' renewal
+            # guard: unscoped-ok: the client's files waiting for confirmation, under its lock
+            waiting = FeatureFile.objects.filter(client=client, state__in=("signed", "delivered"))
+            if waiting.exclude(request_id__in=_open_pairs(client)).exists():
                 continue
             # guard: unscoped-ok: the system's renewal request (no person: design/phase-3.md §3.5)
             req = SigningRequest.objects.create(client=client, kind=Kind.RENEWAL, features=list(base.enabled))
@@ -1237,19 +1284,58 @@ def renew_client(slug: str) -> SigningRequest:
 FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
 
 
+def clients_on_mac_key() -> list[str]:
+    """GAP 7, owner answer Q4: the slugs of the clients that may still trust only the Mac key, so ``mac-retired`` is
+    refused while any is left. Fail closed: a client that is not archived counts unless **every** server of it that is
+    not archived or decommissioned (in service or not yet) has confirmed a panel-signed file (an installer verified it
+    with a panel key, so that server trusts a panel key), and a client with a Mac rotation still under way (held,
+    signed or delivered) always counts."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    # every server of a client that is not archived or decommissioned, in service or not yet (planned, provisioned):
+    # a server not yet in service may still have been installed with a Mac-signed file
+    # guard: unscoped-ok: the host command's system read of every client's servers
+    servers = Server.objects.filter(client__isnull=False, archived_at__isnull=True).exclude(status="decommissioned")
+    servers = servers.exclude(client__status=Client.Status.ARCHIVED)
+    # guard: unscoped-ok: the same system read: the servers that confirmed a panel-signed file
+    confirmed = FeatureDelivery.objects.filter(state=FeatureDelivery.State.CONFIRMED).values("server_id")
+    left = set(servers.exclude(pk__in=confirmed).values_list("client__slug", flat=True))
+    # guard: unscoped-ok: the same system read: the Mac rotations still under way
+    left |= set(MacRotation.objects.filter(state__in=MacRotation.OPEN).values_list("client__slug", flat=True))
+    return sorted(left)
+
+
+class MacRetiredRefused(Refusal):
+    """``mac-retired`` refused while clients may still trust only the Mac key (``slugs``)."""
+
+    def __init__(self, slugs: list[str]):
+        super().__init__("clients_on_mac_key")
+        self.slugs = slugs
+
+
 def record_mac_retired(fingerprint: str) -> None:
     """``features_key mac-retired <fingerprint>`` (design/signer.md §6.4 step 4): records in the audit trail that the
-    owner destroyed his old (Mac) key. It changes nothing else: the panel never held that key. A fingerprint that is
-    one of the panel's own keys (active, next, retired or revoked) is refused: only a verify-only ``external`` key, or
-    one the panel never stored, can be the Mac key."""
+    owner destroyed his old (Mac) key. A fingerprint that is one of the panel's own keys (active, next, retired or
+    revoked) is refused: only a verify-only ``external`` key, or one the panel never stored, can be the Mac key.
+
+    GAP 7 (owner answer Q4, the LAST step of deploy day): refused (``clients_on_mac_key``) while any client may still
+    trust only the Mac key (``clients_on_mac_key``). When it passes, the stored ``external`` key with that fingerprint
+    gets ``retired_at``: from then on the panel verifies nothing with it (``_verifying_keys``) and accepts no Mac
+    rotation signed by it. The panel never held that key, so there is nothing else to destroy here."""
     value = (fingerprint or "").strip()
     if not FINGERPRINT.fullmatch(value):
         raise Refusal("bad_fingerprint")
     with transaction.atomic():
-        # guard: unscoped-ok: whether the fingerprint is one of the panel's own keys (host command)
-        row = SigningKey.objects.filter(fingerprint=value).first()
+        # guard: unscoped-ok: whether the fingerprint is one of the panel's own keys (host command), locked
+        row = SigningKey.objects.select_for_update().filter(fingerprint=value).first()
         if row is not None and row.state not in (SigningKey.State.EXTERNAL,):
             raise Refusal("panel_key")
+        left = clients_on_mac_key()
+        if left:
+            raise MacRetiredRefused(left)
+        if row is not None and row.retired_at is None:
+            row.retired_at = timezone.now()
+            row.save(update_fields=["retired_at", "updated_at"])
         _event(
             "features.mac_key_retired",
             actor="host",
@@ -1257,6 +1343,291 @@ def record_mac_retired(fingerprint: str) -> None:
             target_ref=row.pk if row is not None else uuid.uuid5(uuid.NAMESPACE_URL, f"features-mac-key:{value}"),
             details={"fingerprint": value},
         )
+
+
+# --- GAP 7: a rotation the owner signed on his Mac, delivered by the panel (design/signer.md §6.4, §6.6) -------------
+#
+# The checks follow the platform's ``core.feature_file.verify_rotation`` (its order and reason codes; the panel's port
+# is tests/features/platform_verifier.py), against the stored ``external`` (Mac) key instead of the key a server trusts,
+# then the panel's own: the new key is the panel's ACTIVE key, and the bytes keep the installer's framing
+# (FEATURES_INSTALL.md "The framing contract": the rotation's last line is its first line that is exactly ``}``).
+
+MAX_CLOCK_SKEW = 300  # the platform's: an issued_at at most 5 minutes in the future
+_KEY_TEXT = re.compile(r"[A-Za-z0-9_-]{43}")
+MAC_ROTATION_REFUSALS = (
+    "too_large",
+    "bad_json",
+    "bad_format",
+    "unsigned",
+    "bad_encoding",
+    "no_envelope_end",
+    "no_mac_key",
+    "mac_key_retired",
+    "bad_signature",
+    "bad_payload",
+    "wrong_client",
+    "stale_rotation",
+    "bad_new_key",
+    "same_key",
+    "not_yet_valid",
+    "expired",
+    "lifetime_too_long",
+    "no_active_key",
+    "not_panel_key",
+)
+
+
+@dataclass(frozen=True)
+class MacRotationCheck:
+    """What a verified Mac rotation says (fingerprints and times; never a key)."""
+
+    old_fingerprint: str
+    new_fingerprint: str
+    issued_at: int
+    not_before: int
+    expires_at: int
+    sha256: str
+    key_id: object = None  # the ``external`` key row whose signature verified
+
+
+def _no_duplicate_keys(pairs):
+    obj = {}
+    for name, value in pairs:
+        if name in obj:
+            raise ValueError("duplicate key")  # the platform's rule: two parsers never read different values
+        obj[name] = value
+    return obj
+
+
+def _strict_json(raw: bytes):
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+
+
+def rotation_framing_ok(raw: bytes) -> bool:
+    """The installer's framing (FEATURES_INSTALL.md "Delivery: the pair on one stdin"): it splits stdin after the
+    FIRST line that is exactly ``}``. So the rotation file must end with ``}`` and its newline, and no earlier line may
+    be exactly ``}``: then the split gives back these bytes, and the paired file after them, byte for byte."""
+    if not isinstance(raw, bytes) or not raw.endswith(b"\n"):
+        return False
+    lines = raw[:-1].split(b"\n")
+    return lines.index(b"}") == len(lines) - 1 if b"}" in lines else False
+
+
+def verify_mac_rotation(raw: bytes, client_slug: str, *, now: datetime) -> MacRotationCheck:
+    """A Mac-signed rotation for ``client_slug``, verified, or ``Refusal(code)`` (``MAC_ROTATION_REFUSALS``). Read-only:
+    public keys only, no ``SIGN_KEK``; ``web`` calls it before it stores an upload, and the signer again before it signs
+    the paired file. Expiry is checked against ``now``; anti-replay is the caller's (the stored rows)."""
+    if not isinstance(raw, bytes) or len(raw) > MAX_FILE_BYTES:
+        raise Refusal("too_large")
+    try:
+        envelope = _strict_json(raw)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise Refusal("bad_json") from None
+    if not isinstance(envelope, dict) or envelope.get("format") != ROTATION_FORMAT:
+        raise Refusal("bad_format")
+    if "payload" not in envelope or "signature" not in envelope:
+        raise Refusal("unsigned")
+    try:
+        payload_bytes = b64url_decode(envelope["payload"])
+        signature = b64url_decode(envelope["signature"])
+    except (ValueError, binascii.Error):
+        raise Refusal("bad_encoding") from None
+    if not rotation_framing_ok(raw):
+        raise Refusal("no_envelope_end")
+    # guard: unscoped-ok: the signer's verify-only (Mac) key rows, public parts
+    externals = list(SigningKey.objects.filter(state=SigningKey.State.EXTERNAL).order_by("created_at"))
+    if not externals:
+        raise Refusal("no_mac_key")
+    signed_by = None
+    for key in externals:
+        try:
+            Ed25519PublicKey.from_public_bytes(b64url_decode(key.public_key)).verify(
+                signature, ROTATION_PREFIX + payload_bytes
+            )
+        except (InvalidSignature, ValueError):
+            continue
+        signed_by = key
+        break
+    if signed_by is None:
+        raise Refusal("bad_signature")
+    if signed_by.retired_at is not None:
+        raise Refusal("mac_key_retired")
+    try:
+        data = _strict_json(payload_bytes)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise Refusal("bad_payload") from None
+    if not isinstance(data, dict):
+        raise Refusal("bad_payload")
+    texts = [data.get(name) for name in ("client", "old_fingerprint", "new_public_key", "new_fingerprint")]
+    times = [data.get(name) for name in ("issued_at", "not_before", "expires_at")]
+    if not all(isinstance(text, str) and text for text in texts):
+        raise Refusal("bad_payload")
+    if any(type(value) is not int or not 0 <= value <= MAX_INT for value in times):
+        raise Refusal("bad_payload")
+    client, old_fingerprint, new_key_text, new_fingerprint = texts
+    issued_at, not_before, expires_at = times
+    if client != client_slug:
+        raise Refusal("wrong_client")
+    if old_fingerprint != signed_by.fingerprint:
+        raise Refusal("stale_rotation")
+    if not _KEY_TEXT.fullmatch(new_key_text):
+        raise Refusal("bad_new_key")
+    try:
+        new_raw = load_public_key(new_key_text)
+    except ValueError:
+        raise Refusal("bad_new_key") from None
+    if fingerprint_of(new_raw) != new_fingerprint:
+        raise Refusal("bad_new_key")
+    if new_fingerprint == signed_by.fingerprint or old_fingerprint == new_fingerprint:
+        raise Refusal("same_key")
+    if not issued_at <= not_before < expires_at:
+        raise Refusal("bad_payload")
+    now_s = now.timestamp()
+    if issued_at > now_s + MAX_CLOCK_SKEW or now_s < not_before - MAX_CLOCK_SKEW:
+        raise Refusal("not_yet_valid")
+    if now_s >= expires_at:
+        raise Refusal("expired")
+    if expires_at - issued_at > MAX_ROTATION_LIFETIME.total_seconds():
+        raise Refusal("lifetime_too_long")
+    # guard: unscoped-ok: the panel's active key (public part), compared by fingerprint computed from the key
+    active = SigningKey.objects.filter(state=SigningKey.State.ACTIVE).first()
+    if active is None:
+        raise Refusal("no_active_key")
+    if fingerprint_of(b64url_decode(active.public_key)) != new_fingerprint or active.fingerprint != new_fingerprint:
+        raise Refusal("not_panel_key")
+    return MacRotationCheck(
+        old_fingerprint,
+        new_fingerprint,
+        issued_at,
+        not_before,
+        expires_at,
+        hashlib.sha256(raw).hexdigest(),
+        signed_by.pk,
+    )
+
+
+def every_module() -> list[str]:
+    """The paired file's set (owner answer Q3): every released module of the catalog, with its requirements, in
+    catalog order. Never ``suspended_mode`` (a control switch)."""
+    return _product([feature.key for feature in catalog.choosable()])
+
+
+def servers_on_mac_key(client: Client) -> bool:
+    """GAP 7: whether a server of the client in service still trusts only the Mac key after a partly confirmed move
+    (a Mac rotation ``partial``): one with no confirmed delivery of any file. Such a client takes a new Mac rotation
+    (sent only to those servers, ``deployments.delivery.targets``)."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    # guard: unscoped-ok: whether the client has a partly confirmed move, under its lock
+    if not MacRotation.objects.filter(client=client, state=MacRotation.State.PARTIAL).exists():
+        return False
+    # guard: unscoped-ok: the servers of the client that confirmed a file (they trust a panel key)
+    trusted = FeatureDelivery.objects.filter(client=client, state=FeatureDelivery.State.CONFIRMED).values("server_id")
+    # guard: unscoped-ok: the client's servers in service (the delivery's own set: ``deployments.delivery.on_mac_key``)
+    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=DELIVERY_STATUSES)
+    return servers.exclude(pk__in=trusted).exists()
+
+
+def rotation_modules(client: Client) -> list[str]:
+    """GAP 7: the set a Mac rotation's paired file carries: every released module for a client's first move (owner
+    answer Q3); for a client partly moved already (``servers_on_mac_key``), the set its other servers run (the newest
+    confirmed file's), so every server of the client runs one set again: the panel-key servers' modules do not change,
+    the Mac-key servers move to that set (shown to the Owner before confirming)."""
+    if servers_on_mac_key(client):
+        base = base_of(client)
+        if base.enabled is not None:
+            return [key for key in base.enabled if key != SUSPENDED_MODE]
+    return every_module()
+
+
+def _partly(client: Client) -> bool:
+    # guard: unscoped-ok: whether the client has a partly confirmed move, under its lock
+    return MacRotation.objects.filter(client=client, state=MacRotation.State.PARTIAL).exists()
+
+
+def _open_pairs(client: Client):
+    """For a client partly moved already (a ``partial`` Mac rotation): the paired files of its Mac rotations still
+    under way. They wait for the servers on the Mac key only, so they never hold back the renewal of the servers on
+    the panel's key. Nothing for any other client (during a first move every server is on the Mac key)."""
+    # guard: unscoped-ok: the client's Mac rotations, under its lock
+    rotations = MacRotation.objects.filter(client=client)
+    if not rotations.filter(state=MacRotation.State.PARTIAL).exists():
+        return rotations.none().values("request_id")
+    return rotations.filter(state__in=MacRotation.OPEN).values("request_id")
+
+
+def running_expiry(client: Client, base: Base) -> int:
+    """GAP 7: when the earliest file a server of the client actually runs expires (seconds), for the renewal's timing:
+    the base's, or earlier when a server confirmed an older file only (servers may run different files while a client
+    is partly moved). Earliest wins, so no server goes past its file's expiry."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    earliest = base.expires_at
+    # guard: unscoped-ok: the confirmed deliveries of the client's servers in service, under its lock
+    rows = FeatureDelivery.objects.filter(
+        client=client, state=FeatureDelivery.State.CONFIRMED, server__status__in=DELIVERY_STATUSES,
+        server__archived_at__isnull=True,
+    ).values_list("server_id", "file__version", "file__expires_at")  # fmt: skip
+    newest: dict = {}
+    for server_id, version, expires_at in rows:
+        if server_id not in newest or version > newest[server_id][0]:
+            newest[server_id] = (version, expires_at)
+    for _version, expires_at in newest.values():
+        earliest = min(earliest, int(expires_at.timestamp())) if earliest else int(expires_at.timestamp())
+    return earliest
+
+
+def trusts_panel_key(client: Client) -> bool:
+    """Whether the client's servers already installed a panel-signed file (one was confirmed, or a Mac rotation of
+    it was): a Mac rotation would then be refused there, so none is accepted."""
+    # guard: unscoped-ok: the client's confirmed panel files, under its lock
+    files = FeatureFile.objects.filter(client=client, state__in=(FeatureFile.State.CONFIRMED, "superseded"))
+    # guard: unscoped-ok: the client's confirmed Mac rotation
+    moved = MacRotation.objects.filter(client=client, state=MacRotation.State.CONFIRMED)
+    return files.exists() or moved.exists()
+
+
+def _plan_mac_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
+    """GAP 7: the paired file of an uploaded Mac rotation. The rotation's bytes are verified again here (``web`` may
+    write any row, but cannot forge the Mac's signature), and the set is ``rotation_modules`` (every released module,
+    owner answer Q3; for a partly moved client the set its other servers run), always held (§5, owner answer Q2)."""
+    # guard: unscoped-ok: the uploaded rotation of this request, under the client's lock
+    row = MacRotation.objects.select_for_update(no_key=True).filter(request=req).first()
+    if row is None or row.client_id != client.pk:
+        raise Refusal("rotation_missing", alert=True)
+    # the active key, locked from here to the signature (``_sign`` takes the same row and checks it is still this one)
+    # guard: unscoped-ok: the one active key, locked
+    SigningKey.objects.select_for_update().filter(state=SigningKey.State.ACTIVE).first()
+    if row.state not in (MacRotation.State.HELD,):
+        raise Refusal("rotation_not_held", alert=True)
+    checked = verify_mac_rotation(bytes(row.content), client.slug, now=timezone.now())
+    stored = (row.sha256, row.old_fingerprint, row.new_fingerprint)
+    if stored != (checked.sha256, checked.old_fingerprint, checked.new_fingerprint):
+        raise Refusal("rotation_changed", alert=True)
+    if (base.enabled is not None or trusts_panel_key(client)) and not servers_on_mac_key(client):
+        raise Refusal("already_on_panel_key")
+    if client.status == Client.Status.SUSPENDED:
+        raise Refusal("client_suspended")
+    if list(req.features or []) != rotation_modules(client):
+        # the set the Owner saw and confirmed is pinned on the request; the catalog changed since: ask again
+        raise Refusal("modules_changed")
+    return Plan(
+        list(req.features),
+        True,
+        base,
+        [],
+        checked.old_fingerprint,
+        checked.new_fingerprint,
+        rotation_sha256=checked.sha256,
+    )
+
+
+def _mac_rotation_decided(req: SigningRequest, state: str) -> None:
+    """The uploaded rotation follows its request: ``signed`` with the paired file, ``refused`` with the request."""
+    if req.kind not in (Kind.MAC_ROTATION,):
+        return
+    # guard: unscoped-ok: the uploaded rotation of this request, under the client's lock
+    MacRotation.objects.filter(request=req, state=MacRotation.State.HELD).update(state=state, updated_at=timezone.now())
 
 
 # --- P-ROT: rotation requests (host) and what happens after delivery (3h calls these) --------------------------------

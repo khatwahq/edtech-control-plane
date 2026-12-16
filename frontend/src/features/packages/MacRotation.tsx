@@ -1,0 +1,251 @@
+import { KeyRound } from "lucide-react";
+import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FormError } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { formatExact } from "@/lib/datetime";
+
+import { FeatureBadges } from "./FeaturePicker";
+import type { CatalogFeature } from "./packagesApi";
+import { macRotationText } from "./refusals";
+import {
+  type Deliveries,
+  type MacRotation,
+  type MacRotationCheck,
+  type MacRotationState,
+  useCheckMacRotationMutation,
+  useRequestMacRotationMutation,
+} from "./signerApi";
+
+/** The largest rotation file the panel reads (backend features.signer.MAX_FILE_BYTES). */
+const MAX_BYTES = 65_536;
+
+/** The refusal sentence of an upload: the panel's own words for its code, else the server's message. */
+function uploadError(error: unknown): string | null {
+  if (!error) return null;
+  const code = (error as { code?: string }).code;
+  const text = code ? macRotationText(code) : code;
+  return text && text !== code ? text : describeApiError(error);
+}
+
+function Summary({ checked, catalog }: { checked: MacRotationCheck; catalog: CatalogFeature[] | undefined }) {
+  return (
+    <dl className="divide-y divide-border text-sm" aria-label="What the rotation says">
+      <div className="grid grid-cols-3 gap-2 py-2">
+        <dt className="text-muted-foreground">sha256</dt>
+        <dd className="col-span-2 min-w-0 break-all font-mono text-xs">{checked.sha256}</dd>
+      </div>
+      <div className="grid grid-cols-3 gap-2 py-2">
+        <dt className="text-muted-foreground">From the Mac key</dt>
+        <dd className="col-span-2 min-w-0 break-all font-mono text-xs">{checked.old_fingerprint}</dd>
+      </div>
+      <div className="grid grid-cols-3 gap-2 py-2">
+        <dt className="text-muted-foreground">To the panel&apos;s key</dt>
+        <dd className="col-span-2 min-w-0 break-all font-mono text-xs">{checked.new_fingerprint}</dd>
+      </div>
+      <div className="grid grid-cols-3 gap-2 py-2">
+        <dt className="text-muted-foreground">Expires</dt>
+        <dd className="col-span-2"><time dateTime={checked.expires_at}>{formatExact(checked.expires_at)}</time> (Cairo time)</dd>
+      </div>
+      <div className="grid grid-cols-3 gap-2 py-2">
+        <dt className="text-muted-foreground">The file sent with it</dt>
+        <dd className="col-span-2 space-y-1">
+          <p>Every module ON, signed by the panel&apos;s key:</p>
+          <FeatureBadges catalog={catalog} features={checked.features} />
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+function MoveForm({ clientId, catalog, onDone }: { clientId: string; catalog: CatalogFeature[] | undefined; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const [checked, setChecked] = useState<MacRotationCheck | null>(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [check, checking] = useCheckMacRotationMutation();
+  const [ask, asking] = useRequestMacRotationMutation();
+  const fields = fieldErrors(error);
+  const picker = useRef<HTMLInputElement>(null);
+
+  function changed(next: string) {
+    setText(next);
+    setChecked(null);
+    setError(null);
+  }
+
+  async function pick(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_BYTES) {
+      changed("");
+      setError({ code: "too_large" });
+      return;
+    }
+    changed(await file.text());
+  }
+
+  async function runCheck() {
+    if (!text || checking.isLoading) return;
+    setError(null);
+    const result = await check({ clientId, rotation: text });
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setChecked(result.data);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!checked || !reason.trim() || asking.isLoading) return;
+    setError(null);
+    const result = await ask({ clientId, rotation: text, reason });
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    toast.success("Sent to the signer. It is held first, and every Owner is told.");
+    onDone();
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-4" noValidate>
+      <Field label="Rotation file" hint="The rotation.json the Mac wrote, unchanged. Choose the file or paste its text.">
+        <div>
+          {/* the native picker stays hidden: the panel's Button opens it */}
+          <input ref={picker} type="file" accept=".json,application/json" tabIndex={-1} aria-hidden="true" className="sr-only"
+            onChange={(event) => void pick(event)} />
+          <Button type="button" variant="outline" size="sm" onClick={() => picker.current?.click()}>Choose the rotation file</Button>
+        </div>
+      </Field>
+      <Field label="Or paste it">
+        <Textarea rows={5} spellCheck={false} className="font-mono text-xs" value={text} onChange={(event) => changed(event.target.value)} />
+      </Field>
+      {!checked && (
+        <div><Button type="button" variant="outline" disabled={!text || checking.isLoading} onClick={() => void runCheck()}>Check the file</Button></div>
+      )}
+      {checked && (
+        <>
+          <Summary checked={checked} catalog={catalog} />
+          <p className="text-sm">
+            Compare the sha256 with the one the Mac printed. After you confirm, the request is held for{" "}
+            <span className="tabular-nums">{checked.hold_minutes}</span> minutes, every Owner is told and any Owner may
+            cancel it. Then the panel sends the rotation and this file together to each server.
+          </p>
+          <Field label="Reason" hint="Why this client moves now. Every Owner sees it during the hold.">
+            <Textarea required aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+          </Field>
+          <FormError message={fields.reason?.join(" ")} />
+        </>
+      )}
+      <FormError message={!fields.reason ? uploadError(error) : null} />
+      {checked && (
+        <DialogFooter>
+          <Button type="submit" disabled={asking.isLoading || !reason.trim()}>Ask the signer</Button>
+        </DialogFooter>
+      )}
+    </form>
+  );
+}
+
+/**
+ * GAP 7 (design/signer.md §6.6): the one screen exception to "the Mac key is only used on the Mac". An Owner with
+ * features.sign uploads the rotation the Mac signed; the panel checks it and shows what it says, then the request
+ * takes a fresh code (step-up purpose features.mac_rotation) and the signer's hold.
+ */
+export function MacRotationDialog({ clientId, clientName, catalog }: { clientId: string; clientName: string; catalog: CatalogFeature[] | undefined }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Move to the panel&apos;s key</Button></DialogTrigger>
+      {open && (
+        <DialogContent className="sm:max-w-[680px] max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Move {clientName} to the panel&apos;s key</DialogTitle></DialogHeader>
+          <DialogDescription>
+            Upload the key rotation the owner signed on the Mac for this client. The panel checks its signature with the
+            Mac&apos;s public key, that it moves to the panel&apos;s active key, that it is for this client and not
+            expired. Nothing is stored until you confirm, with a fresh code from your authenticator app.
+          </DialogDescription>
+          <MoveForm clientId={clientId} catalog={catalog} onDone={() => setOpen(false)} />
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+const STATE_TEXT: Record<MacRotationState, string> = {
+  held: "Held: waiting for its hold to end",
+  signed: "File signed: waiting for its delivery",
+  delivered: "Being delivered",
+  confirmed: "Done: the client trusts the panel's key",
+  partial: "Partly done: some servers still on the Mac key",
+  failed: "Failed: the servers keep the Mac key",
+  refused: "Refused by the signer",
+  cancelled: "Cancelled",
+};
+
+const STATE_VARIANTS: Record<MacRotationState, "secondary" | "orange" | "success" | "destructive" | "silver"> = {
+  held: "orange",
+  signed: "secondary",
+  delivered: "secondary",
+  confirmed: "success",
+  partial: "orange",
+  failed: "destructive",
+  refused: "destructive",
+  cancelled: "silver",
+};
+
+/** How many servers in service confirmed the rotation's file, of how many. */
+function progress(rotation: MacRotation, deliveries: Deliveries | undefined): { done: number; total: number } | null {
+  if (!rotation.file || !deliveries) return null;
+  const done = deliveries.servers.filter((server) =>
+    deliveries.results.some((row) => row.file === rotation.file && row.server === server.id && row.state === "confirmed"),
+  ).length;
+  return deliveries.servers.length ? { done, total: deliveries.servers.length } : null;
+}
+
+/** The newest Mac rotation of the client: its state, both keys and how many servers confirmed it. */
+export function MacRotationStatus({ rotation, deliveries }: { rotation: MacRotation; deliveries: Deliveries | undefined }) {
+  const count = progress(rotation, deliveries);
+  return (
+    <section aria-label="Move to the panel's key" className="space-y-2 rounded-md border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <KeyRound aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+        <span className="font-medium">Move to the panel&apos;s key:</span>
+        <Badge variant={STATE_VARIANTS[rotation.state]}>{STATE_TEXT[rotation.state]}</Badge>
+        {count && (
+          <span className="text-muted-foreground">
+            <span className="tabular-nums">{count.done}</span> of <span className="tabular-nums">{count.total}</span>{" "}
+            {count.total === 1 ? "server" : "servers"} confirmed
+          </span>
+        )}
+      </div>
+      <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
+        <dt className="text-muted-foreground">From the Mac key</dt>
+        <dd className="min-w-0 break-all font-mono">{rotation.old_fingerprint}</dd>
+        <dt className="text-muted-foreground">To the panel&apos;s key</dt>
+        <dd className="min-w-0 break-all font-mono">{rotation.new_fingerprint}</dd>
+        <dt className="text-muted-foreground">Uploaded by</dt>
+        <dd className="min-w-0 break-words">{rotation.uploaded_by ?? "—"}</dd>
+        <dt className="text-muted-foreground">Rotation expires</dt>
+        <dd><time dateTime={rotation.expires_at}>{formatExact(rotation.expires_at)}</time> (Cairo time)</dd>
+      </dl>
+      {rotation.state === "partial" && (
+        <p className="text-xs">
+          The servers that confirmed it trust the panel&apos;s key and are renewed as usual. The others keep the Mac key
+          and their Mac-signed file, and get no other file: sign a new rotation on the Mac to move them.
+        </p>
+      )}
+      {rotation.state === "failed" && (
+        <p className="text-xs">Nothing was switched off: the servers keep their Mac-signed file. Sign a new rotation on the Mac to try again.</p>
+      )}
+    </section>
+  );
+}

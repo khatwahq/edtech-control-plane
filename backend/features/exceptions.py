@@ -35,3 +35,10 @@ class StaleVersion(Conflict):
 
     def __init__(self):
         super().__init__("Changed by someone else meanwhile: reload, review and save again.", "stale_version")
+
+
+class RotationRefused(Invalid):
+    """GAP 7: an uploaded Mac rotation the panel refuses (400, a stable ``code``, ``signer.MAC_ROTATION_REFUSALS`` and
+    the upload rules), recorded as a refused event: a rotation that does not verify is security-relevant."""
+
+    audited = True

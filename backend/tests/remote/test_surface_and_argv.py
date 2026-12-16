@@ -1,8 +1,8 @@
 """ARCHITECTURE.md §4, "tests that prove there is no generic run-command path", extended in PR 3e:
 
-1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` (PR 3h) and the three
-   prepare steps (GAP 4), with model ids and enums for parameters (and the deploy's registry password as bytes, for
-   stdin);
+1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` (PR 3h),
+   ``rotate_features`` (GAP 7) and the three prepare steps (GAP 4), with model ids and enums for parameters (and the
+   deploy's registry password as bytes, for stdin);
 2. only ``remote.services`` reaches the SSH client, and ``asyncssh`` is imported only by ``remote.transport``;
 3. the argv corpus: hostile inputs either raise before any connection or build exactly the dispatcher's form.
 """
@@ -81,10 +81,12 @@ HOSTILE_DOMAINS = [
 ]
 
 
-SURFACE = {"deploy", "dry_run", "bootstrap", "install_features", "prepare_scan", "prepare", "prepare_close"}
+SURFACE = {
+    "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare", "prepare_close",
+}  # fmt: skip
 
 
-def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_and_the_prepare_steps():
+def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate_features_and_the_prepare_steps():
     public = {name for name, value in vars(remote).items() if callable(value) and not name.startswith("_")}
     own = {name for name in public if getattr(vars(remote)[name], "__module__", "") == remote.__name__}
     assert own - {"RemoteRefused"} == SURFACE
@@ -99,6 +101,7 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_and_th
         (remote.dry_run, {"server_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.bootstrap, {"server_id": uuid.UUID, "mode": BootstrapMode}),
         (remote.install_features, {"server_id": uuid.UUID, "file_id": uuid.UUID}),
+        (remote.rotate_features, {"server_id": uuid.UUID, "rotation_id": uuid.UUID, "file_id": uuid.UUID}),
         (remote.prepare_scan, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
@@ -218,6 +221,58 @@ def test_features_stdin_accepts_up_to_the_platforms_limit():
 
 def test_the_features_command_never_reaches_the_deploy_dispatcher_pattern():
     assert not actions.DISPATCHER.fullmatch(actions.features_install_command())
+
+
+# --- GAP 7: features rotate ------------------------------------------------------------------------------------------
+
+ROTATION = b'{\n  "format": "edtech-features-rotation/1",\n  "payload": "p",\n  "signature": "s"\n}\n'
+PAIRED = b'{\n  "format": "edtech-features/1",\n  "payload": "q",\n  "signature": "t"\n}\n'
+
+
+def test_features_rotate_is_the_literal_with_no_argument():
+    """Platform FEATURES_INSTALL.md "Key rotation": the sudoers entry allows exactly ``rotate``; the root-only
+    ``--without-paired-file`` can never be built."""
+    assert actions.features_rotate_command() == "features rotate"
+    assert inspect.signature(actions.features_rotate_command).parameters == {}
+    assert not actions.DISPATCHER.fullmatch(actions.features_rotate_command())
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["features rotate ", "features rotate --without-paired-file", "features rotate x", "features  rotate",
+     "features rotate\n", "features rotate; id", "Features rotate", "features install", "rotate"],
+)  # fmt: skip
+def test_the_rotate_form_matches_the_literal_only(command):
+    assert not actions.FEATURES_ROTATE_FORM.fullmatch(command)
+
+
+def test_the_rotation_stdin_is_the_two_files_verbatim_with_no_separator():
+    stdin = actions.rotation_stdin(ROTATION, PAIRED)
+    assert stdin == ROTATION + PAIRED
+    # the installer's split: after the FIRST line that is exactly "}", both parts back byte for byte
+    lines = stdin.split(b"\n")
+    cut = sum(len(line) + 1 for line in lines[: lines.index(b"}") + 1])
+    assert (stdin[:cut], stdin[cut:]) == (ROTATION, PAIRED)
+
+
+@pytest.mark.parametrize(
+    "rotation",
+    [ROTATION[:-1], ROTATION.replace(b"\n}\n", b"}\n"), ROTATION.replace(b"\n}\n", b"\n}\r\n"),
+     b'{"format":"edtech-features-rotation/1"}\n', b"}\n" + ROTATION, ROTATION + b"\n", b""],
+)  # fmt: skip
+def test_a_rotation_without_the_installers_framing_is_never_sent(rotation):
+    with pytest.raises(actions.InvalidArgument):
+        actions.rotation_stdin(rotation, PAIRED)
+
+
+@pytest.mark.parametrize(
+    ("rotation", "paired"),
+    [(ROTATION, b""), (ROTATION, "text"), (None, PAIRED), (ROTATION, b"x" * (actions.FEATURES_STDIN_MAX + 1)),
+     (b" " * actions.FEATURES_STDIN_MAX + ROTATION, PAIRED)],
+)  # fmt: skip
+def test_each_part_is_a_bounded_byte_string(rotation, paired):
+    with pytest.raises(actions.InvalidArgument):
+        actions.rotation_stdin(rotation, paired)
 
 
 # --- GAP 4: the two root commands of "prepare a new server" -----------------------------------------------------------

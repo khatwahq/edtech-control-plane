@@ -67,7 +67,13 @@ const serviceCodes = new Set([
 
 /** What the ssh-worker's channel refuses with before anything runs. A features file's own refusals (remote's
  * `_features_file`, PR 3h) never end a deployment: the features delivery map covers them (packages/refusals.ts). */
-const FEATURES_ONLY = new Set(all(remote.slice(remote.indexOf("def _features_file("), remote.indexOf("\ndef ", remote.indexOf("def _features_file(") + 1)), /RemoteRefused\("([a-z_]+)"\)/g));
+function refusalsIn(name: string): string[] {
+  const start = remote.indexOf(`def ${name}(`);
+  expect(start).toBeGreaterThan(-1);
+  return all(remote.slice(start, remote.indexOf("\ndef ", start + 1)), /RemoteRefused\("([a-z_]+)"\)/g);
+}
+// GAP 7: `_rotation_pair` (features rotate) refuses only for a features delivery too
+const FEATURES_ONLY = new Set([...refusalsIn("_features_file"), ...refusalsIn("_rotation_pair")]);
 const channelCodes = new Set([...all(remote, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !FEATURES_ONLY.has(code)), ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g)]);
 const registryCodes = new Set(all(registry, /RegistryRefused\("([a-z_]+)"\)/g));
 
@@ -81,7 +87,7 @@ function missing(codes: Iterable<string>, has: (code: string) => boolean): strin
 
 describe("the deploy screen's codes cover the backend's", () => {
   it("finds the codes in the backend files (the patterns still match)", () => {
-    expect([...FEATURES_ONLY].sort()).toEqual(["file_not_for_server", "file_not_found", "file_too_large"]);
+    expect([...FEATURES_ONLY].sort()).toEqual(["file_not_for_server", "file_not_found", "file_not_the_pair", "file_too_large", "rotation_framing"]);
     expect(precheckCodes).toContain("live_gate_closed");
     expect(precheckCodes).toContain("features_file_not_confirmed");
     expect(precheckCodes).toContain("support_ended_policy_stop");
