@@ -183,9 +183,67 @@ def test_one_marked_client_has_a_made_up_support_link_and_the_others_none(seeded
 
 def test_a_second_run_creates_nothing_new(seeded):
     before = counts()
+    assert before["onboarding.onboarding"] == 1
+    assert before["onboarding.onboardingasset"] == 2
     out = run()
     assert counts() == before
     assert "nothing new" in out
+
+
+def test_the_seed_finishes_the_onboarding_brand(seeded):
+    from onboarding import brand_rules, services
+    from onboarding.management.commands.seed_panel_demo_onboarding import CLIENT_SLUG, MARK
+    from onboarding.models import AssetRole, Onboarding, OnboardingAsset
+
+    row = Onboarding.objects.get()  # guard: unscoped-ok: test
+    assert row.client.slug == CLIENT_SLUG and row.created_by == seeded.user
+    assert row.brand["legal_name"] == MARK
+    assert row.brand_done_at is not None
+    summary = _get(seeded, "onboarding/")["results"]
+    assert len(summary) == 1 and summary[0]["brand_done"] is True
+    # guard: unscoped-ok: test
+    assets = dict(OnboardingAsset.objects.filter(onboarding=row).values_list("role", "suffix"))
+    assert assets == {AssetRole.LOGO: ".png", AssetRole.FAVICON: ".svg"}
+    brand, files = services.brand_files(row)
+    checker = brand_rules.Checker(json.loads(brand_rules.SCHEMA_PATH.read_text(encoding="utf-8")))
+    assert checker.errors(checker.root, brand) == []
+    assert FORBIDDEN.search(json.dumps([row.brand, brand, *files])) is None
+    assert all(FORBIDDEN.search(data.decode("latin-1")) is None for data in files.values())
+
+
+def test_a_reopened_demo_brand_stays_reopened(seeded):
+    from onboarding.models import Onboarding, OnboardingAsset
+
+    row = Onboarding.objects.get()  # guard: unscoped-ok: test
+    response = seeded.send(
+        "put", f"/api/onboarding/{row.pk}/brand/", {"version": row.version, "values": {"name_accent": "Preview"}}
+    )
+    assert response.status_code == 200 and response.json()["brand_done"] is False
+    assets = list(OnboardingAsset.objects.filter(onboarding=row))  # guard: unscoped-ok: test
+    before = snapshot([row, *assets])
+    out = run()
+    assert "nothing new" in out and f"onboarding ({row.client.slug})" not in out
+    assert snapshot([row, *assets]) == before
+
+
+def test_a_strangers_onboarding_on_a_seed_client_is_kept_and_reported(settings, clock):
+    from onboarding.management.commands.seed_panel_demo_onboarding import CLIENT_SLUG
+    from onboarding.models import Onboarding, OnboardingAsset
+    from tests.fleet.conftest import make_client
+
+    settings.DEBUG = True
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    client = make_client(
+        name="Sample Client 03", slug=CLIENT_SLUG, domain=f"{CLIENT_SLUG}.example.test", notes=panel_demo.MARK
+    )
+    # guard: unscoped-ok: test setup
+    row = Onboarding.objects.create(client=client, created_by=owner.user, brand={"name_primary": "Separate Draft"})
+    before = snapshot([row])
+    out = run()
+    assert f"onboarding ({CLIENT_SLUG})" in out
+    assert snapshot([row]) == before
+    assert Onboarding.objects.count() == 1  # guard: unscoped-ok: test
+    assert not OnboardingAsset.objects.exists()  # guard: unscoped-ok: test
 
 
 def test_rows_it_did_not_make_stay_byte_unchanged_after_two_runs(settings, clock):
