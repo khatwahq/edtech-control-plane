@@ -3,8 +3,3 @@
 # The line was changed in a later commit so the working tree no longer matches; this ignores only that one finding in history.
 ca3312bdaf20873c888e15668cb12f80d6ba51ff:backend/tests/accounts/test_recovery.py:generic-api-key:275
 e4a17b38cec93c92bcc1a13493bfd3ac79d3a4fd:backend/tests/remote/conftest.py:generic-api-key:28
-# Made-up OpenSSH key blocks (header only / "secret stuff"), the input of the prepare log-scrubber tests in
-# backend/tests/deployments/test_prepare.py, committed in 112b705. Not keys and not derived from any secret. The test
-# builds them at run time since a873832, so the working tree no longer matches; this ignores only those findings in history.
-112b7053f3aa5ff50f679f8b964cea9eba26a3b4:backend/tests/deployments/test_prepare.py:private-key:223
-112b7053f3aa5ff50f679f8b964cea9eba26a3b4:backend/tests/deployments/test_prepare.py:private-key:626
