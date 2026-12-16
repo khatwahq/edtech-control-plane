@@ -52,7 +52,7 @@ FAKE_DOCKER = r"""#!/bin/sh
 echo "docker $*" >> "$CALLS"
 [ "$1" = compose ] || exit 0
 shift
-while [ "$1" = "-f" ]; do shift 2; done
+while [ "$1" = "-f" ] || [ "$1" = "--profile" ]; do shift 2; done
 case "$1" in
   config) [ "$2" = "--services" ] && printf 'backend\nbeat\nedge\n'; exit "${FAKE_CONFIG_RC:-0}" ;;
   build) exit "${FAKE_BUILD_RC:-0}" ;;
@@ -413,3 +413,11 @@ def test_git_itself_prefers_a_local_branch_called_origin_main(tmp_path):
     full = git(clone, "merge-base", "--is-ancestor", planted, "refs/remotes/origin/main", check=False)
     assert short.returncode in (0,)  # the trap: the unmerged commit looks merged
     assert full.returncode in (1,)  # what update.sh asks: not on the remote's main
+
+
+def test_the_build_includes_the_tools_profile_so_migrate_is_rebuilt(update):
+    """Rehearsal BUG-3: without --profile tools the one-shot migrate image stayed old ("No migrations to apply")."""
+    result, calls = update(COMMIT)
+    assert result.returncode == 0, result.stdout
+    (build,) = [c for c in calls if c.startswith("docker compose") and c.endswith(" build")]
+    assert " --profile tools build" in build
