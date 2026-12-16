@@ -118,6 +118,7 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "deploy.provision": "Prepare a new server: run the platform's setup as root, then remove the panel's root key",
   "servers.endpoints": "Point servers at this panel: update their registry host and report addresses",
   "features.deliver": "Deliver a features file to a client's servers",
+  "features.mac_rotation": "Move a client from the Mac key to the panel's key",
   "finance.contract": "Record a client's contract, a new contract version or its end",
   "finance.settings": "Change the finance settings",
   "finance.invoice": "Issue, void or adjust an invoice, or issue a credit note",

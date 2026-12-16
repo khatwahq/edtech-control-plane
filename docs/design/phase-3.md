@@ -69,7 +69,7 @@ off for that client.** Renewal, its alerts and the deploy guard are therefore cr
   - `features install` (new, §3.6), the signed file on stdin.
 - **No shell, no pty, no forwarding, no generic command**, on either side: the panel's `remote` module exposes only
   `{deploy, dry_run, bootstrap, install_features}`, with the argv-corpus tests of ARCHITECTURE.md §4 extended to the
-  new function.
+  new function (GAP 7 added the fifth, `rotate_features`: `features rotate`, design/signer.md §6.6).
 - **The one exception is the existing bootstrap key** (`ssh_bootstrap`, ARCHITECTURE.md §4, WORKFLOWS.md §4): a
   one-time root key per server that runs only the fixed `bootstrap.sh` command, destroyed at the end of the bootstrap
   or 24 h after it is issued. Decision 25 does not change it.

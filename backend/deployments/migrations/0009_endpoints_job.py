@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('deployments', '0007_server_prepare'),
+        ('deployments', '0008_mac_rotation_delivery'),
         ('fleet', '0010_sshevent_endpoints_action'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

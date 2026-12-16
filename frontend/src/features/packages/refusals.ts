@@ -1,4 +1,53 @@
 /**
+ * GAP 7: why an uploaded Mac rotation is refused, one plain sentence per code (backend features/signing.py
+ * MAC_ROTATION_MESSAGES: a test checks both say the same).
+ */
+export const MAC_ROTATION_TEXT: Record<string, string> = {
+  too_large: "The file is larger than 65 536 bytes: it is not a rotation file.",
+  bad_json: "The file is not readable JSON: upload the rotation.json the Mac wrote, unchanged.",
+  bad_format: "This is not a key rotation file (edtech-features-rotation/1).",
+  unsigned: "The file has no signature.",
+  bad_encoding: "The file's payload or signature is damaged.",
+  no_envelope_end: "The file was reformatted: upload the rotation.json the Mac wrote, byte for byte.",
+  no_mac_key: "The panel has no copy of the Mac's public key yet (features_key add-external).",
+  mac_key_retired: "The Mac key is recorded as destroyed: the panel accepts nothing it signs.",
+  bad_signature: "The signature does not verify with the Mac's public key: this file was not signed by the Mac key, or it was changed.",
+  bad_payload: "The rotation's content is malformed.",
+  wrong_client: "This rotation was signed for another client.",
+  stale_rotation: "The rotation names another old key than the Mac key that signed it.",
+  bad_new_key: "The rotation's new key is malformed, or its fingerprint does not match it.",
+  same_key: "The rotation moves to the key it was signed with.",
+  not_yet_valid: "The rotation is dated in the future: check the Mac's clock and sign it again.",
+  expired: "The rotation has expired: sign a new one on the Mac.",
+  lifetime_too_long: "The rotation is valid for more than 7 days, which the servers refuse.",
+  no_active_key: "The panel has no active signing key yet.",
+  not_panel_key: "The rotation's new key is not the panel's active signing key: sign it again on the Mac with the panel's public key.",
+  expires_too_soon: "The rotation expires before its hold ends and it can be delivered: sign a new one on the Mac.",
+  already_uploaded: "This exact rotation file was already uploaded: it cannot be used twice.",
+  rotation_pending: "A key move for this client is already under way.",
+  already_on_panel_key: "This client's servers already trust the panel's key.",
+  client_suspended: "This client is suspended: move it to the panel's key after the suspension ends.",
+  file_pending: "A features file for this client is still waiting for its delivery.",
+  request_pending: "A signing request for this client is still waiting.",
+  no_server: "This client has no server in service to move.",
+  archived: "An archived client cannot be moved.",
+  base_not_genuine: "The client's current features file does not verify with a known key. Nothing was stored.",
+};
+
+/** The verifier's codes the signer may also refuse with after the hold (it checks the stored bytes again). */
+function MAC_ROTATION_TEXT_FOR_SIGNER(): Record<string, string> {
+  const codes = ["bad_json", "bad_format", "unsigned", "bad_encoding", "no_envelope_end", "no_mac_key", "mac_key_retired",
+    "bad_signature", "bad_payload", "wrong_client", "stale_rotation", "not_yet_valid", "expired", "not_panel_key"];
+  // "expired" is said without its own code word (every sentence here is plain words, never the code)
+  return { ...Object.fromEntries(codes.map((code) => [code, MAC_ROTATION_TEXT[code]!])), expired: "The rotation is past its end date: sign a new one on the Mac." };
+}
+
+/** An upload's refusal code in plain words, or the code itself when the map does not know it. */
+export function macRotationText(code: string): string {
+  return Object.hasOwn(MAC_ROTATION_TEXT, code) ? MAC_ROTATION_TEXT[code]! : code;
+}
+
+/**
  * Every code the features signer refuses with (backend features/signer.py, `Refusal`), in plain words. One map: a
  * test reads signer.py and fails when a code is missing here. A code the map does not know is shown as itself.
  */
@@ -68,6 +117,15 @@ export const REFUSAL_TEXT: Record<string, string> = {
   request_pending: "A request for this client is already waiting for the signer.",
   bad_fingerprint: "That is not a key fingerprint.",
   panel_key: "That fingerprint is one of the panel's own keys, not the old key.",
+  clients_on_mac_key: "Some clients may still trust only the Mac key: move each to the panel's key first.",
+  // GAP 7: the move from the Mac key, checked again by the signer after the hold
+  requester_not_owner: "The person who asked is not an Owner, and only an Owner may move a client to the panel's key.",
+  rotation_missing: "The uploaded rotation of this request is missing. Nothing was signed; an alert was raised.",
+  rotation_not_held: "The uploaded rotation is no longer waiting for its hold. Nothing was signed; an alert was raised.",
+  rotation_changed: "The stored rotation changed after it was uploaded. Nothing was signed; an alert was raised.",
+  modules_changed: "The modules released changed after the Owner confirmed the move. Nothing was signed: upload the rotation again to confirm the new list.",
+  already_on_panel_key: "This client's servers already trust the panel's key.",
+  ...MAC_ROTATION_TEXT_FOR_SIGNER(),
 };
 
 /** A refusal code in plain words, or the code itself when the map does not know it. */
@@ -130,6 +188,14 @@ export const DELIVERY_TEXT: Record<string, string> = {
   file_not_found: "The file no longer exists.",
   file_not_for_server: "The file is for another client than this server's.",
   file_too_large: "The file is larger than the platform accepts.",
+  // GAP 7: the move to the panel's key (features rotate)
+  rotated: "The server now trusts the panel's key and installed the file.",
+  server_cannot_rotate: "This server cannot take a key move yet: its installer has no features rotate.",
+  rotation_pair_needs_rotate: "This file goes with the move to the panel's key: it is sent only together with its rotation file.",
+  rotation_not_deliverable: "This key move is not waiting for its delivery: it was confirmed, failed or cancelled.",
+  rotation_expired: "The Mac-signed rotation has expired: sign a new one on the Mac and upload it.",
+  file_not_the_pair: "The file is not the one that goes with this rotation.",
+  rotation_framing: "The rotation file was reformatted, so the server could not split it from its file. Nothing was sent.",
   job_not_found: "The SSH worker could not find the job it was asked to run.",
   values_changed: "The panel's own values changed after the update was confirmed.",
 };

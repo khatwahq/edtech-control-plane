@@ -1,11 +1,12 @@
 """``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features``,
-the three steps of "prepare a new server", ``prepare_scan``, ``prepare`` and ``prepare_close`` (GAP 4,
-docs/design/prepare-server.md), and the two panel-endpoints verbs, ``endpoints_show`` and ``endpoints_update`` (GAP 15,
-deployments.endpoints) (ARCHITECTURE.md §4, design/phase-3.md §2, §3.6). Runs only in the ssh-worker, the one
-process with ``SSH_KEK``; anywhere else every call is refused before it reads a key.
+``rotate_features`` (GAP 7), the three steps of "prepare a new server", ``prepare_scan``, ``prepare`` and
+``prepare_close`` (GAP 4, docs/design/prepare-server.md), and the two panel-endpoints verbs, ``endpoints_show`` and
+``endpoints_update`` (GAP 15, deployments.endpoints) (ARCHITECTURE.md §4, design/phase-3.md §2, §3.6). Runs only
+in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is refused before it reads a key.
 
 Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
-else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin).
+else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin;
+``rotate_features`` reads a ``MacRotation`` row's bytes and its paired file's, and sends both on one stdin).
 ``deploy`` and ``dry_run`` send deploy.sh's P10 frame (:func:`_frame`): the token line, then the ``release.json`` and
 its signature that the mirror stored on the ``Release`` row, length-prefixed; never logged. No
 function takes a command, a host or a version string: the version is the ``Release`` row's tag, the address
@@ -53,7 +54,7 @@ from django.utils import timezone
 
 from audit import services as audit
 from deployments.models import EndpointsJob, ServerPrepareFile
-from features.models import FeatureFile
+from features.models import FeatureFile, MacRotation
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
 from releases import services as releases
@@ -74,6 +75,7 @@ __all__ = [
     "prepare",
     "prepare_close",
     "prepare_scan",
+    "rotate_features",
 ]
 
 logger = logging.getLogger(__name__)
@@ -84,6 +86,7 @@ TIMEOUTS = {
     RemoteAction.DRY_RUN: 5 * 60,
     RemoteAction.BOOTSTRAP: 25 * 60,
     RemoteAction.INSTALL_FEATURES: 2 * 60,
+    RemoteAction.FEATURES_ROTATE: 3 * 60,  # the installer reads stdin for up to 120 s, then verifies in a container
     RemoteAction.PREPARE_SCAN: 30,
     RemoteAction.PREPARE: 15 * 60,
     RemoteAction.PREPARE_CLOSE: 2 * 60,
@@ -321,7 +324,7 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
     return result
 
 
-# --- the surface: exactly these nine --------------------------------------------------------------------------------
+# --- the surface: exactly these ten ---------------------------------------------------------------------------------
 
 
 def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
@@ -365,6 +368,49 @@ def install_features(server_id: uuid.UUID, file_id: uuid.UUID) -> transport.Outc
         # guard: unscoped-ok: the server's client, to check the file belongs to it
         client_id = Server.objects.filter(pk=server_id).values_list("client_id", flat=True).first()
         stdin, version = _features_file(file_id, client_id)
+        result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
+    except RemoteRefused as exc:
+        _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, version, result=result)
+    return result
+
+
+def _rotation_pair(rotation_id, file_id, server_client_id) -> tuple[bytes, str]:
+    """GAP 7: the stdin of ``features rotate`` (``actions.rotation_stdin``) and the paired file's version: the Mac
+    rotation's bytes and its paired file's, both of the server's own client, the file being that rotation's pair."""
+    # guard: unscoped-ok: the ssh-worker re-reads the rotation it was asked to deliver (a system action)
+    rotation = MacRotation.objects.filter(pk=rotation_id).values("client_id", "request_id", "content").first()
+    # guard: unscoped-ok: the ssh-worker re-reads the paired file it was asked to deliver (a system action)
+    row = FeatureFile.objects.filter(pk=file_id).values("client_id", "request_id", "content", "version").first()
+    if rotation is None or row is None:
+        raise RemoteRefused("file_not_found")
+    owners = {rotation["client_id"], row["client_id"]}
+    if server_client_id is None or owners != {server_client_id}:
+        raise RemoteRefused("file_not_for_server")
+    if rotation["request_id"] != row["request_id"]:
+        raise RemoteRefused("file_not_the_pair")
+    try:
+        return actions.rotation_stdin(bytes(rotation["content"]), bytes(row["content"])), str(row["version"])
+    except actions.InvalidArgument as exc:
+        if exc.what == "rotation framing":
+            raise RemoteRefused("rotation_framing") from None
+        raise RemoteRefused("file_too_large") from None
+
+
+def rotate_features(server_id: uuid.UUID, rotation_id: uuid.UUID, file_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> features rotate`` (GAP 7; platform FEATURES_INSTALL.md "Key rotation"): on stdin the
+    Mac-signed rotation file and then its paired features file, verbatim, then stdin closed. The command is the literal:
+    no argument. Both must be the server's own client's, the file the rotation's pair. The same channel checks as every
+    call; one ``remote.command_run`` event (never stdin or output)."""
+    action, version = RemoteAction.FEATURES_ROTATE, ""
+    try:
+        _require_ssh_worker()
+        command = actions.features_rotate_command()
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        # guard: unscoped-ok: the server's client, to check the rotation and the file belong to it
+        client_id = Server.objects.filter(pk=server_id).values_list("client_id", flat=True).first()
+        stdin, version = _rotation_pair(rotation_id, file_id, client_id)
         result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
     except RemoteRefused as exc:
         _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)

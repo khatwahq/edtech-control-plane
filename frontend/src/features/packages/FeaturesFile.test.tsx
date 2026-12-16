@@ -8,7 +8,8 @@ import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { STEP_UP_LABELS } from "@/features/auth/authApi";
 import type { ClientPackage } from "./packagesApi";
 import { deliveryText, refusalText } from "./refusals";
-import type { Deliveries, Delivery, FeatureFile, SigningRequest } from "./signerApi";
+import type { Deliveries, Delivery, FeatureFile, MacRotation, MacRotationCheck, SigningRequest } from "./signerApi";
+import { macRotationText } from "./refusals";
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
@@ -37,7 +38,7 @@ const HELD: SigningRequest = {
 const FILE: FeatureFile = {
   id: "f1", client: "c1", version: 1765190000, issued_at: "2026-12-08T10:00:00Z", expires_at: "2027-01-07T10:00:00Z",
   enabled: ["interactive_questions", "lecture_chapters"], package: "p1", package_name: "Courses only", package_version: 2,
-  request: "r1", sha256: "0".repeat(64), state: "signed", signer_fingerprint: `sha256:${"ab".repeat(32)}`, rotation: false,
+  request: "r1", sha256: "0".repeat(64), state: "signed", signer_fingerprint: `sha256:${"ab".repeat(32)}`, rotation: false, mac_rotation: null,
   support_link_included: false, created_at: "2026-12-08T10:00:00Z",
 };
 const NO_DELIVERIES: Deliveries = { servers: [], confirmed: null, results: [] };
@@ -56,6 +57,7 @@ function serve(requests: SigningRequest[], files: FeatureFile[] = [], overrides:
     if (url.pathname === "/api/clients/c1/features/requests/") return Response.json({ results: requests });
     if (url.pathname === "/api/clients/c1/features/files/") return Response.json({ results: files });
     if (url.pathname === "/api/clients/c1/features/deliveries/") return Response.json(deliveries);
+    if (url.pathname === "/api/clients/c1/features/mac-rotation/" && request.method === "GET") return Response.json({ results: [] });
     if (url.pathname === "/api/features/catalog/") return Response.json({ platform_source: "", platform_commit: "", features: [] });
     return undefined;
   };
@@ -393,6 +395,7 @@ describe("Delivering the features file", () => {
     };
     const { fetch } = renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE], async (request, url) => {
       if (url.pathname === "/api/clients/c1/features/deliveries/") return Response.json(deliveries);
+    if (url.pathname === "/api/clients/c1/features/mac-rotation/" && request.method === "GET") return Response.json({ results: [] });
       if (url.pathname === "/api/auth/step-up/") {
         purposes.push(((await request.json()) as { purpose: string }).purpose);
         proven = true;
@@ -475,5 +478,144 @@ describe("Step-up labels", () => {
     expect(STEP_UP_LABELS["features.sign"]).toBe("Sign a features file");
     expect(STEP_UP_LABELS["features.hold_cancel"]).toBe("Cancel a held features file");
     expect(STEP_UP_LABELS["features.deliver"]).toBe("Deliver a features file to a client's servers");
+  });
+});
+
+// GAP 7: the move from the Mac key. Made-up fingerprints and bytes; the server checks everything again.
+const MAC_FP = `sha256:${"0a".repeat(32)}`;
+const PANEL_FP = `sha256:${"0b".repeat(32)}`;
+const UPLOAD = '{\n  "format": "edtech-features-rotation/1",\n  "payload": "made-up",\n  "signature": "made-up"\n}\n';
+const CHECKED: MacRotationCheck = {
+  old_fingerprint: MAC_FP, new_fingerprint: PANEL_FP, issued_at: "2026-12-08T10:00:00Z", expires_at: "2026-12-15T10:00:00Z",
+  sha256: "c".repeat(64), features: ["interactive_questions", "lecture_chapters"], hold_minutes: 60,
+};
+const ROTATION: MacRotation = {
+  id: "m1", client: "c1", request: "r9", file: "f1", uploaded_by: "owner@example.test", old_fingerprint: MAC_FP,
+  new_fingerprint: PANEL_FP, issued_at: "2026-12-08T10:00:00Z", expires_at: "2026-12-15T10:00:00Z", sha256: "c".repeat(64),
+  state: "delivered", confirmed_at: null, created_at: "2026-12-08T10:00:00Z",
+};
+const OWNER_SIGNER = { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE };
+
+async function openMoveDialog(user: ReturnType<typeof userEvent.setup>) {
+  const panel = await openTab(user);
+  await user.click(await panel.findByRole("button", { name: "Move to the panel's key" }));
+  return within(await screen.findByRole("dialog", { name: "Move Client A to the panel's key" }));
+}
+
+describe("Moving a client to the panel's key (GAP 7)", () => {
+  it("is offered only to an Owner with features.sign", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([]));
+    const panel = await openTab(user);
+    expect(await panel.findByRole("button", { name: "Sign features file" })).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Move to the panel's key" })).toBeNull();
+  });
+
+  it("is not offered once a panel-signed file was confirmed", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", OWNER_SIGNER, serve([], [{ ...FILE, state: "confirmed" }]));
+    const panel = await openTab(user);
+    expect(await panel.findByRole("button", { name: "Sign features file" })).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Move to the panel's key" })).toBeNull();
+  });
+
+  it("checks the upload, shows what it says, and asks with a reason and a fresh code for features.mac_rotation", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const purposes: string[] = [];
+    let proven = false;
+    renderApp("/clients", OWNER_SIGNER, serve([], [], async (request, url) => {
+      if (url.pathname === "/api/clients/c1/features/mac-rotation/check/") {
+        bodies.push(await request.json());
+        return Response.json(CHECKED);
+      }
+      if (url.pathname === "/api/auth/step-up/") {
+        purposes.push(((await request.json()) as { purpose: string }).purpose);
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/clients/c1/features/mac-rotation/" && request.method === "POST") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "features.mac_rotation" });
+        bodies.push(await request.json());
+        return Response.json({ ...ROTATION, state: "held", file: null }, { status: 202 });
+      }
+      return undefined;
+    }));
+    const dialog = await openMoveDialog(user);
+    expect(dialog.queryByRole("button", { name: "Ask the signer" })).toBeNull(); // nothing to ask before a check
+    expect(dialog.getByRole("button", { name: "Choose the rotation file" })).toBeVisible();
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await user.upload(picker, new File([UPLOAD], "rotation.json", { type: "application/json" }));
+    await waitFor(() => expect(dialog.getByLabelText("Or paste it")).toHaveValue(UPLOAD));
+    await user.click(dialog.getByRole("button", { name: "Check the file" }));
+    const summary = within(await dialog.findByLabelText("What the rotation says"));
+    expect(summary.getByText("c".repeat(64))).toBeVisible();
+    expect(summary.getByText(MAC_FP)).toBeVisible();
+    expect(summary.getByText(PANEL_FP)).toBeVisible();
+    expect(summary.getByText(/Every module ON/)).toBeVisible();
+    const send = dialog.getByRole("button", { name: "Ask the signer" });
+    expect(send).toBeDisabled();
+    await user.type(dialog.getByLabelText("Reason"), "Deploy day");
+    await user.click(send);
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    expect(stepUp.getByText(/Move a client from the Mac key to the panel's key/)).toBeVisible();
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Move Client A/ })).toBeNull());
+    expect(purposes).toEqual(["features.mac_rotation"]);
+    expect(bodies).toEqual([{ rotation: UPLOAD }, { rotation: UPLOAD, reason: "Deploy day" }]); // the bytes as read, never trimmed
+  });
+
+  it.each(["bad_signature", "not_panel_key", "wrong_client", "expired", "already_uploaded"])("says why %s is refused, in words", async (code) => {
+    const user = userEvent.setup();
+    renderApp("/clients", OWNER_SIGNER, serve([], [], (_request, url) =>
+      url.pathname === "/api/clients/c1/features/mac-rotation/check/" ? apiError(400, code) : undefined));
+    const dialog = await openMoveDialog(user);
+    await user.type(dialog.getByLabelText("Or paste it"), "x");
+    await user.click(dialog.getByRole("button", { name: "Check the file" }));
+    expect(await dialog.findByText(macRotationText(code))).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Ask the signer" })).toBeNull();
+  });
+
+  it("shows the move's state and how many servers confirmed it, to every reader", async () => {
+    const user = userEvent.setup();
+    const deliveries: Deliveries = {
+      servers: [{ id: "s1", label: "app-1", status: "ready", reported: null }, { id: "s2", label: "app-2", status: "ready", reported: null }],
+      confirmed: null,
+      results: [delivery({ id: "d1", file: "f1", server: "s1", server_label: "app-1", state: "confirmed", result: "rotated" })],
+    };
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [{ ...FILE, mac_rotation: "m1", state: "delivered" }], (_request, url) =>
+      url.pathname === "/api/clients/c1/features/mac-rotation/" ? Response.json({ results: [ROTATION] }) : undefined, deliveries));
+    const panel = await openTab(user);
+    const status = within(await panel.findByRole("region", { name: "Move to the panel's key" }));
+    expect(status.getByText("Being delivered")).toBeVisible();
+    expect(status.getByText(/of/).textContent).toMatch(/1 of 2 servers confirmed/);
+    expect(status.getByText(PANEL_FP)).toBeVisible();
+  });
+
+  it("names the step-up purpose", () => {
+    expect(STEP_UP_LABELS["features.mac_rotation"]).toBe("Move a client from the Mac key to the panel's key");
+  });
+});
+
+describe("A partly done move (GAP 7)", () => {
+  it("says which servers keep the Mac key, and offers an ordinary file only to the others", async () => {
+    const user = userEvent.setup();
+    const deliveries: Deliveries = {
+      servers: [{ id: "s1", label: "app-1", status: "ready", reported: null, on_mac_key: false },
+        { id: "s2", label: "app-2", status: "ready", reported: null, on_mac_key: true }],
+      confirmed: null,
+      results: [],
+    };
+    renderApp("/clients", OWNER_SIGNER, serve([], [{ ...FILE, version: 1765200000 }], (_request, url) =>
+      url.pathname === "/api/clients/c1/features/mac-rotation/" ? Response.json({ results: [{ ...ROTATION, state: "partial" }] }) : undefined, deliveries));
+    const panel = await openTab(user);
+    const status = within(await panel.findByRole("region", { name: "Move to the panel's key" }));
+    expect(status.getByText("Partly done: some servers still on the Mac key")).toBeVisible();
+    expect(panel.getByRole("button", { name: "Move to the panel's key" })).toBeVisible(); // a new rotation for app-2
+    await user.click(panel.getByRole("button", { name: "Deliver" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Deliver version 1765200000/ }));
+    expect(dialog.getByText("app-1")).toBeVisible();
+    expect(dialog.queryByText("app-2")).toBeNull();
   });
 });
