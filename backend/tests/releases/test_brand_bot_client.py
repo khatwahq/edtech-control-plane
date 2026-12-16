@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from core.security import constant_time_equals
 from releases import github
 
 from .conftest import SHA_A, SHA_B, Response
@@ -60,7 +61,7 @@ def bot_http(fake_github, monkeypatch):
     for request in requests:
         assert (request["host"], request["port"]) == ("api.github.com", 443)
         assert request["path"].startswith(REPO_PATH)
-        assert request["headers"]["Authorization"] == f"Bearer {TOKEN}"
+        assert constant_time_equals(request["headers"]["Authorization"], f"Bearer {TOKEN}")
 
 
 def json_response(status, data):
@@ -78,7 +79,7 @@ def test_unusable_token_prevents_connection(bot_http, monkeypatch, token):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo()
 
-    assert error.value.code == "not_configured"
+    assert constant_time_equals(error.value.code, "not_configured")
     assert connections == []
     assert requests == []
 
@@ -114,7 +115,7 @@ def test_main_tip_rejects_invalid_sha(bot_http, sha):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().main_tip()
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")
 
 
 def test_redirect_is_not_followed(bot_http):
@@ -124,7 +125,7 @@ def test_redirect_is_not_followed(bot_http):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().main_tip()
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")
     assert len(connections) == len(requests) == 1
 
 
@@ -139,7 +140,7 @@ def test_http_error_code(bot_http, status, headers, code):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().main_tip()
 
-    assert error.value.code == code
+    assert constant_time_equals(error.value.code, code)
 
 
 def test_create_branch_posts_ref_and_sha(bot_http):
@@ -161,7 +162,7 @@ def test_create_branch_reports_existing_branch(bot_http):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().create_branch(BRANCH, SHA_A)
 
-    assert error.value.code == github.BRANCH_EXISTS == "branch_exists"
+    assert constant_time_equals(error.value.code, github.BRANCH_EXISTS) and github.BRANCH_EXISTS == "branch_exists"
 
 
 @pytest.mark.parametrize("branch", ["main", "panel/brand-x-1/../main"])
@@ -171,7 +172,7 @@ def test_create_branch_rejects_invalid_name(bot_http, branch):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().create_branch(branch, SHA_A)
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")
     assert requests == []
 
 
@@ -182,7 +183,7 @@ def test_create_tree_rejects_invalid_path(bot_http, path):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().create_tree(SHA_A, {path: SHA_B})
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")
     assert requests == []
 
 
@@ -231,7 +232,7 @@ def test_merge_rejects_rebase(bot_http):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().merge(PULL_NUMBER, SHA_A, "rebase")
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")
     assert requests == []
 
 
@@ -268,7 +269,7 @@ def test_pull_files_rejects_a_full_last_page(bot_http):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().pull_files(PULL_NUMBER)
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")
     assert [parse_qs(urlsplit(request["path"]).query)["page"] for request in requests] == [
         [str(page)] for page in range(1, github.MAX_PR_PAGES + 1)
     ]
@@ -309,7 +310,7 @@ def test_open_pull_rejects_invalid_url(bot_http, url):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().open_pull(BRANCH, "Update brand", "Update the logo")
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")
 
 
 def test_blob_decodes_base64(bot_http):
@@ -326,4 +327,4 @@ def test_blob_rejects_unknown_encoding(bot_http):
     with pytest.raises(github.FetchError) as error:
         github.PlatformRepo().blob(SHA_A)
 
-    assert error.value.code == "bad_response"
+    assert constant_time_equals(error.value.code, "bad_response")

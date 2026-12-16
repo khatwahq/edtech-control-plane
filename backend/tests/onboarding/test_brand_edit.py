@@ -11,6 +11,7 @@ import pytest
 from django.test import Client as DjangoClient
 
 from audit.models import AuditEvent
+from core.security import constant_time_equals
 from onboarding import brand_edit, brand_edits, brand_form
 from onboarding.models import BrandEdit
 from rbac import catalog
@@ -178,7 +179,7 @@ def test_a_hand_made_client_folder_is_refused_when_read(clock, fake, queued):
 def test_a_slug_or_api_origin_edit_is_refused_by_the_api(clock, fake, queued, key, code):
     actor, _, data = ready_draft(clock, fake, queued)
     response = actor.send("put", f"{URL}{data['id']}/brand/", {"version": data["version"], "values": {key: "other"}})
-    assert (response.status_code, response.json()["code"]) == (400, code)
+    assert response.status_code == 400 and constant_time_equals(response.json()["code"], code)
     assert fake.writes == []
 
 
@@ -204,7 +205,7 @@ def test_a_changed_slug_or_api_origin_is_refused_before_any_push(clock, fake, qu
     monkeypatch.setattr(brand_edit, "edited_brand", tampered)
     brand_edits.tick(fake)
     row = edit_of(data)
-    assert (row.state, row.reason_code) == (BrandEdit.State.REFUSED, code)
+    assert row.state == BrandEdit.State.REFUSED and constant_time_equals(row.reason_code, code)
     assert fake.writes == [] and fake.pulls == {}
 
 
@@ -220,7 +221,7 @@ def test_a_file_outside_the_folder_or_a_protected_one_is_refused_before_push():
         base.texts["brand.json"] = brand_edit.dump(brand)
         with pytest.raises(brand_edit.Refused) as refused:
             brand_edit.refusal(base, brand_edit.Plan(SLUG, brand, {rel: b"x"}))
-        assert refused.value.code == code
+        assert constant_time_equals(refused.value.code, code)
 
 
 # --- MUST: clients.brand.edit, no default grant; step-up ----------------------------------------------------------
@@ -378,7 +379,7 @@ def test_only_the_edit_wording_for_this_pull_request_is_trusted(clock, fake, que
     fake.post_status(row.head_sha, "success", text)
     brand_edits.tick(fake)
     row.refresh_from_db()
-    assert (row.state, row.reason_code) == (BrandEdit.State.NEEDS_PERSON, "guard_not_enforced")
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "guard_not_enforced")
     assert "merge" not in fake.calls
 
 
@@ -408,7 +409,7 @@ def test_a_rebuild_stops_when_the_clients_folder_moved_meanwhile(clock, fake, qu
     fake.advance_main({f"clients/{SLUG}/i18n/ar.json": b'{"x": "y"}\n'})
     brand_edits.tick(fake)
     row.refresh_from_db()
-    assert (row.state, row.reason_code) == (BrandEdit.State.NEEDS_PERSON, "base_moved")
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "base_moved")
     assert "merge" not in fake.calls and len(fake.pulls) == 1
 
 
@@ -419,7 +420,7 @@ def test_rebuilds_stop_after_a_few(clock, fake, queued):
         fake.advance_main({f"docs/other-{n}.md": b"x\n"})
         brand_edits.tick(fake)
         row.refresh_from_db()
-    assert (row.state, row.reason_code) == (BrandEdit.State.NEEDS_PERSON, "too_many_rebuilds")
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "too_many_rebuilds")
     assert "merge" not in fake.calls
 
 
@@ -448,7 +449,7 @@ def test_a_merge_with_the_wrong_head_sha_is_refused(clock, fake, queued):
     fake.on_merge = push_meanwhile
     brand_edits.tick(fake)
     row.refresh_from_db()
-    assert (row.state, row.reason_code) == (BrandEdit.State.NEEDS_PERSON, "merge_refused")
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "merge_refused")
     assert fake.pulls[row.pr_number]["state"] == "open" and not fake.pulls[row.pr_number]["merged"]
 
 
@@ -459,7 +460,7 @@ def test_a_head_that_moved_before_the_merge_is_never_merged(clock, fake, queued)
     pull["head"]["sha"] = fake.commit({f"clients/{SLUG}/brand.json": b"{}\n"}, pull["head"]["sha"])
     brand_edits.tick(fake)
     row.refresh_from_db()
-    assert (row.state, row.reason_code) == (BrandEdit.State.NEEDS_PERSON, "pr_changed")
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "pr_changed")
     assert "merge" not in fake.calls
 
 
@@ -469,7 +470,7 @@ def test_a_failed_check_or_a_refusing_guard_waits_for_a_person(clock, fake, queu
     fake.runs_by_sha[row.head_sha] = [{"status": "completed", "conclusion": "failure"}]
     brand_edits.tick(fake)
     row.refresh_from_db()
-    assert (row.state, row.reason_code) == (BrandEdit.State.NEEDS_PERSON, "check_failed")
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "check_failed")
     assert fake.pulls[row.pr_number]["state"] == "open" and "merge" not in fake.calls
 
 
@@ -481,7 +482,7 @@ def test_waiting_has_a_deadline(clock, fake, queued, settings):
     BrandEdit.objects.filter(pk=row.pk).update(wait_until=row.created_at)  # the deadline passed
     brand_edits.tick(fake)
     row.refresh_from_db()
-    assert (row.state, row.reason_code) == (BrandEdit.State.NEEDS_PERSON, "timed_out")
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "timed_out")
 
 
 # --- MUST: the audit trail is complete and holds no brand value ---------------------------------------------------
@@ -568,7 +569,7 @@ def test_the_push_stops_when_the_clients_folder_changed_after_the_preview(clock,
     fake.advance_main({f"clients/{SLUG}/i18n/ar.json": b'{"x": "y"}\n'})
     brand_edits.tick(fake)
     row = edit_of(data)
-    assert (row.state, row.reason_code) == (BrandEdit.State.REFUSED, "base_moved")
+    assert row.state == BrandEdit.State.REFUSED and constant_time_equals(row.reason_code, "base_moved")
     assert fake.writes == []
 
 
