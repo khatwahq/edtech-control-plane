@@ -224,7 +224,8 @@ Every compose command on this server names **both** files; the second one makes 
 
 ```sh
 cd /opt/control-plane
-if PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) && D=$(deploy/scripts/env-value.sh PANEL_DOMAIN); then
+if PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) && D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) \
+   && . deploy/scripts/lib/env-file.sh && env_read deploy/.env PANEL_PROXY_SECRET && SECRET="$ENV_VALUE" && [ -n "$SECRET" ]; then
   echo "panel port $PORT"
   docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml build
   docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml run --rm migrate
@@ -233,9 +234,10 @@ if PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) && D=$(deploy/scrip
   ss -ltn | grep -E "[:.]$PORT\b"
   curl -sS -o /dev/null -w 'without the hop secret: %{http_code}\n' -H "Host: $D" "http://127.0.0.1:$PORT/api/health/"
   # the secret goes to curl on stdin (printf is a shell builtin): never on a command line other users could list
-  printf 'header = "X-Panel-Proxy-Secret: %s"\n' "$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET)" \
+  printf 'header = "X-Panel-Proxy-Secret: %s"\n' "$SECRET" \
     | curl -sS -K - -H "Host: $D" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$PORT/api/health/"; echo
 fi
+unset SECRET ENV_VALUE
 ```
 
 The first line reads the two values from `deploy/.env`; if either is malformed it prints `STOP: ...` and nothing else
@@ -272,7 +274,7 @@ configuration as root). The secret travels from `deploy/.env` to `envsubst` in t
 cd /opt/control-plane
 D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) \
 && PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
-&& SECRET=$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET) \
+&& . deploy/scripts/lib/env-file.sh && env_read deploy/.env PANEL_PROXY_SECRET && SECRET="$ENV_VALUE" && [ -n "$SECRET" ] \
 && test ! -e /etc/nginx/sites-available/control-plane-panel.conf \
 && (umask 077; PANEL_DOMAIN="$D" PANEL_LOCAL_PORT="$PORT" PANEL_PROXY_SECRET="$SECRET" \
      envsubst '${PANEL_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' \
@@ -368,9 +370,10 @@ burst of 40):
 The file holds the hop secret too: root only.
 
 ```sh
-set -a; . deploy/.env; set +a
-(umask 077; REGISTRY_DOMAIN="$REGISTRY_DOMAIN" PANEL_LOCAL_PORT="${PANEL_LOCAL_PORT:-8090}" \
-  PANEL_PROXY_SECRET="$PANEL_PROXY_SECRET" \
+REGISTRY_DOMAIN=$(deploy/scripts/env-value.sh REGISTRY_DOMAIN) && PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
+&& . deploy/scripts/lib/env-file.sh && env_read deploy/.env PANEL_PROXY_SECRET && SECRET="$ENV_VALUE" && [ -n "$SECRET" ] \
+&& (umask 077; REGISTRY_DOMAIN="$REGISTRY_DOMAIN" PANEL_LOCAL_PORT="$PORT" \
+  PANEL_PROXY_SECRET="$SECRET" \
   envsubst '${REGISTRY_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' < deploy/nginx/registry.conf.template \
   > /etc/nginx/sites-available/control-plane-registry.conf)
 chmod 600 /etc/nginx/sites-available/control-plane-registry.conf
@@ -401,7 +404,7 @@ never on a command line.
 cd /opt/control-plane
 D=$(deploy/scripts/env-value.sh HOOKS_DOMAIN) \
 && PORT=$(deploy/scripts/env-value.sh PANEL_LOCAL_PORT 8090) \
-&& SECRET=$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET) \
+&& . deploy/scripts/lib/env-file.sh && env_read deploy/.env PANEL_PROXY_SECRET && SECRET="$ENV_VALUE" && [ -n "$SECRET" ] \
 && test ! -e /etc/nginx/sites-available/control-plane-hooks.conf \
 && (umask 077; HOOKS_DOMAIN="$D" PANEL_LOCAL_PORT="$PORT" PANEL_PROXY_SECRET="$SECRET" \
      envsubst '${HOOKS_DOMAIN} ${PANEL_LOCAL_PORT} ${PANEL_PROXY_SECRET}' \
@@ -620,7 +623,7 @@ the checked-out script. certbot already edited the panel's site file, so the lin
      [ -e "$f" ] || continue
      if grep -q 'X-Panel-Proxy-Secret' "$f"; then echo "ALREADY THERE: $f"; continue; fi
      cp -p "$f" "/root/$(basename "$f").before-hop-secret" && chmod 600 "$f" "/root/$(basename "$f").before-hop-secret" \
-     && SECRET=$(deploy/scripts/env-value.sh PANEL_PROXY_SECRET) \
+     && . deploy/scripts/lib/env-file.sh && env_read deploy/.env PANEL_PROXY_SECRET && SECRET="$ENV_VALUE" && [ -n "$SECRET" ] \
      && SECRET="$SECRET" awk '{ print } /^[[:space:]]*proxy_set_header X-Forwarded-Proto \$scheme;/ {
           match($0, /^[[:space:]]*/); printf "%sproxy_set_header X-Panel-Proxy-Secret \"%s\";\n", substr($0, 1, RLENGTH), ENVIRON["SECRET"] }' \
           "/root/$(basename "$f").before-hop-secret" > "$f" \

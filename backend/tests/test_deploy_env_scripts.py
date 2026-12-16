@@ -51,8 +51,18 @@ def run(script: Path, *args: str, env: dict[str, str] | None = None) -> subproce
         ("OTHER=1\n", ["PANEL_LOCAL_PORT", "8090"], "8090"),
         ("PANEL_LOCAL_PORT=\n", ["PANEL_LOCAL_PORT", "8090"], "8090"),
         ("PANEL_DOMAINX=other.test\nPANEL_DOMAIN=panel.example.test", ["PANEL_DOMAIN"], "panel.example.test"),
+        ("HOOKS_DOMAIN=hooks.example.test\n", ["HOOKS_DOMAIN"], "hooks.example.test"),
+        ("REGISTRY_DOMAIN=registry.example.test\n", ["REGISTRY_DOMAIN"], "registry.example.test"),
     ],
-    ids=["domain", "port", "port-default-missing", "port-default-empty", "no-final-newline-and-lookalike-name"],
+    ids=[
+        "domain",
+        "port",
+        "port-default-missing",
+        "port-default-empty",
+        "no-final-newline-and-lookalike-name",
+        "hooks-domain",
+        "registry-domain",
+    ],
 )
 def test_env_value_prints_a_well_formed_value(deploy, line, args, printed):
     write_env(deploy, line)
@@ -104,11 +114,22 @@ def test_env_value_stops_instead_of_guessing(deploy, text, args, reason):
     assert reason in result.stderr
 
 
-def test_env_value_never_reads_another_name(deploy):
-    write_env(deploy, "DJANGO_SECRET_KEY=not-for-printing\n")
-    result = run(deploy / "scripts" / "env-value.sh", "DJANGO_SECRET_KEY")
+@pytest.mark.parametrize("name", ["DJANGO_SECRET_KEY", "PANEL_PROXY_SECRET"])
+def test_env_value_never_reads_another_name(deploy, name):
+    write_env(deploy, f"{name}=not-for-printing\n")
+    result = run(deploy / "scripts" / "env-value.sh", name)
     assert result.returncode == 2
     assert "not-for-printing" not in result.stdout + result.stderr
+
+
+def test_the_runbook_reads_only_public_names_with_env_value_and_never_sources_the_env_file():
+    """Rehearsal BUG-1: the runbook called env-value.sh with names it refuses (exit 2 at the hop-secret steps)."""
+    import re
+
+    runbook = (REPO / "deploy" / "RUNBOOK-shared-server.md").read_text()
+    called = set(re.findall(r"env-value\.sh ([A-Z_]+)", runbook))
+    assert called and called <= {"PANEL_DOMAIN", "PANEL_LOCAL_PORT", "HOOKS_DOMAIN", "REGISTRY_DOMAIN"}
+    assert ". deploy/.env" not in runbook
 
 
 def test_a_stop_never_shows_the_value(deploy):
