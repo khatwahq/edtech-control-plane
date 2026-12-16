@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -18,9 +19,9 @@ export function ProblemCount({ count, onShow }: { count: number; onShow: () => v
   if (count === 0) return null;
   return (
     <p role="status" className="text-sm text-red-600">
-      <button type="button" className="underline underline-offset-4 hover:no-underline" onClick={onShow}>
+      <Button type="button" variant="link" className="h-auto p-0 text-red-600 underline underline-offset-4 hover:no-underline" onClick={onShow}>
         {count === 1 ? "1 field needs a look." : `${count} fields need a look.`} Show the first.
-      </button>
+      </Button>
     </p>
   );
 }
