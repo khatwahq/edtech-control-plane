@@ -359,3 +359,30 @@ def test_a_new_version_still_copies_the_real_defaults_for_a_writer_without_busin
     assert all(key not in stored for key in NUMBERS)  # the answer hides them
     row = _terms_of(response.json()["id"], 1)  # the server copied the real ones
     assert row.model == "student_band" and row.minimum_minor == 12_345 and row.bands == BANDS
+
+
+def test_malformed_terms_from_a_writer_without_business_metrics_are_an_audited_403_not_a_400(manager, clock):
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    writer = sign_in(clock, "settings.writer@example.test", {"finance.manage": "all"})
+    before = len([e for e in events("finance.settings_changed") if e.outcome == "refused"])
+    for terms in ("nonsense", {"model": "no-such-model", "bands": 5}, []):
+        response = writer.send("patch", URL, {"version": 2, "commission_terms": terms})
+        assert response.status_code == 403 and response.json()["code"] == "permission_denied", response.content
+    assert len([e for e in events("finance.settings_changed") if e.outcome == "refused"]) == before + 3
+
+
+def test_change_rechecks_business_metrics_under_the_lock(manager, clock):
+    from django.test import RequestFactory
+
+    from accounts.models import StaffUser
+    from finance.exceptions import Forbidden
+
+    patch(manager, clock, {"commission_terms": DEFAULT})
+    writer = sign_in(clock, "settings.writer2@example.test", {"finance.manage": "all"})
+    user = StaffUser.objects.get(email="settings.writer2@example.test")  # guard: unscoped-ok: test
+    with pytest.raises(Forbidden):
+        finance_settings.change(
+            user, changes={"commission_terms": None}, version=2, request=RequestFactory().patch("/")
+        )
+    assert finance_settings.current().commission_minimum_minor == 12_345
+    assert writer  # the writer holds finance.manage, so only the terms check refused

@@ -111,11 +111,12 @@ class SettingsView(_View):
 
     def patch(self, request):
         finance_settings.may_change(request.user, request=request._request)
-        data = _valid(SettingsInput, request)
         sales = BUSINESS in rbac.effective_permissions(request.user)
-        if "commission_terms" in data and not sales:
-            # a writer who cannot read the numbers could blank or overwrite them unseen: they stay as they are
+        if "commission_terms" in request.data and not sales:
+            # a writer who cannot read the numbers could blank or overwrite them unseen: they stay as they are.
+            # Before validation: a refusal is a 403, audited, never a 400 (even for malformed terms)
             finance_settings.refuse_terms(request.user, request=request._request)
+        data = _valid(SettingsInput, request)
         version = data.pop("version", None)
         if "commission_terms" in data and data["commission_terms"] is not None:
             data["commission_terms"] = dict(data["commission_terms"])
