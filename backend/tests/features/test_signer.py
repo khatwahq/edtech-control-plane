@@ -252,8 +252,10 @@ def test_an_addition_against_the_base_is_not_held(requester, key):
     client = make_client()
     confirmed_file(client, [A])
     req = make_request(requester, client, [A, B])
+    before = int(timezone.now().timestamp())
     assert signer.sign(req.pk) == "signed"
-    assert verify(file_of(req), client.slug).version == max(11, int(timezone.now().timestamp()))
+    after = int(timezone.now().timestamp())  # the clock may tick a second while signing (CI flake of 16 Dec)
+    assert max(11, before) <= verify(file_of(req), client.slug).version <= max(11, after)
 
 
 def test_the_version_is_last_plus_one_when_that_is_ahead_of_the_clock(requester, key):

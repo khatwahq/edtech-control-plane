@@ -52,7 +52,8 @@ jobs:
     # !cancelled(): a FAILED `changes` job leaves the output empty, and then these jobs run (a skip would count as a pass)
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # the suite (~4,300 tests) now takes 13-14 min; 15 cancelled runs at random (16 Dec)
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
