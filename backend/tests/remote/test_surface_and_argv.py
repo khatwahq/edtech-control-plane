@@ -1,7 +1,7 @@
 """ARCHITECTURE.md §4, "tests that prove there is no generic run-command path", extended in PR 3e:
 
 1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` (PR 3h),
-   ``rotate_features`` (GAP 7), the three prepare steps (GAP 4) and the two panel-endpoints verbs (GAP 15), with
+   ``rotate_features`` (GAP 7), the four prepare steps (GAP 4, 4b) and the two panel-endpoints verbs (GAP 15), with
    model ids and enums for parameters (and the deploy's registry password as bytes, for stdin);
 2. only ``remote.services`` reaches the SSH client, and ``asyncssh`` is imported only by ``remote.transport``;
 3. the argv corpus: hostile inputs either raise before any connection or build exactly the dispatcher's form.
@@ -83,8 +83,8 @@ HOSTILE_DOMAINS = [
 
 
 SURFACE = {
-    "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare", "prepare_close",
-    "endpoints_show", "endpoints_update",
+    "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
+    "prepare", "prepare_close", "endpoints_show", "endpoints_update",
 }  # fmt: skip
 
 
@@ -105,6 +105,7 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.install_features, {"server_id": uuid.UUID, "file_id": uuid.UUID}),
         (remote.rotate_features, {"server_id": uuid.UUID, "rotation_id": uuid.UUID, "file_id": uuid.UUID}),
         (remote.prepare_scan, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
+        (remote.prepare_baseline, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
@@ -414,3 +415,26 @@ def test_good_values_build_exactly_the_one_compact_line(registry):
 def test_the_line_never_exceeds_the_platforms_limit():
     registry = "/".join(["r.example", *["a" * 60] * 3])[:200]
     assert len(actions.endpoints_stdin(registry, GOOD_HOOKS)) <= 512
+
+
+# --- GAP 4b: the baseline's root command ------------------------------------------------------------------------------
+
+BASELINE_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-baseline.sh" --swap 4 </dev/null || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+)
+
+
+def test_the_baseline_command_is_one_literal_with_no_value_from_anyone():
+    """Platform #211: ``server-baseline.sh --swap 4`` (the time zone's default), no stdin; never ``--accept-dropins``
+    (the Owner reads that refusal) and never ``--no-reload``. The builder takes no parameter at all."""
+    assert inspect.signature(actions.prepare_baseline_command).parameters == {}
+    command = actions.prepare_baseline_command()
+    assert command == BASELINE_COMMAND and actions.PREPARE_BASELINE_FORM.fullmatch(command)
+    assert actions.BASELINE_SCRIPT == "server-baseline.sh" and actions.BASELINE_ARGV == "--swap 4"
+    assert f'bash "$d/{actions.BASELINE_SCRIPT}" {actions.BASELINE_ARGV} </dev/null ' in command
+    for flag in ("--accept-dropins", "--no-reload", "--timezone", "curl", "wget"):
+        assert flag not in command
+    for changed in (command + " --accept-dropins", command.replace("--swap 4", "--swap 8"), command + "\n"):
+        assert not actions.PREPARE_BASELINE_FORM.fullmatch(changed)

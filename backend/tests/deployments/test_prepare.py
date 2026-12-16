@@ -38,7 +38,7 @@ SLUG = "client-p"
 FROM = "203.0.113.5"
 SCRIPTS = {
     name: f"#!/bin/sh\n# {name}: a stand-in, never run\n".encode()
-    for name in (*actions.REQUIRED_SCRIPTS, "edtech-checker.sh")
+    for name in (*actions.REQUIRED_SCRIPTS, actions.BASELINE_SCRIPT, "edtech-checker.sh")
 }
 
 
@@ -50,9 +50,9 @@ def release_json(release_sha: str, scripts=SCRIPTS, *, drop=None, **extra) -> by
     return json.dumps(body).encode() + b"\n"
 
 
-def verified_release(tag="v1.3.0", *, body=None, signature="verified"):
+def verified_release(tag="v1.3.0", *, body=None, signature="verified", scripts=SCRIPTS):
     release = make_release(tag)
-    body = body if body is not None else release_json(release.commit_sha)
+    body = body if body is not None else release_json(release.commit_sha, scripts)
     release.release_json, release.release_json_sha256 = body, hashlib.sha256(body).hexdigest()
     release.release_json_sig = b"-----BEGIN SSH SIGNATURE-----\nstand-in\n-----END SSH SIGNATURE-----\n"
     release.release_signature = signature
@@ -157,6 +157,19 @@ def result_line(status="ok", exit_code=0, **extra) -> str:
 SETUP_OK = ["edtech-ops-setup: ok; changed: 9", "  /usr/local/lib/edtech/deploy.sh", result_line()]
 
 
+def baseline_line(status="ok", exit_code=0, **extra) -> str:
+    """The platform's baseline result line (EDTECH_OPS.md "Baseline before setup"), with made-up values."""
+    return json.dumps(
+        {"step": "result", "tool": "server-baseline", "status": status, "exit_code": exit_code, "changed": 4,
+         "installed": ["docker.io", "docker-compose-v2", "restic"], "docker": "active", "compose": "2.27.1",
+         "ssh_include": "present", "timezone": "Africa/Cairo", "swap": "created", "reason": None, "sha256": "a" * 64,
+         **extra}
+    )  # fmt: skip
+
+
+BASELINE_OK = ["server-baseline: apt-get install docker.io docker-compose-v2 restic", baseline_line()]
+
+
 def to_confirmed(actor, clock, world, scan):
     scan.presented = PIN
     assert ask(actor, clock, world).status_code == 202
@@ -173,11 +186,13 @@ def to_running(actor, clock, world, scan, fetched):
     assert response.status_code == 202, response.content
     provisioning.fetch(current(world).pk)
     row = current(world)
-    assert row.state == P.RUNNING, row.failure_code
+    assert row.state == P.BASELINE, row.failure_code  # GAP 4b: the baseline runs first, in the same ssh-worker job
     return row
 
 
-def run_setup(fake, world, lines=None, exit_status=0, lost=False):
+def run_setup(fake, world, lines=None, exit_status=0, lost=False, baseline=None):
+    """The ssh-worker's run: the baseline's session (``baseline``, an Outcome; ok by default), then the setup's."""
+    fake.outcomes = [baseline or transport.Outcome(0, BASELINE_OK, False, 5)]
     fake.outcome = transport.Outcome(None if lost else exit_status, SETUP_OK if lines is None else lines, lost, 5)
     prepare_jobs.run(str(current(world).pk))
     return current(world)
@@ -195,9 +210,11 @@ def test_the_happy_path_ends_with_a_fresh_provisioned_server_and_the_key_gone(bo
     server = Server.objects.get(pk=world.server.pk)
     assert server.status == Server.Status.PROVISIONED and server.ssh_host_key_fingerprint == PIN
     assert prechecks.fresh_server(server)  # the first gated deploy (#111) is what comes next
-    # one root session for the setup and one for the key, both pinned, both as root with the provisioning key
-    setup, close = fake.calls
-    assert setup["username"] == close["username"] == "root" and setup["pinned"] == close["pinned"] == PIN
+    # root sessions for the baseline, the setup and the key, all pinned, all as root with the provisioning key
+    baseline, setup, close = fake.calls
+    assert baseline["username"] == setup["username"] == close["username"] == "root"
+    assert baseline["pinned"] == setup["pinned"] == close["pinned"] == PIN
+    assert actions.PREPARE_BASELINE_FORM.fullmatch(baseline["command"]) and baseline["stdin"] == setup["stdin"]
     assert actions.PREPARE_FORM.fullmatch(setup["command"]) and f"/opt/edtech/{SLUG} " in setup["command"]
     assert actions.PREPARE_CLOSE_FORM.fullmatch(close["command"]) and close["stdin"] == b""
     # stdin: every script byte for byte, the edtech-ops public key and the panel's SHA256SUMS of all of them
@@ -215,7 +232,10 @@ def test_the_happy_path_ends_with_a_fresh_provisioned_server_and_the_key_gone(bo
     fleet.chain_ssh_events()
     finished = events("server.prepare_finished")[-1]
     assert finished.details["state"] == "ok" and finished.details["root_line_removed"] is True
-    assert [e.details["step"] for e in events("remote.prepare_run")] == ["prepare_scan", "prepare", "prepare_close"]
+    assert [e.details["step"] for e in events("remote.prepare_run")] == [
+        "prepare_scan", "prepare_baseline", "prepare", "prepare_close",
+    ]  # fmt: skip
+    assert finished.details["baseline_status"] == "ok" and finished.details["baseline_exit"] == 0
     assert events("server.prepare_requested") and events("server.prepare_host_key_confirmed")
     assert events("server.host_key_set") and events("server.prepare_started")
 
@@ -545,7 +565,7 @@ def test_a_lost_session_fails(boss, clock, world, scan, fetched, fake):
     assert run_setup(fake, world, lost=True).failure_code in ("lost",)
 
 
-@pytest.mark.parametrize("state", ["requested", "fetching", "running"])
+@pytest.mark.parametrize("state", ["requested", "fetching", "baseline", "running"])
 def test_the_tick_fails_a_step_past_its_deadline(boss, clock, world, scan, fetched, state):
     to_running(boss, clock, world, scan, fetched)
     ServerPrepare.objects.filter(pk=current(world).pk).update(state=state, deadline=timezone.now())
@@ -673,14 +693,15 @@ def test_a_setup_claimed_late_is_not_timed_out_while_it_runs(boss, clock, world,
     swept = []
 
     def setup_runs(**kwargs):
-        swept.append(provisioning.tick(now=timezone.now() + timedelta(minutes=5)))  # the beat, mid-setup
+        swept.append(provisioning.tick(now=timezone.now() + timedelta(minutes=5)))  # the beat, mid-step
         fake.calls.append(kwargs)
-        return transport.Outcome(0, SETUP_OK, False, 5)
+        lines = BASELINE_OK if actions.PREPARE_BASELINE_FORM.fullmatch(kwargs["command"]) else SETUP_OK
+        return transport.Outcome(0, lines, False, 5)
 
     monkeypatch.setattr(transport, "run", setup_runs)
     prepare_jobs.run(str(row.pk))
-    # the beat ran during the setup and during the key removal: neither step timed out
-    assert swept == [0, 0] and current(world).state == P.OK and current(world).root_line_removed
+    # the beat ran during the baseline, the setup and the key removal: no step timed out
+    assert swept == [0, 0, 0] and current(world).state == P.OK and current(world).root_line_removed
 
 
 def test_a_step_never_claimed_within_the_queue_limit_times_out(boss, clock, world, scan, fetched):

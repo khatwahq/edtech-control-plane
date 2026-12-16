@@ -394,17 +394,19 @@ class ServerPrepare(BaseModel):
     with the server's one-time provisioning key (``ssh_bootstrap``), then that key's line removed (Owner only;
     step-up ``deploy.provision``; docs/design/prepare-server.md §3).
 
-    ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``running`` → ``closing`` → ``ok``, or
-    ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a fixed code). At most one
-    active row per server. Kept: the parsed result line (``result_*``; ``result_reason`` is display text only, never
-    decided on) and ``log``, the session's output scrubbed and bounded (no key blob or PEM block), shown to Owners
-    only. Never stdin, a private key or a password."""
+    ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``baseline`` (GAP 4b) → ``running`` →
+    ``closing`` → ``ok``, or ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a
+    fixed code). At most one active row per server. Kept: the setup's parsed result line (``result_*``;
+    ``result_reason`` is display text only, never decided on) and ``log``, the session's output scrubbed and bounded
+    (no key blob or PEM block); the baseline's the same way (``baseline``: its typed summary, ``baseline_log``). Shown
+    to Owners only. Never stdin, a private key or a password."""
 
     class State(models.TextChoices):
         REQUESTED = "requested"  # the host-key scan is queued
         HOST_KEY_SHOWN = "host_key_shown"  # the Owner compares the presented fingerprint with the provider's console
         CONFIRMED = "confirmed"  # pinned (and its 1-hour hold, if the pin was new); the Owner runs it
         FETCHING = "fetching"  # the default worker fetches and checks the scripts
+        BASELINE = "baseline"  # the ssh-worker runs the platform's server-baseline.sh as root (GAP 4b)
         RUNNING = "running"  # the ssh-worker runs the setup as root
         CLOSING = "closing"  # setup ok; the panel removes its root key line and checks root refuses it
         KEY_LEFT = "key_left"  # setup ok, but root still accepts the panel's key: no first deploy offered
@@ -440,13 +442,19 @@ class ServerPrepare(BaseModel):
     result_reason = models.CharField(max_length=300, blank=True)  # free text from the server: shown, never parsed
     log = models.TextField(blank=True)  # scrubbed, bounded (deployments.provisioning.scrub); Owners only
     root_line_removed = models.BooleanField(default=False)
+    # GAP 4b: the baseline's session exit status, its result line's typed summary (deployments.provisioning.
+    # parse_baseline: status, exit_code, changed, the installed packages' count, docker, compose, swap, ssh_include,
+    # timezone, and reason as scrubbed display text) and its scrubbed, bounded output. Owners only.
+    baseline_exit_status = models.IntegerField(null=True, blank=True)
+    baseline = models.JSONField(default=dict, blank=True)
+    baseline_log = models.TextField(blank=True)
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
 
     ACTIVE = (
-        State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.RUNNING, State.CLOSING,
-        State.KEY_LEFT,
+        State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.BASELINE, State.RUNNING,
+        State.CLOSING, State.KEY_LEFT,
     )  # fmt: skip
 
     class Meta:
@@ -455,7 +463,16 @@ class ServerPrepare(BaseModel):
             models.UniqueConstraint(
                 fields=["server"],
                 condition=Q(
-                    state__in=["requested", "host_key_shown", "confirmed", "fetching", "running", "closing", "key_left"]
+                    state__in=[
+                        "requested",
+                        "host_key_shown",
+                        "confirmed",
+                        "fetching",
+                        "baseline",
+                        "running",
+                        "closing",
+                        "key_left",
+                    ]
                 ),
                 name="deployments_one_active_prepare_per_server",
             ),

@@ -1,8 +1,9 @@
 """``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features``,
-``rotate_features`` (GAP 7), the three steps of "prepare a new server", ``prepare_scan``, ``prepare`` and
-``prepare_close`` (GAP 4, docs/design/prepare-server.md), and the two panel-endpoints verbs, ``endpoints_show`` and
-``endpoints_update`` (GAP 15, deployments.endpoints) (ARCHITECTURE.md §4, design/phase-3.md §2, §3.6). Runs only
-in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is refused before it reads a key.
+``rotate_features`` (GAP 7), the four steps of "prepare a new server", ``prepare_scan``, ``prepare_baseline``
+(GAP 4b), ``prepare`` and ``prepare_close`` (GAP 4, docs/design/prepare-server.md), and the two panel-endpoints verbs,
+``endpoints_show`` and ``endpoints_update`` (GAP 15, deployments.endpoints) (ARCHITECTURE.md §4, design/phase-3.md §2,
+§3.6). Runs only in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is refused before it
+reads a key.
 
 Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
 else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin;
@@ -73,6 +74,7 @@ __all__ = [
     "endpoints_update",
     "install_features",
     "prepare",
+    "prepare_baseline",
     "prepare_close",
     "prepare_scan",
     "rotate_features",
@@ -88,6 +90,7 @@ TIMEOUTS = {
     RemoteAction.INSTALL_FEATURES: 2 * 60,
     RemoteAction.FEATURES_ROTATE: 3 * 60,  # the installer reads stdin for up to 120 s, then verifies in a container
     RemoteAction.PREPARE_SCAN: 30,
+    RemoteAction.PREPARE_BASELINE: 20 * 60,  # apt on a fresh VPS: the platform asks for at least 15 minutes
     RemoteAction.PREPARE: 15 * 60,
     RemoteAction.PREPARE_CLOSE: 2 * 60,
     # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
@@ -600,28 +603,25 @@ def _tar(files: dict[str, bytes], pubkey: str) -> bytes:
     return buffer.getvalue()
 
 
-def _prepare_target(server_id) -> _Target:
-    return _target(
-        server_id, RemoteAction.PREPARE, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES,
-        mode=BootstrapMode.RUN,
-    )  # fmt: skip
-
-
-def prepare(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
-    """``ssh root@<server> <the prepare command>`` with the server's one-time provisioning key, the tar of the release's
-    checked scripts on stdin (``actions.prepare_command``): the setup's output comes back, its JSON result line last.
-    Refused before any connection when anything is out of place: the server, its pin and hold, the key (and its 24 h),
-    the edtech-ops key to install, ``REMOTE_PREPARE_FROM``, the release and every file's sha256."""
-    step = RemoteAction.PREPARE
+def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.Outcome:
+    """One root session of a prepare with the server's one-time provisioning key and the tar of the release's checked
+    scripts on stdin: ``step`` picks the one fixed command (the baseline's literal, or the setup's with the checked slug
+    and ``--from``). Refused before any connection when anything is out of place: the server, its pin and hold, the key
+    (and its 24 h), the edtech-ops key to install, ``REMOTE_PREPARE_FROM``, the release and every file's sha256."""
     try:
         _require_ssh_worker()
         files = _prepare_files(prepare_id, release_id)
-        target = _prepare_target(server_id)
+        target = _target(
+            server_id, step, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES, mode=BootstrapMode.RUN
+        )
         ops_key = fleet.active_ssh_key(server_id, ServerCredential.Kind.SSH_EDTECH_OPS)
         if ops_key is None:
             raise RemoteRefused("no_key")
         try:
-            command = actions.prepare_command(target.slug, str(getattr(settings, "REMOTE_PREPARE_FROM", "") or ""))
+            if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
+                command = actions.prepare_baseline_command()
+            else:
+                command = actions.prepare_command(target.slug, str(getattr(settings, "REMOTE_PREPARE_FROM", "") or ""))
             stdin = actions.check_prepare_stdin(_tar(files, ops_key.public_key))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
@@ -631,6 +631,19 @@ def prepare(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) 
         raise
     _prepare_event(server_id, prepare_id, step, result=result, root=True)
     return result
+
+
+def prepare_baseline(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """GAP 4b, before the setup: ``ssh root@<server> <the baseline command>`` (``actions.prepare_baseline_command``:
+    ``server-baseline.sh --swap 4``, no value from anyone) with the tar of the checked scripts on stdin. The baseline's
+    output comes back, its JSON result line last (platform EDTECH_OPS.md "Baseline before setup")."""
+    return _prepare_session(RemoteAction.PREPARE_BASELINE, server_id, prepare_id, release_id)
+
+
+def prepare(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """``ssh root@<server> <the prepare command>`` with the server's one-time provisioning key, the tar of the release's
+    checked scripts on stdin (``actions.prepare_command``): the setup's output comes back, its JSON result line last."""
+    return _prepare_session(RemoteAction.PREPARE, server_id, prepare_id, release_id)
 
 
 def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:

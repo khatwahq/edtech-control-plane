@@ -20,7 +20,7 @@ from fleet.models import Server, ServerCredential
 from remote import actions, keys, prepare_jobs, transport
 from remote import services as remote
 
-from .test_prepare import SETUP_OK, ask, boss, current, fetched, scan, start, world  # noqa: F401  (fixtures)
+from .test_prepare import BASELINE_OK, SETUP_OK, ask, boss, current, fetched, scan, start, world  # noqa: F401  (fixtures)
 
 with warnings.catch_warnings():  # asyncssh still names DSA types, which cryptography marks deprecated
     warnings.simplefilter("ignore")
@@ -64,13 +64,14 @@ class Vps:
             chunks.append(chunk)
         data, command = b"".join(chunks), process.command
         self.commands.append(command)
-        if actions.PREPARE_FORM.fullmatch(command):
+        baseline = actions.PREPARE_BASELINE_FORM.fullmatch(command)
+        if baseline or actions.PREPARE_FORM.fullmatch(command):
             with tarfile.open(fileobj=io.BytesIO(data)) as archive:
                 self.unpacked = {m.name: archive.extractfile(m).read() for m in archive.getmembers()}
             sums = self.unpacked["SHA256SUMS"].decode().splitlines()
             ok = all(hashlib.sha256(self.unpacked[name]).hexdigest() in (digest,) for digest, name in
                      (line.split("  ") for line in sums))  # fmt: skip
-            for text in SETUP_OK if ok else ["sha256sum: FAILED"]:
+            for text in (BASELINE_OK if baseline else SETUP_OK) if ok else ["sha256sum: FAILED"]:
                 process.stdout.write(text.encode() + b"\n")
             process.exit(0 if ok else 1)
         elif actions.PREPARE_CLOSE_FORM.fullmatch(command):
@@ -131,7 +132,8 @@ def test_prepare_over_ssh_scan_confirm_setup_and_key_removal(boss, clock, world,
         prepare_jobs.run(str(current(world).pk))
     row = current(world)
     assert row.state == "ok" and row.root_line_removed, (row.state, row.failure_code)
-    assert len(vps.commands) == 2 and vps.unpacked["edtech-ops.pub"].decode().strip() == world.ops.public_key
+    assert len(vps.commands) == 3 and actions.PREPARE_BASELINE_FORM.fullmatch(vps.commands[0])
+    assert vps.unpacked["edtech-ops.pub"].decode().strip() == world.ops.public_key
     assert ServerCredential.objects.get(pk=world.bootstrap.pk).destroyed_at is not None
     assert Server.objects.get(pk=world.server.pk).status == "provisioned"
 
