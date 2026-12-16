@@ -18,7 +18,7 @@ import { financeErrorText, isStale } from "./codes";
 import {
   type FinanceSettings, type SettingsChange, useGetFinanceSettingsQuery, useLazyGetFinanceSettingsQuery, useUpdateFinanceSettingsMutation,
 } from "./financeApi";
-import { COUNT_SOURCE_TEXT, CURRENCY_RE, parseWhole } from "./format";
+import { COUNT_SOURCE_TEXT, CURRENCY_RE, MODEL_TEXT, parseWhole } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
 
@@ -65,13 +65,14 @@ function toDraft(settings: FinanceSettings): Draft {
   };
 }
 
-type Read = { change: Required<SettingsChange>; errors: Record<string, string> };
+type Read = { change: SettingsChange; errors: Record<string, string> };
 
 /** The draft as the API takes it, or the errors to show. An empty model is "no default terms" (null). */
-function readDraft(draft: Draft): Read {
+function readDraft(draft: Draft, hidden: boolean): Read {
   const errors: Record<string, string> = {};
   let terms: SettingsChange["commission_terms"] = null;
-  if (draft.terms.model) {
+  // hidden numbers are never sent: the form cannot see them, so it could only blank or overwrite them
+  if (!hidden && draft.terms.model) {
     const currency = draft.terms.currency.trim();
     if (currency && !CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
     const read = readTerms(draft.terms, currency);
@@ -92,7 +93,7 @@ function readDraft(draft: Draft): Read {
   }
   return {
     change: {
-      commission_terms: terms,
+      ...(hidden ? {} : { commission_terms: terms }),
       student_count_source: (draft.count || null) as FinanceSettings["student_count_source"],
       payment_terms_days: days(draft.paymentDays, "paymentDays"),
       overdue_proposal_days: days(draft.overdueDays, "overdueDays"),
@@ -103,9 +104,9 @@ function readDraft(draft: Draft): Read {
 }
 
 /** Only what this person changed: each field compared as the API would store it. */
-function changedFields(opened: Draft, draft: Draft): SettingsChange {
-  const before = readDraft(opened).change;
-  const after = readDraft(draft).change;
+function changedFields(opened: Draft, draft: Draft, hidden: boolean): SettingsChange {
+  const before = readDraft(opened, hidden).change;
+  const after = readDraft(draft, hidden).change;
   return Object.fromEntries(
     (Object.keys(after) as (keyof SettingsChange)[])
       .filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]))
@@ -134,14 +135,15 @@ function SettingsForm({ settings, onDone }: { settings: FinanceSettings; onDone:
   const [shown, setShown] = useState<Record<string, string>>({});
   const [save, saving] = useUpdateFinanceSettingsMutation();
   const [reload] = useLazyGetFinanceSettingsQuery();
-  const changes = changedFields(opened, draft);
+  const hidden = settings.commission === "hidden";
+  const changes = changedFields(opened, draft, hidden);
   const fields = fieldErrors(error);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving.isLoading) return;
     setError(null);
-    const { errors } = readDraft(draft);
+    const { errors } = readDraft(draft, hidden);
     setShown(errors);
     if (Object.keys(errors).length || !Object.keys(changes).length) return;
     const result = await save({ version: base.version, ...changes });
@@ -167,8 +169,16 @@ function SettingsForm({ settings, onDone }: { settings: FinanceSettings; onDone:
     <form onSubmit={submit} className="grid gap-6">
       <fieldset className="grid gap-4">
         <legend className="mb-2 text-base font-medium">Default commission terms</legend>
-        <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} withCurrency emptyLabel="No default terms" />
-        <FormError message={fields.commission_terms?.join(" ")} />
+        {hidden ? (
+          <p className="text-sm text-muted-foreground">
+            The default terms are hidden: changing them needs clients.business_metrics too. Saving here leaves them as they are.
+          </p>
+        ) : (
+          <>
+            <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} withCurrency emptyLabel="No default terms" />
+            <FormError message={fields.commission_terms?.join(" ")} />
+          </>
+        )}
       </fieldset>
       <LabeledSelect label="Student count for bands" value={draft.count}
         hint="Which count picks a client's student band. Until it is chosen, a student-band contract gives no commission line."
@@ -228,6 +238,7 @@ export function FinanceSettingsPage() {
   const canManage = hasPermission(me, "finance.manage");
   const { currentData: settings, error, refetch } = useGetFinanceSettingsQuery();
   const terms = settings?.commission_terms;
+  const hidden = settings?.commission === "hidden";
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -242,7 +253,12 @@ export function FinanceSettingsPage() {
         <>
           <Section title="Default commission terms"
             description="What a new contract version can copy when it is recorded. A version keeps its own copy: changing this never changes a signed version.">
-            {terms ? <TermsSummary terms={terms} currency={terms.currency} /> : (
+            {terms && hidden ? (
+              <dl className="divide-y divide-border text-sm">
+                <Value label="Model">{MODEL_TEXT[terms.model] ?? terms.model}</Value>
+                <Value label="Rates and amounts"><span className="text-muted-foreground">the default terms (hidden: needs clients.business_metrics)</span></Value>
+              </dl>
+            ) : terms ? <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} /> : (
               <p className="text-sm text-muted-foreground">
                 No default yet. A new contract version can still be given its own terms.
               </p>

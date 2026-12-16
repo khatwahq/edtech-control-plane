@@ -51,7 +51,7 @@ from .serializers import (
     VoidSerializer,
 )
 from .server_costs import cairo_today, exponent, parse_month
-from .views import _is_uuid
+from .views import COMMISSION_NUMBERS, _is_uuid
 
 BUSINESS = "clients.business_metrics"
 PAGE = 200
@@ -84,9 +84,16 @@ def _valid(serializer_class, request) -> dict:
 # --- Settings ---------------------------------------------------------------------------------------------------------
 
 
-def _settings_data(row: FinanceSettings) -> dict:
+def _settings_data(row: FinanceSettings, sales: bool) -> dict:
+    """The Settings. The default commission terms' numbers, like a contract's, come only with
+    ``clients.business_metrics`` too (Supervisor, 16 Dec 00:05): without it they are left out (the model and the
+    currency stay) and ``commission`` says ``"hidden"``."""
+    terms = finance_settings.default_terms(row)
+    if terms is not None and not sales:
+        terms = {key: value for key, value in terms.items() if key not in COMMISSION_NUMBERS}
     return {
-        "commission_terms": finance_settings.default_terms(row),
+        "commission": "shown" if sales else "hidden",
+        "commission_terms": terms,
         "student_count_source": row.student_count_source,
         "payment_terms_days": row.payment_terms_days,
         "overdue_proposal_days": row.overdue_proposal_days,
@@ -100,11 +107,15 @@ class SettingsView(_View):
     def get(self, request):
         finance_settings.current()  # made on first read
         row = FinanceSettings.objects.for_user(request.user, _reader(request.user)).get(singleton=True)
-        return Response(_settings_data(row))
+        return Response(_settings_data(row, BUSINESS in rbac.effective_permissions(request.user)))
 
     def patch(self, request):
         finance_settings.may_change(request.user, request=request._request)
         data = _valid(SettingsInput, request)
+        sales = BUSINESS in rbac.effective_permissions(request.user)
+        if "commission_terms" in data and not sales:
+            # a writer who cannot read the numbers could blank or overwrite them unseen: they stay as they are
+            finance_settings.refuse_terms(request.user, request=request._request)
         version = data.pop("version", None)
         if "commission_terms" in data and data["commission_terms"] is not None:
             data["commission_terms"] = dict(data["commission_terms"])
@@ -113,7 +124,7 @@ class SettingsView(_View):
         except StaleVersion as exc:
             exc.extra = {"version": finance_settings.current().version}
             raise
-        return Response(_settings_data(row))
+        return Response(_settings_data(row, sales))
 
 
 # --- invoices ---------------------------------------------------------------------------------------------------------

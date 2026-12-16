@@ -19,7 +19,7 @@ import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
   useGetFinanceSettingsQuery,
 } from "./financeApi";
-import { BILLING_PERIOD_TEXT, CURRENCY_RE, amountText, parseAmount } from "./format";
+import { BILLING_PERIOD_TEXT, CURRENCY_RE, MODEL_TEXT, amountText, parseAmount } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
 
@@ -93,7 +93,20 @@ function DefaultPreview() {
   return (
     <div className="rounded-lg border border-gray-200 bg-gray-50 p-4" aria-label="The default terms to copy" role="group">
       <p className="mb-2 text-sm font-medium">The default to copy</p>
-      <TermsSummary terms={terms} currency={terms.currency} />
+      {settings.commission === "hidden" ? (
+        <dl className="divide-y divide-border text-sm">
+          <div className="grid grid-cols-3 gap-2 py-2">
+            <dt className="text-muted-foreground">Model</dt>
+            <dd className="col-span-2">{MODEL_TEXT[terms.model] ?? terms.model}</dd>
+          </div>
+          <div className="grid grid-cols-3 gap-2 py-2">
+            <dt className="text-muted-foreground">Rates and amounts</dt>
+            <dd className="col-span-2 text-muted-foreground">the default terms (hidden: needs clients.business_metrics)</dd>
+          </div>
+        </dl>
+      ) : (
+        <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} />
+      )}
       {!terms.currency && <p className="mt-2 text-sm text-muted-foreground">Its amounts take this version's currency.</p>}
     </div>
   );

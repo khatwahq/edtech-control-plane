@@ -68,6 +68,13 @@ def may_change(actor, *, request=None) -> None:
     _require(rbac.effective_permissions(actor))
 
 
+@audit.refusals("finance.settings_changed", target_type="finance_settings")
+def refuse_terms(actor, *, request=None) -> None:
+    """The default terms' numbers are read only with ``clients.business_metrics``: a writer without it may not change
+    them (it would blank or overwrite what it cannot see). Always refuses; the view calls it for that writer."""
+    raise Forbidden("Changing the default commission terms needs clients.business_metrics too.", "permission_denied")
+
+
 def _checked_terms(terms) -> dict:
     """The default commission terms as stored, or every column empty for ``None`` (no default)."""
     if terms is None:
