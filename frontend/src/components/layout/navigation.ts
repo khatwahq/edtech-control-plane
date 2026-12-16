@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
+  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, ClipboardList, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
   PackageCheck, Rocket, ScrollText, Server, SlidersHorizontal, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
@@ -33,6 +33,8 @@ export const roleReaders = ["roles.manage", ...staffReaders];
 export const auditReaders = ["audit.view"];
 // The same lists the server reads with (fleet CLIENT_READERS / SERVER_READERS, releases RELEASE_READERS).
 export const clientReaders = ["clients.view", "clients.manage"];
+// the onboarding wizard (W-1): clients.onboard itself; it has no role default, an Owner assigns it
+export const onboardReaders = ["clients.onboard"];
 export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
 export const releaseReaders = ["releases.view", "releases.manage"];
 export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLOY_READERS
@@ -74,6 +76,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Operations",
     items: [
       { label: "Clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
+      { label: "Onboard a client", to: "/onboarding", icon: ClipboardList, anyPermission: onboardReaders, sentenceCase: true },
       { label: "Servers", to: "/servers", icon: Server, anyPermission: serverReaders },
       { label: "Fleet status", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { label: "Releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },

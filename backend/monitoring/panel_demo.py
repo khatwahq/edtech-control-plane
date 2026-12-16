@@ -54,8 +54,8 @@ its own rows with the same number of rows; the audit log grows by the session an
 ``*.example.test``, addresses from the documentation ranges. Nothing is contacted.
 
 The parts whose services live in another app are that app's own commands (``seed_panel_demo_staff``,
-``seed_panel_demo_crm``, ``seed_panel_demo_finance``), called here with this context: an app reaches another only
-through its services and models.
+``seed_panel_demo_crm``, ``seed_panel_demo_finance``, ``seed_panel_demo_onboarding``), called here with this context:
+an app reaches another only through its services and models.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ from . import demo
 
 OWNER_ENV = "DEMO_OWNER_EMAIL"
 USER_AGENT = "seed_panel_demo (local demo seed)"
-PARTS = ("seed_panel_demo_staff", "seed_panel_demo_crm", "seed_panel_demo_finance")
+PARTS = ("seed_panel_demo_staff", "seed_panel_demo_crm", "seed_panel_demo_finance", "seed_panel_demo_onboarding")
 # The seed's mark: in the notes, description or note of every row it makes that has such a field. Editing it away
 # makes the row a stranger's: the seed then leaves it alone.
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
@@ -814,6 +814,8 @@ def seed(stdout=None) -> Context:
             call_command(PARTS[1], context=context, stdout=stdout)
         with transaction.atomic(), audit.batch():
             call_command(PARTS[2], context=context, stdout=stdout)
+        with transaction.atomic(), audit.batch():
+            call_command(PARTS[3], context=context, stdout=stdout)
         _archive(context, clients)
     finally:
         close_context(context)
