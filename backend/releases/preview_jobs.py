@@ -31,7 +31,7 @@ def run(release_id) -> ReleasePreview | None:
     release = Release.objects.filter(pk=release_id).first()
     if release is None or release.release_json is None:
         return None
-    if release.release_signature != SignatureState.VERIFIED:
+    if release.release_signature not in (SignatureState.VERIFIED,):
         return _record(release, State.REFUSED, "unsigned_release")
     try:
         field = preview.read_field(bytes(release.release_json))

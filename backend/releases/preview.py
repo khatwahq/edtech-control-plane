@@ -32,6 +32,10 @@ from pathlib import Path
 
 from django.conf import settings
 
+from core.security import constant_time_equals
+
+from core.security import constant_time_equals
+
 MAX_ARCHIVE = 15 * 1024 * 1024
 MAX_UNPACKED = 40 * 1024 * 1024
 MAX_FILES = 400
@@ -279,7 +283,7 @@ def verify(data: bytes, field: Field) -> None:
         raise Refusal("too_big")
     if len(data) != field.size:
         raise Refusal("size_mismatch")
-    if hashlib.sha256(data).hexdigest() != field.sha256:
+    if not constant_time_equals(hashlib.sha256(data).hexdigest(), field.sha256):
         raise Refusal("sha_mismatch")
 
 

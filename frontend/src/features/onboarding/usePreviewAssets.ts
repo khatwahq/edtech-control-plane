@@ -47,8 +47,8 @@ export function usePreviewAssets(detail: OnboardingDetail, enabled: boolean): Re
           if (!response.ok) continue;
           const blob = await response.blob();
           if (blob.size > MAX_ASSET_BYTES) continue;
-          const type = MIME[detail.assets[role].suffix];
-          found[`/${name}`] = await toDataUrl(blob.type === type ? blob : new Blob([blob], { type }));
+          if (blob.type !== MIME[detail.assets[role].suffix]) continue; // the server names the type; anything else is not drawn
+          found[`/${name}`] = await toDataUrl(blob);
         } catch {
           // a picture that cannot be read is simply not drawn
         }
