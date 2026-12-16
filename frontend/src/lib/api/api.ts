@@ -24,7 +24,7 @@ export interface Me {
 export const api = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Me", "Sessions", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "ReportTokens", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates"],
+  tagTypes: ["Me", "Sessions", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "ReportTokens", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Endpoints", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates", "Onboarding"],
   endpoints: (build) => ({
     getMe: build.query<Me, void>({
       query: () => "me/",

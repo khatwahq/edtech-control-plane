@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "features",
     "deployments",
     "crm",
+    "onboarding",
     "finance",
 ]
 
@@ -109,6 +110,9 @@ SSH_KEK = env_str("SSH_KEK", "")
 SIGN_KEK = env_str("SIGN_KEK", "")
 # design/signer.md §5: a risky features file (a removal, a suspend or un-suspend, a rotation) waits this long, timed by
 # the signer from its own clock. 60 minutes unless set; never less than 60 in production (prod.py).
+# The onboarding wizard's "Create brand request" (opens the platform's pull request): OFF, and no setting turns it on in
+# W-1. It needs a GitHub token only the owner can make (INBOX_CP, QUESTIONS); nothing here reads or stores one.
+ONBOARDING_BRAND_REQUEST = False
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
 # finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
 # later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
@@ -122,6 +126,13 @@ REMOTE_ALLOW_PRIVATE_ADDRESSES = False
 # into the server's edtech-ops key line (from="..."): one or more IP addresses or CIDR networks, comma-separated. Empty:
 # every "prepare a new server" is refused (not_configured). Read by web (the request) and the ssh-worker (the command).
 REMOTE_PREPARE_FROM = env_str("REMOTE_PREPARE_FROM", "")
+# GAP 15 (deployments.endpoints): the panel's OWN values that a client server must hold, sent by "Update panel
+# endpoints" (never typed in the UI): the registry host servers pull from (their REGISTRY_HOST,
+# <registry domain>/edtech) and the base URL their agent reports to (https://<hooks domain>).
+# deploy/compose.prod.yml derives both from REGISTRY_DOMAIN and HOOKS_DOMAIN. Empty: every update is refused
+# (not_configured). Read by web and the ssh-worker.
+PANEL_REGISTRY_HOST = env_str("PANEL_REGISTRY_HOST", "")
+PANEL_HOOKS_BASE_URL = env_str("PANEL_HOOKS_BASE_URL", "")
 
 # The image registry (decision 34; design/registry.md; remote.registry). Set for the ssh-worker only, by
 # deploy/compose.prod.yml; empty everywhere else, and then every registry call is refused:
@@ -312,6 +323,8 @@ CELERY_BEAT_SCHEDULE = {
     # GAP 4, prepare a new server (docs/design/prepare-server.md): a step past its deadline ends (timeout, or key_left
     # for the key removal); a prepare whose root key was left is followed until the key is gone.
     "deployments-prepare-tick": {"task": "deployments.tasks.prepare_tick", "schedule": 60},
+    # GAP 15, panel endpoints (deployments.endpoints): a show or set job past its deadline ends (timeout).
+    "deployments-endpoints-tick": {"task": "deployments.tasks.endpoints_tick", "schedule": 60},
     # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
@@ -346,13 +359,14 @@ CELERY_TASK_ROUTES = {
     "remote.deploy_jobs.*": {"queue": SSH_QUEUE},  # the deploy engine's dry-run and run (PR 3f)
     "remote.feature_jobs.*": {"queue": SSH_QUEUE},  # features delivery: features install (PR 3h)
     "remote.prepare_jobs.*": {"queue": SSH_QUEUE},  # GAP 4: prepare a new server (scan, setup as root, key removal)
+    "remote.endpoint_jobs.*": {"queue": SSH_QUEUE},  # GAP 15: panel-endpoints show and set
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},
 }
 # The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
 # client), so Celery imports them here; web sends them by name.
-CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs", "remote.prepare_jobs"]
+CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs", "remote.prepare_jobs", "remote.endpoint_jobs"]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 

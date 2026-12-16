@@ -37,6 +37,7 @@ from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 from vault import services as vault
 
+from . import endpoints as endpoint_rules  # noqa: F401  (GAP 15: the panel-endpoints rules, for deployments and remote)
 from .eligibility import Eligibility
 from .eligibility import update_eligibility as _update_eligibility
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
@@ -1474,6 +1475,8 @@ def _record_ssh_event(row: SshEvent) -> None:
         audit.record("server.prepare_finished", **common)
     elif row.action in (SshEvent.Action.PREPARE_KEY_LEFT,):
         audit.record("server.prepare_key_left", **common)
+    elif row.action in (SshEvent.Action.ENDPOINTS_FINISHED,):
+        audit.record("server.endpoints_finished", **common)
     else:  # a value the model does not allow: never dropped silently
         raise ValueError(f"unknown ssh event {row.action!r}")
 
@@ -1514,6 +1517,29 @@ def _prepare_alert(row: SshEvent) -> None:
         alerts.resolve_alert(prepare_alert_dedupe(PREPARE_KEY_ALERT, row.server_ref))
 
 
+ENDPOINTS_FAILED_ALERT = "server.endpoints_failed"  # GAP 15: a panel-endpoints set that failed (warning)
+
+
+def _endpoints_alert(row: SshEvent) -> None:
+    """GAP 15: a failed ``set`` opens the warning; a ``set`` that ended done resolves it. A ``show`` changes nothing
+    here. Only the job's action and state decide, never free text."""
+    details = row.details if isinstance(row.details, dict) else {}
+    if details.get("action") != "set":
+        return
+    dedupe = prepare_alert_dedupe(ENDPOINTS_FAILED_ALERT, row.server_ref)
+    if details.get("state") == "failed":
+        alerts.open_alert(
+            ENDPOINTS_FAILED_ALERT,
+            Severity.WARNING,
+            subject_type=Subject.SERVER,
+            subject_id=row.server_ref,
+            text=row.alert_text or "Updating a server's panel endpoints failed.",
+            dedupe=dedupe,
+        )
+    elif details.get("state") == "done":
+        alerts.resolve_alert(dedupe)
+
+
 def chain_ssh_events(limit: int = 500) -> int:
     """The default worker (beat every minute, and a task the ssh-worker sends at commit): each pending row becomes
     its audit event, its alert and its Owner notice, in one transaction per row, oldest first. A row that fails stays
@@ -1537,6 +1563,8 @@ def _chain_one(pk) -> int:
             return 0
         if row.action in PREPARE_ACTIONS:
             _prepare_alert(row)
+        elif row.action in (SshEvent.Action.ENDPOINTS_FINISHED,):
+            _endpoints_alert(row)
         elif row.alert_text:
             alerts.open_alert(
                 HOST_KEY_ALERT,

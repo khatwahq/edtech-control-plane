@@ -30,6 +30,9 @@ Direct writes only where no service can make the row, each named here:
   the mark;
 - one pending client rebuild on that release (``_rebuild``, GAP 8b): only the mirror job records one, so the seed
   writes it, with a made-up rebuilt file (marked) and the FAKE signature;
+- one finished look at a server's panel endpoints (``_endpoints``, GAP 15): the real one needs SSH, so the seed
+  writes the ``show`` job's row with made-up values of another panel (reserved ``old-panel.example.test`` names), and
+  the Server sheet shows its warning;
 - the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why);
 - finance's issued invoices and its credit note, numbered from reserved numbers instead of the panel's counters (the
   finance part command says why).
@@ -51,8 +54,8 @@ its own rows with the same number of rows; the audit log grows by the session an
 ``*.example.test``, addresses from the documentation ranges. Nothing is contacted.
 
 The parts whose services live in another app are that app's own commands (``seed_panel_demo_staff``,
-``seed_panel_demo_crm``, ``seed_panel_demo_finance``), called here with this context: an app reaches another only
-through its services and models.
+``seed_panel_demo_crm``, ``seed_panel_demo_finance``, ``seed_panel_demo_onboarding``), called here with this context:
+an app reaches another only through its services and models.
 """
 
 from __future__ import annotations
@@ -75,7 +78,7 @@ from django.utils import timezone
 from accounts import services as accounts
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
-from deployments.models import DeployJob, Deployment, DeploymentStep, FeatureDelivery
+from deployments.models import DeployJob, Deployment, DeploymentStep, EndpointsJob, FeatureDelivery
 from features import services as features
 from features.models import ChosenPackage, FeatureFile, MacRotation, Package, SigningRequest
 from fleet import services as fleet
@@ -90,7 +93,7 @@ from . import demo
 
 OWNER_ENV = "DEMO_OWNER_EMAIL"
 USER_AGENT = "seed_panel_demo (local demo seed)"
-PARTS = ("seed_panel_demo_staff", "seed_panel_demo_crm", "seed_panel_demo_finance")
+PARTS = ("seed_panel_demo_staff", "seed_panel_demo_crm", "seed_panel_demo_finance", "seed_panel_demo_onboarding")
 # The seed's mark: in the notes, description or note of every row it makes that has such a field. Editing it away
 # makes the row a stranger's: the seed then leaves it alone.
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
@@ -693,6 +696,46 @@ def _mac_rotation(context: Context, clients: dict, servers: dict) -> None:
     context.count("Mac key moves")
 
 
+# GAP 15 (deployments.endpoints): the server in service (``NO_AGENT``'s) read once and found pointing at another
+# panel, so its sheet shows "This server does not point at this panel". Only when the server is the seed's and has no
+# panel-endpoints job yet. Made-up values under a reserved name; nothing is contacted.
+ENDPOINTS = ("03", "registry.old-panel.example.test/edtech", "https://hooks.old-panel.example.test")
+
+
+def _endpoints(context: Context, servers: dict) -> None:
+    server_no, registry, hooks = ENDPOINTS
+    server = servers.get(server_no)
+    if server is None:
+        return
+    server = Server.objects.get(pk=server.pk)  # guard: unscoped-ok: the seed's own row
+    if server.notes != MARK or server.client_id is None or server.archived_at is not None:
+        return
+    # guard: unscoped-ok: development data only (module docstring), on the seed's own server
+    if EndpointsJob.objects.filter(server=server).exists():
+        return  # read already (by the seed or a person): left as it is
+    now = timezone.now()
+    EndpointsJob.objects.create(  # guard: unscoped-ok: development data only, the seed's own server
+        server=server,
+        client_id=server.client_id,
+        action=EndpointsJob.Action.SHOW,
+        requested_by=context.actor,
+        state=EndpointsJob.State.DONE,
+        finished_at=now,
+        exit_status=0,
+        result_known=True,
+        result_status="ok",
+        result_exit_code=0,
+        result_registry_host=registry,
+        result_hooks_base_url=hooks,
+        result_report_url=f"{hooks}/hooks/report/",
+        result_monthly_url=f"{hooks}/hooks/monthly/",
+        result_retagged=0,
+        result_untagged=0,
+        result_agent="not_run",
+    )
+    context.count("panel endpoints read")
+
+
 def _rebuild(context: Context, clients: dict, found: dict[str, Release]) -> None:
     """GAP 8b: one PENDING rebuild of client 03's images on the release mirrored for it (``_no_agent``), so the
     release page shows the Owner's Accept action. The mirror job records a rebuild (it needs GitHub and the registry):
@@ -764,12 +807,15 @@ def seed(stdout=None) -> Context:
         _installed(context, servers, found)
         _no_agent(context, clients, servers, found)
         _mac_rotation(context, clients, servers)
+        _endpoints(context, servers)
         _rebuild(context, clients, found)
         _acknowledge(context)
         with transaction.atomic(), audit.batch():
             call_command(PARTS[1], context=context, stdout=stdout)
         with transaction.atomic(), audit.batch():
             call_command(PARTS[2], context=context, stdout=stdout)
+        with transaction.atomic(), audit.batch():
+            call_command(PARTS[3], context=context, stdout=stdout)
         _archive(context, clients)
     finally:
         close_context(context)

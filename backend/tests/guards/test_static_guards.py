@@ -121,6 +121,7 @@ def test_catalog_is_exactly_what_is_built():
         "clients.manage",
         "clients.business_metrics",
         "clients.suspend",
+        "clients.onboard",
         "servers.view",
         "servers.manage",
         "monitoring.limits",

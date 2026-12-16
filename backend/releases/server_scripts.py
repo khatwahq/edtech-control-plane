@@ -33,6 +33,9 @@ REQUIRED = (
     "features-install.sh",
     "features-trust-reset.sh",
 )
+# GAP 4b (platform #211, INBOX_CP 16 Dec 10:50): the baseline the panel runs before the setup. A release that lists
+# scripts but not this one (built before #211) is refused ``baseline_missing``: prepare needs v1.3.0 or later.
+BASELINE = "server-baseline.sh"
 MAX_FILES = 32
 MAX_FILE = 1024 * 1024
 
@@ -59,7 +62,8 @@ def listed(release: Release) -> Listed:
     """The release's pinned server scripts, or ``Refused``: ``release_not_deployable`` (withdrawn, integrity alert),
     ``invalid_version`` (not vX.Y.Z), ``release_not_verified`` (no verified pair, or the stored bytes changed),
     ``no_server_scripts`` (before v1.3.0), ``bad_server_scripts`` (a name or a sha256 out of form),
-    ``server_scripts_incomplete`` (a file setup needs is missing), ``git_sha_mismatch`` (release.json names another
+    ``server_scripts_incomplete`` (a file setup needs is missing), ``baseline_missing`` (no ``server-baseline.sh``:
+    built before the platform's baseline, GAP 4b), ``git_sha_mismatch`` (release.json names another
     commit than the one the tag pointed at when the panel first saw it)."""
     if release.withdrawn or release.integrity_alert:
         raise Refused("release_not_deployable")
@@ -94,6 +98,8 @@ def listed(release: Release) -> Listed:
         files[name] = digest
     if any(name not in files for name in REQUIRED):
         raise Refused("server_scripts_incomplete")
+    if BASELINE not in files:
+        raise Refused("baseline_missing")
     git_sha = data.get("git_sha")
     if not isinstance(git_sha, str) or not GIT_SHA.fullmatch(git_sha) or git_sha not in (release.commit_sha,):
         raise Refused("git_sha_mismatch")

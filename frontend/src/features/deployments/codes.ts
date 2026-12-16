@@ -96,6 +96,8 @@ export const REFUSAL_TEXT: Record<string, string> = {
   invalid_mode: "The server command was not valid.",
   invalid_password: "The registry password could not be passed to the server.",
   key_unreadable: "The server's SSH key could not be read.",
+  job_not_found: "The SSH worker could not find the job it was asked to run.",
+  values_changed: "The panel's own values changed after the update was confirmed.",
   bad_key: "The server's SSH key could not be used.",
   auth_refused: "The server refused the SSH key.",
   timeout: "The server did not answer in time.",

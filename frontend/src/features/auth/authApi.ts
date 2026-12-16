@@ -96,6 +96,11 @@ export const {
   useRevokeSessionMutation,
 } = authApi;
 
+/** A purpose label is a phrase ("Sign a features file"): end it with a full stop before the next sentence. */
+export function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 /** Labels for the step-up purposes the server knows (accounts.services.STEP_UP_PURPOSES). */
 export const STEP_UP_LABELS: Record<string, string> = {
   "step_up.test": "Test the confirmation step",
@@ -115,7 +120,8 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "deploy.confirm": "Confirm a deployment after its dry-run",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",
   "deploy.first_gated": "Deploy a fresh server for the first time with its features file",
-  "deploy.provision": "Prepare a new server: run the platform's setup as root, then remove the panel's root key",
+  "deploy.provision": "Prepare a new server: run the platform's baseline and setup as root, then remove the panel's root key",
+  "servers.endpoints": "Point servers at this panel: update their registry host and report addresses",
   "features.deliver": "Deliver a features file to a client's servers",
   "features.mac_rotation": "Move a client from the Mac key to the panel's key",
   "finance.contract": "Record a client's contract, a new contract version or its end",

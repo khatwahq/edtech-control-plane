@@ -394,17 +394,19 @@ class ServerPrepare(BaseModel):
     with the server's one-time provisioning key (``ssh_bootstrap``), then that key's line removed (Owner only;
     step-up ``deploy.provision``; docs/design/prepare-server.md §3).
 
-    ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``running`` → ``closing`` → ``ok``, or
-    ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a fixed code). At most one
-    active row per server. Kept: the parsed result line (``result_*``; ``result_reason`` is display text only, never
-    decided on) and ``log``, the session's output scrubbed and bounded (no key blob or PEM block), shown to Owners
-    only. Never stdin, a private key or a password."""
+    ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``baseline`` (GAP 4b) → ``running`` →
+    ``closing`` → ``ok``, or ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a
+    fixed code). At most one active row per server. Kept: the setup's parsed result line (``result_*``;
+    ``result_reason`` is display text only, never decided on) and ``log``, the session's output scrubbed and bounded
+    (no key blob or PEM block); the baseline's the same way (``baseline``: its typed summary, ``baseline_log``). Shown
+    to Owners only. Never stdin, a private key or a password."""
 
     class State(models.TextChoices):
         REQUESTED = "requested"  # the host-key scan is queued
         HOST_KEY_SHOWN = "host_key_shown"  # the Owner compares the presented fingerprint with the provider's console
         CONFIRMED = "confirmed"  # pinned (and its 1-hour hold, if the pin was new); the Owner runs it
         FETCHING = "fetching"  # the default worker fetches and checks the scripts
+        BASELINE = "baseline"  # the ssh-worker runs the platform's server-baseline.sh as root (GAP 4b)
         RUNNING = "running"  # the ssh-worker runs the setup as root
         CLOSING = "closing"  # setup ok; the panel removes its root key line and checks root refuses it
         KEY_LEFT = "key_left"  # setup ok, but root still accepts the panel's key: no first deploy offered
@@ -440,13 +442,19 @@ class ServerPrepare(BaseModel):
     result_reason = models.CharField(max_length=300, blank=True)  # free text from the server: shown, never parsed
     log = models.TextField(blank=True)  # scrubbed, bounded (deployments.provisioning.scrub); Owners only
     root_line_removed = models.BooleanField(default=False)
+    # GAP 4b: the baseline's session exit status, its result line's typed summary (deployments.provisioning.
+    # parse_baseline: status, exit_code, changed, the installed packages' count, docker, compose, swap, ssh_include,
+    # timezone, and reason as scrubbed display text) and its scrubbed, bounded output. Owners only.
+    baseline_exit_status = models.IntegerField(null=True, blank=True)
+    baseline = models.JSONField(default=dict, blank=True)
+    baseline_log = models.TextField(blank=True)
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
 
     ACTIVE = (
-        State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.RUNNING, State.CLOSING,
-        State.KEY_LEFT,
+        State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.BASELINE, State.RUNNING,
+        State.CLOSING, State.KEY_LEFT,
     )  # fmt: skip
 
     class Meta:
@@ -455,7 +463,16 @@ class ServerPrepare(BaseModel):
             models.UniqueConstraint(
                 fields=["server"],
                 condition=Q(
-                    state__in=["requested", "host_key_shown", "confirmed", "fetching", "running", "closing", "key_left"]
+                    state__in=[
+                        "requested",
+                        "host_key_shown",
+                        "confirmed",
+                        "fetching",
+                        "baseline",
+                        "running",
+                        "closing",
+                        "key_left",
+                    ]
                 ),
                 name="deployments_one_active_prepare_per_server",
             ),
@@ -486,3 +503,82 @@ class ServerPrepareFile(BaseModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+# --- GAP 15: the panel endpoints a server holds (deployments.endpoints) -----------------------------------------------
+
+
+class EndpointsJob(BaseModel):
+    """One look at (``show``) or one update of (``set``) the values a client server holds that point at the panel:
+    ``REGISTRY_HOST`` and the agent's report and monthly URLs, over the edtech-ops forced command
+    (``panel-endpoints show|set``, platform v1.3.0). Owner only; ``set`` with step-up ``servers.endpoints`` and always
+    the panel's OWN configured values (``registry_host``, ``hooks_base_url``: what was confirmed, and what the
+    ssh-worker checks again before sending), never typed text. A batch ("all servers of this client", "all servers")
+    is one row per server, sharing ``batch``.
+
+    ``queued`` → ``running`` → ``done`` or ``failed`` (``failure_code``: a fixed code, deployments.endpoints
+    FAILURE_CODES). At most one active row per server. ``result_*``: the server's result line, kept only when it parsed
+    as a clean ok / unchanged / updated (``result_known``; never on a mismatch, an unexpected result or a failure); its
+    values are the ones in force on the server after the run, "" for its ``null``. ``result_backup`` is informational,
+    never decided on."""
+
+    class Action(models.TextChoices):
+        SHOW = "show"
+        SET = "set"
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"  # the ssh-worker claimed it
+        DONE = "done"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=4, choices=Action.choices)
+    batch = models.UUIDField(null=True, blank=True)  # the rows of one batch request share it
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    registry_host = models.CharField(max_length=200, blank=True)  # set: the panel's own value, as confirmed
+    hooks_base_url = models.CharField(max_length=200, blank=True)  # set: the panel's own value, as confirmed
+    state = models.CharField(max_length=8, choices=State.choices, default=State.QUEUED, db_index=True)
+    failure_code = models.CharField(max_length=48, blank=True)
+    deadline = models.DateTimeField(null=True, blank=True)  # the tick fails a job still active after it
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    exit_status = models.IntegerField(null=True, blank=True)
+    lost = models.BooleanField(default=False)
+    result_known = models.BooleanField(default=False)
+    result_status = models.CharField(max_length=10, blank=True)
+    result_exit_code = models.IntegerField(null=True, blank=True)
+    result_registry_host = models.CharField(max_length=200, blank=True)
+    result_hooks_base_url = models.CharField(max_length=200, blank=True)
+    result_report_url = models.CharField(max_length=220, blank=True)
+    result_monthly_url = models.CharField(max_length=220, blank=True)
+    result_retagged = models.IntegerField(null=True, blank=True)
+    result_untagged = models.IntegerField(null=True, blank=True)
+    result_agent = models.CharField(max_length=16, blank=True)
+    result_backup = models.CharField(max_length=200, blank=True)  # informational only
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"],
+                condition=Q(state__in=["queued", "running"]),
+                name="deployments_one_active_endpoints_job_per_server",
+            ),
+            models.CheckConstraint(
+                condition=Q(state="failed") | Q(failure_code=""), name="deployments_endpoints_code_only_failed"
+            ),
+            models.CheckConstraint(
+                condition=Q(action="set") | Q(registry_host="", hooks_base_url=""),
+                name="deployments_endpoints_values_only_set",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"panel endpoints {self.action} {self.pk}: {self.state}"
