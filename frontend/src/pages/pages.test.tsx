@@ -2,9 +2,10 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
+import { meWith } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-const base: Me = { id: "u1", email: "op@example.test", name: "Op Erator", permissions: {} };
+const base = meWith();
 
 /** The pages the sidebar offers (the Overview link and the Settings shortcut aside), then the account link in the user menu. */
 async function offeredPages() {

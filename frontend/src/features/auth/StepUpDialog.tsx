@@ -4,13 +4,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api/api";
 import { setStepUpHandler } from "@/lib/api/stepUp";
+import { formatClock } from "@/lib/datetime";
 
 import { authErrorMessage } from "./authErrors";
 import { STEP_UP_LABELS, sentence, useStepUpMutation } from "./authApi";
 
 interface Pending {
   purpose: string;
+  requestedAt: number;
   resolve: (ok: boolean) => void;
 }
 
@@ -24,13 +27,23 @@ export function StepUpDialog() {
   const pendingRef = useRef<Pending | null>(null);
   const [stepUp, state] = useStepUpMutation();
   const [error, setError] = useState<string | null>(null);
+  const { data: me } = api.endpoints.getMe.useQueryState(undefined);
+  const policy = me?.step_up;
+  let guidance = "";
+  if (pending && policy) {
+    if (policy.always_ask.includes(pending.purpose)) {
+      guidance = "This action always asks for a code.";
+    } else if (policy.grace_seconds > 0) {
+      guidance = `No code needed again until ${formatClock(new Date(pending.requestedAt + policy.grace_seconds * 1000).toISOString())}.`;
+    }
+  }
 
   useEffect(() => {
     setStepUpHandler(
       (purpose) =>
         new Promise<boolean>((resolve) => {
           pendingRef.current?.resolve(false); // one dialog at a time: an older request gives up
-          const next = { purpose, resolve };
+          const next = { purpose, requestedAt: Date.now(), resolve };
           pendingRef.current = next;
           setError(null);
           setPending(next);
@@ -61,7 +74,7 @@ export function StepUpDialog() {
         <DialogTitle>Confirm it is you</DialogTitle>
         <DialogDescription>
           {sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? "This action needs a fresh code.")} Enter the code
-          from your authenticator app.
+          from your authenticator app.{guidance && ` ${guidance}`}
         </DialogDescription>
         <form className="mt-4 space-y-4" onSubmit={submit}>
           <Field label="Authenticator code">

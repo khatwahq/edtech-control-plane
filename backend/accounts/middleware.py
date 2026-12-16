@@ -19,6 +19,7 @@ class StaffSessionMiddleware:
         request.staff_session = None
         request.presented_session = None
         request.new_session_cookie = None
+        request.new_device_cookie = None
         check = services.resolve_session(request)
         request.session_state = check.state
         request.staff_session = check.session
@@ -40,4 +41,17 @@ class StaffSessionMiddleware:
             )
         elif request.new_session_cookie == "" or check.state == "expired":
             response.delete_cookie(settings.SESSION_COOKIE_NAME, path="/", samesite="Strict")
+        if request.new_device_cookie:
+            # __Host- prefix: Secure, Path=/, no Domain. Lasts as long as the device may (the server checks the expiry).
+            response.set_cookie(
+                settings.TRUSTED_DEVICE_COOKIE_NAME,
+                request.new_device_cookie,
+                max_age=settings.ACCOUNTS["TRUSTED_DEVICE_DAYS"] * 24 * 60 * 60,
+                secure=True,
+                httponly=True,
+                samesite="Strict",
+                path="/",
+            )
+        elif request.new_device_cookie == "":
+            response.delete_cookie(settings.TRUSTED_DEVICE_COOKIE_NAME, path="/", samesite="Strict")
         return response

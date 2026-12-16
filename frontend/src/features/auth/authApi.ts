@@ -18,6 +18,15 @@ export interface StaffSession {
   current: boolean;
 }
 
+export interface Device {
+  id: string;
+  label: string;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
+  current: boolean;
+}
+
 /** Auth forms show their own errors and a 401 there is an answer, not a sign-out. */
 const FORM = { silent: true, noAuthRedirect: true } as const;
 
@@ -28,7 +37,7 @@ export const authApi = api.injectEndpoints({
       query: (body) => ({ url: "auth/login/", method: "POST", body }),
       extraOptions: FORM,
     }),
-    verifyTotp: build.mutation<{ next: NextStage }, { code: string } | { recovery_code: string }>({
+    verifyTotp: build.mutation<{ next: NextStage }, { code: string; trust_device?: boolean } | { recovery_code: string }>({
       query: (body) => ({ url: "auth/totp/verify/", method: "POST", body }),
       extraOptions: FORM,
     }),
@@ -75,6 +84,21 @@ export const authApi = api.injectEndpoints({
       query: (id) => ({ url: `auth/sessions/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
       invalidatesTags: ["Sessions"],
     }),
+    devices: build.query<Device[], void>({
+      query: () => "auth/devices/",
+      providesTags: ["Devices"],
+      extraOptions: { silent: true },
+    }),
+    revokeDevice: build.mutation<void, string>({
+      query: (id) => ({ url: `auth/devices/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
+      invalidatesTags: ["Devices"],
+      extraOptions: { silent: true },
+    }),
+    revokeAllDevices: build.mutation<void, void>({
+      query: () => ({ url: "auth/devices/revoke-all/", method: "POST", body: {} }),
+      invalidatesTags: ["Devices"],
+      extraOptions: { silent: true },
+    }),
   }),
 });
 
@@ -94,6 +118,9 @@ export const {
   useRegenerateRecoveryCodesMutation,
   useSessionsQuery,
   useRevokeSessionMutation,
+  useDevicesQuery,
+  useRevokeDeviceMutation,
+  useRevokeAllDevicesMutation,
 } = authApi;
 
 /** A purpose label is a phrase ("Sign a features file"): end it with a full stop before the next sentence. */

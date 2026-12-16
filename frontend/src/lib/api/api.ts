@@ -18,13 +18,14 @@ export interface Me {
   permissions: Record<string, PermissionScope>;
   /** Dangerous permissions are suspended until then (after a recovery code or a TOTP reset); null when not. */
   dangerous_suspended_until?: string | null;
+  step_up: { grace_seconds: number; grace_until: string | null; always_ask: string[] };
 }
 
 /** The single API slice; feature endpoints are added with injectEndpoints. */
 export const api = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Me", "Sessions", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "ReportTokens", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Endpoints", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates", "Onboarding"],
+  tagTypes: ["Me", "Sessions", "Devices", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "ReportTokens", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Endpoints", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates", "Onboarding"],
   endpoints: (build) => ({
     getMe: build.query<Me, void>({
       query: () => "me/",

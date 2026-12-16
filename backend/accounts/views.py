@@ -6,10 +6,11 @@ sign-in, or from an enrolment link), password-reset request and confirm, enrolme
 default ``IsAuthenticated`` (a full session), narrowed further where needed (Owner role, step-up).
 """
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -22,7 +23,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import InvalidCredentials, InvalidLink
-from .models import StaffUser, UserSession
+from .models import StaffUser, TrustedDevice, UserSession
 from .permissions import EnrolmentSession, IsOwner, MfaPendingSession, step_up
 from .throttles import (
     LinkIPThrottle,
@@ -77,6 +78,7 @@ class TotpVerifyView(APIView):
             request._request,
             code=data.get("code", ""),
             recovery_code=data.get("recovery_code", ""),
+            trust_this_device=data["trust_device"],
         )
         if next_stage is None:
             raise InvalidCredentials
@@ -162,7 +164,13 @@ class EnrolmentLinkView(APIView):
 
 class MeView(APIView):
     def get(self, request):
-        return Response(s.MeSerializer(request.user).data)
+        until = services.grace_until(request.auth)
+        step_up = {
+            "grace_seconds": settings.ACCOUNTS["STEP_UP_GRACE_SECONDS"],
+            "grace_until": serializers.DateTimeField().to_representation(until) if until else None,
+            "always_ask": sorted(services.ALWAYS_ASK),
+        }
+        return Response({**s.MeSerializer(request.user).data, "step_up": step_up})
 
 
 class LogoutView(APIView):
@@ -195,6 +203,46 @@ class SessionRevokeView(APIView):
         if session.pk == current_session.pk:
             services.logout(request._request)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DeviceListView(APIView):
+    """The signed-in person's trusted devices (live ones), newest use first."""
+
+    def get(self, request):
+        devices = TrustedDevice.objects.for_user(request.user, SELF).live().order_by("-last_used_at")
+        context = {"current_device": services.current_device(request.user, request._request)}
+        return Response(s.TrustedDeviceSerializer(devices, many=True, context=context).data)
+
+
+class DeviceRevokeView(APIView):
+    def post(self, request, pk):
+        device = TrustedDevice.objects.for_user(request.user, SELF).live().filter(pk=pk).first()
+        if device is None:
+            raise NotFound
+        current = services.current_device(request.user, request._request)
+        services.revoke_device(device, "revoked_by_user", request._request)
+        if current is not None and current.pk == device.pk:
+            request._request.new_device_cookie = ""
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DeviceRevokeAllView(APIView):
+    def post(self, request):
+        services.revoke_devices(request.user, "revoked_by_user", request._request, actor=request.user)
+        request._request.new_device_cookie = ""
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class UserDevicesRevokeView(APIView):
+    """A person who manages users (``users.manage``) revokes every trusted device of another user."""
+
+    def post(self, request, pk):
+        target = StaffUser.objects.for_user(request.user, "users.manage").filter(pk=pk).first()
+        if target is None:
+            raise NotFound
+        rbac.check_can_act_on(request.user, target)
+        count = services.revoke_devices(target, "revoked_by_admin", request._request, actor=request.user)
+        return Response({"revoked": count})
 
 
 class StepUpView(APIView):

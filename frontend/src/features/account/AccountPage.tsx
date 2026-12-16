@@ -7,7 +7,10 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
+  useDevicesQuery,
   useRegenerateRecoveryCodesMutation,
+  useRevokeAllDevicesMutation,
+  useRevokeDeviceMutation,
   useRevokeSessionMutation,
   useSessionsQuery,
   useStepUpTestMutation,
@@ -31,6 +34,11 @@ export function AccountPage() {
   const me = useMe();
   const sessions = useSessionsQuery();
   const [revoke] = useRevokeSessionMutation();
+  const devices = useDevicesQuery();
+  const [revokeDevice, revokeDeviceState] = useRevokeDeviceMutation();
+  const [revokeAllDevices, revokeAllDevicesState] = useRevokeAllDevicesMutation();
+  const revokingDevices = revokeDeviceState.isLoading || revokeAllDevicesState.isLoading || devices.isFetching;
+  const deviceError = revokeDeviceState.error ?? revokeAllDevicesState.error;
   const [regenerate, regenerateState] = useRegenerateRecoveryCodesMutation();
   const [testStepUp, testState] = useStepUpTestMutation();
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -125,6 +133,53 @@ export function AccountPage() {
             </li>
           ))}
         </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="trusted-devices-heading" className="space-y-3 rounded-lg border bg-white p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="trusted-devices-heading" className="font-medium text-gray-900">Trusted devices</h2>
+          {devices.data?.length ? (
+            <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" disabled={revokingDevices}
+              onClick={() => {
+                revokeDeviceState.reset();
+                void revokeAllDevices();
+              }}>
+              Revoke all
+            </Button>
+          ) : null}
+        </div>
+        {deviceError && <p role="alert" className="text-sm text-red-600">{describeApiError(deviceError)}</p>}
+        {devices.isError ? (
+          <EmptyState icon={ServerCrash} title="Could not load your trusted devices" description={describeApiError(devices.error)}
+            action={<Button variant="outline" onClick={() => void devices.refetch()}>Try again</Button>} />
+        ) : !devices.data ? (
+          <TableSkeleton label="Loading your trusted devices" rows={2} />
+        ) : !devices.data.length ? (
+          <EmptyState icon={MonitorSmartphone} title="No trusted devices" />
+        ) : (
+          <ul aria-label="Trusted devices" className="space-y-3">
+            {devices.data.map((device) => (
+              <li key={device.id} className="flex flex-col gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 font-medium text-gray-900">
+                    {device.label}
+                    {device.current ? <Badge variant="secondary">This device</Badge> : null}
+                  </div>
+                  <div className="text-sm text-gray-600">
+                    Last used {when(device.last_used_at)} · Trusted until {when(device.expires_at)}
+                  </div>
+                </div>
+                <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" disabled={revokingDevices}
+                  onClick={() => {
+                    revokeAllDevicesState.reset();
+                    void revokeDevice(device.id);
+                  }}>
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

@@ -155,6 +155,10 @@ class UserSession(BaseModel):
     # Step-up proof: one purpose, single use, valid STEP_UP_TTL after step_up_at.
     step_up_at = models.DateTimeField(null=True, blank=True)
     step_up_purpose = models.CharField(max_length=64, blank=True, default="")
+    # The step-up grace window (accounts.services): until when dangerous actions of THIS session need no new code, and
+    # the user's roles_version when it began (a change of the role set ends it). Per session, never per device.
+    step_up_grace_until = models.DateTimeField(null=True, blank=True)
+    step_up_grace_roles_version = models.PositiveIntegerField(null=True, blank=True)
     # The client's IP prefix changed: reads continue, the next write needs a step-up (SECURITY §5.4).
     ip_change_pending = models.BooleanField(default=False)
     revoked_at = models.DateTimeField(null=True, blank=True)
@@ -171,6 +175,36 @@ class UserSession(BaseModel):
             self.Stage.ENROLMENT: settings.ACCOUNTS["ENROLMENT_SECONDS"],
         }.get(self.stage, settings.ACCOUNTS["MFA_PENDING_SECONDS"])
         return self.created_at + timedelta(seconds=seconds)
+
+
+class TrustedDeviceQuerySet(ScopedQuerySet):
+    owner_field = "user"  # SELF only: another user's devices are revoked through accounts.services, never listed
+
+    def live(self):
+        return self.filter(revoked_at__isnull=True, expires_at__gt=timezone.now())
+
+
+class TrustedDevice(BaseModel):
+    """A browser the user trusted after a password and TOTP sign-in (decision proposed in DECISIONS.md). The cookie
+    holds ``<id>.<secret>``; only a keyed digest of the secret is stored. On this device the TOTP is asked once per
+    calendar day (Africa/Cairo): ``mfa_day`` is the day it was last confirmed here. Never a way in by itself: the
+    password is always needed."""
+
+    user = models.ForeignKey(StaffUser, on_delete=models.CASCADE, related_name="+")
+    secret_hash = models.CharField(max_length=80)
+    label = models.CharField(max_length=80, blank=True, default="")  # coarse: browser and OS from the User-Agent
+    first_ip = models.GenericIPAddressField(null=True, blank=True)
+    last_used_at = models.DateTimeField(default=timezone.now)
+    last_ip = models.GenericIPAddressField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    mfa_day = models.DateField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_reason = models.CharField(max_length=32, blank=True, default="")
+
+    objects = ScopedManager.from_queryset(TrustedDeviceQuerySet)()
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "revoked_at"])]
 
 
 class AccountLinkQuerySet(ScopedQuerySet):

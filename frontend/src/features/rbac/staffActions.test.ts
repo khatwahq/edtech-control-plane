@@ -2,7 +2,10 @@ import type { Me } from "@/lib/api/api";
 import type { StaffUser } from "./rbacApi";
 import { availableActions } from "./staffActions";
 
-const manager: Me = { id: "manager", name: "", email: "manager@example.test", permissions: { "users.manage": "all" } };
+const manager: Me = {
+  id: "manager", name: "", email: "manager@example.test", permissions: { "users.manage": "all" },
+  step_up: { grace_seconds: 0, grace_until: null, always_ask: [] },
+};
 const user: StaffUser = {
   id: "staff", name: "", email: "staff@example.test", roles: [], status: "active", is_active: true,
   invited_at: null, activated_at: null, roles_version: 1,

@@ -3,7 +3,7 @@ from rest_framework import serializers
 from core.serializers import StrictModelSerializer
 from rbac import services as rbac
 
-from .models import StaffUser, UserSession
+from .models import StaffUser, TrustedDevice, UserSession
 
 # Inputs. Lengths are capped so a huge password cannot make argon2 burn CPU.
 
@@ -16,6 +16,7 @@ class LoginSerializer(serializers.Serializer):
 class MfaSerializer(serializers.Serializer):
     code = serializers.CharField(max_length=16, required=False, allow_blank=True)
     recovery_code = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    trust_device = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs):
         if bool(attrs.get("code")) == bool(attrs.get("recovery_code")):
@@ -90,6 +91,19 @@ class MeSerializer(StrictModelSerializer):
     def get_roles(self, obj) -> list[dict]:
         # is_system marks the Owner role: it only shapes the SPA (an Owner's revert button); the server decides again.
         return [{"id": str(role.pk), "name": role.name, "is_system": role.is_system} for role in rbac.roles_of(obj)]
+
+
+class TrustedDeviceSerializer(StrictModelSerializer):
+    current = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TrustedDevice
+        fields = ["id", "label", "created_at", "last_used_at", "expires_at", "current"]
+        read_only_fields = fields
+
+    def get_current(self, obj) -> bool:
+        current = self.context.get("current_device")
+        return current is not None and current.pk == obj.pk
 
 
 class SessionSerializer(StrictModelSerializer):

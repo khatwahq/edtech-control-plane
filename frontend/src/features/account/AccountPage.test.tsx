@@ -1,21 +1,43 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import type { Device } from "@/features/auth/authApi";
 import type { Me } from "@/lib/api/api";
+import { requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-const me: Me = { id: "u1", email: "ann@example.test", name: "Ann", permissions: {} };
+const me: Me = {
+  id: "u1", email: "ann@example.test", name: "Ann", permissions: {},
+  step_up: { grace_seconds: 0, grace_until: null, always_ask: [] },
+};
 const sessions = [
   { id: "s-current", created_at: "2026-12-03T09:00:00Z", last_seen_at: "2026-12-03T10:00:00Z", ip: "203.0.113.1", current: true },
   { id: "s-other", created_at: "2026-12-02T09:00:00Z", last_seen_at: "2026-12-02T10:00:00Z", ip: "198.51.100.7", current: false },
 ];
 const CODES = ["aaaa-bbbb-cccc", "dddd-eeee-ffff"];
 
-function accountServer() {
+const trustedDevices: Device[] = [
+  { id: "d-current", label: "Firefox on Mac", created_at: "2026-12-03T09:00:00Z", last_used_at: "2026-12-03T10:00:00Z",
+    expires_at: "2027-01-02T09:00:00Z", current: true },
+  { id: "d-other", label: "Chrome on Android", created_at: "2026-12-02T09:00:00Z", last_used_at: "2026-12-02T10:00:00Z",
+    expires_at: "2027-01-01T09:00:00Z", current: false },
+];
+
+function accountServer(initialDevices: Device[] = []) {
   let regenerations = 0;
-  return (_request: Request, url: URL) => {
+  let devices = initialDevices;
+  return (request: Request, url: URL) => {
     if (url.pathname === "/api/auth/sessions/") return Response.json(sessions);
     if (url.pathname === "/api/auth/sessions/s-other/revoke/") return new Response(null, { status: 204 });
+    if (request.method === "GET" && url.pathname === "/api/auth/devices/") return Response.json(devices);
+    if (request.method === "POST" && url.pathname === "/api/auth/devices/d-other/revoke/") {
+      devices = devices.filter((device) => device.id !== "d-other");
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/devices/revoke-all/") {
+      devices = [];
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/api/auth/step-up/") return new Response(null, { status: 204 });
     if (url.pathname === "/api/auth/recovery-codes/") {
       return regenerations++ === 0
@@ -61,6 +83,35 @@ describe("Account page", () => {
     const list = await screen.findByRole("list", { name: "Signed-in sessions" });
     await user.click(within(list).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(fetch.mock.calls.some(([request]) => new URL((request as Request).url).pathname === "/api/auth/sessions/s-other/revoke/")).toBe(true));
+  });
+
+  it("lists trusted devices and refreshes the list after individual and bulk revocation", async () => {
+    const { fetch } = renderApp("/account", me, accountServer(trustedDevices));
+    const user = userEvent.setup();
+    const section = within(await screen.findByRole("region", { name: "Trusted devices" }));
+    const list = within(await section.findByRole("list", { name: "Trusted devices" }));
+    const [current, other] = list.getAllByRole("listitem");
+    expect(current).toHaveTextContent("Firefox on Mac");
+    expect(current).toHaveTextContent("This device");
+    expect(current).toHaveTextContent("Last used 3 Dec 2026, 12:00 · Trusted until 2 Jan 2027, 11:00");
+    expect(other).toHaveTextContent("Chrome on Android");
+    expect(other).not.toHaveTextContent("This device");
+
+    await user.click(within(other!).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(section.queryByText("Chrome on Android")).not.toBeInTheDocument());
+    expect(section.getByText("Firefox on Mac")).toBeVisible();
+    expect(requestsOf(fetch)).toContain("POST /api/auth/devices/d-other/revoke/");
+
+    await user.click(section.getByRole("button", { name: "Revoke all" }));
+    expect(await section.findByText("No trusted devices")).toBeVisible();
+    expect(requestsOf(fetch)).toContain("POST /api/auth/devices/revoke-all/");
+  });
+
+  it("shows an empty state when no devices are trusted", async () => {
+    renderApp("/account", me, accountServer());
+    const section = within(await screen.findByRole("region", { name: "Trusted devices" }));
+    expect(await section.findByText("No trusted devices")).toBeVisible();
+    expect(section.queryByRole("button", { name: "Revoke all" })).not.toBeInTheDocument();
   });
 
   it("the old address goes to the account page", async () => {

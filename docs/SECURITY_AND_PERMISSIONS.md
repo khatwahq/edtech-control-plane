@@ -478,6 +478,56 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
   only on confirmation, so an abandoned enrolment never replaces a working authenticator. Confirmation issues new
   recovery codes and revokes every other session.
 
+### 5.1a Step-up grace and the dangerous-action registry (session UX; PROPOSED, merges only with the owner's yes)
+
+`accounts.services.STEP_UP_PURPOSES` is THE list of dangerous actions, each with a one-line reason. Two more lists in the
+same module classify it: `GRACE_ALLOWED` (a grace window may cover the action) and `ALWAYS_ASK` (each with its reason:
+never covered). A purpose in neither list asks every time, and a test fails until a new purpose is placed in one of them.
+
+- After a successful step-up for a `GRACE_ALLOWED` purpose, **further dangerous actions of the same session** that are
+  also `GRACE_ALLOWED` need no new code for `STEP_UP_GRACE_SECONDS` (proposed 600; 0 switches it off, as before).
+  The proof of the first action is still spent as always; the window is stored on the session
+  (`step_up_grace_until`, `step_up_grace_roles_version`) and read from the database on every request.
+- **Per session, never per device.** A second session of the same person has no window. It ends at the window's end,
+  at logout, at any revocation of the session (a password change, TOTP reset, deactivation, "revoke" by the person),
+  at any change of the person's role set (`roles_version` differs from the one when the window began), and when the
+  session's network changes. A step-up for an always-ask purpose does not open a window.
+- **Always ask** (grace never covers them; none had its step-up removed): recovery-code replacement, TOTP reset,
+  ending a waiting period, dangerous grants, inviting, re-inviting and deactivating, the network-changed step-up,
+  server host key, report token and endpoints, features signing (also `take_step_up`: a fresh proof every time),
+  cancelling a held signing, the MAC rotation, suspending a client, deployment confirm, the first gated deploy,
+  provisioning, report-key trust, and accepting a rebuild. The signer's freshness proofs (`take_step_up`) never
+  honour grace in code.
+- `GET /api/me/` carries `step_up: {grace_seconds, grace_until, always_ask}`; the step-up dialog says when the window
+  ends ("No code needed again until 14:32") or that the action always asks.
+
+### 5.1b Trusted devices (session UX; PROPOSED, merges only with the owner's yes)
+
+After a password and a TOTP the person may tick "Trust this device for 30 days". The server stores a `TrustedDevice`
+(user, random id, a keyed digest of a high-entropy secret, never the secret; created, last used, expires, a coarse
+label (browser and system from the User-Agent), the first and last IP, and `mfa_day`). The secret lives only in the
+`__Host-cp_device` cookie: Secure, HttpOnly, SameSite=Strict, Path=/, no Domain, `Max-Age` = `TRUSTED_DEVICE_DAYS`.
+
+**The exact rule.** A device cookie is never a way in: the password is asked at every sign-in. The TOTP is skipped
+only if ALL hold: the password is right; the cookie names a device of THIS user and its secret matches (constant time,
+`vault.verify_digest`); the device is not revoked and not past its expiry (`TRUSTED_DEVICE_DAYS` from the day it was
+trusted, max 30, not extended by use); and the TOTP was last confirmed on this device on the SAME calendar day
+(`Africa/Cairo`, `TIME_ZONE`). The first sign-in of each new day asks the TOTP once (no tick needed again) and moves
+`mfa_day` to that day. A skipped TOTP still creates a normal session with the same idle (30 min) and absolute (12 h)
+lengths, the new-sign-in notice and the audit event `auth.signed_in` (`via: trusted_device`). Lockout and throttles are
+unchanged: a wrong password counts as before, and a locked address is refused alike with or without a cookie.
+
+- **Revoking.** My account lists the live devices; the person revokes one or all (revoking the current device clears
+  its cookie). A person with `users.manage` (and rule 9) revokes every device of another user:
+  `POST /api/users/<id>/revoke-devices/`. A password change, a TOTP reset, a deactivation (and re-invitation) and the
+  use of a recovery code revoke ALL of the user's devices.
+- At most 10 live devices per user; trusting an 11th retires the one used least recently (reason `limit`).
+- **Audit** (no secret, no cookie): `auth.device_trusted`, `auth.device_used`, `auth.device_revoked`,
+  `auth.devices_revoked`.
+- **Lock order.** `TrustedDevice` rows are the last credential table (after `LoginLock`). Every caller that also takes
+  sessions holds the account row first, which serializes them.
+- Not changed: session lengths, the lockout, the throttles, the "every dangerous action still needs a code" rule.
+
 ### 5.2 Recovery codes
 
 - 10 codes at TOTP enrolment, each 10 characters from a 32-symbol alphabet (50 bits), shown once, written down or copied by hand (no download: the panel offers no export of any kind, since PR 2c).

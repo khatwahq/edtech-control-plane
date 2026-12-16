@@ -260,6 +260,12 @@ own list; that number is given in brackets. References in the code and docs use 
     CRM contacts, a production client server, or a features file signed for a client. After the move to the panel's own
     server, rotating DATA_KEK and SSH_KEK, replacing the panel's SSH key on every server it reached (BREAK_GLASS.md §4,
     §5) and a new SIGN_KEK stay recommended.
+47. **Trusted devices and a step-up grace window** (PROPOSED by the Supervisor from the owner's request, 2026-12-16; the
+    owner has NOT confirmed the numbers yet; merges only after his explicit yes). One password and one TOTP per calendar
+    day (Africa/Cairo) per trusted device, trusted for up to 30 days and revocable (SECURITY_AND_PERMISSIONS.md §5.1b);
+    after a step-up, a 10-minute grace window covers the other dangerous actions of the same session except the
+    "always ask" list (§5.1a). Session lengths (idle 30 min, absolute 12 h), the step-up proof length (5 min) and every
+    lockout stay as they are.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
