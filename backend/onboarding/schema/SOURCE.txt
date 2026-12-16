@@ -1,0 +1,6 @@
+brand.schema.json is a byte-for-byte copy of clients/brand.schema.json in the platform repo
+(edtech-platform-fullstack), edtech-brand/1, taken from origin/main (platform main f5bf1d16fdfc558a1d8c9f50f0e806af3e931d00;
+the file's last change is 3e5269c83e29ef08c7441409f40642f7fad911c7, PR #216 as tightened at 15:25).
+brand_rules.py ports scripts/check-brand.py (last change 4f7b8d6ce72adcb39dec9fd364476e48598aed94): the schema
+interpreter, the SVG allowlist and the raster magic bytes. The schema file is the only definition: to change a rule,
+copy the platform's new schema here, do not edit it. landing.schema.json is deliberately NOT copied (no landing step).

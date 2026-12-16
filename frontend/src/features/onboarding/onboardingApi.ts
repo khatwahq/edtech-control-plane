@@ -1,0 +1,152 @@
+import { api } from "@/lib/api/api";
+
+export type BrandField =
+  | "name_primary"
+  | "name_accent"
+  | "legal_name"
+  | "legal_name_en"
+  | "color_primary"
+  | "color_secondary"
+  | "color_accent"
+  | "font_body"
+  | "font_display"
+  | "phone"
+  | "whatsapp"
+  | "email"
+  | "address"
+  | "address_en"
+  | "support_url"
+  | "facebook"
+  | "instagram"
+  | "youtube"
+  | "tiktok"
+  | "meta_title"
+  | "meta_description"
+  | "admin_title"
+  | "lang"
+  | "currency_code"
+  | "currency_symbol"
+  | "jurisdiction"
+  | "jurisdiction_en"
+  | "effective_date"
+  | "team_name"
+  | "rights_year";
+
+export type AssetRole = "logo" | "iconmark" | "favicon";
+
+export interface ClientChoice {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface OnboardingStep {
+  key: string;
+  title: string;
+  hint: string;
+  live: boolean;
+  state: "done" | "current" | "next";
+  link: string | null;
+}
+
+export interface OnboardingSummary {
+  id: string;
+  client: ClientChoice;
+  brand_done: boolean;
+  steps_done: number;
+  steps_total: number;
+  updated_at: string;
+  created_at: string;
+}
+
+export interface OnboardingDetail extends OnboardingSummary {
+  version: number;
+  steps: OnboardingStep[];
+  brand: Record<BrandField, string>;
+  problems: Partial<Record<string, string[]>>;
+  labels: Record<string, string>;
+  assets: Record<AssetRole, { present: boolean; size: number; suffix: string }>;
+  brand_request: { enabled: boolean; reason: string };
+  /** The surfaces the preview draws on, as the contrast check uses them. */
+  preview: { light_surface: string; dark_surface: string; header_text: string };
+}
+
+function onboardingPath(id: string): string {
+  return `onboarding/${encodeURIComponent(id)}/`;
+}
+
+function assetPath(id: string, role: AssetRole): string {
+  return `${onboardingPath(id)}assets/${role}/`;
+}
+
+export function assetUrl(id: string, role: AssetRole): string {
+  return `/api/${assetPath(id, role)}`;
+}
+
+export function brandZipUrl(id: string): string {
+  return `/api/${onboardingPath(id)}brand.zip`;
+}
+
+const onboardingApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getOnboardings: build.query<{ results: OnboardingSummary[] }, void>({
+      query: () => "onboarding/",
+      providesTags: ["Onboarding"],
+    }),
+    getOnboardingClients: build.query<{ results: ClientChoice[] }, void>({
+      query: () => "onboarding/clients/",
+      providesTags: ["Onboarding"],
+    }),
+    getOnboarding: build.query<OnboardingDetail, string>({
+      query: onboardingPath,
+      providesTags: ["Onboarding"],
+    }),
+    startOnboarding: build.mutation<OnboardingDetail, { client: string }>({
+      query: (body) => ({ url: "onboarding/", method: "POST", body }),
+      invalidatesTags: ["Onboarding"],
+    }),
+    saveBrand: build.mutation<OnboardingDetail, { id: string; version: number; values: Partial<Record<BrandField, string>> }>({
+      query: ({ id, version, values }) => ({
+        url: `${onboardingPath(id)}brand/`,
+        method: "PUT",
+        body: { version, values },
+      }),
+      invalidatesTags: ["Onboarding"],
+      extraOptions: { silent: true },
+    }),
+    finishBrand: build.mutation<OnboardingDetail, { id: string; version: number }>({
+      query: ({ id, version }) => ({
+        url: `${onboardingPath(id)}brand/finish/`,
+        method: "POST",
+        body: { version },
+      }),
+      invalidatesTags: ["Onboarding"],
+      extraOptions: { silent: true },
+    }),
+    uploadAsset: build.mutation<OnboardingDetail, { id: string; role: AssetRole; file: File }>({
+      query: ({ id, role, file }) => {
+        const body = new FormData();
+        body.append("file", file);
+        return { url: assetPath(id, role), method: "POST", body };
+      },
+      invalidatesTags: ["Onboarding"],
+      extraOptions: { silent: true },
+    }),
+    removeAsset: build.mutation<OnboardingDetail, { id: string; role: AssetRole }>({
+      query: ({ id, role }) => ({ url: assetPath(id, role), method: "DELETE" }),
+      invalidatesTags: ["Onboarding"],
+      extraOptions: { silent: true },
+    }),
+  }),
+});
+
+export const {
+  useGetOnboardingsQuery,
+  useGetOnboardingClientsQuery,
+  useGetOnboardingQuery,
+  useStartOnboardingMutation,
+  useSaveBrandMutation,
+  useFinishBrandMutation,
+  useUploadAssetMutation,
+  useRemoveAssetMutation,
+} = onboardingApi;

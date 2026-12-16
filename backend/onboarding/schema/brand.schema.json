@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "edtech-brand/1",
+  "title": "A client's brand (clients/<slug>/brand.json)",
+  "description": "Filled in the control plane's onboarding wizard; the generator (scripts/new_client.py) writes it into clients/<slug>/ and clients/<slug>/brand.ts loads it as the BrandConfig (clients/brand.types.ts). Public data only: it is bundled into public JavaScript. Checked in CI by scripts/check-brand.py, which also checks what a schema cannot (assets exist, build.json agrees, slug = folder). Changing this file = a new version (edtech-brand/2); the panel copies it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "slug", "name", "legalName", "contact", "social", "meta", "assets", "colors", "fonts",
+               "currency", "legal", "copy", "apiOrigin"],
+  "properties": {
+    "schema": { "const": "edtech-brand/1" },
+    "slug": {
+      "description": "The client's folder name, image and server names: lower-case letters, digits and hyphens.",
+      "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$"
+    },
+    "name": {
+      "description": "Latin brand name, split for the two-tone wordmark (accent may be empty).",
+      "type": "object", "additionalProperties": false, "required": ["primary", "accent"],
+      "properties": {
+        "primary": { "$ref": "#/$defs/line", "maxLength": 40, "minLength": 1 },
+        "accent": { "$ref": "#/$defs/line", "maxLength": 40 }
+      }
+    },
+    "legalName": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 120 },
+    "legalNameEn": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 120 },
+    "contact": {
+      "type": "object", "additionalProperties": false, "required": ["phone", "email", "address"],
+      "properties": {
+        "phone": { "type": "string", "pattern": "^\\+?[0-9 ]{8,20}$" },
+        "email": { "type": "string", "maxLength": 120, "pattern": "^[^@\\s<>\"]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$" },
+        "address": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 200 },
+        "addressEn": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 200 },
+        "whatsapp": { "type": "string", "pattern": "^\\+?[0-9 ]{8,20}$" }
+      }
+    },
+    "social": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "facebook": { "$ref": "#/$defs/https" },
+        "instagram": { "$ref": "#/$defs/https" },
+        "youtube": { "$ref": "#/$defs/https" },
+        "tiktok": { "$ref": "#/$defs/https" }
+      }
+    },
+    "supportUrl": { "$ref": "#/$defs/https" },
+    "meta": {
+      "type": "object", "additionalProperties": false, "required": ["title", "description", "adminTitle", "lang", "dir"],
+      "properties": {
+        "title": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 90 },
+        "description": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 300 },
+        "adminTitle": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 90 },
+        "lang": { "enum": ["ar", "en"] },
+        "dir": { "enum": ["rtl", "ltr"] }
+      }
+    },
+    "assets": {
+      "description": "Paths under clients/<slug>/public/student/ (favicon also under public/dashboard/).",
+      "type": "object", "additionalProperties": false, "required": ["logoDark", "iconmark", "favicon"],
+      "properties": {
+        "logoDark": { "$ref": "#/$defs/asset" },
+        "iconmark": { "$ref": "#/$defs/asset" },
+        "favicon": { "$ref": "#/$defs/asset" }
+      }
+    },
+    "colors": {
+      "description": "primary = --color-atlantic, secondary = --color-astral, accent = --color-gold. theme overrides any other student-app token (clients/brand.types.ts BrandTheme); its values are hex colours only (shadows keep their defaults).",
+      "type": "object", "additionalProperties": false, "required": ["primary", "secondary", "accent"],
+      "properties": {
+        "primary": { "$ref": "#/$defs/hex" },
+        "secondary": { "$ref": "#/$defs/hex" },
+        "accent": { "$ref": "#/$defs/hex" },
+        "theme": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "palette": { "$ref": "#/$defs/tokens", "propertyNames": { "$ref": "#/$defs/paletteColor" } },
+            "shared": { "$ref": "#/$defs/tokens", "propertyNames": { "$ref": "#/$defs/sharedToken" } },
+            "light": { "$ref": "#/$defs/tokens", "propertyNames": { "$ref": "#/$defs/modeToken" } },
+            "dark": { "$ref": "#/$defs/tokens", "propertyNames": { "$ref": "#/$defs/modeToken" } }
+          }
+        }
+      }
+    },
+    "fonts": {
+      "type": "object", "additionalProperties": false, "required": ["body", "display"],
+      "properties": {
+        "googleFontsHref": { "type": "string", "maxLength": 400, "pattern": "^https://fonts\\.googleapis\\.com/css2\\?[A-Za-z0-9+:;,@=&%._-]+$" },
+        "body": { "$ref": "#/$defs/fontStack" },
+        "display": { "$ref": "#/$defs/fontStack" }
+      }
+    },
+    "currency": {
+      "type": "object", "additionalProperties": false, "required": ["code", "symbolAr"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "symbolAr": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 12 }
+      }
+    },
+    "legal": {
+      "type": "object", "additionalProperties": false, "required": ["jurisdiction", "effectiveDate"],
+      "properties": {
+        "jurisdiction": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 120 },
+        "jurisdictionEn": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 120 },
+        "effectiveDate": { "type": "string", "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$" }
+      }
+    },
+    "copy": {
+      "type": "object", "additionalProperties": false, "required": ["teamName", "rightsYear"],
+      "properties": {
+        "teamName": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 60 },
+        "rightsYear": { "type": "integer", "minimum": 2020, "maximum": 2100 }
+      }
+    },
+    "apiOrigin": {
+      "description": "The HTTPS origin of the client's API, baked into its two web images (written into build.json). null = no server yet (release.py skips the client).",
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "maxLength": 200, "pattern": "^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$" }
+      ]
+    }
+  },
+  "$defs": {
+    "line": {
+      "description": "One line of plain text: no control characters, no angle brackets, no double quotes, no backticks or ${ (it ends up in HTML attributes and JavaScript; the build also escapes it).",
+      "type": "string", "pattern": "^[^\\u0000-\\u001f\\u007f<>`\"]*$", "not": { "pattern": "\\$\\{" }
+    },
+    "https": { "type": "string", "maxLength": 300, "pattern": "^https://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(/[A-Za-z0-9._~%/?#=&+@:-]*)?$" },
+    "hex": { "type": "string", "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
+    "asset": { "type": "string", "maxLength": 120, "pattern": "^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\\.(svg|png|webp|jpg|ico)$" },
+    "fontStack": { "description": "Comma-separated family names, each bare or fully double-quoted (an open quote would swallow the theme CSS).", "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^(\"[A-Za-z0-9 -]+\"|[A-Za-z0-9-]+( [A-Za-z0-9-]+)*)(, ?(\"[A-Za-z0-9 -]+\"|[A-Za-z0-9-]+( [A-Za-z0-9-]+)*))*$" },
+    "tokens": { "description": "Hex colours (alpha allowed: #rrggbbaa); shadow tokens are not set from brand.json.", "type": "object", "additionalProperties": { "type": "string", "pattern": "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$" } },
+    "paletteColor": { "enum": ["chosen-blue", "atlantic", "astral", "concrete-white", "gold", "gold-light", "cover-1", "cover-2", "cover-3"] },
+    "sharedToken": { "enum": ["btn-from", "btn-via", "btn-fg", "btn-hover-from", "btn-hover-via", "status-good", "status-warn", "status-bad"] },
+    "modeToken": { "enum": ["background", "foreground", "card", "card-foreground", "popover", "popover-foreground", "primary", "primary-foreground", "secondary", "secondary-foreground", "muted", "muted-foreground", "accent", "accent-foreground", "destructive", "border", "input", "input-border", "ring", "maya", "sidebar", "grid-line", "glass-bg", "glass-border", "glass-hover-border", "accent-text-edge", "accent-text-mid", "accent-text-peak", "sidebar-accent-text-edge", "sidebar-accent-text-mid", "sidebar-accent-text-peak", "btn-outline-border", "btn-outline-fg", "btn-outline-hover-border", "btn-outline-hover-fg", "btn-outline-hover-bg", "adaptive-text", "adaptive-text-soft", "adaptive-border", "adaptive-border-soft", "adaptive-bg-soft", "adaptive-bg", "adaptive-muted-text", "adaptive-solid-bg", "adaptive-solid-fg"] }
+  }
+}

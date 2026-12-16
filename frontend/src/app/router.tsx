@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
+  alertPageReaders, auditReaders, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -32,6 +32,8 @@ import { FxRatesPage } from "@/features/finance/FxRatesPage";
 import { RevenuePage } from "@/features/finance/RevenuePage";
 import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
+import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
+import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
 import { ConflictPage } from "@/features/finance/ConflictPage";
@@ -67,6 +69,9 @@ export const routes: RouteObject[] = [
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
               // a client's own path (an alert's link, PR F6): the Clients page with its sheet open
               { path: "clients/:clientId", element: <ClientLinkRedirect /> },
+              // the onboarding wizard (W-1): clients.onboard, as the API asks
+              { path: "onboarding", element: <RequirePermission anyOf={onboardReaders}><OnboardingListPage /></RequirePermission> },
+              { path: "onboarding/:onboardingId", element: <RequirePermission anyOf={onboardReaders}><OnboardingPage /></RequirePermission> },
               { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
               { path: "fleet/status", element: <RequirePermission anyOf={serverReaders}><FleetStatusPage /></RequirePermission> },
               { path: "fleet/servers/:id/status", element: <RequirePermission anyOf={serverReaders}><ServerStatusPage /></RequirePermission> },

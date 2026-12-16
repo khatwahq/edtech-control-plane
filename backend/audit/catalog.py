@@ -776,3 +776,12 @@ _register(
     "finance.suspension_proposal_dismissed", "Suspension proposal dismissed by an Owner", "invoice_id", "client_id",
     "number", "alert_id", "dismissal_id", "returns_on",
 )  # fmt: skip
+
+# --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
+# Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
+_register("onboarding.started", "Onboarding wizard started for a client", "client_id")
+_register("onboarding.brand_saved", "Brand step saved", "step", "fields", "problem_fields")
+_register("onboarding.brand_completed", "Brand step finished", "step")
+_register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
+_register("onboarding.asset_removed", "Logo or icon removed", "step", "role")
+_register("onboarding.brand_downloaded", "Brand files downloaded", "step")
