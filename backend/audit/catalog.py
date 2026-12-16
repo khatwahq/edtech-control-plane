@@ -252,7 +252,7 @@ _register(
 _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
-    "baseline_status", "baseline_exit", "baseline_changed",
+    "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
@@ -697,8 +697,9 @@ _register(
     "fingerprint", "rotation",
 )  # fmt: skip
 _register(
-    "finance.report_key_trusted", "Monthly report key trusted by a person", "server_id", "fingerprint",
-    "retired_fingerprints",
+    "finance.report_key_trusted",
+    "Monthly report key trusted (by a person, or by the system from the server's own prepare)", "server_id",
+    "fingerprint", "retired_fingerprints", "reason", "prepare_id",
 )  # fmt: skip
 _register("finance.report_key_retired", "Monthly report key retired", "server_id", "fingerprint")
 _register(

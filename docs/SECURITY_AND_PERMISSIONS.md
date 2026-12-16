@@ -1221,7 +1221,8 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **Audit** (never an amount or a count from a report): `finance.monthly_report_accepted` (client, server, report id,
   period, version, the version it supersedes, `payload_sha256`, check, late), `finance.monthly_report_refused` (server,
   period, the refusal code), `finance.report_key_presented` (server, fingerprint, rotation),
-  `finance.report_key_trusted` (server, fingerprint, the retired fingerprints), `finance.report_key_retired`,
+  `finance.report_key_trusted` (server, fingerprint, the retired fingerprints; GAP 4c: actor system, reason
+  `prepare_pinned` and the prepare id when the server's own "Prepare server" pinned the key), `finance.report_key_retired`,
   `finance.report_key_revoked` (server, fingerprint, the number of reports marked).
 - **F1's write views** check `finance.manage` before reading the request or looking a contract up: a caller without
   it gets 403 (audited as refused), never a 400 or a 404 that would say whether a contract exists.
