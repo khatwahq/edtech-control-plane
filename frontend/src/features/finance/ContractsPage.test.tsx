@@ -37,7 +37,7 @@ const C: Contract = {
   versions: [VERSION({ id: "v4", starts_on: "2049-01-01" })],
 };
 const SETTINGS: FinanceSettings = {
-  commission_terms: { model: "hybrid", rate_bp: 400, minimum_minor: 50_000, bands: null, currency: null },
+  commission: "shown", commission_terms: { model: "hybrid", rate_bp: 400, minimum_minor: 50_000, bands: null, currency: null },
   student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, company_name: null, version: 1, updated_at: "2026-12-08T10:00:00Z",
 };
 
@@ -210,6 +210,19 @@ describe("Contracts", () => {
       commission_terms: { model: "flat", rate_bp: null, minimum_minor: 250_000, bands: null, base: "paid_orders", currency: "XXX" },
     });
     expect(bodies[0]).not.toHaveProperty("commission_from_settings");
+  });
+
+  it("without clients.business_metrics the default to copy shows the model and says the rest is hidden", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({ settings: { ...SETTINGS, commission: "hidden", commission_terms: { model: "hybrid", currency: null } } });
+    renderApp("/finance/contracts/c1", meWith("finance.manage"), handler);
+    await user.click(await screen.findByRole("button", { name: "New version" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New version of contract A-001" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "Copy the default from the finance settings");
+    const preview = within(await dialog.findByRole("group", { name: "The default terms to copy" }));
+    expect(preview.getByText("the default terms (hidden: needs clients.business_metrics)")).toBeVisible();
+    expect(preview.getByText("Minimum or percent")).toBeVisible();
+    expect(preview.queryByText("Not set")).toBeNull();
   });
 
   it("asks for every required choice before anything is sent", async () => {
