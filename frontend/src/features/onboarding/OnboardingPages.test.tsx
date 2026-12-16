@@ -111,6 +111,7 @@ describe("the onboarding wizard (W-1)", () => {
     const user = userEvent.setup();
     renderApp("/onboarding/o1", meWith("clients.onboard"), async (request, url) => {
       if (url.pathname === "/api/onboarding/o1/assets/logo/" && request.method === "POST") {
+        expect(url.search).toBe("?version=3"); // the draft's version travels with the upload
         return apiError(400, "asset_refused", { message: "This SVG contains something that is not allowed (scripts, links to other sites or embedded data)." });
       }
       return url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined;

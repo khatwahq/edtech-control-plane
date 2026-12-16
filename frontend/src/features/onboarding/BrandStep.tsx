@@ -48,30 +48,30 @@ function TextField({ spec, value, error, onChange, list }: { spec: FieldSpec; va
   );
 }
 
-function AssetTile({ id, spec, asset, problem }: {
-  id: string; spec: (typeof ASSET_SPECS)[number]; asset: OnboardingDetail["assets"][AssetRole]; problem?: string;
+function AssetTile({ id, version, spec, asset, problem }: {
+  id: string; version: number; spec: (typeof ASSET_SPECS)[number]; asset: OnboardingDetail["assets"][AssetRole]; problem?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [upload, uploading] = useUploadAssetMutation();
   const [remove, removing] = useRemoveAssetMutation();
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [version, setVersion] = useState(0); // a new picture bypasses the browser's cache of the old one
+  const [bust, setBust] = useState(0); // a new picture bypasses the browser's cache of the old one
 
   async function pick(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     setRefusal(null);
-    const result = await upload({ id, role: spec.role, file });
+    const result = await upload({ id, role: spec.role, file, version });
     if ("error" in result && result.error) setRefusal(describeApiError(result.error));
-    else setVersion((current) => current + 1);
+    else setBust((current) => current + 1);
   }
 
   async function clear() {
     setRefusal(null);
-    const result = await remove({ id, role: spec.role });
+    const result = await remove({ id, role: spec.role, version });
     if ("error" in result && result.error) setRefusal(describeApiError(result.error));
-    else setVersion((current) => current + 1);
+    else setBust((current) => current + 1);
   }
 
   return (
@@ -82,7 +82,7 @@ function AssetTile({ id, spec, asset, problem }: {
       </div>
       <div className="flex h-24 items-center justify-center rounded-md border border-dashed bg-gray-50">
         {asset.present
-          ? <img src={`${assetUrl(id, spec.role)}?v=${version}`} alt={`${spec.label} as uploaded`} className="max-h-20 max-w-full object-contain" />
+          ? <img src={`${assetUrl(id, spec.role)}?v=${bust}`} alt={`${spec.label} as uploaded`} className="max-h-20 max-w-full object-contain" />
           : <span className="text-sm text-muted-foreground">Nothing uploaded yet</span>}
       </div>
       <input ref={input} type="file" className="sr-only" tabIndex={-1} aria-label={`${spec.label} file`} accept=".png,.jpg,.jpeg,.webp,.ico,.svg" onChange={(event) => void pick(event)} />
@@ -202,7 +202,7 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
           <div><h3 id="g-logo" className="text-lg font-semibold">Logo and icons</h3><p className="text-sm text-muted-foreground">Small files only. The panel checks each one when you upload it.</p></div>
           <div className="grid gap-4 md:grid-cols-3">
             {ASSET_SPECS.map((spec) => (
-              <AssetTile key={spec.role} id={detail.id} spec={spec} asset={detail.assets[spec.role]} problem={first(spec.role)} />
+              <AssetTile key={spec.role} id={detail.id} version={detail.version} spec={spec} asset={detail.assets[spec.role]} problem={first(spec.role)} />
             ))}
           </div>
         </section>

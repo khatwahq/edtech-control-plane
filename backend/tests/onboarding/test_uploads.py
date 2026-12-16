@@ -5,7 +5,7 @@ import pytest
 from onboarding import services
 from onboarding.models import OnboardingAsset
 
-from .conftest import ONBOARDER, asset_url, ico_bytes, png_bytes, sign_in, start, svg_bytes, upload_asset
+from .conftest import ONBOARDER, asset_url, ico_bytes, png_bytes, remove_asset, sign_in, start, svg_bytes, upload_asset
 
 pytestmark = pytest.mark.django_db
 
@@ -113,12 +113,12 @@ def test_replacing_and_removing_an_asset(clock):
     assert (logo.suffix, bytes(logo.content)) == (".svg", svg_bytes())
     assert actor.get(asset_url(draft, "logo")).content == svg_bytes()
 
-    removed = actor.send("delete", asset_url(draft, "logo"))
+    removed = remove_asset(actor, draft, "logo")
     assert removed.status_code == 200
     assert removed.json()["assets"]["logo"] == {"present": False, "size": 0, "suffix": ""}
     assert list(rows.values_list("role", flat=True)) == ["favicon"]
     assert actor.get(asset_url(draft, "logo")).status_code == 404
-    missing = actor.send("delete", asset_url(draft, "logo"))
+    missing = remove_asset(actor, draft, "logo")
     assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
 
 
@@ -129,7 +129,7 @@ def test_unknown_asset_role_is_not_found(clock):
     for response in (
         upload_asset(actor, draft, "other", "sample.png", png_bytes()),
         actor.get(asset_url(draft, "other")),
-        actor.send("delete", asset_url(draft, "other")),
+        remove_asset(actor, draft, "other"),
     ):
         assert (response.status_code, response.json()["code"]) == (404, "not_found")
     assert not OnboardingAsset.objects.filter(onboarding_id=draft["id"]).exists()

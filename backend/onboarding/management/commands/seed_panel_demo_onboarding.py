@@ -73,7 +73,9 @@ class Command(BaseCommand):
             "rights_year": "2026",
         }
         row = services.save_brand(actor, row, values, version=row.version, request=request)
-        services.upload(actor, row, AssetRole.LOGO, "logo.png", LOGO, request=request)
-        services.upload(actor, row, AssetRole.FAVICON, "favicon.svg", FAVICON, request=request)
+        services.upload(actor, row, AssetRole.LOGO, "logo.png", LOGO, version=row.version, request=request)
+        row.refresh_from_db()
+        services.upload(actor, row, AssetRole.FAVICON, "favicon.svg", FAVICON, version=row.version, request=request)
+        row.refresh_from_db()
         services.finish_brand(actor, row, version=row.version, request=request)
         context.count("onboardings")

@@ -167,7 +167,9 @@ def finish_brand(actor, onboarding: Onboarding, *, version: int | None, request=
     return row
 
 
-def upload(actor, onboarding: Onboarding, role: str, filename: str, data: bytes, *, request=None) -> OnboardingAsset:
+def upload(
+    actor, onboarding: Onboarding, role: str, filename: str, data: bytes, *, version: int | None, request=None
+) -> OnboardingAsset:
     """Refuses a file at upload time, as the platform would refuse it later (``brand_rules``)."""
     if role not in ROLES:
         raise NotFound("Unknown file kind.", "not_found")
@@ -186,12 +188,14 @@ def upload(actor, onboarding: Onboarding, role: str, filename: str, data: bytes,
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         row = _lock(onboarding.pk)
+        _check_version(version, row.version)
         rbac.require_session(actor, request)
         # guard: unscoped-ok: the actor's clients.onboard was checked under the account lock just before
         OnboardingAsset.objects.filter(onboarding=row, role=role).delete()
         asset = OnboardingAsset.objects.create(onboarding=row, role=role, suffix=suffix, content=data, size=len(data))
         row.brand_done_at = None
-        row.save(update_fields=["brand_done_at", "updated_at"])
+        row.version += 1
+        row.save(update_fields=["brand_done_at", "version", "updated_at"])
         _record(
             "onboarding.asset_uploaded",
             request,
@@ -202,18 +206,20 @@ def upload(actor, onboarding: Onboarding, role: str, filename: str, data: bytes,
     return asset
 
 
-def remove_asset(actor, onboarding: Onboarding, role: str, *, request=None) -> None:
+def remove_asset(actor, onboarding: Onboarding, role: str, *, version: int | None, request=None) -> None:
     with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         row = _lock(onboarding.pk)
+        _check_version(version, row.version)
         rbac.require_session(actor, request)
         # guard: unscoped-ok: the actor's clients.onboard was checked under the account lock just before
         removed, _ = OnboardingAsset.objects.filter(onboarding=row, role=role).delete()
         if not removed:
             raise NotFound("There is no such file.", "not_found")
         row.brand_done_at = None
-        row.save(update_fields=["brand_done_at", "updated_at"])
+        row.version += 1
+        row.save(update_fields=["brand_done_at", "version", "updated_at"])
         _record("onboarding.asset_removed", request, actor, row.pk, {"step": STEP, "role": role})
 
 

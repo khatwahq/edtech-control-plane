@@ -160,6 +160,12 @@ def _version(request) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _query_version(request) -> int | None:
+    """The version of an upload or a removal, in the query string (their bodies are a file or nothing)."""
+    text = request.query_params.get("version", "")
+    return int(text) if text.isdigit() else None
+
+
 class BrandView(_View):
     parser_classes = [JSONParser]
 
@@ -212,12 +218,28 @@ class AssetView(_View):
             raise Invalid("Choose a file to upload.", "file_required")
         if upload.size > services.MAX_UPLOAD:
             raise Invalid("This file is too big. Logos and icons must be small.", "asset_too_big")
-        services.upload(request.user, row, role, upload.name or "", upload.read(), request=request._request)
+        try:
+            services.upload(
+                request.user,
+                row,
+                role,
+                upload.name or "",
+                upload.read(),
+                version=_query_version(request),
+                request=request._request,
+            )
+        except StaleVersion as exc:
+            exc.extra = {"current": _detail(_row(request, pk))}
+            raise
         return _no_store(Response(_detail(_row(request, pk)), status=status.HTTP_201_CREATED))
 
     def delete(self, request, pk, role):
         row = _row(request, pk)
-        services.remove_asset(request.user, row, role, request=request._request)
+        try:
+            services.remove_asset(request.user, row, role, version=_query_version(request), request=request._request)
+        except StaleVersion as exc:
+            exc.extra = {"current": _detail(_row(request, pk))}
+            raise
         return _no_store(Response(_detail(_row(request, pk))))
 
 

@@ -123,17 +123,17 @@ const onboardingApi = api.injectEndpoints({
       invalidatesTags: ["Onboarding"],
       extraOptions: { silent: true },
     }),
-    uploadAsset: build.mutation<OnboardingDetail, { id: string; role: AssetRole; file: File }>({
-      query: ({ id, role, file }) => {
+    uploadAsset: build.mutation<OnboardingDetail, { id: string; role: AssetRole; file: File; version: number }>({
+      query: ({ id, role, file, version }) => {
         const body = new FormData();
         body.append("file", file);
-        return { url: assetPath(id, role), method: "POST", body };
+        return { url: `${assetPath(id, role)}?version=${version}`, method: "POST", body };
       },
       invalidatesTags: ["Onboarding"],
       extraOptions: { silent: true },
     }),
-    removeAsset: build.mutation<OnboardingDetail, { id: string; role: AssetRole }>({
-      query: ({ id, role }) => ({ url: assetPath(id, role), method: "DELETE" }),
+    removeAsset: build.mutation<OnboardingDetail, { id: string; role: AssetRole; version: number }>({
+      query: ({ id, role, version }) => ({ url: `${assetPath(id, role)}?version=${version}`, method: "DELETE" }),
       invalidatesTags: ["Onboarding"],
       extraOptions: { silent: true },
     }),

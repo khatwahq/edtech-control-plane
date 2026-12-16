@@ -5,6 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from fleet.models import Client
 from onboarding import brand_form
+from onboarding.models import Onboarding
 from tests.rbac.conftest import clock, sign_in
 
 __all__ = ["clock", "sign_in"]
@@ -86,8 +87,19 @@ def asset_url(draft, role):
     return f"{detail_url(draft)}assets/{role}/"
 
 
-def upload_asset(actor, draft, role, name, data):
-    return actor.client.post(asset_url(draft, role), {"file": SimpleUploadedFile(name, data)})
+def current_version(draft):
+    return Onboarding.objects.values_list("version", flat=True).get(pk=draft["id"])  # guard: unscoped-ok: test
+
+
+def upload_asset(actor, draft, role, name, data, *, version=None):
+    """Uploads on the draft's current version (read from the database) unless a version is named."""
+    version = current_version(draft) if version is None else version
+    return actor.client.post(f"{asset_url(draft, role)}?version={version}", {"file": SimpleUploadedFile(name, data)})
+
+
+def remove_asset(actor, draft, role, *, version=None):
+    version = current_version(draft) if version is None else version
+    return actor.send("delete", f"{asset_url(draft, role)}?version={version}")
 
 
 def upload_required_assets(actor, draft):

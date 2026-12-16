@@ -7,13 +7,13 @@ from audit.models import AuditEvent
 from .conftest import (
     ONBOARDER,
     URL,
-    asset_url,
     detail_url,
     finish_brand,
     good_values,
     ico_bytes,
     make_client,
     png_bytes,
+    remove_asset,
     save_brand,
     sign_in,
     svg_bytes,
@@ -68,7 +68,7 @@ def test_each_onboarding_write_records_one_event_with_safe_details(clock):
         check_event(target_id, "asset_uploaded", {"step": "brand", "role": role, "suffix": suffix, "size": len(data)})
         draft = uploaded.json()
 
-    removed = actor.send("delete", asset_url(draft, "iconmark"))
+    removed = remove_asset(actor, draft, "iconmark")
     assert removed.status_code == 200, removed.content
     check_event(target_id, "asset_removed", {"step": "brand", "role": "iconmark"})
 
