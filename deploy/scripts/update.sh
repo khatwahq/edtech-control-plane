@@ -135,6 +135,13 @@ main() {
         || finish 5 "STOPPED at the checkout: run git status and ask for help"
     [ "$(git -C "$repo" rev-parse HEAD)" = "$commit" ] \
         || finish 5 "STOPPED at the checkout: HEAD is not $commit; nothing was built; run git status and ask for help"
+    # Every tracked file readable and every tracked folder enterable by the image build, whatever umask wrote them: an
+    # older update.sh (077) may already have left them 0600/0700, and a checkout that changes nothing never rewrites
+    # them (rehearsal BUG-2). Untracked files (deploy/.env, backups) are not touched.
+    (cd "$repo" && git ls-files | sed 's|^|./|' | tr '\n' '\0' | xargs -0 -r chmod go+r \
+        && git ls-files | awk -F/ '{p="."; for (i = 1; i < NF; i++) { p = p "/" $i; print p }}' | sort -u \
+            | tr '\n' '\0' | xargs -0 -r chmod go+rx) \
+        || finish 5 "STOPPED at the checkout: could not make the checked-out files readable; ask for help"
     git -C "$repo" log -1 --format='%H %s'
 
     echo "== 4/8 check-env"
