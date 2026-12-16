@@ -23,6 +23,8 @@ Direct writes only where no service can make the row, each named here:
   and a dry-run over SSH. The demo writes finished deployments only (never an active one, so no worker picks one up);
 - one release mirrored for one client (``_no_agent``): the mirror job copies images with skopeo, so the seed writes
   its own release's ``mirror_state`` and image rows, and the deploy dialog has a release to offer;
+- one pending client rebuild on that release (``_rebuild``, GAP 8b): only the mirror job records one, so the seed
+  writes it, with a made-up rebuilt file (marked) and the FAKE signature;
 - the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why);
 - finance's issued invoices and its credit note, numbered from reserved numbers instead of the panel's counters (the
   finance part command says why).
@@ -77,7 +79,7 @@ from notifications import services as alerts
 from notifications.models import Alert
 from rbac import services as rbac
 from releases import services as releases
-from releases.models import MirrorState, Release, ReleaseImage, SignatureState
+from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild, SignatureState, rebuild_tag
 
 from . import demo
 
@@ -614,6 +616,54 @@ def _no_agent(context: Context, clients: dict, servers: dict, found: dict[str, R
         Release.objects.filter(pk=release.pk).update(mirror_state=MirrorState.MIRRORED, mirrored_at=timezone.now())
 
 
+def _rebuild(context: Context, clients: dict, found: dict[str, Release]) -> None:
+    """GAP 8b: one PENDING rebuild of client 03's images on the release mirrored for it (``_no_agent``), so the
+    release page shows the Owner's Accept action. The mirror job records a rebuild (it needs GitHub and the registry):
+    written directly, on the seed's own release and client only, with a made-up rebuilt release.json (marked) and the
+    seed's FAKE signature, which verifies nothing, so accepting it in the demo is refused (``not_verified``). Only when
+    that release has its seeded pair and no rebuild of the client yet."""
+    client_no, _, tag = NO_AGENT
+    client, release = clients.get(client_no), found.get(tag)
+    if client is None or release is None:
+        return
+    release = Release.objects.get(pk=release.pk)  # guard: unscoped-ok: the seed's own release
+    if release.release_json is None or release.mirror_state != MirrorState.MIRRORED:
+        return
+    # guard: unscoped-ok: development data only (module docstring), the seed's own release and client
+    if ReleaseRebuild.objects.filter(release=release, client=client).exists():
+        return
+    # guard: unscoped-ok: the image rows ``_no_agent`` wrote on the seed's own release
+    recorded = dict(ReleaseImage.objects.filter(release=release, client=client).values_list("app", "digest"))
+    if set(recorded) != {"frontend", "dashboard"}:
+        return
+    data = json.loads(bytes(release.release_json))
+    entry = data.get("images", {}).get("clients", {}).get(client.slug)
+    if not isinstance(entry, dict):
+        return
+    new = {}
+    for app in ("frontend", "dashboard"):
+        image = _image(app, f"edtech-{app}-{client.slug}", f"{tag}-rebuilt")
+        entry[app], new[app] = image, image["digest"]
+    body = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+    # guard: unscoped-ok: development data only (module docstring), the seed's own release and client
+    ReleaseRebuild.objects.create(
+        release=release,
+        client=client,
+        slug=client.slug,
+        number=1,
+        tag=rebuild_tag(release.tag, 1),
+        old_frontend_digest=recorded["frontend"],
+        old_dashboard_digest=recorded["dashboard"],
+        new_frontend_digest=new["frontend"],
+        new_dashboard_digest=new["dashboard"],
+        base_sha256=release.release_json_sha256,
+        release_json_sha256=hashlib.sha256(body).hexdigest(),
+        release_json=body,
+        release_json_sig=_fake_signature(),
+    )
+    context.count("client rebuilds")
+
+
 # --- the whole seed --------------------------------------------------------------------------------------------------
 
 
@@ -636,6 +686,7 @@ def seed(stdout=None) -> Context:
         _deployments(context, clients, servers, found)
         _installed(context, servers, found)
         _no_agent(context, clients, servers, found)
+        _rebuild(context, clients, found)
         _acknowledge(context)
         with transaction.atomic(), audit.batch():
             call_command(PARTS[1], context=context, stdout=stdout)
