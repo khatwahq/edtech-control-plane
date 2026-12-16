@@ -150,6 +150,10 @@ services:
 
   backend:
     <<: *backend
+    environment:
+      <<: *backend_env
+      # P10: an Owner's "accept a rebuilt release" verifies release.json.sig here, in the backend (rehearsal BUG-7)
+      RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh
@@ -327,7 +331,9 @@ services:
       ssh-worker:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/usr/bin/zot", "healthcheck", "/etc/zot/auth/config.json"]
+      # The image names its binary by architecture (zot-linux-amd64 | zot-linux-arm64); production is x86_64. There is
+      # no /usr/bin/zot (rehearsal BUG-4: the old path left zot unhealthy and update.sh exit 10).
+      test: ["CMD", "/usr/local/bin/zot-linux-${ZOT_ARCH:-amd64}", "healthcheck", "/etc/zot/auth/config.json"]
       interval: 30s
       timeout: 5s
       retries: 3
