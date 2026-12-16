@@ -582,3 +582,107 @@ def test_the_push_goes_on_mains_current_tip_when_only_other_folders_moved(clock,
     row = edit_of(data)
     assert row.state == BrandEdit.State.WAITING and row.base_sha == tip
     assert fake.commits[row.head_sha]["parents"] == [tip]
+
+
+# --- review #134: a rebuild that fails part way is counted, stopped and tidied up; never retried --------------------
+
+
+def test_a_rebuild_failing_after_github_made_the_pr_is_counted_stopped_and_never_retried(clock, fake, queued):
+    _, _, row = confirmed(clock, fake, queued)
+    old_pr = row.pr_number
+    green(fake, row)
+    fake.advance_main({"docs/other.md": b"someone else's change\n"})
+    fake.fail["open_pull_after"] = "network"  # the branch is made, GitHub opens the PR, the answer is lost
+    brand_edits.tick(fake)
+    row.refresh_from_db()
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "rebuild_failed")
+    assert row.rebuilds == 1 and row.attempt == 2 and row.branch == f"panel/brand-{SLUG}-2"
+    orphan = max(fake.pulls)
+    assert orphan != old_pr and fake.pulls[orphan]["head"]["ref"] == f"panel/brand-{SLUG}-2"
+    assert fake.pulls[orphan]["state"] == "closed"  # the panel's own PR (its branch and commit), closed
+    assert fake.pulls[old_pr]["state"] == "open"  # the old PR is left for the person
+    assert f"panel/brand-{SLUG}-2" in fake.refs  # no branch is ever deleted
+    event = AuditEvent.objects.filter(action="brand_edit.refused", target_id=str(row.pk)).get()
+    assert event.details == {
+        "reason": "rebuild_failed", "stage": "waiting", "pr": old_pr, "branch": f"panel/brand-{SLUG}-2",
+        "error": "network", "closed": [orphan],
+    }  # fmt: skip
+    del fake.fail["open_pull_after"]
+    writes, pulls = len(fake.writes), len(fake.pulls)
+    for n in range(3):  # later runs: nothing more is pushed or opened
+        fake.advance_main({f"docs/more-{n}.md": b"x\n"})
+        brand_edits.tick(fake)
+    assert len(fake.writes) == writes and len(fake.pulls) == pulls and "merge" not in fake.calls
+
+
+def test_a_rebuild_failing_before_its_branch_leaves_nothing_to_close_and_stops(clock, fake, queued):
+    _, _, row = confirmed(clock, fake, queued)
+    green(fake, row)
+    fake.advance_main({"docs/other.md": b"x\n"})
+    fake.fail["create_branch"] = "network"
+    brand_edits.tick(fake)
+    row.refresh_from_db()
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "rebuild_failed")
+    assert row.rebuilds == 1 and "open_pulls_for" not in fake.calls and "close_pull" not in fake.calls
+
+
+def test_a_push_failing_after_github_made_the_pr_stops_and_closes_only_its_own_pr(clock, fake, queued):
+    actor, _, data = ready_draft(clock, fake, queued)
+    data = preview(actor, change(actor, data, {"phone": "+20 100 000 0009"}))
+    assert confirm(actor, clock, data).status_code == 200
+    fake.fail["open_pull_after"] = "network"
+    brand_edits.tick(fake)
+    row = edit_of(data)
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "push_failed")
+    assert [p["state"] for p in fake.pulls.values()] == ["closed"]
+    del fake.fail["open_pull_after"]
+    brand_edits.tick(fake)
+    assert len(fake.pulls) == 1
+
+
+def test_a_success_followed_by_a_newer_failure_is_never_merged(clock, fake, queued):
+    _, _, row = confirmed(clock, fake, queued)
+    green(fake, row)
+    fake.post_status(row.head_sha, "failure", "refused: something the guard found", ACTIONS)  # newer, same workflow
+    brand_edits.tick(fake)
+    row.refresh_from_db()
+    assert "merge" not in fake.calls
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "guard_refused")
+
+
+def test_a_success_seen_while_checks_ran_then_a_newer_failure_is_never_merged(clock, fake, queued):
+    _, _, row = confirmed(clock, fake, queued)
+    green(fake, row)
+    fake.runs_by_sha[row.head_sha] = [{"status": "in_progress", "conclusion": None}]
+    brand_edits.tick(fake)  # the success is seen, the other checks still run: it waits
+    row.refresh_from_db()
+    assert row.state == BrandEdit.State.WAITING and "merge" not in fake.calls
+    fake.post_status(row.head_sha, "failure", "refused: re-run", ACTIONS)
+    fake.runs_by_sha[row.head_sha] = [{"status": "completed", "conclusion": "success"}]
+    brand_edits.tick(fake)
+    row.refresh_from_db()
+    assert "merge" not in fake.calls
+    assert row.state == BrandEdit.State.NEEDS_PERSON and constant_time_equals(row.reason_code, "guard_refused")
+
+
+def test_two_confirms_back_to_back_and_a_second_worker_push_exactly_once(clock, fake, queued):
+    actor, client, data = ready_draft(clock, fake, queued)
+    data = preview(actor, change(actor, data, {"phone": "+20 100 000 0009"}))
+    assert confirm(actor, clock, data).status_code == 200
+    second = confirm(actor, clock, data)  # the same version again (a double click, another tab)
+    assert second.status_code in (409, 428), second.content
+    again = actor.send("post", URL, {"client": str(client.pk)})  # a second edit of the same client cannot start
+    assert again.status_code == 409 and constant_time_equals(again.json()["code"], "already_editing")
+    assert BrandEdit.objects.filter(client=client).count() == 1  # guard: unscoped-ok: test
+    row = edit_of(data)
+    assert brand_edits._claim(row.pk)  # another worker holds the edit right now
+    brand_edits.tick(fake)
+    assert fake.writes == []
+    brand_edits._release(row.pk)
+    brand_edits.tick(fake)
+    brand_edits.tick(fake)
+    assert [w for w in fake.writes if w[0] in ("commit", "branch", "pull")] == [
+        ("commit", fake.commits[edit_of(data).head_sha]["parents"][0]),
+        ("branch", f"panel/brand-{SLUG}-1"),
+        ("pull", edit_of(data).pr_number),
+    ]

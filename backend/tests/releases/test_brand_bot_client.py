@@ -328,3 +328,24 @@ def test_blob_rejects_unknown_encoding(bot_http):
         github.PlatformRepo().blob(SHA_A)
 
     assert constant_time_equals(error.value.code, "bad_response")
+
+
+def test_open_pulls_for_asks_by_head_and_keeps_only_this_repositorys_branch(bot_http):
+    routes, _, requests = bot_http
+    owner = REPO.split("/")[0]
+    ours = {"number": 7, "head": {"ref": BRANCH, "repo": {"full_name": REPO}}}
+    fork = {"number": 8, "head": {"ref": BRANCH, "repo": {"full_name": "someone/fork"}}}
+    other = {"number": 9, "head": {"ref": "panel/brand-other-1", "repo": {"full_name": REPO}}}
+    routes["GET", f"{REPO_PATH}/pulls"] = [json_response(200, [ours, fork, other])]
+
+    assert github.PlatformRepo().open_pulls_for(BRANCH) == [7]
+
+    (request,) = requests
+    assert request["path"].startswith(f"{REPO_PATH}/pulls?state=open&head={owner}:{BRANCH}&")
+
+
+def test_open_pulls_for_rejects_an_invalid_branch_without_a_request(bot_http):
+    _, connections, _ = bot_http
+    with pytest.raises(github.FetchError):
+        github.PlatformRepo().open_pulls_for("main")
+    assert connections == []

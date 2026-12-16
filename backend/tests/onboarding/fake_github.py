@@ -147,6 +147,7 @@ class FakeGitHub:
         self.writes.append(("branch", name))
 
     def open_pull(self, branch: str, title: str, body: str):
+        lost = self.fail.get("open_pull_after")  # GitHub made the PR, but the answer never arrived
         self._call("open_pull")
         number = self.next_pr
         self.next_pr += 1
@@ -162,6 +163,8 @@ class FakeGitHub:
             "head": {"ref": branch, "sha": head, "repo": {"full_name": REPO}},
         }
         self.writes.append(("pull", number))
+        if lost:
+            raise FakeGitHubError(lost)
         return number, f"https://github.com/{REPO}/pull/{number}"
 
     def pull(self, number: int) -> dict:
@@ -211,6 +214,10 @@ class FakeGitHub:
         self.refs["main"] = merged
         pull.update(state="closed", merged=True, merge_commit_sha=merged)
         return True, merged
+
+    def open_pulls_for(self, branch: str) -> list[int]:
+        self._call("open_pulls_for")
+        return [n for n, p in sorted(self.pulls.items()) if p["state"] == "open" and p["head"]["ref"] == branch]
 
     def close_pull(self, number: int) -> None:
         self._call("close_pull")

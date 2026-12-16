@@ -804,4 +804,4 @@ _register(
     "brand_edit.rebuilt", "Brand edit rebuilt on the platform's new main", "old_pr", "pr", "branch", "commit", "base"
 )
 _register("brand_edit.merged", "Brand edit merged", "pr", "merge", "head", "by_person")
-_register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr")
+_register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr", "branch", "error", "closed")

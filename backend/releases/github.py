@@ -455,5 +455,19 @@ class PlatformRepo:
             return False, None
         return True, self._sha(data.get("sha"))
 
+    def open_pulls_for(self, branch: str) -> list[int]:
+        """The open pull requests whose head is ``branch`` of this repository (never a fork's branch of that name)."""
+        if not _BRANCH.fullmatch(branch):
+            raise FetchError(BAD_RESPONSE)
+        owner = self.name.split("/", 1)[0]
+        numbers = []
+        for pull in self._list(f"/pulls?state=open&head={owner}:{branch}", pages=1):
+            head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+            repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+            number = pull.get("number")
+            if head.get("ref") == branch and repo.get("full_name") == self.name and type(number) is int:
+                numbers.append(number)
+        return numbers
+
     def close_pull(self, number: int) -> None:
         self._call("PATCH", f"/pulls/{int(number)}", {"state": "closed"})

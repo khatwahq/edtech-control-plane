@@ -42,6 +42,7 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core.security import constant_time_equals
 from fleet.models import Client
 from rbac import services as rbac
 
@@ -85,6 +86,7 @@ REASONS = {
     "no_merge_method": "The platform allows neither a squash nor a merge commit. A person must merge it.",
     "base_moved": "The client's brand changed on the platform meanwhile. Start a new edit from the current brand.",
     "too_many_rebuilds": "The platform's main kept moving while the checks ran. A person must merge it.",
+    "rebuild_failed": "Rebuilding the change on the new main failed. A person must look at the pull request.",
     "error": "Something went wrong while talking to the platform. A person must look.",
 }
 
@@ -555,15 +557,19 @@ def _message(slug: str, fields: list[str]) -> str:
     )
 
 
-def _open(repo, row: BrandEdit, entries: dict[str, str | None], parent: str, n: int) -> dict:
+def _open(repo, row: BrandEdit, entries: dict[str, str | None], parent: str, n: int, made: dict | None = None) -> dict:
     """ONE commit on ``parent`` with ``entries`` (full path -> blob sha, None removes it), its own new branch, and the
-    pull request. Returns what was made."""
+    pull request. Returns what was made; ``made`` is filled as it goes, so a failure part way knows what is the
+    panel's own (the commit, and the branch only once creating it succeeded)."""
+    made = {} if made is None else made
     slug = row.client.slug
     fields = brand_edit.changed_fields(row.before, row.brand)
     tree = repo.create_tree(repo.commit_tree(parent), entries)
     commit = repo.create_commit(_message(slug, fields), tree, parent)
+    made["head"] = commit
     name = brand_edit.branch(slug, n)
     repo.create_branch(name, commit)
+    made["branch"] = name
     body = (
         f"Brand edit of `clients/{slug}/` from the control panel (W-2), confirmed in the panel with a step-up.\n\n"
         f"Fields changed: {', '.join(fields) or 'none (pictures only)'}.\n\n"
@@ -571,7 +577,32 @@ def _open(repo, row: BrandEdit, entries: dict[str, str | None], parent: str, n: 
         "`client-onboard-guard/head` has passed it and every check is green."
     )
     number, url = repo.open_pull(name, f"brand({slug}): edit from the panel", body)
-    return {"branch": name, "head": commit, "number": number, "url": url}
+    made.update(number=number, url=url)
+    return made
+
+
+def _close_orphans(repo, pk, made: dict) -> list[int]:
+    """Best effort after a failure part way: an open pull request whose head is the branch the panel itself created
+    AND the commit it made is closed (GitHub may have opened it even though the answer was lost). Nothing else is
+    touched: no branch is deleted, nothing is forced, a PR the panel cannot confirm as its own is left alone."""
+    if "branch" not in made or "head" not in made:
+        return []
+    closed = []
+    try:
+        for number in repo.open_pulls_for(made["branch"]):
+            pull = repo.pull(number)
+            head = pull.get("head") or {}
+            if head.get("sha") == made["head"] and head.get("ref") == made["branch"] and pull.get("state") == "open":
+                repo.close_pull(number)
+                closed.append(number)
+    except Exception as exc:
+        logger.warning("brand edit %s: could not tidy up: %s", pk, getattr(exc, "code", type(exc).__name__))
+    return closed
+
+
+def _error_code(exc: Exception) -> str:
+    code = getattr(exc, "code", "")
+    return code if isinstance(code, str) and code.isidentifier() and len(code) <= 40 else "error"
 
 
 def push(repo, pk) -> None:
@@ -599,13 +630,15 @@ def push(repo, pk) -> None:
     entries: dict[str, str | None] = {}
     for rel, data in sorted(result.changes.items()):
         entries[result.full(rel)] = None if data is None else repo.create_blob(data)
+    made: dict = {}
     try:
-        made = _open(repo, row, entries, tip, row.attempt)
-    except Exception as exc:
-        if getattr(exc, "code", "") == "branch_exists":
-            _stop(pk, State.PUSHING, "branch_exists")
-            return
-        raise
+        _open(repo, row, entries, tip, row.attempt, made)
+    except Exception as exc:  # never retried: stopped, with what the panel made tidied up as far as it can confirm
+        code = _error_code(exc)
+        closed = _close_orphans(repo, pk, made)
+        reason = "branch_exists" if constant_time_equals(code, "branch_exists") else "push_failed"
+        _stop(pk, State.PUSHING, reason, details={"branch": made.get("branch", ""), "error": code, "closed": closed})
+        return
     with transaction.atomic(), audit.batch():
         row = _sys_lock(pk, State.PUSHING)
         if row is None:
@@ -755,28 +788,40 @@ def rebuild(repo, pk, tip: str) -> None:
     folder_tree, _ = repo.folder(tip, row.client.slug)
     if folder_tree != row.base.get("folder_tree"):
         return _stop(pk, State.WAITING, "base_moved")
+    # Counted BEFORE any write to GitHub, in one transaction: the branch number, the rebuild and the branch it will
+    # push. Whatever fails after this, MAX_REBUILDS holds; and if the process dies part way, the recorded branch no
+    # longer matches the old PR's, so the next run stops the edit (pr_changed) instead of rebuilding again.
     with transaction.atomic():
         locked = _sys_lock(pk, State.WAITING)
         if locked is None:
             return
         locked.attempt += 1
-        locked.save(update_fields=["attempt", "updated_at"])
+        locked.rebuilds += 1
+        locked.branch = brand_edit.branch(locked.client.slug, locked.attempt)
+        locked.version += 1
+        locked.save(update_fields=["attempt", "rebuilds", "branch", "version", "updated_at"])
         n = locked.attempt
     old = row.pr_number
-    made = _open(repo, row, row.entries, tip, n)
+    made: dict = {}
+    try:
+        _open(repo, row, row.entries, tip, n, made)
+    except Exception as exc:  # never retried: the edit stops and waits for a person; the old PR stays open
+        closed = _close_orphans(repo, pk, made)
+        details = {"pr": old, "branch": made.get("branch", ""), "error": _error_code(exc), "closed": closed}
+        _stop(pk, State.WAITING, "rebuild_failed", details=details)
+        return
     with transaction.atomic(), audit.batch():
         row = _sys_lock(pk, State.WAITING)
         if row is None:
             return
         row.base_sha, row.branch, row.head_sha = tip, made["branch"], made["head"]
         row.pr_number, row.pr_url = made["number"], made["url"][:300]
-        row.rebuilds += 1
         row.status_seen = ""
         row.wait_until = timezone.now() + timedelta(minutes=settings.CLIENT_BRAND_EDIT_WAIT_MINUTES)
         row.version += 1
         row.save(
             update_fields=[
-                "base_sha", "branch", "head_sha", "pr_number", "pr_url", "rebuilds", "status_seen", "wait_until",
+                "base_sha", "branch", "head_sha", "pr_number", "pr_url", "status_seen", "wait_until",
                 "version", "updated_at",
             ]
         )  # fmt: skip
