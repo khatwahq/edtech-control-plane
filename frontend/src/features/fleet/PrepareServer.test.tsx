@@ -114,6 +114,8 @@ describe("Prepare server", () => {
     }));
     const dialog = await openPrepare(user);
     expect(dialog.getByText(PUBLIC)).toBeVisible();
+    expect(dialog.getByText("Before you start: install the server's baseline by hand.")).toBeVisible();
+    expect(dialog.getByText(/without Docker, sudo, flock/)).toBeVisible();
     expect(dialog.getByText(/Add this one line to/)).toHaveTextContent("/root/.ssh/authorized_keys");
     expect(dialog.queryByRole("button", { name: /copy/i })).toBeNull(); // decision 22: no copy button
     const submit = dialog.getByRole("button", { name: "Read the host key" });

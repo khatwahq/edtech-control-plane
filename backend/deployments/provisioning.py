@@ -55,6 +55,10 @@ CONFIRM_LIMIT = timedelta(hours=24)  # the provisioning key lives 24 h from its 
 FETCH_LIMIT = timedelta(minutes=10)
 RUN_LIMIT = timedelta(minutes=20)  # the transport's 15 minutes, and a margin
 CLOSE_LIMIT = timedelta(minutes=10)
+# The ssh-worker runs one task at a time, so a prepare's SSH step may wait behind a deploy (15 minutes each, several in
+# a row). Until the ssh-worker claims it, a step's deadline is this wait; the step's own limit (SCAN_LIMIT, RUN_LIMIT,
+# CLOSE_LIMIT) starts at the claim, so the tick never times out a step while it runs on the server.
+QUEUE_LIMIT = timedelta(hours=1)
 SSH_SCAN, SSH_RUN, SSH_CLOSE = "remote.prepare_jobs.scan", "remote.prepare_jobs.run", "remote.prepare_jobs.close"
 FETCH_TASK = "deployments.tasks.prepare_fetch"
 LOG_LINES, LOG_LINE = 400, 500
@@ -204,7 +208,7 @@ def request(actor, server: Server, *, release_id, confirm_label: str, request=No
                     client=server.client,
                     release=release,
                     requested_by=actor,
-                    deadline=timezone.now() + SCAN_LIMIT,
+                    deadline=timezone.now() + QUEUE_LIMIT,  # SCAN_LIMIT from the claim
                 )
         except IntegrityError:
             raise Conflict("This server is already being prepared.", "prepare_in_progress") from None
@@ -298,7 +302,7 @@ def remove_key(actor, server: Server, prepare: ServerPrepare, *, confirm_label: 
         _label(server, confirm_label)
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE)
-        row.state, row.deadline, row.claimed_at = P.CLOSING, timezone.now() + CLOSE_LIMIT, None
+        row.state, row.deadline, row.claimed_at = P.CLOSING, timezone.now() + QUEUE_LIMIT, None
         row.version += 1
         row.save()
         audit.record(
@@ -388,7 +392,8 @@ def claim_scan(prepare_id) -> Claim | None:
         if row is None or row.state != P.REQUESTED or row.claimed_at is not None:
             return None
         row.claimed_at = timezone.now()
-        row.save(update_fields=["claimed_at", "updated_at"])
+        row.deadline = row.claimed_at + SCAN_LIMIT  # the step's own limit starts now (QUEUE_LIMIT)
+        row.save(update_fields=["claimed_at", "deadline", "updated_at"])
         return Claim(row.pk, row.server_id, row.release_id)
 
 
@@ -460,7 +465,7 @@ def fetch(prepare_id) -> None:
             ServerPrepareFile.objects.create(  # guard: unscoped-ok: system write under the prepare's lock
                 prepare=row, name=name, sha256=listing.files[name], content=content
             )
-        row.state, row.deadline, row.claimed_at = P.RUNNING, timezone.now() + RUN_LIMIT, None
+        row.state, row.deadline, row.claimed_at = P.RUNNING, timezone.now() + QUEUE_LIMIT, None
         row.version += 1
         row.save()
         transaction.on_commit(lambda: _send(SSH_RUN, row.pk))
@@ -486,7 +491,8 @@ def claim_run(prepare_id) -> Claim | None:
             _finished_event(row)
             return None
         row.claimed_at = timezone.now()
-        row.save(update_fields=["claimed_at", "updated_at"])
+        row.deadline = row.claimed_at + RUN_LIMIT  # the step's own limit starts now (QUEUE_LIMIT)
+        row.save(update_fields=["claimed_at", "deadline", "updated_at"])
         return Claim(row.pk, row.server_id, row.release_id)
 
 
@@ -496,17 +502,39 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _B64_RUN = re.compile(r"[A-Za-z0-9+/=]{40,}")
 _HEX = re.compile(r"[0-9a-f]+")
 _ASSIGNED = re.compile(r"(?i)\b([A-Z0-9_]*(?:PASS|SECRET|TOKEN|KEY)[A-Z0-9_]*)=\S+")
+_SECRETISH = r"[a-z0-9_-]*(?:pass|secret|token|key|credential|auth)[a-z0-9_-]*"
+# "password": "…" / 'token': '…' (JSON or a Python dict); "release_key" is the setup's public result field
+_QUOTED = re.compile(r"""(?i)(["'])(?!release_key\1)(""" + _SECRETISH + r""")\1(\s*:\s*)(["'])(?:\\.|(?!\4).)*\4""")
+# --password value / --token=value; a path value (--pubkey /root/…/edtech-ops.pub) names a file: not a secret
+_FLAG = re.compile(r"(?i)(--" + _SECRETISH + r")(=|\s+)(?!/)(\S+)")
+_FINGERPRINT = "SHA256:"  # SHA256:<43 base64 characters>, a public fingerprint the Owner compares: kept
 
 
 def _redact(match: re.Match) -> str:
     text = match.group(0)
-    return text if _HEX.fullmatch(text) else "[redacted]"  # a sha256 digest is public; anything else base64 is not
+    if _HEX.fullmatch(text):
+        return text  # a sha256 digest is public
+    start = match.start()
+    if len(text) == 43 and match.string[max(0, start - len(_FINGERPRINT)) : start] == _FINGERPRINT:
+        return text  # a host-key or key fingerprint is public; anything else base64 is not
+    return "[redacted]"
+
+
+def _scrub_line(line: str) -> str:
+    line = _ASSIGNED.sub(lambda m: f"{m.group(1)}=[redacted]", line)
+    line = _QUOTED.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}{m.group(1)}{m.group(3)}{m.group(4)}[redacted]{m.group(4)}", line
+    )
+    line = _FLAG.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", line)
+    return _B64_RUN.sub(_redact, line)
 
 
 def scrub(lines: list[str]) -> str:
     """The session's output as kept on the row: no PEM block, no base64 run of 40 characters or more (a key blob)
-    except a lowercase hex digest, no ``*PASS*/*SECRET*/*TOKEN*/*KEY*=value``, no control character; each line at most
-    ``LOG_LINE`` characters, the last ``LOG_LINES`` lines."""
+    except a lowercase hex digest or a ``SHA256:`` fingerprint (public, the Owner compares them), no
+    ``*PASS*/*SECRET*/*TOKEN*/*KEY*=value``, no ``"password": "…"``-style quoted value, no ``--token value`` flag value,
+    no control character; each line at most ``LOG_LINE`` characters, the last ``LOG_LINES`` lines. The result line's
+    ``reason`` gets the same."""
     out, pem = [], False
     for raw in lines or []:
         line = _CONTROL.sub("", str(raw))
@@ -517,8 +545,7 @@ def scrub(lines: list[str]) -> str:
                 pem = False
             out.append("[redacted]")
             continue
-        line = _ASSIGNED.sub(lambda m: f"{m.group(1)}=[redacted]", line)
-        out.append(_B64_RUN.sub(_redact, line)[:LOG_LINE])
+        out.append(_scrub_line(line)[:LOG_LINE])
     return "\n".join(out[-LOG_LINES:])
 
 
@@ -561,7 +588,7 @@ def parse_result(lines: list[str]) -> Result | None:
         changed=changed if type(changed) is int else None,
         floor=floor[:10] if isinstance(floor, str) else "",
         release_key=key[:12] if isinstance(key, str) else "",
-        reason=_CONTROL.sub("", reason)[:300] if isinstance(reason, str) else "",
+        reason=_scrub_line(_CONTROL.sub("", reason))[:300] if isinstance(reason, str) else "",
     )
 
 
@@ -604,7 +631,7 @@ def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:
             server.status = Server.Status.PROVISIONED
             server.version += 1
             server.save(update_fields=["status", "version", "updated_at"])
-        row.state, row.deadline, row.claimed_at = P.CLOSING, timezone.now() + CLOSE_LIMIT, None
+        row.state, row.deadline, row.claimed_at = P.CLOSING, timezone.now() + QUEUE_LIMIT, None
         row.version += 1
         row.save()
         return True
@@ -616,7 +643,8 @@ def claim_close(prepare_id) -> Claim | None:
         if row is None or row.state != P.CLOSING or row.claimed_at is not None:
             return None
         row.claimed_at = timezone.now()
-        row.save(update_fields=["claimed_at", "updated_at"])
+        row.deadline = row.claimed_at + CLOSE_LIMIT  # the step's own limit starts now (QUEUE_LIMIT)
+        row.save(update_fields=["claimed_at", "deadline", "updated_at"])
         return Claim(row.pk, row.server_id, row.release_id)
 
 

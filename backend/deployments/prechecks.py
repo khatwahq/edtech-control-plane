@@ -22,7 +22,7 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``first_gated_not_needed`` | a first gated deploy of a release that gates no module: a plain first deploy does |
 | ``not_fresh`` | a first gated deploy to a server that is not fresh (``fresh_server``), or not of kind ``first`` |
 | ``first_gated_file_not_shippable`` | its file is not the client's shippable file (``shippable_file``) |
-| ``client_busy``, ``server_busy`` | another active job for the client, or deployment or delivery on the server |
+| ``client_busy``, ``server_busy`` | another active client job; a deployment, delivery or prepare of the server |
 
 No staging gate (decision 39, amending decision 3): a customer client is deployed to directly, with no verified
 deployment of the release on an internal client first. Testing on an internal client is our own practice.
@@ -67,7 +67,7 @@ from releases.models import MirrorState, Release, ReleaseImage
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
-from .models import DeployJob, Deployment, FeatureDelivery
+from .models import DeployJob, Deployment, FeatureDelivery, ServerPrepare
 
 UAT, LIVE = "deploy.uat", "deploy.live"
 IN_SERVICE = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
@@ -350,6 +350,9 @@ def _check_busy(client: Client, server: Server, *, job=None, deployment=None) ->
     if deployment is not None:  # GAP 11b: the one delivery a first gated deploy installs is its own
         deliveries = deliveries.exclude(deployment_id=deployment.pk)
     if deliveries.exists():
+        refuse("server_busy")
+    # guard: unscoped-ok: a prepare of the server under way (GAP 4; key_left too: root still accepts the panel key)
+    if ServerPrepare.objects.filter(server=server, state__in=ServerPrepare.ACTIVE).exists():
         refuse("server_busy")
 
 

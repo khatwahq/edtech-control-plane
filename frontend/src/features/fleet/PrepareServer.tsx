@@ -81,6 +81,14 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
 
   return (
     <form onSubmit={submit} className="grid gap-4">
+      <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
+        <p className="font-medium">Before you start: install the server&apos;s baseline by hand.</p>
+        <p>
+          The setup does not install packages. It refuses a server without Docker, sudo, flock and the SSH server&apos;s
+          Include line, so install the baseline first. Keep root key login on until the prepare has finished: the panel
+          logs in as root with the key below.
+        </p>
+      </Note>
       <section aria-labelledby="prepare-key-heading" className="space-y-2">
         <h3 id="prepare-key-heading" className="flex items-center gap-2 text-sm font-semibold text-gray-900">
           <KeyRound aria-hidden="true" className="h-4 w-4" />1. Add the panel&apos;s provisioning key to the new server

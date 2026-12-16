@@ -74,9 +74,19 @@ class _PinnedClient(asyncssh.SSHClient):
         return bool(self.pinned) and constant_time_equals(self.presented, self.pinned)
 
 
+HEAD_LINES = 1000  # of a longer output: its first lines, then one marker line, then its LAST lines
+
+
 def _lines(data: bytes | None) -> list[str]:
+    """At most ``MAX_LINES`` lines of ``MAX_LINE`` characters. A longer output keeps its head AND its end: a tool's
+    result line is its last line, and it must survive however much the tool printed before it."""
     text = (data or b"").decode("utf-8", errors="replace")
-    return [line[:MAX_LINE] for line in text.splitlines()[:MAX_LINES]]
+    lines = text.splitlines()
+    if len(lines) > MAX_LINES:
+        tail = MAX_LINES - HEAD_LINES - 1
+        cut = len(lines) - HEAD_LINES - tail
+        lines = [*lines[:HEAD_LINES], f"[{cut} lines cut by the panel]", *lines[-tail:]]
+    return [line[:MAX_LINE] for line in lines]
 
 
 def _options(client: _PinnedClient, username: str, key) -> dict:

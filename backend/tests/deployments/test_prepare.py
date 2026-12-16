@@ -659,3 +659,88 @@ def test_no_event_carries_the_log_a_key_or_stdin(boss, clock, world, scan, fetch
     )
     assert "secret-looking" not in text and "why" not in text and world.bootstrap.public_key.split()[1] not in text
     assert ADDRESS not in text
+
+
+# --- review round: deadlines start at the claim, long output, the scrub, deploys during a prepare ---------------------
+
+
+def test_a_setup_claimed_late_is_not_timed_out_while_it_runs(boss, clock, world, scan, fetched, fake, monkeypatch):
+    """The ssh-worker runs one task at a time: the run may wait behind a deploy. Its 20 minutes start at the claim."""
+    row = to_running(boss, clock, world, scan, fetched)
+    assert row.deadline > timezone.now() + provisioning.QUEUE_LIMIT - timedelta(minutes=1)
+    # 59 of the queue's 60 minutes went by behind other jobs; the claim now resets the step's own limit
+    ServerPrepare.objects.filter(pk=row.pk).update(deadline=timezone.now() + timedelta(minutes=1))  # guard: unscoped-ok
+    swept = []
+
+    def setup_runs(**kwargs):
+        swept.append(provisioning.tick(now=timezone.now() + timedelta(minutes=5)))  # the beat, mid-setup
+        fake.calls.append(kwargs)
+        return transport.Outcome(0, SETUP_OK, False, 5)
+
+    monkeypatch.setattr(transport, "run", setup_runs)
+    prepare_jobs.run(str(row.pk))
+    # the beat ran during the setup and during the key removal: neither step timed out
+    assert swept == [0, 0] and current(world).state == P.OK and current(world).root_line_removed
+
+
+def test_a_step_never_claimed_within_the_queue_limit_times_out(boss, clock, world, scan, fetched):
+    row = to_running(boss, clock, world, scan, fetched)
+    assert provisioning.tick(now=timezone.now() + provisioning.QUEUE_LIMIT + timedelta(seconds=1)) == 1
+    assert ServerPrepare.objects.get(pk=row.pk).failure_code in ("timeout",)  # guard: unscoped-ok: test
+
+
+def test_a_scan_claimed_late_is_not_timed_out_while_it_runs(boss, clock, world, scan, monkeypatch):
+    ask(boss, clock, world)
+    row = current(world)
+    ServerPrepare.objects.filter(pk=row.pk).update(deadline=timezone.now() + timedelta(minutes=1))  # guard: unscoped-ok
+    swept = []
+
+    def scan_host_key(*, address, port):
+        swept.append(provisioning.tick(now=timezone.now() + timedelta(minutes=3)))
+        return PIN
+
+    monkeypatch.setattr(transport, "scan_host_key", scan_host_key)
+    prepare_jobs.scan(str(row.pk))
+    assert swept == [0] and current(world).state == P.HOST_KEY_SHOWN
+
+
+def test_a_long_output_keeps_its_result_line():
+    body = "\n".join([f"line {n}" for n in range(transport.MAX_LINES * 2)] + [result_line()]).encode()
+    lines = transport._lines(body)
+    assert len(lines) == transport.MAX_LINES and lines[0] == "line 0" and "lines cut by the panel" in lines[1000]
+    assert provisioning.parse_result(lines).ok
+    assert transport._lines(b"a\nb") == ["a", "b"]
+
+
+def test_the_scrub_keeps_fingerprints_and_hides_quoted_and_flag_secrets():
+    fingerprint = "SHA256:" + "Hk2mT9vQx4LpZr7Wc1NbY8sJd3FgA6eUo5KiVn0tR2q"
+    log = provisioning.scrub(
+        [
+            f"host key {fingerprint}",
+            '{"password": "pw one", "api_token":"t2", "release_key": "pinned", "ok": "y"}',
+            "run --token abc123 --pubkey /root/edtech-prepare/edtech-ops.pub --db-password=zz9",
+            "registry " + "Q" * 43,
+        ]
+    )
+    assert fingerprint in log and '"release_key": "pinned"' in log and '"ok": "y"' in log
+    for hidden in ("pw one", "t2", "abc123", "zz9", "Q" * 43):
+        assert hidden not in log
+    assert "--pubkey /root/edtech-prepare/edtech-ops.pub" in log
+
+
+def test_the_reason_is_scrubbed_too():
+    result = provisioning.parse_result([result_line("failed", 1, reason="login failed for --password s3cr3t-value")])
+    assert "s3cr3t-value" not in result.reason and "[redacted]" in result.reason
+
+
+def test_a_deployment_is_refused_while_the_server_is_being_prepared(boss, clock, world, scan):
+    from deployments.prechecks import CheckRefused, _check_busy
+
+    ask(boss, clock, world)
+    with pytest.raises(CheckRefused) as refused:
+        _check_busy(world.client, world.server)
+    assert refused.value.code in ("server_busy",)
+    ServerPrepare.objects.filter(server=world.server).update(
+        state="failed", failure_code="cancelled"
+    )  # guard: unscoped-ok
+    _check_busy(world.client, world.server)  # a finished prepare does not block
