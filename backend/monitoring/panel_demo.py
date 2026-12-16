@@ -23,6 +23,11 @@ Direct writes only where no service can make the row, each named here:
   and a dry-run over SSH. The demo writes finished deployments only (never an active one, so no worker picks one up);
 - one release mirrored for one client (``_no_agent``): the mirror job copies images with skopeo, so the seed writes
   its own release's ``mirror_state`` and image rows, and the deploy dialog has a release to offer;
+- one client's move from the owner's Mac key to the panel's key (``_mac_rotation``, GAP 7): only the signer (with
+  ``SIGN_KEK``) signs a file and only the ssh-worker delivers one, so the seed writes a delivered move directly: a
+  made-up rotation whose signature is a marked FAKE (it verifies nothing; the fingerprints are made up, no key exists),
+  its paired file (made-up bytes, never sent) and one delivery whose answer was lost, all on a request whose reason is
+  the mark;
 - one pending client rebuild on that release (``_rebuild``, GAP 8b): only the mirror job records one, so the seed
   writes it, with a made-up rebuilt file (marked) and the FAKE signature;
 - the CRM's overdue follow-ups and the staff accounts' activation (their part commands say why);
@@ -70,9 +75,9 @@ from django.utils import timezone
 from accounts import services as accounts
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
-from deployments.models import DeployJob, Deployment, DeploymentStep
+from deployments.models import DeployJob, Deployment, DeploymentStep, FeatureDelivery
 from features import services as features
-from features.models import ChosenPackage, Package
+from features.models import ChosenPackage, FeatureFile, MacRotation, Package, SigningRequest
 from fleet import services as fleet
 from fleet.models import Client, ClientContact, Server
 from notifications import services as alerts
@@ -616,6 +621,78 @@ def _no_agent(context: Context, clients: dict, servers: dict, found: dict[str, R
         Release.objects.filter(pk=release.pk).update(mirror_state=MirrorState.MIRRORED, mirrored_at=timezone.now())
 
 
+# One client part way through its move from the owner's Mac key to the panel's key (GAP 7): the rotation was sent with
+# its paired file and the server's answer was lost, so the Features file tab shows the move "Being delivered". Made up:
+# both fingerprints are digests of a phrase (no key exists for either), the signature is a marked FAKE.
+MAC_ROTATION = ("04", "04")  # client, server
+FAKE_ROTATION_SIGNATURE = b"seed_panel_demo: FAKE signature of a made-up rotation. It verifies nothing."
+MAC_ROTATION_REASON = f"Deploy day: move to the panel's key. {MARK}"
+
+
+def _made_up_fingerprint(phrase: str) -> str:
+    return "sha256:" + hashlib.sha256(phrase.encode()).hexdigest()
+
+
+def _envelope(fmt: str, payload: dict, signature: bytes) -> bytes:
+    def b64(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+    return (json.dumps({"format": fmt, "payload": b64(body), "signature": b64(signature)}, indent=2) + "\n").encode()
+
+
+def _mac_rotation(context: Context, clients: dict, servers: dict) -> None:
+    client_no, server_no = MAC_ROTATION
+    client, server = clients.get(client_no), servers.get(server_no)
+    if client is None or server is None:
+        return
+    # guard: unscoped-ok: the seed's own request, by its mark
+    if SigningRequest.objects.filter(client=client, kind=SigningRequest.Kind.MAC_ROTATION).exists():
+        return  # the seed's (a second run) or someone's: left as it is
+    now = timezone.now().replace(microsecond=0)
+    issued = now - timedelta(hours=3)
+    old, new = _made_up_fingerprint("seed_panel_demo mac"), _made_up_fingerprint("seed_panel_demo panel")
+    every = [feature.key for feature in features.catalog.choosable()]
+    rotation = _envelope(
+        "edtech-features-rotation/1",
+        {"client": client.slug, "old_fingerprint": old, "new_fingerprint": new, "issued_at": int(issued.timestamp()),
+         "not_before": int(issued.timestamp()), "expires_at": int((issued + timedelta(days=7)).timestamp())},
+        FAKE_ROTATION_SIGNATURE,
+    )  # fmt: skip
+    version = int((now - timedelta(hours=1)).timestamp())
+    paired = _envelope(
+        "edtech-features/1",
+        {"client": client.slug, "version": version, "issued_at": version, "expires_at": version + 30 * 86400,
+         "enabled": every},
+        FAKE_ROTATION_SIGNATURE,
+    )  # fmt: skip
+    # guard: unscoped-ok: development data only (module docstring): a decided request, never picked up by the signer
+    request = SigningRequest.objects.create(
+        client=client, kind=SigningRequest.Kind.MAC_ROTATION, features=every, reason=MAC_ROTATION_REASON,
+        requested_by=context.actor, state=SigningRequest.State.SIGNED, risky=True,
+        hold_started_at=now - timedelta(hours=2), decided_at=now - timedelta(hours=1),
+    )  # fmt: skip
+    # guard: unscoped-ok: development data only, on the seed's own request
+    move = MacRotation.objects.create(
+        client=client, request=request, uploaded_by=context.actor, old_fingerprint=old, new_fingerprint=new,
+        issued_at=issued, not_before=issued, expires_at=issued + timedelta(days=7), content=rotation,
+        sha256=hashlib.sha256(rotation).hexdigest(), state=MacRotation.State.DELIVERED,
+    )  # fmt: skip
+    # guard: unscoped-ok: development data only, on the seed's own request
+    file = FeatureFile.objects.create(
+        client=client, version=version, issued_at=datetime.fromtimestamp(version, UTC),
+        expires_at=datetime.fromtimestamp(version + 30 * 86400, UTC), enabled=every, request=request, content=paired,
+        sha256=hashlib.sha256(paired).hexdigest(), state=FeatureFile.State.DELIVERED, signer_fingerprint=new,
+    )  # fmt: skip
+    # guard: unscoped-ok: development data only: a finished delivery (its answer lost), never picked up by a worker
+    FeatureDelivery.objects.create(
+        file=file, client=client, server=server, mac_rotation=move, trigger=FeatureDelivery.Trigger.HOLD_RELEASE,
+        state=FeatureDelivery.State.UNKNOWN, result="lost", lost=True, started_at=now - timedelta(minutes=50),
+        finished_at=now - timedelta(minutes=47),
+    )  # fmt: skip
+    context.count("Mac key moves")
+
+
 def _rebuild(context: Context, clients: dict, found: dict[str, Release]) -> None:
     """GAP 8b: one PENDING rebuild of client 03's images on the release mirrored for it (``_no_agent``), so the
     release page shows the Owner's Accept action. The mirror job records a rebuild (it needs GitHub and the registry):
@@ -686,6 +763,7 @@ def seed(stdout=None) -> Context:
         _deployments(context, clients, servers, found)
         _installed(context, servers, found)
         _no_agent(context, clients, servers, found)
+        _mac_rotation(context, clients, servers)
         _rebuild(context, clients, found)
         _acknowledge(context)
         with transaction.atomic(), audit.batch():

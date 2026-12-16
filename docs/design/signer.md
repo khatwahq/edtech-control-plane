@@ -244,6 +244,77 @@ rotation request for 24 hours only (`rotation_request_too_old`), so an old genui
 - **Shared vector:** `backend/tests/features/rotation_vector/` (S-V7). The platform commits the same bytes
   (PHASES.md).
 
+### 6.6 As built: the Mac → panel move, delivered by the panel (GAP 7)
+
+The §6.4 migration, without a features-OFF window: the panel delivers the Mac-signed rotation **together with** a
+file signed by the panel's active key, in one `features rotate` call (platform FEATURES_INSTALL.md "Delivery: the pair
+on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
+
+1. **Upload (the one screen exception, Q1).** On the client's Features file screen an Owner (with `features.sign` and
+   a client reader, checked before the upload is read: 403 first) uploads the `rotation.json` the Mac wrote with
+   `features_sign.py sign --rotation=<the panel's active public key>`. `…/mac-rotation/check/` verifies it and shows
+   what it says (both fingerprints, its expiry, its sha256 to compare with the one the Mac printed) and the paired
+   file's set: **every released module ON** (Q3). Nothing is stored by the check; the check itself is audited
+   (`features.mac_rotation_checked`: a refused upload with its code, a passed one with its sha256 and fingerprints).
+2. **Verify before storing** (`features.signer.verify_mac_rotation`, the platform's `verify_rotation` order and codes):
+   size (`too_large`), JSON with no duplicate key (`bad_json`), `bad_format`, `unsigned`, `bad_encoding`, the
+   installer's framing (`no_envelope_end`: its last line must be its first line that is exactly `}`), the signature by
+   the stored `external` (Mac) key (`no_mac_key`, `bad_signature`, `mac_key_retired`), `bad_payload`, `wrong_client`,
+   `stale_rotation`, `bad_new_key`, `same_key`, `not_yet_valid`, `expired`, `lifetime_too_long`, then the panel's:
+   its new key is the panel's **active** key, compared by fingerprints computed from the keys (`no_active_key`,
+   `not_panel_key`). Then the upload rules: the hold and an hour must fit before it expires (`expires_too_soon`), the
+   same bytes were never stored except by an upload cancelled or refused before anything was sent
+   (`already_uploaded`), no other move under way (`rotation_pending`), the client's servers do not trust a panel key
+   yet (`already_on_panel_key`), not suspended, a server in service, no file or request waiting. Each code has a
+   plain sentence on the screen. The platform's shared vector proves the verifier (`tests/features/rotation_vector/`).
+3. **The request.** `…/mac-rotation/` (POST, a fresh step-up `features.mac_rotation`) stores the bytes unchanged in a
+   `MacRotation` with a `mac_rotation` signing request (every released module), audited
+   (`features.mac_rotation_requested`).
+4. **The hold (Q2).** The signer holds it for `FEATURES_HOLD_MINUTES`, tells every Owner (the move, both fingerprints,
+   the modules), and any Owner may cancel it. The seal covers both fingerprints and the rotation's sha256. Then the
+   signer verifies the stored bytes **again** (`web` may write any row; it cannot forge the Mac's signature), refuses
+   `modules_changed` when the released modules differ from the list pinned on the request at confirm time, locks the
+   active key from the plan to the signature (refused `not_panel_key` if it changed), checks
+   the requester is still an active Owner with `features.sign` and a step-up fresh when asked, and signs the paired
+   file with the **active** key through the normal path (version `max(last + 1, now)`, 30 days, the support link).
+5. **Delivery** (`deployments.delivery`): a `FeatureDelivery` per server in service, naming the rotation; the tick
+   sends it once when the hold ends, an Owner may send it again (`features.deliver` step-up). The ssh-worker runs
+   `remote.rotate_features`: the literal `features rotate`, stdin = the rotation's bytes then the paired file's,
+   verbatim, no separator, then closed (`remote.actions.rotation_stdin` refuses any rotation the installer would not
+   split back byte for byte). Same pre-checks and one-job-per-server rule (`server_busy`) as every delivery; an
+   expired rotation is refused before connecting. While its rotation is under way the paired file goes only with it
+   (`features rotate`), never by `features install`; once the rotation is confirmed it is an ordinary file for the
+   client's other servers (below).
+6. **Confirm.** A server is confirmed only by exit 0 with `rotated` or `unchanged`, the rotation's sha256, the paired
+   file's version and sha256, `paired_status` installed or unchanged, and `new_fingerprint` the rotation's new key;
+   anything else with exit 0 is a mismatch (critical). When every server of the client in service confirmed it, the
+   rotation is `confirmed` (`features.mac_rotation_confirmed`): **this client trusts the panel's key**, and its later
+   files are signed and delivered as usual. Refused everywhere, or expired before every server confirmed: `failed`
+   (`features.mac_rotation_failed`); the servers keep the Mac key and their Mac-signed file, nothing goes OFF. A
+   result line whose `exit_code` is not the real exit status is `result_disagrees`. **Partly confirmed**: while the
+   rotation is valid an Owner may send it again (only to the servers that did not confirm it). At its expiry it
+   becomes `partial`: the paired file is `confirmed` for the servers that confirmed it (renewed as usual, never
+   pending again); the others (`deployments.delivery.on_mac_key`) keep the Mac key and their file, get no ordinary
+   file, and a new Mac rotation is accepted for the client and sent to them only (`delivery.targets`). One status set
+   (`fleet.models.DELIVERY_STATUSES`: provisioned, ready, maintenance) decides "in service" for both the delivery and
+   the signer's `servers_on_mac_key`. That second move's paired file carries the set the other servers run
+   (`signer.rotation_modules`), not every module: the panel-key servers' modules do not change, and the Mac-key
+   servers move to the client's set (shown to the Owner before confirming; it may differ from their Mac file's). Its
+   confirmation supersedes no file a server still runs, and its file then goes to the other servers as an ordinary
+   install (or is confirmed at once when they run a newer confirmed or delivered one). The renewal and its alerts are
+   timed by the earliest-expiring file a server actually runs (`running_expiry`, in the signer and the delivery). A
+   move waiting for the Mac-key servers never holds back the others' renewal, and a renewal signed during the move's
+   hold does not refuse the move (`file_pending` ignores it). A server still on the Mac key whose reported file has 10
+   days or fewer left raises a warning per server
+   (`features.mac_key_expiring`): only a new Mac rotation reaches it. The
+   health answer's `features.trusted_fingerprint` / `trust_source` is not read by the panel yet (deferred: the agent's
+   report does not carry it); the installer's result line is the confirmation.
+7. **`mac-retired` (Q4), the LAST step of deploy day.** The host command `features_key mac-retired <fingerprint>` is
+   refused (listing the clients) while any client that is not archived has a server (not archived or decommissioned,
+   in service or not yet) that never confirmed a panel-signed file, or a move under way. When it passes it is audited and the stored `external` key gets
+   `retired_at`: the panel then verifies nothing with it and accepts no rotation it signed. It stays a host command
+   (§6.4: run as root on the panel's server, so no step-up), never a screen; the panel never held the Mac key.
+
 ## 7. Threat model: what a panel compromise can do
 
 | Who or what is compromised | What they can do | What limits it |

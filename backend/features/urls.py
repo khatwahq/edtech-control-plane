@@ -19,6 +19,17 @@ urlpatterns = [
     path("clients/<uuid:pk>/features/sign/", views.ClientSignView.as_view(), name="features-client-sign"),
     path("clients/<uuid:pk>/features/requests/", views.ClientRequestsView.as_view(), name="features-client-requests"),
     path("clients/<uuid:pk>/features/files/", views.ClientFilesView.as_view(), name="features-client-files"),
+    # GAP 7: move a client from the Mac key to the panel's key (an Owner uploads the Mac-signed rotation)
+    path(
+        "clients/<uuid:pk>/features/mac-rotation/check/",
+        views.ClientMacRotationCheckView.as_view(),
+        name="features-client-mac-rotation-check",
+    ),
+    path(
+        "clients/<uuid:pk>/features/mac-rotation/",
+        views.ClientMacRotationView.as_view(),
+        name="features-client-mac-rotation",
+    ),
     path("features/requests/<uuid:pk>/", views.RequestDetailView.as_view(), name="features-request"),
     path("features/requests/<uuid:pk>/cancel/", views.RequestCancelView.as_view(), name="features-request-cancel"),
     # suspension (PR 3i): the state is read from deployments' /api/clients/<id>/suspension/

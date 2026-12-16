@@ -224,11 +224,12 @@ class ClientDeliveriesView(_FeaturesView):
         files = FeatureFile.objects.for_user(request.user, _features_reader(request.user)).filter(client=client)
         confirmed = files.filter(state=FeatureFile.State.CONFIRMED).order_by("-version").first()
         servers = delivery.in_service(client.pk).order_by("label")  # labels only, of a client the reader may see
+        stranded = delivery.on_mac_key(client.pk)  # GAP 7: still on the Mac key after a partly confirmed move
         return Response(
             {
                 "servers": [
                     {"id": str(server.pk), "label": server.label, "status": server.status,
-                     "reported": _reported(server.pk)}
+                     "reported": _reported(server.pk), "on_mac_key": server.pk in stranded}
                     for server in servers
                 ],
                 "confirmed": None
