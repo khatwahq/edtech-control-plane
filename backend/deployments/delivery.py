@@ -20,8 +20,21 @@ and the default worker's tick (``tick``): a renewal the signer signed (``renewal
 until it is confirmed: a new delivery of the same bytes, which an equal version makes a no-op on the server), and a file
 signed after its signing hold (``hold_release``, once; a suspend or un-suspend file then ``suspension_retry`` every
 hour until it is confirmed, PR 3i). A lost session ends as ``unknown`` and is never retried
-automatically, except by those hourly retries. A rotation's paired file is never delivered here: delivering a
-rotation file with its first new-key file in one call is not agreed with the platform (P-ROT Q7(b)).
+automatically, except by those hourly retries. A panel rotation's paired file (``RotationFile``) is never delivered
+here (P-ROT Q7(b)).
+
+**A Mac rotation** (GAP 7, design/signer.md §6.6): the paired file of a ``MacRotation`` goes only with its rotation,
+``features rotate`` with the rotation's bytes and then the paired file's on one stdin (``remote.rotate_features``;
+platform FEATURES_INSTALL.md "Delivery: the pair on one stdin"), so the server's features never go OFF in between. Its
+delivery is a ``FeatureDelivery`` with ``mac_rotation`` set: the same pre-checks, the same one-job-per-server rule,
+the same states. The tick sends it once when the signing hold ends (``hold_release``); an Owner may send it again
+(``manual``, ``features.sign``, step-up ``features.deliver``). It is confirmed only when the installer answers
+``rotated`` or ``unchanged`` for exactly those two byte strings (the rotation's sha256, the paired file's version and
+sha256) and names the rotation's new key (``map_rotate``). Once every server of the client in service confirmed it,
+the rotation is ``confirmed`` (``features.mac_rotation_confirmed``): the client's servers trust the panel's key. It is
+``failed`` when the paired file fails, or when it expires before every server confirmed it
+(``_fail_expired_rotations``).
+The Mac key itself is retired only by the Owner's separate host command (``features_key mac-retired``).
 
 **Pre-checks** (``check_delivery``, again in the ssh-worker before it connects): the client is not archived; the
 server is the client's and in service; its host key is pinned; no host hold; an ``edtech-ops`` key; no other active
@@ -78,7 +91,7 @@ from django.utils import timezone
 from accounts import services as accounts
 from accounts.models import StaffUser
 from audit import services as audit
-from features.models import FeatureFile, RotationFile, SigningRequest
+from features.models import FeatureFile, MacRotation, RotationFile, SigningRequest
 from fleet.models import CLIENT_READERS, SERVER_READERS, Client, Server
 from monitoring.models import ServerHealth
 from notifications import services as alerts
@@ -107,6 +120,9 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_VERSION = 2**63 - 1
 CANNOT_RECEIVE = "server_cannot_receive_features"
 CANNOT_RECEIVE_TEXT = "This server cannot receive features files yet: the platform's installer is not on it"
+CANNOT_ROTATE = "server_cannot_rotate"  # GAP 7: the dispatcher answers 126 to ``features rotate``
+CANNOT_ROTATE_TEXT = "This server cannot take a key rotation yet: its installer has no features rotate"
+NOT_SENT = (CANNOT_RECEIVE, CANNOT_ROTATE)  # the dispatcher refused the command: the installer never saw the file
 INSTALLER_REFUSED = "installer_refused"
 
 # --- times -----------------------------------------------------------------------------------------------------------
@@ -190,6 +206,83 @@ def map_install(exit_status: int | None, lost: bool, parsed: Result | None, *, v
     return Mapped(D.UNKNOWN, "result_disagrees", Severity.CRITICAL)
 
 
+# --- GAP 7: the result line of ``features rotate`` (platform FEATURES_INSTALL.md "Result line") ---------------------
+
+ROTATE_STATUSES = ("rotated", "unchanged", "refused")
+PAIRED_DONE = ("installed", "unchanged")
+FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class RotateResult:
+    status: str  # rotated, unchanged, refused; "" when the line names another status or is not a rotation's
+    version: int | None  # the paired file's
+    sha256: str  # the rotation file's
+    paired_sha256: str
+    paired_status: str  # installed, unchanged, refused, absent; "" otherwise
+    new_fingerprint: str
+    reason: str
+
+
+def _text(value, pattern) -> str:
+    return value if isinstance(value, str) and pattern.fullmatch(value) else ""
+
+
+def parse_rotate_result(lines: list[str]) -> RotateResult | None:
+    """The installer's one result line for ``features rotate`` (``"step": "features"``, ``"kind": "rotation"``),
+    checked field by field; None when there is no such line or more than one. Every other line is skipped, never kept.
+    Fingerprints only: the line never carries a key."""
+    found = []
+    for line in lines:
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("step") == RESULT_STEP:
+            found.append(data)
+    if len(found) != 1:
+        return None
+    data = found[0]
+    rotation = data.get("kind") == "rotation"
+    status = data.get("status") if rotation and data.get("status") in ROTATE_STATUSES else ""
+    version = data.get("version")
+    version = version if type(version) is int and 0 <= version <= MAX_VERSION else None
+    paired = data.get("paired_status")
+    paired = paired if paired in (*PAIRED_DONE, "refused", "absent") else ""
+    reason = data.get("reason")
+    if reason is None or reason == "":
+        reason = ""
+    elif not isinstance(reason, str) or not REASON.fullmatch(reason):
+        reason = "unreadable"
+    return RotateResult(
+        status, version, _text(data.get("sha256"), SHA256), _text(data.get("paired_sha256"), SHA256), paired,
+        _text(data.get("new_fingerprint"), FINGERPRINT), reason,
+    )  # fmt: skip
+
+
+def map_rotate(exit_status: int | None, lost: bool, parsed: RotateResult | None, *, version: int, sha256: str,
+               rotation_sha256: str, new_fingerprint: str) -> Mapped:  # fmt: skip
+    """The state of one ``features rotate``. Confirmed only for ``rotated`` or ``unchanged`` with exit 0, the rotation's
+    sha256, the paired file's version and sha256, the paired file installed (or already there) and the rotation's new
+    key; any other answer with exit 0 is a ``mismatch``. Never assumes success: anything unexpected is ``unknown``."""
+    if lost or exit_status is None:
+        return Mapped(D.UNKNOWN, "lost", Severity.CRITICAL)
+    if exit_status in (126,):
+        return Mapped(D.REFUSED, CANNOT_ROTATE, Severity.WARNING)
+    if parsed is None:
+        return Mapped(D.UNKNOWN, "no_result", Severity.CRITICAL)
+    if exit_status == 0 and parsed.status in ("rotated", "unchanged"):
+        same = (parsed.version, parsed.paired_sha256, parsed.sha256, parsed.new_fingerprint) == (
+            version, sha256, rotation_sha256, new_fingerprint,
+        )  # fmt: skip
+        if same and parsed.paired_status in PAIRED_DONE:
+            return Mapped(D.CONFIRMED, parsed.status, None)
+        return Mapped(D.FAILED, "mismatch", Severity.CRITICAL)
+    if exit_status != 0 and parsed.status in ("refused",):
+        return Mapped(D.REFUSED, INSTALLER_REFUSED, Severity.CRITICAL, parsed.reason or "unstated")
+    return Mapped(D.UNKNOWN, "result_disagrees", Severity.CRITICAL)
+
+
 # --- what the server reports (confirmation (2), optional) -------------------------------------------------------------
 
 
@@ -249,9 +342,17 @@ def in_service(client_id):
     return Server.objects.filter(client_id=client_id, archived_at__isnull=True, status__in=prechecks.IN_SERVICE)
 
 
-def check_file(file: FeatureFile) -> None:
+def mac_rotation_of(file: FeatureFile) -> MacRotation | None:
+    """GAP 7: the Mac rotation ``file`` is the paired file of (its signing request's), or None."""
+    # guard: unscoped-ok: whether the file is a Mac rotation's paired file (a system read)
+    return MacRotation.objects.filter(request_id=file.request_id).first()
+
+
+def check_file(file: FeatureFile, *, rotation: MacRotation | None = None) -> None:
     """The file a delivery may send (and the only one a server's report may confirm): the client's newest, not failed
-    or superseded, not expired, not a rotation's paired file."""
+    or superseded, not expired, not a panel rotation's paired file. GAP 7: a Mac rotation's paired file only with that
+    rotation (``rotation``), while it waits for its delivery and has not expired; a ``rotation`` never with another
+    file."""
     if file.state in (F.FAILED, F.SUPERSEDED):
         prechecks.refuse("file_not_current")
     # guard: unscoped-ok: the client's newest file version, for the delivery pre-check
@@ -263,6 +364,15 @@ def check_file(file: FeatureFile) -> None:
     # guard: unscoped-ok: whether the file is a rotation's paired file (never delivered here)
     if RotationFile.objects.filter(paired_file_id=file.pk).exists():
         prechecks.refuse("rotation_pair_not_deliverable")
+    pair = mac_rotation_of(file)
+    if pair is None and rotation is None:
+        return
+    if pair is None or rotation is None or pair.pk != rotation.pk:
+        prechecks.refuse("rotation_pair_needs_rotate")
+    if pair.state not in (MacRotation.State.SIGNED, MacRotation.State.DELIVERED):
+        prechecks.refuse("rotation_not_deliverable")
+    if pair.expires_at <= timezone.now():
+        prechecks.refuse("rotation_expired")  # the server would refuse it as expired
 
 
 def check_delivery(client: Client, server: Server, *, delivery: FeatureDelivery | None = None) -> None:
@@ -295,11 +405,13 @@ def _confirmed_on(file: FeatureFile) -> set:
 
 
 def _details(row: FeatureDelivery, file: FeatureFile, **extra) -> dict:
+    rotation = {"rotation_id": str(row.mac_rotation_id)} if row.mac_rotation_id else {}
     return {
         "delivery_id": str(row.pk),
         "file_id": str(file.pk),
         "server_id": str(row.server_id),
         "version": file.version,
+        **rotation,
         **extra,
     }
 
@@ -399,6 +511,7 @@ def _lock_file(pk) -> FeatureFile:
 
 
 def _create(file: FeatureFile, server: Server, trigger: str, *, actor=None, session=None, **fields) -> FeatureDelivery:
+    """One delivery row. A Mac rotation's paired file is always sent with its rotation (GAP 7): the row names it."""
     return FeatureDelivery.objects.create(  # guard: unscoped-ok: system write under the client and file locks
         file=file,
         client_id=file.client_id,
@@ -406,6 +519,7 @@ def _create(file: FeatureFile, server: Server, trigger: str, *, actor=None, sess
         trigger=trigger,
         requested_by=actor,
         requester_session=session,
+        mac_rotation=mac_rotation_of(file),
         **fields,
     )
 
@@ -413,6 +527,8 @@ def _create(file: FeatureFile, server: Server, trigger: str, *, actor=None, sess
 def _record_requested(row: FeatureDelivery, file: FeatureFile, *, actor=None, request=None, refusal: str = "") -> None:
     details = {"delivery_id": str(row.pk), "file_id": str(file.pk), "server_id": str(row.server_id),
                "version": file.version, "trigger": row.trigger}  # fmt: skip
+    if row.mac_rotation_id:
+        details["rotation_id"] = str(row.mac_rotation_id)
     if refusal:
         details["refusal"] = refusal
     audit.record(
@@ -438,7 +554,11 @@ def request(actor, file: FeatureFile, *, request=None) -> list[FeatureDelivery]:
             raise Forbidden("You need to be able to see clients and servers to deliver.", "reader_required")
         client = _lock_client(file.client_id)
         file = _lock_file(file.pk)
-        check_file(file)
+        pair = mac_rotation_of(file)
+        if pair is not None and not rbac.is_owner(actor):
+            # GAP 7 (owner answer Q1): sending a Mac rotation is an Owner's act
+            raise Forbidden("Only an Owner can send the move to the panel's key.", "owner_required")
+        check_file(file, rotation=pair)
         done = _confirmed_on(file)
         servers = list(in_service(client.pk).select_for_update(no_key=True).order_by("pk"))
         if not servers:
@@ -470,6 +590,7 @@ class Claim:
     delivery_id: object
     server_id: object
     file_id: object
+    rotation_id: object = None  # GAP 7: send with ``features rotate``, this rotation first
 
 
 def _lock(pk) -> FeatureDelivery | None:
@@ -517,7 +638,7 @@ def claim(delivery_id) -> Claim | None:
         refusal = _requester_refusal(row) if row.trigger == T.MANUAL else ""
         if not refusal:
             try:
-                check_file(file)
+                check_file(file, rotation=_rotation_row(row))
                 check_delivery(client, row.server, delivery=row)
             except CheckRefused as exc:
                 refusal = exc.code
@@ -526,7 +647,14 @@ def claim(delivery_id) -> Claim | None:
             return None
         row.state, row.started_at = D.RUNNING, timezone.now()
         row.save(update_fields=["state", "started_at", "updated_at"])
-        return Claim(row.pk, row.server_id, row.file_id)
+        return Claim(row.pk, row.server_id, row.file_id, row.mac_rotation_id)
+
+
+def _rotation_row(row: FeatureDelivery) -> MacRotation | None:
+    if not row.mac_rotation_id:
+        return None
+    # guard: unscoped-ok: the rotation the delivery names (a system read, under the client and file locks)
+    return MacRotation.objects.filter(pk=row.mac_rotation_id).first()
 
 
 def record(delivery_id, outcome, *, refusal: str = "") -> None:
@@ -543,6 +671,18 @@ def record(delivery_id, outcome, *, refusal: str = "") -> None:
             mapped = Mapped(D.REFUSED, refusal[:48], Severity.WARNING)
         elif outcome is None:
             mapped = Mapped(D.UNKNOWN, "worker_error", Severity.CRITICAL)
+        elif row.mac_rotation_id:
+            rotation = _rotation_row(row)
+            parsed = parse_rotate_result(outcome.lines)
+            mapped = map_rotate(
+                outcome.exit_status, outcome.lost, parsed, version=file.version, sha256=file.sha256,
+                rotation_sha256=rotation.sha256, new_fingerprint=rotation.new_fingerprint,
+            )  # fmt: skip
+            if parsed is not None:
+                row.reported_status = parsed.status
+                row.reported_version = parsed.version
+                row.reported_sha256 = parsed.paired_sha256
+                row.reported_fingerprint = parsed.new_fingerprint
         else:
             parsed = parse_result(outcome.lines)
             mapped = map_install(outcome.exit_status, outcome.lost, parsed, version=file.version, sha256=file.sha256)
@@ -564,14 +704,18 @@ def _finish(row: FeatureDelivery, file: FeatureFile, mapped: Mapped, *, outcome)
         row.confirmed_via = "installer"
     row.save()
     # the installer saw the file, or may have: anything but a refusal before it ran, the 126 and a task never started
-    reached = mapped.result not in (CANNOT_RECEIVE, "never_started") and (
+    reached = mapped.result not in (*NOT_SENT, "never_started") and (
         mapped.state in (D.CONFIRMED, D.FAILED, D.UNKNOWN) or mapped.result == INSTALLER_REFUSED
     )
     if reached and file.state == F.SIGNED:
         file.state = F.DELIVERED
         file.save(update_fields=["state", "updated_at"])
+    if reached and row.mac_rotation_id:
+        _rotation_reached(row.mac_rotation_id)
     if mapped.state != D.CONFIRMED:
         _fail_if_on_no_server(file)
+        if row.mac_rotation_id and file.state == F.FAILED:
+            _rotation_failed(row, file, cause="refused")
     alert = None
     if mapped.state != D.CONFIRMED:
         kind = MISMATCH_ALERT if mapped.result == "mismatch" else DELIVERY_ALERT
@@ -582,7 +726,8 @@ def _finish(row: FeatureDelivery, file: FeatureFile, mapped: Mapped, *, outcome)
         "features.file_delivered",
         _details(row, file, sha256=file.sha256, trigger=row.trigger, state=row.state, result=row.result,
                  installer_reason=row.installer_reason, reported_status=row.reported_status,
-                 reported_version=row.reported_version, exit_status=row.exit_status, lost=row.lost),
+                 reported_version=row.reported_version, exit_status=row.exit_status, lost=row.lost,
+                 **({"reported_fingerprint": row.reported_fingerprint} if row.mac_rotation_id else {})),
         outcome=audit.REFUSED if mapped.state == D.REFUSED else audit.SUCCESS,
         alert=alert if mapped.result != "mismatch" else None,
     )  # fmt: skip
@@ -617,7 +762,7 @@ def _may_hold(file: FeatureFile, server_id) -> bool:
     for state, result in rows:
         if state in (D.CONFIRMED, D.UNKNOWN, *FeatureDelivery.ACTIVE) or result in ("mismatch",):
             return True
-        if result in (INSTALLER_REFUSED, CANNOT_RECEIVE):
+        if result in (INSTALLER_REFUSED, *NOT_SENT):
             return False
     return False
 
@@ -639,6 +784,8 @@ def _fail_if_on_no_server(file: FeatureFile) -> None:
 
 def _alert_text(row: FeatureDelivery, file: FeatureFile, mapped: Mapped) -> str:
     where = f"server {row.server.label}"
+    if row.mac_rotation_id:
+        return _rotation_alert_text(where, file, mapped)
     if mapped.result == CANNOT_RECEIVE:
         return f"Features file version {file.version} not delivered to {where}. {CANNOT_RECEIVE_TEXT}."
     if mapped.result == "mismatch":
@@ -654,6 +801,50 @@ def _alert_text(row: FeatureDelivery, file: FeatureFile, mapped: Mapped) -> str:
             "retried automatically, except by the renewal's hourly retry."
         )
     return f"Features file version {file.version} not delivered to {where} ({mapped.result})."
+
+
+def _rotation_alert_text(where: str, file: FeatureFile, mapped: Mapped) -> str:
+    """GAP 7: the server still trusts the Mac key and runs its Mac-signed file; nothing went OFF."""
+    head = f"Move to the panel's key (features version {file.version}) not confirmed on {where}"
+    if mapped.result == CANNOT_ROTATE:
+        return f"{head}. {CANNOT_ROTATE_TEXT}."
+    if mapped.result == "mismatch":
+        return f"{head}: the installer reported another rotation, file or key. Check the server."
+    if mapped.result == INSTALLER_REFUSED:
+        return f"{head}: the installer refused it ({mapped.reason}). The server keeps the Mac key."
+    if mapped.state == D.UNKNOWN:
+        return f"{head}: the result is unknown ({mapped.result}). An Owner may send it again: it is a no-op if done."
+    return f"{head} ({mapped.result})."
+
+
+def _lock_rotation(rotation_id) -> MacRotation | None:
+    # guard: unscoped-ok: the rotation a delivery names, locked after its client and file
+    return MacRotation.objects.select_for_update(no_key=True, of=("self",)).filter(pk=rotation_id).first()
+
+
+def _rotation_reached(rotation_id) -> None:
+    rotation = _lock_rotation(rotation_id)
+    if rotation is not None and rotation.state in (MacRotation.State.SIGNED,):  # (a state, not a secret)
+        rotation.state = MacRotation.State.DELIVERED
+        rotation.save(update_fields=["state", "updated_at"])
+
+
+def _rotation_failed(row: FeatureDelivery, file: FeatureFile, *, cause: str) -> None:
+    """The rotation's paired file failed everywhere (or the rotation expired): ``failed``, audited, with the alert. The
+    servers that did not confirm it still trust the Mac key and run their Mac-signed file."""
+    rotation = _lock_rotation(row.mac_rotation_id)
+    if rotation is None or rotation.state not in MacRotation.OPEN:
+        return
+    rotation.state = MacRotation.State.FAILED
+    rotation.save(update_fields=["state", "updated_at"])
+    audit.record(
+        "features.mac_rotation_failed",
+        actor=audit.SYSTEM,
+        target_type="client",
+        target_id=file.client_id,
+        outcome=audit.REFUSED,
+        details={"rotation_id": str(rotation.pk), "file_id": str(file.pk), "cause": cause},
+    )
 
 
 def _confirm(row: FeatureDelivery, file: FeatureFile, *, via: str) -> None:
@@ -675,6 +866,16 @@ def _confirm(row: FeatureDelivery, file: FeatureFile, *, via: str) -> None:
         file.state = F.DELIVERED
         file.save(update_fields=["state", "updated_at"])
     _event(row, "features.file_confirmed", _details(row, file, via=via, file_state=file.state))
+    if whole and row.mac_rotation_id:
+        rotation = _lock_rotation(row.mac_rotation_id)
+        if rotation is not None and rotation.state in MacRotation.OPEN:
+            # every server of the client in service runs the paired file, so each one trusts the panel's key
+            rotation.state, rotation.confirmed_at = MacRotation.State.CONFIRMED, timezone.now()
+            rotation.save(update_fields=["state", "confirmed_at", "updated_at"])
+            _event(row, "features.mac_rotation_confirmed", {
+                "rotation_id": str(rotation.pk), "file_id": str(file.pk), "new_fingerprint": rotation.new_fingerprint,
+                "servers": len(servers),
+            })  # fmt: skip
     if whole and file.request.kind in (SigningRequest.Kind.RENEWAL,):
         _event(row, "features.file_renewed", _details(row, file, expires_at=file.expires_at.isoformat()))
 
@@ -826,6 +1027,8 @@ def _record_event(row: DeliveryEvent, client_id) -> None:
         audit.record("features.file_renewed", **common)
     elif row.action in (DeliveryEvent.Action.RENEWAL_FAILED,):
         audit.record("features.renewal_failed", **common)
+    elif row.action in (DeliveryEvent.Action.MAC_ROTATION_CONFIRMED,):
+        audit.record("features.mac_rotation_confirmed", **common)
     else:
         raise ValueError(f"unknown delivery event {row.action!r}")
 
@@ -928,6 +1131,42 @@ def _fail_expired(now) -> None:
             )
 
 
+def _fail_expired_rotations(now) -> None:
+    """GAP 7: a Mac rotation past its ``expires_at`` that not every server confirmed can never be delivered again (the
+    installer refuses it ``expired``): ``failed``, audited. Its paired file fails too when no server confirmed it. Not
+    while a delivery of it is queued or running; the next tick decides once that one ended."""
+    # guard: unscoped-ok: system sweep over Mac rotations past their expiry still waiting
+    due = MacRotation.objects.filter(state__in=(MacRotation.State.SIGNED, MacRotation.State.DELIVERED),
+                                     expires_at__lte=now)  # fmt: skip
+    for pk, client_id, request_id in list(due.values_list("pk", "client_id", "request_id")[:200]):
+        # guard: unscoped-ok: the paired file of the rotation (its id never changes)
+        file_id = FeatureFile.objects.filter(request_id=request_id).values_list("pk", flat=True).first()
+        if file_id is None:
+            continue
+        with transaction.atomic():
+            _lock_client(client_id)
+            file = _lock_file(file_id)
+            # guard: unscoped-ok: whether a delivery of the rotation is still under way
+            if FeatureDelivery.objects.filter(mac_rotation_id=pk, state__in=FeatureDelivery.ACTIVE).exists():
+                continue
+            rotation = _lock_rotation(pk)
+            if rotation is None or rotation.state not in (MacRotation.State.SIGNED, MacRotation.State.DELIVERED):
+                continue
+            if file.state in (F.SIGNED, F.DELIVERED) and not _confirmed_on(file):
+                file.state = F.FAILED
+                file.save(update_fields=["state", "updated_at"])
+            rotation.state = MacRotation.State.FAILED
+            rotation.save(update_fields=["state", "updated_at"])
+            audit.record(
+                "features.mac_rotation_failed",
+                actor=audit.SYSTEM,
+                target_type="client",
+                target_id=client_id,
+                outcome=audit.REFUSED,
+                details={"rotation_id": str(pk), "file_id": str(file.pk), "cause": "expired"},
+            )
+
+
 def _mismatched(file: FeatureFile, server_id) -> bool:
     # guard: unscoped-ok: whether this server's installer ever reported another file for this one (a system read)
     return FeatureDelivery.objects.filter(file=file, server_id=server_id, result="mismatch").exists()
@@ -980,7 +1219,7 @@ def _deliver_automatically(now) -> None:
                 client = _lock_client(candidate.client_id)
                 file = _lock_file(candidate.pk)
                 try:
-                    check_file(file)
+                    check_file(file, rotation=mac_rotation_of(file))
                 except CheckRefused:
                     continue  # a newer file exists, or it failed meanwhile: nothing to deliver
                 renewal = file.request.kind in (SigningRequest.Kind.RENEWAL,)
@@ -1087,6 +1326,7 @@ def tick(now=None) -> None:
         _first_gated_orphans,
         _settle_from_reports,
         _fail_expired,
+        _fail_expired_rotations,
         _deliver_automatically,
         _renewal_alerts,
     )

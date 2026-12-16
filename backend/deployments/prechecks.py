@@ -59,7 +59,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from features import services as features
-from features.models import FeatureFile, RotationFile, SigningKey
+from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
@@ -92,6 +92,11 @@ _MESSAGES = {
     "nothing_to_deliver": "Every server of this client in service has confirmed this file already.",
     "file_not_current": "Only the client's newest signed file can be delivered, and not one that failed.",
     "rotation_pair_not_deliverable": "This file goes with a key rotation, and delivering a rotation is not built yet.",
+    # GAP 7: a Mac rotation's paired file goes only with its rotation, by features rotate
+    "rotation_pair_needs_rotate": "This file goes with the move to the panel's key: it is sent only together with its "
+    "rotation file.",
+    "rotation_not_deliverable": "This key move is not waiting for its delivery: it was confirmed, failed or cancelled.",
+    "rotation_expired": "The Mac-signed rotation has expired: sign a new one on the Mac and upload it.",
     "no_server": "This client has no server in service to deliver to.",
     "server_has_no_release": "This server has never run a release, so its installer cannot verify a features file. "
     "Its first deploy ships the file (an Owner's first deploy with features file).",
@@ -274,14 +279,17 @@ def fresh_server(server: Server) -> bool:
 
 def shippable_file(client: Client) -> FeatureFile | None:
     """The file a first gated deploy may ship (§4 step 1): the client's newest ``FeatureFile``, ``signed`` or
-    ``delivered``, not a rotation's paired file, without ``suspended_mode``, signed by the active key, with 10 or more
-    days left. None otherwise. Read only."""
+    ``delivered``, not a rotation's paired file (nor a Mac rotation's, GAP 7), without ``suspended_mode``, signed by
+    the active key, with 10 or more days left. None otherwise. Read only."""
     # guard: unscoped-ok: a system read of the client's newest file, for the first gated deploy's pre-check
     newest = FeatureFile.objects.filter(client_id=client.pk).order_by("-version").first()
     if newest is None or newest.state not in (FeatureFile.State.SIGNED, FeatureFile.State.DELIVERED):
         return None
     # guard: unscoped-ok: whether the file is a rotation's paired file (never shipped)
     if RotationFile.objects.filter(paired_file_id=newest.pk).exists():
+        return None
+    # guard: unscoped-ok: GAP 7: a Mac rotation's paired file goes only with its rotation (features rotate)
+    if MacRotation.objects.filter(request_id=newest.request_id).exists():
         return None
     if "suspended_mode" in (newest.enabled or []):
         return None

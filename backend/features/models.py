@@ -10,7 +10,8 @@ the set installed on any server: nothing signs or delivers it yet (PRs 3d and 3h
 chosen at that moment, so a later edit of the package shows the client as being on an older version instead of
 changing what was chosen. A client has at most one row; the first choice is made on version 0 (no row yet).
 
-``SigningKey``, ``SigningRequest``, ``FeatureFile``, ``RotationFile``, ``FeaturesHold`` and ``SignEvent``: the signer
+``SigningKey``, ``SigningRequest``, ``FeatureFile``, ``RotationFile``, ``MacRotation``, ``FeaturesHold`` and
+``SignEvent``: the signer
 (design/signer.md).
 ``SigningKey`` is the one model of this app the credential guard allows by name: its private part is stored only
 encrypted with ``SIGN_KEK`` (``features.signer``, the only module that reads ``SIGN_KEK``).
@@ -158,6 +159,9 @@ class SigningRequest(BaseModel):
         ROTATION = "rotation"
         SUSPEND = "suspend"
         UNSUSPEND = "unsuspend"
+        # GAP 7: the paired file of a Mac-signed rotation an Owner uploaded (``MacRotation``): every released module
+        # ON, signed by the active key after the hold, delivered with the rotation by ``features rotate``
+        MAC_ROTATION = "mac_rotation"
 
     class State(models.TextChoices):
         PENDING = "pending"  # queued; the signer has not decided yet
@@ -167,7 +171,7 @@ class SigningRequest(BaseModel):
         CANCELLED = "cancelled"
 
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
-    kind = models.CharField(max_length=10, choices=Kind.choices)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
     features = models.JSONField(default=list)  # the set asked for (catalog keys; a renewal's comes from its base)
     package = models.ForeignKey(Package, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     package_version = models.PositiveIntegerField(null=True, blank=True)
@@ -294,6 +298,71 @@ class RotationFile(BaseModel):
             models.CheckConstraint(
                 condition=Q(issued_at__lte=models.F("not_before")) & Q(not_before__lt=models.F("expires_at")),
                 name="features_rotation_times_in_order",
+            ),
+        ]
+
+
+class MacRotation(BaseModel):
+    """GAP 7 (design/signer.md §6.4, §6.6): a key rotation the owner signed **on his Mac** with his old key (the
+    platform's ``features_sign.py sign --rotation=<the panel's active public key>``), moving one client's servers from
+    the Mac key to the panel's ``active`` key. An Owner uploads it on the client's Features file screen (the one screen
+    exception, owner answer Q1): ``web`` verifies it before it is stored (``features.signer.verify_mac_rotation``:
+    signed by the stored ``external`` key, its new key the panel's active key, this client, not expired, never stored
+    before) and stores it byte for byte with its ``request``, a ``mac_rotation`` signing request. After the request's
+    hold the signer verifies the bytes again and signs the paired file (every released module ON) with the active key;
+    the delivery engine then sends both on one stdin with ``features rotate`` to every server of the client
+    (``deployments.delivery``), so the features never go OFF between the new trust and the first new-key file.
+
+    The content is public (a signature, never a key). ``state`` is ``held`` until the signer decides, ``signed`` (the
+    paired file exists), ``delivered`` once an installer saw the pair, ``confirmed`` once every server of the client in
+    service confirmed it (the client's servers then trust the panel's key), ``failed`` (refused everywhere, or expired
+    before every server confirmed it), ``refused`` (the signer refused the request) or ``cancelled`` (an Owner cancelled
+    the request during its hold)."""
+
+    class State(models.TextChoices):
+        HELD = "held"
+        SIGNED = "signed"
+        DELIVERED = "delivered"
+        CONFIRMED = "confirmed"
+        FAILED = "failed"
+        REFUSED = "refused"
+        CANCELLED = "cancelled"
+
+    OPEN = (State.HELD, State.SIGNED, State.DELIVERED)
+    # a row in these states keeps its bytes from being stored again (the reuse rule): only a cancelled or refused upload
+    # (nothing was ever sent) may be uploaded again
+    USED = (State.HELD, State.SIGNED, State.DELIVERED, State.CONFIRMED, State.FAILED)
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    request = models.OneToOneField(SigningRequest, on_delete=models.PROTECT, related_name="mac_rotation")
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    old_fingerprint = models.CharField(max_length=71)  # the Mac key that signed it (an ``external`` key)
+    new_fingerprint = models.CharField(max_length=71)  # the panel's active key when it was uploaded
+    issued_at = models.DateTimeField()
+    not_before = models.DateTimeField()
+    expires_at = models.DateTimeField()  # at most 7 days after issued_at
+    content = models.BinaryField(max_length=65536)
+    sha256 = models.CharField(max_length=64)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.HELD)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client"],
+                condition=Q(state__in=["held", "signed", "delivered"]),
+                name="features_one_open_mac_rotation",
+            ),
+            models.UniqueConstraint(
+                fields=["sha256"],
+                condition=Q(state__in=["held", "signed", "delivered", "confirmed", "failed"]),
+                name="features_mac_rotation_used_once",
+            ),
+            models.CheckConstraint(
+                condition=~Q(old_fingerprint=models.F("new_fingerprint")), name="features_mac_rotation_new_key_differs"
             ),
         ]
 

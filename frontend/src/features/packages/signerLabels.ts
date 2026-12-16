@@ -7,6 +7,7 @@ export const KIND_LABELS: Record<RequestKind, string> = {
   rotation: "Key rotation",
   suspend: "Suspend",
   unsuspend: "Un-suspend",
+  mac_rotation: "Move to the panel's key",
 };
 
 /** "sha256:3f9a1c2b4d5e…": the start of a key fingerprint (the whole one is in its title, on hover). */

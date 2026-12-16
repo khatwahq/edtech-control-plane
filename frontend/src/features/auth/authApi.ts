@@ -116,6 +116,7 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",
   "deploy.first_gated": "Deploy a fresh server for the first time with its features file",
   "features.deliver": "Deliver a features file to a client's servers",
+  "features.mac_rotation": "Move a client from the Mac key to the panel's key",
   "finance.contract": "Record a client's contract, a new contract version or its end",
   "finance.settings": "Change the finance settings",
   "finance.invoice": "Issue, void or adjust an invoice, or issue a credit note",

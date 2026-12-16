@@ -23,6 +23,7 @@ import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
 import { deliveryText, refusalText } from "./refusals";
 import { fileStateLabel } from "./fileStateLabel";
+import { MacRotationDialog, MacRotationStatus } from "./MacRotation";
 import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
 import {
   type Deliveries,
@@ -35,6 +36,7 @@ import {
   useDeliverFileMutation,
   useGetDeliveriesQuery,
   useGetFeatureFilesQuery,
+  useGetMacRotationsQuery,
   useGetSignableQuery,
   useGetSigningRequestsQuery,
   useSignFeaturesMutation,
@@ -183,6 +185,7 @@ function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined):
   if (row.kind === "suspend") return "Suspends the client: the file switches the platform to suspended mode.";
   if (row.kind === "unsuspend") return "Un-suspends the client: the file switches suspended mode off.";
   if (row.kind === "rotation") return "Rotates the signing key the client's server trusts.";
+  if (row.kind === "mac_rotation") return "Moves the client from the Mac key to the panel's key, with every module ON.";
   if (row.removed?.length) {
     return <span className="inline-flex flex-wrap items-center gap-1.5">Removes <FeatureBadges catalog={catalog} features={row.removed} /></span>;
   }
@@ -369,10 +372,14 @@ function Reported({ server }: { server: DeliveryServer }) {
   );
 }
 
-/** The newest file the Deliver button may send: signed or delivered, not a rotation's, not yet confirmed everywhere. */
-function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined): { file: FeatureFile; servers: DeliveryServer[] } | undefined {
+/**
+ * The newest file the Deliver button may send: signed or delivered, not a rotation's, not yet confirmed everywhere. A
+ * Mac rotation's file (GAP 7) goes with its rotation, and only an Owner sends it by hand.
+ */
+function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined, owner: boolean): { file: FeatureFile; servers: DeliveryServer[] } | undefined {
   const newest = [...files].sort((a, b) => b.version - a.version)[0];
   if (!newest || newest.rotation || !["signed", "delivered"].includes(newest.state) || !deliveries) return undefined;
+  if (newest.mac_rotation && !owner) return undefined;
   const servers = deliveries.servers;
   const open = servers.filter((server) => deliveriesOf(deliveries, newest.id, server.id)[0]?.state !== "confirmed");
   const busy = servers.some((server) => ["queued", "running"].includes(deliveriesOf(deliveries, newest.id, server.id)[0]?.state ?? ""));
@@ -465,6 +472,7 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
             The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
             the signature and the version itself, installs the file and answers with one result line. You will be asked
             for a fresh code from your authenticator app.
+            {file.mac_rotation && " This file goes with the move to the panel's key: the Mac-signed rotation is sent with it."}
           </DialogDescription>
           <ul className="space-y-1 text-sm" aria-label="Servers">
             {servers.map((server) => <li key={server.id}><span className="font-medium">{server.label}</span></li>)}
@@ -539,14 +547,28 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
   useEffect(() => setPoll(undecided || delivering ? POLL_MS : 0), [undecided, delivering]);
   const requestCols = useMemo(() => requestColumns(new Date()), [requests.currentData]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileCols = useMemo(() => fileColumns(new Date(), deliveries.currentData), [files.currentData, deliveries.currentData]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toDeliver = canSign && !archived ? deliverable(files.currentData?.results ?? [], deliveries.currentData) : undefined;
+  const owner = isOwner(me);
+  const toDeliver = canSign && !archived ? deliverable(files.currentData?.results ?? [], deliveries.currentData, owner) : undefined;
+  const rotations = useGetMacRotationsQuery(clientId, { pollingInterval: poll }).currentData?.results ?? [];
+  const rotation = rotations[0];
+  const shownRotation = rotation && rotation.state !== "cancelled" ? rotation : undefined;
+  // GAP 7: an Owner with features.sign may move a client still on the Mac key (the server checks it all again)
+  // (hidden once a panel-signed file was confirmed: those servers trust the panel's key already)
+  const onPanelKey = (files.currentData?.results ?? []).some((file) => ["confirmed", "superseded"].includes(file.state));
+  const canMove = owner && canSign && !archived && !onPanelKey && files.currentData !== undefined
+    && !rotations.some((row) => ["held", "signed", "delivered", "confirmed"].includes(row.state));
   const latest = rows[0];
   const held = rows.filter((row) => row.state === "held");
   return (
     <section aria-labelledby="features-file-heading" className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="features-file-heading" className="text-base font-semibold">Features file</h3>
-        {canSign && !archived && <div className="ms-auto"><SignDialog clientId={clientId} clientName={clientName} catalog={catalog} /></div>}
+        {canSign && !archived && (
+          <div className="ms-auto flex flex-wrap gap-2">
+            {canMove && <MacRotationDialog clientId={clientId} clientName={clientName} catalog={catalog} />}
+            <SignDialog clientId={clientId} clientName={clientName} catalog={catalog} />
+          </div>
+        )}
       </div>
       <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
@@ -560,6 +582,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
       ) : deliveries.currentData ? (
         <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
       ) : null}
+      {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries.currentData} />}
       {requests.error ? (
         <QueryError title="Could not load the signing requests" error={requests.error} retry={requests.refetch} />
       ) : !requests.currentData ? <Spinner /> : (

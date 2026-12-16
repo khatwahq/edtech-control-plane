@@ -10,7 +10,7 @@ from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
 
-from .models import FeatureFile, Package, SigningRequest
+from .models import FeatureFile, MacRotation, Package, SigningRequest
 
 
 class ClosedSerializer(serializers.Serializer):
@@ -140,6 +140,7 @@ class SigningRequestSerializer(StrictModelSerializer):
 class FeatureFileSerializer(StrictModelSerializer):
     package_name = serializers.SerializerMethodField()  # the files list shows the package by name
     rotation = serializers.SerializerMethodField()  # a rotation's paired file: never delivered by the Deliver button
+    mac_rotation = serializers.SerializerMethodField()  # GAP 7: the Mac rotation it goes with (Deliver sends both)
     # whether the signed payload carries the client's support WhatsApp link: yes or no, never the link
     support_link_included = serializers.BooleanField(read_only=True)
 
@@ -160,6 +161,7 @@ class FeatureFileSerializer(StrictModelSerializer):
             "state",
             "signer_fingerprint",
             "rotation",
+            "mac_rotation",
             "support_link_included",
             "created_at",
         ]
@@ -170,3 +172,59 @@ class FeatureFileSerializer(StrictModelSerializer):
 
     def get_rotation(self, row) -> bool:
         return row.request.kind in (SigningRequest.Kind.ROTATION,)
+
+    def get_mac_rotation(self, row) -> str | None:
+        if row.request.kind not in (SigningRequest.Kind.MAC_ROTATION,):
+            return None
+        # guard: unscoped-ok: the rotation of a file the reader may already see (its id only)
+        found = MacRotation.objects.filter(request_id=row.request_id).values_list("pk", flat=True).first()
+        return str(found) if found else None
+
+
+# --- GAP 7: a rotation the owner signed on his Mac (design/signer.md §6.6) -------------------------------------------
+
+# The upload is the file's text, sent unchanged: never trimmed (its bytes are what the servers verify and hash).
+_ROTATION_TEXT = {"trim_whitespace": False, "max_length": 262_144}  # the service refuses more than 65 536 bytes
+
+
+class MacRotationCheckSerializer(ClosedSerializer):
+    rotation = serializers.CharField(**_ROTATION_TEXT)
+
+
+class MacRotationRequestSerializer(ClosedSerializer):
+    rotation = serializers.CharField(**_ROTATION_TEXT)
+    reason = serializers.CharField(max_length=500)
+
+
+class MacRotationSerializer(StrictModelSerializer):
+    """An uploaded Mac rotation: what it says, its state and its paired file. Never its bytes (decision 22)."""
+
+    uploaded_by = serializers.SerializerMethodField()
+    file = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MacRotation
+        fields = [
+            "id",
+            "client",
+            "request",
+            "file",
+            "uploaded_by",
+            "old_fingerprint",
+            "new_fingerprint",
+            "issued_at",
+            "expires_at",
+            "sha256",
+            "state",
+            "confirmed_at",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_uploaded_by(self, row) -> str:
+        return row.uploaded_by.email
+
+    def get_file(self, row) -> str | None:
+        # guard: unscoped-ok: the paired file of a rotation the reader may already see (its id only)
+        found = FeatureFile.objects.filter(request_id=row.request_id).values_list("pk", flat=True).first()
+        return str(found) if found else None

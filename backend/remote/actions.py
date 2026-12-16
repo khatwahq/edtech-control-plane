@@ -10,6 +10,8 @@ the result is checked again against the form the server accepts, so a bug in one
 - ``features install``: the literal, with no argument (design/phase-3.md §3.6, PR 3h). The signed features file goes on
   stdin, at most ``FEATURES_STDIN_MAX`` bytes. A dispatcher that does not know it answers 126 (every server today: the
   platform has not shipped the installer, §7.1 item 3).
+- ``features rotate``: the literal, with no argument (GAP 7; platform FEATURES_INSTALL.md "Key rotation"). On stdin a
+  Mac-signed rotation file, then its paired features file, verbatim, with no separator (``rotation_stdin``).
 """
 
 from __future__ import annotations
@@ -36,6 +38,8 @@ BOOTSTRAP_FORM = re.compile(
 FEATURES_INSTALL = "features install"
 FEATURES_INSTALL_FORM = re.compile(r"features install")  # the second check: exactly the literal, nothing after it
 FEATURES_STDIN_MAX = 65_536  # the platform's limit for a features file (design/phase-3.md §3.1)
+FEATURES_ROTATE = "features rotate"
+FEATURES_ROTATE_FORM = re.compile(r"features rotate")  # the second check: exactly the literal, nothing after it
 
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
@@ -48,6 +52,7 @@ class RemoteAction(models.TextChoices):
     DRY_RUN = "dry_run"
     BOOTSTRAP = "bootstrap"
     INSTALL_FEATURES = "install_features"
+    FEATURES_ROTATE = "rotate_features"  # GAP 7: a Mac rotation and its paired file, one stdin
 
 
 class BootstrapMode(models.TextChoices):
@@ -129,3 +134,27 @@ def check_features_stdin(value) -> bytes:
     if not isinstance(value, bytes) or not 0 < len(value) <= FEATURES_STDIN_MAX:
         raise InvalidArgument("features file")
     return value
+
+
+def features_rotate_command() -> str:
+    """``features rotate``: no argument at all (the platform's sudoers entry allows exactly ``rotate``; the root-only
+    ``--without-paired-file`` can never be sent)."""
+    command = FEATURES_ROTATE
+    if not FEATURES_ROTATE_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def rotation_stdin(rotation, paired) -> bytes:
+    """The stdin of ``features rotate``, exactly as the platform's framing contract says (FEATURES_INSTALL.md
+    "Delivery: the pair on one stdin"): the rotation file's bytes, then the paired file's bytes, verbatim, with no
+    separator; each part 1 to 65 536 bytes. The installer splits after the FIRST line that is exactly ``}``, so the
+    rotation must end with that line and its newline and have no earlier one; then the split gives back both parts byte
+    for byte. Anything else is refused here, never sent."""
+    for part in (rotation, paired):
+        if not isinstance(part, bytes) or not 0 < len(part) <= FEATURES_STDIN_MAX:
+            raise InvalidArgument("features file")
+    lines = rotation[:-1].split(b"\n") if rotation.endswith(b"\n") else []
+    if b"}" not in lines or lines.index(b"}") != len(lines) - 1:
+        raise InvalidArgument("rotation framing")
+    return rotation + paired
