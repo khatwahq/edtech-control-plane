@@ -226,7 +226,11 @@ def test_the_email_carries_no_untrusted_text_in_its_subject_or_body(manager):
     assert _invite(manager, "plain@example.test", name=name).status_code == 201
     (message,) = _invitations()
     assert "Mallory" not in message.body and "<b>" not in message.body and "Bcc" not in message.body
-    assert manager.user.email not in message.body and not message.alternatives
+    assert manager.user.email not in message.body
+    # the HTML part is the layout around the same text (core/email.py): no untrusted text there either
+    ((html, kind),) = message.alternatives
+    assert kind == "text/html" and "Mallory" not in html and "<b>" not in html and "Bcc" not in html
+    assert manager.user.email not in html
     assert message.to == ["plain@example.test"] and not message.bcc and not message.cc
     assert message.extra_headers == {}
 

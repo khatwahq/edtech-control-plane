@@ -1128,8 +1128,9 @@ def accept_invitation(token: str, email: str, new_password: str, request) -> Use
 
 
 def send_invitation(user: StaffUser, url: str, *, again: bool = False) -> None:
-    """The invitation email: fixed subject, plain text, and the one-time link as its only secret. No name, inviter or
-    other free text from a request is put in it. Called after the commit that made the link."""
+    """The invitation email: fixed subject, plain text (with the panel's HTML layout as the alternative, the link as its
+    button: core/email.py), and the one-time link as its only secret. No name, inviter or other free text from a
+    request is put in it. Called after the commit that made the link."""
     notify.email_user(
         user,
         "You are invited to the control plane",

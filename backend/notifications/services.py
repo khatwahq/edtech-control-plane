@@ -39,12 +39,13 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.core.mail import EmailMultiAlternatives, send_mail
+from django.core.mail import EmailMultiAlternatives
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from accounts.models import StaffUser
 from audit import services as audit
+from core.email import staff_html
 from core.querysets import ALL
 from rbac import services as rbac
 
@@ -444,7 +445,11 @@ def _send(row: Notification) -> None:
             raise ChannelError(exc.code) from None
         return
     try:
-        send_mail(f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email])
+        message = EmailMultiAlternatives(
+            f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
+        )
+        message.attach_alternative(staff_html(row.subject, row.body), "text/html")  # the layout (core/email.py)
+        message.send()
     except Exception:  # an SMTP outage, a refused address: the error text may quote the server; dropped
         raise ChannelError(_E.SMTP) from None
 

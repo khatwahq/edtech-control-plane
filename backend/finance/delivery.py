@@ -40,10 +40,10 @@ from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
-from django.utils.html import escape
 
 from accounts import services as accounts
 from audit import services as audit
+from core.email import document_html
 from fleet.models import CLIENT_READERS, ClientContact
 from notifications import services as mail
 from rbac import services as rbac
@@ -110,38 +110,10 @@ def in_words(text: str) -> str:
     return _ISO_DAY.sub(word, text)
 
 
-def _rows_html(rows: list[tuple[str, str]], *, strong_last: bool = False) -> str:
-    cells = []
-    for index, (label, value) in enumerate(rows):
-        weight = "font-weight:bold;" if strong_last and index == len(rows) - 1 else ""
-        cells.append(
-            f'<tr><td style="padding:6px 12px 6px 0;border-bottom:1px solid #e5e7eb;{weight}">{escape(label)}</td>'
-            f'<td style="padding:6px 0;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap;{weight}">'
-            f"{escape(value)}</td></tr>"
-        )
-    table = '<table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px">'
-    return table + "".join(cells) + "</table>"
-
-
-def _page(title: str, facts: list[tuple[str, str]], body_html: str, closing: str) -> str:
-    """A whole HTML document: inline styles only, no image, no link, no script, nothing fetched from anywhere."""
-    fact_rows = "".join(
-        f'<tr><td style="padding:2px 12px 2px 0;color:#6b7280">{escape(label)}</td><td style="padding:2px 0">'
-        f"{escape(value)}</td></tr>"
-        for label, value in facts
-    )
-    return (
-        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-        f"<title>{escape(title)}</title></head>"
-        '<body style="margin:0;padding:24px;background:#ffffff;color:#111827;'
-        'font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">'
-        '<div style="max-width:640px;margin:0 auto">'
-        f'<h1 style="font-size:20px;margin:0 0 16px">{escape(title)}</h1>'
-        f'<table role="presentation" style="border-collapse:collapse;margin-bottom:20px">{fact_rows}</table>'
-        f"{body_html}"
-        f'<p style="margin:20px 0 0;color:#374151">{escape(closing)}</p>'
-        "</div></body></html>"
-    )
+def _page(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]], closing: str, company: str) -> str:
+    """A whole HTML document in the panel's email layout (core/email.py ``document_html``): inline styles only, no
+    image, no link, no script, nothing fetched from anywhere."""
+    return document_html(title, facts, rows, closing, sender=company)
 
 
 def _text(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]], closing: str) -> str:
@@ -173,7 +145,7 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
     return Email(
         subject=f"Invoice {number} from {company}",
         text=_text(title, facts, rows, closing),
-        html=_page(title, facts, _rows_html(rows, strong_last=True), closing),
+        html=_page(title, facts, rows, closing, company),
     )
 
 
@@ -195,7 +167,7 @@ def render_credit_note(snapshot_text: str, company: str) -> Email:
     return Email(
         subject=f"Credit note {number} from {company}",
         text=_text(title, facts, rows, closing),
-        html=_page(title, facts, _rows_html(rows, strong_last=True), closing),
+        html=_page(title, facts, rows, closing, company),
     )
 
 

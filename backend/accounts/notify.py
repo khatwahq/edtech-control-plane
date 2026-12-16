@@ -17,7 +17,9 @@ from __future__ import annotations
 import logging
 
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives
+
+from core.email import staff_html
 
 from .models import StaffUser
 
@@ -25,9 +27,12 @@ logger = logging.getLogger("accounts.notify")
 
 
 def email_user(user: StaffUser, subject: str, body: str) -> bool:
-    """True once the mail backend accepted the message."""
+    """True once the mail backend accepted the message. Plain text (``body`` as written) with the panel's HTML layout
+    as the alternative (core/email.py)."""
     try:
-        send_mail(f"[Control Plane] {subject}", body, settings.DEFAULT_FROM_EMAIL, [user.email])
+        message = EmailMultiAlternatives(f"[Control Plane] {subject}", body, settings.DEFAULT_FROM_EMAIL, [user.email])
+        message.attach_alternative(staff_html(subject, body), "text/html")
+        message.send()
     except Exception:  # an email outage must not break a login or a recovery; it is logged without the body
         logger.error("email to user %s failed: %s", user.pk, subject)
         return False
