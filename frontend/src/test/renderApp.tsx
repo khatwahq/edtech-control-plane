@@ -4,6 +4,7 @@ import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
 
 import { routes } from "@/app/router";
+import { PreferencesProvider } from "@/i18n";
 import { StepUpDialog } from "@/features/auth/StepUpDialog";
 import { api, type Me } from "@/lib/api/api";
 
@@ -27,8 +28,10 @@ export function renderApp(path: string, me: Me, handler: Handler = () => undefin
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <Provider store={store}>
-      <RouterProvider router={router} />
-      <StepUpDialog />
+      <PreferencesProvider>
+        <RouterProvider router={router} />
+        <StepUpDialog />
+      </PreferencesProvider>
     </Provider>,
   );
   return { router, fetch, store };

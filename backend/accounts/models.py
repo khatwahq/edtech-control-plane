@@ -65,6 +65,13 @@ class StaffUser(AbstractBaseUser, BaseModel):
     # the version it was made on (409 otherwise). Written only by rbac, under this row's lock.
     roles_version = models.PositiveIntegerField(default=1)
 
+    # Display preferences, the user's own (DS-1). Empty = follow the browser (language) or the system (theme); the API
+    # shows it as null. Last write wins: they are not a shared record, so there is no version to check.
+    LANGUAGES = ("ar", "en")
+    THEMES = ("light", "dark")
+    language = models.CharField(max_length=2, blank=True, default="")
+    theme = models.CharField(max_length=5, blank=True, default="")
+
     USERNAME_FIELD = "email"
     EMAIL_FIELD = "email"
     REQUIRED_FIELDS = ["name"]

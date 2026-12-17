@@ -1453,3 +1453,17 @@ def notify_owners(subject: str, body: str, *, exclude: StaffUser | None = None) 
 
 def alert_telegram(severity: str, text: str) -> None:
     notify.telegram(severity, text)
+
+
+def set_preferences(user: StaffUser, changes: dict, request=None) -> None:
+    """Save the signed-in user's own language and/or theme (validated values; None = follow the browser or system).
+    Audited with the names of the fields, and what they were set to: neither is a secret."""
+    with transaction.atomic(), audit.batch():
+        locked = StaffUser.objects.for_user(user, SELF).select_for_update().get(pk=user.pk)
+        for field in ("language", "theme"):
+            if field in changes:
+                setattr(locked, field, changes[field] or "")
+        locked.save(update_fields=[field for field in ("language", "theme") if field in changes])
+        _record("users.preferences_changed", request, user=locked, details={f: changes[f] for f in changes})
+    for field in changes:
+        setattr(user, field, changes[field] or "")

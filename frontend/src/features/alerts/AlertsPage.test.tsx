@@ -49,7 +49,7 @@ describe("Alerts page", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/alerts"))).toEqual([]);
   });
 
-  it("shows warning in amber and critical in red, clearly distinct, under the large page banner", async () => {
+  it("shows warning in amber and critical in red, clearly distinct, under the page header", async () => {
     renderApp("/alerts", meWith("alerts.view"), serve());
     const down = await screen.findByRole("row", { name: /Server example-1 is down/ });
     const tls = screen.getByRole("row", { name: /Certificate of example-2/ });
@@ -59,10 +59,9 @@ describe("Alerts page", () => {
     expect(critical).toHaveClass("bg-severity-critical", "text-severity-critical-foreground");
     expect(warning).toHaveAttribute("data-severity", "warning");
     expect(warning).toHaveClass("bg-severity-warning", "text-severity-warning-foreground", "border-severity-warning-edge");
-    const banner = screen.getByRole("heading", { name: "Alerts", level: 2 }).closest("section");
-    expect(banner).not.toHaveAttribute("data-variant");
-    expect(banner).toHaveClass("h-32");
-    expect(banner!.querySelector("img")).not.toBeNull();
+    const title = screen.getByRole("heading", { name: "Alerts", level: 2 });
+    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, no banner, no picture
+    expect(title.closest("header")!.querySelector("img")).toBeNull();
   });
 
   it("lists the active alerts with their severity and flags an undelivered message", async () => {

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { visibleNavGroups } from "@/components/layout/navigation";
 import { useMe } from "@/features/auth/useMe";
+import { useT } from "@/i18n";
 
 const TINTS = [
   "bg-brand-soft text-primary group-hover:bg-primary/10",
@@ -19,6 +20,7 @@ const TINTS = [
  */
 export function NotFoundPage() {
   const me = useMe();
+  const { t } = useT();
   const pages = visibleNavGroups(me).flatMap((group) => group.items).slice(0, 4);
   return (
     <div className="container py-4">
@@ -33,7 +35,7 @@ export function NotFoundPage() {
         </div>
         {pages.length > 0 && (
           <nav aria-label="Pages you can open" className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-            {pages.map(({ to, label, icon: Icon }, index) => (
+            {pages.map(({ to, labelKey, icon: Icon }, index) => (
               <Link key={to} to={to} className="group block rounded-lg">
                 <Card className="h-full hover:shadow-lg transition-all duration-300 hover:scale-105">
                   <CardContent className="p-6">
@@ -42,7 +44,7 @@ export function NotFoundPage() {
                         <Icon className="w-6 h-6" aria-hidden="true" />
                       </div>
                     </div>
-                    <span className="block font-semibold text-gray-900">{label}</span>
+                    <span className="block font-semibold text-gray-900">{t(labelKey)}</span>
                   </CardContent>
                 </Card>
               </Link>

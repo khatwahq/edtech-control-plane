@@ -4,10 +4,12 @@ import {
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
+import type { MessageKey } from "@/i18n/core";
 import type { Me } from "@/lib/api/api";
 
 export interface NavItem {
-  label: string;
+  /** The catalogue key of the label (src/i18n): the sidebar, the search and the page eyebrow all read it. */
+  labelKey: MessageKey;
   to: string;
   icon: LucideIcon;
   /** Permission code from the catalog (SECURITY_AND_PERMISSIONS.md §6.2); omitted = every signed-in user. */
@@ -18,13 +20,12 @@ export interface NavItem {
   allPermissions?: string[];
   /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
   except?: string[];
-  /** The label is shown as written ("My follow-ups"), not with each word capitalised. */
-  sentenceCase?: boolean;
 }
 
 /** A heading in the sidebar and its entries. A group with no entry this user may open is not shown at all. */
 export interface NavGroup {
-  label: string;
+  id: "operations" | "business" | "finance" | "admin";
+  labelKey: MessageKey;
   items: NavItem[];
 }
 
@@ -66,7 +67,7 @@ export const revenueReaders = ["finance.revenue", "clients.business_metrics"];
 // the monthly exchange rates (§6.3): read by finance readers, entered with finance.manage only
 export const FX_RATES_PATH = "/finance/rates";
 
-export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDashboard };
+export const HOME_ITEM: NavItem = { labelKey: "nav.overview", to: "/", icon: LayoutDashboard };
 
 /**
  * The panel's sections (DECISIONS.md decision 21): Operations, Business, Finance, Admin. Feature PRs add their pages to a group
@@ -75,43 +76,47 @@ export const HOME_ITEM: NavItem = { label: "Overview", to: "/", icon: LayoutDash
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
-    label: "Operations",
+    id: "operations",
+    labelKey: "nav.group.operations",
     items: [
-      { label: "Clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
-      { label: "Onboard a client", to: "/onboarding", icon: ClipboardList, anyPermission: onboardReaders, sentenceCase: true },
-      { label: "Servers", to: "/servers", icon: Server, anyPermission: serverReaders },
-      { label: "Fleet status", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
-      { label: "Releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
-      { label: "Deployments", to: "/deployments", icon: Rocket, anyPermission: deployReaders },
-      { label: "Alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
+      { labelKey: "nav.clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
+      { labelKey: "nav.onboard", to: "/onboarding", icon: ClipboardList, anyPermission: onboardReaders },
+      { labelKey: "nav.servers", to: "/servers", icon: Server, anyPermission: serverReaders },
+      { labelKey: "nav.fleetStatus", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
+      { labelKey: "nav.releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
+      { labelKey: "nav.deployments", to: "/deployments", icon: Rocket, anyPermission: deployReaders },
+      { labelKey: "nav.alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
     ],
   },
   {
-    label: "Business",
+    id: "business",
+    labelKey: "nav.group.business",
     items: [
-      { label: "Leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
+      { labelKey: "nav.leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
       // its badge counts my due and overdue follow-ups (Sidebar, useFollowUpReminders)
-      { label: "My follow-ups", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders, sentenceCase: true },
-      { label: "Business numbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
-      { label: "Feature packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
+      { labelKey: "nav.followUps", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
+      { labelKey: "nav.businessNumbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
+      { labelKey: "nav.packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
     ],
   },
   {
-    label: "Finance",
+    id: "finance",
+    labelKey: "nav.group.finance",
     items: [
-      { label: "Contracts", to: "/finance/contracts", icon: Handshake, anyPermission: financeReaders },
-      { label: "Revenue", to: "/finance/revenue", icon: TrendingUp, allPermissions: revenueReaders },
-      { label: "Finance settings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
-      { label: "Exchange rates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
+      { labelKey: "nav.contracts", to: "/finance/contracts", icon: Handshake, anyPermission: financeReaders },
+      { labelKey: "nav.revenue", to: "/finance/revenue", icon: TrendingUp, allPermissions: revenueReaders },
+      { labelKey: "nav.financeSettings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
+      { labelKey: "nav.exchangeRates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
     ],
   },
   {
-    label: "Admin",
+    id: "admin",
+    labelKey: "nav.group.admin",
     items: [
-      { label: "Roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
-      { label: "Staff", to: "/staff", icon: Users, anyPermission: staffReaders },
-      { label: "Pipeline", to: "/pipeline", icon: GitBranch, anyPermission: pipelineReaders },
-      { label: "Audit log", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
+      { labelKey: "nav.roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
+      { labelKey: "nav.staff", to: "/staff", icon: Users, anyPermission: staffReaders },
+      { labelKey: "nav.pipeline", to: "/pipeline", icon: GitBranch, anyPermission: pipelineReaders },
+      { labelKey: "nav.audit", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
     ],
   },
 ];
@@ -146,4 +151,15 @@ export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
   return SETTINGS_PATHS.flatMap((path) => open.filter((item) => item.to === path));
+}
+
+/** The group an entry sits in, for the page eyebrow above a title (the longest matching path wins; none for the home page). */
+export function groupOfPath(pathname: string, groups: NavGroup[] = NAV_GROUPS): NavGroup | undefined {
+  let best: { group: NavGroup; length: number } | undefined;
+  for (const group of groups) {
+    for (const item of group.items) {
+      if ((pathname === item.to || pathname.startsWith(`${item.to}/`)) && (!best || item.to.length > best.length)) best = { group, length: item.to.length };
+    }
+  }
+  return best?.group;
 }
