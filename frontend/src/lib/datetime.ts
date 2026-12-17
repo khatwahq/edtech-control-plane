@@ -101,6 +101,13 @@ export function formatMonth(month: string): string {
   return match && index >= 0 && index < 12 ? `${MONTHS[index]} ${match[1]}` : "—";
 }
 
+/** An instant as Cairo's wall clock: the day ("2026-12-17") and the time ("14:55"). For a reschedule's day and time. */
+export function cairoWall(moment: Date): { day: string; time: string } {
+  const parts = cairoParts(moment);
+  if (!parts) return { day: "", time: "" };
+  return { day: `${parts.year}-${two(parts.month)}-${two(parts.day)}`, time: `${two(parts.hour)}:${two(parts.minute)}` };
+}
+
 /** Today's Cairo calendar day as YYYY-MM-DD. */
 export function cairoToday(now: Date = new Date()): string {
   const parts = cairoParts(now)!;

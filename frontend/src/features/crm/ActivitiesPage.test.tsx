@@ -70,7 +70,7 @@ describe("Activities", () => {
     await user.keyboard("{Escape}");
 
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    expect(screen.getByRole("combobox", { name: "Activity type" })).toHaveTextContent("All");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Activity type" })).toHaveTextContent("All"));
     await waitFor(() => expect(requestsOf(fetch)).toContain(`GET ${API_PATH}`));
   });
 
