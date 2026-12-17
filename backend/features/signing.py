@@ -112,7 +112,7 @@ def cancel(actor, signing_request: SigningRequest, *, request=None) -> SigningRe
         if not rbac.is_owner(actor):
             raise Forbidden("Only an Owner can cancel a signing request.", "owner_required")
         # guard: unscoped-ok: the request's client, locked first (the signer's lock order)
-        Client.objects.select_for_update(no_key=True).filter(pk=signing_request.client_id).first()
+        client = Client.objects.select_for_update(no_key=True).filter(pk=signing_request.client_id).first()
         # guard: unscoped-ok: the request the Owner named, locked
         row = SigningRequest.objects.select_for_update(no_key=True).get(pk=signing_request.pk)
         if row.state not in (SigningRequest.State.PENDING, SigningRequest.State.HELD):
@@ -135,7 +135,29 @@ def cancel(actor, signing_request: SigningRequest, *, request=None) -> SigningRe
             request=request,
             details={"request_id": row.pk, "kind": row.kind},
         )
+        if row.kind in CANCEL_NOTICE_KINDS and client is not None:
+            subject, text = _cancel_notice(client, row, actor)
+            # every Owner, on the request notice's channels: in-app and email, and Telegram (owner, 17 Dec 12:29)
+            transaction.on_commit(lambda: accounts.notify_owners(subject, text))
+            transaction.on_commit(lambda: accounts.alert_telegram(Severity.CRITICAL, text))
     return row
+
+
+# A cancelled suspend or un-suspend is told to every Owner, like the request itself (owner, 17 Dec 12:29). The other
+# kinds (a removal, a rotation) are audited and shown on the Features file tab, as before.
+CANCEL_NOTICE_KINDS = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+
+
+def _cancel_notice(client: Client, row: SigningRequest, actor) -> tuple[str, str]:
+    """The cancel notice: the client, who cancelled and when (Cairo time). Never a reason: a cancel has none."""
+    what = "Suspension" if row.kind == SigningRequest.Kind.SUSPEND else "Un-suspension"
+    when = timezone.localtime(row.decided_at).strftime("%-d %b %Y, %H:%M")
+    subject = f"{what} of {client.name} cancelled"[:200]
+    text = (
+        f"{what} of {client.name} ({client.slug}) cancelled by {actor.email} on {when} (Cairo time), before the "
+        "signer signed it. Nothing was signed or sent: the client's servers keep their current features file."
+    )
+    return subject, text
 
 
 # --- GAP 7: a rotation the owner signed on his Mac (design/signer.md §6.4, §6.6) -------------------------------------
@@ -372,6 +394,8 @@ def _record(row: SignEvent) -> None:
         audit.record("features.hold_started", **common)
     elif row.action in (SignEvent.Action.HOLD_LINK_CHANGED,):
         audit.record("features.hold_link_changed", **common)
+    elif row.action in (SignEvent.Action.HOLD_APPROVAL_REFUSED,):
+        audit.record("features.hold_approval_refused", **common)
     elif row.action in (SignEvent.Action.CLIENT_HOLD_SET,):
         audit.record("features.client_hold_set", **common)
     elif row.action in (SignEvent.Action.KEY_GENERATED,):

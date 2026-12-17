@@ -1,30 +1,35 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 
 import { PageHeader } from "./PageHeader";
 
-describe("PageHeader", () => {
-  it("is the large gradient banner with the title and the building image, in one variant only", () => {
-    const { container } = render(<PageHeader title="Fleet status" />);
-    const banner = screen.getByRole("heading", { name: "Fleet status", level: 2 }).closest("section");
-    expect(banner).toHaveClass("h-32", "rounded-[20px]", "bg-gradient-to-r", "from-primary");
-    expect(banner).not.toHaveAttribute("data-variant");
-    expect(screen.getByRole("heading", { level: 2 })).toHaveClass("text-3xl");
-    // the building image is decorative: hidden from assistive technology, with an empty text alternative
-    const image = container.querySelector("img")!;
-    expect(image).toHaveAttribute("alt", "");
-    expect(image).toHaveAttribute("aria-hidden", "true");
-    expect(container.querySelectorAll("section")).toHaveLength(1);
+function renderAt(path: string, ui = <PageHeader title="Fleet status" />) {
+  return render(<MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>);
+}
+
+describe("PageHeader (Design System v3)", () => {
+  it("is an eyebrow, a 34 px title and nothing else: no banner, no picture, no colour", () => {
+    const { container } = renderAt("/fleet/status");
+    const title = screen.getByRole("heading", { name: "Fleet status", level: 2 });
+    expect(title).toHaveClass("text-title", "font-semibold", "tracking-title", "text-t1");
+    expect(container.querySelector("img")).toBeNull();
+    const header = container.querySelector("header")!;
+    expect(header.className).not.toMatch(/gradient|bg-|rounded|h-32/);
+    expect(screen.getByText("Operations")).toHaveClass("text-eyebrow", "font-medium", "uppercase", "tracking-eyebrow", "text-t3");
   });
 
-  it("shows a one-line subtitle under the title only when a page gives one", () => {
-    const { rerender } = render(<PageHeader title="Business numbers" subtitle="What this page shows" />);
-    const banner = screen.getByRole("heading", { name: "Business numbers", level: 2 }).closest("section")!;
-    expect(banner).toHaveTextContent("Business numbersWhat this page shows");
-    expect(screen.getByText("What this page shows").tagName).toBe("P");
-    // it grows to fit the subtitle on a narrow screen, where the picture is left out
-    expect(banner).toHaveClass("h-32", "max-sm:h-auto", "max-sm:min-h-32");
-    expect(banner.querySelector("img")).toHaveClass("max-sm:hidden");
-    rerender(<PageHeader title="Business numbers" />);
-    expect(screen.queryByText("What this page shows")).toBeNull();
+  it("takes the sidebar group of the page as its eyebrow, and none for a page outside every group", () => {
+    renderAt("/finance/contracts/c1", <PageHeader title="Client finance" />);
+    expect(screen.getByText("Finance")).toBeInTheDocument();
+    renderAt("/account", <PageHeader title="My account" />);
+    expect(screen.queryByText("Operations")).toBeNull();
+  });
+
+  it("shows a lead, the page's actions and an eyebrow of its own, and a title at the level it is told", () => {
+    renderAt("/", <PageHeader level={1} title="Good morning" eyebrow="THU 17 DEC 2026" subtitle={<>What <b>needs you</b></>} actions={<button type="button">New lead</button>} />);
+    expect(screen.getByRole("heading", { name: "Good morning", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("THU 17 DEC 2026")).toBeInTheDocument();
+    expect(screen.getByText("needs you").closest("p")).toHaveClass("text-lead", "text-t3");
+    expect(screen.getByRole("button", { name: "New lead" }).parentElement).toHaveClass("ms-auto");
   });
 });

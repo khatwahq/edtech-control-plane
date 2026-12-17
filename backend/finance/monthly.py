@@ -10,7 +10,9 @@ agent's channel, inbound only (decision 18: the panel calls nothing). Verified i
 2. **Size**: JSON, no content encoding, a length, at most 32 KB (``monthly_schema.MAX_BYTES``; the edge refuses more).
 3. **``signed_by`` names a trusted key of this server** (``ReportSigningKey``). A key presented for the first time
    (``public``) is stored ``pending`` and the report refused ``422 key_pending``: a person trusts it later, never the
-   first sight. A rotation candidate is stored the same way while a trusted key exists.
+   first sight. A rotation candidate is stored the same way while a trusted key exists. The one exception (GAP 4c):
+   the key the server's own "Prepare server" pinned (``report_keys.pinned_prepare``) is trusted by the system on
+   first sight, audited, and the report goes on.
 4. **The Ed25519 signature** over ``edtech-monthly/1\\n`` + the exact payload bytes.
 5. **The schema** (``monthly_schema.parse``), then the report's ``server`` and ``client`` against the token's server.
 6. **The period**: a closed Cairo month (``period_open``), at most 13 months back (``period_too_old``), generated
@@ -54,7 +56,7 @@ from notifications import services as alerts
 from notifications.models import Severity, Subject
 
 from . import monthly_schema as schema
-from . import report_signature
+from . import report_keys, report_signature
 from .models import (
     MAX_CANDIDATES,
     VIEW,
@@ -195,7 +197,7 @@ def _signer(server: Server, envelope: dict, now: datetime) -> tuple[ReportSignin
     if row is None:
         if public is None:
             return None, _refuse(server, "unknown_key", now)
-        return None, _present(server, named, public, now)
+        return _present(server, envelope, now)
     refusal = {
         ReportSigningKey.State.PENDING: "key_pending",
         ReportSigningKey.State.RETIRED: "key_retired",
@@ -206,16 +208,28 @@ def _signer(server: Server, envelope: dict, now: datetime) -> tuple[ReportSignin
     return row, None
 
 
-def _present(server: Server, named: str, public: bytes, now: datetime) -> Answer:
-    """A key seen for the first time: stored ``pending`` (a first key or a rotation candidate), never trusted here."""
+def _present(server: Server, envelope: dict, now: datetime) -> tuple[ReportSigningKey | None, Answer | None]:
+    """A key seen for the first time: stored ``pending`` (a first key or a rotation candidate) and the report refused,
+    unless the server's own prepare pinned exactly this key (GAP 4c, ``report_keys.pinned_prepare``) and the request
+    proves it holds the key (its signature verifies): then it is stored ``trusted`` by the system, audited, and the
+    report goes on. A pinned key with a bad signature stores nothing (``bad_signature``)."""
+    named, public = envelope["signed_by"], envelope["public"]
     keys = ReportSigningKey.objects.filter(server=server)  # guard: unscoped-ok: the token's server's keys
-    if keys.filter(state=ReportSigningKey.State.PENDING).count() >= MAX_PENDING:
-        return _refuse(server, "key_limit", now)
+    prepare_id = report_keys.pinned_prepare(server, named)
+    if prepare_id is not None and not report_signature.verify(public, envelope["signature"], envelope["payload"]):
+        return None, _refuse(server, "bad_signature", now)
+    if prepare_id is None and keys.filter(state=ReportSigningKey.State.PENDING).count() >= MAX_PENDING:
+        return None, _refuse(server, "key_limit", now)
     rotation = keys.filter(state=ReportSigningKey.State.TRUSTED).exists()
+    fields = {}
+    if prepare_id is not None:
+        fields = {"state": ReportSigningKey.State.TRUSTED, "trusted_at": now, "trusted_from_prepare": prepare_id}
     try:
         with transaction.atomic(), audit.batch():
-            # guard: unscoped-ok: system write; a public key, pending until a person trusts it
-            ReportSigningKey.objects.create(server=server, public_bytes=public, fingerprint=named, first_seen_at=now)
+            # guard: unscoped-ok: system write; a public key, pending until a person trusts it (or pinned by prepare)
+            row = ReportSigningKey.objects.create(
+                server=server, public_bytes=public, fingerprint=named, first_seen_at=now, **fields
+            )
             audit.record(
                 "finance.report_key_presented",
                 actor=audit.SYSTEM,
@@ -223,9 +237,25 @@ def _present(server: Server, named: str, public: bytes, now: datetime) -> Answer
                 target_id=server.pk,
                 details={"server_id": str(server.pk), "fingerprint": named, "rotation": rotation},
             )
+            if prepare_id is not None:
+                audit.record(
+                    "finance.report_key_trusted",
+                    actor=audit.SYSTEM,
+                    target_type="server",
+                    target_id=server.pk,
+                    details={
+                        "server_id": str(server.pk),
+                        "fingerprint": named,
+                        "retired_fingerprints": [],
+                        "reason": report_keys.PREPARE_PINNED,
+                        "prepare_id": str(prepare_id),
+                    },
+                )
     except IntegrityError:  # the same key presented twice at once: the other request stored it
-        pass
-    return _refuse(server, "key_pending", now)
+        return None, _refuse(server, "key_pending", now)
+    if row.state == ReportSigningKey.State.TRUSTED:
+        return row, None
+    return None, _refuse(server, "key_pending", now)
 
 
 def _period_problem(client: Client, report: dict, now: datetime) -> str:

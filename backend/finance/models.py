@@ -278,9 +278,12 @@ class KeyQuerySet(ScopedQuerySet):
 class ReportSigningKey(BaseModel):
     """A server's Ed25519 **public** key for its monthly reports (design/finance.md §2.3). The private half exists only
     on the client server. Stored ``pending`` when the server first presents it; only a person (an Owner or a holder of
-    ``servers.secrets``, with a fresh step-up, comparing the fingerprint) makes it ``trusted``, never the first sight.
-    Trusting a rotation candidate retires the server's trusted key, which stays here so its old reports can be checked
-    again. ``revoked`` (a suspected leak) is final: the reports it signed are marked, never deleted."""
+    ``servers.secrets``, with a fresh step-up, comparing the fingerprint) makes it ``trusted``, never the first sight
+    of an unknown key. The one exception (owner, 16 Dec 14:12, GAP 4c): a first key whose fingerprint equals the one
+    the panel's own "Prepare server" read from the setup's result line over pinned SSH (``ReportKeyPin``) is trusted
+    by the system on first sight, ``trusted_from_prepare`` naming that prepare. Trusting a rotation candidate retires
+    the server's trusted key, which stays here so its old reports can be checked again. ``revoked`` (a suspected leak)
+    is final: the reports it signed are marked, never deleted."""
 
     class State(models.TextChoices):
         PENDING = "pending"
@@ -297,6 +300,9 @@ class ReportSigningKey(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     trusted_at = models.DateTimeField(null=True, blank=True)
+    # GAP 4c: the ``deployments.ServerPrepare`` whose pinned result line named this key (an id, not a foreign key:
+    # finance never imports deployments). Set only by the system's trust on first sight; ``trusted_by`` stays empty.
+    trusted_from_prepare = models.UUIDField(null=True, blank=True)
     retired_at = models.DateTimeField(null=True, blank=True)
     revoked_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -317,12 +323,49 @@ class ReportSigningKey(BaseModel):
             models.CheckConstraint(
                 condition=Q(state__in=["pending", "trusted", "retired", "revoked"]), name="finance_report_key_state"
             ),
-            # trusted only by a person, at a known time: never on first sight
+            # trusted at a known time by a person, or by the system from the server's own prepare (GAP 4c), never both
             models.CheckConstraint(
-                condition=Q(state="pending", trusted_at__isnull=True)
+                condition=Q(state="pending", trusted_at__isnull=True, trusted_from_prepare__isnull=True)
                 | Q(state="revoked")
-                | Q(state__in=["trusted", "retired"], trusted_at__isnull=False, trusted_by__isnull=False),
-                name="finance_report_key_trusted_by_a_person",
+                | Q(
+                    state__in=["trusted", "retired"],
+                    trusted_at__isnull=False,
+                    trusted_by__isnull=False,
+                    trusted_from_prepare__isnull=True,
+                )
+                | Q(
+                    state__in=["trusted", "retired"],
+                    trusted_at__isnull=False,
+                    trusted_by__isnull=True,
+                    trusted_from_prepare__isnull=False,
+                ),
+                name="finance_report_key_trusted_by_person_or_prepare",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.fingerprint
+
+
+class ReportKeyPin(BaseModel):
+    """The report key a server's own setup made, as the panel's "Prepare server" read it (GAP 4c; owner 16 Dec 14:12,
+    the installer route): the ``report_key_fingerprint`` of the setup's result line, read over the pinned root SSH
+    session, recorded when that prepare ended ``ok``. One row per server: a later prepare that ends ``ok`` with a
+    fingerprint replaces it (the setup never regenerates an existing key). Public: a fingerprint and ids only. Read by
+    the monthly ingest (``finance.monthly._present``) to trust that key on first sight; written only by
+    ``finance.report_keys.pin_from_prepare``."""
+
+    server = models.OneToOneField("fleet.Server", on_delete=models.PROTECT, related_name="+")
+    fingerprint = models.CharField(max_length=71)
+    prepare_id = models.UUIDField()  # the deployments.ServerPrepare that read it (an id: finance never imports it)
+    pinned_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(KeyQuerySet)()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(fingerprint__regex=FINGERPRINT), name="finance_report_key_pin_fingerprint"
             ),
         ]
 

@@ -36,7 +36,20 @@ from fleet.models import Client
 PERMISSION = "features.manage"
 SIGN = "features.sign"  # decision 36 (S1): turn a client's chosen set into a signed file
 SUSPEND = "clients.suspend"  # design/phase-3.md §4 (PR 3i): a suspend or un-suspend request
+# the step-up purpose of a second Owner's early approval of a held suspend (owner, 17 Dec): its own, so a proof taken
+# to suspend or to cancel never approves
+APPROVE_PURPOSE = "features.suspend_approve"
 READERS = (PERMISSION, SIGN)  # who may read requests and files (with a client reader)
+
+
+def hold_minutes(kind: str) -> int:
+    """How long the signer holds a risky request of this kind (design/signer.md §5): a suspend
+    ``FEATURES_SUSPEND_HOLD_MINUTES`` (15; owner, 17 Dec), every other held kind (a removal, a rotation, a Mac
+    rotation) ``FEATURES_HOLD_MINUTES`` (60). An un-suspend is never held (``features.signer``), so it has no length
+    of its own. The signer times holds with it, and web shows their end with it."""
+    if kind in ("suspend",):
+        return int(settings.FEATURES_SUSPEND_HOLD_MINUTES)
+    return int(settings.FEATURES_HOLD_MINUTES)
 
 
 class PackageQuerySet(ScopedQuerySet):
@@ -151,7 +164,7 @@ class SigningRequest(BaseModel):
     suspension (``features.suspension``, PR 3i), with the client's status, in one transaction. The Celery argument is
     its id only. The signer re-reads it, re-checks everything (``features.signer``) and alone writes
     ``hold_started_at``, ``risky``, the outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a
-    step-up)."""
+    step-up) and a suspend's early approval (a second Owner, with a step-up), which the signer verifies again."""
 
     class Kind(models.TextChoices):
         SIGN = "sign"
@@ -198,6 +211,17 @@ class SigningRequest(BaseModel):
     cancelled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # A suspend's early approval by a second Owner (owner, 17 Dec; ``features.suspension.approve``): who, when, the
+    # step-up it was made with (its time), the hold it approves (a copy of ``hold_seal`` when it was given), and the
+    # approver's optional note (never audited as text). Written by web; the signer re-checks all of it under its locks
+    # before it signs early, and clears it when it does not verify or when the hold starts again.
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approve_step_up_at = models.DateTimeField(null=True, blank=True)
+    approved_hold_seal = models.CharField(max_length=64, blank=True)
+    approval_reason = models.CharField(max_length=500, blank=True)
 
     objects = ScopedManager.from_queryset(SignerQuerySet)()
 
@@ -398,6 +422,8 @@ class SignEvent(BaseModel):
         SIGN_REFUSED = "features.sign_refused"
         HOLD_STARTED = "features.hold_started"
         HOLD_LINK_CHANGED = "features.hold_link_changed"  # the support link changed during a hold: a notice only
+        # a suspend's early approval that did not verify: dropped, the hold runs to its end (critical alert)
+        HOLD_APPROVAL_REFUSED = "features.hold_approval_refused"
         CLIENT_HOLD_SET = "features.client_hold_set"
         KEY_GENERATED = "features.key_generated"
         KEY_RETIRED = "features.key_retired"

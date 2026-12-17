@@ -19,11 +19,14 @@ const SUSPENDED: ClientDetail = { ...CLIENT, status: "suspended", update_eligibi
 const NONE: Suspension = {
   client: "c1", status: "active", version: 3, state: "none", request: null, file: null, confirmed_version: null,
   servers: 1, servers_installed: 0, servers_reporting: 0, servers_disagreeing: [], waiting: false, has_set: true,
-  support_link_set: true,
+  support_link_set: true, suspend_hold_minutes: 15,
 };
 const HELD: Suspension = {
   ...NONE, status: "suspended", version: 4, state: "suspension_pending", waiting: true,
-  request: { id: "r1", kind: "suspend", state: "held", refusal: "", created_at: "2026-12-08T10:00:00Z", hold_ends_at: "2026-12-08T11:00:00Z" },
+  request: {
+    id: "r1", kind: "suspend", state: "held", refusal: "", created_at: "2026-12-08T10:00:00Z", hold_ends_at: "2026-12-08T10:15:00Z",
+    requested_by_me: false, approved: false,
+  },
 };
 const SENT: Suspension = {
   ...HELD, waiting: false, request: { ...HELD.request!, state: "signed" }, file: { version: 1796000000, state: "signed" },
@@ -46,6 +49,7 @@ async function openClient(user: ReturnType<typeof userEvent.setup>) {
 }
 
 const SUSPENDER = meWith("clients.view", "clients.suspend");
+const OWNER = { ...meWith("clients.view", "clients.suspend", "features.sign"), roles: [{ id: "r0", name: "Owner", is_system: true }] };
 
 describe("Suspending a client", () => {
   it("the clients list shows Suspension pending, not Suspended, until the file is installed (Supervisor 22:35)", async () => {
@@ -73,9 +77,13 @@ describe("Suspending a client", () => {
     const panel = await openClient(user);
     expect((await panel.findAllByText("Suspension pending")).length).toBeGreaterThan(0);
     const note = panel.getByRole("status", { name: "Suspension pending" });
-    expect(note).toHaveTextContent("held by the signer until 8 Dec 2026, 13:00 (Cairo time)");
+    expect(note).toHaveTextContent("Suspension waits until 12:15 (Cairo)");
+    expect(note).toHaveTextContent("Any Owner may cancel it; another Owner (not the one who asked) may approve it now.");
     expect(note).toHaveTextContent("A critical alert stays open until it is done.");
     expect(panel.queryByRole("button", { name: /suspend/i })).toBeNull();
+    // neither an Owner nor the one who asked: no button, and no words about approving their own
+    expect(within(note).queryByRole("button")).toBeNull();
+    expect(note).not.toHaveTextContent("Another Owner must approve");
   });
 
   it("says how many servers installed the file and that it is sent again every hour", async () => {
@@ -120,6 +128,7 @@ describe("Suspending a client", () => {
     expect(dialog.getByText(/The client's staff will be told to contact Khatwa Support/)).toBeVisible();
     expect(dialog.getByText(/open question Q12/)).toBeVisible();
     expect(dialog.getByText(/No deployment reaches this client while it is suspended/)).toBeVisible();
+    expect(dialog.getByText(/15-minute hold first\. Every Owner is told\. Any Owner may cancel it, and another Owner \(not you\) may approve it sooner/)).toBeVisible();
     const submit = dialog.getByRole("button", { name: "Suspend client" });
     expect(submit).toBeDisabled(); // a reason first
     await user.type(dialog.getByLabelText("Reason"), "Invoices overdue for 60 days");
@@ -150,9 +159,28 @@ describe("Suspending a client", () => {
     await user.click(panel.getByRole("button", { name: "Un-suspend" }));
     dialog = within(await screen.findByRole("dialog", { name: "Un-suspend Client A?" }));
     expect(dialog.getByText(/the client gets back exactly its features/)).toBeVisible();
+    expect(dialog.getByText("The signer signs it at once: an un-suspension has no hold. Every Owner is told.")).toBeVisible();
+    expect(dialog.queryByText(/hold first/)).toBeNull();
     await user.type(dialog.getByLabelText("Reason"), "Paid in full");
     await user.click(dialog.getByRole("button", { name: "Un-suspend client" }));
     await waitFor(() => expect(bodies).toEqual([["/api/clients/c1/unsuspend/", { version: 4, reason: "Paid in full" }]]));
+  });
+
+  it("hides Suspend again while the suspension still waits for the signer, as the server would refuse it", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", OWNER, serve(SUSPENDED, HELD));
+    const panel = await openClient(user);
+    expect(await panel.findByRole("button", { name: "Approve now" })).toBeVisible();
+    expect(panel.getByRole("button", { name: "Un-suspend" })).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Suspend again" })).toBeNull();
+  });
+
+  it("offers Suspend again once the signer decided (here: refused), to settle the pending status", async () => {
+    const user = userEvent.setup();
+    const refused = { ...HELD, waiting: false, request: { ...HELD.request!, state: "refused" as const, refusal: "client_archived" } };
+    renderApp("/clients", OWNER, serve(SUSPENDED, refused));
+    const panel = await openClient(user);
+    expect(await panel.findByRole("button", { name: "Suspend again" })).toBeVisible();
   });
 
   it("a request still waiting for the signer blocks a new one, in words", async () => {
@@ -185,6 +213,90 @@ describe("Suspending a client", () => {
     await user.type(dialog.getByLabelText("Reason"), "Overdue");
     await user.click(dialog.getByRole("button", { name: "Suspend client" }));
     expect(await dialog.findByText(/An Owner may cancel it on the Features file tab/)).toBeVisible();
+  });
+
+  it("a second Owner sees Approve now and Cancel; Approve asks for a fresh code first, then a confirm", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    let approved = false;
+    renderApp("/clients", OWNER, serve(SUSPENDED, HELD, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") {
+        calls.push(`step-up ${((await request.json()) as { purpose: string }).purpose}`);
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/clients/c1/suspend/approve/") {
+        calls.push(`approve ${JSON.stringify(await request.json())}`);
+        approved = true;
+        return Response.json({ request: { id: "r1", kind: "suspend", state: "held", approved: true } }, { status: 202 });
+      }
+      if (url.pathname === "/api/clients/c1/suspension/" && approved) {
+        return Response.json({ ...HELD, request: { ...HELD.request!, approved: true } });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    const note = await panel.findByRole("status", { name: "Suspension pending" });
+    expect(note).toHaveTextContent("Suspension waits until 12:15 (Cairo)");
+    expect(within(note).getByRole("button", { name: "Cancel" })).toBeVisible();
+    await user.click(within(note).getByRole("button", { name: "Approve now" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    expect(calls).toEqual([]); // nothing is approved before the code
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Approve this suspension now?" }));
+    expect(confirm.getByText(/Every Owner is told that you approved it/)).toBeVisible();
+    await user.click(confirm.getByRole("button", { name: "Approve and sign now" }));
+    await waitFor(() => expect(calls).toEqual(["step-up features.suspend_approve", 'approve {"request":"r1"}']));
+    expect(await panel.findByText("Another Owner approved it: the signer signs it now, then sends it to the servers.")).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Approve now" })).toBeNull();
+    expect(panel.queryByText(/Suspension waits until/)).toBeNull();
+  });
+
+  it("the Owner who asked sees why they cannot approve, and may still cancel", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", OWNER, serve(SUSPENDED, { ...HELD, request: { ...HELD.request!, requested_by_me: true } }));
+    const panel = await openClient(user);
+    const note = await panel.findByRole("status", { name: "Suspension pending" });
+    expect(note).toHaveTextContent("You asked for this suspension. Another Owner must approve it to sign it sooner.");
+    expect(within(note).queryByRole("button", { name: "Approve now" })).toBeNull();
+    expect(within(note).getByRole("button", { name: "Cancel" })).toBeVisible();
+  });
+
+  it("a requester who is not an Owner sees why, and no button", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", SUSPENDER, serve(SUSPENDED, { ...HELD, request: { ...HELD.request!, requested_by_me: true } }));
+    const panel = await openClient(user);
+    const note = await panel.findByRole("status", { name: "Suspension pending" });
+    expect(note).toHaveTextContent("Another Owner must approve it");
+    expect(within(note).queryByRole("button")).toBeNull();
+  });
+
+  it("an approval the server refuses is shown in words in the confirm", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", OWNER, serve(SUSPENDED, HELD, (_request, url) => {
+      if (url.pathname === "/api/auth/step-up/") return new Response(null, { status: 204 });
+      if (url.pathname === "/api/clients/c1/suspend/approve/") return apiError(403, "self_approval");
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(await panel.findByRole("button", { name: "Approve now" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Approve this suspension now?" }));
+    await user.click(confirm.getByRole("button", { name: "Approve and sign now" }));
+    expect(await confirm.findByText("You asked for this suspension. Another Owner must approve it.")).toBeVisible();
+  });
+
+  it("an un-suspension shows no hold and no approve or cancel buttons", async () => {
+    const user = userEvent.setup();
+    const unsuspend = { ...HELD.request!, kind: "unsuspend" as const, state: "pending" as const, hold_ends_at: null };
+    renderApp("/clients", OWNER, serve(CLIENT, { ...HELD, status: "active", state: "unsuspension_pending", request: unsuspend }));
+    const panel = await openClient(user);
+    const note = await panel.findByRole("status", { name: "Un-suspension pending" });
+    expect(note).toHaveTextContent("The features file waits for the signer.");
+    expect(note).not.toHaveTextContent(/hold/);
+    expect(within(note).queryByRole("button")).toBeNull();
   });
 
   it("an archived client asks nothing about suspension and offers no action", async () => {

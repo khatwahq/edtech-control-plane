@@ -1,31 +1,41 @@
-import campusUrl from "@/assets/page-header/campus.png";
+import type { ReactNode } from "react";
+import { useLocation } from "react-router";
+
+import { groupOfPath } from "@/components/layout/navigation";
+import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 interface IProps {
-  title: string;
-  /** Show the title exactly as written ("My follow-ups") instead of capitalising each word, as C3's tabs do. */
-  sentenceCase?: boolean;
-  /** One line under the title saying what the page shows ("Daily students, orders and sales per client, …"). */
-  subtitle?: string;
+  title: ReactNode;
+  /** The lead under the title: one line saying what the page shows. */
+  subtitle?: ReactNode;
+  /** The small line above the title; by default the sidebar group the page belongs to ("Finance"). */
+  eyebrow?: ReactNode;
+  /** Page-level buttons at the end of the title line (36 px: `size="page"`). */
+  actions?: ReactNode;
+  /** The heading level of the title (2 under the shell's own landmarks; a page with no other heading above it passes 1). */
+  level?: 1 | 2;
+  className?: string;
 }
 
 /**
- * The CRM's PageHeader (components/layout/page-header/PageHeader.tsx): the banner with the page title and a picture
- * set into its bottom right corner. The CRM shows a city skyline; the panel shows a campus (Moataz, 2026-12-04). The
- * picture is decorative, so it has no text alternative.
+ * The v3 page header (DS_V3_SPEC.md): an eyebrow, the 34 px/600 title, an optional lead and the page's actions. It has no
+ * banner, no picture and no colour: the page is a white panel and the title sits on it.
  */
-export const PageHeader = ({ title, sentenceCase, subtitle }: IProps) => {
+export const PageHeader = ({ title, subtitle, eyebrow, actions, level = 2, className }: IProps) => {
+  const Heading = `h${level}` as const;
+  const { t } = useT();
+  const { pathname } = useLocation();
+  const group = groupOfPath(pathname);
+  const label = eyebrow ?? (group ? t(group.labelKey) : null);
   return (
-    // Every banner is h-32. Only below the sm breakpoint does a banner with a subtitle grow to fit the wrapped text
-    // (never below h-32), and there the picture, which would sit under that text, is left out.
-    <section className={`relative bg-gradient-to-r from-primary via-brand-light to-brand-soft rounded-[20px] flex justify-start items-center overflow-hidden mt-4 ${
-      subtitle ? "h-32 max-sm:h-auto max-sm:min-h-32 max-sm:px-6 max-sm:py-6 sm:p-10" : "h-32 p-10"
-    }`}>
-      <div className="relative z-10 min-w-0">
-        <h2 className={`text-3xl font-medium text-white ${sentenceCase ? "" : "capitalize"}`}>{title}</h2>
-        {subtitle && <p className="mt-2 max-w-xl text-sm text-white/90">{subtitle}</p>}
+    <header className={cn("mb-7 flex flex-wrap items-end gap-4", className)}>
+      <div className="flex min-w-0 flex-col gap-2.5">
+        {label ? <span className="text-eyebrow font-medium uppercase tracking-eyebrow text-t3 en:font-mono">{label}</span> : null}
+        <Heading className="m-0 text-title font-semibold tracking-title text-t1">{title}</Heading>
+        {subtitle ? <p className="m-0 text-lead text-t3">{subtitle}</p> : null}
       </div>
-
-      <img src={campusUrl} alt="" aria-hidden="true" className={`w-[420px] absolute -bottom-3 right-5 pointer-events-none select-none ${subtitle ? "max-sm:hidden" : ""}`} />
-    </section>
+      {actions ? <div className="ms-auto flex items-center gap-2">{actions}</div> : null}
+    </header>
   );
 };

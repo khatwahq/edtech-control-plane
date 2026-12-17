@@ -68,10 +68,15 @@ x-backend-env: &backend_env
   API_THROTTLE_USER: ${API_THROTTLE_USER:-}
   CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
   GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
-  # design/signer.md §5: the hold of a risky features file (shown by web; timed by the signer, which has its own copy)
+  # design/signer.md §5: the hold of a risky features file, and the shorter hold of a suspend (shown by web; timed by
+  # the signer, which has its own copy)
   FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+  FEATURES_SUSPEND_HOLD_MINUTES: ${FEATURES_SUSPEND_HOLD_MINUTES:-}
   # design/finance.md §11.3 (PR F5a): issuing invoices is on unless this is false (only if the accountant asks)
   FINANCE_ISSUING_ENABLED: ${FINANCE_ISSUING_ENABLED:-}
+  # W-2: editing an existing client's brand (the panel pushes and merges on the platform repository). Off unless true;
+  # web shows the switch, the worker's bot (below) does the work.
+  CLIENT_BRAND_EDIT: ${CLIENT_BRAND_EDIT:-}
 
 x-backend: &backend
   <<: *hardening
@@ -205,6 +210,9 @@ services:
       # The registry's `mirror` account (read + create on edtech/**, no update or delete). The ssh-worker gets only its
       # bcrypt hash, below.
       REGISTRY_MIRROR_PASSWORD: ${REGISTRY_MIRROR_PASSWORD:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-mirror-secret.sh}
+      # W-2: the brand-edit bot's fine-grained token for the platform repository (the owner's; empty: no brand edit
+      # reaches GitHub). Production settings refuse it in any other service.
+      BRAND_EDIT_GITHUB_TOKEN: ${BRAND_EDIT_GITHUB_TOKEN:-}
     command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO", "--concurrency=2",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     # egress: the GitHub API, SMTP and Telegram as before, and now the mirror's hosts (ghcr.io,
@@ -294,6 +302,7 @@ services:
       PANEL_SERVICE: signer
       SIGN_KEK: ${SIGN_KEK:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-sign-secret.sh}
       FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+      FEATURES_SUSPEND_HOLD_MINUTES: ${FEATURES_SUSPEND_HOLD_MINUTES:-}
     command: ["celery", "-A", "config", "worker", "-Q", "sign", "-n", "sign@%h", "--loglevel=INFO", "--concurrency=1",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     networks: [data]

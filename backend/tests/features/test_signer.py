@@ -396,16 +396,28 @@ def test_a_suspend_or_un_suspend_needs_clients_suspend_not_features_sign(clock, 
     refused = _refusal(make_request(signs_only, make_client(status=status), [A], kind=kind))
     assert refused == "requester_lacks_permission"
     suspends_only = sign_in(clock, "suspends.only@example.test", {"clients.suspend": "all", "clients.view": "all"})
-    assert signer.sign(make_request(suspends_only, make_client(status=status), [A], kind=kind).pk) == "held"
+    decided = "held" if kind in ("suspend",) else "signed"  # an un-suspend is not held (owner, 17 Dec)
+    assert signer.sign(make_request(suspends_only, make_client(status=status), [A], kind=kind).pk) == decided
     assert _refusal(make_request(suspends_only, make_client(), [A])) == "requester_lacks_permission"
 
 
-def test_an_un_suspension_is_held_and_drops_suspended_mode(requester, key, monkeypatch):
+def test_an_un_suspension_is_signed_at_once_with_no_hold_and_drops_suspended_mode(requester, key):
+    """Owner, 17 Dec: resume is immediate. The un-suspend still goes through the signer and every one of its re-checks
+    (the requester, the step-up, the set), but no hold starts, no hold notice is sent and nothing waits."""
     client = make_client()
+    confirmed_file(client, [A, "suspended_mode"])
     req = make_request(requester, client, [A], kind="unsuspend")
-    assert signer.sign(req.pk) == "held"
-    later(monkeypatch, 61)
-    assert signer.sign(req.pk) == "signed" and "suspended_mode" not in verify(file_of(req), client.slug).enabled
+    assert signer.sign(req.pk) == "signed"
+    req.refresh_from_db()
+    assert req.hold_started_at is None and req.hold_seal == "" and req.risky is True  # it changes suspended mode
+    assert "suspended_mode" not in verify(file_of(req), client.slug).enabled
+    signing.chain_sign_events()
+    assert not events("features.hold_started")
+    assert not Alert.objects.filter(kind="features.hold").exists()
+    # and its re-checks still bite: a requester without clients.suspend is refused, never signed
+    drop_sign(requester)
+    other = make_request(requester, make_client(), [A], kind="unsuspend")
+    assert _refusal(other) == "requester_lacks_permission"
 
 
 X, Y = "lecture_studio", "parent_portal"
@@ -449,25 +461,26 @@ def test_a_suspension_is_built_on_the_newest_signed_file_and_the_un_suspension_r
     confirmed_file(client, base, version=10)
     _newer_file(client, newer, state)
     suspend = make_request(requester, client, base, kind="suspend")
-    assert _sign_after_hold(monkeypatch, suspend, 61) == catalog.ordered([*newer, "suspended_mode"])
+    assert _sign_after_hold(monkeypatch, suspend, 16) == catalog.ordered([*newer, "suspended_mode"])
     Client.objects.filter(pk=client.pk).update(status=Client.Status.ACTIVE)  # guard: unscoped-ok: test
     unsuspend = make_request(requester, client, base, kind="unsuspend")
-    assert _sign_after_hold(monkeypatch, unsuspend, 122) == newer
+    assert signer.sign(unsuspend.pk) == "signed"  # no hold (owner, 17 Dec)
+    assert file_of(unsuspend).enabled == newer
     assert file_of(unsuspend).version > file_of(suspend).version > 11
     signing.chain_sign_events()
-    held = events("features.hold_started")
-    assert [event.details["removed"] for event in held] == [[], []]
-    assert [event.details["features"] for event in held] == [catalog.ordered([*newer, "suspended_mode"]), newer]
+    held = events("features.hold_started")  # the suspend's only
+    assert [event.details["removed"] for event in held] == [[]]
+    assert [event.details["features"] for event in held] == [catalog.ordered([*newer, "suspended_mode"])]
 
 
 def test_with_no_newer_file_a_suspension_is_built_on_the_base(requester, key, monkeypatch):
     client = make_client(status=Client.Status.SUSPENDED)
     confirmed_file(client, [A, B, X], version=10)
     suspend = make_request(requester, client, [A], kind="suspend")  # the request's list is not what is signed
-    assert _sign_after_hold(monkeypatch, suspend, 61) == catalog.ordered([A, B, X, "suspended_mode"])
+    assert _sign_after_hold(monkeypatch, suspend, 16) == catalog.ordered([A, B, X, "suspended_mode"])
     Client.objects.filter(pk=client.pk).update(status=Client.Status.ACTIVE)  # guard: unscoped-ok: test
     unsuspend = make_request(requester, client, [A], kind="unsuspend")
-    assert _sign_after_hold(monkeypatch, unsuspend, 122) == catalog.ordered([A, B, X])
+    assert signer.sign(unsuspend.pk) == "signed" and file_of(unsuspend).enabled == catalog.ordered([A, B, X])
 
 
 def test_a_newer_file_that_does_not_verify_refuses_the_suspension_with_an_alert(requester, key):

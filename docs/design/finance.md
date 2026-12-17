@@ -213,6 +213,16 @@ key per server and reuses everything else of the agent's channel.
   with a fresh step-up, comparing the fingerprint with the one the platform's installer printed on the server. Once
   trusted, the next resend is accepted. **Never trust on first sight**: a token thief cannot pin a key without that
   person.
+- **From the panel's own prepare (GAP 4c; owner 16 Dec 14:12, the installer route).** The platform's setup makes the
+  key once and prints `"report_key_fingerprint": "sha256:<64 hex>"` (`""` when it stopped before the key step; absent
+  on older setups; anything else is ignored as absent, with a logged code) on its result line. "Prepare server" reads
+  that line over the pinned root SSH session and, when the prepare ends `ok`, pins the fingerprint for the server
+  (`ReportKeyPin`). The server's first key is then trusted **by the system** on first sight, only when: its
+  fingerprint equals that pin, the server has no trusted key (a rotation candidate always waits for a person), no
+  server has that fingerprint revoked, and the request's signature verifies. Audited `finance.report_key_trusted`
+  (actor system, reason `prepare_pinned`, the prepare id, the fingerprint); the Server sheet says "trusted from Prepare
+  server". Any other key (a server not prepared by the panel, a mismatch, an older setup) stays `pending` for a person
+  as above.
 - **Rotation and loss.** A new key is presented the same way (the `public` field is accepted while a trusted key
   exists, only as a rotation candidate: reports signed by it are refused until a person trusts it) and stays `pending`; trusting it retires the old one
   (old reports stay verifiable with the retired key). A suspected leak: `revoked`; reports signed with it are marked,
