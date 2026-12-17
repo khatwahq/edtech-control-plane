@@ -2,7 +2,7 @@ import { readFrontendFile, readSources } from "@/test/files";
 
 import {
   CONFLICT_REFUSAL_TEXT, DUPLICATE_REASON_TEXT, SEND_REFUSAL_TEXT, sendErrorText, FINANCE_REFUSAL_TEXT, FX_REFUSAL_TEXT, fxErrorText, INVOICE_REFUSAL_TEXT, INVOICE_STATUS_TEXT, LINE_KIND_TEXT,
-  LINK_REFUSAL_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PAYMENT_REFUSAL_TEXT, VOID_REASON_TEXT, conflictErrorText, financeErrorText, invoiceErrorText,
+  METHOD_TEXT, PAYMENT_KIND_TEXT, PAYMENT_REFUSAL_TEXT, VOID_REASON_TEXT, conflictErrorText, financeErrorText, invoiceErrorText,
   isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
 import { COUNT_SOURCE_TEXT, MODEL_TEXT, NEW_MODELS } from "./format";
@@ -11,6 +11,7 @@ import { COUNT_SOURCE_TEXT, MODEL_TEXT, NEW_MODELS } from "./format";
 const SERVICES = readFrontendFile("../backend/finance/services.py");
 const SETTINGS = readFrontendFile("../backend/finance/finance_settings.py");
 const EXCEPTIONS = readFrontendFile("../backend/finance/exceptions.py");
+const ALLOCATIONS = readFrontendFile("../backend/finance/allocations.py");
 const MODELS = readFrontendFile("../backend/finance/models.py");
 
 function refusalCodes(text: string): string[] {
@@ -173,9 +174,12 @@ describe("invoice and payment refusals in plain words", () => {
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(INVOICE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
-  it("covers every refusal of the payment writes", () => {
-    const codes = [...refusalCodes(PAYMENTS), "step_up_required"];
+  it("covers every refusal of the payment writes, applying and undoing included", () => {
+    const applied = refusalCodes(ALLOCATIONS);
+    expect(applied).toEqual(expect.arrayContaining(["apply_choice", "currency_not_open", "newer_payment", "nothing_to_undo"]));
+    const codes = [...refusalCodes(PAYMENTS), ...applied, "step_up_required"];
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(PAYMENT_REFUSAL_TEXT, code))).toEqual([]);
+    expect(Object.values(PAYMENT_REFUSAL_TEXT).every((text) => !/finance\.|\(PR |decision \d/.test(text))).toBe(true);
   });
 
   it("writes each in words, never the code, and falls back to the server's words for a new code", () => {
@@ -240,18 +244,5 @@ describe("invoice email refusals in plain words", () => {
     }
     expect(sendErrorText({ status: 403, code: "contacts_hidden" })).toMatch(/clients\.view/);
     expect(sendErrorText({ status: 400, code: "something_new", message: "Server words.", fields: {} })).toBe("Server words.");
-  });
-});
-
-const PAYMENT_LINKS = readFrontendFile("../backend/finance/payment_links.py");
-const ACCOUNT_EXCEPTIONS = readFrontendFile("../backend/accounts/exceptions.py");
-
-describe("payment link refusals in plain words", () => {
-  it("covers exactly the link service's refusals and its delegated step-up", () => {
-    const codes = refusalCodes(PAYMENT_LINKS);
-    expect(codes).toEqual(expect.arrayContaining(["different_currency", "would_overpay", "already_linked", "not_linked"]));
-    expect(PAYMENT_LINKS).toMatch(/accounts\.require_step_up\(/);
-    expect(ACCOUNT_EXCEPTIONS).toMatch(/default_code = "step_up_required"/);
-    expect(Object.keys(LINK_REFUSAL_TEXT).sort()).toEqual([...new Set([...codes, "step_up_required"])].sort());
   });
 });

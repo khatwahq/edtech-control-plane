@@ -185,7 +185,7 @@ def test_a_second_run_creates_nothing_new(seeded):
     before = counts()
     assert before["onboarding.onboarding"] == 1
     assert before["onboarding.onboardingasset"] == 2
-    assert before["finance.paymentlink"] == 2
+    assert before["finance.paymentallocation"] == 2
     out = run()
     assert counts() == before
     assert "nothing new" in out
@@ -506,29 +506,18 @@ def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
     assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
 
 
-def test_the_client_finance_page_shows_payment_settlement_and_an_oldest_invoice_suggestion(seeded):
+def test_the_client_finance_page_shows_a_payment_applied_oldest_first(seeded):
     client = _params(seeded)["contract_client"]
-    invoices = _get(seeded, f"finance/invoices/?client={client}")["results"]
-    by_number = {row["number"]: row for row in invoices}
-    paid, partial = by_number["DEMO-SEED-H01-05"], by_number["DEMO-SEED-H01-06"]
-    assert paid["status"] == partial["status"] == "issued"
-    assert paid["payment_status"] == "paid" and paid["paid_minor"] > 0 and paid["outstanding_minor"] == 0
-    assert partial["payment_status"] == "partly_paid" and partial["paid_minor"] > 0 and partial["outstanding_minor"] > 0
-    assert len(paid["payments"]) == len(partial["payments"]) == 1
-
     payments = _get(seeded, f"finance/clients/{client}/payments/")["results"]
-    by_reference = {row["reference"]: row for row in payments}
-    assert by_reference["DEMO-SEED-PAY-PAID"]["link"]["invoice"] == paid["id"]
-    assert by_reference["DEMO-SEED-PAY-PARTIAL"]["link"]["invoice"] == partial["id"]
-    unlinked = by_reference["DEMO-SEED-PAY-UNLINKED"]
-    assert unlinked["link"] is None and unlinked["reversed_by"] is None
-    options = _get(seeded, f"finance/payments/{unlinked['id']}/invoice-options/")
-    oldest, later, *_ = options["results"]
-    assert oldest["due_on"] < later["due_on"] and oldest["fits"]
-    assert options["suggested"] == unlinked["suggested_invoice"]["id"] == oldest["id"]
-    assert by_number[oldest["number"]]["payment_status"] == "unpaid"
-    choices = _get(seeded, f"finance/invoices/{oldest['id']}/payment-options/")
-    assert any(row["id"] == unlinked["id"] and row["fits"] for row in choices["results"])
+    applied = next(row for row in payments if row["reference"] == "DEMO-SEED-PAY-APPLIED")
+    first, second = applied["applied_to"]
+    assert first["left_minor"] == 0 and second["left_minor"] > 0 and applied["credit_minor"] == 0
+    assert applied["can_undo"] is True
+    invoices = {row["id"]: row for row in _get(seeded, f"finance/invoices/?client={client}")["results"]}
+    assert invoices[first["invoice"]]["payment_status"] == "paid"
+    assert invoices[second["invoice"]]["payment_status"] == "partly_paid"
+    assert invoices[first["invoice"]]["due_on"] <= invoices[second["invoice"]]["due_on"]
+    assert any(row["credit_minor"] and row["can_apply"] for row in payments)  # an earlier payment kept as credit
 
 
 def test_the_client_finance_pages_read_only_tabs_have_rows(seeded):

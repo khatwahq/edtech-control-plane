@@ -115,7 +115,7 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   Mac key to the panel's key part way through (GAP 7): a made-up rotation with a FAKE signature, its paired file and a
   delivery whose answer was lost, written directly (no signer key in a local demo). For the revenue dashboard (PR F8) it adds
   12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and a made-up exchange rate
-  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". The daily overdue sweep will later mark the past-due history invoices overdue and raise their alerts, as it would for real ones, except the paid one. Sample Client 01 also shows payment links (PR F4b): the history invoice `DEMO-SEED-H01-05` fully paid, `DEMO-SEED-H01-06` half paid, and an unlinked marked payment (`DEMO-SEED-PAY-UNLINKED`) that fits the oldest open invoice, so the Payments tab offers "Mark paid by this payment". The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". The daily overdue sweep will later mark the past-due history invoices overdue and raise their alerts, as it would for real ones, except the paid one. Sample Client 01 also shows a payment applied to its oldest open invoices (PR F4b): `DEMO-SEED-PAY-APPLIED` pays the oldest in full and half of the next, so its row reads "Applied to … (full), … (amount)" and both invoices list it. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
@@ -456,6 +456,12 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    reads the client row without a lock. The business-source sweep (`fleet.services.settle_business_sources`) locks
    one `Client` row per transaction (step 2b) and reads its servers without a lock: every write that changes a
    server's client, status or archive takes the client row first.
+2f. **finance payment rows** (PR F4b): a payment write takes, after the actor (step 1) and the client's `Client` row
+   (step 2b), the client's issued and overdue `Invoice` rows by ascending id (`FOR NO KEY UPDATE`), then the one
+   `Payment` row it changes, then that payment's active `PaymentAllocation` rows by ascending id. Recording, applying
+   and undoing all take them in this order (`finance/allocations.py`), so a payment being recorded and an Undo of an
+   older one never wait on each other in a cycle. The allocation insert trigger locks the invoice and the payment it
+   names again, rows the path already holds.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

@@ -37,9 +37,9 @@ from rest_framework.views import APIView
 from notifications.models import Alert
 from rbac import services as rbac
 
-from . import commission, delivery, finance_settings, invoices, overdue, payment_links, settlement
+from . import commission, delivery, finance_settings, invoices, overdue, settlement
 from .exceptions import StaleVersion
-from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine, InvoiceSend, PaymentLink
+from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine, InvoiceSend, Payment, PaymentAllocation
 from .serializers import (
     AdjustSerializer,
     BuildDraftSerializer,
@@ -156,28 +156,45 @@ def _credit_data(note: CreditNote, hide_totals: bool) -> dict:
     }
 
 
-def _link_data(link: PaymentLink, hide_totals: bool) -> dict:
-    payment = link.payment
+def _reversed(payment: Payment) -> bool:
+    try:
+        return payment.reversed_by is not None
+    except Payment.DoesNotExist:
+        return False
+
+
+def _allocation_data(row: PaymentAllocation, hide_totals: bool) -> dict:
+    """A payment applied to the invoice: the payment's own facts and the part of it this invoice took."""
+    payment = row.payment
     return {
-        "id": str(link.pk),
+        "id": str(row.pk),
         "payment": str(payment.pk),
         "received_on": payment.received_on,
         "method": payment.method,
         "reference": payment.reference or None,
-        # a payment's amount, with the others', would give a fully paid invoice's total, which is hidden then
-        "amount_minor": None if hide_totals else payment.amount_minor,
+        # what each payment took, with the others', would give a fully paid invoice's total, which is hidden then
+        "amount_minor": None if hide_totals else row.amount_minor,
+        "payment_amount_minor": None if hide_totals else payment.amount_minor,
         "currency": payment.currency,
-        "reversed": payment_links._reversed(payment),
-        "linked_at": link.linked_at,
+        "reversed": _reversed(payment),
+        "applied_at": row.applied_at,
     }
 
 
+def owed(row: Invoice) -> tuple[int, int, int]:
+    """(credited, paid, outstanding) of an invoice read with ``scoped_allocations`` and ``scoped_credit_notes``. A
+    reversed payment's allocation is out of the sum."""
+    credited = sum(note.amount_minor for note in row.scoped_credit_notes)
+    paid = sum(item.amount_minor for item in row.scoped_allocations if not _reversed(item.payment))
+    return credited, paid, settlement.outstanding_minor(row.total_minor, credited, paid)
+
+
 def _paid_data(row: Invoice, hide_totals: bool) -> dict:
-    """What has been paid, computed from the linked payments that are not reversed (``finance.settlement``) and never
+    """What has been paid, computed from the payments applied to it, not reversed (``finance.settlement``) and never
     stored. Left out (``None``) when the total is hidden: a paid state and its sums would give the total away."""
     if row.status not in invoices.LIVE or hide_totals:
         return {"payment_status": None, "paid_minor": None, "outstanding_minor": None}
-    credited, paid, outstanding = payment_links.owed(row)
+    credited, paid, outstanding = owed(row)
     return {
         "payment_status": settlement.payment_state(row.total_minor, credited, paid),
         "paid_minor": paid,
@@ -189,7 +206,7 @@ def _nothing_owed(row: Invoice) -> bool:
     """A live invoice that something paid and that owes nothing now (credit notes and payments cover its total)."""
     if row.status not in invoices.LIVE:
         return False
-    _, paid, outstanding = payment_links.owed(row)
+    _, paid, outstanding = owed(row)
     return outstanding == 0 and paid > 0
 
 
@@ -228,7 +245,7 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
         "payment_terms_days": row.payment_terms_days,
         "days_overdue": 0 if nothing_owed else invoices.days_overdue(row, cairo_today()),
         **paid,
-        "payments": [_link_data(link, hide_totals) for link in row.scoped_links],
+        "payments": [_allocation_data(item, hide_totals) for item in row.scoped_allocations],
         "snapshot_sha256": row.snapshot_sha256 or None,
         "voided_at": row.voided_at,
         "void_reason": row.void_reason or None,
@@ -252,11 +269,12 @@ def _readable(user):
             Prefetch("lines", queryset=InvoiceLine.objects.for_user(user, reader), to_attr="scoped_lines"),
             Prefetch("credit_notes", queryset=CreditNote.objects.for_user(user, reader), to_attr="scoped_credit_notes"),
             Prefetch(
-                "payment_links",
-                queryset=PaymentLink.objects.for_user(user, reader)
-                .filter(unlinked_at__isnull=True)
-                .select_related("payment", "payment__reversed_by"),
-                to_attr="scoped_links",
+                "allocations",
+                queryset=PaymentAllocation.objects.for_user(user, reader)
+                .filter(undone_at__isnull=True)
+                .select_related("payment", "payment__reversed_by")
+                .order_by("applied_at", "id"),
+                to_attr="scoped_allocations",
             ),
         )
     )
@@ -391,49 +409,6 @@ class InvoiceCreditView(_InvoiceWrite):
             reason=data["reason"],
             version=data.get("version"),
             request=request._request,
-        )
-
-
-class InvoicePaymentOptionsView(_View):
-    """PR F4b: the payments that may be linked to this invoice, oldest first (the day received, then recorded): the
-    client's payments in its currency that are not reversed and not linked yet. ``fits`` says whether the payment is no
-    more than what is still owed (the server refuses ``would_overpay`` otherwise); ``locked`` means the invoice carries
-    a commission line and the reader lacks the business numbers, so no sum is given and the link is refused."""
-
-    def get(self, request, pk):
-        row = _readable(request.user).filter(pk=pk).first()
-        if row is None:
-            raise NotFound
-        permissions = rbac.effective_permissions(request.user)
-        hidden = (
-            any(line.kind == InvoiceLine.Kind.COMMISSION for line in row.scoped_lines) and BUSINESS not in permissions
-        )
-        open_ = row.status in invoices.LIVE
-        _, _, outstanding = payment_links.owed(row)
-        found = payment_links.linkable_payments(request.user, permissions, row) if open_ and outstanding > 0 else []
-        results = [
-            {
-                "id": str(pay.pk),
-                "received_on": pay.received_on,
-                "method": pay.method,
-                "reference": pay.reference or None,
-                "note": pay.note,
-                "amount_minor": pay.amount_minor,
-                "currency": pay.currency,
-                "exponent": exponent(pay.currency),
-                "fits": None if hidden else pay.amount_minor <= outstanding,
-            }
-            for pay in found
-        ]
-        suggested = next((item["id"] for item in results if item["fits"]), None)
-        return Response(
-            {
-                "invoice": str(row.pk),
-                "locked": hidden,
-                "outstanding_minor": None if hidden or not open_ else outstanding,
-                "suggested": suggested,
-                "results": results,
-            }
         )
 
 

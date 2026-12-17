@@ -128,18 +128,17 @@ class RecordPaymentSerializer(Closed):
     note = serializers.CharField(max_length=NOTE_MAX, required=False, allow_blank=True)
     confirm_duplicate = StrictBoolean(required=False)
     duplicate_reason = serializers.ChoiceField(Payment.DuplicateReason.choices, required=False, allow_null=True)
+    # a payment received: left out or null, the panel applies it and asks when that is not obvious; true applies it to
+    # the oldest open invoices in its currency; false keeps it as credit (finance.allocations)
+    apply = StrictBoolean(required=False, allow_null=True)
 
 
 class ReversePaymentSerializer(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX)
 
 
-class LinkPaymentSerializer(Closed):
-    invoice = serializers.UUIDField()
-
-
-class UnlinkPaymentSerializer(Closed):
-    reason = serializers.CharField(max_length=NOTE_MAX)
+class NoFieldsSerializer(Closed):
+    """Apply and Undo take nothing but the payment in the address: any field is refused."""
 
 
 # --- Settings and invoices (PR F5a) ----------------------------------------------------------------------------------

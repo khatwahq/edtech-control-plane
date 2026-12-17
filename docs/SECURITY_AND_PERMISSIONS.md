@@ -1387,6 +1387,8 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
 | record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
+| apply a payment received to the client's oldest open invoices: on recording it (the same `POST …/payments/`, optional `apply` true/false), or later (`POST /api/finance/payments/<id>/apply/`, a payment kept as credit) | the same as recording: `finance.record_payment` + step-up `finance.payment`, plus an invoice reader (`finance.view` or `finance.manage`; without one the payment is kept as credit) and `clients.business_metrics` when an open invoice in its currency has a commission line (else kept as credit, or 403 `business_numbers_hidden` on `apply/`) | asked before the step-up, nothing written: open invoices in several currencies and no `apply` (409 `apply_choice`, with `currencies`), none in the payment's currency (409 `currency_not_open`); `apply` only on a payment (400 `invalid_apply`); `apply/`: a payment (409 `not_a_payment`), not reversed (`payment_reversed`), not applied already (`already_applied`), an open invoice in its currency (`nothing_to_apply`) |
+| undo what a payment paid (`POST /api/finance/payments/<id>/undo/`, empty body) | `finance.record_payment` + step-up `finance.payment` + an invoice reader (and `clients.business_metrics` for an invoice with a commission line) | checked first (403, audited); applied (409 `nothing_to_undo`); not reversed (`payment_reversed`); refused when a later payment's allocation on one of its invoices depends on it (409 `newer_payment`, with the invoice numbers) |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
   UPDATE, DELETE and TRUNCATE, finance migration 0007). A mistake is undone by a `reversal` row that names it, with a
@@ -1396,8 +1398,15 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
   (403 `step_up_required`); a refusal before the write (400, 404, 409) keeps it. The client row is locked for every
   write, so two submissions cannot both pass the duplicate checks.
 - **Amounts.** `finance.view` sees a payment's amount (design/finance.md §7.1 lists payments among what it reads; a
-  payment is not a client's sales figure). No balance or credit is computed yet (F5), and there is no invoice link
-  (F5 adds it with its overpayment and currency checks).
+  payment is not a client's sales figure). What a payment paid (`applied_to`) and its credit show an amount only to a
+  reader who sees each invoice's total (`clients.business_metrics` for one with a commission line).
+- **Allocations** (PR F4b, decision 48). A payment received is split in whole minor units over the client's open
+  invoices in its currency, oldest due first (then by number): each share at most what that invoice still owes, all
+  of them at most the payment, the rest kept as credit. The split and the payment are one transaction under the locks
+  of DEVELOPMENT.md step 2f. `finance.PaymentAllocation` rows are append-only (model, queryset, update/delete/truncate
+  triggers); an insert trigger repeats every rule under the invoice's and the payment's row locks (same client and
+  currency, issued or overdue, a payment not reversed, no share above what is owed, no sum above the payment). Undo
+  ends that payment's rows once (`undone_at`, `undone_by`), never deletes them.
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
   (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
@@ -1536,9 +1545,9 @@ table `finance_proposaldismissal` (finance migration 0013).
 | dismiss a proposal (`POST /api/finance/suspension-proposals/<alert id>/dismiss/`) | the **Owner role** (no step-up: §5 asks none and §7.2 asks one for money writes only) | checked first (403 `owner_only`, audited, before the body is read or the proposal looked up); a reason (400); the alert's version (428, 409 `stale_version`); still open (409 `proposal_closed`); a proposal only (404). Audited `finance.suspension_proposal_dismissed` (ids, number, `returns_on`; never the reason) |
 
 - **Clearing.** A void, or the credit note that brings the credited sum to the invoice's total, resolves both alerts in
-  its own transaction; a fully credited invoice is never warned about. Linking the payment that pays the rest of
-  an invoice (PR F4b, `finance.payment_links.link`) calls the same `finance.overdue.clear`; the sweep skips an invoice
-  its linked payments cover, and warns again after an unlink or a reversal reopens what is owed.
+  its own transaction; a fully credited invoice is never warned about. Applying the payment that pays the rest of an
+  invoice (PR F4b, `finance.allocations.write`) calls the same `finance.overdue.clear`; the sweep skips an invoice its
+  applied payments cover, and warns again after an Undo or a reversal reopens what is owed.
 - **Return.** A dismissed proposal is raised again 7 days after the dismissal (not before) if the invoice is still
   overdue and not fully credited.
 - **Never automatic.** Nothing in `finance` suspends a client, signs a features file or changes `Client.status`; an

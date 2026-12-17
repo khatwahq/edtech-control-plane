@@ -1,5 +1,6 @@
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { en, type MessageKey } from "@/i18n/en";
 
 import type { PaymentState } from "./financeApi";
 
@@ -119,7 +120,7 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   stale_draft: "An adjustment on this draft is now on another invoice. Rebuild the draft first.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
-  has_payments: "A payment is linked to this invoice: unlink it first.",
+  has_payments: "A payment is applied to this invoice: undo it on the Payments tab first.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
   credit_exceeds_total: "The credit notes would add up to more than the invoice's total.",
   invoice_exists: "This month already has an invoice for the client.",
@@ -163,57 +164,30 @@ export function sendErrorText(error: unknown): string {
  * test (codes.test.ts) reads those files and fails when a code there has no sentence here. The two duplicate warnings
  * are not refusals: the dialog shows them with the server's words (the first match's day) and asks for a reason.
  */
-export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
-  permission_denied: "You need the finance.record_payment permission for this.",
-  not_found: "This client or payment no longer exists. Reload the page.",
-  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
-  invalid_kind: "Record a payment or a refund.",
-  invalid_method: "Choose how the money came.",
-  invalid_amount: "Give the amount above zero.",
-  invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
-  invalid_date: "Choose the day the money was received.",
-  received_in_future: "The day received cannot be in the future.",
-  too_long: "A field is too long: the reference takes at most 100 characters, a note or reason 500.",
-  invalid_confirmation: "Confirm the duplicate warning again.",
-  invalid_duplicate_reason: "Choose why this is not a duplicate.",
-  duplicate_reason_required: "Say why this is not a duplicate.",
-  note_required: "Explain the reason in the note.",
-  duplicate_reference: "Another row of this client has the same reference. Check it; if this one is separate, confirm with a reason.",
-  possible_duplicate: "A matching row of this client was received within 7 days. Check it; if this one is separate, confirm with a reason.",
-  reason_required: "Give the reason for the reversal.",
-  already_reversed: "This payment has already been reversed. The list has been reloaded.",
-  cannot_reverse_reversal: "A reversal cannot be reversed. Record the payment again instead.",
-};
+/** The payment refusals (finance/payments.py and finance/allocations.py) that the screen words itself, by code. */
+export const PAYMENT_REFUSAL_CODES = [
+  "permission_denied", "not_found", "step_up_required", "invalid_kind", "invalid_method", "invalid_amount", "invalid_currency",
+  "invalid_date", "received_in_future", "too_long", "invalid_confirmation", "invalid_duplicate_reason", "duplicate_reason_required",
+  "note_required", "duplicate_reference", "possible_duplicate", "reason_required", "already_reversed", "cannot_reverse_reversal",
+  "invalid_apply", "apply_choice", "currency_not_open", "apply_refused", "business_numbers_hidden", "not_a_payment",
+  "payment_reversed", "already_applied", "nothing_to_apply", "nothing_to_undo", "newer_payment",
+] as const;
+type PaymentRefusal = (typeof PAYMENT_REFUSAL_CODES)[number];
+const refusalKey = (code: PaymentRefusal) => `payments.refusal.${code}` as const;
 
-export function paymentErrorText(error: unknown): string {
+/** The English words of each (the Arabic come from the same keys). */
+export const PAYMENT_REFUSAL_TEXT: Record<string, string> = Object.fromEntries(
+  PAYMENT_REFUSAL_CODES.map((code) => [code, en[refusalKey(code)]]),
+);
+
+/** A payment refusal in the language in use; a code the screen does not know keeps the server's words. */
+export function paymentErrorText(error: unknown, t?: (key: MessageKey) => string): string {
   const code = errorCode(error);
-  return code && Object.hasOwn(PAYMENT_REFUSAL_TEXT, code) ? PAYMENT_REFUSAL_TEXT[code]! : describeApiError(error);
-}
-
-/** The link and unlink refusals from finance/payment_links.py, and the payment step-up. */
-export const LINK_REFUSAL_TEXT: Record<string, string> = {
-  different_client: "The payment and invoice belong to different clients.",
-  different_currency: "The payment and invoice are in different currencies.",
-  invoice_not_issued: "Issue this invoice before linking a payment.",
-  invoice_void: "This invoice is void and cannot be paid.",
-  not_a_payment: "Only a payment received can be linked to an invoice.",
-  payment_reversed: "This payment was reversed and cannot be linked.",
-  already_linked: "This payment is already linked to an invoice.",
-  would_overpay: "This payment is more than what is still owed on the invoice.",
-  not_linked: "This payment is already unlinked.",
-  link_changed: "This payment was linked to another invoice meanwhile. Reload and look again.",
-  link_refused: "This payment could not be linked to this invoice.",
-  reason_required: "Give the reason for unlinking.",
-  too_long: "Keep the reason to 500 characters or fewer.",
-  not_found: "This payment or invoice could not be found. Reload the page.",
-  permission_denied: "You need permission to record payments and see invoices.",
-  business_numbers_hidden: "Needs the business numbers permission.",
-  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
-};
-
-export function linkErrorText(error: unknown): string {
-  const code = errorCode(error);
-  return code && Object.hasOwn(LINK_REFUSAL_TEXT, code) ? LINK_REFUSAL_TEXT[code]! : "The request could not be completed. Try again.";
+  if (code && (PAYMENT_REFUSAL_CODES as readonly string[]).includes(code)) {
+    const key = refusalKey(code as PaymentRefusal);
+    return t ? t(key) : en[key];
+  }
+  return describeApiError(error);
 }
 
 export const PAYMENT_STATE_TEXT: Record<PaymentState, string> = {

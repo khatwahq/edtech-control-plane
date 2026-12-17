@@ -21,7 +21,7 @@ amount with a reason added to a draft, the same way.
 
 **Overdue** (``sweep_overdue``, daily): an issued invoice whose ``due_on`` has passed and that is not paid becomes
 ``overdue``; the API exposes ``days_overdue`` (0 once nothing is owed). Whether an invoice is paid is computed from the
-payments linked to it (``finance.settlement``, ``finance.payment_links``), never stored. The same sweep raises the
+payments applied to it (``finance.settlement``, ``finance.allocations``), never stored. The same sweep raises the
 "invoice overdue" warning and, from ``FinanceSettings.overdue_proposal_days``, the suspension proposal
 (``finance.overdue``, PR F6); a void or the credit note that covers the rest clears both in its own transaction.
 
@@ -720,8 +720,8 @@ def issue(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
 @audit.refusals("finance.invoice_voided", target_type="invoice")
 def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | None, request=None) -> Invoice:
     """Voids an issued or overdue invoice: it keeps its number, shown as void, never reused. An invoice with a credit
-    note is not voided (409 ``has_credit_notes``), nor one that has a payment linked to it that is not reversed (409
-    ``has_payments``: unlink it first, or credit the invoice and refund)."""
+    note is not voided (409 ``has_credit_notes``), nor one that has a payment applied to it that is not reversed (409
+    ``has_payments``: undo it first, or credit the invoice and refund)."""
     reason = _reason(reason)
     if reason_code not in Invoice.VoidReason.values:
         raise Invalid("Choose a known reason.", "invalid_reason_code")
@@ -738,7 +738,7 @@ def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | Non
         if CreditNote.objects.filter(invoice=invoice).exists():
             raise Conflict("This invoice has a credit note: credit the rest instead.", "has_credit_notes")
         if settlement.paid_minor(actor, invoice, MANAGE) > 0:
-            raise Conflict("A payment is linked to this invoice: unlink it first.", "has_payments")
+            raise Conflict("A payment is applied to this invoice: undo it first.", "has_payments")
         _step_up(actor, request)
         invoice.status = Status.VOID
         invoice.voided_by = actor
@@ -865,7 +865,7 @@ def sweep_overdue(today: date | None = None) -> int:
             if invoice is None:
                 continue
             if invoice.version != seen:
-                continue  # a link, an unlink or a credit note moved it since it was read: the next sweep reads it again
+                continue  # an allocation, an Undo or a credit note moved it since it was read: the next sweep reads it
             if paid and overdue.settled(invoice, paid):
                 continue  # paid: not overdue, no warning (a credited one still moves, and is never warned about)
             if invoice.status == Status.ISSUED:

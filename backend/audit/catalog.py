@@ -746,14 +746,14 @@ _register(
     "client_id", "kind", "reversed_kind", "method", "reason_given",
 )  # fmt: skip
 
-# the payment-to-invoice link (PR F4b): ids and the invoice's number; NEVER an amount, a reference or the reason's words
+# what a payment pays (PR F4b, decision 48): ids, the invoices' numbers and flags; NEVER an amount (§7.3)
 _register(
-    "finance.payment_linked", "Payment linked to the invoice it pays", "payment_id", "invoice_id", "invoice_number",
-    "client_id",
+    "finance.payment_applied", "Payment applied to the oldest open invoices", "payment_id", "client_id", "how",
+    "invoice_ids", "invoice_numbers", "paid_in_full", "credit_left",
 )  # fmt: skip
 _register(
-    "finance.payment_unlinked", "Payment unlinked from an invoice (the link kept, ended)", "payment_id", "invoice_id",
-    "invoice_number", "client_id", "reason_given",
+    "finance.payment_apply_undone", "Payment's invoices undone (the allocations kept, ended)", "payment_id",
+    "client_id", "invoice_ids", "invoice_numbers",
 )  # fmt: skip
 
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------

@@ -11,8 +11,8 @@ def _clear_cache():
 
 # The audit tables, finance's contract, monthly report, payment, invoice and dismissal tables, crm's activities and a
 # server's cost history refuse TRUNCATE (audit migration 0002, finance migrations 0002, 0004, 0007, 0009, 0013, 0014
-# (exchange rates) and 0016 (payment links), crm migration 0004, fleet migration 0008). A transactional test ends with
-# Django's flush, which truncates every table: in the TEST database only, flush disables those triggers around its
+# (exchange rates) and 0017 (payment allocations), crm migration 0004, fleet migration 0008). A transactional test ends
+# with Django's flush, which truncates every table: in the TEST database only, flush disables those triggers around its
 # TRUNCATE and puts the genesis chain head back.
 # Production code never flushes, and nothing outside tests changes the triggers.
 _AUDIT_TABLES = ("audit_auditevent", "audit_auditchainhead")
@@ -25,7 +25,7 @@ _PROTECTED_TABLES = (
     "finance_monthlyreportrefusal",
     "finance_monthlyreportcandidate",
     "finance_payment",
-    "finance_paymentlink",
+    "finance_paymentallocation",
     "finance_invoice",
     "finance_invoiceline",
     "finance_creditnote",

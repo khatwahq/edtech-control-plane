@@ -709,9 +709,8 @@ class Payment(BaseModel):
     A row is reversed at most once (a unique constraint on ``reverses``, and its lock), and a reversal is never
     reversed (the service and an insert trigger).
 
-    Recorded against a client only; the invoice a payment pays is its own append-only ``PaymentLink`` row (PR F4b):
-    one payment pays at most one invoice (no allocation table; a decision F4 records for the owner), so this row
-    never carries one.
+    Recorded against a client only; what a payment pays is its append-only ``PaymentAllocation`` rows (PR F4b,
+    decision 48): applied automatically to the oldest open invoices when it is recorded, so this row never carries one.
 
     ``amount_minor``: an integer of minor units of ``currency``, above zero; the kind gives the direction."""
 
@@ -900,13 +899,13 @@ class InvoiceQuerySet(FinanceQuerySet):
         raise InvoiceChangeError("invoices are never deleted in bulk")
 
     def with_paid(self):
-        """Each invoice with ``paid_minor``: the sum of its active links' payments that are not reversed (computed,
-        never stored; ``finance.settlement``). Not for a locking query: an aggregate cannot be locked."""
+        """Each invoice with ``paid_minor``: the sum of its active allocations of payments that are not reversed
+        (computed, never stored; ``finance.settlement``). Not for a locking query: an aggregate cannot be locked."""
         return self.annotate(
             paid_minor=Coalesce(
                 Sum(
-                    "payment_links__payment__amount_minor",
-                    filter=Q(payment_links__unlinked_at__isnull=True, payment_links__payment__reversed_by__isnull=True),
+                    "allocations__amount_minor",
+                    filter=Q(allocations__undone_at__isnull=True, allocations__payment__reversed_by__isnull=True),
                 ),
                 0,
             )
@@ -930,8 +929,8 @@ class Invoice(BaseModel):
     and ``issued``/``overdue → void`` (a person, with a reason; the number is kept). Never deleted once issued.
 
     At most one invoice that is not void per (client, month): a partial unique index. No tax line (§11.3). No
-    stored ``paid`` status: whether an invoice is paid is computed from the payments linked to it (``PaymentLink``,
-    ``finance.settlement``), never written here."""
+    stored ``paid`` status: whether an invoice is paid is computed from the payments applied to it
+    (``PaymentAllocation``, ``finance.settlement``), never written here."""
 
     class Status(models.TextChoices):
         DRAFT = "draft"
@@ -1158,80 +1157,88 @@ class CreditNote(BaseModel):
         raise InvoiceChangeError("a credit note is never deleted")
 
 
-class PaymentLinkChangeError(AppendOnlyError):
-    """An attempt to change or delete a payment link other than the one allowed move: unlinking it, once."""
+class PaymentAllocationChangeError(AppendOnlyError):
+    """An attempt to change or delete an allocation other than the one allowed move: undoing it, once."""
 
 
-class PaymentLinkQuerySet(ScopedQuerySet):
+class PaymentAllocationQuerySet(ScopedQuerySet):
     """Read with the payment readers or ``finance.manage`` (an invoice's reader sees what paid it). Rows change only
     through ``save()``: never a bulk update or delete."""
 
     scope_permissions = frozenset((*PAYMENT_READERS, MANAGE))
 
     def update(self, **kwargs):
-        raise PaymentLinkChangeError("a payment link changes only by being unlinked, through the finance service")
+        raise PaymentAllocationChangeError("an allocation changes only by being undone, through the finance service")
 
     def bulk_update(self, objs, fields, batch_size=None):
-        raise PaymentLinkChangeError("a payment link changes only by being unlinked, through the finance service")
+        raise PaymentAllocationChangeError("an allocation changes only by being undone, through the finance service")
 
     def update_or_create(self, *args, **kwargs):
-        raise PaymentLinkChangeError("a payment link changes only by being unlinked, through the finance service")
+        raise PaymentAllocationChangeError("an allocation changes only by being undone, through the finance service")
 
     def delete(self):
-        raise PaymentLinkChangeError("a payment link is never deleted: unlink it")
+        raise PaymentAllocationChangeError("an allocation is never deleted: undo it")
 
     def _raw_delete(self, using):
-        raise PaymentLinkChangeError("a payment link is never deleted: unlink it")
+        raise PaymentAllocationChangeError("an allocation is never deleted: undo it")
 
 
-_LINK_UNLINK = frozenset({"unlinked_at", "unlinked_by_id", "unlink_reason", "updated_at"})
+_ALLOCATION_UNDO = frozenset({"undone_at", "undone_by_id", "updated_at"})
 
 
-class PaymentLink(BaseModel):
-    """ "This payment paid this invoice" (design/finance.md §1.3; PR F4b). **One payment pays at most one invoice; one
-    invoice may be paid by several payments** (partials). There is no allocation table (the neutral F4 default, a
-    decision recorded for the owner). The immutable ``Payment`` carries no link of its own: the link is this row.
+class PaymentAllocation(BaseModel):
+    """ "This much of this payment paid this invoice" (design/finance.md §1.3; PR F4b, decision 48). A payment received
+    is **applied automatically** to the client's oldest open invoices in its currency (by due date, then number) when
+    it is recorded: one payment may pay several invoices, one invoice may be paid by several payments, and what is left
+    of the payment is the client's credit (``finance.allocations``). The immutable ``Payment`` carries none of this.
 
-    A link is **append-only**, mirroring a payment's reversal: it is inserted once and moved once, from linked to
-    unlinked (``unlinked_at``, ``unlinked_by`` and a ``unlink_reason`` written together); never edited otherwise and
-    never deleted (the model, its queryset and database triggers, migration 0016). A payment has at most one *active*
-    link (a partial unique index), so an unlinked payment may be linked again, to the same invoice or another, by a new
-    row: the history of who linked what stays.
+    An allocation is **append-only**: inserted once and moved once, from applied to undone (``undone_at`` and
+    ``undone_by`` written together, by Undo); never edited otherwise and never deleted (the model, its queryset and
+    database triggers, migration 0017). ``left_minor`` is what the invoice still owed right after this allocation (0:
+    paid in full by it), a fact of that moment that the insert trigger checks.
 
-    The database also refuses an insert that is not a payment of the invoice's client, in the invoice's currency, for
-    an issued or overdue invoice, not reversed, and that would take the invoice's linked payments above its total minus
-    its credit notes. Whether an invoice is paid is **computed** from the active links of payments not reversed (a
-    reversal removes a payment from the sum at once); it is never stored."""
+    The database refuses an insert that is not a payment of the invoice's client, in the invoice's currency, for an
+    issued or overdue invoice, not reversed; that would take the invoice's allocations (active, of payments not
+    reversed) above its total minus its credit notes; or that would take the payment's allocations above the payment.
+    Whether an invoice is paid is **computed** from them (``finance.settlement``); it is never stored."""
 
-    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="links")
-    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="payment_links")
-    linked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
-    linked_at = models.DateTimeField()
-    unlinked_at = models.DateTimeField(null=True, blank=True)
-    unlinked_by = models.ForeignKey(
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="allocations")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="allocations")
+    amount_minor = models.BigIntegerField()
+    left_minor = models.BigIntegerField()
+    applied_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    applied_at = models.DateTimeField()
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
-    unlink_reason = models.CharField(max_length=NOTE_MAX, blank=True, default="")  # required to unlink; never audited
 
-    objects = ScopedManager.from_queryset(PaymentLinkQuerySet)()
+    objects = ScopedManager.from_queryset(PaymentAllocationQuerySet)()
 
     class Meta:
-        ordering = ["invoice_id", "linked_at", "id"]
+        ordering = ["applied_at", "id"]
         constraints = [
-            # one payment, one active link: a second link of a payment that is still linked is refused by the database
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_allocation_amount_positive"),
+            models.CheckConstraint(condition=Q(left_minor__gte=0), name="finance_allocation_left_not_negative"),
+            # one active allocation per payment and invoice: an undone one may be followed by a new one
             models.UniqueConstraint(
-                fields=["payment"], condition=Q(unlinked_at__isnull=True), name="finance_paymentlink_one_active"
+                fields=["payment", "invoice"],
+                condition=Q(undone_at__isnull=True),
+                name="finance_allocation_one_active",
             ),
             models.CheckConstraint(
-                condition=Q(unlinked_at__isnull=True, unlinked_by__isnull=True, unlink_reason="")
-                | (Q(unlinked_at__isnull=False, unlinked_by__isnull=False) & ~Q(unlink_reason="")),
-                name="finance_paymentlink_unlink_shape",
+                condition=Q(undone_at__isnull=True, undone_by__isnull=True)
+                | Q(undone_at__isnull=False, undone_by__isnull=False),
+                name="finance_allocation_undo_shape",
             ),
         ]
-        indexes = [models.Index(fields=["invoice"], name="finance_paymentlink_invoice")]
+        indexes = [
+            models.Index(fields=["invoice"], name="finance_allocation_invoice"),
+            models.Index(fields=["payment"], name="finance_allocation_payment"),
+        ]
 
     def __str__(self) -> str:
-        return f"link {self.pk}"
+        return f"allocation {self.pk}"
 
     def save(self, *args, **kwargs):
         if self._state.adding:
@@ -1247,9 +1254,9 @@ class PaymentLink(BaseModel):
                 if stored is not None
                 else None
             )
-            unlinking = self.unlinked_at is not None and self.unlinked_by_id is not None and self.unlink_reason
-            if changed is None or changed - _LINK_UNLINK or stored.get("unlinked_at") is not None or not unlinking:
-                raise PaymentLinkChangeError("a payment link changes only by being unlinked, once")
+            undoing = self.undone_at is not None and self.undone_by_id is not None
+            if changed is None or changed - _ALLOCATION_UNDO or stored.get("undone_at") is not None or not undoing:
+                raise PaymentAllocationChangeError("an allocation changes only by being undone, once")
         super().save(*args, **kwargs)
         self._stored = {f.attname: getattr(self, f.attname) for f in self._meta.concrete_fields}
 
@@ -1260,7 +1267,7 @@ class PaymentLink(BaseModel):
         return row
 
     def delete(self, *args, **kwargs):
-        raise PaymentLinkChangeError("a payment link is never deleted: unlink it")
+        raise PaymentAllocationChangeError("an allocation is never deleted: undo it")
 
 
 class ProposalDismissal(BaseModel):

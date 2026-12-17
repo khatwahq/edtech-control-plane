@@ -1,26 +1,30 @@
-"""Payments API, PR F4 (design/finance.md §1.3, §7, §9.3). No screen uses it yet (F7).
+"""Payments API, PR F4 (design/finance.md §1.3, §7, §9.3), with what each payment pays (PR F4b, decision 48).
 
 | Route | GET | POST |
 | --- | --- | --- |
 | ``/api/finance/clients/<id>/payments/`` | the client's payments, refunds and reversals | a payment or a refund |
 | ``/api/finance/payments/<id>/`` | one payment | |
 | ``/api/finance/payments/<id>/reverse/`` | | its reversal, once |
+| ``/api/finance/payments/<id>/undo/`` | | ends what the payment was applied to |
+| ``/api/finance/payments/<id>/apply/`` | | applies a payment kept as credit, oldest first |
 
 Reading needs ``finance.view`` or ``finance.record_payment``, through ``for_user``; ``finance.view`` sees a payment's
 amount (§7.1 lists payments among what it reads; no payment is a client's sales figure). Writing needs
 ``finance.record_payment`` and a fresh step-up (``finance.payment``). Each write view checks the permission first,
-before it reads the request or looks anything up (a refused caller gets 403, audited, never a 400 or a 404). No
-balance or credit is computed (F5).
+before it reads the request or looks anything up (a refused caller gets 403, audited, never a 400 or a 404).
 
-Which invoice a payment pays (PR F4b, ``finance.payment_links``): the answer carries ``link`` (the invoice it pays, or
-null) and ``suggested_invoice`` (for a payment received that is not reversed and not linked: the client's oldest issued
-invoice, by due date then number, in its currency, that still owes something and that the reader may link to; the
-outstanding sum is null when the invoice's total is hidden from the reader). ``POST .../link/`` ``{invoice}`` and
-``POST .../unlink/`` ``{reason}`` need ``finance.record_payment`` (and the right to read invoices) and a fresh
-step-up (``finance.payment``); ``GET .../invoice-options/`` lists every invoice it may be linked to.
+What a payment pays (``finance.allocations``): recording a payment received applies it to the client's oldest open
+invoices in its currency, or asks first (409 ``apply_choice`` / ``currency_not_open``, answered with ``apply``). The
+answer of a record, an Apply or an Undo carries ``result``: what happened, for the one plain line the screen shows.
+Every payment carries ``applied_to`` (its active allocations: the invoice, its number, the amount and what the invoice
+still owed after it), ``credit_minor`` (what is left of a payment received, not reversed), ``can_undo`` and
+``can_apply``. An invoice's number is given only to a reader of invoices, and an amount on an invoice whose commission
+the reader may not see is null (its total would follow), as is the credit of that payment.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from django.db.models import Prefetch
 from rest_framework import status
@@ -32,14 +36,9 @@ from rest_framework.views import APIView
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import payment_links, payments
-from .models import PAYMENT_READERS, READERS, Payment, PaymentLink
-from .serializers import (
-    LinkPaymentSerializer,
-    RecordPaymentSerializer,
-    ReversePaymentSerializer,
-    UnlinkPaymentSerializer,
-)
+from . import allocations, payments
+from .models import PAYMENT_READERS, InvoiceLine, Payment, PaymentAllocation
+from .serializers import NoFieldsSerializer, RecordPaymentSerializer, ReversePaymentSerializer
 from .server_costs import exponent
 
 PAGE = 200
@@ -65,11 +64,12 @@ def _readable(user):
         .select_related("client", "reversed_by")
         .prefetch_related(
             Prefetch(
-                "links",
-                queryset=PaymentLink.objects.for_user(user, reader)
-                .filter(unlinked_at__isnull=True)
-                .select_related("invoice"),
-                to_attr="scoped_links",
+                "allocations",
+                queryset=PaymentAllocation.objects.for_user(user, reader)
+                .filter(undone_at__isnull=True)
+                .select_related("invoice")
+                .order_by("applied_at", "invoice__due_on", "invoice__number"),
+                to_attr="active_allocations",
             )
         )
     )
@@ -82,35 +82,72 @@ def _reversed_by(row: Payment) -> str | None:
         return None
 
 
-def _link(row: Payment, may_see_invoices: bool) -> dict | None:
-    link = row.scoped_links[0] if row.scoped_links else None
-    if link is None:
-        return None
-    return {
-        "id": str(link.pk),
-        "invoice": str(link.invoice_id),
-        "invoice_number": link.invoice.number if may_see_invoices else None,
-        "linked_at": link.linked_at,
+@dataclass(frozen=True)
+class _Seen:
+    """What the reader may be shown about a client's allocations, read once per answer."""
+
+    sees_invoices: bool
+    hidden: frozenset  # invoice ids whose amounts the reader may not see (a commission line, no business numbers)
+    blocked: frozenset  # payment ids an Undo would refuse (a later payment rests on one of their invoices)
+    open_currencies: frozenset  # currencies with an open invoice the reader may apply a payment to
+
+
+def _seen(user, client_id) -> _Seen:
+    permissions = rbac.effective_permissions(user)
+    invoice_reader = allocations._reader(permissions)
+    if invoice_reader is None:
+        return _Seen(False, frozenset(), frozenset(), frozenset())
+    hidden = frozenset()
+    if allocations.BUSINESS not in permissions:
+        hidden = frozenset(
+            InvoiceLine.objects.for_user(user, invoice_reader)
+            .filter(invoice__client_id=client_id, kind=InvoiceLine.Kind.COMMISSION)
+            .values_list("invoice_id", flat=True)
+        )
+    active = (
+        PaymentAllocation.objects.for_user(user, invoice_reader)
+        .filter(invoice__client_id=client_id, undone_at__isnull=True, payment__reversed_by__isnull=True)
+        .values_list("payment_id", "invoice_id", "applied_at")
+    )
+    by_invoice: dict = {}
+    for payment_id, invoice_id, at in active:
+        by_invoice.setdefault(invoice_id, []).append((payment_id, at))
+    blocked = {
+        payment_id
+        for rows in by_invoice.values()
+        for payment_id, at in rows
+        if any(other != payment_id and later >= at for other, later in rows)
     }
+    found = allocations.open_invoices(user, invoice_reader, permissions, client_id, lock=False)
+    shut = {item.invoice.currency for item in found if item.hidden}
+    currencies = {item.invoice.currency for item in found} - shut
+    return _Seen(True, hidden, frozenset(blocked), frozenset(currencies))
 
 
-def _suggested(row: Payment, options: list[dict]) -> dict | None:
-    if row.kind != Payment.Kind.PAYMENT or row.scoped_links or _reversed_by(row) is not None:
-        return None
-    option = payment_links.suggestion(options, row)
-    if option is None:
-        return None
-    invoice = option["invoice"]
-    return {
-        "id": str(invoice.pk),
-        "number": invoice.number,
-        "due_on": invoice.due_on,
-        "currency": invoice.currency,
-        "outstanding_minor": option["outstanding_minor"],
-    }
+def _applied(row: Payment, seen: _Seen) -> list[dict]:
+    if row.kind != Payment.Kind.PAYMENT or _reversed_by(row) is not None:
+        return []  # a reversed payment pays nothing
+    shown = []
+    for item in row.active_allocations:
+        visible = seen.sees_invoices and item.invoice_id not in seen.hidden
+        shown.append(
+            {
+                "invoice": str(item.invoice_id),
+                "invoice_number": item.invoice.number if seen.sees_invoices else None,
+                "amount_minor": item.amount_minor if visible else None,
+                "left_minor": item.left_minor if visible else None,
+                "applied_at": item.applied_at,
+            }
+        )
+    return shown
 
 
-def _data(row: Payment, options: list[dict], may_see_invoices: bool) -> dict:
+def _data(row: Payment, seen: _Seen) -> dict:
+    applied = _applied(row, seen)
+    received = row.kind == Payment.Kind.PAYMENT and _reversed_by(row) is None
+    credit = None
+    if received and all(item["amount_minor"] is not None for item in applied):
+        credit = row.amount_minor - sum(item["amount_minor"] for item in applied)
     return {
         "id": str(row.pk),
         "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
@@ -129,23 +166,38 @@ def _data(row: Payment, options: list[dict], may_see_invoices: bool) -> dict:
         "duplicate_reason": row.duplicate_reason or None,
         "recorded_by": str(row.recorded_by_id),
         "recorded_at": row.recorded_at,
-        "link": _link(row, may_see_invoices),
-        "suggested_invoice": _suggested(row, options),
+        "applied_to": applied,
+        "credit_minor": credit,
+        "can_undo": bool(applied) and seen.sees_invoices and row.pk not in seen.blocked,
+        "can_apply": received and not applied and row.currency in seen.open_currencies,
     }
-
-
-def _options(user, client_id) -> tuple[list[dict], bool]:
-    """The client's invoices a payment may be linked to (oldest first), and whether the reader may see invoices."""
-    permissions = rbac.effective_permissions(user)
-    return payment_links.eligible_invoices(user, permissions, client_id), any(key in permissions for key in READERS)
 
 
 def _one(user, pk) -> dict:
     row = _readable(user).filter(pk=pk).first()
     if row is None:
         raise NotFound
-    options, sees = _options(user, row.client_id)
-    return _data(row, options, sees)
+    return _data(row, _seen(user, row.client_id))
+
+
+def _result(result: allocations.Result) -> dict:
+    """What recording or applying did, for the screen's one line: the invoices with what each took and what it still
+    owes (the line says "paid in full" at 0), and the credit left."""
+    return {
+        "outcome": result.outcome,
+        "currency": result.currency,
+        "exponent": exponent(result.currency),
+        "invoices": [
+            {
+                "id": str(share.invoice.pk),
+                "number": share.invoice.number,
+                "amount_minor": share.amount,
+                "left_minor": share.left,
+            }
+            for share in result.shares
+        ],
+        "credit_minor": result.credit,
+    }
 
 
 class _PaymentView(APIView):
@@ -159,15 +211,15 @@ class ClientPaymentsView(_PaymentView):
         if not Client.objects.filter(pk=pk).exists():
             raise NotFound
         rows = list(_readable(request.user).filter(client_id=pk).order_by("-received_on", "-recorded_at")[: PAGE + 1])
-        options, sees = _options(request.user, pk)
-        return Response({"results": [_data(row, options, sees) for row in rows[:PAGE]], "more": len(rows) > PAGE})
+        seen = _seen(request.user, pk)
+        return Response({"results": [_data(row, seen) for row in rows[:PAGE]], "more": len(rows) > PAGE})
 
     def post(self, request, pk):
         payments.may_record(request.user, request=request._request)
         serializer = RecordPaymentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
-        payment = payments.record(
+        payment, result = payments.record(
             request.user,
             pk,
             kind=data["kind"],
@@ -179,9 +231,12 @@ class ClientPaymentsView(_PaymentView):
             note=data.get("note", ""),
             confirm_duplicate=data.get("confirm_duplicate", False),
             duplicate_reason=data.get("duplicate_reason"),
+            apply=data.get("apply"),
             request=request._request,
         )
-        return Response(_one(request.user, payment.pk), status=status.HTTP_201_CREATED)
+        answer = _one(request.user, payment.pk)
+        answer["result"] = _result(result) if result is not None else None
+        return Response(answer, status=status.HTTP_201_CREATED)
 
 
 class PaymentDetailView(_PaymentView):
@@ -199,58 +254,32 @@ class PaymentReverseView(_PaymentView):
         return Response(_one(request.user, reversal.pk), status=status.HTTP_201_CREATED)
 
 
-class PaymentLinkView(_PaymentView):
-    """``POST {invoice}``: this payment pays that invoice (one payment, at most one invoice). Answer: the payment."""
+class PaymentApplyView(_PaymentView):
+    """``POST {}``: applies a payment kept as credit (or undone) to the oldest open invoices in its currency."""
 
     def post(self, request, pk):
-        payment_links.may_link(request.user, request=request._request)
-        serializer = LinkPaymentSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        payment_links.link(request.user, pk, serializer.validated_data["invoice"], request=request._request)
-        return Response(_one(request.user, pk), status=status.HTTP_201_CREATED)
+        allocations.may_apply(request.user, request=request._request)
+        NoFieldsSerializer(data=request.data).is_valid(raise_exception=True)
+        result = allocations.apply(request.user, pk, request=request._request)
+        answer = _one(request.user, pk)
+        answer["result"] = _result(result)
+        return Response(answer, status=status.HTTP_201_CREATED)
 
 
-class PaymentUnlinkView(_PaymentView):
-    """``POST {reason}``: ends this payment's link (kept, never deleted). The answer is the payment."""
+class PaymentUndoView(_PaymentView):
+    """``POST {}``: ends exactly what this payment was applied to (kept, marked undone). The answer is the payment, with
+    ``result``: the invoices that owe again and the credit the payment now is."""
 
     def post(self, request, pk):
-        payment_links.may_unlink(request.user, request=request._request)
-        serializer = UnlinkPaymentSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        payment_links.unlink(request.user, pk, reason=serializer.validated_data["reason"], request=request._request)
-        return Response(_one(request.user, pk))
-
-
-class PaymentInvoiceOptionsView(_PaymentView):
-    """The invoices this payment may be linked to, oldest first, with ``suggested``. Each says whether it ``fits``
-    (the payment is no more than what is still owed) and whether it is ``locked`` (a commission line, and the reader
-    lacks the business numbers: no sum is given and the link would be refused)."""
-
-    def get(self, request, pk):
-        row = _readable(request.user).filter(pk=pk).first()
-        if row is None:
-            raise NotFound
-        options, _ = _options(request.user, row.client_id)
-        open_ = row.kind == Payment.Kind.PAYMENT and not row.scoped_links and _reversed_by(row) is None
-        results = [
-            {
-                "id": str(option["invoice"].pk),
-                "number": option["invoice"].number,
-                "period": f"{option['invoice'].period:%Y-%m}",
-                "due_on": option["invoice"].due_on,
-                "status": option["invoice"].status,
-                "outstanding_minor": option["outstanding_minor"],
-                "locked": option["locked"],
-                "fits": None if option["locked"] else row.amount_minor <= option["outstanding"],
-            }
-            for option in options
-            if open_ and option["invoice"].currency == row.currency
-        ]
-        suggested = payment_links.suggestion(options, row) if open_ else None
-        return Response(
-            {
-                "payment": str(row.pk),
-                "suggested": str(suggested["invoice"].pk) if suggested else None,
-                "results": results,
-            }
-        )
+        allocations.may_undo(request.user, request=request._request)
+        NoFieldsSerializer(data=request.data).is_valid(raise_exception=True)
+        rows = allocations.undo(request.user, pk, request=request._request)
+        answer = _one(request.user, pk)
+        answer["result"] = {
+            "outcome": "undone",
+            "invoices": [{"id": str(row.invoice_id), "number": row.invoice.number} for row in rows],
+            "credit_minor": answer["credit_minor"],
+            "currency": answer["currency"],
+            "exponent": answer["exponent"],
+        }
+        return Response(answer)

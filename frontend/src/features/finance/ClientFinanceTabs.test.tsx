@@ -55,7 +55,7 @@ const HIDDEN = (invoice: Invoice): Invoice => (invoice.commission === "shown"
 const PAYMENT = (patch: Partial<Payment>): Payment => ({
   id: "p", client: CLIENT, kind: "payment", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
   received_on: "2026-11-20", reference: "TRX-1", note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
-  duplicate_reason: null, link: null, suggested_invoice: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
+  duplicate_reason: null, applied_to: [], credit_minor: null, can_undo: false, can_apply: false, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
 });
 const PAYMENTS = [
   PAYMENT({ id: "p-rev", kind: "reversal", received_on: "2026-11-25", reverses: "p-1", reference: null }),
