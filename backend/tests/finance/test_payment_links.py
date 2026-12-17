@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from accounts.services import STEP_UP_PURPOSES
 from audit.models import AuditEvent
-from finance import invoices, overdue, settlement
+from finance import invoices, overdue, payment_links, settlement
 from finance.models import Invoice, Payment, PaymentLink, PaymentLinkChangeError
 from notifications.models import Alert
 from rbac import catalog
@@ -463,6 +463,38 @@ def test_a_link_is_append_only_in_the_model_and_in_the_database(boss, accountant
         stored.save()
 
 
+def test_an_unlink_whose_link_moved_to_another_invoice_meanwhile_touches_neither(boss, accountant, clock, monkeypatch):
+    platform = contracted(boss, clock, commission=None)
+    first = issue_period(boss, clock, platform, date(2026, 12, 1))
+    second = issue_period(boss, clock, platform, PERIOD)
+    payment = make_payment(accountant, clock, platform.client, 10_000)
+    linked(accountant, clock, payment, first)
+    real, moved = payment_links._lock_client, []
+
+    def racing(client_id):  # between the read of the link and the locks: unlinked, then linked to the other invoice
+        locked = real(client_id)
+        if not moved:
+            moved.append(True)
+            (row,) = active(payment)
+            row.unlinked_at, row.unlinked_by, row.unlink_reason = timezone.now(), accountant.user, "moved"
+            row.save()
+            _insert(payment, second, accountant.user)
+        return locked
+
+    monkeypatch.setattr(payment_links, "_lock_client", racing)
+    before = (fresh(first).version, fresh(second).version)
+    events_before = AuditEvent.objects.filter(action="finance.payment_unlinked").count()  # guard: unscoped-ok: test
+    response = unlink(accountant, clock, payment)
+    assert response.status_code == 409 and refusal(response) == "link_changed"
+    assert (fresh(first).version, fresh(second).version) == before  # neither invoice was bumped
+    # the refusal rolled the simulated move back with it: the original link stands, as before
+    assert [r.invoice_id for r in active(payment)] == [first.pk]
+    assert (
+        AuditEvent.objects.filter(action="finance.payment_unlinked").count()
+        == events_before  # guard: unscoped-ok: test
+    )
+
+
 # --- the database backs the rules -------------------------------------------------------------------------------------
 
 
@@ -709,6 +741,33 @@ def test_a_late_payment_clears_the_warning_and_the_invoice_stops_being_overdue(b
     assert (data["payment_status"], data["days_overdue"]) == ("paid", 0)
     assert sweep(today, DUE.replace(day=25)) == 0
     assert len(alerts()) == 1 and alerts()[0].resolved_at is not None  # not raised again
+
+
+def test_a_hidden_commission_invoice_stops_counting_days_once_paid_without_showing_a_sum(
+    boss, accountant, no_sales, clock, today
+):
+    platform = contracted(boss, clock)  # hybrid terms: a commission line, its totals hidden from no_sales
+    kit.report(platform)
+    invoice = issued(boss, clock, platform)
+    total = fresh(invoice).total_minor
+    assert sweep(today, DUE.replace(day=19)) == 1
+    data = read(no_sales, invoice)
+    assert (data["total_minor"], data["payment_status"], data["days_overdue"]) == (None, None, 2)
+    partly = linked(accountant, clock, make_payment(accountant, clock, platform.client, total - 1), invoice)
+    assert partly
+    data = read(no_sales, invoice)
+    assert data["days_overdue"] == 2 and data["paid_minor"] is None  # still owed: still counting
+    rest = make_payment(accountant, clock, platform.client, 1, method="cash")
+    linked(accountant, clock, rest, invoice)
+    data = read(no_sales, invoice)
+    assert data["days_overdue"] == 0  # the same computed rule as a visible invoice
+    assert (data["total_minor"], data["payment_status"], data["paid_minor"], data["outstanding_minor"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    assert all(line["amount_minor"] is None for line in data["lines"] if line["kind"] == "commission")
 
 
 def test_the_sweep_leaves_a_paid_invoice_alone_and_warns_again_when_it_reopens(boss, accountant, clock, today):

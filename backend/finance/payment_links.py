@@ -220,8 +220,10 @@ def unlink(actor, payment_id, *, reason: str, request=None) -> PaymentLink:
         client = _lock_client(client_id)
         invoice = Invoice.objects.for_user(actor, reader).select_for_update().get(pk=invoice_id)
         Payment.objects.for_user(actor, RECORD_PAYMENT).select_for_update(no_key=True).get(pk=payment_id)
-        row = found.select_for_update(of=("self",)).first()
-        if row is None:  # unlinked by someone else while this waited for the locks
+        row = found.filter(invoice_id=invoice_id).select_for_update(of=("self",)).first()
+        if row is None:  # unlinked, or unlinked and linked to another invoice, while this waited for the locks
+            if found.exists():
+                raise Conflict("This payment's link changed while you were deciding: look again.", "link_changed")
             raise Conflict("This payment is not linked to an invoice.", "not_linked")
         _step_up(actor, request)
         row.unlinked_at = timezone.now()

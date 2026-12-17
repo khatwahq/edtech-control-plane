@@ -201,6 +201,7 @@ export const LINK_REFUSAL_TEXT: Record<string, string> = {
   already_linked: "This payment is already linked to an invoice.",
   would_overpay: "This payment is more than what is still owed on the invoice.",
   not_linked: "This payment is already unlinked.",
+  link_changed: "This payment was linked to another invoice meanwhile. Reload and look again.",
   link_refused: "This payment could not be linked to this invoice.",
   reason_required: "Give the reason for unlinking.",
   too_long: "Keep the reason to 500 characters or fewer.",

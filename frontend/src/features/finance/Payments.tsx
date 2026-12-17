@@ -115,7 +115,7 @@ export function PaymentsTab({ clientId, canRecord, readsInvoices, currency }: { 
                     <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
                     <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
                     {!narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
-                    <TableCell className="min-w-56">
+                    <TableCell className="w-60 min-w-56 whitespace-normal">
                       <Marks row={row} byId={byId} />
                       {!narrow && link}
                     </TableCell>

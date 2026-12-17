@@ -185,12 +185,22 @@ def _paid_data(row: Invoice, hide_totals: bool) -> dict:
     }
 
 
+def _nothing_owed(row: Invoice) -> bool:
+    """A live invoice that something paid and that owes nothing now (credit notes and payments cover its total)."""
+    if row.status not in invoices.LIVE:
+        return False
+    _, paid, outstanding = payment_links.owed(row)
+    return outstanding == 0 and paid > 0
+
+
 def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
     lines = row.scoped_lines
     has_commission = any(line.kind == InvoiceLine.Kind.COMMISSION for line in lines)
     hide_totals = has_commission and not sales
     paid = _paid_data(row, hide_totals)
-    nothing_owed = paid["outstanding_minor"] == 0 and paid["paid_minor"]  # paid: no longer overdue
+    # paid: no longer overdue. The same rule when the totals are hidden: only whether anything is owed is read (a flag,
+    # never a sum), so days_overdue stops counting without the commission-bearing amounts leaving
+    nothing_owed = _nothing_owed(row)
     notes = list(row.commission_notes)
     data = {
         "id": str(row.pk),

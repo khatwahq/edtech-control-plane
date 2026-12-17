@@ -36,7 +36,7 @@ export function PaymentInvoiceLink({ payment, canRecord, readsInvoices }: {
         </>
       )}
       {!link && !reversal && suggestion && (
-        <p className="text-muted-foreground">
+        <p className="break-words text-muted-foreground">
           {`Suggested: ${suggestion.number} (due `}<Day value={suggestion.due_on} />
           {suggestion.outstanding_minor === null ? ")" : `, ${formatMinor(suggestion.outstanding_minor, suggestion.currency)} still owed)`}
         </p>

@@ -371,7 +371,7 @@ const invoiceWrite = (changesPayableInvoices = false) => ({
 const paymentLinkWrite = {
   extraOptions: { silent: true },
   invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Payments" | "Invoices" | "Alerts")[] =>
-    error && error.code !== "already_linked" && error.code !== "not_linked" ? [] : ["Payments", "Invoices", "Alerts"],
+    error && error.code !== "already_linked" && error.code !== "not_linked" && error.code !== "link_changed" ? [] : ["Payments", "Invoices", "Alerts"],
 };
 
 const paymentPath = (id: string) => `finance/payments/${encodeURIComponent(id)}/`;
