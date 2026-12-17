@@ -6,7 +6,7 @@ import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 interface IProps {
-  title: string;
+  title: ReactNode;
   /** The lead under the title: one line saying what the page shows. */
   subtitle?: ReactNode;
   /** The small line above the title; by default the sidebar group the page belongs to ("Finance"). */

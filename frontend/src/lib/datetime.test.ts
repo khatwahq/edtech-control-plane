@@ -1,5 +1,5 @@
 import {
-  cairoToday, formatClock, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
+  cairoPlusHour, cairoToday, formatClock, formatLongDay, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
   formatRelative, formatRelativeDay, formatWeekday,
 } from "./datetime";
 
@@ -85,5 +85,20 @@ describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
     // 23:30 UTC on 7 Dec is already 8 Dec in Cairo
     expect(cairoToday(new Date("2026-12-07T23:30:00Z"))).toBe("2026-12-08");
     expect(cairoToday(new Date("2026-12-07T21:30:00Z"))).toBe("2026-12-07");
+  });
+});
+
+describe("cairoPlusHour", () => {
+  it("is one hour later on Cairo's clock, across midnight too", () => {
+    expect(cairoPlusHour(new Date("2026-12-09T09:30:00Z"))).toEqual({ due_on: "2026-12-09", due_time: "12:30" });
+    expect(cairoPlusHour(new Date("2026-12-09T21:30:00Z"))).toEqual({ due_on: "2026-12-10", due_time: "00:30" }); // 23:30 in Cairo
+  });
+});
+
+describe("formatLongDay", () => {
+  it("writes the date line in English and in Arabic, with Western digits", () => {
+    expect(formatLongDay("2026-12-17", "en")).toBe("Thu 17 Dec 2026");
+    expect(formatLongDay("2026-12-17", "ar")).toBe("الخميس، 17 ديسمبر 2026");
+    expect(formatLongDay("nope", "en")).toBe("—");
   });
 });

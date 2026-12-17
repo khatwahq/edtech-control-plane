@@ -14,7 +14,8 @@ export function Toaster() {
       containerAriaLabel={t("toast.region")}
       toastOptions={{
         classNames: {
-          toast: "!rounded-xl !border !border-line-panel !bg-surface !px-4 !py-3.5 !text-t1 !shadow-float !font-sans",
+          // the box is for the plain toasts; a custom one (the reminder toast) draws its own card and is data-styled=false
+          toast: "data-[styled=true]:!rounded-xl data-[styled=true]:!border data-[styled=true]:!border-line-panel data-[styled=true]:!bg-surface data-[styled=true]:!px-4 data-[styled=true]:!py-3.5 data-[styled=true]:!text-t1 data-[styled=true]:!shadow-float !font-sans",
           title: "!text-row !font-medium",
           description: "!text-meta !text-t3",
           success: "[&_[data-icon]]:text-positive",

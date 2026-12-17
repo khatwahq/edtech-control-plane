@@ -41,6 +41,7 @@ from typing import Any
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import IntegrityError, transaction
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.utils import timezone
 
 from accounts.models import StaffUser
@@ -54,6 +55,7 @@ from .exceptions import Conflict, Forbidden, NotFound, StaleVersion, VersionRequ
 from .models import (
     ALERT_READERS,
     ALL_AUDIENCES,
+    AUDIENCES,
     KIND_PATTERN,
     LINK_PATTERN,
     MAX_BODY,
@@ -557,3 +559,56 @@ def deliver_due(limit: int = SWEEP_LIMIT) -> int:
     for pk in ids:
         deliver(pk)
     return len(ids)
+
+
+# --- reading: who sees which alerts ---------------------------------------------------------------------------------
+
+
+def reader_key(user) -> str:
+    held = rbac.effective_permissions(user)
+    return next((key for key in (*ALERT_READERS, *AUDIENCES) if key in held), ALERT_READERS[0])
+
+
+def visible_alerts(user, key: str):
+    """The alerts ``user`` may see through ``key``: with an alert permission every alert without an audience, and
+    those of the audiences the user holds (an Owner: all of them, the Owners' own included); with an audience
+    permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold."""
+    held = rbac.effective_permissions(user)
+    audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else [a for a in AUDIENCES if a in held]
+    rows = Alert.objects.for_user(user, key)
+    if key in ALERT_READERS:
+        return rows.filter(Q(audience="") | Q(audience__in=audiences))
+    return rows.filter(audience__in=audiences)
+
+
+def today_alerts(user, held, limit: int) -> dict | None:
+    """The "Today" page's alerts section (``GET /api/today/``): the open (not acknowledged, not resolved) alerts the
+    caller may see, critical first, with the count per severity; ``None`` without an alert or audience permission."""
+    if not any(key in held for key in (*ALERT_READERS, *AUDIENCES)):
+        return None
+    rows = visible_alerts(user, reader_key(user)).filter(resolved_at__isnull=True, acknowledged_at__isnull=True)
+    rank = Case(
+        When(severity=Severity.CRITICAL, then=Value(0)),
+        When(severity=Severity.WARNING, then=Value(1)),
+        default=Value(2),
+        output_field=IntegerField(),
+    )
+    by_severity = rows.aggregate(**{value: Count("id", filter=Q(severity=value)) for value in Severity.values})
+    return {
+        "count": sum(by_severity.values()),
+        "by_severity": by_severity,
+        "results": [
+            {
+                "id": str(alert.pk),
+                "severity": alert.severity,
+                "subject_type": alert.subject_type,
+                "text": alert.text,
+                "link": alert.link,
+                "opened_at": alert.opened_at,
+                "times_seen": alert.times_seen,
+                "version": alert.version,
+            }
+            for alert in rows.annotate(rank=rank).order_by("rank", "-opened_at", "id")[:limit]
+        ],
+        "can_act": "alerts.ack" in held,
+    }
