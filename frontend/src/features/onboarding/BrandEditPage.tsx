@@ -393,7 +393,7 @@ export function BrandEditPage() {
 
   return (
     <section className="container min-w-0">
-      <PageHeader title={name ? `${name}: brand` : "Client brand"} sentenceCase
+      <PageHeader title={name ? `${name}: brand` : "Client brand"}
         subtitle="Change the client's name, colours, fonts, logo and contact details. The platform checks every change before it goes live." />
       <div className="mt-4">
         <Button asChild variant="ghost" className="space-x-2"><Link to={clientPagePath(clientId)}><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span>Back to the client</span></Link></Button>
