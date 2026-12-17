@@ -115,8 +115,7 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   Mac key to the panel's key part way through (GAP 7): a made-up rotation with a FAKE signature, its paired file and a
   delivery whose answer was lost, written directly (no signer key in a local demo). For the revenue dashboard (PR F8) it adds
   12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and a made-up exchange rate
-  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". Payments carry no invoice link yet, so the daily overdue sweep will later mark
-  those past-due history invoices overdue and raise their alerts, as it would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". The daily overdue sweep will later mark the past-due history invoices overdue and raise their alerts, as it would for real ones, except the paid one. Sample Client 01 also shows payment links (PR F4b): the history invoice `DEMO-SEED-H01-05` fully paid, `DEMO-SEED-H01-06` half paid, and an unlinked marked payment (`DEMO-SEED-PAY-UNLINKED`) that fits the oldest open invoice, so the Payments tab offers "Mark paid by this payment". The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is

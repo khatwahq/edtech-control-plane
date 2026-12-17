@@ -701,7 +701,10 @@ def test_the_model_refuses_every_change_and_delete(clock, recorder):
         "UPDATE finance_payment SET note = 'changed'",
         "UPDATE finance_payment SET reverses_id = NULL",
         "DELETE FROM finance_payment",
-        "TRUNCATE finance_payment CASCADE",  # CASCADE: a payment link (PR F4b) references it
+        # a payment link (PR F4b) references payments: the plain TRUNCATE is refused by Postgres's own foreign key check
+        # before the trigger runs; CASCADE reaches the triggers. Both are refused.
+        "TRUNCATE finance_payment",
+        "TRUNCATE finance_payment CASCADE",
     ],
 )
 def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, sql):
@@ -711,7 +714,7 @@ def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, 
     reverse(recorder, clock, payment["id"])
     before = _snapshot()
     with (
-        pytest.raises(DatabaseError, match=r"immutable|never deleted"),
+        pytest.raises(DatabaseError, match=r"immutable|never deleted|foreign key"),
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
