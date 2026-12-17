@@ -35,4 +35,10 @@ urlpatterns = [
     # suspension (PR 3i): the state is read from deployments' /api/clients/<id>/suspension/
     path("clients/<uuid:pk>/suspend/", views.ClientSuspendView.as_view(), name="features-client-suspend"),
     path("clients/<uuid:pk>/unsuspend/", views.ClientUnsuspendView.as_view(), name="features-client-unsuspend"),
+    # a second Owner approves a held suspend now (owner, 17 Dec)
+    path(
+        "clients/<uuid:pk>/suspend/approve/",
+        views.ClientSuspendApproveView.as_view(),
+        name="features-client-suspend-approve",
+    ),
 ]

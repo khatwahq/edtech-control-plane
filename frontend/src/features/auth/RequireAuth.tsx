@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
+import { useT } from "@/i18n";
 import { useGetMeQuery } from "@/lib/api/api";
 import type { ApiError } from "@/lib/api/errors";
 import { signedInRefresh } from "@/lib/api/signOutBroadcast";
@@ -19,6 +20,7 @@ function isUnauthenticated(error: unknown): boolean {
  * failure (server error, network) shows an error state with a retry, so an outage never looks like a sign-out.
  */
 export function RequireAuth() {
+  const { t } = useT();
   const location = useLocation();
   // Asked again when the tab comes back into focus (and every minute where another tab's sign-out cannot reach this
   // one): a session ended elsewhere is found, and the 401 takes the tab to the login page, which empties the cache.
@@ -26,7 +28,7 @@ export function RequireAuth() {
 
   if (isLoading) {
     return (
-      <div className="grid min-h-screen place-items-center" role="status" aria-label="Checking your session">
+      <div className="grid min-h-screen place-items-center" role="status" aria-label={t("auth.session.checking")}>
         <Spinner />
       </div>
     );
@@ -39,11 +41,11 @@ export function RequireAuth() {
       <main className="grid min-h-screen place-items-center p-6">
         <EmptyState
           icon={ServerCrash}
-          title="The control plane is not answering"
-          description="Your session was not checked. Try again in a moment."
+          title={t("auth.session.notAnswering")}
+          description={t("auth.session.notChecked")}
           action={
             <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
-              Try again
+              {t("common.tryAgain")}
             </Button>
           }
         />

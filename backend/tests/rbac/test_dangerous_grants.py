@@ -354,4 +354,6 @@ def test_me_reports_role_and_effective_permissions(clock):
         "permissions",
         "pending_permissions",
         "dangerous_suspended_until",
+        "language",
+        "theme",
     }

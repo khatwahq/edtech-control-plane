@@ -46,7 +46,7 @@ describe("Business numbers", () => {
     const { fetch, router } = renderApp("/business", meWith("clients.business_metrics"), serve());
     expect(await screen.findByRole("link", { name: "Business numbers" })).toBeInTheDocument();
     // the owner's one-line explanation of the page (F5b): it stays under Business, not Finance
-    expect(screen.getByRole("heading", { name: "Business numbers", level: 2 }).closest("section"))
+    expect(screen.getByRole("heading", { name: "Business numbers", level: 2 }).closest("header"))
       .toHaveTextContent("Daily students, orders and sales per client, from each platform's reports");
     expect(within(screen.getByRole("region", { name: "Business" })).getByRole("link", { name: "Business numbers" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Servers" })).toBeNull();
@@ -103,17 +103,16 @@ describe("Business numbers", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("30 Mar 2027");
   });
 
-  it("has the large page banner with the building image, like every other page", async () => {
+  it("has the v3 page header: a 34 px title and no banner picture", async () => {
     renderApp("/business", meWith("clients.business_metrics"), serve());
-    const banner = (await screen.findByRole("heading", { name: "Business numbers", level: 2 })).closest("section");
-    expect(banner).not.toHaveAttribute("data-variant");
-    expect(banner).toHaveClass("h-32");
-    expect(banner!.querySelector("img")).not.toBeNull();
+    const title = await screen.findByRole("heading", { name: "Business numbers", level: 2 });
+    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
+    expect(title.closest("header")!.querySelector("img")).toBeNull();
   });
 
   it.each(["/business", "/clients/c1/business"])("%s sits in the page container of the other pages, not to the screen edge", async (path) => {
     renderApp(path, meWith("clients.business_metrics"), serve());
-    const banner = (await screen.findByRole("heading", { name: /Business numbers|Client A: business/, level: 2 })).closest("section")!;
+    const banner = (await screen.findByRole("heading", { name: /Business numbers|Client A: business/, level: 2 })).closest("header")!;
     // the same container as the clients, servers and fleet status pages: full width with the CRM's 1rem side padding
     expect(banner.parentElement).toHaveClass("container", "min-w-0");
     expect(await screen.findByRole("link", { name: path === "/business" ? "Client A" : "All clients" })).toBeVisible();

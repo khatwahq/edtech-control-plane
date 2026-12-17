@@ -53,7 +53,7 @@ function serve(_request: Request, url: URL) {
 
 describe("Overview dashboard", () => {
   it("shows the server's numbers, charts, what needs attention and recent activity to a full reader", async () => {
-    const { fetch } = renderApp("/", meWith("clients.view", "servers.view", "releases.view", "audit.view"), serve);
+    const { fetch } = renderApp("/overview", meWith("clients.view", "servers.view", "releases.view", "audit.view"), serve);
     const figures = within(await screen.findByRole("region", { name: "Key figures" }));
     expect(await figures.findByRole("link", { name: "Clients: 10" })).toHaveAttribute("href", "/clients");
     expect(figures.getByText("7 live · 3 in UAT")).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe("Overview dashboard", () => {
   });
 
   it("asks for nothing and shows nothing the user may not read", async () => {
-    const { fetch } = renderApp("/", meWith("servers.view"), serve);
+    const { fetch } = renderApp("/overview", meWith("servers.view"), serve);
     const figures = within(await screen.findByRole("region", { name: "Key figures" }));
     expect(await figures.findByRole("link", { name: "Servers ready: 5" })).toBeInTheDocument();
     expect(figures.queryByText("Clients")).toBeNull();
@@ -92,7 +92,7 @@ describe("Overview dashboard", () => {
   });
 
   it("never shows a number before the server sent it", async () => {
-    renderApp("/", meWith("clients.view"), () => new Promise<Response>(() => undefined)); // never answers
+    renderApp("/overview", meWith("clients.view"), () => new Promise<Response>(() => undefined)); // never answers
     const figures = within(await screen.findByRole("region", { name: "Key figures" }));
     expect(figures.getByRole("status", { name: "Loading Clients" })).toBeInTheDocument();
     expect(figures.queryByText(/^\d+$/)).toBeNull();
