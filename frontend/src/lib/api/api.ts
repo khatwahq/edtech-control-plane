@@ -18,6 +18,9 @@ export interface Me {
   permissions: Record<string, PermissionScope>;
   /** Dangerous permissions are suspended until then (after a recovery code or a TOTP reset); null when not. */
   dangerous_suspended_until?: string | null;
+  /** The user's own display settings, kept on the server; null = follow the browser (language) or the system (theme). */
+  language?: "ar" | "en" | null;
+  theme?: "light" | "dark" | null;
 }
 
 /** The single API slice; feature endpoints are added with injectEndpoints. */

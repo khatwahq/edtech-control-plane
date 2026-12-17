@@ -32,6 +32,18 @@ class StepUpSerializer(serializers.Serializer):
     code = serializers.CharField(max_length=16)
 
 
+class PreferencesSerializer(serializers.Serializer):
+    """The two display preferences; null means "follow the browser / the system". Only the fields sent change."""
+
+    language = serializers.ChoiceField(choices=StaffUser.LANGUAGES, allow_null=True, required=False)
+    theme = serializers.ChoiceField(choices=StaffUser.THEMES, allow_null=True, required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("Give a language, a theme, or both.")
+        return attrs
+
+
 class EmailSerializer(serializers.Serializer):
     email = serializers.CharField(max_length=254)
 
@@ -71,11 +83,29 @@ class MeSerializer(StrictModelSerializer):
     permissions = serializers.SerializerMethodField()
     pending_permissions = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
+    language = serializers.SerializerMethodField()
+    theme = serializers.SerializerMethodField()
 
     class Meta:
         model = StaffUser
-        fields = ["id", "email", "name", "roles", "permissions", "pending_permissions", "dangerous_suspended_until"]
+        fields = [
+            "id",
+            "email",
+            "name",
+            "roles",
+            "permissions",
+            "pending_permissions",
+            "dangerous_suspended_until",
+            "language",
+            "theme",
+        ]
         read_only_fields = fields
+
+    def get_language(self, obj) -> str | None:
+        return obj.language or None  # null: follow the browser
+
+    def get_theme(self, obj) -> str | None:
+        return obj.theme or None  # null: follow the system
 
     def get_permissions(self, obj) -> dict:
         return rbac.effective_permissions(obj)

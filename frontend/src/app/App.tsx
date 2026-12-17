@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 import { toast } from "sonner";
 
 import { Toaster } from "@/components/ui/toaster";
+import { PreferencesProvider } from "@/i18n";
 import { StepUpDialog } from "@/features/auth/StepUpDialog";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { notifyUnauthorized, setUnauthorizedHandler } from "@/lib/api/session";
@@ -41,9 +42,11 @@ export function App() {
 
   return (
     <Provider store={store}>
-      <RouterProvider router={router} />
-      <StepUpDialog />
-      <Toaster />
+      <PreferencesProvider>
+        <RouterProvider router={router} />
+        <StepUpDialog />
+        <Toaster />
+      </PreferencesProvider>
     </Provider>
   );
 }

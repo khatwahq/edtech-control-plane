@@ -1,49 +1,91 @@
-import { useEffect, useState } from "react";
+import { Menu } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet } from "react-router";
 
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useMe } from "@/features/auth/useMe";
 import { useFollowUpReminders } from "@/features/crm/useFollowUpReminders";
+import { usePreferences, useT } from "@/i18n";
+import type { Me } from "@/lib/api/api";
+import { cn } from "@/lib/utils";
 
-import { Header } from "./Header";
+import { CommandSearch } from "./CommandSearch";
 import { FOLLOW_UPS_PATH, visibleNavItems } from "./navigation";
-import { Sidebar } from "./Sidebar";
+import { RailContext } from "./rail";
+import { SidebarContent } from "./Sidebar";
 
+/** The user's own language and theme, from /api/me/, into the screen; after sign-out the browser's and the system's apply again. */
+function useAdoptPreferences(me: Me) {
+  const { adopt } = usePreferences();
+  const { language = null, theme = null } = me;
+  useEffect(() => {
+    adopt({ language, theme });
+    return () => adopt({ language: null, theme: null });
+  }, [adopt, language, theme]);
+}
+
+/**
+ * The shell (DS v3): the sidebar sits on the warm-grey background, and the page is ONE white floating panel beside it
+ * (8 px margin, none on the sidebar side, radius 14, a 1 px line, no top bar). An optional 320 px right rail sits inside the
+ * panel. Below 1024 px the sidebar is a drawer, opened from the small menu button inside the panel.
+ */
 export function AppShell() {
   const me = useMe();
+  const { t, tc } = useT();
+  useAdoptPreferences(me);
   // the in-app reminders poll only while "My follow-ups" is shown to this user; they also show each due one's toast
   const followUps = visibleNavItems(me).some((item) => item.to === FOLLOW_UPS_PATH);
   const attention = useFollowUpReminders(followUps);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(
-    () => !window.matchMedia?.("(max-width: 1024px)").matches,
-  );
-
-  useEffect(() => {
-    const tablet = window.matchMedia?.("(max-width: 1024px)");
-    if (!tablet) return;
-    const onChange = (event: MediaQueryListEvent) => setIsSidebarOpen(!event.matches);
-    tablet.addEventListener("change", onChange);
-    return () => tablet.removeEventListener("change", onChange);
+  const [drawer, setDrawer] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [railNode, setRailNode] = useState<HTMLElement | null>(null);
+  const [railUsers, setRailUsers] = useState(0);
+  const register = useCallback(() => {
+    setRailUsers((count) => count + 1);
+    return () => setRailUsers((count) => count - 1);
   }, []);
+  const rail = useMemo(() => ({ node: railNode, register }), [railNode, register]);
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.key === "o") {
+    function onKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setIsSidebarOpen((open) => !open);
+        setSearching((open) => !open);
       }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const counts = { [FOLLOW_UPS_PATH]: { value: attention, label: tc("nav.followUpsDue", attention) } };
+  const openSearch = () => { setDrawer(false); setSearching(true); };
   return (
-    <section className="min-h-screen">
-      <Sidebar me={me} collapsed={!isSidebarOpen}
-        counts={{ [FOLLOW_UPS_PATH]: { value: attention, label: `${attention} due or overdue` } }} />
-      <Header me={me} isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
-      <main className={`transition-all duration-300 ${isSidebarOpen ? "pl-64" : "pl-20"} py-16`}>
-        <Outlet context={me} />
-      </main>
-    </section>
+    <div className="flex min-h-screen bg-canvas text-t1">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-nav">{t("shell.skip")}</a>
+      <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 lg:block">
+        <SidebarContent me={me} counts={counts} onSearch={openSearch} />
+      </aside>
+      <Sheet open={drawer} onOpenChange={setDrawer}>
+        <SheetContent side="left" className="w-[260px] max-w-[85vw] border-line-panel bg-canvas p-0 sm:max-w-[260px] lg:hidden">
+          <SheetTitle className="sr-only">{t("shell.menu")}</SheetTitle>
+          <SheetDescription className="sr-only">{t("shell.menuDescription")}</SheetDescription>
+          <SidebarContent me={me} counts={counts} onSearch={openSearch} onNavigate={() => setDrawer(false)} />
+        </SheetContent>
+      </Sheet>
+      <div className="relative m-2 flex min-h-[calc(100vh-16px)] min-w-0 flex-1 rounded-2xl border border-line-panel bg-surface lg:ms-0">
+        <Button type="button" variant="ghost" size="icon" onClick={() => setDrawer(true)} aria-label={t("shell.menu")} aria-expanded={drawer} aria-controls="main-nav"
+          className="absolute start-3 top-3 z-10 size-9 lg:hidden">
+          <Menu aria-hidden="true" className="size-5" strokeWidth={1.75} />
+        </Button>
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-5 pb-8 pt-16 outline-none sm:px-8 lg:px-14 lg:py-11">
+          <RailContext.Provider value={rail}>
+            <Outlet context={me} />
+          </RailContext.Provider>
+        </main>
+        <aside ref={setRailNode} aria-label={t("shell.rail")} className={cn("w-[320px] shrink-0 flex-col gap-9 border-s border-line px-7 py-11", railUsers > 0 ? "hidden xl:flex" : "hidden")} />
+      </div>
+      <CommandSearch me={me} open={searching} onOpenChange={setSearching} />
+    </div>
   );
 }

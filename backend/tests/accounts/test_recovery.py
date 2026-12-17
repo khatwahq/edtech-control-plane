@@ -375,7 +375,8 @@ def test_owner_role_is_not_settable_through_me(signed_in):
     for method in ("patch", "put", "post"):
         for payload in ({"is_owner": True}, {"roles": [str(owner_role.pk)]}, {"roles": [{"id": str(owner_role.pk)}]}):
             response = getattr(client, method)("/api/me/", payload, content_type="application/json")
-            assert response.status_code == 405
+            # PATCH is the preferences write (DS-1): it refuses a body with neither field; PUT and POST do not exist
+            assert response.status_code == (400 if method == "patch" else 405)
     assert not rbac.holds_owner_role(staff)
 
 

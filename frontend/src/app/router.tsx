@@ -42,6 +42,7 @@ import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
+import { DesignSheetPage } from "@/pages/DesignSheetPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { RouteErrorPage } from "@/pages/RouteErrorPage";
@@ -64,6 +65,8 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <OverviewPage /> },
               { path: "account", element: <AccountPage /> },
+              // the v3 building blocks on one page, for reviewing both languages and both themes (no data, no permission)
+              { path: "design", element: <DesignSheetPage /> },
               { path: "account/security", element: <Navigate to="/account" replace /> },
               // Operations
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },

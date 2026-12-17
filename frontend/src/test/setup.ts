@@ -18,6 +18,10 @@ globalThis.ResizeObserver ??= class {
 
 afterEach(() => {
   cleanup();
+  // the language and theme the shell put on <html> (src/i18n) belong to one test
+  document.documentElement.removeAttribute("dir");
+  document.documentElement.lang = "en";
+  document.documentElement.classList.remove("dark");
   resetQueryWriter(); // the URL-filter writer's state is per module, not per test (lib/useUrlFilters.ts)
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

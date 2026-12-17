@@ -55,7 +55,7 @@ export function OnboardingListPage() {
   const rows = list.data?.results;
   return (
     <section className="container min-w-0">
-      <PageHeader title="Onboard a client" sentenceCase subtitle="Get a new client ready, one step at a time. Pick up where you left off." />
+      <PageHeader title="Onboard a client" subtitle="Get a new client ready, one step at a time. Pick up where you left off." />
       <div className="mt-6 grid gap-6 md:grid-cols-3">
         <div className="min-w-0 md:col-span-2">
           <h2 className="mb-3 text-lg font-semibold">In progress</h2>

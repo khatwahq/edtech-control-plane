@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 
 import symbolUrl from "@/assets/brand/khatwa-k.svg";
+import { useT } from "@/i18n";
 import { PRODUCT_LABEL } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
@@ -29,9 +30,10 @@ export interface BrandMarkProps extends VariantProps<typeof markStyles> {
  * The label comes from the single PRODUCT_LABEL constant.
  */
 export function BrandMark({ size, className, sidebar, showLabel = true, light }: BrandMarkProps) {
+  const { t } = useT();
   if (light) {
     return (
-      <span className={cn("inline-flex items-center space-x-2", className)}>
+      <span className={cn("inline-flex items-center gap-2", className)}>
         <span className="rounded-full bg-white flex items-center justify-center w-12 h-12">
           <img src={symbolUrl} alt="" aria-hidden="true" className="w-8 h-8" />
         </span>
@@ -39,10 +41,19 @@ export function BrandMark({ size, className, sidebar, showLabel = true, light }:
       </span>
     );
   }
+  if (sidebar) {
+    // the sidebar's mark (DS v3): the K at 20 px and the short wordmark in 14 px/600
+    return (
+      <span className={cn("inline-flex items-center gap-[9px]", className)}>
+        <img src={symbolUrl} alt="" aria-hidden="true" className="size-5 shrink-0" />
+        {showLabel && <span className="text-sm font-semibold text-t1">{t("brand.wordmark")}</span>}
+      </span>
+    );
+  }
   return (
-    <span className={cn(sidebar ? "inline-flex items-center" : markStyles({ size }), className)}>
-      <img src={symbolUrl} alt="" aria-hidden="true" className={sidebar ? "w-8" : "h-(--brand-symbol) w-(--brand-symbol) shrink-0"} />
-      {showLabel && <span className={sidebar ? "ml-2 text-xl font-bold text-primary" : " text-[length:calc(var(--brand-symbol)*0.6)] leading-none font-extrabold text-primary"}>
+    <span className={cn(markStyles({ size }), className)}>
+      <img src={symbolUrl} alt="" aria-hidden="true" className="h-(--brand-symbol) w-(--brand-symbol) shrink-0" />
+      {showLabel && <span className="text-[length:calc(var(--brand-symbol)*0.6)] leading-none font-extrabold text-primary">
         {PRODUCT_LABEL}
       </span>}
     </span>
