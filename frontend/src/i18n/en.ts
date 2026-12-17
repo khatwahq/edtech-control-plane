@@ -26,6 +26,7 @@ export const en = {
   "shell.menuDescription": "The panel's pages",
   "shell.rail": "Side panel",
 
+  "nav.today": "Today",
   "nav.overview": "Overview",
   "nav.group.operations": "Operations",
   "nav.clients": "Clients",

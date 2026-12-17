@@ -19,7 +19,6 @@ List filters: ``state`` (``active``: open or acknowledged; ``open``; ``acknowled
 
 from __future__ import annotations
 
-from django.db.models import Q
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
@@ -31,7 +30,9 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import ALERT_READERS, ALL_AUDIENCES, AUDIENCES, Alert, Notification, Severity, Subject
+from .models import ALERT_READERS, AUDIENCES, Alert, Notification, Severity, Subject
+from .services import reader_key as _reader_key
+from .services import visible_alerts as _visible
 
 STATES = {
     "active": {"resolved_at__isnull": True},
@@ -54,23 +55,6 @@ class HoldsAny(BasePermission):
     def has_permission(self, request, view):
         held = rbac.effective_permissions(request.user)
         return any(key in held for key in self.keys)
-
-
-def _reader_key(user) -> str:
-    held = rbac.effective_permissions(user)
-    return next((key for key in (*ALERT_READERS, *AUDIENCES) if key in held), ALERT_READERS[0])
-
-
-def _visible(user, key: str):
-    """The alerts ``user`` may see through ``key``: with an alert permission every alert without an audience, and
-    those of the audiences the user holds (an Owner: all of them, the Owners' own included); with an audience
-    permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold."""
-    held = rbac.effective_permissions(user)
-    audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else [a for a in AUDIENCES if a in held]
-    rows = Alert.objects.for_user(user, key)
-    if key in ALERT_READERS:
-        return rows.filter(Q(audience="") | Q(audience__in=audiences))
-    return rows.filter(audience__in=audiences)
 
 
 def _choice(params, name: str, allowed) -> str | None:

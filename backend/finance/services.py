@@ -22,6 +22,7 @@ the session (step 3), the step-up, the writes and the audit event (last).
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
+from django.db.models import Prefetch
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -35,11 +36,15 @@ from .models import (
     MANAGE,
     MAX_BANDS,
     MAX_BASIS_POINTS,
+    READERS,
     CommissionTerms,
     Contract,
     ContractVersion,
     FinanceSettings,
+    Invoice,
+    InvoiceLine,
 )
+from .server_costs import cairo_today, exponent
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 VERSION_FIELDS = ("starts_on", "plan", "package", "base_fee_minor", "currency", "billing_period", "signed_on")
@@ -413,3 +418,43 @@ def end_contract(actor, contract: Contract, *, ends_on, reason: str, version: in
             details={"client_id": str(client.pk), "reason_given": True, "client_dates_changed": mirrored},
         )
     return contract
+
+
+# --- reading: the "Today" page ---------------------------------------------------------------------------------------
+
+
+def today_overdue_invoices(user, held, limit: int) -> dict | None:
+    """The "Today" page's finance section (``GET /api/today/``): the overdue invoices the caller may read, the longest
+    overdue first; ``None`` without ``finance.view`` or ``finance.manage``. Read-only. A total that would reveal the
+    commission is ``None`` ("hidden") unless the caller also holds ``clients.business_metrics``, as on the invoice
+    list (design/finance.md §7.1): never computed here. Three queries whatever the number of rows."""
+    key = next((key for key in READERS if key in held), None)
+    if key is None:
+        return None
+    sales = "clients.business_metrics" in held
+    rows = Invoice.objects.for_user(user, key).filter(status=Invoice.Status.OVERDUE).order_by("due_on", "id")
+    page = rows.select_related("client").prefetch_related(
+        Prefetch(
+            "lines",
+            queryset=InvoiceLine.objects.for_user(user, key).filter(kind=InvoiceLine.Kind.COMMISSION),
+            to_attr="commission_lines",
+        )
+    )
+    today = cairo_today()
+    results = []
+    for row in page[:limit]:
+        hidden = bool(row.commission_lines) and not sales
+        results.append(
+            {
+                "id": str(row.pk),
+                "number": row.number,
+                "client": {"id": str(row.client_id), "name": row.client.name},
+                "currency": row.currency,
+                "exponent": exponent(row.currency),
+                "total_minor": None if hidden else row.total_minor,
+                "commission": "hidden" if hidden else "shown",
+                "due_on": row.due_on,
+                "days_overdue": max(0, (today - row.due_on).days),
+            }
+        )
+    return {"count": rows.count(), "results": results, "can_act": False}
