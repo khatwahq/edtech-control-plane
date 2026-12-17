@@ -39,13 +39,15 @@ export function SidebarContent({ me, groups = NAV_GROUPS, counts, onSearch, onNa
         <BrandMark sidebar />
       </Link>
       <Button type="button" variant="ghost" onClick={onSearch} aria-label={t("shell.searchOpen")}
-        className="mb-2.5 h-[30px] w-full justify-start gap-2 bg-nav-active px-2.5 text-nav font-normal text-t3-canvas hover:bg-nav-active hover:text-t1">
+        className="mb-3.5 h-[30px] w-full justify-start gap-2 bg-nav-active px-2.5 text-nav font-normal text-t3-canvas hover:bg-nav-active hover:text-t1">
         <Search aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
         <span>{t("shell.search")}</span>
         <Kbd className="ms-auto border-0 bg-transparent p-0 text-kbd text-t3-canvas">{searchShortcut()}</Kbd>
       </Button>
       <nav id="main-nav" aria-label={t("shell.navLabel")} className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
-        <SidebarItem item={HOME_ITEM} onNavigate={onNavigate} />
+        <section className="flex flex-col gap-px">
+          <SidebarItem item={HOME_ITEM} onNavigate={onNavigate} />
+        </section>
         {visibleGroups.map((group) => (
           <section key={group.id} aria-labelledby={`nav-group-${group.id}`} className="flex flex-col gap-px">
             <h2 id={`nav-group-${group.id}`} className="px-2.5 pb-1.5 pt-[18px] text-chip font-medium text-t3-canvas">{t(group.labelKey)}</h2>

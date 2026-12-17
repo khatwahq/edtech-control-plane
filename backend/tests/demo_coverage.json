@@ -18,6 +18,7 @@
   },
   "routes": {
     "/login": {"exempt": "signed out: the sign-in form"},
+    "/design": {"exempt": "static design-system sample sheet: sample data only, no API read"},
     "/enrol": {"exempt": "signed out: TOTP enrolment from a link"},
     "/forgot-password": {"exempt": "signed out: a form"},
     "/reset-password": {"exempt": "signed out: a form opened from a link"},
