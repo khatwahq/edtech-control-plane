@@ -36,6 +36,11 @@ urlpatterns = [
         prepare_views.CancelView.as_view(),
         name="server-prepare-cancel",
     ),
+    path(
+        "servers/<uuid:pk>/prepare/<uuid:prepare_pk>/abandon/",
+        prepare_views.AbandonView.as_view(),
+        name="server-prepare-abandon",
+    ),
     # GAP 15, panel endpoints (Owners only): no route takes a value to send, or returns stdin or raw output
     path("servers/<uuid:pk>/endpoints/", endpoints_views.EndpointsView.as_view(), name="server-endpoints"),
     path("servers/<uuid:pk>/endpoints/show/", endpoints_views.ShowView.as_view(), name="server-endpoints-show"),

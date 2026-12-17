@@ -14,10 +14,10 @@ import { formatExact } from "@/lib/datetime";
 import { describeApiError } from "@/lib/api/errorMessages";
 
 import { SelectableValue } from "./SelectableValue";
-import { prepareFailureText } from "./prepareCodes";
+import { abandonRefusalText, prepareFailureText } from "./prepareCodes";
 import {
-  type BaselineSummary, PREPARE_POLL_MS, type PrepareRun, firstDeployPath, type PrepareView, WORKING, useCancelPrepareMutation, useConfirmHostKeyMutation,
-  useGetPrepareQuery, useRemovePrepareKeyMutation, useRequestPrepareMutation, useRunPrepareMutation,
+  type BaselineSummary, PREPARE_POLL_MS, type PrepareRun, firstDeployPath, type PrepareView, WORKING, useAbandonPrepareMutation, useCancelPrepareMutation,
+  useConfirmHostKeyMutation, useGetPrepareQuery, useRemovePrepareKeyMutation, useRequestPrepareMutation, useRunPrepareMutation,
 } from "./prepareApi";
 
 function Note({ tone = "info", icon, children }: { tone?: "info" | "warn" | "danger" | "ok"; icon?: ReactNode; children: ReactNode }) {
@@ -274,10 +274,16 @@ const STEP_LABEL: Record<string, string> = {
 
 function Working({ run }: { run: PrepareRun }) {
   const steps = ["fetching", "baseline", "running", "closing"];
+  const abandoning = Boolean(run.abandoned_at); // FINDING-11: only the key's removal runs, not the steps
   return (
     <div className="grid gap-3" aria-live="polite">
       <p className="flex items-center gap-2 text-sm font-medium text-gray-900"><Spinner />{WORKING_TEXT[run.state]}</p>
-      {run.state !== "requested" && (
+      {abandoning && (
+        <p className="text-sm text-gray-700">
+          This failed prepare is being abandoned. When root refuses the key, the panel destroys it.
+        </p>
+      )}
+      {run.state !== "requested" && !abandoning && (
         <ol className="space-y-1 text-sm">
           {steps.map((name, index) => {
             const at = steps.indexOf(run.state);
@@ -380,10 +386,60 @@ function Done({ view, run }: { view: PrepareView; run: PrepareRun }) {
   );
 }
 
+/** FINDING-11: "Abandon this prepare": the same key removal as after a setup, then the key is destroyed. */
+function AbandonForm({ view, run, onBack }: { view: PrepareView; run: PrepareRun; onBack: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [abandon, abandoning] = useAbandonPrepareMutation();
+  const [error, setError] = useState<unknown>(null);
+  const label = view.server.label;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (abandoning.isLoading || typed.trim() !== label) return;
+    setError(null);
+    const result = await abandon({ serverId: view.server.id, prepareId: run.id, confirm: typed.trim() });
+    if (result.error) setError(result.error);
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-4" aria-labelledby="prepare-abandon-heading">
+      <h3 id="prepare-abandon-heading" className="text-sm font-semibold text-gray-900">Abandon this prepare</h3>
+      <div className="space-y-2 text-sm text-gray-700">
+        <p>
+          The panel logs in to {label} as root one last time, with its provisioning key, and removes that key&apos;s line
+          from <code>/root/.ssh/authorized_keys</code>. It then checks that root refuses the key, and only then destroys
+          the key.
+        </p>
+        <p>
+          Nothing else on the server is changed or undone. Every Owner is told. To prepare this server later, you will
+          need a new provisioning key.
+        </p>
+      </div>
+      <Typed label={label} value={typed} onChange={setTyped} />
+      <FormError message={error ? describeApiError(error) : null} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onBack}>Back</Button>
+        <Button type="submit" variant="destructive" disabled={typed.trim() !== label || abandoning.isLoading}>
+          Abandon this prepare
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
 function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; onAgain: () => void }) {
+  const [abandoning, setAbandoning] = useState(false);
   // the setup's result is shown only when the setup ran (a baseline failure stops the prepare before it)
   const setupRan = !run.failure_code.startsWith("baseline_")
     && (Boolean(run.result.status) || run.exit_status != null || run.lost || Boolean(run.log));
+  const refusal = run.abandon.refusal;
+  // offered while the panel may still hold a root key line there: a key not yet destroyed and a confirmed host key
+  // (a newer key is the next attempt's: key_replaced says so in plain words, with no button)
+  const offered = refusal === "" || (refusal !== "wrong_state" && refusal !== "no_provisioning_key" && refusal !== "key_replaced"
+    && Boolean(run.confirmed_fingerprint));
+  const autoAt = run.abandon.auto_at;
+  const autoPast = autoAt !== null && Date.parse(autoAt) <= Date.now();
+  if (abandoning) return <AbandonForm view={view} run={run} onBack={() => setAbandoning(false)} />;
   return (
     <div className="grid gap-4">
       <Note tone="danger" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />}>
@@ -394,8 +450,56 @@ function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; on
       {setupRan && <ResultRows run={run} />}
       <Log text={run.baseline_log} title="Server baseline log (the end, secrets removed)" />
       <Log text={run.log} title="Setup log (the end, secrets removed)" />
+      {offered && (
+        <div className="space-y-1 text-sm text-gray-700">
+          <p>
+            The panel&apos;s provisioning key may still be in root&apos;s <code>authorized_keys</code>. Run the prepare again,
+            or abandon it: the panel then removes the key&apos;s line and destroys the key.
+          </p>
+          {autoAt && !autoPast && (
+            <p>If nobody runs it again, the panel abandons it by itself at {formatExact(autoAt)}.</p>
+          )}
+          {autoAt && autoPast && (
+            <p>The panel was due to abandon it by itself at {formatExact(autoAt)}. It does so at its next check, unless a reason shows here.</p>
+          )}
+          {refusal !== "" && <p className="text-amber-800">{abandonRefusalText(refusal)}</p>}
+        </div>
+      )}
+      {refusal === "key_replaced" && <p className="text-sm text-gray-700">{abandonRefusalText(refusal)}</p>}
       {!view.server.archived && (
-        <DialogFooter><Button type="button" onClick={onAgain}>Run again</Button></DialogFooter>
+        <DialogFooter>
+          {offered && (
+            <Button type="button" variant="outline" disabled={refusal !== ""} onClick={() => setAbandoning(true)}>
+              Abandon this prepare
+            </Button>
+          )}
+          <Button type="button" onClick={onAgain}>Run again</Button>
+        </DialogFooter>
+      )}
+    </div>
+  );
+}
+
+function Abandoned({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; onAgain: () => void }) {
+  return (
+    <div className="grid gap-4">
+      <Note tone="ok" icon={<CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-green-700" />}>
+        <p className="font-medium">This prepare was abandoned.</p>
+        <p>
+          {run.root_line_removed
+            ? "Root no longer accepts the panel's provisioning key, and the key is destroyed."
+            : "The provisioning key expired and is destroyed; root did not confirm the line's removal, so check /root/.ssh/authorized_keys by hand."}
+          {run.abandoned_automatically ? " The panel did it by itself: nobody ran the prepare again in time." : ""}
+        </p>
+      </Note>
+      <Note tone="danger" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />}>
+        <p className="font-medium">{view.server.label} is not prepared.</p>
+        <p>{prepareFailureText(run.failure_code)}</p>
+      </Note>
+      <Log text={run.baseline_log} title="Server baseline log (the end, secrets removed)" />
+      <Log text={run.log} title="Setup log (the end, secrets removed)" />
+      {!view.server.archived && (
+        <DialogFooter><Button type="button" onClick={onAgain}>Prepare again</Button></DialogFooter>
       )}
     </div>
   );
@@ -418,13 +522,17 @@ function KeyLeft({ view, run }: { view: PrepareView; run: PrepareRun }) {
   return (
     <form onSubmit={submit} className="grid gap-4">
       <Note tone="danger" icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />}>
-        <p className="font-medium">The setup worked, but root still accepts the panel&apos;s key.</p>
+        <p className="font-medium">
+          {run.abandoned_at
+            ? "The prepare was abandoned, but root still accepts the panel's key."
+            : "The setup worked, but root still accepts the panel's key."}
+        </p>
         <p>
           The key is kept (not destroyed) until root refuses it, and no first deploy is offered. Remove the key again, or
           delete its line from <code>/root/.ssh/authorized_keys</code> by hand and then press the button.
         </p>
       </Note>
-      <ResultRows run={run} />
+      {!run.abandoned_at && <ResultRows run={run} />}
       <Typed label={label} value={typed} onChange={setTyped} />
       <FormError message={error ? describeApiError(error) : null} />
       <DialogFooter>
@@ -446,7 +554,7 @@ function Body({ serverId }: { serverId: string }) {
 
   if (query.error) return <QueryError title="Could not load the prepare" error={query.error} retry={query.refetch} />;
   if (!view) return <Spinner />;
-  if (!run || (run.state === "failed" && again === run.id)) {
+  if (!run || ((run.state === "failed" || run.state === "abandoned") && again === run.id)) {
     return <RequestStep key={run?.id ?? "new"} view={view} onCancel={run ? () => setAgain(null) : undefined} />;
   }
   if (working) return <Working run={run} />;
@@ -455,6 +563,7 @@ function Body({ serverId }: { serverId: string }) {
     case "confirmed": return <RunStep view={view} run={run} />;
     case "key_left": return <KeyLeft view={view} run={run} />;
     case "ok": return <Done view={view} run={run} />;
+    case "abandoned": return <Abandoned view={view} run={run} onAgain={() => setAgain(run.id)} />;
     default: return <Failed view={view} run={run} onAgain={() => setAgain(run.id)} />;
   }
 }

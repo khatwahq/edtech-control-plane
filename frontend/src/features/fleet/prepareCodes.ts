@@ -56,3 +56,24 @@ export const PREPARE_FAILURE_TEXT: Record<string, string> = {
 export function prepareFailureText(code: string | undefined): string {
   return code && Object.hasOwn(PREPARE_FAILURE_TEXT, code) ? PREPARE_FAILURE_TEXT[code]! : "It failed.";
 }
+
+/**
+ * Why "Abandon this prepare" cannot be used now (backend deployments/provisioning.py `_check_abandon`), in plain words.
+ * `wrong_state` is never shown: the button is offered on a failed prepare only.
+ */
+export const ABANDON_REFUSAL_TEXT: Record<string, string> = {
+  not_latest: "A newer prepare of this server exists, so this one has nothing left to close.",
+  prepare_in_progress: "Another prepare of this server is under way.",
+  server_busy: "A deployment or another job of this server is under way. Try again when it has finished.",
+  server_state: "The server is archived or no longer planned or provisioned.",
+  host_key_changed: "The server's host key is not the one confirmed for this prepare, so the panel will not log in.",
+  host_hold: "The 1-hour hold after pinning the host key is still running.",
+  no_provisioning_key: "The provisioning key is already destroyed, so a line left on the server opens nothing.",
+  key_replaced:
+    "This prepare's provisioning key is already destroyed, so a line it left on the server opens nothing. The server's " +
+    "key now is a newer one, for the next prepare: Run again uses it.",
+};
+
+export function abandonRefusalText(code: string): string {
+  return Object.hasOwn(ABANDON_REFUSAL_TEXT, code) ? ABANDON_REFUSAL_TEXT[code]! : "It cannot be abandoned now.";
+}

@@ -6,7 +6,7 @@ import { readFrontendFile } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
 import type { Server } from "./fleetApi";
-import { PREPARE_FAILURE_TEXT, prepareFailureText } from "./prepareCodes";
+import { PREPARE_FAILURE_TEXT, abandonRefusalText, prepareFailureText } from "./prepareCodes";
 import type { PrepareRun, PrepareView } from "./prepareApi";
 
 const OWNER = { ...meWith("servers.view", "servers.manage"), roles: [{ id: "r0", name: "Owner", is_system: true }] };
@@ -44,7 +44,9 @@ function run(overrides: Partial<PrepareRun>): PrepareRun {
     confirmed_fingerprint: "", created_at: "2026-12-16T09:00:00Z", confirmed_at: null, started_at: null, finished_at: null,
     deadline: null, exit_status: null, lost: false,
     result: { status: "", exit_code: null, changed: null, floor: "", release_key: "", reason: "" },
-    log: "", baseline: null, baseline_exit_status: null, baseline_log: "", root_line_removed: false, app_dir: "/opt/edtech/client-a", version: 1, ...overrides,
+    log: "", baseline: null, baseline_exit_status: null, baseline_log: "", root_line_removed: false,
+    abandoned_at: null, abandoned_automatically: false, abandon: { refusal: "wrong_state", auto_at: null },
+    app_dir: "/opt/edtech/client-a", version: 1, ...overrides,
   };
 }
 
@@ -72,7 +74,7 @@ async function openPrepare(user: ReturnType<typeof userEvent.setup>) {
   return dialog;
 }
 
-const STEP_MARKS = /^(1\. Add the panel|Confirm the server|Run the setup$|Reading the server|Running the setup|Running the server baseline|Removing the panel|.* is prepared\.$|The prepare failed\.$|The setup worked)/;
+const STEP_MARKS = /^(1\. Add the panel|Confirm the server|Run the setup$|Reading the server|Running the setup|Running the server baseline|Removing the panel|.* is prepared\.$|The prepare failed\.$|The setup worked|This prepare was abandoned\.$|The prepare was abandoned)/;
 
 describe("Prepare server", () => {
   it("is offered to an Owner only, on a planned or provisioned server", async () => {
@@ -370,6 +372,138 @@ describe("Prepare server: the server baseline (GAP 4b)", () => {
     expect(dialog.getByText(/No verified release has the server baseline/)).toBeVisible();
     await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
     expect(dialog.getByRole("button", { name: "Read the host key" })).toBeDisabled();
+  });
+});
+
+const FAILED_SETUP = run({
+  state: "failed", failure_code: "setup_failed", exit_status: 1, confirmed_fingerprint: PIN, finished_at: "2026-12-16T09:30:00Z",
+  result: { status: "failed", exit_code: 1, changed: 0, floor: "", release_key: "", reason: "missing docker" },
+  log: "edtech-ops-setup: preflight\nmissing docker",
+  abandon: { refusal: "", auto_at: new Date(Date.now() + 6 * 3_600_000).toISOString() },  // ahead of the test's clock
+});
+
+describe("Prepare server: abandon a failed prepare (FINDING-11)", () => {
+  it("abandons with the server's name and a fresh code, then shows the key's removal", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const proofs: unknown[] = [];
+    let proven = false;
+    let current: PrepareView = { ...VIEW, server: { ...VIEW.server, ssh_host_key_fingerprint: PIN }, prepare: FAILED_SETUP };
+    renderApp("/servers", OWNER, serve(() => current, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") {
+        proofs.push(await request.json());
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/servers/s1/prepare/p1/abandon/") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "deploy.provision" });
+        bodies.push(await request.json());
+        current = { ...current, prepare: run({ ...FAILED_SETUP, state: "closing", abandoned_at: "2026-12-16T10:00:00Z", abandon: { refusal: "wrong_state", auto_at: null } }) };
+        return Response.json(current, { status: 202 });
+      }
+      return undefined;
+    }));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText("The prepare failed.")).toBeVisible();
+    expect(dialog.getByText(/If nobody runs it again, the panel abandons it by itself at/)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Run again" })).toBeEnabled();
+    await user.click(dialog.getByRole("button", { name: "Abandon this prepare" }));
+    const form = within(dialog.getByRole("form", { name: "Abandon this prepare" }));
+    expect(form.getByText(/checks that root refuses the key, and only then destroys/)).toBeVisible();
+    expect(form.getByText(/Every Owner is told/)).toBeVisible();
+    const submit = form.getByRole("button", { name: "Abandon this prepare" });
+    expect(submit).toBeDisabled();
+    await user.type(form.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
+    await user.click(submit);
+    const stepUp = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    await user.type(within(stepUp).getByLabelText("Authenticator code"), "123456");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm" }));
+    expect(await dialog.findByText("Removing the panel's root key from the server…")).toBeVisible();
+    expect(dialog.getByText(/This failed prepare is being abandoned/)).toBeVisible();
+    expect(dialog.queryByText(/Platform setup/)).toBeNull(); // no steps: only the key's removal runs
+    expect(bodies).toEqual([{ confirm: "fresh-box" }]);
+    expect(proofs).toEqual([{ purpose: "deploy.provision", code: "123456" }]);
+  });
+
+  it("Back returns to the failure without sending anything", async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: FAILED_SETUP }), (request) => {
+      if (request.method === "POST") posts += 1;
+      return undefined;
+    }));
+    const dialog = await openPrepare(user);
+    await user.click(dialog.getByRole("button", { name: "Abandon this prepare" }));
+    await user.click(dialog.getByRole("button", { name: "Back" }));
+    expect(dialog.getByText("The prepare failed.")).toBeVisible();
+    expect(posts).toBe(0);
+  });
+
+  it("a refusal the Owner can wait out keeps the button off and says why", async () => {
+    const user = userEvent.setup();
+    const held = { ...FAILED_SETUP, abandon: { refusal: "host_hold", auto_at: FAILED_SETUP.abandon.auto_at } };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: held })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByRole("button", { name: "Abandon this prepare" })).toBeDisabled();
+    expect(dialog.getByText("The 1-hour hold after pinning the host key is still running.")).toBeVisible();
+  });
+
+  it("is not offered once the key is destroyed", async () => {
+    const user = userEvent.setup();
+    const prepare = { ...FAILED_SETUP, abandon: { refusal: "no_provisioning_key", auto_at: null } };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, prepare })));
+    const dialog = await openPrepare(user);
+    expect(dialog.queryByRole("button", { name: "Abandon this prepare" })).toBeNull();
+    expect(dialog.getByRole("button", { name: "Run again" })).toBeVisible();
+    expect(abandonRefusalText("host_key_changed")).toMatch(/^The server's host key/);
+    expect(abandonRefusalText("constructor")).toBe("It cannot be abandoned now.");
+  });
+
+  it("rewords the time the panel abandons it by itself once that time has passed (review m5)", async () => {
+    const user = userEvent.setup();
+    const late = { ...FAILED_SETUP, abandon: { refusal: "", auto_at: new Date(Date.now() - 60_000).toISOString() } };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: late })));
+    const dialog = await openPrepare(user);
+    expect(dialog.queryByText(/^If nobody runs it again/)).toBeNull();
+    expect(dialog.getByText(/^The panel was due to abandon it by itself at .* It does so at its next check, unless a reason shows here\.$/)).toBeVisible();
+  });
+
+  it("a newer provisioning key is the next attempt's: no button, a plain sentence, and Run again (review M1)", async () => {
+    const user = userEvent.setup();
+    const prepare = { ...FAILED_SETUP, abandon: { refusal: "key_replaced", auto_at: null } };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare })));
+    const dialog = await openPrepare(user);
+    expect(dialog.queryByRole("button", { name: "Abandon this prepare" })).toBeNull();
+    expect(dialog.queryByText(/may still be in root/)).toBeNull();
+    expect(dialog.getByText(/^This prepare's provisioning key is already destroyed, .* Run again uses it\.$/)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Run again" })).toBeVisible();
+  });
+
+  it("shows an abandoned prepare, and Prepare again starts a new one", async () => {
+    const user = userEvent.setup();
+    const done = run({
+      ...FAILED_SETUP, state: "abandoned", root_line_removed: true, abandoned_at: "2026-12-16T10:00:00Z",
+      abandoned_automatically: true, abandon: { refusal: "wrong_state", auto_at: null },
+    });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, prepare: done })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText("This prepare was abandoned.")).toBeVisible();
+    expect(dialog.getByText(/Root no longer accepts the panel's provisioning key, and the key is destroyed\./)).toBeVisible();
+    expect(dialog.getByText(/The panel did it by itself/)).toBeVisible();
+    expect(dialog.getByText("fresh-box is not prepared.")).toBeVisible();
+    expect(dialog.queryByRole("link", { name: /deployments/ })).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Prepare again" }));
+    expect(dialog.getByText("This server has no provisioning key yet.")).toBeVisible();
+  });
+
+  it("an abandon whose key root still accepts says so, with Remove the key again", async () => {
+    const user = userEvent.setup();
+    const left = run({ ...FAILED_SETUP, state: "key_left", abandoned_at: "2026-12-16T10:00:00Z", abandon: { refusal: "wrong_state", auto_at: null } });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: left })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText("The prepare was abandoned, but root still accepts the panel's key.")).toBeVisible();
+    expect(dialog.queryByRole("region", { name: "Platform setup" })).toBeNull();
+    expect(dialog.getByRole("button", { name: "Remove the key again" })).toBeVisible();
   });
 });
 

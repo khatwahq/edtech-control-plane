@@ -1492,7 +1492,8 @@ def prepare_alert_dedupe(kind: str, server_id) -> str:
 
 def _prepare_alert(row: SshEvent) -> None:
     """GAP 4: a failed prepare opens the warning, a key left on the server the critical alert; a prepare that ended
-    ``ok`` (the key removed and refused) resolves both. Only the job's state decides, never free text."""
+    ``ok`` (the key removed and refused) resolves both; an abandoned one (FINDING-11) resolves the key's alert only.
+    Only the job's state decides, never free text."""
     state = row.details.get("state") if isinstance(row.details, dict) else None
     if row.action in (SshEvent.Action.PREPARE_KEY_LEFT,):
         alerts.open_alert(
@@ -1514,6 +1515,8 @@ def _prepare_alert(row: SshEvent) -> None:
         )
     elif state == "ok":
         alerts.resolve_alert(prepare_alert_dedupe(PREPARE_FAILED_ALERT, row.server_ref))
+        alerts.resolve_alert(prepare_alert_dedupe(PREPARE_KEY_ALERT, row.server_ref))
+    elif state == "abandoned":  # FINDING-11: root refuses the key and it is destroyed; the server is still not prepared
         alerts.resolve_alert(prepare_alert_dedupe(PREPARE_KEY_ALERT, row.server_ref))
 
 
