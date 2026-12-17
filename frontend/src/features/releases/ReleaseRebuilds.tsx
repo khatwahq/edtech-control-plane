@@ -54,8 +54,8 @@ function DigestRows({ rebuild }: { rebuild: ReleaseRebuild }) {
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
       {rows.map(([label, before, after]) => (
         <div key={label} className="contents">
-          <dt className="text-gray-500">{label}</dt>
-          <dd dir="ltr" className="font-mono text-xs text-gray-900">
+          <dt className="text-ui-ink-muted">{label}</dt>
+          <dd dir="ltr" className="font-mono text-xs text-ui-ink">
             <span title={before}>{short(before)}</span>
             <span aria-hidden="true"> → </span>
             <span className="sr-only"> becomes </span>
@@ -85,7 +85,7 @@ function AcceptRebuild({ releaseId, releaseTag, rebuild }: { releaseId: string; 
             keeps under <code dir="ltr">{rebuild.tag}</code>. Servers already on {releaseTag} keep the old images until
             that deployment.
           </p>
-          <div className="space-y-2 rounded-md border border-border p-3">
+          <div className="space-y-2 rounded-2xl border border-ui-line bg-ui-card p-3 shadow-sm">
             {(
               [
                 ["Website", rebuild.old_frontend_digest, rebuild.new_frontend_digest],
@@ -93,11 +93,11 @@ function AcceptRebuild({ releaseId, releaseTag, rebuild }: { releaseId: string; 
               ] as const
             ).map(([label, before, after]) => (
               <div key={label} className="space-y-0.5">
-                <p className="font-medium text-gray-900">{label}</p>
-                <p className="text-gray-500">
+                <p className="font-medium text-ui-ink">{label}</p>
+                <p className="text-ui-ink-muted">
                   Now: <Digest value={before} />
                 </p>
-                <p className="text-gray-500">
+                <p className="text-ui-ink-muted">
                   After: <Digest value={after} />
                 </p>
               </div>
@@ -122,22 +122,22 @@ export function ReleaseRebuilds({ releaseId, releaseTag }: { releaseId: string; 
   if (rows.length === 0) return null;
   return (
     <section aria-label="Client rebuilds" className="space-y-3">
-      <h3 className="text-sm font-semibold text-gray-900">Client rebuilds</h3>
-      <p className="text-sm text-gray-500">
+      <h3 className="text-sm font-semibold text-ui-ink">Client rebuilds</h3>
+      <p className="text-sm text-ui-ink-muted">
         The platform rebuilt a client&rsquo;s images under this version. Its servers keep the images they have: an
         Owner accepts, then deploys {releaseTag} to its servers again.
       </p>
       <ul className="space-y-3">
         {rows.map((rebuild) => (
-          <li key={rebuild.id} aria-label={`Rebuild ${rebuild.tag} of ${rebuild.slug}`} className="space-y-2 rounded-lg border border-border p-3">
+          <li key={rebuild.id} aria-label={`Rebuild ${rebuild.tag} of ${rebuild.slug}`} className="space-y-2 rounded-2xl border border-ui-line bg-ui-card p-3 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium text-gray-900">
+              <p className="text-sm font-medium text-ui-ink">
                 <span dir="ltr">{rebuild.slug}</span> · <code dir="ltr">{rebuild.tag}</code>
               </p>
               <Badge variant={STATE[rebuild.state].variant}>{STATE[rebuild.state].label}</Badge>
             </div>
             <DigestRows rebuild={rebuild} />
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-ui-ink-muted">
               Mirrored <time dateTime={rebuild.created_at}>{formatExact(rebuild.created_at)}</time>
               {rebuild.state === "accepted" && rebuild.accepted_at && (
                 <>
@@ -151,7 +151,7 @@ export function ReleaseRebuilds({ releaseId, releaseTag }: { releaseId: string; 
               (owner ? (
                 <AcceptRebuild releaseId={releaseId} releaseTag={releaseTag} rebuild={rebuild} />
               ) : (
-                <p className="text-xs text-gray-500">Only an Owner can accept it.</p>
+                <p className="text-xs text-ui-ink-muted">Only an Owner can accept it.</p>
               ))}
           </li>
         ))}

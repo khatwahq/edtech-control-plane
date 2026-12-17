@@ -30,7 +30,7 @@ const STATES: HealthState[] = ["down", "silent", "degraded", "unknown", "mainten
  * the row's values are not current it is dimmed, without a level colour, and says when it was measured.
  */
 function usage(row: FleetRow, stale: boolean, now: string, value: number | null, warning: number, critical: number, text: string) {
-  const level = value !== null && value >= critical ? "font-semibold text-red-600" : value !== null && value >= warning ? "font-semibold text-amber-800" : "";
+  const level = value !== null && value >= critical ? "font-semibold text-ui-bad" : value !== null && value >= warning ? "font-semibold text-ui-warn" : "";
   // The "as of 20 min ago" line under a stale value stays on one line (MaybeStale): the table scrolls sideways inside
   // its card when the columns are wider than the page, so a stale row is two lines tall, not three.
   return (
@@ -44,22 +44,22 @@ function usage(row: FleetRow, stale: boolean, now: string, value: number | null,
 function WorstAlertCell({ row }: { row: FleetRow }) {
   const { critical, warning } = row.alerts;
   const worst = worstSeverity(row.alerts);
-  if (!worst) return <span className="text-gray-500">None</span>;
+  if (!worst) return <span className="text-ui-ink-muted">None</span>;
   return (
     <div className="space-y-1">
       <SeverityBadge severity={worst} />
-      <p className="text-xs text-gray-600">{[critical && `${critical} critical`, warning && `${warning} warning`].filter(Boolean).join(" · ")}</p>
+      <p className="text-xs text-ui-ink-soft">{[critical && `${critical} critical`, warning && `${warning} warning`].filter(Boolean).join(" · ")}</p>
     </div>
   );
 }
 
 function CostCell({ cost }: { cost: FleetRow["monthly_cost"] }) {
-  if (!cost) return <span className="text-gray-500">—</span>;
+  if (!cost) return <span className="text-ui-ink-muted">—</span>;
   return (
     <>
       <span className="tabular-nums whitespace-nowrap">{money(cost.amount, cost.currency)}</span>
       {cost.period !== "month" && (
-        <p className="max-w-[6rem] text-xs text-gray-500">billed {PERIOD_LABELS[cost.period] ?? cost.period}: {money(cost.billed, cost.currency)}</p>
+        <p className="max-w-[6rem] text-xs text-ui-ink-muted">billed {PERIOD_LABELS[cost.period] ?? cost.period}: {money(cost.billed, cost.currency)}</p>
       )}
     </>
   );
@@ -100,8 +100,8 @@ export function FleetStatusPage() {
           detail="Provider renewal dates" />
       </div>
 
-      <div className="rounded-[8px] border bg-white shadow-md">
-        <div className="flex flex-wrap items-end gap-4 border-b border-border p-4">
+      <div className="rounded-2xl border border-ui-line bg-ui-card shadow-sm">
+        <div className="flex flex-wrap items-end gap-4 border-b border-ui-line p-4">
           <LabeledSelect label="Reachability" colon={false} wrapperClassName="flex w-44 flex-col gap-2" value={values.state}
             onValueChange={(state) => apply({ state })}
             options={[{ value: "", label: "Every state" }, ...STATES.map((state) => ({ value: state, label: STATE_LABELS[state] }))]} />
@@ -115,7 +115,7 @@ export function FleetStatusPage() {
             <Button type="button" variant="ghost" onClick={() => apply({ state: "", client: "", provider: "" })}>Clear filters</Button>
           )}
           <div className="ms-auto flex items-center gap-2">
-            <span className="text-sm text-gray-500">Auto-refresh</span>
+            <span className="text-sm text-ui-ink-muted">Auto-refresh</span>
             <SelectField aria-label="Auto-refresh" value={refresh} onValueChange={setRefresh} options={REFRESH_OPTIONS} className="h-10 w-28" />
           </div>
         </div>
@@ -135,9 +135,9 @@ export function FleetStatusPage() {
           <>
             <div className="scroll-x-frame" {...edgeAttributes(edges)}>
               <div ref={scroller} role="region" aria-label="Fleet status table, scrolls sideways" tabIndex={0}
-                className="scroll-x-visible overflow-x-auto rounded-b-[8px] focus-visible:outline-2 focus-visible:outline-primary">
+                className="scroll-x-visible overflow-x-auto rounded-b-2xl focus-visible:outline-2 focus-visible:outline-primary">
                 <Table aria-label="Fleet status" overflow={false}>
-                  <TableHeader className="bg-gray-50">
+                  <TableHeader className="bg-ui-sunken">
                     <TableRow>
                       {["Server", "Worst alert", "Reachability", "CPU", "Memory", "Disk", "p95", "Uptime 30 d", "Version", "Reported",
                         ...(seesCosts ? ["Monthly cost"] : [])].map((heading) => <TableHead key={heading} scope="col" className="px-3">{heading}</TableHead>)}
@@ -150,7 +150,7 @@ export function FleetStatusPage() {
                         <TableRow key={row.id} data-stale={stale || undefined}>
                           <TableCell className="px-3">
                             <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary hover:underline">{row.label}</Link>
-                            <p className="max-w-[11rem] text-xs text-gray-500">{[row.client_name ?? "No client", row.stage, row.provider].filter(Boolean).join(" · ")}</p>
+                            <p className="max-w-[11rem] text-xs text-ui-ink-muted">{[row.client_name ?? "No client", row.stage, row.provider].filter(Boolean).join(" · ")}</p>
                           </TableCell>
                           <TableCell className="px-3"><WorstAlertCell row={row} /></TableCell>
                           <TableCell className="px-3"><StateBadge state={row.state} /></TableCell>
@@ -162,10 +162,10 @@ export function FleetStatusPage() {
                           <TableCell className="px-3">
                             <span dir="ltr">{row.version ?? "—"}</span>
                             {row.features_days_left !== null && (
-                              <p className={cn("whitespace-nowrap text-xs", row.features_days_left <= 30 ? "text-amber-800" : "text-gray-500")}>features: {row.features_days_left} days left</p>
+                              <p className={cn("whitespace-nowrap text-xs", row.features_days_left <= 30 ? "text-ui-warn" : "text-ui-ink-muted")}>features: {row.features_days_left} days left</p>
                             )}
                           </TableCell>
-                          <TableCell className={cn("px-3 text-sm", row.report_fresh ? "text-gray-600" : "text-gray-500")}>
+                          <TableCell className={cn("px-3 text-sm", row.report_fresh ? "text-ui-ink-soft" : "text-ui-ink-muted")}>
                             <RelativeTime value={row.last_report_at} now={data.now} />
                             {!row.report_fresh && row.last_report_at && <span className="block text-xs">stale</span>}
                           </TableCell>
@@ -193,9 +193,9 @@ function CostTotals({ rows }: { rows: FleetRow[] }) {
   const totals = totalsByCurrency(rows.flatMap((row) => (row.monthly_cost ? [row.monthly_cost] : [])));
   if (!totals.length) return null;
   return (
-    <p aria-label="Monthly cost by currency" className="flex flex-wrap items-baseline justify-end gap-x-2 border-t border-border px-4 py-3 text-sm text-gray-600">
+    <p aria-label="Monthly cost by currency" className="flex flex-wrap items-baseline justify-end gap-x-2 border-t border-ui-line px-4 py-3 text-sm text-ui-ink-soft">
       <span>Monthly cost of these servers, by currency (not converted):</span>
-      <span className="font-semibold text-gray-900 tabular-nums">{totals.map((total) => money(total.amount, total.currency)).join(" · ")}</span>
+      <span className="font-semibold text-ui-ink tabular-nums">{totals.map((total) => money(total.amount, total.currency)).join(" · ")}</span>
     </p>
   );
 }

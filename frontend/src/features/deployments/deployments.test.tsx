@@ -449,7 +449,7 @@ describe("The deployment page", () => {
     const card = within(await screen.findByRole("region", { name: "Dry-run" }));
     const result = card.getByText("The dry-run passed: deploy.sh's plan is below.").closest("p")!;
     expect(result).toHaveAttribute("data-dry-run", "passed");
-    expect(result).toHaveClass("text-green-800");
+    expect(result).toHaveClass("text-ui-good");
     expect(card.queryByText(/Refused or stopped/)).toBeNull();
   });
 
@@ -458,7 +458,7 @@ describe("The deployment page", () => {
     const card = within(await screen.findByRole("region", { name: "Dry-run" }));
     const result = card.getByText("deploy.sh's preflight failed (exit 4). Nothing changed.").closest("p")!;
     expect(result).toHaveAttribute("data-dry-run", "stopped");
-    expect(result).toHaveClass("text-red-700");
+    expect(result).toHaveClass("text-ui-bad");
   });
 
   it("an update with the agent passes the backup line", async () => {

@@ -193,7 +193,7 @@ function CheckNow() {
             : "Check now"}
       </Button>
       {waiting && (
-        <p role="status" className="text-xs text-gray-500">
+        <p role="status" className="text-xs text-ui-ink-muted">
           Releases were checked a moment ago; checking again is possible when
           the countdown ends.
         </p>
@@ -222,24 +222,24 @@ function PollBanner({ canCheck }: { canCheck: boolean }) {
   return (
     <section
       aria-label="Release checks"
-      className={`flex flex-wrap items-start justify-between gap-4 rounded-lg border p-4 ${failing ? "border-amber-200 bg-amber-50" : "border-border bg-white"}`}
+      className={`flex flex-wrap items-start justify-between gap-4 border border-ui-line p-4 ${failing ? "rounded-xl bg-ui-warn-bg text-ui-warn" : "rounded-2xl bg-ui-card shadow-sm"}`}
     >
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-        <dt className="text-gray-500">Last successful check</dt>
+        <dt className="text-ui-ink-muted">Last successful check</dt>
         <dd>
           <When value={state.last_success_at} />
         </dd>
-        <dt className="text-gray-500">Last attempt</dt>
+        <dt className="text-ui-ink-muted">Last attempt</dt>
         <dd>
           <When value={state.last_attempt_at} />
         </dd>
-        <dt className="text-gray-500">Failures in a row</dt>
+        <dt className="text-ui-ink-muted">Failures in a row</dt>
         <dd>{state.consecutive_failures}</dd>
-        <dt className="text-gray-500">Releases recorded</dt>
+        <dt className="text-ui-ink-muted">Releases recorded</dt>
         <dd>{state.releases_seen}</dd>
         {failing && (
           <>
-            <dt className="text-gray-500">Last error</dt>
+            <dt className="text-ui-ink-muted">Last error</dt>
             <dd>
               {pollErrorSentence(state.last_error_code) ??
                 "The last check failed."}
@@ -298,19 +298,19 @@ function ReleaseSheet({
             {release.integrity_alert && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-gray-900"
+                className="flex items-start gap-2 rounded-xl border border-ui-line bg-ui-bad-bg p-3 text-sm text-ui-bad"
               >
                 <ShieldAlert
                   aria-hidden="true"
-                  className="mt-0.5 h-4 w-4 shrink-0 text-red-600"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-ui-bad"
                 />
                 <div>
-                  <p className="font-semibold text-red-600">Integrity alert</p>
+                  <p className="font-semibold text-ui-bad">Integrity alert</p>
                   <p>{INTEGRITY_TEXT}</p>
                 </div>
               </div>
             )}
-            <dl className="divide-y divide-border text-sm">
+            <dl className="divide-y divide-ui-line text-sm">
               {(
                 [
                   [
@@ -344,8 +344,8 @@ function ReleaseSheet({
                 ] as [string, React.ReactNode][]
               ).map(([label, value]) => (
                 <div key={label} className="grid grid-cols-3 gap-2 py-1.5">
-                  <dt className="text-gray-500">{label}</dt>
-                  <dd className="col-span-2 text-gray-900">{value}</dd>
+                  <dt className="text-ui-ink-muted">{label}</dt>
+                  <dd className="col-span-2 text-ui-ink">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -484,7 +484,7 @@ export function ReleasesPage() {
               <span className="inline-flex items-center gap-1">
                 <ShieldAlert
                   aria-hidden="true"
-                  className="h-4 w-4 text-red-600"
+                  className="h-4 w-4 text-ui-bad"
                 />
                 <Badge variant="destructive">Integrity alert: tag moved</Badge>
               </span>
@@ -545,11 +545,11 @@ export function ReleasesPage() {
       <div className="space-y-3 mt-4">
         <div
           role="note"
-          className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground"
+          className="flex items-start gap-2 rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink"
         >
           <Info
             aria-hidden="true"
-            className="mt-0.5 h-4 w-4 shrink-0 text-blue-700"
+            className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink"
           />
           <p>
             Releases are recorded only. Nothing on this page is trusted for

@@ -108,7 +108,7 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
             }))} />
           {fieldError("status")}
           {draft.status === "decommissioned" && base.status !== "decommissioned" && (
-            <p role="note" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-gray-900">
+            <p role="note" className="rounded-xl border border-ui-line bg-ui-warn-bg p-3 text-sm text-ui-warn">
               Decommissioning is final: the server cannot come back to service or be assigned again.
             </p>
           )}
@@ -119,21 +119,21 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
           value={draft.client ?? ""} onValueChange={(value) => set("client")({ target: { value } })}
           options={[{ value: "", label: "No client (inventory)" }, ...clients.map((client) => ({ value: client.id, label: client.name }))]} />
       )}
-      <section aria-labelledby="form-host-heading" className="space-y-2 rounded-lg border border-border p-3">
-        <h3 id="form-host-heading" className="text-sm font-medium text-gray-900">Address and SSH host key</h3>
+      <section aria-labelledby="form-host-heading" className="space-y-2 rounded-2xl border border-ui-line bg-ui-card p-3 shadow-sm">
+        <h3 id="form-host-heading" className="text-sm font-medium text-ui-ink">Address and SSH host key</h3>
         {base && (
           <dl className="space-y-1 text-sm">
             <div className="grid grid-cols-3 gap-2">
-              <dt className="text-gray-500">Address</dt>
+              <dt className="text-ui-ink-muted">Address</dt>
               <dd className="col-span-2"><SelectableValue value={base.address} label="Address" /></dd>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <dt className="text-gray-500">Host-key fingerprint (public)</dt>
+              <dt className="text-ui-ink-muted">Host-key fingerprint (public)</dt>
               <dd className="col-span-2"><SelectableValue value={base.ssh_host_key_fingerprint} label="Fingerprint" /></dd>
             </div>
           </dl>
         )}
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-ui-ink-muted">
           {setsHostKey
             ? base
               ? "Read only in this form. Change them with “Set address and host key” on the server's page: it asks for a fresh authenticator code and starts a 1-hour hold."

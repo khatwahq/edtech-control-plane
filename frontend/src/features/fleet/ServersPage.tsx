@@ -86,8 +86,8 @@ function Detail({
 }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-1.5">
-      <dt className="text-gray-500">{label}</dt>
-      <dd className="col-span-2 break-words text-gray-900">{children}</dd>
+      <dt className="text-ui-ink-muted">{label}</dt>
+      <dd className="col-span-2 break-words text-ui-ink">{children}</dd>
     </div>
   );
 }
@@ -134,15 +134,15 @@ function Assignment({
   return (
     <section
       aria-labelledby="assignment-heading"
-      className="space-y-3 border-t border-border pt-4"
+      className="space-y-3 border-t border-ui-line pt-4"
     >
       <h3
         id="assignment-heading"
-        className="text-base font-semibold text-gray-900"
+        className="text-base font-semibold text-ui-ink"
       >
         Client
       </h3>
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-ui-ink-muted">
         A server belongs to one client or to none (inventory), and only to a
         client that is not archived. A live client&apos;s server cannot be taken
         away until the client is suspended or archived.
@@ -150,7 +150,7 @@ function Assignment({
       {live && (
         <p
           role="note"
-          className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-gray-900"
+          className="rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink"
         >
           {server.client_name} is live: suspend or archive the client before
           unassigning this server.
@@ -197,7 +197,7 @@ function Assignment({
           </Button>
         </div>
       ) : (
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-ui-ink-muted">
           You need clients.view to choose a client.
         </p>
       )}
@@ -263,7 +263,7 @@ function ServerSheet({
         ) : (
           <div className="mt-4 space-y-4">
             <HostHold server={server} />
-            <dl className="divide-y divide-border text-sm">
+            <dl className="divide-y divide-ui-line text-sm">
               <Detail label="Status">
                 <Badge variant={statusTone(server.status)}>
                   {labelOf(SERVER_STATUS_LABELS, server.status)}
@@ -324,15 +324,15 @@ function ServerSheet({
             </dl>
             <section
               aria-labelledby="host-heading"
-              className="space-y-3 border-t border-border pt-4"
+              className="space-y-3 border-t border-ui-line pt-4"
             >
               <h3
                 id="host-heading"
-                className="text-base font-semibold text-gray-900"
+                className="text-base font-semibold text-ui-ink"
               >
                 Address and SSH host key
               </h3>
-              <dl className="divide-y divide-border text-sm">
+              <dl className="divide-y divide-ui-line text-sm">
                 <Detail label="Address">
                   <SelectableValue value={server.address} label="Address" />
                 </Detail>
@@ -350,7 +350,7 @@ function ServerSheet({
                 </>
               )}
               {access === "read_only" && (
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-ui-ink-muted">
                   {server.archived_at || server.status === "decommissioned"
                     ? "An archived or decommissioned server's address and host key cannot change."
                     : "Read only: only someone with servers.set_host_key can change these, with a fresh authenticator code."}
@@ -358,9 +358,9 @@ function ServerSheet({
               )}
             </section>
             {isOwner(me) && open && (server.status === "planned" || server.status === "provisioned") && (
-              <section aria-labelledby="prepare-heading" className="space-y-2 border-t border-border pt-4">
-                <h3 id="prepare-heading" className="text-base font-semibold text-gray-900">Prepare the server</h3>
-                <p className="text-xs text-gray-500">
+              <section aria-labelledby="prepare-heading" className="space-y-2 border-t border-ui-line pt-4">
+                <h3 id="prepare-heading" className="text-base font-semibold text-ui-ink">Prepare the server</h3>
+                <p className="text-xs text-ui-ink-muted">
                   Owners only. Runs the platform&apos;s setup on a new server as root, once: the deploy user and its key,
                   the folders and the deploy tools. Then the panel removes its own root key.
                 </p>
@@ -368,9 +368,9 @@ function ServerSheet({
               </section>
             )}
             {isOwner(me) && open && server.client && !server.archived_at && IN_SERVICE.includes(server.status) && (
-              <section aria-labelledby="endpoints-heading" className="space-y-2 border-t border-border pt-4">
-                <h3 id="endpoints-heading" className="text-base font-semibold text-gray-900">Panel endpoints</h3>
-                <p className="text-xs text-gray-500">
+              <section aria-labelledby="endpoints-heading" className="space-y-2 border-t border-ui-line pt-4">
+                <h3 id="endpoints-heading" className="text-base font-semibold text-ui-ink">Panel endpoints</h3>
+                <p className="text-xs text-ui-ink-muted">
                   Owners only. Where this server pulls its images from and where its reporting agent reports to. After
                   the panel moves, point every server at it from here.
                 </p>
@@ -379,9 +379,9 @@ function ServerSheet({
             )}
             <InstalledSection server={server} canManage={canManage} />
             <ReportTokens server={server} canChange={holdsSecrets} />
-            <section aria-labelledby="status-link-heading" className="space-y-2 border-t border-border pt-4">
-              <h3 id="status-link-heading" className="text-base font-semibold text-gray-900">System status</h3>
-              <p className="text-xs text-gray-500">Live values, history, slowest routes, backups and the alert limits.</p>
+            <section aria-labelledby="status-link-heading" className="space-y-2 border-t border-ui-line pt-4">
+              <h3 id="status-link-heading" className="text-base font-semibold text-ui-ink">System status</h3>
+              <p className="text-xs text-ui-ink-muted">Live values, history, slowest routes, backups and the alert limits.</p>
               <Link to={`/fleet/servers/${encodeURIComponent(server.id)}/status`}
                 className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
                 Open the system status<ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -391,7 +391,7 @@ function ServerSheet({
               <Assignment server={server} clients={assignable} />
             )}
             {(canManage || seesCosts) && (
-              <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              <div className="flex flex-wrap gap-2 border-t border-ui-line pt-4">
                 {seesCosts && open && <CostEditor server={server} />}
                 {canManage && open && server.status === "ready" && (
                   <StartMaintenance server={server} />
@@ -402,7 +402,7 @@ function ServerSheet({
               </div>
             )}
             {canManage && (
-              <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              <div className="flex flex-wrap gap-2 border-t border-ui-line pt-4">
                 {open && (
                   <ServerEditor server={server} liveClient={isLive(client)} />
                 )}
@@ -687,7 +687,7 @@ export function ServersPage() {
         />
       </div>
       {choices.currentData?.truncated && (
-        <p role="note" className="text-sm text-gray-500">
+        <p role="note" className="text-sm text-ui-ink-muted">
           Only the first 500 clients are listed in the client choices. Search
           the Clients page to find the others.
         </p>

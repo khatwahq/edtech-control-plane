@@ -58,18 +58,18 @@ export function ReportTokens({ server, canChange }: { server: Server; canChange:
   }
 
   return (
-    <section aria-labelledby="tokens-heading" className="space-y-3 border-t border-border pt-4">
-      <h3 id="tokens-heading" className="text-base font-semibold text-gray-900">Report token</h3>
-      {isLoading && <p className="text-sm text-gray-500">Loading…</p>}
-      {isError && <p className="text-sm text-gray-500">The report tokens could not be loaded.</p>}
-      {!isLoading && !isError && tokens.length === 0 && <p className="text-sm text-gray-500">No report token yet: the server sends no reports.</p>}
+    <section aria-labelledby="tokens-heading" className="space-y-3 border-t border-ui-line pt-4">
+      <h3 id="tokens-heading" className="text-base font-semibold text-ui-ink">Report token</h3>
+      {isLoading && <p className="text-sm text-ui-ink-muted">Loading…</p>}
+      {isError && <p className="text-sm text-ui-ink-muted">The report tokens could not be loaded.</p>}
+      {!isLoading && !isError && tokens.length === 0 && <p className="text-sm text-ui-ink-muted">No report token yet: the server sends no reports.</p>}
       {tokens.length > 0 && (
-        <ul className="divide-y divide-border text-sm" aria-label="Report tokens">
+        <ul className="divide-y divide-ui-line text-sm" aria-label="Report tokens">
           {tokens.map((token) => (
             <li key={token.key_id} className="py-2">
               <code dir="ltr">{token.key_id}</code> · {ENDED[token.ended]}
               {token.replaces && !token.revoked_at ? " · waiting for its first report" : ""}
-              <span className="block text-xs text-gray-500">
+              <span className="block text-xs text-ui-ink-muted">
                 Issued {when(token.created_at)} · last report {when(token.last_used_at)}
                 {token.revoked_at ? ` · ended ${when(token.revoked_at)}` : ""}
               </span>
@@ -113,7 +113,7 @@ export function ReportTokens({ server, canChange }: { server: Server; canChange:
               Shown once. Install it on the server now, as the agent's token; it cannot be shown again. Do not paste it
               into chat, email or tickets. If it is lost, rotate.
             </DialogDescription>
-            <code dir="ltr" className="block break-all rounded border border-border bg-gray-50 p-3 text-sm" aria-label="New report token">{shown}</code>
+            <code dir="ltr" className="block break-all rounded border border-ui-line bg-ui-sunken p-3 text-sm" aria-label="New report token">{shown}</code>
             <DialogFooter>
               <Button type="button" onClick={() => issuing.reset()}>I have installed it</Button>
             </DialogFooter>

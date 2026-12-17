@@ -39,9 +39,9 @@ export function HostHold({ server }: { server: Server }) {
     { name: "Host-key fingerprint", label: "Fingerprint", now: server.ssh_host_key_fingerprint, prior: server.host_prior_fingerprint ?? "" },
   ];
   return (
-    <section aria-labelledby="hold-heading" className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900">
+    <section aria-labelledby="hold-heading" className="space-y-3 rounded-xl border border-ui-line bg-ui-warn-bg p-3 text-sm text-ui-warn">
       <div className="flex items-start gap-2">
-        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />
         <div className="space-y-1">
           <h3 id="hold-heading" className="font-semibold">Address or host key change on hold</h3>
           <p>
@@ -54,12 +54,12 @@ export function HostHold({ server }: { server: Server }) {
         </div>
       </div>
       {rows.map((row) => (
-        <div key={row.name} role="group" aria-label={row.name} className="space-y-1 rounded-md border border-amber-200 bg-white p-2">
+        <div key={row.name} role="group" aria-label={row.name} className="space-y-1 rounded-2xl border border-ui-line bg-ui-card p-2 shadow-sm">
           <p className="font-medium">{row.name}</p>
           <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
-            <dt className="text-gray-600">New (on hold)</dt>
+            <dt className="text-ui-ink-soft">New (on hold)</dt>
             <dd className="min-w-0"><SelectableValue value={row.now} label={`New ${row.label.toLowerCase()}`} /></dd>
-            <dt className="text-gray-600">Before the hold (a revert restores)</dt>
+            <dt className="text-ui-ink-soft">Before the hold (a revert restores)</dt>
             <dd className="min-w-0"><SelectableValue value={row.prior} label={`Prior ${row.label.toLowerCase()}`} /></dd>
           </dl>
         </div>

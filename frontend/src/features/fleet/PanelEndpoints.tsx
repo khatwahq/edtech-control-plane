@@ -19,13 +19,13 @@ import {
 
 function Note({ tone, icon, children }: { tone: "warn" | "danger" | "ok" | "info"; icon?: ReactNode; children: ReactNode }) {
   const tones = {
-    info: "border-border bg-gray-50",
-    warn: "border-amber-200 bg-amber-50",
-    danger: "border-red-200 bg-red-50",
-    ok: "border-green-200 bg-green-50",
+    info: "border-ui-line bg-ui-tint-primary text-ui-primary-ink",
+    warn: "border-ui-line bg-ui-warn-bg text-ui-warn",
+    danger: "border-ui-line bg-ui-bad-bg text-ui-bad",
+    ok: "border-ui-line bg-ui-good-bg text-ui-good",
   };
   return (
-    <div role="note" className={`flex items-start gap-2 rounded-md border p-3 text-sm text-gray-900 ${tones[tone]}`}>
+    <div role="note" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${tones[tone]}`}>
       {icon}
       <div className="min-w-0 space-y-1">{children}</div>
     </div>
@@ -33,7 +33,7 @@ function Note({ tone, icon, children }: { tone: "warn" | "danger" | "ok" | "info
 }
 
 function Value({ value, missing = "—" }: { value: string | null | undefined; missing?: string }) {
-  return value ? <code dir="ltr" className="break-all text-xs">{value}</code> : <span className="text-gray-500">{missing}</span>;
+  return value ? <code dir="ltr" className="break-all text-xs">{value}</code> : <span className="text-ui-ink-muted">{missing}</span>;
 }
 
 function Compare({ view }: { view: EndpointsView }) {
@@ -43,17 +43,17 @@ function Compare({ view }: { view: EndpointsView }) {
     ["Hooks address", "hooks_base_url", current?.hooks_base_url, panel.hooks_base_url],
   ];
   return (
-    <dl className="divide-y divide-border text-sm">
+    <dl className="divide-y divide-ui-line text-sm">
       {rows.map(([term, key, server, own]) => (
         <div key={term} className="grid gap-1 py-2 sm:grid-cols-3 sm:gap-3">
-          <dt className="text-gray-500">{term}</dt>
+          <dt className="text-ui-ink-muted">{term}</dt>
           <dd className="min-w-0 space-y-1 sm:col-span-2">
             <div>
-              <span className="text-gray-500">This server: </span>
-              {current ? <Value value={server} missing="never set" /> : <span className="text-gray-500">not read yet</span>}
-              {mismatch.includes(key) && <span className="ms-2 text-xs font-medium text-amber-800">differs</span>}
+              <span className="text-ui-ink-muted">This server: </span>
+              {current ? <Value value={server} missing="never set" /> : <span className="text-ui-ink-muted">not read yet</span>}
+              {mismatch.includes(key) && <span className="ms-2 text-xs font-medium text-ui-warn">differs</span>}
             </div>
-            <div><span className="text-gray-500">This panel: </span><Value value={own} missing="not set" /></div>
+            <div><span className="text-ui-ink-muted">This panel: </span><Value value={own} missing="not set" /></div>
           </dd>
         </div>
       ))}
@@ -113,7 +113,7 @@ function UpdateDialog({ view, working }: { view: EndpointsView; working: boolean
           </DialogDescription>
           {answer ? (
             <div className="grid gap-3">
-              <Note tone="ok" icon={<CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-green-700" />}>
+              <Note tone="ok" icon={<CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-good" />}>
                 <p className="font-medium">
                   {answer.queued.length === 1 ? "1 server is being updated." : `${answer.queued.length} servers are being updated.`}
                 </p>
@@ -123,7 +123,7 @@ function UpdateDialog({ view, working }: { view: EndpointsView; working: boolean
                 </ul>
               </Note>
               {answer.skipped.length > 0 && (
-                <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
+                <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />}>
                   <p className="font-medium">Skipped</p>
                   <ul className="list-disc space-y-1 ps-5" aria-label="Skipped">
                     {answer.skipped.map((item) => (
@@ -136,11 +136,11 @@ function UpdateDialog({ view, working }: { view: EndpointsView; working: boolean
             </div>
           ) : (
             <form onSubmit={submit} className="grid gap-4">
-              <dl className="divide-y divide-border rounded-md border border-border px-3 text-sm">
-                <div className="grid gap-1 py-2 sm:grid-cols-3"><dt className="text-gray-500">Registry host</dt><dd className="sm:col-span-2"><Value value={view.panel.registry_host} /></dd></div>
-                <div className="grid gap-1 py-2 sm:grid-cols-3"><dt className="text-gray-500">Hooks address</dt><dd className="sm:col-span-2"><Value value={view.panel.hooks_base_url} /></dd></div>
+              <dl className="divide-y divide-ui-line rounded-md border border-ui-line px-3 text-sm">
+                <div className="grid gap-1 py-2 sm:grid-cols-3"><dt className="text-ui-ink-muted">Registry host</dt><dd className="sm:col-span-2"><Value value={view.panel.registry_host} /></dd></div>
+                <div className="grid gap-1 py-2 sm:grid-cols-3"><dt className="text-ui-ink-muted">Hooks address</dt><dd className="sm:col-span-2"><Value value={view.panel.hooks_base_url} /></dd></div>
               </dl>
-              <ul className="list-disc space-y-1 ps-5 text-sm text-gray-700">
+              <ul className="list-disc space-y-1 ps-5 text-sm text-ui-ink-soft">
                 <li>The server re-tags the images it has under the new registry host. Nothing is pulled and the app keeps running.</li>
                 <li>Its next deployment pulls from this panel&apos;s registry. Only the reporting agent restarts now.</li>
                 <li>One server at a time: a server with a deployment or another job under way is skipped.</li>
@@ -150,7 +150,7 @@ function UpdateDialog({ view, working }: { view: EndpointsView; working: boolean
               <Field label={`Type ${expected} to confirm`}>
                 <Input dir="ltr" autoComplete="off" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} />
               </Field>
-              <p className="text-xs text-gray-500">You will be asked for a fresh authenticator code.</p>
+              <p className="text-xs text-ui-ink-muted">You will be asked for a fresh authenticator code.</p>
               <FormError message={error ? describeApiError(error) : null} />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => reset(false)}>Cancel</Button>
@@ -169,7 +169,7 @@ function Latest({ view }: { view: EndpointsView }) {
   if (!job) return null;
   if (ENDPOINTS_WORKING.includes(job.state)) {
     return (
-      <p className="flex items-center gap-2 text-sm text-gray-900">
+      <p className="flex items-center gap-2 text-sm text-ui-ink">
         <Spinner />
         {job.action === "set" ? "Updating the server's panel endpoints…" : "Reading the server's panel endpoints…"}
       </p>
@@ -178,17 +178,17 @@ function Latest({ view }: { view: EndpointsView }) {
   const when = job.finished_at ? formatExact(job.finished_at) : "";
   if (job.state === "failed") {
     return (
-      <Note tone="danger" icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />}>
+      <Note tone="danger" icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-bad" />}>
         <p className="font-medium">{job.action === "set" ? "The update failed." : "Reading the server failed."}</p>
         <p>{endpointsFailureText(job.failure_code, view.upgrade_from)}</p>
-        {when && <p className="text-xs text-gray-500">{when}</p>}
+        {when && <p className="text-xs text-ui-ink-muted">{when}</p>}
       </Note>
     );
   }
   if (job.action === "set") {
     const unchanged = job.result?.status === "unchanged";
     return (
-      <Note tone="ok" icon={<CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-green-700" />}>
+      <Note tone="ok" icon={<CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-good" />}>
         <p className="font-medium">{unchanged ? "The server already pointed at this panel." : "The server now points at this panel."}</p>
         {!unchanged && job.result && (
           <p>
@@ -196,7 +196,7 @@ function Latest({ view }: { view: EndpointsView }) {
             {AGENT_TEXT[job.result.agent] ?? job.result.agent}.
           </p>
         )}
-        {when && <p className="text-xs text-gray-500">{when}</p>}
+        {when && <p className="text-xs text-ui-ink-muted">{when}</p>}
       </Note>
     );
   }
@@ -237,12 +237,12 @@ export function PanelEndpoints({ serverId }: { serverId: string }) {
   return (
     <div className="space-y-3">
       {view.panel.problem && (
-        <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
+        <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />}>
           <p>{endpointsFailureText(view.panel.problem, view.upgrade_from)}</p>
         </Note>
       )}
       {view.mismatch.length > 0 && (
-        <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
+        <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />}>
           <p className="font-medium">This server does not point at this panel.</p>
           <p>
             {neverSet
@@ -253,7 +253,7 @@ export function PanelEndpoints({ serverId }: { serverId: string }) {
         </Note>
       )}
       <Compare view={view} />
-      {view.current && <p className="text-xs text-gray-500">Read from the server {formatExact(view.current.seen_at)}.</p>}
+      {view.current && <p className="text-xs text-ui-ink-muted">Read from the server {formatExact(view.current.seen_at)}.</p>}
       <Latest view={view} />
       <FormError message={error ? describeApiError(error) : null} />
       <div className="flex flex-wrap gap-2">

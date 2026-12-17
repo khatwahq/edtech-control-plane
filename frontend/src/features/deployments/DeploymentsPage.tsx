@@ -46,7 +46,7 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         cell: ({ row: { original: row } }) => (
           <div className="flex w-36 flex-col">
             <Link to={deploymentPath(row)} className="font-medium text-primary hover:underline">{row.client_name}</Link>
-            <span className="text-sm text-gray-500">{row.client_slug}</span>
+            <span className="text-sm text-ui-ink-muted">{row.client_slug}</span>
           </div>
         ),
       },
@@ -58,8 +58,8 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         cell: ({ row: { original: row } }) => (
           <div className="flex max-w-[12rem] flex-col">
             <Link to={deploymentPath(row)} className="whitespace-nowrap font-medium text-primary hover:underline">{row.tag}</Link>
-            <span className="break-words text-sm text-gray-600">to {row.server_label}</span>
-            {compact && <span className="break-words text-xs text-gray-500">by <Email value={row.requested_by} /></span>}
+            <span className="break-words text-sm text-ui-ink-soft">to {row.server_label}</span>
+            {compact && <span className="break-words text-xs text-ui-ink-muted">by <Email value={row.requested_by} /></span>}
           </div>
         ),
       },
@@ -72,7 +72,7 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
           compact ? (
             <div className="flex flex-col items-start gap-1">
               <DeploymentStateBadge state={row.state} />
-              <span className="text-xs text-gray-500">requested <RelativeTime value={row.created_at} now={new Date()} /></span>
+              <span className="text-xs text-ui-ink-muted">requested <RelativeTime value={row.created_at} now={new Date()} /></span>
             </div>
           ) : <DeploymentStateBadge state={row.state} />
         ),
@@ -92,7 +92,7 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         cell: ({ row: { original: row } }) => (
           <div className="flex flex-col whitespace-nowrap">
             <RelativeTime value={row.created_at} now={new Date()} />
-            <span className="text-sm text-gray-500">
+            <span className="text-sm text-ui-ink-muted">
               finished <RelativeTime value={row.finished_at ?? row.settled_at} now={new Date()} empty="not yet" />
             </span>
           </div>
@@ -128,7 +128,7 @@ export function DeploymentsPage() {
   return (
     <section className="container min-w-0">
       <PageHeader title="Deployments" />
-      <p className="mt-4 text-sm text-gray-600">
+      <p className="mt-4 text-sm text-ui-ink-soft">
         Each row is one server&apos;s deployment of a release. To deploy, open a client and use Deploy on its Deployments tab.
       </p>
       <div className="mt-4 flex h-full flex-col">

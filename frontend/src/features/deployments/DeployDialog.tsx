@@ -28,8 +28,8 @@ const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
 /** The live gate, in one sentence everywhere it shows (PHASES.md, "Gate: first live client"). */
 export function LiveGateNote() {
   return (
-    <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-foreground">
-      <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
+    <div role="note" className="flex items-start gap-2 rounded-xl border border-ui-line bg-ui-warn-bg p-3 text-sm text-ui-warn">
+      <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />
       <p>
         <span className="font-semibold">The live gate is closed.</span> {REFUSAL_TEXT.live_gate_closed}
       </p>
@@ -40,8 +40,8 @@ export function LiveGateNote() {
 /** A pre-check warning on one server: the deployment may go ahead (deployments.prechecks WARNINGS). */
 function ServerWarning({ id, code }: { id: string; code: string }) {
   return (
-    <div id={id} role="note" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-foreground">
-      <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
+    <div id={id} role="note" className="flex items-start gap-2 rounded-xl border border-ui-line bg-ui-warn-bg px-3 py-2 text-sm text-ui-warn">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />
       <p>{WARNING_TEXT[code] ?? `Pre-check warning: ${code.replaceAll("_", " ")}.`}</p>
     </div>
   );
@@ -117,7 +117,7 @@ function DeployForm({ client, releases, warnings, onDone }: {
             const codes = warnings[server.id] ?? [];
             const noteIds = codes.map((code) => `deploy-server-${server.id}-${code}`);
             return (
-              <div key={server.id} className="grid gap-2 rounded-lg border border-border bg-white px-3 py-2">
+              <div key={server.id} className="grid gap-2 rounded-2xl border border-ui-line bg-ui-card px-3 py-2 shadow-sm">
                 <div className="flex items-start gap-3">
                   <Checkbox
                     id={`deploy-server-${server.id}`}
@@ -128,7 +128,7 @@ function DeployForm({ client, releases, warnings, onDone }: {
                       setChosen((current) => (next === true ? [...current, server.id] : current.filter((value) => value !== server.id)))}
                   />
                   <Label htmlFor={`deploy-server-${server.id}`} className="grid gap-0.5 font-normal">
-                    <span className="font-medium text-gray-900">{server.label}</span>
+                    <span className="font-medium text-ui-ink">{server.label}</span>
                     <span className="text-xs text-muted-foreground">
                       {labelOf(SERVER_STATUS_LABELS, server.status)} · {server.installed_release_tag ? `runs ${server.installed_release_tag}` : "no version recorded"}
                     </span>
@@ -204,8 +204,8 @@ export function DeployDialog({ client, releases, warnings }: {
           {live ? (
             <LiveGateNote />
           ) : blocked ? (
-            <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+            <div role="note" className="flex items-start gap-2 rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink">
+              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />
               <p>{ELIGIBILITY_TEXT[client.update_eligibility.reason] ?? "This client may not receive updates now."}</p>
             </div>
           ) : !releases ? (

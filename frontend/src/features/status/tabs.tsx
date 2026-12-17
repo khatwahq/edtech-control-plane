@@ -66,11 +66,11 @@ function RowsCard({ data, tab, icon, title, subtitle, rows }: {
 
 /** A plain table of the page (containers, disks, backups …), with its empty state. */
 function DataTable({ label, headings, rows, empty }: { label: string; headings: string[]; rows: ReactNode[][]; empty: string }) {
-  if (!rows.length) return <p className="px-5 py-6 text-center text-sm text-gray-500">{empty}</p>;
+  if (!rows.length) return <p className="px-5 py-6 text-center text-sm text-ui-ink-muted">{empty}</p>;
   return (
     <div className="overflow-x-auto">
       <Table aria-label={label}>
-        <TableHeader className="bg-gray-50">
+        <TableHeader className="bg-ui-sunken">
           <TableRow>{headings.map((heading) => <TableHead key={heading} scope="col">{heading}</TableHead>)}</TableRow>
         </TableHeader>
         <TableBody>
@@ -100,17 +100,17 @@ function History({ serverId, group, charts, poll }: { serverId: string; group: C
   return (
     <section aria-labelledby={`${group}-history`} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={`${group}-history`} className="text-lg font-semibold text-gray-900">History</h2>
+        <h2 id={`${group}-history`} className="text-lg font-semibold text-ui-ink">History</h2>
         <RangeSwitch value={range} onChange={setRange} />
       </div>
       {history.isError ? (
         <QueryError title="Could not load the history" error={history.error} retry={history.refetch} />
       ) : !data ? (
         <div role="status" aria-label="Loading the history" className="grid gap-4 lg:grid-cols-2">
-          {charts.map((chart) => <div key={chart.title} className="h-72 animate-pulse rounded-xl bg-gray-100" />)}
+          {charts.map((chart) => <div key={chart.title} className="h-72 animate-pulse rounded-xl bg-ui-sunken" />)}
         </div>
       ) : (
-        <Suspense fallback={<div className="h-72 animate-pulse rounded-xl bg-gray-100" />}>
+        <Suspense fallback={<div className="h-72 animate-pulse rounded-xl bg-ui-sunken" />}>
           <div className={cn("grid gap-4", charts.length > 1 && "lg:grid-cols-2")}>
             {charts.map((chart) => {
               const series: Series[] = chart.lines.map(([key, label, colour]) => ({ label, colour, values: data.series[key] ?? [] }));
@@ -134,7 +134,7 @@ function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boole
   const server = data.server;
   const drift = server.drift;
   const mark = (name: string) => drift[name] ? (
-    <span className="ms-2 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+    <span className="ms-2 rounded-lg border border-ui-warn/30 bg-ui-warn-bg px-2 py-0.5 text-xs font-medium text-ui-warn">
       reported {drift[name].reported}
     </span>
   ) : null;
@@ -166,12 +166,12 @@ function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boole
       <RowsCard data={data} tab="overview" icon={Activity} title="Health checks" subtitle="The outside probe every minute, the agent's reports and the panel's records" />
       <section aria-label="Uptime" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {uptime.map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-border bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Uptime · {label}</p>
-            <p className={cn("mt-1 text-2xl font-semibold tabular-nums", value !== null && value < 99 ? "text-red-600" : "text-gray-900")}>
+          <div key={label} className="rounded-2xl border border-ui-line bg-ui-card p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-ui-ink-muted">Uptime · {label}</p>
+            <p className={cn("mt-1 text-2xl font-semibold tabular-nums", value !== null && value < 99 ? "text-ui-bad" : "text-ui-ink")}>
               {value === null ? "—" : `${trim(value, 3)} %`}
             </p>
-            <p className="text-xs text-gray-500">from the outside probe</p>
+            <p className="text-xs text-ui-ink-muted">from the outside probe</p>
           </div>
         ))}
       </section>
@@ -179,27 +179,27 @@ function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boole
         <Section id="inventory" icon={ServerIcon} title="Inventory" subtitle={Object.keys(drift).length ? "Marked: the reported value differs by more than 10 %" : "Entered by staff; reported values compared"}>
           <dl className="grid grid-cols-1 gap-x-6 px-5 py-3 text-sm sm:grid-cols-2">
             {facts.map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-3 border-b border-border py-2 last:border-b-0">
-                <dt className="text-gray-500">{label}</dt>
-                <dd className="text-right text-gray-900 break-words">{value}</dd>
+              <div key={label} className="flex justify-between gap-3 border-b border-ui-line py-2 last:border-b-0">
+                <dt className="text-ui-ink-muted">{label}</dt>
+                <dd className="text-right text-ui-ink break-words">{value}</dd>
               </div>
             ))}
           </dl>
         </Section>
         <Section id="open-alerts" icon={Siren} title="Open alerts" subtitle="Worst first" badge={data.alerts.some((a) => a.severity === "critical") ? "critical" : data.alerts.length ? "warning" : "healthy"}>
           {data.alerts.length ? (
-            <ul aria-label="Open alerts" className="divide-y divide-border">
+            <ul aria-label="Open alerts" className="divide-y divide-ui-line">
               {data.alerts.map((alert) => (
                 <li key={alert.kind} className="flex items-start justify-between gap-3 px-5 py-3">
                   <div className="min-w-0">
-                    <p className="text-sm text-gray-900 break-words">{alert.text}</p>
-                    <p className="text-xs text-gray-500">{alert.kind} · opened <RelativeTime value={alert.opened_at} now={data.now} />{alert.acknowledged ? " · acknowledged" : ""}</p>
+                    <p className="text-sm text-ui-ink break-words">{alert.text}</p>
+                    <p className="text-xs text-ui-ink-muted">{alert.kind} · opened <RelativeTime value={alert.opened_at} now={data.now} />{alert.acknowledged ? " · acknowledged" : ""}</p>
                   </div>
                   <ValueBadge badge={alert.severity === "critical" ? "critical" : alert.severity === "warning" ? "warning" : "muted"} />
                 </li>
               ))}
             </ul>
-          ) : <p className="px-5 py-6 text-center text-sm text-gray-500">No open alerts.</p>}
+          ) : <p className="px-5 py-6 text-center text-sm text-ui-ink-muted">No open alerts.</p>}
         </Section>
       </div>
       <Section id="outages" icon={Timer} title="Outages" subtitle="Seen by the outside probe: three failures in a row">
@@ -223,14 +223,14 @@ function InfrastructureTab({ data, poll }: { data: ServerStatus; poll: number })
         <DataTable label="Containers" headings={["Container", "State", "CPU", "Memory", "Restarts (24 h)", "Up since", "Image"]}
           empty="No container reported."
           rows={data.containers.map((c) => [
-            <span className="font-medium text-gray-900" dir="ltr">{c.name}</span>,
+            <span className="font-medium text-ui-ink" dir="ltr">{c.name}</span>,
             <ValueBadge badge={c.state !== "running" ? "critical" : c.health === "unhealthy" ? "warning" : "healthy"}
               className="capitalize" />,
             percent(c.cpu_pct),
             `${bytes(c.mem_used)} of ${bytes(c.mem_limit)}`,
             `${c.restarts_24h ?? "—"}`,
             <RelativeTime value={c.started_at} now={data.now} empty="—" />,
-            <span className="text-xs text-gray-500" dir="ltr">{c.image}</span>,
+            <span className="text-xs text-ui-ink-muted" dir="ltr">{c.image}</span>,
           ])} />
       </Section>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -286,11 +286,11 @@ function AppTab({ data, poll }: { data: ServerStatus; poll: number }) {
       <RowsCard data={data} tab="app" icon={Zap} title="App performance" subtitle="Request metrics of the last hour" />
       <section aria-label="Requests now" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map(([label, row]) => (
-          <div key={label} className="rounded-xl border border-border bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
+          <div key={label} className="rounded-2xl border border-ui-line bg-ui-card p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-ui-ink-muted">{label}</p>
             <div className="mt-1">
               <MaybeStale stale={!!row && isStale(row, data.state)} at={row?.checked_at ?? null} now={data.now}
-                className="text-xl font-semibold text-gray-900 tabular-nums">
+                className="text-xl font-semibold text-ui-ink tabular-nums">
                 <span dir="ltr">{row?.value ?? "—"}</span>
               </MaybeStale>
             </div>
@@ -318,7 +318,7 @@ function ErrorsTab({ data, poll }: { data: ServerStatus; poll: number }) {
           <DataTable label="Latest server errors" headings={["Route", "Status", "Exception", "Count (last hour)"]} empty=""
             rows={data.errors.map((error) => [
               <span className="font-mono text-xs" dir="ltr">{error.route}</span>,
-              <span className="font-semibold text-red-600">{error.status}</span>,
+              <span className="font-semibold text-ui-bad">{error.status}</span>,
               error.exception ?? "—",
               `${error.count ?? "—"}`,
             ])} />
@@ -360,15 +360,15 @@ function DeployTab({ data }: { data: ServerStatus }) {
           <DataTable label="Image digests" headings={["Image", "Digest"]} empty="No image reported."
             rows={data.release.images.map((image) => [
               <span className="text-xs" dir="ltr">{image.name}</span>,
-              <code className="break-all text-xs text-gray-600" dir="ltr">{image.digest || "—"}</code>,
+              <code className="break-all text-xs text-ui-ink-soft" dir="ltr">{image.digest || "—"}</code>,
             ])} />
         </Section>
         <Section id="features" icon={ListChecks} title="Features file" subtitle={features ? `Version ${features.version ?? "—"} · ${features.days_left ?? "—"} days left` : "Not reported"}>
           {features?.keys.length ? (
             <ul aria-label="Enabled features" className="flex flex-wrap gap-2 px-5 py-4">
-              {features.keys.map((key) => <li key={key} className="rounded-full border border-border bg-brand-soft px-2.5 py-0.5 text-xs text-gray-900">{key}</li>)}
+              {features.keys.map((key) => <li key={key} className="rounded-lg border border-ui-line bg-ui-tint-primary px-2.5 py-0.5 text-xs text-ui-primary-ink">{key}</li>)}
             </ul>
-          ) : <p className="px-5 py-6 text-center text-sm text-gray-500">No feature enabled.</p>}
+          ) : <p className="px-5 py-6 text-center text-sm text-ui-ink-muted">No feature enabled.</p>}
         </Section>
       </div>
       <Section id="deploys" icon={Rocket} title="Last deploys">

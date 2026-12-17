@@ -82,16 +82,16 @@ const CHECKS: {
 
 function CheckLine({ status, name, detail }: { status: "passed" | "failed" | "skipped" | "warning"; name: string; detail?: string }) {
   const Icon = status === "passed" ? CheckCircle2 : status === "failed" ? XCircle : status === "warning" ? TriangleAlert : MinusCircle;
-  const tone = { passed: "text-green-700", failed: "text-red-700", warning: "text-amber-700", skipped: "text-gray-500" }[status];
+  const tone = { passed: "text-ui-good", failed: "text-ui-bad", warning: "text-ui-warn", skipped: "text-ui-ink-muted" }[status];
   return (
     <li className="flex items-start gap-3 px-4 py-2.5">
       <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", tone)} />
       <div className="min-w-0">
-        <p className="text-sm text-gray-900">
+        <p className="text-sm text-ui-ink">
           {name}
           <span className="sr-only">: {status}</span>
         </p>
-        {detail && <p className={cn("text-sm", status === "failed" ? "text-red-700" : status === "warning" ? "text-amber-800" : "text-muted-foreground")}>{detail}</p>}
+        {detail && <p className={cn("text-sm", status === "failed" ? "text-ui-bad" : status === "warning" ? "text-ui-warn" : "text-muted-foreground")}>{detail}</p>}
       </div>
     </li>
   );
@@ -107,7 +107,7 @@ function Checklist({ row }: { row: Deployment }) {
         Every check passed{counted} when this deployment was requested. They run again at the confirmation, at the run,
         and in the SSH worker just before it connects.
       </p>
-      <ul aria-label="Pre-checks" className="divide-y divide-border rounded-lg border border-border bg-white">
+      <ul aria-label="Pre-checks" className="divide-y divide-ui-line rounded-2xl border border-ui-line bg-ui-card shadow-sm">
         {CHECKS.map((check) => {
           const skipped = check.skip?.(row);
           const warned = check.warn?.(row);
@@ -129,8 +129,8 @@ function DryRunResult({ code }: { code: string }) {
   const passed = code === "dry_run_ok";
   const Icon = passed ? CheckCircle2 : XCircle;
   return (
-    <p className={cn("flex items-start gap-2 text-sm", passed ? "text-green-800" : "text-red-700")} data-dry-run={passed ? "passed" : "stopped"}>
-      <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", passed ? "text-green-700" : "text-red-700")} />
+    <p className={cn("flex items-start gap-2 text-sm", passed ? "text-ui-good" : "text-ui-bad")} data-dry-run={passed ? "passed" : "stopped"}>
+      <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", passed ? "text-ui-good" : "text-ui-bad")} />
       <span>{describeCode(code)}</span>
     </p>
   );
@@ -139,8 +139,8 @@ function DryRunResult({ code }: { code: string }) {
 function Card({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   const id = `deploy-${title.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`;
   return (
-    <section aria-labelledby={id} className={cn("space-y-3 rounded-xl border border-border bg-white px-5 py-4 shadow-sm", className)}>
-      <h2 id={id} className="text-base font-semibold text-gray-900">{title}</h2>
+    <section aria-labelledby={id} className={cn("space-y-3 rounded-2xl border border-ui-line bg-ui-card px-5 py-4 shadow-sm", className)}>
+      <h2 id={id} className="text-base font-semibold text-ui-ink">{title}</h2>
       {children}
     </section>
   );
@@ -149,8 +149,8 @@ function Card({ title, children, className }: { title: string; children: ReactNo
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-gray-500">{label}</dt>
-      <dd className="break-words text-sm text-gray-900">{children}</dd>
+      <dt className="text-xs text-ui-ink-muted">{label}</dt>
+      <dd className="break-words text-sm text-ui-ink">{children}</dd>
     </div>
   );
 }
@@ -158,12 +158,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function Countdown({ until, now }: { until: string | null; now: Date }) {
   const left = timeLeft(until, now);
   return left ? (
-    <p className="flex items-center gap-2 text-sm text-gray-700">
-      <Clock aria-hidden="true" className="h-4 w-4 text-gray-500" />
+    <p className="flex items-center gap-2 text-sm text-ui-ink-soft">
+      <Clock aria-hidden="true" className="h-4 w-4 text-ui-ink-muted" />
       <span>Before {formatExact(until)} Cairo time: <span className="font-semibold tabular-nums" aria-label={`${left} left`}>{left}</span> left.</span>
     </p>
   ) : (
-    <p role="alert" className="text-sm text-red-700">
+    <p role="alert" className="text-sm text-ui-bad">
       The 30 minutes after the dry-run have passed. This deployment expires; request it again.
     </p>
   );
@@ -252,7 +252,7 @@ function ReconcileButton({ row }: { row: Deployment }) {
   const navigate = useNavigate();
   return (
     <div className="grid gap-3">
-      <p className="text-sm text-gray-700">
+      <p className="text-sm text-ui-ink-soft">
         A reconcile re-runs {row.tag} on {row.server_label}: a dry-run first, and a real run only if deploy.sh reports an
         unfinished switch to finish or the target already running. Otherwise it closes with what the server reports.
         It asks for a fresh code.
@@ -281,13 +281,13 @@ function Outcome({ row }: { row: Deployment }) {
       <div className="flex flex-wrap items-center gap-2">
         <DeploymentStateBadge state={row.state} className="text-sm" />
         {raised && (
-          <span className="flex items-center gap-2 text-sm text-gray-700">
+          <span className="flex items-center gap-2 text-sm text-ui-ink-soft">
             Alert raised: <SeverityBadge severity={raised} />
           </span>
         )}
       </div>
-      {state && <p className="text-sm text-gray-700">{state.text}</p>}
-      {(row.refusal || row.result) && <p className="text-sm text-gray-900">{describeCode(row.refusal || row.result)}</p>}
+      {state && <p className="text-sm text-ui-ink-soft">{state.text}</p>}
+      {(row.refusal || row.result) && <p className="text-sm text-ui-ink">{describeCode(row.refusal || row.result)}</p>}
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Fact label="Exit code">{row.exit_status ?? "—"}</Fact>
         <Fact label="Running after">{row.running_version || "not known"}</Fact>
@@ -314,24 +314,24 @@ function Body({ row }: { row: Deployment }) {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-white px-5 py-4 shadow-sm">
+      <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-ui-line bg-ui-card px-5 py-4 shadow-sm">
         <div className="min-w-0 space-y-2">
-          <h1 className="flex flex-wrap items-center gap-3 text-2xl font-semibold text-gray-900">
+          <h1 className="flex flex-wrap items-center gap-3 text-2xl font-semibold text-ui-ink">
             {row.tag} to {row.server_label}
             <DeploymentStateBadge state={row.state} className="text-sm" />
           </h1>
-          <p className="text-sm text-gray-600">
-            <span className="font-medium text-gray-900">{row.client_name}</span> ({row.client_slug}) · {row.stage === "live" ? "Live" : "UAT"}
+          <p className="text-sm text-ui-ink-soft">
+            <span className="font-medium text-ui-ink">{row.client_name}</span> ({row.client_slug}) · {row.stage === "live" ? "Live" : "UAT"}
             {" · "}{row.kind === "first" ? "first deploy" : row.kind === "reconcile" ? "reconcile re-run" : `update from ${row.from_version || "an unknown version"}`}
             {" · "}requested by {row.requested_by} <RelativeTime value={row.created_at} now={new Date()} />
           </p>
-          {row.reason && <p className="text-sm text-gray-700"><span className="text-gray-500">Reason:</span> {row.reason}</p>}
+          {row.reason && <p className="text-sm text-ui-ink-soft"><span className="text-ui-ink-muted">Reason:</span> {row.reason}</p>}
           {row.reconciles && (
             <p className="text-sm"><Link className="text-primary hover:underline" to={`/deployments/${encodeURIComponent(row.reconciles)}`}>The deployment this reconciles</Link></p>
           )}
         </div>
         {!final && (
-          <p className="flex items-center gap-2 text-sm text-gray-500">
+          <p className="flex items-center gap-2 text-sm text-ui-ink-muted">
             <CircleDashed aria-hidden="true" className="h-4 w-4 animate-spin" />
             {RECONCILABLE_STATES.has(row.state) ? "Updating every 30 seconds while this tab is open in front" : "Updating every 5 seconds"}
           </p>
@@ -340,8 +340,8 @@ function Body({ row }: { row: Deployment }) {
 
       {live && <LiveGateNote />}
       {SESSION_MATTERS.has(row.state) && (
-        <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+        <div role="note" className="flex items-start gap-2 rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink">
+          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />
           <p>
             Keep this page open until the run starts. The requester&apos;s session must stay open (signed in, not idle for 30
             minutes) until the SSH worker picks up the run, or the worker refuses it. This page keeps the session in use
@@ -354,7 +354,7 @@ function Body({ row }: { row: Deployment }) {
         <Card title="Pre-checks"><Checklist row={row} /></Card>
         <Card title="Dry-run">
           {row.state === "dry_running" && !row.dry_run_result ? (
-            <p className="text-sm text-gray-700">The dry-run is running on the server. It changes nothing.</p>
+            <p className="text-sm text-ui-ink-soft">The dry-run is running on the server. It changes nothing.</p>
           ) : row.dry_run_result ? (
             <DryRunResult code={row.dry_run_result} />
           ) : (
@@ -367,22 +367,22 @@ function Body({ row }: { row: Deployment }) {
       {row.state === "awaiting_confirmation" && !live && (
         <Card title="Confirm">
           {isRequester ? <ConfirmForm row={row} now={now} /> : (
-            <p className="text-sm text-gray-700">Only the requester ({row.requested_by}) can confirm this deployment.</p>
+            <p className="text-sm text-ui-ink-soft">Only the requester ({row.requested_by}) can confirm this deployment.</p>
           )}
         </Card>
       )}
       {row.state === "approved" && !live && (
         <Card title="Run">
           {isRequester ? <RunButton row={row} now={now} /> : (
-            <p className="text-sm text-gray-700">Confirmed. Only the requester ({row.requested_by}) can start the run.</p>
+            <p className="text-sm text-ui-ink-soft">Confirmed. Only the requester ({row.requested_by}) can start the run.</p>
           )}
         </Card>
       )}
 
       {(ran || row.state === "queued") && (
         <Card title="Run steps">
-          {row.state === "queued" && <p className="text-sm text-gray-700">Queued: waiting for the SSH worker to pick the run up.</p>}
-          {row.state === "running" && !runSteps.length && <p className="text-sm text-gray-700">Started. The steps show here as they arrive.</p>}
+          {row.state === "queued" && <p className="text-sm text-ui-ink-soft">Queued: waiting for the SSH worker to pick the run up.</p>}
+          {row.state === "running" && !runSteps.length && <p className="text-sm text-ui-ink-soft">Started. The steps show here as they arrive.</p>}
           <StepList steps={runSteps} label="Run steps" />
           {row.state === "running" && runSteps.length > 0 && <p className="text-sm text-muted-foreground">More steps show as they arrive.</p>}
         </Card>
@@ -427,10 +427,10 @@ export function DeploymentPage() {
   return (
     <section className="container my-5 min-w-0 space-y-4">
       <PageHeader title="Deployment" />
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-gray-500">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-ui-ink-muted">
         <Link to="/deployments" className="hover:text-primary hover:underline">Deployments</Link>
         <ChevronRight aria-hidden="true" className="h-4 w-4" />
-        <span className="text-gray-700">{row ? `${row.client_name} · ${row.server_label}` : "Deployment"}</span>
+        <span className="text-ui-ink-soft">{row ? `${row.client_name} · ${row.server_label}` : "Deployment"}</span>
       </nav>
       {query.isError && !row ? (
         <QueryError title="Could not load this deployment" error={query.error} retry={query.refetch} />

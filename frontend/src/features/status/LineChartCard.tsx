@@ -72,13 +72,13 @@ export default function LineChartCard({ title, icon: Icon, at, series, range, fo
   };
   const last = (values: (number | null)[]) => [...values].reverse().find((value) => value !== null) ?? null;
   return (
-    <figure aria-label={title} className="rounded-xl border border-border bg-white p-5 shadow-sm">
+    <figure aria-label={title} className="rounded-2xl border border-ui-line bg-ui-card p-5 shadow-sm">
       <figcaption className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-base font-semibold text-gray-900">
+        <span className="flex items-center gap-2 text-base font-semibold text-ui-ink">
           <span className="rounded-lg bg-brand-soft p-1.5 text-primary"><Icon aria-hidden="true" className="h-4 w-4" /></span>
           {title}
         </span>
-        <span className="flex flex-wrap items-center gap-3 text-xs text-gray-600" aria-hidden="true">
+        <span className="flex flex-wrap items-center gap-3 text-xs text-ui-ink-soft" aria-hidden="true">
           {series.map((line) => (
             <span key={line.label} className="flex items-center gap-1.5">
               <ChartSwatch colour={line.colour} />
@@ -88,12 +88,12 @@ export default function LineChartCard({ title, icon: Icon, at, series, range, fo
         </span>
       </figcaption>
       {at.length === 0 ? (
-        <p className="flex h-56 items-center justify-center text-sm text-gray-500">No data in this period.</p>
+        <p className="flex h-56 items-center justify-center text-sm text-ui-ink-muted">No data in this period.</p>
       ) : (
         <>
           {hasCanvas && <div className="h-56"><Line data={data} options={options} aria-hidden="true" /></div>}
           <p className="sr-only">From {formatExact(at[0])} to {formatExact(at[at.length - 1])}, Cairo time.</p>
-          <ul className={hasCanvas ? "sr-only" : "text-sm text-gray-600"}>
+          <ul className={hasCanvas ? "sr-only" : "text-sm text-ui-ink-soft"}>
             {series.map((line) => {
               const value = last(line.values);
               return <li key={line.label}>{line.label}: {value === null ? "—" : format(value)} (latest of {at.length} points)</li>;

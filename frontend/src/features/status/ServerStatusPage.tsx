@@ -22,7 +22,7 @@ import { STATUS_TABS, type StatusTab, useGetServerStatusQuery } from "./statusAp
 import { TabPanel } from "./tabs";
 
 /** The underline tabs of the CRM's detail pages (pages/users/UserDetails.tsx), in the Khatwa primary. */
-const TAB_TRIGGER = "relative h-9 shrink-0 rounded-none bg-transparent px-0 text-sm font-normal text-gray-600 data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-primary data-[state=active]:shadow-none data-[state=active]:after:absolute data-[state=active]:after:-bottom-1 data-[state=active]:after:h-[2px] data-[state=active]:after:w-full data-[state=active]:after:bg-primary";
+const TAB_TRIGGER = "relative h-9 shrink-0 rounded-none bg-transparent px-0 text-sm font-normal text-ui-ink-soft data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-primary data-[state=active]:shadow-none data-[state=active]:after:absolute data-[state=active]:after:-bottom-1 data-[state=active]:after:h-[2px] data-[state=active]:after:w-full data-[state=active]:after:bg-primary";
 
 /**
  * A server's system status (design/observability.md §7.2), laid out like the owner's reference screenshots: the
@@ -54,45 +54,45 @@ export function ServerStatusPage() {
   return (
     <section className="container my-5 min-w-0 space-y-4">
       <PageHeader title="Server status" />
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-gray-500">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-ui-ink-muted">
         <Link to="/fleet/status" className="hover:text-primary hover:underline">Fleet status</Link>
         <ChevronRight aria-hidden="true" className="h-4 w-4" />
-        <span className="text-gray-700">{data?.server.label ?? "Server"}</span>
+        <span className="text-ui-ink-soft">{data?.server.label ?? "Server"}</span>
       </nav>
 
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-white px-5 py-4 shadow-sm">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-ui-line bg-ui-card px-5 py-4 shadow-sm">
         <div className="min-w-0 space-y-2">
-          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold text-gray-900">
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold text-ui-ink">
             {data && (data.state !== "ok" || worst) && (
-              <AlertTriangle aria-hidden="true" className={cn("h-5 w-5", worst === "critical" || data.state === "down" ? "text-red-600" : "text-amber-800")} />
+              <AlertTriangle aria-hidden="true" className={cn("h-5 w-5", worst === "critical" || data.state === "down" ? "text-ui-bad" : "text-ui-warn")} />
             )}
             System status
           </h1>
           {/* Two facts, side by side: whether the server answers (the six states of §4) and its worst open alert. */}
           <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
             <div className="flex items-center gap-2">
-              <dt className="text-gray-600">Reachability</dt>
+              <dt className="text-ui-ink-soft">Reachability</dt>
               <dd>{data ? <StateBadge state={data.state} className="text-sm" /> : <Skeleton className="h-6 w-24" />}</dd>
             </div>
             <div className="flex items-center gap-2">
-              <dt className="text-gray-600">Worst open alert</dt>
+              <dt className="text-ui-ink-soft">Worst open alert</dt>
               <dd>
-                {!data ? <Skeleton className="h-6 w-24" /> : worst ? <SeverityBadge severity={worst} className="text-sm" /> : <span className="text-gray-600">None</span>}
+                {!data ? <Skeleton className="h-6 w-24" /> : worst ? <SeverityBadge severity={worst} className="text-sm" /> : <span className="text-ui-ink-soft">None</span>}
               </dd>
             </div>
           </dl>
           {data && (
-            <p className="text-sm text-gray-600">
-              <span className="font-medium text-gray-900">{data.server.label}</span>
+            <p className="text-sm text-ui-ink-soft">
+              <span className="font-medium text-ui-ink">{data.server.label}</span>
               {data.server.client_name ? ` · ${data.server.client_name}` : " · no client"}
               {" · "}last check <RelativeTime value={data.last_check} now={data.now} />
-              {" · "}stage: <span className="font-medium text-gray-900">{data.server.stage ?? "—"}</span>
+              {" · "}stage: <span className="font-medium text-ui-ink">{data.server.stage ?? "—"}</span>
               {data.server.archived && " · archived"}
             </p>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span id="refresh-label" className="text-sm text-gray-500">Auto-refresh</span>
+          <span id="refresh-label" className="text-sm text-ui-ink-muted">Auto-refresh</span>
           <SelectField aria-label="Auto-refresh" value={refresh} onValueChange={setRefresh} options={REFRESH_OPTIONS} className="h-9 w-28" />
           <Button type="button" variant="outline" onClick={refreshNow} disabled={status.isFetching}>
             <RefreshCw aria-hidden="true" className={cn("h-4 w-4", status.isFetching && "animate-spin")} />
@@ -110,7 +110,7 @@ export function ServerStatusPage() {
         </div>
       ) : (
         <Tabs value={tab} onValueChange={(value) => setTab(value as StatusTab)}>
-          <div className="overflow-x-auto rounded-xl border border-border bg-white px-5 pt-3 pb-2 shadow-sm">
+          <div className="overflow-x-auto rounded-2xl border border-ui-line bg-ui-card px-5 pt-3 pb-2 shadow-sm">
             <TabsList aria-label="System status sections" className="flex w-max justify-start gap-6 rounded-none border-none bg-transparent">
               {STATUS_TABS.map((name) => {
                 const dot = data.dots[name];

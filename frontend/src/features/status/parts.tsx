@@ -14,17 +14,17 @@ import type { Badge, ChartRange, HealthState, ValueRow } from "./statusApi";
  * the others the CRM's soft notice colours (text, surface, edge) with a dot of the same family.
  */
 const BADGE_LOOK: Record<Badge, { label: string; pill: string; dot: string }> = {
-  healthy: { label: "healthy", pill: "bg-green-50 text-green-700 border-green-200", dot: "bg-green-500" },
+  healthy: { label: "healthy", pill: "bg-ui-good-bg text-ui-good border-ui-good/30", dot: "bg-ui-good" },
   warning: { label: "warning", pill: SEVERITY_LOOK.warning.pill, dot: SEVERITY_LOOK.warning.dot },
   critical: { label: "critical", pill: SEVERITY_LOOK.critical.pill, dot: SEVERITY_LOOK.critical.dot },
-  stale: { label: "stale", pill: "bg-gray-50 text-gray-600 border-gray-200", dot: "bg-gray-400" },
-  muted: { label: "muted", pill: "bg-blue-50 text-blue-700 border-blue-200", dot: "bg-blue-400" },
+  stale: { label: "stale", pill: "bg-ui-sunken text-ui-ink-soft border-ui-line", dot: "bg-ui-ink-muted" },
+  muted: { label: "muted", pill: "bg-ui-tint-primary text-ui-primary-ink border-ui-line", dot: "bg-ui-primary-ink" },
 };
 
 export function ValueBadge({ badge, className }: { badge: Badge; className?: string }) {
   const look = BADGE_LOOK[badge];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", look.pill, className)}>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", look.pill, className)}>
       <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", look.dot)} />
       {look.label}
     </span>
@@ -43,7 +43,7 @@ const STATE_BADGE: Record<HealthState, Badge> = {
 export function StateBadge({ state, className }: { state: HealthState; className?: string }) {
   const look = BADGE_LOOK[STATE_BADGE[state] ?? "stale"];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", look.pill, className)}>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", look.pill, className)}>
       <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", look.dot)} />
       {STATE_LABELS[state] ?? state}
     </span>
@@ -54,7 +54,7 @@ export function StateBadge({ state, className }: { state: HealthState; className
 export function SourceLine({ row, now }: { row: ValueRow; now: string }) {
   const limits = row.limits ? LIMITS_TEXT(row.limits) : "";
   return (
-    <p className="mt-0.5 text-xs text-gray-500">
+    <p className="mt-0.5 text-xs text-ui-ink-muted">
       Source: {SOURCES[row.source]}
       {row.source !== "panel" && <> · last check <RelativeTime value={row.checked_at} now={now} /> · {row.fresh ? "data fresh" : "data stale"}</>}
       {limits && ` · ${limits}`}
@@ -77,8 +77,8 @@ export function MaybeStale({ stale, at, now, children, className, align = "start
   if (!stale) return <span className={className}>{children}</span>;
   return (
     <span data-stale="true" className={cn("inline-flex flex-col", align === "end" ? "items-end text-right" : "items-start")}>
-      <span className={cn(className, "font-normal text-gray-500")}>{children}</span>
-      <span className="whitespace-nowrap text-xs font-normal text-gray-500">as of <RelativeTime value={at} now={now} empty="an unknown time" /></span>
+      <span className={cn(className, "font-normal text-ui-ink-muted")}>{children}</span>
+      <span className="whitespace-nowrap text-xs font-normal text-ui-ink-muted">as of <RelativeTime value={at} now={now} empty="an unknown time" /></span>
     </span>
   );
 }
@@ -90,16 +90,16 @@ export function MaybeStale({ stale, at, now, children, className, align = "start
  */
 export function ValueRows({ rows, now, label, state }: { rows: ValueRow[]; now: string; label: string; state: HealthState }) {
   return (
-    <ul aria-label={label} className="divide-y divide-border">
+    <ul aria-label={label} className="divide-y divide-ui-line">
       {rows.map((row) => (
         <li key={row.key} aria-label={row.name} className="flex items-start justify-between gap-4 px-5 py-3.5">
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-gray-900">{row.name}</p>
-            {row.detail && <p className="mt-0.5 text-sm text-gray-600 break-words">{row.detail}</p>}
+            <p className="text-sm font-semibold text-ui-ink">{row.name}</p>
+            {row.detail && <p className="mt-0.5 text-sm text-ui-ink-soft break-words">{row.detail}</p>}
             <SourceLine row={row} now={now} />
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <MaybeStale stale={isStale(row, state)} at={row.checked_at} now={now} align="end" className="text-sm font-semibold text-gray-900 tabular-nums">
+            <MaybeStale stale={isStale(row, state)} at={row.checked_at} now={now} align="end" className="text-sm font-semibold text-ui-ink tabular-nums">
               <span dir="ltr">{row.value}</span>
             </MaybeStale>
             <ValueBadge badge={row.badge} />
@@ -122,13 +122,13 @@ export function Section({ icon: Icon, title, subtitle, badge, action, children, 
   className?: string;
 }) {
   return (
-    <section aria-labelledby={id} className={cn("rounded-xl border border-border bg-white shadow-sm", className)}>
-      <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+    <section aria-labelledby={id} className={cn("rounded-2xl border border-ui-line bg-ui-card shadow-sm", className)}>
+      <header className="flex items-start justify-between gap-3 border-b border-ui-line px-5 py-4">
         <div className="flex items-start gap-3 min-w-0">
           <div className="rounded-lg bg-brand-soft p-2 text-primary"><Icon aria-hidden="true" className="h-5 w-5" /></div>
           <div className="min-w-0">
-            <h2 id={id} className="text-base font-semibold text-gray-900">{title}</h2>
-            {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}
+            <h2 id={id} className="text-base font-semibold text-ui-ink">{title}</h2>
+            {subtitle && <p className="text-xs text-ui-ink-muted">{subtitle}</p>}
           </div>
         </div>
         {action}
@@ -142,10 +142,10 @@ export function Section({ icon: Icon, title, subtitle, badge, action, children, 
 /** The "24 hours / 7 days / 30 days" switch above the charts. */
 export function RangeSwitch({ value, onChange }: { value: ChartRange; onChange: (range: ChartRange) => void }) {
   return (
-    <div role="group" aria-label="Chart range" className="inline-flex rounded-md border border-border bg-tabs-surface p-0.5">
+    <div role="group" aria-label="Chart range" className="inline-flex rounded-md border border-ui-line bg-ui-sunken p-0.5">
       {(Object.keys(RANGE_LABELS) as ChartRange[]).map((range) => (
         <Button key={range} type="button" variant="ghost" size="sm" aria-pressed={value === range} onClick={() => onChange(range)}
-          className={cn("h-8 px-3 text-sm font-normal text-gray-600", value === range && "bg-white font-medium text-gray-900 shadow-sm hover:bg-white")}>
+          className={cn("h-8 px-3 text-sm font-normal text-ui-ink-soft", value === range && "bg-ui-card font-medium text-ui-ink shadow-sm hover:bg-ui-card")}>
           {RANGE_LABELS[range]}
         </Button>
       ))}

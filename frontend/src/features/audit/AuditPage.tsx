@@ -59,7 +59,7 @@ function Details({ entries }: { entries: AuditRow["details"] }) {
     <dl className="space-y-0.5">
       {entries.map(([key, value], index) => (
         <div key={`${key}-${index}`} className="flex gap-1">
-          <dt className="text-gray-500">{key}:</dt>
+          <dt className="text-ui-ink-muted">{key}:</dt>
           <dd className="break-all">{value}</dd>
         </div>
       ))}
@@ -102,49 +102,49 @@ function periodOf(from: string, to: string): string {
 function EventCard({ row, onActor }: { row: AuditRow; onActor: () => void }) {
   const refused = row.outcome === "refused";
   const styles = refused
-    ? { bg: "bg-orange-50 hover:bg-orange-100", icon: "text-orange-600", border: "border-orange-100" } // the CRM's "no answer"
-    : { bg: "bg-emerald-50 hover:bg-emerald-100", icon: "text-emerald-600", border: "border-emerald-100" }; // the CRM's "following"
+    ? { bg: "bg-ui-warn-bg", icon: "text-ui-warn", border: "border-ui-warn/30" } // the CRM's "no answer"
+    : { bg: "bg-ui-good-bg", icon: "text-ui-good", border: "border-ui-good/30" }; // the CRM's "following"
   const Icon = refused ? ShieldX : CheckCircle2;
   return (
     <li className="break-inside-avoid">
-      <article className={cn("rounded-lg border transition-all duration-200", styles.bg, styles.border)}>
+      <article className="rounded-2xl border border-ui-line bg-ui-card shadow-sm transition-all duration-200 hover:bg-ui-sunken">
         <div className="p-4">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className={cn("rounded-full p-2", styles.bg, styles.icon)}><Icon className="w-5 h-5" aria-hidden="true" /></div>
               <div className="min-w-0">
-                <h3 className="font-medium text-gray-900 break-all">
+                <h3 className="font-medium text-ui-ink break-all">
                   {row.actorId ? (
-                    <Button type="button" variant="link" className="h-auto p-0 text-start text-base font-medium text-gray-900 whitespace-normal hover:text-primary" title="Show only this actor"
+                    <Button type="button" variant="link" className="h-auto p-0 text-start text-base font-medium text-ui-ink whitespace-normal hover:text-primary" title="Show only this actor"
                       onClick={onActor}>{row.actorLabel || row.actorId}</Button>
                   ) : row.actorLabel || "—"}
                 </h3>
-                <div className="flex items-center text-sm text-gray-500 gap-1">
+                <div className="flex items-center text-sm text-ui-ink-muted gap-1">
                   <Clock className="w-4 h-4" aria-hidden="true" />
                   <Time value={row.createdAt} />
                 </div>
               </div>
             </div>
-            <span className={cn("text-sm font-medium px-3 py-1 rounded-full capitalize", styles.bg, styles.icon)}>
+            <span className={cn("text-sm font-medium px-3 py-1 rounded-lg border capitalize", styles.bg, styles.icon, styles.border)}>
               {row.outcome === "success" ? "Success" : refused ? "Refused" : row.outcome || "—"}
             </span>
           </div>
-          <p className="text-xl font-normal text-gray-900 border-b pb-4 break-all">{row.action || "—"}</p>
+          <p className="text-xl font-normal text-ui-ink border-b border-ui-line pb-4 break-all">{row.action || "—"}</p>
           <dl className="grid grid-cols-4 gap-1 text-sm mt-4">
             <div>
-              <dt className="text-gray-500 mb-1">Target</dt>
-              <dd className="font-medium text-gray-600">
+              <dt className="text-ui-ink-muted mb-1">Target</dt>
+              <dd className="font-medium text-ui-ink-soft">
                 {row.targetType || "—"}
-                {row.targetId ? <span className="block break-all font-mono text-xs text-gray-600">{row.targetId}</span> : null}
+                {row.targetId ? <span className="block break-all font-mono text-xs text-ui-ink-soft">{row.targetId}</span> : null}
               </dd>
             </div>
             <div className="col-span-3">
-              <dt className="text-gray-500 mb-1">Request id</dt>
-              <dd className="font-medium font-mono text-gray-600 break-all">{row.requestId || "—"}</dd>
+              <dt className="text-ui-ink-muted mb-1">Request id</dt>
+              <dd className="font-medium font-mono text-ui-ink-soft break-all">{row.requestId || "—"}</dd>
             </div>
             <div className="col-span-4">
-              <dt className="text-gray-500 mb-1">Details</dt>
-              <dd className="font-medium text-gray-600"><Details entries={row.details} /></dd>
+              <dt className="text-ui-ink-muted mb-1">Details</dt>
+              <dd className="font-medium text-ui-ink-soft"><Details entries={row.details} /></dd>
             </div>
           </dl>
         </div>
@@ -157,7 +157,7 @@ function EventSkeletons() {
   return (
     <div role="status" aria-label="Loading the audit log" className="columns-1 md:columns-2 gap-6 space-y-6">
       {Array.from({ length: 4 }, (_, index) => (
-        <div key={index} className="break-inside-avoid bg-white rounded-lg border p-4">
+        <div key={index} className="break-inside-avoid bg-ui-card rounded-2xl border border-ui-line p-4 shadow-sm">
           <div className="flex items-center gap-3 mb-4">
             <Skeleton className="h-10 w-10 rounded-full" />
             <div><Skeleton className="h-4 w-24 mb-2" /><Skeleton className="h-3 w-32" /></div>
@@ -202,10 +202,10 @@ export function AuditPage() {
   }
 
   return (
-    <div className="container min-w-0 bg-gray-50">
+    <div className="container min-w-0 bg-ui-page">
       <PageHeader title="Audit log" />
       <div className="px-6 mt-8">
-        <div className="bg-white rounded-xl shadow-sm p-6 mb-8 transition-all duration-300 hover:shadow-md space-y-6">
+        <div className="bg-ui-card rounded-2xl border border-ui-line shadow-sm p-6 mb-8 transition-all duration-300 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
             <LabeledSelect colon={false} label="Time period" value={period} onValueChange={choosePeriod} className="w-full" wrapperClassName="space-y-2" labelClassName="text-sm font-medium"
               options={[
@@ -224,8 +224,8 @@ export function AuditPage() {
                   onApply={(next) => apply(next)} />} />
             </div>
           </div>
-          <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-            <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+          <div role="note" className="flex items-start gap-2 rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink">
+            <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />
             <div className="space-y-1">
               <p>
                 {seesAll

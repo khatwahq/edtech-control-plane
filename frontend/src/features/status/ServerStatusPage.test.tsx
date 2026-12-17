@@ -197,8 +197,8 @@ describe("Server status page", () => {
     const cpu = panel.getByRole("listitem", { name: "CPU" });
     const stale = cpu.querySelector("[data-stale]");
     expect(stale).toHaveTextContent("42 %as of 2 min ago");
-    expect(stale!.firstElementChild).toHaveClass("text-gray-500");
-    expect(stale!.firstElementChild).not.toHaveClass("text-gray-900");
+    expect(stale!.firstElementChild).toHaveClass("text-ui-ink-muted");
+    expect(stale!.firstElementChild).not.toHaveClass("text-ui-ink");
   });
 
   it("dims a value whose source is stale even while the server is up, and leaves fresh values as they are", async () => {

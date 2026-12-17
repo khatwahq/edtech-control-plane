@@ -118,8 +118,8 @@ describe("Fleet status page", () => {
       expect(cell.lastElementChild).toHaveTextContent(/^as of 12 min ago$/);
       expect(cell.lastElementChild).toHaveClass("whitespace-nowrap");
       expect(cell.parentElement).not.toHaveClass("max-w-[4.5rem]");
-      expect(cell.firstElementChild).toHaveClass("text-gray-500");
-      expect(cell.firstElementChild).not.toHaveClass("text-red-600");
+      expect(cell.firstElementChild).toHaveClass("text-ui-ink-muted");
+      expect(cell.firstElementChild).not.toHaveClass("text-ui-bad");
     }
     expect(within(down!).getByText("97 %")).toBeInTheDocument();
     // a silent server's p95 was never measured: "—" needs no age

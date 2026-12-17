@@ -95,7 +95,7 @@ function When({ value, empty = "—" }: { value: string | null; empty?: string }
 
 function DeliveryFailed() {
   return (
-    <span className="inline-flex items-center gap-1 text-sm text-red-600">
+    <span className="inline-flex items-center gap-1 text-sm text-ui-bad">
       <TriangleAlert aria-hidden="true" className="h-4 w-4" />
       A message was not delivered
     </span>
@@ -104,7 +104,7 @@ function DeliveryFailed() {
 
 function Delivery({ alert }: { alert: AlertDetail }) {
   const channels = (Object.keys(CHANNEL_LABEL) as (keyof typeof CHANNEL_LABEL)[]).filter((channel) => alert.delivery?.[channel]);
-  if (channels.length === 0) return <p className="text-sm text-gray-500">No messages: this alert is shown here only.</p>;
+  if (channels.length === 0) return <p className="text-sm text-ui-ink-muted">No messages: this alert is shown here only.</p>;
   return (
     <ul className="space-y-1 text-sm" aria-label="Messages">
       {channels.map((channel) => {
@@ -113,7 +113,7 @@ function Delivery({ alert }: { alert: AlertDetail }) {
           .filter((state) => counts[state] > 0)
           .map((state) => `${counts[state]} ${DELIVERY_LABEL[state]}`);
         return (
-          <li key={channel} className={counts.failed > 0 ? "text-red-600" : "text-gray-900"}>
+          <li key={channel} className={counts.failed > 0 ? "text-ui-bad" : "text-ui-ink"}>
             <span className="font-medium">{CHANNEL_LABEL[channel]}:</span> {parts.join(", ")}
           </li>
         );
@@ -147,7 +147,7 @@ function AlertSheet({ id, canAck, close, returnFocus }: {
           <Spinner />
         ) : (
           <div className="mt-4 space-y-4">
-            <dl className="divide-y divide-border text-sm">
+            <dl className="divide-y divide-ui-line text-sm">
               {(
                 [
                   ["Severity", <SeverityBadge key="severity" severity={alert.severity} />],
@@ -170,8 +170,8 @@ function AlertSheet({ id, canAck, close, returnFocus }: {
                 ] as [string, React.ReactNode][]
               ).map(([label, value]) => (
                 <div key={label} className="grid grid-cols-3 gap-2 py-1.5">
-                  <dt className="text-gray-500">{label}</dt>
-                  <dd className="col-span-2 text-gray-900">{value}</dd>
+                  <dt className="text-ui-ink-muted">{label}</dt>
+                  <dd className="col-span-2 text-ui-ink">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -182,7 +182,7 @@ function AlertSheet({ id, canAck, close, returnFocus }: {
               </Link>
             )}
             <section aria-label="Delivery" className="space-y-1">
-              <h3 className="text-sm font-semibold text-gray-900">Messages</h3>
+              <h3 className="text-sm font-semibold text-ui-ink">Messages</h3>
               <Delivery alert={alert} />
             </section>
             {canAck && alert.state === "open" && (
@@ -315,9 +315,9 @@ export function AlertsPage() {
       </div>
       <div
         role="note"
-        className="mt-4 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground"
+        className="mt-4 flex items-start gap-2 rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink"
       >
-        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />
         <p>
           Every alert is also emailed to the people who can read alerts; critical ones go to Telegram too. An alert
           closes by itself when its condition clears.

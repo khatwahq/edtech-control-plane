@@ -115,17 +115,17 @@ export function AlertLimits({ serverId, canEdit }: { serverId: string; canEdit: 
   return (
     <Section id="limits-heading" icon={SlidersHorizontal} title="Alert limits"
       subtitle={canEdit ? "Each limit moves only inside its hard bounds; changes are versioned and audited." : "Read only: changing a limit needs monitoring.limits."}>
-      {isLoading && <p className="px-5 py-4 text-sm text-gray-500">Loading…</p>}
-      {isError && <p className="px-5 py-4 text-sm text-gray-500">The alert limits could not be loaded.</p>}
+      {isLoading && <p className="px-5 py-4 text-sm text-ui-ink-muted">Loading…</p>}
+      {isError && <p className="px-5 py-4 text-sm text-ui-ink-muted">The alert limits could not be loaded.</p>}
       {drift.length > 0 && (
-        <p className="mx-5 mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" aria-label="Inventory drift">
+        <p className="mx-5 mt-4 rounded-xl border border-ui-line bg-ui-warn-bg p-3 text-sm text-ui-warn" aria-label="Inventory drift">
           Reported inventory differs from the record: {drift.map(([name, mark]) => `${DRIFT_LABELS[name] ?? name} ${mark.entered} recorded, ${mark.reported} reported`).join("; ")}.
         </p>
       )}
       {data && (
         <div className="overflow-x-auto">
           <Table aria-label="Alert limits">
-            <TableHeader className="bg-gray-50">
+            <TableHeader className="bg-ui-sunken">
               <TableRow>
                 <TableHead scope="col">Rule</TableHead>
                 <TableHead scope="col">Warning</TableHead>
@@ -143,8 +143,8 @@ export function AlertLimits({ serverId, canEdit }: { serverId: string; canEdit: 
                 return (
                   <TableRow key={rule.key}>
                     <TableCell className="whitespace-normal">
-                      <span className="font-medium text-gray-900">{rule.label}</span>{" "}
-                      <span className="text-xs text-gray-500">({source}{rule.editable ? "" : ", fixed"})</span>
+                      <span className="font-medium text-ui-ink">{rule.label}</span>{" "}
+                      <span className="text-xs text-ui-ink-muted">({source}{rule.editable ? "" : ", fixed"})</span>
                     </TableCell>
                     <TableCell className="tabular-nums">{show(rule.effective.warning, rule.unit)}</TableCell>
                     <TableCell className="tabular-nums">{show(rule.effective.critical, rule.unit)}</TableCell>

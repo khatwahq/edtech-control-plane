@@ -45,7 +45,7 @@ export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; r
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!busy) { setFailures([]); setOpen(next); } }}>
       <AlertDialogTrigger asChild>
-        <Button variant="ghost" size="lg" className="hover:bg-gray-50/15 hover:text-white space-x-2">
+        <Button variant="ghost" size="lg" className="hover:bg-ui-on-primary/15 hover:text-primary-foreground space-x-2">
           {restore ? <ArchiveRestore className="w-4 h-4" aria-hidden="true" /> : <Archive className="w-4 h-4" aria-hidden="true" />}
           <span>{verb} {count}</span>
         </Button>

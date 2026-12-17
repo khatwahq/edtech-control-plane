@@ -22,13 +22,13 @@ import {
 
 function Note({ tone = "info", icon, children }: { tone?: "info" | "warn" | "danger" | "ok"; icon?: ReactNode; children: ReactNode }) {
   const tones = {
-    info: "border-border bg-gray-50",
-    warn: "border-amber-200 bg-amber-50",
-    danger: "border-red-200 bg-red-50",
-    ok: "border-green-200 bg-green-50",
+    info: "border-ui-line bg-ui-tint-primary text-ui-primary-ink",
+    warn: "border-ui-line bg-ui-warn-bg text-ui-warn",
+    danger: "border-ui-line bg-ui-bad-bg text-ui-bad",
+    ok: "border-ui-line bg-ui-good-bg text-ui-good",
   };
   return (
-    <div role="note" className={`flex items-start gap-2 rounded-md border p-3 text-sm text-gray-900 ${tones[tone]}`}>
+    <div role="note" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${tones[tone]}`}>
       {icon}
       <div className="min-w-0 space-y-1">{children}</div>
     </div>
@@ -37,10 +37,10 @@ function Note({ tone = "info", icon, children }: { tone?: "info" | "warn" | "dan
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="divide-y divide-border text-sm">
+    <dl className="divide-y divide-ui-line text-sm">
       {rows.map(([term, value]) => (
         <div key={term} className="grid gap-1 py-2 sm:grid-cols-3 sm:gap-3">
-          <dt className="text-gray-500">{term}</dt>
+          <dt className="text-ui-ink-muted">{term}</dt>
           <dd className="min-w-0 break-words sm:col-span-2">{value}</dd>
         </div>
       ))}
@@ -81,7 +81,7 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
+      <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />}>
         <p className="font-medium">Before you start: a fresh Ubuntu 24.04 server, with root key login on.</p>
         <p>
           The panel first runs the platform&apos;s server baseline: it installs Docker and the packages the setup needs,
@@ -90,17 +90,17 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
         </p>
       </Note>
       <section aria-labelledby="prepare-key-heading" className="space-y-2">
-        <h3 id="prepare-key-heading" className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+        <h3 id="prepare-key-heading" className="flex items-center gap-2 text-sm font-semibold text-ui-ink">
           <KeyRound aria-hidden="true" className="h-4 w-4" />1. Add the panel&apos;s provisioning key to the new server
         </h3>
         {view.provisioning_key ? (
           <>
-            <p className="text-sm text-gray-700">
+            <p className="text-sm text-ui-ink-soft">
               Add this one line to <code>/root/.ssh/authorized_keys</code> on {server.label} (the provider&apos;s console or
               its first-login key). It is the public half only. After the setup the panel removes this line itself and
               destroys the key.
             </p>
-            <div className="rounded-md border border-border bg-white p-2">
+            <div className="rounded-2xl border border-ui-line bg-ui-card p-2 shadow-sm">
               <SelectableValue value={view.provisioning_key.public_key} label="Public key" />
             </div>
             <Rows rows={[
@@ -109,7 +109,7 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
             ]} />
           </>
         ) : (
-          <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
+          <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />}>
             <p className="font-medium">This server has no provisioning key yet.</p>
             <p>Keys are made only on the panel host, never in the browser. Run there, then reopen this dialog:</p>
             <SelectableValue value={view.host_commands.provisioning_key} label="Command" />
@@ -123,17 +123,17 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
         )}
       </section>
       {missing.length > 0 && (
-        <ul className="list-disc space-y-1 ps-5 text-sm text-gray-700" aria-label="Still needed">
+        <ul className="list-disc space-y-1 ps-5 text-sm text-ui-ink-soft" aria-label="Still needed">
           {missing.map((line) => <li key={line}>{line}</li>)}
         </ul>
       )}
       <section aria-labelledby="prepare-run-heading" className="grid gap-3">
-        <h3 id="prepare-run-heading" className="text-sm font-semibold text-gray-900">2. Choose the release whose setup runs</h3>
+        <h3 id="prepare-run-heading" className="text-sm font-semibold text-ui-ink">2. Choose the release whose setup runs</h3>
         <LabeledSelect label="Release" value={release} onValueChange={setRelease} disabled={!view.releases.length}
           options={view.releases.map((item) => ({ value: item.id, label: item.tag }))} />
         {view.refused_releases.length > 0 && (
-          <div className="text-sm text-gray-700">
-            <p className="font-medium text-gray-900">Not offered</p>
+          <div className="text-sm text-ui-ink-soft">
+            <p className="font-medium text-ui-ink">Not offered</p>
             <ul className="list-disc space-y-1 ps-5" aria-label="Releases not offered">
               {view.refused_releases.map((item) => (
                 <li key={item.tag}><span className="font-medium" dir="ltr">{item.tag}</span>: {prepareFailureText(item.code)}</li>
@@ -141,7 +141,7 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
             </ul>
           </div>
         )}
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-ui-ink-muted">
           Next the panel reads the server&apos;s SSH host key (without logging in) and shows its fingerprint for you to
           compare with the provider&apos;s console. Nothing runs before you confirm it.
         </p>
@@ -185,15 +185,15 @@ function HostKeyStep({ view, run }: { view: PrepareView; run: PrepareRun }) {
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <h3 className="text-sm font-semibold text-gray-900">Confirm the server&apos;s host key</h3>
-      <p className="text-sm text-gray-700">
+      <h3 className="text-sm font-semibold text-ui-ink">Confirm the server&apos;s host key</h3>
+      <p className="text-sm text-ui-ink-soft">
         {view.server.address} presented this SSH host-key fingerprint. Compare it, character by character, with what the
         provider&apos;s console shows for <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>.
       </p>
-      <div className="rounded-md border border-border bg-white p-3 text-base">
+      <div className="rounded-2xl border border-ui-line bg-ui-card p-3 text-base shadow-sm">
         <SelectableValue value={run.presented_fingerprint} label="Fingerprint" />
       </div>
-      <div className="flex items-start gap-2 text-sm text-gray-900">
+      <div className="flex items-start gap-2 text-sm text-ui-ink">
         <Checkbox id={checkId} className="mt-0.5" checked={compared} onCheckedChange={(value) => setCompared(value === true)} />
         <label htmlFor={checkId}>I compared it with the server&apos;s own console and it is the same.</label>
       </div>
@@ -228,13 +228,13 @@ function RunStep({ view, run }: { view: PrepareView; run: PrepareRun }) {
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <h3 className="text-sm font-semibold text-gray-900">Run the setup</h3>
+      <h3 className="text-sm font-semibold text-ui-ink">Run the setup</h3>
       <Rows rows={[
         ["Host key", <SelectableValue key="k" value={run.confirmed_fingerprint} label="Fingerprint" />],
         ["Release", run.release.tag],
         ["App folder", <code key="a" dir="ltr">{run.app_dir}</code>],
       ]} />
-      <p className="text-sm text-gray-700">
+      <p className="text-sm text-ui-ink-soft">
         The panel fetches the release&apos;s server scripts and checks each against the signed release.json. Then it
         runs, as root over the pinned connection, first <code>server-baseline.sh</code> (packages, Docker, time zone,
         swap; this can take several minutes) and, only if it ends ok, <code>edtech-ops-setup.sh</code>. The setup
@@ -242,7 +242,7 @@ function RunStep({ view, run }: { view: PrepareView; run: PrepareRun }) {
         panel removes its own root key.
       </p>
       {held && (
-        <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />}>
+        <Note tone="warn" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />}>
           <p className="font-medium">The 1-hour hold after pinning the host key is running.</p>
           <p>The setup can run from {formatExact(held)}. Any Owner can revert the pin until then.</p>
         </Note>
@@ -276,14 +276,14 @@ function Working({ run }: { run: PrepareRun }) {
   const steps = ["fetching", "baseline", "running", "closing"];
   return (
     <div className="grid gap-3" aria-live="polite">
-      <p className="flex items-center gap-2 text-sm font-medium text-gray-900"><Spinner />{WORKING_TEXT[run.state]}</p>
+      <p className="flex items-center gap-2 text-sm font-medium text-ui-ink"><Spinner />{WORKING_TEXT[run.state]}</p>
       {run.state !== "requested" && (
         <ol className="space-y-1 text-sm">
           {steps.map((name, index) => {
             const at = steps.indexOf(run.state);
             const mark = index < at ? "done" : index === at ? "now" : "next";
             return (
-              <li key={name} className={mark === "next" ? "text-gray-400" : "text-gray-900"}>
+              <li key={name} className={mark === "next" ? "text-ui-ink-muted" : "text-ui-ink"}>
                 {mark === "done" ? "✓ " : mark === "now" ? "→ " : "· "}
                 {STEP_LABEL[name]}
               </li>
@@ -291,7 +291,7 @@ function Working({ run }: { run: PrepareRun }) {
           })}
         </ol>
       )}
-      {run.deadline && <p className="text-xs text-gray-500">This step stops by itself at {formatExact(run.deadline)} at the latest.</p>}
+      {run.deadline && <p className="text-xs text-ui-ink-muted">This step stops by itself at {formatExact(run.deadline)} at the latest.</p>}
       {run.baseline && <BaselineRows baseline={run.baseline} />}
     </div>
   );
@@ -303,7 +303,7 @@ const row = (term: string, value: ReactNode): [string, ReactNode] => [term, valu
 function BaselineRows({ baseline }: { baseline: BaselineSummary }) {
   return (
     <section aria-labelledby="prepare-baseline-heading" className="space-y-1">
-      <h4 id="prepare-baseline-heading" className="text-sm font-semibold text-gray-900">Server baseline</h4>
+      <h4 id="prepare-baseline-heading" className="text-sm font-semibold text-ui-ink">Server baseline</h4>
       <Rows rows={[
         row("Result", `${baseline.status} (exit code ${baseline.exit_code ?? "—"})`),
         ...(baseline.installed != null ? [row("Packages installed", String(baseline.installed))] : []),
@@ -323,7 +323,7 @@ function ResultRows({ run }: { run: PrepareRun }) {
   const { result } = run;
   return (
     <section aria-labelledby="prepare-setup-heading" className="space-y-1">
-      <h4 id="prepare-setup-heading" className="text-sm font-semibold text-gray-900">Platform setup</h4>
+      <h4 id="prepare-setup-heading" className="text-sm font-semibold text-ui-ink">Platform setup</h4>
       <Rows rows={[
       ["Release", run.release.tag],
       ["Result", result.status ? `${result.status} (exit code ${result.exit_code ?? "—"})` : "No result line"],
@@ -342,8 +342,8 @@ function Log({ text, title = "Log (the end, secrets removed)" }: { text: string;
   if (!text) return null;
   return (
     <section aria-labelledby={headingId} className="space-y-1">
-      <h4 id={headingId} className="text-sm font-semibold text-gray-900">{title}</h4>
-      <pre dir="ltr" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-gray-900 p-3 font-mono text-xs text-gray-100">
+      <h4 id={headingId} className="text-sm font-semibold text-ui-ink">{title}</h4>
+      <pre dir="ltr" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-ui-sunken p-3 font-mono text-xs text-ui-ink">
         {text}
       </pre>
     </section>
@@ -354,7 +354,7 @@ function Done({ view, run }: { view: PrepareView; run: PrepareRun }) {
   const client = view.server.client;
   return (
     <div className="grid gap-4">
-      <Note tone="ok" icon={<CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-green-700" />}>
+      <Note tone="ok" icon={<CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-good" />}>
         <p className="font-medium">{view.server.label} is prepared.</p>
         <p>
           {run.root_line_removed
@@ -365,7 +365,7 @@ function Done({ view, run }: { view: PrepareView; run: PrepareRun }) {
       {run.baseline && <BaselineRows baseline={run.baseline} />}
       <ResultRows run={run} />
       {client && (
-        <Note icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />}>
+        <Note icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />}>
           <p className="font-medium">Next: the first deploy, with the client&apos;s features file.</p>
           <p>
             <Link to={firstDeployPath(client.id)} className="font-medium text-primary hover:underline">
@@ -386,7 +386,7 @@ function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; on
     && (Boolean(run.result.status) || run.exit_status != null || run.lost || Boolean(run.log));
   return (
     <div className="grid gap-4">
-      <Note tone="danger" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />}>
+      <Note tone="danger" icon={<AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-bad" />}>
         <p className="font-medium">The prepare failed.</p>
         <p>{prepareFailureText(run.failure_code)}</p>
       </Note>
@@ -417,7 +417,7 @@ function KeyLeft({ view, run }: { view: PrepareView; run: PrepareRun }) {
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Note tone="danger" icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />}>
+      <Note tone="danger" icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-bad" />}>
         <p className="font-medium">The setup worked, but root still accepts the panel&apos;s key.</p>
         <p>
           The key is kept (not destroyed) until root refuses it, and no first deploy is offered. Remove the key again, or

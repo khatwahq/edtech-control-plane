@@ -64,7 +64,7 @@ function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void })
 /** What saving starts (fleet.services.set_host_key): said before the person confirms, not after. */
 function HoldNotice({ server }: { server: Server }) {
   return (
-    <div role="note" className="space-y-1 rounded-md border border-border bg-gray-50 p-3 text-sm text-gray-900">
+    <div role="note" className="space-y-1 rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink">
       <p className="font-medium">Saving starts a 1-hour hold.</p>
       <p>
         For one hour no deployment or other SSH job reaches this server, every Owner is told at once, and any Owner can

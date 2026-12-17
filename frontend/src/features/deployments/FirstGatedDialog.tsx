@@ -27,9 +27,9 @@ export const FIRST_GATED_LINE =
  */
 export function FirstGatedOption({ onChoose }: { onChoose: () => void }) {
   return (
-    <div role="note" className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
+    <div role="note" className="grid gap-3 rounded-xl border border-ui-line bg-ui-tint-primary p-3 text-sm text-ui-primary-ink">
       <p className="flex items-start gap-2">
-        <FileKey2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+        <FileKey2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />
         <span>
           <span className="font-semibold">This server has never run a release.</span> As an Owner you may ship the
           client&apos;s signed features file with its first deploy: the panel installs it right after the deploy.
@@ -95,8 +95,8 @@ export function FirstGatedDialog({ client, offer, reason, open, onOpenChange, on
       <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>First deploy with features file</DialogTitle></DialogHeader>
         <DialogDescription>{FIRST_GATED_LINE}</DialogDescription>
-        <dl className="grid gap-3 rounded-lg border border-border bg-white p-3 text-sm">
-          <Row term="Server"><span className="font-medium text-gray-900">{offer.server_label}</span></Row>
+        <dl className="grid gap-3 rounded-2xl border border-ui-line bg-ui-card p-3 text-sm shadow-sm">
+          <Row term="Server"><span className="font-medium text-ui-ink">{offer.server_label}</span></Row>
           <Row term="Release">{offer.tag}</Row>
           <Row term="Features file">
             Version {offer.version} · sha256 <code className="font-mono text-xs">{offer.sha256_prefix}…</code>

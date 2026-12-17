@@ -23,12 +23,12 @@ export function DeploymentStateBadge({ state, className }: { state: string; clas
 }
 
 const STATUS_TONE: Record<string, string> = {
-  ok: "text-green-700",
-  failed: "text-red-700",
-  rejected: "text-red-700",
-  warning: "text-amber-800",
-  planned: "text-gray-600",
-  skipped: "text-gray-600",
+  ok: "text-ui-good",
+  failed: "text-ui-bad",
+  rejected: "text-ui-bad",
+  warning: "text-ui-warn",
+  planned: "text-ui-ink-soft",
+  skipped: "text-ui-ink-soft",
 };
 
 function duration(ms: number | null): string {
@@ -40,14 +40,14 @@ function duration(ms: number | null): string {
 export function StepList({ steps, label }: { steps: DeploymentStep[]; label: string }) {
   if (!steps.length) return null;
   return (
-    <ol aria-label={label} className="divide-y divide-border rounded-lg border border-border bg-white text-sm">
+    <ol aria-label={label} className="divide-y divide-ui-line rounded-2xl border border-ui-line bg-ui-card text-sm shadow-sm">
       {steps.map((step) => (
         <li key={`${step.phase}-${step.seq}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
-          <span className="font-medium text-gray-900">{STEP_LABELS[step.step] ?? step.step}</span>
-          <span className="flex items-center gap-3 text-gray-600">
+          <span className="font-medium text-ui-ink">{STEP_LABELS[step.step] ?? step.step}</span>
+          <span className="flex items-center gap-3 text-ui-ink-soft">
             {step.exit_status !== null && step.exit_status !== 0 && <span>exit {step.exit_status}</span>}
             {step.duration_ms !== null && <span>{duration(step.duration_ms)}</span>}
-            <span className={cn("font-medium", STATUS_TONE[step.status] ?? "text-gray-700")}>
+            <span className={cn("font-medium", STATUS_TONE[step.status] ?? "text-ui-ink-soft")}>
               {STEP_STATUS_TEXT[step.status] ?? step.status}
             </span>
           </span>
