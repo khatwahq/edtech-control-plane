@@ -28,13 +28,13 @@ function useClientServers(clientId: string) {
 
 /** The monthly cost in whole minor units through format.ts (the API's decimal string, read by string steps only). */
 function MonthlyCost({ cost }: { cost: FleetRow["monthly_cost"] }) {
-  if (!cost) return <span className="text-muted-foreground">Not recorded</span>;
+  if (!cost) return <span className="text-ui-ink-muted">Not recorded</span>;
   const minor = decimalMinor(cost.amount, cost.currency);
   return <span className="whitespace-nowrap tabular-nums">{minor === null ? "—" : formatMinor(minor, cost.currency)}</span>;
 }
 
 function ServerLink({ row }: { row: FleetRow }) {
-  return <Link to={statusPath(row.id)} className="font-medium text-primary hover:underline">{row.label}</Link>;
+  return <Link to={statusPath(row.id)} className="font-medium text-ui-primary-ink hover:underline">{row.label}</Link>;
 }
 
 function NoServers() {
@@ -57,7 +57,7 @@ export function ServersTab({ clientId }: { clientId: string }) {
   return (
     <div className="overflow-x-auto">
       <Table aria-label="Servers">
-        <TableHeader>
+        <TableHeader className="bg-ui-sunken">
           <TableRow>
             <TableHead>Server</TableHead><TableHead>Stage</TableHead><TableHead>Status</TableHead><TableHead>Release</TableHead>
             <TableHead>Health</TableHead><TableHead>Last report</TableHead>
@@ -67,14 +67,14 @@ export function ServersTab({ clientId }: { clientId: string }) {
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.id}>
-              <TableCell><ServerLink row={row} /><p className="text-xs text-muted-foreground">{row.provider}</p></TableCell>
+              <TableCell><ServerLink row={row} /><p className="text-xs text-ui-ink-muted">{row.provider}</p></TableCell>
               <TableCell>{label(STAGE_LABELS, row.stage)}</TableCell>
               <TableCell className="whitespace-nowrap">{label(SERVER_STATUS_LABELS, row.status)}</TableCell>
               <TableCell><span dir="ltr">{row.version ?? "Not recorded"}</span></TableCell>
               <TableCell><StateBadge state={row.state} /></TableCell>
               <TableCell className="whitespace-nowrap text-sm">
                 <RelativeTime value={row.last_report_at} now={fleet.currentData!.now} />
-                {!row.report_fresh && row.last_report_at && <span className="block text-xs text-muted-foreground">stale</span>}
+                {!row.report_fresh && row.last_report_at && <span className="block text-xs text-ui-ink-muted">stale</span>}
               </TableCell>
               {costs && <TableCell className="text-right"><MonthlyCost cost={row.monthly_cost} /></TableCell>}
             </TableRow>
@@ -114,7 +114,7 @@ function Running({ clientId, linkServers }: { clientId: string; linkServers: boo
     body = (
       <div className="overflow-x-auto">
         <Table aria-label="What each server runs">
-          <TableHeader>
+          <TableHeader className="bg-ui-sunken">
             <TableRow><TableHead>Server</TableHead><TableHead>Release running</TableHead><TableHead>Recorded</TableHead></TableRow>
           </TableHeader>
           <TableBody>
@@ -122,7 +122,7 @@ function Running({ clientId, linkServers }: { clientId: string; linkServers: boo
               <TableRow key={row.server.id}>
                 <TableCell>
                   {linkServers
-                    ? <Link to={statusPath(row.server.id)} className="font-medium text-primary hover:underline">{row.server.label}</Link>
+                    ? <Link to={statusPath(row.server.id)} className="font-medium text-ui-primary-ink hover:underline">{row.server.label}</Link>
                     : <span className="font-medium">{row.server.label}</span>}
                 </TableCell>
                 <TableCell>

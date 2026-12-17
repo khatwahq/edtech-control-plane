@@ -35,7 +35,7 @@ const KIND_BADGE: Record<PaymentKind, "success" | "orange" | "secondary"> = { pa
 const rowId = (id: string) => `payment-${id}`;
 
 function RowLink({ to, children }: { to: string; children: ReactNode }) {
-  return <a href={`#${rowId(to)}`} className="text-primary hover:underline">{children}</a>;
+  return <a href={`#${rowId(to)}`} className="text-ui-primary-ink hover:underline">{children}</a>;
 }
 
 /** What the API says about a row beyond its money: the confirmed duplicate and its reason, the reversal links. */
@@ -61,8 +61,8 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
           {original ? <>Reverses the {labelOf(PAYMENT_KIND_TEXT, original.kind).toLowerCase()} of <Day value={original.received_on} /></> : "Reverses an earlier row"}
         </RowLink>
       )}
-      {row.kind === "reversal" && row.reason && <span className="break-words text-muted-foreground">{`Reason: ${row.reason}`}</span>}
-      {row.note && <span className="line-clamp-2 break-words text-muted-foreground">{row.note}</span>}
+      {row.kind === "reversal" && row.reason && <span className="break-words text-ui-ink-muted">{`Reason: ${row.reason}`}</span>}
+      {row.note && <span className="line-clamp-2 break-words text-ui-ink-muted">{row.note}</span>}
     </div>
   );
 }
@@ -93,7 +93,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
     body = (
       <div className="overflow-x-auto">
         <Table aria-label="Payments">
-          <TableHeader>
+          <TableHeader className="bg-ui-sunken">
             <TableRow>
               <TableHead className={PHONE_CELL}>Received on</TableHead>{narrow && AMOUNT_HEAD}<TableHead>Kind</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
               {!narrow && AMOUNT_HEAD}<TableHead>Details</TableHead>
@@ -117,7 +117,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
             ))}
           </TableBody>
         </Table>
-        {payments.currentData.more && <p className="mt-3 text-sm text-muted-foreground">The newest 200 rows are shown.</p>}
+        {payments.currentData.more && <p className="mt-3 text-sm text-ui-ink-muted">The newest 200 rows are shown.</p>}
       </div>
     );
   }
@@ -271,13 +271,13 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
       </Field>
       {errorFor("note")}
       {warning && (
-        <div role="alert" aria-label="Possible duplicate" className="rounded-lg border border-orange-300 bg-orange-50 p-4 space-y-3">
-          <p className="flex items-start gap-2 text-sm font-medium">
-            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" aria-hidden="true" />
+        <div role="alert" aria-label="Possible duplicate" className="space-y-3 rounded-xl bg-ui-warn-bg px-4 py-2.5 text-[13px] text-ui-warn">
+          <p className="flex items-start gap-2 font-medium">
+            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" aria-hidden="true" />
             <span>{warningText(warning)}</span>
           </p>
           {matches > 0 && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-ui-ink">
               {matches === 1 ? "1 earlier row matches." : `${matches} earlier rows match.`} Nothing was recorded. Check the
               list; if this is a separate one, say why and record it anyway.
             </p>

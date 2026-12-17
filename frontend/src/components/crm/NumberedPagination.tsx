@@ -75,7 +75,7 @@ export function NumberedPagination({ page, totalPages, setPage, hasPrevious, has
         ) : (
           getPaginationItems(page, totalPages).map((item, index) =>
             item === "..." ? (
-              <span key={index} className="px-2 text-gray-400">
+              <span key={index} className="px-2 text-ui-ink-muted">
                 ...
               </span>
             ) : (

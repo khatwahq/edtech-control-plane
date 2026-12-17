@@ -156,9 +156,9 @@ function Detail({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-3 gap-2 py-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
+    <div className="grid grid-cols-3 gap-2 py-2.5">
+      <dt className="text-[13px] text-ui-ink-muted">{label}</dt>
+      <dd className="col-span-2 break-words text-ui-ink">{children}</dd>
     </div>
   );
 }
@@ -200,8 +200,8 @@ function ClientSheet({
           returnFocus();
         }}
       >
-        <SheetHeader className="border-b pb-4 mb-4">
-          <SheetTitle className="break-words pe-8">
+        <SheetHeader className="mb-4 border-b border-ui-line pb-4">
+          <SheetTitle className="break-words pe-10">
             {client?.name ?? "Client details"}
           </SheetTitle>
           <SheetDescription>
@@ -218,7 +218,7 @@ function ClientSheet({
               {readsBusiness && (
                 <Link
                   to={businessPath(client.id)}
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="text-sm font-medium text-ui-primary-ink hover:underline"
                 >
                   Business numbers
                 </Link>
@@ -226,7 +226,7 @@ function ClientSheet({
               {readsFinance && (
                 <Link
                   to={clientContractsPath(client.id)}
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="text-sm font-medium text-ui-primary-ink hover:underline"
                 >
                   Finance
                 </Link>
@@ -301,18 +301,18 @@ function ClientSheet({
             <>
             {client.business_source_missing && <NoBusinessSource />}
             <Tabs value={section} onValueChange={setSection} className="pt-2">
-              {/* wraps rather than widening the sheet when a reader has every tab */}
-              <TabsList aria-label="Client sections" className="h-auto flex-wrap justify-start">
+              {/* scrolls sideways rather than widening the sheet when a reader has every tab */}
+              <TabsList aria-label="Client sections" className="w-full">
                 <TabsTrigger value="details">Details</TabsTrigger>
                 <TabsTrigger value="contacts">
                   Contacts
-                  <span className="ml-1 rounded-full bg-gray-200 px-1.5 text-xs text-gray-700">
+                  <span className="rounded-md bg-ui-tint-primary px-1.5 text-xs font-semibold tabular-nums text-ui-primary-ink">
                     {client.contacts.length}
                   </span>
                 </TabsTrigger>
                 <TabsTrigger value="releases">Releases</TabsTrigger>
                 {managesPackages && <TabsTrigger value="package">Package</TabsTrigger>}
-                {readsFeatureFiles && <TabsTrigger value="features-file" className="whitespace-nowrap">Features file</TabsTrigger>}
+                {readsFeatureFiles && <TabsTrigger value="features-file">Features file</TabsTrigger>}
                 {readsDeployments && <TabsTrigger value="deployments">Deployments</TabsTrigger>}
               </TabsList>
               <TabsContent
@@ -321,7 +321,7 @@ function ClientSheet({
                 hidden={section !== "details"}
                 className="space-y-4"
               >
-                <dl className="divide-y divide-border text-sm">
+                <dl className="divide-y divide-ui-line text-sm">
                   <Detail label="Stage">
                     {labelOf(STAGE_LABELS, client.stage)}
                   </Detail>
@@ -344,7 +344,7 @@ function ClientSheet({
                       <>
                         <span>—</span>
                         {readsFinance && (
-                          <Link to={clientContractsPath(client.id)} className="ms-3 text-primary underline-offset-4 hover:underline">
+                          <Link to={clientContractsPath(client.id)} className="ms-3 text-ui-primary-ink underline-offset-4 hover:underline">
                             Record the contract
                           </Link>
                         )}
@@ -355,7 +355,7 @@ function ClientSheet({
                     {client.support_whatsapp_url ? (
                       <SelectableValue value={client.support_whatsapp_url} label="Support WhatsApp group link" />
                     ) : (
-                      <span className="text-muted-foreground">Not set</span>
+                      <span className="text-ui-ink-muted">Not set</span>
                     )}
                   </Detail>
                   <Detail label="Notes">
@@ -368,14 +368,14 @@ function ClientSheet({
                   </Detail>
                 </dl>
                 {client.status !== "archived" && <SuspensionNote clientId={client.id} />}
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-ui-ink-muted">
                   Enforced by the deploy engine: a client that may not receive
                   updates gets no deployment.
                 </p>
                 {client.stage === "live" && client.status === "active" && (
                   <p
                     role="note"
-                    className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-foreground"
+                    className="rounded-xl bg-ui-tint-primary px-4 py-2.5 text-[13px] leading-relaxed text-ui-ink"
                   >
                     This client is live: its servers cannot be unassigned,
                     decommissioned or archived until the client is suspended or
@@ -470,7 +470,7 @@ export function ClientsPage() {
             <Button
               type="button"
               variant="link"
-              className="h-auto p-0 justify-start text-start font-medium whitespace-normal"
+              className="h-auto p-0 justify-start text-start font-medium whitespace-normal text-ui-primary-ink"
               onClick={(event) => {
                 opener.current = event.currentTarget;
                 openClient.current(client.id);
@@ -478,7 +478,7 @@ export function ClientsPage() {
             >
               {client.name}
             </Button>
-            <p className="text-sm text-gray-500">{client.slug}</p>
+            <p className="text-sm text-ui-ink-muted">{client.slug}</p>
           </div>
         ),
       },

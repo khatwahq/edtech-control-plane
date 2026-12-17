@@ -63,7 +63,7 @@ export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; r
           </div>
         </AlertDialogDescription>
         {failures.length > 0 && (
-          <div role="alert" className="mt-3 space-y-1 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-gray-900">
+          <div role="alert" className="mt-3 space-y-1 rounded-xl bg-ui-bad-bg px-4 py-2.5 text-[13px] text-ui-bad">
             <p className="font-medium">Not {restore ? "restored" : "archived"}:</p>
             <ul className="list-disc ps-5">
               {failures.map((failure) => <li key={failure.name}>{failure.name}: {failure.reason}</li>)}

@@ -85,7 +85,7 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
     body = (
       <div className="overflow-x-auto">
         <Table aria-label="Invoices">
-          <TableHeader>
+          <TableHeader className="bg-ui-sunken">
             <TableRow>
               <TableHead className={PHONE_CELL}>Number</TableHead>{narrow && <TableHead className={PHONE_CELL}>Total</TableHead>}
               <TableHead>Month</TableHead><TableHead>Issued on</TableHead><TableHead>Due on</TableHead>
@@ -109,7 +109,7 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
             ))}
           </TableBody>
         </Table>
-        {invoices.currentData.more && <p className="mt-3 text-sm text-muted-foreground">The newest 200 invoices are shown.</p>}
+        {invoices.currentData.more && <p className="mt-3 text-sm text-ui-ink-muted">The newest 200 invoices are shown.</p>}
       </div>
     );
   }
@@ -155,10 +155,10 @@ function IssuedDocument({ text, sha }: { text: string; sha: string | null }) {
   if (!doc) return <FormError message="The issued content could not be read. Nothing has changed on the server." />;
   const currency = typeof doc.currency === "string" ? doc.currency : "";
   return (
-    <section aria-labelledby="issued-doc" className="rounded-lg border border-gray-200 p-4 space-y-3">
+    <section aria-labelledby="issued-doc" className="space-y-3 rounded-2xl border border-ui-line bg-ui-card p-4">
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 id="issued-doc" className="text-base font-medium">As issued</h3>
-        {sha && <span className="text-xs text-muted-foreground">{`SHA-256 ${short(sha)}…, recorded in the audit log`}</span>}
+        {sha && <span className="text-xs text-ui-ink-muted">{`SHA-256 ${short(sha)}…, recorded in the audit log`}</span>}
       </div>
       <ul className="grid grid-cols-1 gap-2 md:grid-cols-2" aria-label="Issued details">
         <DetailItem icon={Hash} label="Number">{doc.number ?? "—"}</DetailItem>
@@ -169,7 +169,7 @@ function IssuedDocument({ text, sha }: { text: string; sha: string | null }) {
         <DetailItem icon={FileText} label="Contract version">{doc.contract?.version ? `v${doc.contract.version}` : "—"}</DetailItem>
       </ul>
       <Table aria-label="Issued lines">
-        <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+        <TableHeader className="bg-ui-sunken"><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
         <TableBody>
           {(Array.isArray(doc.lines) ? doc.lines : []).map((line, index) => (
             <TableRow key={index}>
@@ -196,7 +196,7 @@ function Lines({ invoice }: { invoice: Invoice }) {
       <h3 id="invoice-lines" className="text-base font-medium">{invoice.status === "draft" ? "Lines" : "Lines (frozen at issue)"}</h3>
       {invoice.lines.length ? (
         <Table aria-label="Lines">
-          <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+          <TableHeader className="bg-ui-sunken"><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
           <TableBody>
             {invoice.lines.map((line) => (
               <TableRow key={line.position}>
@@ -213,9 +213,9 @@ function Lines({ invoice }: { invoice: Invoice }) {
             </TableRow>
           </TableBody>
         </Table>
-      ) : <p className="text-sm text-muted-foreground">No line.</p>}
+      ) : <p className="text-sm text-ui-ink-muted">No line.</p>}
       {hidden && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-ui-ink-muted">
           Commission: hidden. The commission line and the total show the client's sales, which need clients.business_metrics.
         </p>
       )}
@@ -265,7 +265,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
               )}
             </div>
             {canManage && live && !hidden && recipients.currentData?.results.length === 0 && (
-              <p className="text-sm text-muted-foreground">{NO_RECIPIENT}</p>
+              <p className="text-sm text-ui-ink-muted">{NO_RECIPIENT}</p>
             )}
             <ul aria-label="Invoice details" className="grid grid-cols-1 gap-2 md:grid-cols-2">
               <DetailItem icon={CalendarDays} label="Days billed"><Day value={invoice.period_start} /> – <Day value={invoice.period_end} /></DetailItem>
@@ -281,13 +281,13 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
               )}
             </ul>
             {invoice.commission_notes.length > 0 && (
-              <ul aria-label="Commission notes" className="list-disc ps-5 text-sm text-muted-foreground">
+              <ul aria-label="Commission notes" className="list-disc ps-5 text-sm text-ui-ink-muted">
                 {invoice.commission_notes.map((note) => <li key={note.code}>{note.text}</li>)}
               </ul>
             )}
             {invoice.snapshot ? <IssuedDocument text={invoice.snapshot} sha={invoice.snapshot_sha256} /> : <Lines invoice={invoice} />}
             {invoice.status !== "draft" && !invoice.snapshot && !hidden && (
-              <p className="text-sm text-muted-foreground">The issued document itself shows with clients.business_metrics.</p>
+              <p className="text-sm text-ui-ink-muted">The issued document itself shows with clients.business_metrics.</p>
             )}
             <CreditNotes invoice={invoice} />
             <Sends invoice={invoice} recipients={recipients.currentData?.results ?? []} />
@@ -305,7 +305,7 @@ function CreditNotes({ invoice }: { invoice: Invoice }) {
     <section aria-labelledby="credit-notes" className="space-y-2">
       <h3 id="credit-notes" className="text-base font-medium">Credit notes</h3>
       <Table aria-label="Credit notes">
-        <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Issued on</TableHead><TableHead>Amount</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
+        <TableHeader className="bg-ui-sunken"><TableRow><TableHead>Number</TableHead><TableHead>Issued on</TableHead><TableHead>Amount</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
         <TableBody>
           {invoice.credit_notes.map((note) => (
             <TableRow key={note.id}>
@@ -377,7 +377,7 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
           <form onSubmit={run} className="grid gap-4">
             {children?.(shown, fields)}
             <FormError message={error && !Object.keys(fields).length ? invoiceErrorText(error) : null} />
-            {errorCode(error) === "stale_version" && <p className="text-sm text-muted-foreground">The invoice behind this dialog shows it as it is now.</p>}
+            {errorCode(error) === "stale_version" && <p className="text-sm text-ui-ink-muted">The invoice behind this dialog shows it as it is now.</p>}
             <DialogFooter>
               <Button type="submit" disabled={busy} variant={danger ? "destructive" : "default"}>{label}</Button>
             </DialogFooter>
@@ -561,7 +561,7 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
     <section aria-labelledby="invoice-sends" className="space-y-2">
       <h3 id="invoice-sends" className="text-base font-medium">Emails</h3>
       <Table aria-label="Emails">
-          <TableHeader>
+          <TableHeader className="bg-ui-sunken">
             <TableRow><TableHead>Sent at</TableHead><TableHead>Document</TableHead><TableHead>To</TableHead><TableHead>By</TableHead><TableHead>Result</TableHead></TableRow>
           </TableHeader>
           <TableBody>
@@ -578,8 +578,8 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
             ))}
           </TableBody>
         </Table>
-      {failed && <p className="text-sm text-muted-foreground">{`Not sent: ${failed.message}`}</p>}
-      {unknown && <p className="text-sm text-muted-foreground">{unknown.message}</p>}
+      {failed && <p className="text-sm text-ui-ink-muted">{`Not sent: ${failed.message}`}</p>}
+      {unknown && <p className="text-sm text-ui-ink-muted">{unknown.message}</p>}
     </section>
   );
 }
@@ -651,7 +651,7 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
           <form onSubmit={run} className="grid gap-4">
             {recipients.error ? (
               <FormError message={sendErrorText(recipients.error)} />
-            ) : !list ? <Spinner /> : !list.length ? <p className="text-sm text-muted-foreground">{NO_RECIPIENT}</p> : <>
+            ) : !list ? <Spinner /> : !list.length ? <p className="text-sm text-ui-ink-muted">{NO_RECIPIENT}</p> : <>
               {invoice.credit_notes.length > 0 && (
                 <LabeledSelect label="Document" value={noteId} onValueChange={setNoteId}
                   options={[

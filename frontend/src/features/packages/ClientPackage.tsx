@@ -170,19 +170,19 @@ export function ClientPackageSection({ clientId, clientName, archived }: { clien
         <h3 id="chosen-package-heading" className="text-base font-semibold">Chosen package</h3>
         <Badge variant="orange">Not delivered</Badge>
       </div>
-      <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+      <div role="note" className="flex items-start gap-2 rounded-xl bg-ui-tint-primary px-4 py-2.5 text-[13px] text-ui-ink">
+        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-ink" />
         <p>{NOT_DELIVERED}</p>
       </div>
       {chosen ? (
-        <dl className="divide-y divide-border text-sm">
+        <dl className="divide-y divide-ui-line text-sm">
           <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Package</dt>
+            <dt className="text-ui-ink-muted">Package</dt>
             <dd className="col-span-2 space-y-1">
               {chosen.package ? (
                 <>
                   <span className="font-medium">{chosen.package.name}</span>{" "}
-                  <span className="text-muted-foreground">version {chosen.package_version}</span>
+                  <span className="text-ui-ink-muted">version {chosen.package_version}</span>
                   {chosen.outdated && (
                     <p><Badge variant="gold">Older version: the package is now at version {chosen.package.version}</Badge></p>
                   )}
@@ -194,23 +194,23 @@ export function ClientPackageSection({ clientId, clientName, archived }: { clien
             </dd>
           </div>
           <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Features chosen</dt>
+            <dt className="text-ui-ink-muted">Features chosen</dt>
             <dd className="col-span-2"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
           </div>
           <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Reason</dt>
+            <dt className="text-ui-ink-muted">Reason</dt>
             <dd className="col-span-2 whitespace-pre-wrap break-words">{chosen.reason}</dd>
           </div>
           <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Chosen</dt>
+            <dt className="text-ui-ink-muted">Chosen</dt>
             <dd className="col-span-2"><RelativeTime value={chosen.chosen_at} now={new Date()} /></dd>
           </div>
         </dl>
       ) : (
-        <p className="text-sm text-muted-foreground">No package has been chosen for this client yet.</p>
+        <p className="text-sm text-ui-ink-muted">No package has been chosen for this client yet.</p>
       )}
       {archived ? (
-        <p className="text-sm text-muted-foreground">An archived client&apos;s package cannot change.</p>
+        <p className="text-sm text-ui-ink-muted">An archived client&apos;s package cannot change.</p>
       ) : (
         <div className="flex flex-wrap gap-2">
           <FormDialog trigger={chosen ? "Change package" : "Choose package"} title={`Choose the package for ${clientName}`}>

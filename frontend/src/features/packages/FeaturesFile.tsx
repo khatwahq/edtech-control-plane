@@ -74,7 +74,7 @@ function ChosenSetLabel({ chosen }: { chosen: ChosenPackage }) {
   return (
     <>
       <span className="font-medium">{label.title}</span>
-      {label.note ? <span className="block text-muted-foreground">{label.note}</span> : null}
+      {label.note ? <span className="block text-ui-ink-muted">{label.note}</span> : null}
     </>
   );
 }
@@ -134,18 +134,18 @@ function SignForm({ clientId, catalog, onDone }: { clientId: string; catalog: Ca
     onDone();
   }
 
-  if (!chosen) return <p className="text-sm text-muted-foreground">Choose a package for this client first: the signer signs the chosen set.</p>;
+  if (!chosen) return <p className="text-sm text-ui-ink-muted">Choose a package for this client first: the signer signs the chosen set.</p>;
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
-      <dl className="divide-y divide-border text-sm">
+      <dl className="divide-y divide-ui-line text-sm">
         <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Package</dt>
+          <dt className="text-ui-ink-muted">Package</dt>
           <dd className="col-span-2">
             <ChosenSetLabel chosen={chosen} />
           </dd>
         </div>
         <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Features to sign</dt>
+          <dt className="text-ui-ink-muted">Features to sign</dt>
           <dd className="col-span-2"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
         </div>
       </dl>
@@ -202,18 +202,18 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
   const [cancel] = useCancelSigningRequestMutation();
   const owner = isOwner(me);
   return (
-    <section aria-label="Held features file" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900">
+    <section aria-label="Held features file" className="space-y-2 rounded-xl bg-ui-warn-bg px-4 py-2.5 text-[13px] text-ui-warn">
       <div className="flex items-start gap-2">
-        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />
         <div className="min-w-0 space-y-1">
           <h4 className="font-semibold">
             Features file held until <time dateTime={row.hold_ends_at ?? undefined}>{formatExact(row.hold_ends_at)}</time> (Cairo time)
           </h4>
           <div>{holdChange(row, catalog)}</div>
           <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
-            <dt className="text-gray-600">Asked by</dt>
+            <dt className="text-ui-ink-soft">Asked by</dt>
             <dd className="min-w-0 break-words">{row.requested_by ?? "the system"}</dd>
-            <dt className="text-gray-600">Reason</dt>
+            <dt className="text-ui-ink-soft">Reason</dt>
             <dd className="min-w-0 whitespace-pre-wrap break-words">{row.reason || "—"}</dd>
           </dl>
           <p>
@@ -270,7 +270,7 @@ function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
             </div>
             {request.state === "held" && <p className="text-xs">until {formatExact(request.hold_ends_at)}</p>}
             {request.state === "refused" && <p className="text-xs">{refusalText(request.refusal)}</p>}
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ui-ink-muted">
               {request.decided_at ? <>Decided <RelativeTime value={request.decided_at} now={now} /></> : "Not decided yet"}
             </p>
           </div>
@@ -284,7 +284,7 @@ function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
         return (
           <div className="max-w-[12rem] space-y-1">
             <p className="wrap-anywhere">{request.requested_by ?? "the system"}</p>
-            <p className="text-xs text-muted-foreground"><RelativeTime value={request.created_at} now={now} /></p>
+            <p className="text-xs text-ui-ink-muted"><RelativeTime value={request.created_at} now={now} /></p>
             <p className="text-xs line-clamp-3 whitespace-pre-wrap wrap-anywhere" title={request.reason || undefined}>{request.reason || "—"}</p>
           </div>
         );
@@ -311,7 +311,7 @@ const DELIVERY_VARIANTS: Record<Delivery["state"], "secondary" | "orange" | "suc
 
 /** One server's delivery of one file, in words: the newest attempt decides, and it says why when it did not confirm. */
 export function DeliveryState({ row, now, version }: { row: Delivery | undefined; now: Date; version: number }) {
-  if (!row) return <span className="text-muted-foreground">Not delivered</span>;
+  if (!row) return <span className="text-ui-ink-muted">Not delivered</span>;
   let label: string;
   let detail: ReactNode = null;
   switch (row.state) {
@@ -340,8 +340,8 @@ export function DeliveryState({ row, now, version }: { row: Delivery | undefined
   return (
     <>
       <Badge variant={DELIVERY_VARIANTS[row.state] ?? "secondary"}>{label}</Badge>
-      {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
-      <span className="block text-xs text-muted-foreground" title={row.requested_by ?? undefined}>
+      {detail && <span className="block text-xs text-ui-ink-muted">{detail}</span>}
+      <span className="block text-xs text-ui-ink-muted" title={row.requested_by ?? undefined}>
         {TRIGGER_LABELS[row.trigger]}, <RelativeTime value={row.finished_at ?? row.started_at ?? row.created_at} now={now} />
       </span>
     </>
@@ -407,7 +407,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
           <div className="min-w-[10rem] max-w-[13rem] space-y-1">
             <p className="font-medium">Version <span className="tabular-nums">{file.version}</span></p>
             <p className="text-xs">{fileStateLabel(file, deliveries)}</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ui-ink-muted">
               {file.package_name ? `${file.package_name}, version ${file.package_version}` : "A custom set"}
               {" · "}<span className="tabular-nums">{count}</span> {count === 1 ? "feature" : "features"}
             </p>
@@ -424,10 +424,10 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
       enableSorting: false,
       cell: ({ row }) => {
         const file = row.original;
-        if (!deliveries) return <span className="text-xs text-muted-foreground">—</span>;
-        if (file.rotation) return <span className="text-xs text-muted-foreground">A key rotation&apos;s file: not delivered from here.</span>;
+        if (!deliveries) return <span className="text-xs text-ui-ink-muted">—</span>;
+        if (file.rotation) return <span className="text-xs text-ui-ink-muted">A key rotation&apos;s file: not delivered from here.</span>;
         const servers = deliveries.servers;
-        if (servers.length === 0) return <span className="text-xs text-muted-foreground">No server in service.</span>;
+        if (servers.length === 0) return <span className="text-xs text-ui-ink-muted">No server in service.</span>;
         const old = file.state === "superseded" || file.state === "failed";
         return (
           <ul className="w-[13rem] space-y-2 whitespace-normal break-words pe-3 text-sm">
@@ -436,7 +436,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
               return (
                 <li key={server.id} aria-label={`Delivery to ${server.label}`}>
                   <span className="block text-xs font-medium">{server.label}</span>
-                  {old && !newest ? <span className="text-xs text-muted-foreground">—</span> : <DeliveryState row={newest} now={now} version={file.version} />}
+                  {old && !newest ? <span className="text-xs text-ui-ink-muted">—</span> : <DeliveryState row={newest} now={now} version={file.version} />}
                 </li>
               );
             })}
@@ -481,7 +481,7 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
           <ul className="space-y-1 text-sm" aria-label="Servers">
             {servers.map((server) => <li key={server.id}><span className="font-medium">{server.label}</span></li>)}
           </ul>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-ui-ink-muted">
             A server whose connection ends before it answers shows Unknown and is not sent the file again automatically.
           </p>
           <FormError message={error ? describeApiError(error) : null} />
@@ -498,12 +498,12 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
 /** The confirmed file's days left: what the panel knows the servers run. */
 function ConfirmedSummary({ deliveries }: { deliveries: Deliveries }) {
   const confirmed = deliveries.confirmed;
-  if (!confirmed) return <p className="text-muted-foreground">No features file is confirmed on this client&apos;s servers yet.</p>;
+  if (!confirmed) return <p className="text-ui-ink-muted">No features file is confirmed on this client&apos;s servers yet.</p>;
   const days = confirmed.days_left;
   return (
     <p>
       <span className="font-medium">Confirmed file:</span> version <span className="tabular-nums">{confirmed.version}</span>,{" "}
-      <span className={days <= 10 ? "font-medium text-orange-700" : undefined}>
+      <span className={days <= 10 ? "font-medium text-ui-warn" : undefined}>
         <span className="tabular-nums">{days}</span> {days === 1 ? "day" : "days"} left
       </span>{" "}
       (expires <time dateTime={confirmed.expires_at}>{formatExact(confirmed.expires_at)}</time>, Cairo time). It is renewed
@@ -519,7 +519,7 @@ function DaysLeft({ deliveries }: { deliveries: Deliveries }) {
     <div className="space-y-1">
       <ConfirmedSummary deliveries={deliveries} />
       {reporting.length > 0 && (
-        <ul aria-label="What the servers report" className="text-xs text-muted-foreground">
+        <ul aria-label="What the servers report" className="text-xs text-ui-ink-muted">
           {reporting.map((server) => <Reported key={server.id} server={server} />)}
         </ul>
       )}
@@ -575,8 +575,8 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
           </div>
         )}
       </div>
-      <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+      <div role="note" className="flex items-start gap-2 rounded-xl bg-ui-tint-primary px-4 py-2.5 text-[13px] text-ui-ink">
+        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-ink" />
         <p>
           The panel&apos;s signer turns the chosen package into a signed features file, and the panel delivers it to the
           client&apos;s servers over SSH. A file counts as confirmed only once every server in service has confirmed it.
@@ -585,21 +585,21 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
       {deliveries.error ? (
         <QueryError title="Could not load the deliveries" error={deliveries.error} retry={deliveries.refetch} />
       ) : deliveries.currentData ? (
-        <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
+        <div className="rounded-2xl border border-ui-line bg-ui-card p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
       ) : null}
       {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries.currentData} />}
       {requests.error ? (
         <QueryError title="Could not load the signing requests" error={requests.error} retry={requests.refetch} />
       ) : !requests.currentData ? <Spinner /> : (
         <>
-          <div className="rounded-md border p-3 text-sm" aria-label="Latest request">
+          <div className="rounded-2xl border border-ui-line bg-ui-card p-3 text-sm" aria-label="Latest request">
             {latest ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">Latest request ({KIND_LABELS[latest.kind] ?? latest.kind}):</span>
                 <StateBadge state={latest.state} />
                 <RequestStateText row={latest} />
               </div>
-            ) : <p className="text-muted-foreground">No features file has been asked for this client yet.</p>}
+            ) : <p className="text-ui-ink-muted">No features file has been asked for this client yet.</p>}
           </div>
           {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
           <div className="space-y-2" role="group" aria-labelledby="signing-requests-heading">

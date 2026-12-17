@@ -92,8 +92,8 @@ export function ContractsPage() {
       header: "Client",
       cell: ({ row: { original } }) => (
         <div className="flex w-40 flex-col text-left font-medium">
-          <Link className="text-primary hover:underline" to={clientContractsPath(original.contract.client.id)}>{original.contract.client.name}</Link>
-          <p className="text-sm text-gray-500">{original.contract.client.slug}</p>
+          <Link className="text-ui-primary-ink hover:underline" to={clientContractsPath(original.contract.client.id)}>{original.contract.client.name}</Link>
+          <p className="text-sm text-ui-ink-muted">{original.contract.client.slug}</p>
         </div>
       ),
     },
@@ -105,7 +105,7 @@ export function ContractsPage() {
       cell: ({ row: { original } }) => (
         <div className="flex flex-col">
           <span>{original.contract.number}</span>
-          {original.count > 1 && <span className="text-xs text-gray-500">{`${original.count} contracts`}</span>}
+          {original.count > 1 && <span className="text-xs text-ui-ink-muted">{`${original.count} contracts`}</span>}
         </div>
       ),
     },
@@ -150,7 +150,7 @@ export function ContractsPage() {
       accessorFn: (row) => row.contract.ends_on ?? "9999",
       meta: { label: "Until", hideable: true },
       header: "Until",
-      cell: ({ row: { original } }) => original.contract.ends_on ? <Day value={original.contract.ends_on} /> : <span className="text-gray-500">Open-ended</span>,
+      cell: ({ row: { original } }) => original.contract.ends_on ? <Day value={original.contract.ends_on} /> : <span className="text-ui-ink-muted">Open-ended</span>,
     },
     {
       id: "actions",

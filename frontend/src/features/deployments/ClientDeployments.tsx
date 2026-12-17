@@ -23,7 +23,7 @@ export function ClientDeployments({ client }: { client: ClientDetail }) {
   return (
     <section aria-labelledby="client-deployments-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="client-deployments-heading" className="text-base font-semibold">Deployments</h3>
+        <h3 id="client-deployments-heading" className="font-ui-display text-base font-semibold text-ui-ink">Deployments</h3>
         {canDeploy && (
           <DeployDialog client={client} releases={data.currentData?.eligible_releases} warnings={data.currentData?.server_warnings} />
         )}

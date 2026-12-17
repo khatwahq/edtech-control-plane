@@ -82,14 +82,14 @@ export function SuspensionNote({ clientId }: { clientId: string }) {
     <section
       role="status"
       aria-label={SUSPENSION_STATE_TEXT[state.state]}
-      className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900"
+      className="space-y-1 rounded-xl bg-ui-warn-bg px-4 py-2.5 text-[13px] text-ui-warn"
     >
       <div className="flex items-start gap-2">
-        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-warn" />
         <div className="min-w-0 space-y-1">
           <h4 className="font-semibold">{SUSPENSION_STATE_TEXT[state.state]}</h4>
           {pendingReasons(state).map((line) => <p key={line}>{line}</p>)}
-          <p className="text-gray-700">A critical alert stays open until it is done.</p>
+          <p className="text-ui-ink-soft">A critical alert stays open until it is done.</p>
         </div>
       </div>
     </section>
@@ -125,19 +125,19 @@ function WhatHappens({ action, name, state }: { action: "suspend" | "unsuspend";
         <li>Then it is sent to each server in service, again every hour until each one has installed it. Until then the client shows &ldquo;Suspension pending&rdquo;.</li>
         <li>No deployment reaches this client while it is suspended.</li>
       </ul>
-      <div className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm">
+      <div className="space-y-1 rounded-2xl border border-ui-line bg-ui-sunken p-3 text-sm">
         <p className="font-medium">On the client&apos;s platform</p>
         <ul className="list-disc space-y-1 ps-5">
           <li>Students see a &ldquo;service temporarily suspended&rdquo; page and no content.</li>
           <li>Staff can still sign in, read only, with a banner: the platform is suspended. The client&apos;s staff will be told to contact Khatwa Support.</li>
           <li>No new payments. No data is deleted; backups and health checks go on.</li>
         </ul>
-        <p className="text-muted-foreground">
+        <p className="text-ui-ink-muted">
           {state.support_link_set
             ? "This client's support WhatsApp group link is set. Sending it to the platform for that banner is the platform's part (open question Q12): not built yet."
             : "This client has no support WhatsApp group link set. Sending one to the platform for that banner is the platform's part (open question Q12): not built yet."}
         </p>
-        <p className="text-muted-foreground">
+        <p className="text-ui-ink-muted">
           The platform&apos;s suspended mode is not on the servers yet, and no server can install a features file yet, so for now the client will show &ldquo;Suspension pending&rdquo;.
         </p>
       </div>
@@ -179,13 +179,13 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <WhatHappens action={action} name={client.name} state={state} />
       {state.status === target && (
-        <p role="note" className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
+        <p role="note" className="rounded-xl bg-ui-tint-primary px-4 py-2.5 text-[13px] text-ui-ink">
           The panel already shows this client as {target}. This {action === "suspend" ? "suspension" : "un-suspension"} restores agreement with its
           servers: a new file is signed and delivered with the same checks, and the status stays {target}.
         </p>
       )}
       {blocked ? (
-        <p role="alert" className="text-sm text-destructive">{blocked}</p>
+        <p role="alert" className="text-sm text-ui-bad">{blocked}</p>
       ) : (
         <>
           <Field label="Reason" hint="Why, in a sentence. Every Owner sees it in the notice and the alert.">
@@ -193,7 +193,7 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
           </Field>
           <FormError message={fields.reason?.join(" ")} />
           <FormError message={error && !fields.reason ? errorText(error) : null} />
-          <p className="text-sm text-muted-foreground">You will be asked for a fresh code from your authenticator app.</p>
+          <p className="text-sm text-ui-ink-muted">You will be asked for a fresh code from your authenticator app.</p>
         </>
       )}
       <DialogFooter>

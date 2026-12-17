@@ -14,8 +14,8 @@ import { TermsSummary } from "./Terms";
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
+      <dt className="text-ui-ink-muted">{label}</dt>
+      <dd className="col-span-2 break-words text-ui-ink">{children}</dd>
     </div>
   );
 }
@@ -23,13 +23,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /** The commission of one version: none, the model with "commission: hidden", or the terms in words. */
 function Commission({ version, hidden }: { version: PlanVersion; hidden: boolean }) {
   const terms = version.commission_terms;
-  if (!terms) return <p className="text-sm text-muted-foreground">None: this version gives no commission line.</p>;
+  if (!terms) return <p className="text-sm text-ui-ink-muted">None: this version gives no commission line.</p>;
   const currency = terms.currency || version.currency;
   if (hidden) {
     return (
-      <dl className="divide-y divide-border text-sm">
+      <dl className="divide-y divide-ui-line text-sm">
         <Fact label="Model">{MODEL_TEXT[terms.model] ?? terms.model}</Fact>
-        <Fact label="Rates and amounts"><span className="text-muted-foreground">commission: hidden</span></Fact>
+        <Fact label="Rates and amounts"><span className="text-ui-ink-muted">commission: hidden</span></Fact>
       </dl>
     );
   }
@@ -43,13 +43,13 @@ function Commission({ version, hidden }: { version: PlanVersion; hidden: boolean
 function VersionCard({ version, hidden, defaultDays }: { version: PlanVersion; hidden: boolean; defaultDays: number }) {
   const headingId = `plan-${version.id}`;
   return (
-    <section aria-labelledby={headingId} className="space-y-3 rounded-lg border border-border bg-white p-5 shadow-md">
+    <section aria-labelledby={headingId} className="space-y-3 rounded-2xl border border-ui-line bg-ui-card p-5">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id={headingId} className="text-xl font-medium">{`${version.plan} · contract ${version.contract.number}, v${version.version}`}</h2>
         {version.in_force && <Badge variant="success">In force</Badge>}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <dl className="divide-y divide-border text-sm">
+        <dl className="divide-y divide-ui-line text-sm">
           <Fact label="Period">
             <Day value={version.starts_on} /> – {version.ends_on ? <Day value={version.ends_on} /> : "open-ended"}
           </Fact>
@@ -63,7 +63,7 @@ function VersionCard({ version, hidden, defaultDays }: { version: PlanVersion; h
           <Fact label="Base fee">{version.base_fee_minor === null ? "None" : formatMinor(version.base_fee_minor, version.currency)}</Fact>
           <Fact label="Signed on">{version.signed_on ? <Day value={version.signed_on} /> : "Not recorded"}</Fact>
         </dl>
-        <div className="rounded-lg border border-gray-200 p-4">
+        <div className="rounded-2xl border border-ui-line bg-ui-card p-4">
           <h3 className="mb-1 text-base font-medium">Commission</h3>
           <Commission version={version} hidden={hidden} />
         </div>

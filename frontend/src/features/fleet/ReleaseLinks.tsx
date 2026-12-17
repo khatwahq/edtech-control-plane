@@ -34,7 +34,7 @@ export function EligibilityBadge({ eligibility }: { eligibility: Client["update_
 export function AttentionNote({ attention }: { attention: Attention }) {
   if (!attention) return null;
   return (
-    <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-gray-900">
+    <p role="alert" className="rounded-xl bg-ui-bad-bg px-4 py-2.5 text-[13px] text-ui-bad">
       {ATTENTION_TEXT[attention]}
     </p>
   );
@@ -85,12 +85,12 @@ export function PinSection({ client, canManage }: { client: Client; canManage: b
   }
 
   return (
-    <section aria-labelledby="pin-heading" className="space-y-3 border-t border-border pt-4">
-      <h3 id="pin-heading" className="text-base font-semibold text-gray-900">Pinned release</h3>
-      <p className="text-xs text-gray-500">
+    <section aria-labelledby="pin-heading" className="space-y-3 border-t border-ui-line pt-4">
+      <h3 id="pin-heading" className="text-base font-semibold text-ui-ink">Pinned release</h3>
+      <p className="text-xs text-ui-ink-muted">
         The release this client is held at. Recorded only: nothing deploys or enforces it yet.
       </p>
-      <p className="text-sm text-gray-900">
+      <p className="text-sm text-ui-ink">
         {client.pinned_release_tag ? <code dir="ltr">{client.pinned_release_tag}</code> : "No pin."}
       </p>
       <AttentionNote attention={client.pin_attention} />
@@ -104,7 +104,7 @@ export function PinSection({ client, canManage }: { client: Client; canManage: b
                   ...options.map((release) => ({ value: release.id, label: `${release.tag}${release.prerelease ? " (pre-release)" : ""}` }))]} /></div>
               <Button disabled={!choice.release} onClick={() => void pin()}>Pin</Button>
             </div>
-          ) : <p className="text-xs text-gray-500">You need releases.view to choose a release.</p>}
+          ) : <p className="text-xs text-ui-ink-muted">You need releases.view to choose a release.</p>}
           {client.pinned_release && (
             <ConfirmAction
               trigger="Clear pin" title={`Clear ${client.name}'s pin?`} confirmLabel="Clear pin" success="Pin cleared."
@@ -133,15 +133,15 @@ export function InstalledSection({ server, canManage }: { server: Server; canMan
   }
 
   return (
-    <section aria-labelledby="installed-heading" className="space-y-3 border-t border-border pt-4">
-      <h3 id="installed-heading" className="text-base font-semibold text-gray-900">Installed release</h3>
-      <p className="text-xs text-gray-500">
+    <section aria-labelledby="installed-heading" className="space-y-3 border-t border-ui-line pt-4">
+      <h3 id="installed-heading" className="text-base font-semibold text-ui-ink">Installed release</h3>
+      <p className="text-xs text-ui-ink-muted">
         A manual record of what runs on this server. The panel does not check the server; it records what you enter,
         even a bad release, so the record matches reality.
       </p>
-      <p className="text-sm text-gray-900">
+      <p className="text-sm text-ui-ink">
         {server.installed_release_tag
-          ? <><code dir="ltr">{server.installed_release_tag}</code>{server.installed_recorded_at && <span className="text-gray-500"> · recorded {formatExact(server.installed_recorded_at)}</span>}</>
+          ? <><code dir="ltr">{server.installed_release_tag}</code>{server.installed_recorded_at && <span className="text-ui-ink-muted"> · recorded {formatExact(server.installed_recorded_at)}</span>}</>
           : "Not recorded."}
       </p>
       <AttentionNote attention={server.installed_attention} />
@@ -154,7 +154,7 @@ export function InstalledSection({ server, canManage }: { server: Server; canMan
                   label: `${release.tag}${release.integrity_alert ? " (integrity alert)" : release.withdrawn ? " (withdrawn)" : ""}` }))]} /></div>
               <Button disabled={!choice.release} onClick={() => void record()}>Record</Button>
             </div>
-          ) : <p className="text-xs text-gray-500">You need releases.view to choose a release.</p>}
+          ) : <p className="text-xs text-ui-ink-muted">You need releases.view to choose a release.</p>}
           {server.installed_release && (
             <ConfirmAction
               trigger="Clear record" title={`Clear ${server.label}'s installed release?`} confirmLabel="Clear record" success="Record cleared."

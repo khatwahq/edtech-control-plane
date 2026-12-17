@@ -64,7 +64,7 @@ export const StatusPills = ({
         <Button
           variant="ghost"
           size="icon"
-          className="absolute left-0 z-10 h-8 w-8 rounded-full bg-white shadow-md hover:bg-gray-100"
+          className="absolute left-0 z-10 h-8 w-8 rounded-full bg-ui-card shadow-md hover:bg-ui-sunken"
           aria-label="Scroll left"
           onClick={() => scroll("left")}
         >
@@ -75,7 +75,7 @@ export const StatusPills = ({
       <div
         ref={scrollContainerRef}
         onScroll={checkScroll}
-        className="flex items-center gap-2 overflow-x-auto scrollbar-hide scroll-smooth px-8"
+        className="flex items-center gap-2 overflow-x-auto scrollbar-hide scroll-smooth px-1 py-1"
         style={{
           scrollbarWidth: "none",
           msOverflowStyle: "none",
@@ -88,11 +88,11 @@ export const StatusPills = ({
               onClick={() => onStageChange(stage.value)}
               aria-pressed={selectedStage === stage.value}
               variant={selectedStage === stage.value ? "default" : "ghost"}
-              className={`font-normal gap-y-3 gap-x-2 ${selectedStage === stage.value ? "" : "bg-gray-100"}`}
+              className={`gap-2 rounded-xl font-normal shadow-none ${selectedStage === stage.value ? "" : "bg-ui-sunken text-ui-ink-soft hover:bg-ui-tint-primary hover:text-ui-ink"}`}
             >
               {stage.name}
-              {stage.count === undefined ? <Skeleton className="h-6 w-6 rounded-md bg-gray-200" /> : <span
-                className={`${selectedStage === stage.value ? "bg-primary-strong text-white" : "bg-gray-200 text-gray-700"} border-none rounded-md px-2 py-1 text-xs font-medium`}
+              {stage.count === undefined ? <Skeleton className="h-6 w-6 rounded-md bg-ui-line-strong" /> : <span
+                className={`${selectedStage === stage.value ? "bg-white/20 text-ui-on-primary" : "bg-ui-tint-primary text-ui-primary-ink"} border-none rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums`}
               >
                 {stage.count}
               </span>}
@@ -104,7 +104,7 @@ export const StatusPills = ({
         <Button
           variant="ghost"
           size="icon"
-          className="absolute right-0 z-10 h-8 w-8 rounded-full bg-white shadow-md hover:bg-gray-100"
+          className="absolute right-0 z-10 h-8 w-8 rounded-full bg-ui-card shadow-md hover:bg-ui-sunken"
           aria-label="Scroll right"
           onClick={() => scroll("right")}
         >

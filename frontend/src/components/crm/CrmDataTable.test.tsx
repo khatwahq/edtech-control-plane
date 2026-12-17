@@ -23,6 +23,6 @@ describe("CrmDataTable footer", () => {
     renderTable(false);
     const footer = screen.getByText("Showing 1 to 1 of 1 things").closest(".border-t");
     expect(footer).not.toHaveClass("sticky");
-    expect(footer).toHaveClass("border-t", "bg-white", "rounded-b-[8px]");
+    expect(footer).toHaveClass("border-t", "bg-ui-card", "rounded-b-2xl");
   });
 });

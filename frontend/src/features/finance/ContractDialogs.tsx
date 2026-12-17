@@ -91,23 +91,23 @@ function DefaultPreview() {
   const terms = settings.commission_terms;
   if (!terms) return <FormError message="The finance settings have no default commission terms yet. Give this version its own terms, or none." />;
   return (
-    <div className="rounded-lg border border-gray-200 bg-gray-50 p-4" aria-label="The default terms to copy" role="group">
+    <div className="rounded-2xl border border-ui-line bg-ui-sunken p-4" aria-label="The default terms to copy" role="group">
       <p className="mb-2 text-sm font-medium">The default to copy</p>
       {settings.commission === "hidden" ? (
-        <dl className="divide-y divide-border text-sm">
+        <dl className="divide-y divide-ui-line text-sm">
           <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Model</dt>
+            <dt className="text-ui-ink-muted">Model</dt>
             <dd className="col-span-2">{MODEL_TEXT[terms.model] ?? terms.model}</dd>
           </div>
           <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Rates and amounts</dt>
-            <dd className="col-span-2 break-words text-muted-foreground">the default terms (hidden: needs clients.business_metrics)</dd>
+            <dt className="text-ui-ink-muted">Rates and amounts</dt>
+            <dd className="col-span-2 break-words text-ui-ink-muted">the default terms (hidden: needs clients.business_metrics)</dd>
           </div>
         </dl>
       ) : (
         <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} />
       )}
-      {!terms.currency && <p className="mt-2 text-sm text-muted-foreground">Its amounts take this version's currency.</p>}
+      {!terms.currency && <p className="mt-2 text-sm text-ui-ink-muted">Its amounts take this version's currency.</p>}
     </div>
   );
 }
@@ -214,14 +214,14 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
       {errorFor("commission")}
       {draft.commission === "settings" && <DefaultPreview />}
       {draft.commission === "custom" && (
-        <fieldset className="grid gap-4 rounded-lg border border-gray-200 p-4">
+        <fieldset className="grid gap-4 rounded-2xl border border-ui-line bg-ui-card p-4">
           <legend className="px-1 text-sm font-medium">This version's commission terms</legend>
           <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} />
-          <p className="text-sm text-muted-foreground">Amounts are in the version's currency, on the month's paid orders.</p>
+          <p className="text-sm text-ui-ink-muted">Amounts are in the version's currency, on the month's paid orders.</p>
         </fieldset>
       )}
       {draft.commission === "none" && (
-        <p className="text-sm text-muted-foreground">Without commission terms, this version gives no commission line.</p>
+        <p className="text-sm text-ui-ink-muted">Without commission terms, this version gives no commission line.</p>
       )}
       <FormError message={error && !Object.keys(fields).length ? financeErrorText(error) : null} />
       <DialogFooter>

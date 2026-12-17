@@ -41,9 +41,9 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
   useEffect(() => () => clearTimeout(timer.current), []);
 
   return (
-    <div className={cn("flex items-center justify-between space-x-2", className)}>
-      <div className="flex space-x-2 w-full flex-1">
-        <form className="flex max-w-sm w-full" onSubmit={(event) => {
+    <div className={cn("flex flex-wrap items-center justify-between gap-2", className)}>
+      <div className="flex w-full min-w-0 flex-wrap gap-2 sm:w-auto sm:flex-1">
+        <form className="flex w-full min-w-56 max-w-sm flex-1 basis-60" onSubmit={(event) => {
           event.preventDefault();
           clearTimeout(timer.current);
           if (text.trim() !== value) send(text.trim());
@@ -54,14 +54,14 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
               setText(next);
               clearTimeout(timer.current);
               if (next.trim() !== value && (searchAsYouType?.(next) ?? true)) timer.current = setTimeout(() => send(next.trim()), 300);
-            }} className={cn("rounded-r-none bg-white", controlHeight)} />
+            }} className={cn("rounded-r-none", controlHeight)} />
           <Button type="submit" aria-label="Search" className={cn("rounded-l-none", controlHeight)} disabled={text.trim() === value}>
             <Search className="h-4 w-4" />
           </Button>
         </form>
         {filter}
       </div>
-      {actions && <div className="space-x-2 flex">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }

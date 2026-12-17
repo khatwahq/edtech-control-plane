@@ -108,7 +108,7 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
   const more = Boolean(invoices.currentData?.more || payments.currentData?.more);
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-ui-ink-muted">
         {readsInvoices && readsPayments
           ? "Issued invoices, credit notes, voids, payments, refunds and reversals, newest first. No running balance: payments are not linked to invoices."
           : readsInvoices
@@ -117,7 +117,7 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
       </p>
       <div className="overflow-x-auto">
         <Table aria-label="Transactions">
-          <TableHeader>
+          <TableHeader className="bg-ui-sunken">
             <TableRow>
               <TableHead>Date</TableHead><TableHead>Kind</TableHead><TableHead>Reference</TableHead>
               <TableHead className="text-right">Amount</TableHead><TableHead><span className="sr-only">Open</span></TableHead>
@@ -129,11 +129,11 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
                 <TableCell className="whitespace-nowrap"><Day value={entry.day} /></TableCell>
                 <TableCell><Badge variant={KIND_BADGE[entry.kind]}>{KIND_TEXT[entry.kind]}</Badge></TableCell>
                 <TableCell className="break-all">{entry.reference}</TableCell>
-                <TableCell className={entry.amount === null ? "whitespace-nowrap text-right text-muted-foreground" : "whitespace-nowrap text-right tabular-nums"}>
+                <TableCell className={entry.amount === null ? "whitespace-nowrap text-right text-ui-ink-muted" : "whitespace-nowrap text-right tabular-nums"}>
                   {amountText(entry)}
                 </TableCell>
                 <TableCell>
-                  <Link to={entry.to} className="whitespace-nowrap text-sm font-medium text-primary hover:underline">
+                  <Link to={entry.to} className="whitespace-nowrap text-sm font-medium text-ui-primary-ink hover:underline">
                     {entry.kind === "invoice" || entry.kind === "void" || entry.kind === "credit_note" ? "Open invoice" : "Open payment"}
                   </Link>
                 </TableCell>
@@ -142,7 +142,7 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
           </TableBody>
         </Table>
       </div>
-      {more && <p className="text-sm text-muted-foreground">The newest 200 invoices and 200 payments are included.</p>}
+      {more && <p className="text-sm text-ui-ink-muted">The newest 200 invoices and 200 payments are included.</p>}
     </div>
   );
 }

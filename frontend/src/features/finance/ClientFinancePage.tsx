@@ -43,23 +43,23 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
   const current = versionOn(contract, today);
   const headingId = `contract-${contract.id}`;
   return (
-    <section aria-labelledby={headingId} className="border border-border p-5 rounded-lg w-full shadow-md bg-white space-y-4">
+    <section aria-labelledby={headingId} className="w-full space-y-4 rounded-2xl border border-ui-line bg-ui-card p-5">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id={headingId} className="text-2xl font-medium">{`Contract ${contract.number}`}</h2>
         <Badge variant={STATE_BADGE[state]}>{STATE_TEXT[state]}</Badge>
-        <span className="text-sm text-gray-600">
+        <span className="text-sm text-ui-ink-soft">
           <Day value={firstStart(contract)} /> – {contract.ends_on ? <Day value={contract.ends_on} /> : "open-ended"}
         </span>
         {canManage && !contract.ends_on && <div className="ms-auto"><NewVersionDialog contract={contract} /></div>}
       </div>
       {contract.ends_on && (
-        <p role="note" className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
+        <p role="note" className="rounded-xl bg-ui-tint-primary px-4 py-2.5 text-[13px] text-ui-ink">
           Ended on <Day value={contract.ends_on} />{contract.end_reason ? `: ${contract.end_reason}` : "."}
         </p>
       )}
       <div className="overflow-x-auto">
         <Table aria-label={`Versions of contract ${contract.number}`}>
-          <TableHeader>
+          <TableHeader className="bg-ui-sunken">
             <TableRow>
               <TableHead>Version</TableHead><TableHead>From</TableHead><TableHead>Until</TableHead><TableHead>Plan</TableHead>
               <TableHead>Base fee</TableHead><TableHead>Commission</TableHead><TableHead>Signed on</TableHead>
@@ -91,23 +91,23 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
         </Table>
       </div>
       {current && (
-        <div className="rounded-lg border border-gray-200 p-4">
+        <div className="rounded-2xl border border-ui-line bg-ui-card p-4">
           <h3 className="mb-1 text-base font-medium">{`Commission terms of v${current.version}`}</h3>
           {current.commission_terms && hidden ? (
             <p className="text-sm">
               {MODEL_TEXT[current.commission_terms.model] ?? current.commission_terms.model}
-              <span className="text-muted-foreground"> · commission: hidden (its rates and amounts need clients.business_metrics)</span>
+              <span className="text-ui-ink-muted"> · commission: hidden (its rates and amounts need clients.business_metrics)</span>
             </p>
           ) : current.commission_terms ? (
             <>
               <TermsSummary terms={fullTerms(current.commission_terms)!} currency={current.commission_terms.currency} />
               {!current.commission_terms.has_rate && (
-                <p className="mt-2 text-sm text-muted-foreground">
+                <p className="mt-2 text-sm text-ui-ink-muted">
                   A number this model needs is not set, so this version gives no commission line. Record a new version with it.
                 </p>
               )}
             </>
-          ) : <p className="text-sm text-muted-foreground">None: this version gives no commission line.</p>}
+          ) : <p className="text-sm text-ui-ink-muted">None: this version gives no commission line.</p>}
         </div>
       )}
     </section>
@@ -208,55 +208,55 @@ export function ClientFinancePage() {
 
   return (
     <section className="container my-5 min-w-0 space-y-5">
-      <Link to="/finance/contracts" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+      <Link to="/finance/contracts" className="inline-flex items-center gap-1 text-sm font-medium text-ui-primary-ink hover:underline">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />All contracts
       </Link>
       <PageHeader title={name ? `${name}: finance` : "Client finance"} />
       <div className="flex flex-wrap items-center gap-4">
         {readsClient && (
-          <Link to={`/clients?client=${encodeURIComponent(clientId)}`} className="text-sm font-medium text-primary hover:underline">Client page</Link>
+          <Link to={`/clients?client=${encodeURIComponent(clientId)}`} className="text-sm font-medium text-ui-primary-ink hover:underline">Client page</Link>
         )}
         {hasPermission(me, "clients.business_metrics") && (
-          <Link to={businessPath(clientId)} className="text-sm font-medium text-primary hover:underline">Business numbers</Link>
+          <Link to={businessPath(clientId)} className="text-sm font-medium text-ui-primary-ink hover:underline">Business numbers</Link>
         )}
       </div>
       <Tabs value={tab} onValueChange={choose}>
         {/* seven tabs: on a phone they wrap onto a second line rather than run off the screen */}
-        <TabsList aria-label="Finance sections" className={cn(DETAIL_TAB_LIST, "h-auto flex-wrap gap-x-5 gap-y-3 space-x-0")}>
-          {tabs.map((item) => <TabsTrigger key={item.value} value={item.value} className={DETAIL_TAB}>{item.label}</TabsTrigger>)}
+        <TabsList aria-label="Finance sections" className={cn(DETAIL_TAB_LIST, "h-auto flex-nowrap gap-x-5 space-x-0 overflow-x-auto border-b border-solid border-ui-line text-ui-ink-muted after:hidden")}>
+          {tabs.map((item) => <TabsTrigger key={item.value} value={item.value} className={cn(DETAIL_TAB, "shrink-0 whitespace-nowrap border-b-2 border-transparent text-ui-ink-muted hover:text-ui-ink data-[state=active]:border-ui-primary data-[state=active]:text-ui-primary-ink data-[state=active]:after:hidden")}>{item.label}</TabsTrigger>)}
         </TabsList>
         {readsFinance && (
-          <TabsContent value="contract" className="bg-white rounded-lg p-6">
+          <TabsContent value="contract" className="rounded-2xl border border-ui-line bg-ui-card p-6">
             <ContractTab clientId={clientId} name={name} canManage={canManage} />
           </TabsContent>
         )}
         {reads.plan && (
-          <TabsContent value="plan" className="bg-white rounded-lg p-6">
+          <TabsContent value="plan" className="rounded-2xl border border-ui-line bg-ui-card p-6">
             <PlanTab clientId={clientId} />
           </TabsContent>
         )}
         {reads.servers && (
-          <TabsContent value="servers" className="bg-white rounded-lg p-6">
+          <TabsContent value="servers" className="rounded-2xl border border-ui-line bg-ui-card p-6">
             <ServersTab clientId={clientId} />
           </TabsContent>
         )}
         {reads.releases && (
-          <TabsContent value="releases" className="bg-white rounded-lg p-6">
+          <TabsContent value="releases" className="rounded-2xl border border-ui-line bg-ui-card p-6">
             <ReleasesTab clientId={clientId} readsServers={readsServers} readsRunning={readsServers || readsReleases} readsDeployments={readsDeployments} />
           </TabsContent>
         )}
         {reads.transactions && (
-          <TabsContent value="transactions" className="bg-white rounded-lg p-6">
+          <TabsContent value="transactions" className="rounded-2xl border border-ui-line bg-ui-card p-6">
             <TransactionsTab clientId={clientId} readsInvoices={readsFinance} readsPayments={readsPayments} />
           </TabsContent>
         )}
         {readsFinance && (
-          <TabsContent value="invoices" className="bg-white rounded-lg p-6">
+          <TabsContent value="invoices" className="rounded-2xl border border-ui-line bg-ui-card p-6">
             <InvoicesTab clientId={clientId} canManage={canManage} />
           </TabsContent>
         )}
         {readsPayments && (
-          <TabsContent value="payments" className="bg-white rounded-lg p-6">
+          <TabsContent value="payments" className="rounded-2xl border border-ui-line bg-ui-card p-6">
             <PaymentsTab clientId={clientId} canRecord={canRecord} currency={currency} />
           </TabsContent>
         )}

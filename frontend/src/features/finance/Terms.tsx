@@ -43,9 +43,9 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel 
         ]} />
       <FormError message={errors.model} />
       {uses.bands && (
-        <fieldset className="grid gap-3 rounded-lg border border-gray-200 p-4">
+        <fieldset className="grid gap-3 rounded-2xl border border-ui-line bg-ui-card p-4">
           <legend className="px-1 text-sm font-medium">Student bands</legend>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-ui-ink-muted">
             From each student count, the whole month's paid orders at that rate. Leave a rate empty when it is negotiated per
             contract.
           </p>
@@ -113,8 +113,8 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
+      <dt className="text-ui-ink-muted">{label}</dt>
+      <dd className="col-span-2 break-words text-ui-ink">{children}</dd>
     </div>
   );
 }
@@ -126,15 +126,15 @@ export function TermsSummary({ terms, currency }: {
   currency: string | null;
 }) {
   const uses = modelUses(terms.model);
-  const notSet = <span className="text-muted-foreground">Not set</span>;
+  const notSet = <span className="text-ui-ink-muted">Not set</span>;
   return (
-    <dl className="divide-y divide-border text-sm">
+    <dl className="divide-y divide-ui-line text-sm">
       <Row label="Model">{MODEL_TEXT[terms.model] ?? terms.model}</Row>
       {uses.bands && (
         <Row label="Student bands">
           {terms.bands?.length ? (
             <Table aria-label="Student bands" className="w-auto">
-              <TableHeader><TableRow><TableHead>From students</TableHead><TableHead>Rate</TableHead></TableRow></TableHeader>
+              <TableHeader className="bg-ui-sunken"><TableRow><TableHead>From students</TableHead><TableHead>Rate</TableHead></TableRow></TableHeader>
               <TableBody>
                 {terms.bands.map((band) => (
                   <TableRow key={band.from_students}>
