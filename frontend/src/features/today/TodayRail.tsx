@@ -40,7 +40,7 @@ export function TodayRail({ sections, items, now, fleet, figures }: {
         <section aria-labelledby="rail-fleet" className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between">
             <h2 id="rail-fleet" className="m-0 text-section font-semibold text-t1"><Link to="/servers" className="hover:underline">{t("today.rail.fleet")}</Link></h2>
-            <span className={cn("text-meta", figures.tone === "success" ? "text-success" : figures.tone === "warning" ? "text-warning" : "text-danger")}>
+            <span className={cn("text-meta", figures.tone === "success" ? "text-positive" : figures.tone === "warning" ? "text-t2" : "text-danger")}>
               <Msg text={tc("today.rail.fleetUp", figures.total)} values={{ ratio: <Num>{figures.up} / {figures.total}</Num> }} />
             </span>
           </div>
