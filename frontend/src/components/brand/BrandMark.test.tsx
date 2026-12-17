@@ -1,17 +1,28 @@
 import { render, screen } from "@testing-library/react";
 
 import { PreferencesContext } from "@/i18n/context";
-import { usePreferences } from "@/i18n";
-import { PRODUCT_LABEL } from "@/lib/brand";
+import { translate, usePreferences } from "@/i18n";
 
 import { BrandMark } from "./BrandMark";
 
 describe("BrandMark", () => {
-  it("shows the wordmark, named by the label from the single constant", () => {
+  it("shows the wordmark with its English name", () => {
     render(<BrandMark />);
-    const mark = screen.getByRole("img", { name: PRODUCT_LABEL });
+    const mark = screen.getByRole("img", { name: "Khatwa" });
     expect(mark.getAttribute("src")).toContain("khatwa-wordmark-carbon");
-    expect(PRODUCT_LABEL).toBe("Khatwa Control");
+  });
+
+  it("uses the Arabic wordmark name in the sidebar", () => {
+    function Arabic({ children }: { children: React.ReactNode }) {
+      const base = usePreferences();
+      return (
+        <PreferencesContext.Provider value={{ ...base, language: "ar", dir: "rtl", t: (key, params) => translate("ar", key, params) }}>
+          {children}
+        </PreferencesContext.Provider>
+      );
+    }
+    render(<Arabic><BrandMark sidebar /></Arabic>);
+    expect(screen.getByRole("img", { name: "خطوة" })).toHaveAttribute("src", expect.stringContaining("khatwa-wordmark-carbon"));
   });
 
   it("shows the k symbol alone, decorative, when the label is off (a collapsed sidebar, a narrow header)", () => {

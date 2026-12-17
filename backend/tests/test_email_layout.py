@@ -167,7 +167,20 @@ def test_a_staff_mail_has_the_blue_k_tile_and_a_carbon_button(panel):
     assert f'bgcolor="{layout.BLUE}"' in html and html.count(f'bgcolor="{layout.BLUE}"') == 1
 
 
+def _is_blue_family(hex_colour: str) -> bool:
+    rgb = hex_colour[:3] if len(hex_colour) in (3, 4) else hex_colour[:6]
+    if len(rgb) == 3:
+        rgb = "".join(channel * 2 for channel in rgb)
+    red, green, blue = (int(rgb[i : i + 2], 16) for i in (0, 2, 4))
+    return blue > red + 24 and blue > green + 8
+
+
 def test_a_document_is_monochrome_with_no_khatwa_blue():
     rows = [("Fee", "EGP 1.00"), ("Total", "EGP 1.00")]
     html = layout.document_html("Invoice", [("From", "Acme")], rows, "Pay.", sender="Acme")
-    assert 'class="mail-mono"' in html and layout.BLUE not in html and layout.BLUE_TEXT not in html
+    assert 'class="mail-mono"' in html
+    lower_html = html.lower()
+    banned = ("1476ef", "1164cb", "e1edfc", "cfe2fb", "b4d3f9", "f1f7fe", "e4eefc", "1e3a63", "2f5c9c")
+    assert not {colour for colour in banned if f"#{colour}" in lower_html}
+    hex_colours = re.findall(r"#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b", lower_html)
+    assert not {colour for colour in hex_colours if _is_blue_family(colour)}

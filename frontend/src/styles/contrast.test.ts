@@ -298,9 +298,11 @@ describe("exempt colours are never used as text or as a control boundary", () =>
   });
 
   it("finds no raw Electric Blue used as text (it is 4.31:1 on white): text uses primary-text", () => {
+    const rawBlueTextClass = /(?<![-\w])text-(?:(?:primary|brand-light)(?![-\w])|\[#1476ef\]|\[var\(--color-primary\)\])/i;
+    const rawBlueTextColor = /(?<![-\w])color["']?\s*:\s*["'`]?var\(\s*--color-primary\s*\)/i;
     const hits = Object.entries(sources)
       .filter(([file]) => !file.endsWith(".test.ts") && !file.endsWith(".test.tsx"))
-      .filter(([, text]) => /(?<![-\w])(?:[a-z-]+:)*text-primary(?![-\w])/.test(text))
+      .filter(([, text]) => rawBlueTextClass.test(text) || rawBlueTextColor.test(text))
       .map(([file]) => file);
     expect(hits).toEqual([]);
   });

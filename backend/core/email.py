@@ -23,6 +23,7 @@ PAGE = "#f4f5f7"
 HEADER = "#f1f7fe"
 PANEL = "#f4f5f7"
 TINT = "#e4eefc"
+MONO_TINT = "#eceef1"
 LINE = "#dde2ea"
 INK = "#101217"
 MUTED = "#4b5160"
@@ -30,22 +31,28 @@ FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 RTL_FONT = "-apple-system,'Segoe UI',Roboto,'Noto Sans Arabic',Tahoma,Helvetica,Arial,sans-serif"
 
 # Inline colors are the fallback. Clients that honor the media query get explicit foreground/background pairs.
-_DARK = """
-@media (prefers-color-scheme: dark) {
+_DARK_COMMON = """
   .mail-page { background-color:#0e0e10 !important; }
   .mail-card, .mail-body { background-color:#171a21 !important; }
   .mail-card { box-shadow:none !important; }
   .mail-header, .mail-panel { background-color:#1f232c !important; }
-  .mail-pill, .mail-tile, .mail-total { background-color:#1e3a63 !important; color:#cfe3ff !important; }
   .mail-ink { color:#f2f4f7 !important; }
   .mail-muted { color:#b8bfcc !important; }
   .mail-rule { border-color:#343b49 !important; }
   .mail-primary, .mail-mono { background-color:#edeff3 !important; color:#101217 !important; }
   .mail-primary a { color:#101217 !important; }
+"""
+_DARK_STAFF = """
+  .mail-pill, .mail-tile, .mail-total { background-color:#1e3a63 !important; color:#cfe3ff !important; }
   .mail-pixel-1 { background-color:#1b2a42 !important; }
   .mail-pixel-2 { background-color:#23406b !important; }
   .mail-pixel-3 { background-color:#2f5c9c !important; }
-}
+"""
+_DARK_MONO = """
+  .mail-pill, .mail-tile, .mail-total { background-color:#30343c !important; color:#f2f4f7 !important; }
+  .mail-pixel-1 { background-color:#292d35 !important; }
+  .mail-pixel-2 { background-color:#373c46 !important; }
+  .mail-pixel-3 { background-color:#484e59 !important; }
 """
 _MOBILE = """
 @media (max-width: 480px) {
@@ -78,6 +85,7 @@ _PIXELS = (
     "1..2..2..11233..",
 )
 _PIXEL_COLORS = {"1": "#e1edfc", "2": "#cfe2fb", "3": "#b4d3f9"}
+_MONO_PIXEL_COLORS = {"1": "#eceef1", "2": "#dcdfe4", "3": "#c3c7ce"}
 
 
 def direction(lang: str) -> str:
@@ -98,7 +106,8 @@ def _mark(name: str, *, mono: bool) -> str:
     )
 
 
-def _pixels(dir_: str) -> str:
+def _pixels(dir_: str, *, mono: bool) -> str:
+    palette = _MONO_PIXEL_COLORS if mono else _PIXEL_COLORS
     rows = []
     for row in _PIXELS:
         cells = []
@@ -106,7 +115,7 @@ def _pixels(dir_: str) -> str:
             if shade == ".":
                 cells.append('<td height="10" style="font-size:0;line-height:0">&nbsp;</td>')
                 continue
-            color = _PIXEL_COLORS[shade]
+            color = palette[shade]
             cells.append(
                 f'<td class="mail-pixel-{shade}" bgcolor="{color}" height="10" '
                 f'style="background-color:{color};font-size:0;line-height:0">&nbsp;</td>'
@@ -130,6 +139,9 @@ def layout(
     mono: bool = False,
 ) -> str:
     """Wrap HTML built here. All other fields are plain text. `mono` leaves the Khatwa blue out (documents)."""
+    header = PAGE if mono else HEADER
+    tint = MONO_TINT if mono else TINT
+    dark_palette = _DARK_MONO if mono else _DARK_STAFF
     dir_ = direction(lang)
     align = "right" if dir_ == "rtl" else "left"
     font = RTL_FONT if dir_ == "rtl" else FONT
@@ -151,7 +163,8 @@ def layout(
         f'<!DOCTYPE html><html lang="{escape(lang)}" dir="{dir_}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">'
-        f"<title>{escape(title)}</title><style>{_DARK}{_MOBILE}</style></head>"
+        f"<title>{escape(title)}</title><style>"
+        f"@media (prefers-color-scheme: dark) {{{_DARK_COMMON}{dark_palette}}}{_MOBILE}</style></head>"
         f'<body class="mail-page" style="margin:0;padding:0;background-color:{PAGE};color:{INK};font-family:{font};'
         f'font-size:15px;line-height:1.45;direction:{dir_};text-align:{align}">'
         f'<table {_TABLE} class="mail-page" width="100%" bgcolor="{PAGE}" style="background-color:{PAGE}">'
@@ -160,15 +173,15 @@ def layout(
         f'<table {_TABLE} class="mail-card" width="100%" align="center" dir="{dir_}" bgcolor="{WHITE}" '
         f'style="width:100%;max-width:610px;background-color:{WHITE};border-radius:16px;'
         f'box-shadow:0 10px 24px #10121726;font-family:{font};text-align:{align}">'
-        f'<tr><td class="mail-header" bgcolor="{HEADER}" style="background-color:{HEADER};'
+        f'<tr><td class="mail-header" bgcolor="{header}" style="background-color:{header};'
         'border-radius:16px 16px 0 0">'
         f'<table {_TABLE} width="100%" dir="{dir_}"><tr>'
         f'<td style="padding:{mark_padding}">{_mark(name, mono=mono)}</td>'
-        f'<td class="mail-accent" width="35%" valign="top">{_pixels(dir_)}</td></tr></table></td></tr>'
+        f'<td class="mail-accent" width="35%" valign="top">{_pixels(dir_, mono=mono)}</td></tr></table></td></tr>'
         f'<tr><td class="mail-body" bgcolor="{WHITE}" style="padding:24px 5.35% 34px;'
         f'background-color:{WHITE};border-radius:0 0 16px 16px">'
         f'<table {_TABLE} width="100%" dir="{dir_}"><tr><td>'
-        f'<table {_TABLE}><tr><td class="mail-pill" bgcolor="{TINT}" style="background-color:{TINT};color:{INK};'
+        f'<table {_TABLE}><tr><td class="mail-pill" bgcolor="{tint}" style="background-color:{tint};color:{INK};'
         "border-radius:7px;padding:5px 14px;font-size:12px;line-height:16px;font-weight:bold;"
         f'letter-spacing:2px">{escape(kind.upper())}</td></tr></table>'
         f'<h1 class="mail-title mail-ink" style="margin:19px 0 0;color:{INK};font-size:33px;line-height:1.12;'
@@ -212,10 +225,11 @@ def _panel_link(line: str) -> tuple[str, str] | None:
     return (label or "Open the link", url)
 
 
-def _tile(icon: str, size: int, *, accent: str) -> str:
+def _tile(icon: str, size: int, *, mono: bool = False) -> str:
+    tint, accent = (MONO_TINT, INK) if mono else (TINT, BLUE_TEXT)
     return (
         f'<table {_TABLE} aria-hidden="true"><tr><td class="mail-tile" width="{size}" height="{size}" '
-        f'bgcolor="{TINT}" align="center" style="background-color:{TINT};border-radius:9px;color:{accent};'
+        f'bgcolor="{tint}" align="center" style="background-color:{tint};border-radius:9px;color:{accent};'
         f'font-size:{24 if size >= 44 else 20}px;line-height:{size}px;font-weight:bold">{icon}</td></tr></table>'
     )
 
@@ -224,14 +238,13 @@ def _note(text: str, icon: str, *, detail: str = "", lang: str = "en", mono: boo
     border_side = "right" if direction(lang) == "rtl" else "left"
     tile_gap = "padding-left" if border_side == "right" else "padding-right"
     tile_size = 46 if detail else 56
-    accent = INK if mono else BLUE_TEXT
     lines = f'<div class="mail-ink" style="color:{INK};{_WRAP}">{escape(text)}</div>'
     if detail:
         lines += f'<div class="mail-muted" style="color:{MUTED};font-size:14px;{_WRAP}">{escape(detail)}</div>'
     return (
         f'<table {_TABLE} width="100%" style="margin:28px 0 24px">'
         f'<tr><td class="mail-rule" style="border-top:1px solid {LINE};padding-top:22px">'
-        f'<table {_TABLE}><tr><td style="{tile_gap}:18px">{_tile(icon, tile_size, accent=accent)}</td>'
+        f'<table {_TABLE}><tr><td style="{tile_gap}:18px">{_tile(icon, tile_size, mono=mono)}</td>'
         f'<td class="mail-rule" style="border-{border_side}:1px solid {LINE};padding:5px 0;'
         f'padding-{border_side}:19px;font-size:17px">{lines}</td></tr></table></td></tr></table>'
     )
@@ -245,7 +258,7 @@ def _access_details(email: str, expires_in: str) -> str:
         line = f"border-top:1px solid {LINE};" if index else ""
         rows.append(
             f'<tr><td class="mail-detail-icon mail-rule" width="34" style="{line}padding:8px 0">'
-            f"{_tile(icon, 34, accent=BLUE_TEXT)}</td>"
+            f"{_tile(icon, 34)}</td>"
             f'<td class="mail-detail-label mail-muted mail-rule" width="29%" style="{line}padding:8px 8px 8px 14px;'
             f'color:{MUTED};font-weight:bold;{_WRAP}">{escape(label)}</td>'
             f'<td class="mail-detail-value mail-ink mail-rule" style="{line}padding:8px 0;color:{INK};font-size:17px;'
@@ -338,14 +351,15 @@ def rows_html(
     start_radius, end_radius = ("0 7px 7px 0", "7px 0 0 7px") if rtl else ("7px 0 0 7px", "0 7px 7px 0")
     is_arabic = lang.split("-")[0].lower() == "ar"
     item, amount = ("البند", "المبلغ") if is_arabic else ("Item", "Amount")
+    tint = MONO_TINT if mono else TINT
 
     def bar(label: str, value: str, *, total: bool = False) -> str:
         cls, color = ("mail-total", INK if mono else BLUE_TEXT) if total else ("mail-panel mail-muted", MUTED)
         size, padding = (19, 10) if total else (14, 5)
-        style = f"background-color:{TINT};color:{color};font-weight:bold;font-size:{size}px;padding:{padding}px 13px;"
+        style = f"background-color:{tint};color:{color};font-weight:bold;font-size:{size}px;padding:{padding}px 13px;"
         return (
-            f'<tr><td class="{cls}" bgcolor="{TINT}" style="{style}border-radius:{start_radius};{_WRAP}">'
-            f'{escape(label)}</td><td class="mail-amount {cls}" width="34%" bgcolor="{TINT}" '
+            f'<tr><td class="{cls}" bgcolor="{tint}" style="{style}border-radius:{start_radius};{_WRAP}">'
+            f'{escape(label)}</td><td class="mail-amount {cls}" width="34%" bgcolor="{tint}" '
             f'style="{style}border-radius:{end_radius};text-align:{end};{_WRAP}">'
             f'<span dir="{"ltr" if total else direction(lang)}">{escape(value)}</span></td></tr>'
         )

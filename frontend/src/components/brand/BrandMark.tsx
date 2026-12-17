@@ -4,8 +4,7 @@ import symbolCarbon from "@/assets/brand/khatwa-k-carbon.svg";
 import symbolWhite from "@/assets/brand/khatwa-k-white.svg";
 import wordmarkCarbon from "@/assets/brand/khatwa-wordmark-carbon.svg";
 import wordmarkWhite from "@/assets/brand/khatwa-wordmark-white.svg";
-import { usePreferences } from "@/i18n";
-import { PRODUCT_LABEL } from "@/lib/brand";
+import { usePreferences, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 // Clear space around the whole mark is at least 25% of the symbol height (docs/BRAND.md): the padding is derived from
@@ -36,23 +35,23 @@ export interface BrandMarkProps extends VariantProps<typeof markStyles> {
  * goes through this component. The variant is chosen by the theme (white in dark mode, or on a coloured panel), never by
  * a CSS filter. The shell writes no brand colour.
  *
- * The wordmark is an image named PRODUCT_LABEL; the symbol alone is decorative (empty alt), so a link around it needs its
- * own label. The label comes from the single PRODUCT_LABEL constant.
+ * The wordmark has a localized name. The symbol alone is decorative (empty alt), so a link around it needs its own label.
  */
 export function BrandMark({ size, className, sidebar, showLabel = true, light }: BrandMarkProps) {
   const { theme } = usePreferences();
+  const { t } = useT();
   const white = light || theme === "dark";
   const symbol = showLabel ? null : (white ? symbolWhite : symbolCarbon);
   if (sidebar) {
     return symbol
       ? <img src={symbol} alt="" aria-hidden="true" className={cn("size-5 shrink-0", className)} />
-      : <img src={white ? wordmarkWhite : wordmarkCarbon} alt={PRODUCT_LABEL} className={cn("h-[18px] w-auto shrink-0", className)} />;
+      : <img src={white ? wordmarkWhite : wordmarkCarbon} alt={t("brand.wordmark")} className={cn("h-[18px] w-auto shrink-0", className)} />;
   }
   return (
     <span className={cn(markStyles({ size }), className)}>
       {symbol
         ? <img src={symbol} alt="" aria-hidden="true" className="h-(--brand-symbol) w-auto shrink-0" />
-        : <img src={white ? wordmarkWhite : wordmarkCarbon} alt={PRODUCT_LABEL} className="h-(--brand-symbol) w-auto shrink-0" />}
+        : <img src={white ? wordmarkWhite : wordmarkCarbon} alt={t("brand.wordmark")} className="h-(--brand-symbol) w-auto shrink-0" />}
     </span>
   );
 }
