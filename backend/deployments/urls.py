@@ -16,6 +16,8 @@ urlpatterns = [
     path("features/files/<uuid:pk>/deliver/", views.FileDeliverView.as_view(), name="features-file-deliver"),
     # the suspension's state (PR 3i): the actions are features' clients/<id>/suspend/ and unsuspend/
     path("clients/<uuid:pk>/suspension/", views.ClientSuspensionView.as_view(), name="client-suspension"),
+    # the client's stage: the live gate's checks and uat -> live (refused while the gate is not met: today always, P10)
+    path("clients/<uuid:pk>/go-live/", views.ClientGoLiveView.as_view(), name="client-go-live"),
     # GAP 4, prepare a new server (Owners only): no route returns a private key, stdin or an unscrubbed line
     path("servers/<uuid:pk>/prepare/", prepare_views.PrepareView.as_view(), name="server-prepare"),
     path(

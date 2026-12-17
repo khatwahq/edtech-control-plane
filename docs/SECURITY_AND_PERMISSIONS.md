@@ -797,7 +797,7 @@ step-up. `servers.manage` alone cannot change either field after `planned` (403 
 
 The catalog v0's `clients.edit`/`create`/`archive`, `contacts.*` and `servers.decommission` are covered for now by
 `clients.manage` and `servers.manage` (decommissioning is a status change); `clients.go_live` (uat -> live) is not
-built: no endpoint writes `stage`. A client's contacts are personal data: they are shown with the client's permissions
+registered: the transition is built behind `clients.manage` and stays refused until P10 (§6.2zd). A client's contacts are personal data: they are shown with the client's permissions
 and never written to the audit log, which keeps only ids and the names of changed fields.
 
 ### 6.2b As built in phase 2 PR 2b (releases: polling, record only)
@@ -1015,7 +1015,7 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
 | Action | Who | Server checks |
 | --- | --- | --- |
 | read it (`GET /api/clients/<id>/`, the detail only; never the list or `/choices/`) | `clients.view` or `clients.manage` (whoever reads the client record) | the client found through `for_user` |
-| set or clear it (`POST /api/clients/`, `PATCH /api/clients/<id>/`, the client's existing update path) | `clients.manage`; no step-up (client updates need none) | the client's version (428 `version_required`, 409 `stale_version`); the form: scheme exactly `https`, host exactly `chat.whatsapp.com`, no user, port, query or fragment, one invite code of 20 to 24 letters and digits as the whole path, at most 64 characters, trimmed; empty or null clears it (400 `invalid` on the field otherwise; the error never repeats the value) |
+| set or clear it (`POST /api/clients/`, `PATCH /api/clients/<id>/`, the client's existing update path) | `clients.manage`; no step-up (client updates need none) | the client's version (428 `version_required`, 409 `stale_version`); a paste (at most 200 characters) is first normalised (`fleet.validators.normalise_support_whatsapp_url`): trimmed, an optional `https://` (any case), the host `chat.whatsapp.com` (any case), the code, one optional `/`, and a query or fragment of printable ASCII (WhatsApp's `?mode=gi_t`) dropped; the stored form is then checked as before: scheme exactly `https`, host exactly `chat.whatsapp.com`, no user, port, query or fragment, one invite code of 20 to 24 letters and digits as the whole path; empty or null clears it (400 `invalid` on the field otherwise; the error never repeats the value). Only the canonical link is stored |
 
 - **Audit:** `clients.created` / `clients.updated` list the field name and add `support_whatsapp: "set"` or
   `"cleared"`. The link itself is never in the audit log, a log line, an error message or a Celery argument.
@@ -1620,6 +1620,26 @@ No new permission. One new step-up purpose: **`releases.accept_rebuild`**. Migra
   is not mirrored until an Owner accepts the pending rebuild (or the platform supersedes it), and the next run then
   mirrors it as usual and resolves the warning. Two clients changed with no pending rebuild stay critical (#101's
   rule). *Built pending the Supervisor's confirmation.*
+
+### 6.2zd As built: the client's stage and the live gate (Go live; the transition stays refused until P10)
+
+`deployments.golive` holds the live gate's ONE check list (`live_gate`): the client page reads it and the transition runs
+it again under the client's lock. Checks: `stage_uat`; `may_receive_updates` (`fleet.update_eligibility`);
+`server_running` (a server of the client in service runs a recorded release); `offsite_backup` (every server in
+service has an ok off-site copy in the last 48 hours, monitoring's `backup.offsite` limit); `uat_signoff` (**fails**:
+the panel cannot record a sign-off yet); `image_integrity` (**fails**: P10, closed in code like `live_gate_closed`).
+The two server checks read through `for_user` with the person's server read permission: without one they fail.
+No new permission key. One new step-up purpose: **`clients.go_live`**.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the stage and the checks (`GET /api/clients/<id>/go-live/`) | a client reader | through `for_user`; each check's key, label, pass or fail and reason; `back_to_uat` (never allowed) |
+| `uat -> live` (`POST /api/clients/<id>/go-live/`, `version`, `confirm` = the slug) | `clients.manage` and a client reader, + step-up `clients.go_live` | the actor locked; the client locked through `for_user`; the version (428 / 409 `stale_version`); `already_live`; the slug typed (`confirmation_mismatch`); every check (409 `live_gate_not_met`, with `failing`); then `stage = live`, the version bumped, `client.went_live` (`previous_stage`, `checks`) and every Owner told at commit. Refusals for security reasons and `live_gate_not_met` are audited |
+
+- `clients.manage` until the catalog v0's dangerous `clients.go_live` key is registered (an owner decision, with PR
+  3j): the transition cannot pass while P10 is closed, so no live write is possible before that decision.
+- **Back to UAT** is not offered: "nothing sets it back from `live`" (§4.4). The page says so.
+- **Unchanged:** `prechecks.check_person` still refuses every deploy to a live client (`live_gate_closed`).
 
 ### 6.3 Default roles at first install (4)
 

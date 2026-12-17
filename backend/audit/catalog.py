@@ -150,6 +150,9 @@ _register(
     "features",
     "reason_given",
 )
+# The uat -> live transition (deployments.golive; PHASES.md, "Gate: first live client"): the keys of the live gate's
+# checks it passed. Refused (``refusal``) while the gate is not met: today always (P10 is closed).
+_register("client.went_live", "Client went live (UAT to live)", "previous_stage", "checks")
 _register(
     "client.unsuspended",
     "Client un-suspended: a features file without suspended mode asked for",

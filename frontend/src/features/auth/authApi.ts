@@ -117,6 +117,7 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "features.manage": "Change a feature package, or the package a client is meant to have",
   "features.sign": "Sign a features file",
   "features.hold_cancel": "Cancel a held features file",
+  "clients.go_live": "Take a client live (from UAT to Live)",
   "features.suspend_approve": "Approve a held suspension now",
   "deploy.request": "Request a deployment of a release to a client's servers",
   "deploy.confirm": "Confirm a deployment after its dry-run",
