@@ -17,6 +17,7 @@ import {
 } from "@/features/auth/authApi";
 import { RecoveryCodes } from "@/features/auth/RecoveryCodes";
 import { useMe } from "@/features/auth/useMe";
+import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { formatExact } from "@/lib/datetime";
 
@@ -32,6 +33,7 @@ function when(value: string): string {
  */
 export function AccountPage() {
   const me = useMe();
+  const { t } = useT();
   const sessions = useSessionsQuery();
   const [revoke] = useRevokeSessionMutation();
   const devices = useDevicesQuery();
@@ -124,6 +126,7 @@ export function AccountPage() {
                 <div className="text-sm text-gray-600">
                   Signed in {when(session.created_at)} · last seen {when(session.last_seen_at)}
                 </div>
+                {session.trusted_device ? <div className="text-xs text-gray-500">{t("account.devices.sessionNote")}</div> : null}
               </div>
               {session.current ? null : (
                 <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" onClick={() => void revoke(session.id)}>
@@ -138,44 +141,41 @@ export function AccountPage() {
 
       <section aria-labelledby="trusted-devices-heading" className="space-y-3 rounded-lg border bg-white p-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="trusted-devices-heading" className="font-medium text-gray-900">Trusted devices</h2>
+          <h2 id="trusted-devices-heading" className="font-medium text-gray-900">{t("account.devices.title")}</h2>
           {devices.data?.length ? (
             <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" disabled={revokingDevices}
               onClick={() => {
                 revokeDeviceState.reset();
                 void revokeAllDevices();
               }}>
-              Revoke all
+              {t("account.devices.revokeAll")}
             </Button>
           ) : null}
         </div>
-        <p className="text-sm text-gray-600">
-          Browsers where you chose &quot;Keep me signed in on this device for 30 days&quot;. They sign you in with no
-          password and no code until the date shown. Revoke any you don&apos;t recognise: it is signed out at once.
-        </p>
-        <ul className="list-disc space-y-1 pl-5 text-xs text-gray-500">
-          <li>Risky actions still ask for your code every time.</li>
-          <li>Signing out on a device also forgets it: next time it asks for your password and code.</li>
+        <p className="text-sm text-gray-600">{t("account.devices.intro")}</p>
+        <ul className="list-disc space-y-1 ps-5 text-xs text-gray-500">
+          <li>{t("account.devices.noteRisky")}</li>
+          <li>{t("account.devices.noteSignOut")}</li>
         </ul>
         {deviceError && <p role="alert" className="text-sm text-red-600">{describeApiError(deviceError)}</p>}
         {devices.isError ? (
-          <EmptyState icon={ServerCrash} title="Could not load your trusted devices" description={describeApiError(devices.error)}
-            action={<Button variant="outline" onClick={() => void devices.refetch()}>Try again</Button>} />
+          <EmptyState icon={ServerCrash} title={t("account.devices.loadError")} description={describeApiError(devices.error)}
+            action={<Button variant="outline" onClick={() => void devices.refetch()}>{t("account.devices.retry")}</Button>} />
         ) : !devices.data ? (
-          <TableSkeleton label="Loading your trusted devices" rows={2} />
+          <TableSkeleton label={t("account.devices.loading")} rows={2} />
         ) : !devices.data.length ? (
-          <EmptyState icon={MonitorSmartphone} title="No trusted devices" />
+          <EmptyState icon={MonitorSmartphone} title={t("account.devices.empty")} />
         ) : (
-          <ul aria-label="Trusted devices" className="space-y-3">
+          <ul aria-label={t("account.devices.listLabel")} className="space-y-3">
             {devices.data.map((device) => (
               <li key={device.id} className="flex flex-col gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2 font-medium text-gray-900">
                     {device.label}
-                    {device.current ? <Badge variant="secondary">This device</Badge> : null}
+                    {device.current ? <Badge variant="secondary">{t("account.devices.thisDevice")}</Badge> : null}
                   </div>
                   <div className="text-sm text-gray-600">
-                    Last used {when(device.last_used_at)} · Trusted until {when(device.expires_at)}
+                    {t("account.devices.usage", { lastUsed: when(device.last_used_at), expires: when(device.expires_at) })}
                   </div>
                 </div>
                 <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" disabled={revokingDevices}
@@ -183,7 +183,7 @@ export function AccountPage() {
                     revokeAllDevicesState.reset();
                     void revokeDevice(device.id);
                   }}>
-                  Revoke
+                  {t("account.devices.revoke")}
                 </Button>
               </li>
             ))}

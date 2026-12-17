@@ -543,3 +543,140 @@ def test_the_login_throttle_still_applies_with_a_cookie(user, clock):
     TrustedDevice.objects.update(revoked_at=timezone.now())  # the cookie only rides along
     statuses = [_sign_in(_browser_with(value), staff, "x" * 14, throttled=True).status_code for _ in range(12)]
     assert 429 in statuses or statuses.count(400) >= 5
+
+
+# --- review fixes -------------------------------------------------------------------------------------------------
+
+
+def test_removing_a_dangerous_permission_from_a_role_revokes_the_holders_devices(clock):
+    from tests.rbac.conftest import give, role_version
+
+    holder, holder_secret = make_user("holder@example.test")
+    role = make_role({"users.view": "all", "users.manage": "all"})
+    give(holder, role)
+    browser = _trusted(holder, holder_secret, clock)
+    bystander, bystander_secret = make_user("bystander@example.test")
+    give(bystander, make_role({"users.view": "all"}))
+    kept = _trusted(bystander, bystander_secret, clock)
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    edited = owner.send(
+        "patch", f"/api/roles/{role.pk}/", {"version": role_version(role), "permissions": {"users.view": "all"}}
+    )
+    assert edited.status_code == 200, edited.content
+    assert _device(holder).revoked_reason == "dangerous_permission_removed"
+    assert _signed_out(browser.get("/api/me/")) and _signed_out(_closed(browser).get("/api/me/"))
+    assert _device(bystander).revoked_at is None and _closed(kept).get("/api/me/").status_code == 200
+
+
+def test_removing_a_harmless_permission_from_a_role_keeps_the_holders_devices(clock):
+    from tests.rbac.conftest import give, role_version
+
+    holder, holder_secret = make_user("holder@example.test")
+    role = make_role({"users.view": "all"})
+    give(holder, role)
+    browser = _closed(_trusted(holder, holder_secret, clock))
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    assert (
+        owner.send("patch", f"/api/roles/{role.pk}/", {"version": role_version(role), "permissions": {}}).status_code
+        == 200
+    )
+    assert _device(holder).revoked_at is None and browser.get("/api/me/").status_code == 200
+
+
+def test_a_resume_from_another_network_sends_the_notice_once_a_day_per_network(user, clock, monkeypatch):
+    staff, secret = user
+    sent = []
+    monkeypatch.setattr(services, "_queue_session_notice", lambda session: sent.append(session.ip))
+    browser = _trusted(staff, secret, clock)
+    assert len(sent) == 1
+    assert _closed(browser).get("/api/me/").status_code == 200  # home network, same day: no notice
+    assert len(sent) == 1
+    assert _closed(browser).get("/api/me/", REMOTE_ADDR="198.51.100.7").status_code == 200  # another network
+    assert sent[1:] == ["198.51.100.7"]
+    assert _closed(browser).get("/api/me/", REMOTE_ADDR="198.51.100.9").status_code == 200  # that network again
+    assert len(sent) == 2
+    assert _closed(browser).get("/api/me/", REMOTE_ADDR="203.0.113.5").status_code == 200  # a third network
+    assert sent[2:] == ["203.0.113.5"]
+
+
+def test_a_resume_from_another_browser_family_is_refused_and_revokes_the_device(user, clock):
+    staff, secret = user
+    chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/120.0 Safari/537.36"
+    browser = new_client()
+    browser.defaults["HTTP_USER_AGENT"] = chrome
+    assert _sign_in(browser, staff).json() == {"next": "mfa_pending"}
+    assert _second_step(browser, secret, clock, trust=True).status_code == 200
+    _closed(browser)
+    assert _device(staff).ua_family == "Chrome on macOS"
+    assert browser.get("/api/me/", HTTP_USER_AGENT=chrome.replace("120.0", "121.0")).status_code == 200  # an update
+    _closed(browser)
+    stolen = _browser_with(browser.cookies[DEVICE].value)
+    response = stolen.get("/api/me/", HTTP_USER_AGENT="Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Firefox/121.0")
+    assert _signed_out(response) and response.cookies[DEVICE].value == ""
+    assert _device(staff).revoked_reason == "ua_changed"
+    assert _signed_out(browser.get("/api/me/", HTTP_USER_AGENT=chrome))  # revoked: the right browser is refused too
+
+
+def test_failed_resumes_are_throttled_per_address_before_any_lock(user, clock, monkeypatch):
+    staff, secret = user
+    value = _trusted(staff, secret, clock).cookies[DEVICE].value
+    for _ in range(services.RESUME_FAILURES_PER_MINUTE):
+        assert _signed_out(_browser_with("garbage").get("/api/me/"))
+    locked = []
+    real = services.locked_account
+    monkeypatch.setattr(services, "locked_account", lambda *a, **k: locked.append(a) or real(*a, **k))
+    response = _browser_with(value).get("/api/me/")  # even the real cookie: refused, no lock taken, cookie kept
+    assert _signed_out(response) and DEVICE not in response.cookies and not locked
+    assert _browser_with(value).get("/api/me/", REMOTE_ADDR="198.51.100.7").status_code == 200  # another address
+    cache.clear()  # the minute is over
+    assert _browser_with(value).get("/api/me/").status_code == 200
+
+
+def test_a_wrong_device_secret_counts_as_a_sign_in_failure(user, clock):
+    from accounts.models import LoginLock
+
+    staff, secret = user
+    user_part, ident, device_secret = _trusted(staff, secret, clock).cookies[DEVICE].value.split(".")
+    assert _signed_out(_browser_with(f"{user_part}.{ident}.{device_secret[:-2]}xx").get("/api/me/"))
+    assert LoginLock.objects.get(user=staff).failures == 1
+
+
+def test_revoking_a_session_from_a_trusted_device_forgets_that_device(user, clock):
+    staff, secret = user
+    laptop = _trusted(staff, secret, clock)
+    phone = new_client()
+    login(phone, staff, secret, clock)
+    rows = phone.get("/api/auth/sessions/").json()
+    by_device = {row["id"]: row["trusted_device"] for row in rows}
+    laptop_session = str(_session_of(laptop).pk)
+    assert by_device[laptop_session] is True and by_device[str(_session_of(phone).pk)] is False
+    assert post(phone, f"/api/auth/sessions/{laptop_session}/revoke/").status_code == 204
+    assert _device(staff).revoked_reason == "session_revoked"
+    assert _signed_out(laptop.get("/api/me/")) and _signed_out(_closed(laptop).get("/api/me/"))
+    assert phone.get("/api/me/").status_code == 200
+
+
+def test_revoking_an_untrusted_session_leaves_the_devices_alone(user, clock):
+    staff, secret = user
+    laptop = _closed(_trusted(staff, secret, clock))
+    phone = new_client()
+    login(phone, staff, secret, clock)
+    other = new_client()
+    login(other, staff, secret, clock)
+    assert post(phone, f"/api/auth/sessions/{_session_of(other).pk}/revoke/").status_code == 204
+    assert _device(staff).revoked_at is None and laptop.get("/api/me/").status_code == 200
+
+
+def test_enrolling_a_new_authenticator_revokes_every_device(user, clock):
+    from tests.accounts.test_recovery import _enrol
+
+    staff, secret = user
+    browser = _closed(_trusted(staff, secret, clock))
+    # Every path to a new enrolment revokes the devices already; this leftover checks the enrolment itself does too.
+    StaffUser.objects.filter(pk=staff.pk).update(totp_confirmed_at=None, totp_ciphertext=None)
+    TrustedDevice.objects.update(roles_version=StaffUser.objects.get(pk=staff.pk).roles_version)
+    fresh = new_client()
+    assert _sign_in(fresh, staff).json() == {"next": "enrolment"}
+    _enrol(fresh, clock)
+    assert _device(staff).revoked_reason == "totp_enrolled"
+    assert _signed_out(browser.get("/api/me/"))

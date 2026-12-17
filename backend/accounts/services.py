@@ -20,6 +20,7 @@ import segno
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
@@ -299,7 +300,7 @@ def logout(request) -> None:
             user = locked_account(session.user_id, ACTIVE, INVITED, INACTIVE)
             revoke(session, "logout", request)
             devices = {
-                device.pk: device for device in (_presented_device(user, request), _device_of(session, user)) if device
+                device.pk: device for device in (_presented_device(user, request), device_of(session, user)) if device
             }
             for device in devices.values():
                 revoke_device(device, "logout", request)
@@ -534,6 +535,9 @@ def password_login(email: str, password: str, request) -> UserSession | None:
 
 MAX_TRUSTED_DEVICES = 10  # live devices per user; trusting an 11th retires the one unused the longest
 DEVICE_SESSION_REASON = "device_revoked"  # why a session signed in on a revoked device ended
+# Failed re-creations an address may make per minute; past it every device cookie from that address is refused before
+# any account row is locked (it is kept: a person behind the same address signs in again once the minute is over).
+RESUME_FAILURES_PER_MINUTE = 10
 
 
 def device_label(user_agent: str) -> str:
@@ -594,7 +598,7 @@ def current_device(user: StaffUser, request) -> TrustedDevice | None:
     return _presented_device(user, request)
 
 
-def _device_of(session: UserSession, user: StaffUser) -> TrustedDevice | None:
+def device_of(session: UserSession, user: StaffUser) -> TrustedDevice | None:
     """The live device ``session`` was signed in on, if any."""
     if session.device_id is None:
         return None
@@ -630,7 +634,9 @@ def trust_device(user: StaffUser, session: UserSession, request) -> TrustedDevic
         expires_at=now + timedelta(days=_conf("TRUSTED_DEVICE_DAYS")),
         roles_version=user.roles_version,
         ip_prefix=ip_prefix(ip),
+        ua_family=label,
         notice_day=timezone.localdate(now),  # this sign-in's own notice is the one of today
+        notice_prefix=ip_prefix(ip),
     )
     UserSession.objects.for_user(user, SELF).filter(pk=session.pk).update(device=device)
     session.device = device
@@ -689,9 +695,9 @@ def revoke_device(device: TrustedDevice, reason: str, request=None, *, actor=_SE
 
 def revoke_devices(user: StaffUser, reason: str, request=None, *, actor=audit.SYSTEM) -> int:
     """Revokes every device of ``user`` and ends their sessions, in the caller's transaction or its own. Called for a
-    password change, a TOTP reset, a deactivation, a re-invitation and the use of a recovery code, and by the person or
-    an admin for "revoke all". The account row is taken first (a no-op when the caller holds it), so the set of devices
-    cannot grow meanwhile."""
+    password change, a TOTP reset or a new enrolment, a deactivation, a re-invitation, the use of a recovery code and
+    the loss of a dangerous permission, and by the person or an admin for "revoke all". The account row is taken first
+    (a no-op when the caller holds it), so the set of devices cannot grow meanwhile."""
     with transaction.atomic(), audit.batch():
         user = locked_account(user.pk, ACTIVE, INVITED, INACTIVE)  # step 1
         owned = TrustedDevice.objects.for_user(user, SELF).filter(revoked_at__isnull=True)
@@ -714,9 +720,13 @@ def resume_from_device(request) -> UserSession | None:
     cookie, with no password and no code (see THE RULE above), or None. Fails closed: anything not proven valid gives
     None, and the cookie is cleared unless only the address lockout refused it (the device stays usable once that
     ends)."""
+    if _resume_throttled(request):  # before any lock: an address that keeps failing is refused outright
+        _log_only("auth.device_resume.refused", request, cleared=False, throttled=True)
+        return None
     parsed = _device_cookie(request)
     if parsed is None:
         if request.COOKIES.get(settings.TRUSTED_DEVICE_COOKIE_NAME):
+            _count_resume_failure(request)
             _forget_device_cookie(request)
         return None
     with transaction.atomic(), audit.batch():
@@ -724,8 +734,26 @@ def resume_from_device(request) -> UserSession | None:
     if session is None:
         _log_only("auth.device_resume.refused", request, cleared=forget)
         if forget:
+            _count_resume_failure(request)
             _forget_device_cookie(request)
     return session
+
+
+def _resume_failure_key(request) -> str:
+    return f"accounts:device-resume-failures:{lockout_network(client_ip(request))}"
+
+
+def _resume_throttled(request) -> bool:
+    return (cache.get(_resume_failure_key(request)) or 0) >= RESUME_FAILURES_PER_MINUTE
+
+
+def _count_resume_failure(request) -> None:
+    key = _resume_failure_key(request)
+    if not cache.add(key, 1, timeout=60):
+        try:
+            cache.incr(key)
+        except ValueError:  # expired in between
+            cache.add(key, 1, timeout=60)
 
 
 def _resume(request, user_id, device_id, secret: str) -> tuple[UserSession | None, bool]:
@@ -739,11 +767,15 @@ def _resume(request, user_id, device_id, secret: str) -> tuple[UserSession | Non
     now = timezone.now()
     device = TrustedDevice.objects.for_user(user, SELF).filter(pk=device_id).first()
     if device is None or not vault.verify_digest("trusted-device", secret, device.secret_hash):
+        register_failure(user, request)  # a forged or guessed cookie counts like a wrong password (the lockout)
         return None, True
     if device.revoked_at is not None or device.expires_at <= now:
         return None, True
     if device.roles_version != user.roles_version:  # the role set changed since it was trusted: never again
         revoke_device(device, "roles_changed", request, actor=audit.SYSTEM)
+        return None, True
+    if device_label(request.META.get("HTTP_USER_AGENT", "")) != device.ua_family:  # another browser or system
+        revoke_device(device, "ua_changed", request, actor=audit.SYSTEM)
         return None, True
     if _is_locked(user, request):
         return None, False
@@ -765,8 +797,10 @@ def _resume(request, user_id, device_id, secret: str) -> tuple[UserSession | Non
         ip_change_pending=network != device.ip_prefix,  # another network than the code's: step-up before a write
     )
     today = timezone.localdate(now)
-    notify_now = device.notice_day != today  # the new-sign-in notice: at most once a day per device
-    live.update(last_used_at=now, last_ip=client_ip(request), **({"notice_day": today} if notify_now else {}))
+    # The new-sign-in notice: at most once a day per device, and once a day per network other than the device's own.
+    notify_now = device.notice_day != today or (network != device.ip_prefix and network != device.notice_prefix)
+    notice = {"notice_day": today, "notice_prefix": network} if notify_now else {}
+    live.update(last_used_at=now, last_ip=client_ip(request), **notice)
     if notify_now:
         _queue_session_notice(session)
     StaffUser.objects.for_user(user, SELF).update(last_login=now)
@@ -992,6 +1026,7 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
             activation = _activate(user, request, session)  # step 2: its role assignments
         lock_sessions(user.pk)  # step 3: every session of the account, by ascending id
         revoke_all(user, "totp_enrolled", request, keep=session)
+        revoke_devices(user, "totp_enrolled", request)  # a new authenticator: nothing stays trusted
         if not rotate(
             session,
             request,

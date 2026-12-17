@@ -209,8 +209,13 @@ class TrustedDevice(BaseModel):
     # The network (ip_prefix) where a code was last typed on this device: a session re-created from another network
     # starts with the IP-change step-up pending, exactly as a live session that moved would.
     ip_prefix = models.CharField(max_length=64, blank=True, default="")
-    # The Cairo day the new-sign-in notice was last sent for this device: at most one notice a day per device.
+    # The browser family and system when it was trusted (as the label: "Chrome on macOS"). A re-creation from another
+    # family is refused and revokes the device (the session's own User-Agent binding, kept for the device).
+    ua_family = models.CharField(max_length=80, blank=True, default="")
+    # The new-sign-in notice for a re-created session: the Cairo day and the network of the last one sent. At most one
+    # a day per device, plus one a day for a network other than the device's own (ip_prefix).
     notice_day = models.DateField(null=True, blank=True)
+    notice_prefix = models.CharField(max_length=64, blank=True, default="")
     revoked_at = models.DateTimeField(null=True, blank=True)
     revoked_reason = models.CharField(max_length=32, blank=True, default="")
 

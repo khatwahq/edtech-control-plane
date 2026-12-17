@@ -487,10 +487,10 @@ autocommit updates that lock one row and wait for nothing while holding it, so t
 | invite | actor account (+ the inserted row) → Role → actor session → the new account's link |
 | set_roles | actor + target accounts → target's UserRole → Role → actor + target sessions |
 | create_role, delete_role | actor account → (delete: Role) → actor session |
-| update_role | actor account → Owner Role, Role, RolePermission → actor + holders' sessions |
+| update_role | actor + holders' accounts → Owner Role, Role, RolePermission → actor + holders' sessions → (a dangerous key lost: holders' trusted devices) |
 | reset_totp, cancel_dangerous_wait | actor + target accounts → actor + target sessions → link, codes, address locks |
 | verify_mfa (code or recovery code) | account → its session → recovery code / address lock |
-| confirm_enrolment | account → UserRole (activation) → every session of the account → recovery codes, address locks |
+| confirm_enrolment | account → UserRole (activation) → every session of the account → recovery codes, address locks, trusted devices |
 | reset_password, accept_invitation, redeem link, sign-in | account → (reset: sessions) → link → address locks |
 | regenerate recovery codes, start enrolment, reset email | account → (its session) → codes / link |
 | recover_owner, create_owner (host) | account → (create: Owner rows) → sessions → links, codes |

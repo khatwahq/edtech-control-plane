@@ -162,7 +162,7 @@ ACCOUNTS = {
     "ENROLMENT_SECONDS": 15 * 60,
     "STEP_UP_SECONDS": 5 * 60,
     # "Keep me signed in on this device": the device re-creates a normal session with no password and no code for at
-    # most this many days from the moment it was trusted; use never extends it (1-30; decision 47, the owner: 30).
+    # most this many days from the moment it was trusted; use never extends it (1-30; decision 48, the owner: 30).
     "TRUSTED_DEVICE_DAYS": env_int("TRUSTED_DEVICE_DAYS", 30),
     "LINK_SECONDS": 30 * 60,
     "MFA_MAX_FAILURES_PER_SESSION": 5,

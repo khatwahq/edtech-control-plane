@@ -142,11 +142,16 @@ class TrustedDeviceSerializer(StrictModelSerializer):
 
 class SessionSerializer(StrictModelSerializer):
     current = serializers.SerializerMethodField()
+    trusted_device = serializers.SerializerMethodField()
 
     class Meta:
         model = UserSession
-        fields = ["id", "created_at", "last_seen_at", "ip", "current"]
+        fields = ["id", "created_at", "last_seen_at", "ip", "current", "trusted_device"]
         read_only_fields = fields
+
+    def get_trusted_device(self, obj) -> bool:
+        """Signed in on a trusted device: signing this session out forgets that device too."""
+        return obj.device_id is not None
 
     def get_current(self, obj) -> bool:
         current = self.context.get("current_session")

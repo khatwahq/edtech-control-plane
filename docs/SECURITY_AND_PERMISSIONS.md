@@ -488,7 +488,8 @@ purpose, used once, valid 5 minutes. There is no grace window, and a trusted dev
 After a password and a TOTP the person may tick "Keep me signed in on this device for 30 days". The server stores a
 `TrustedDevice` (user, random id, a keyed digest of a high-entropy secret, never the secret; created, last used, expires,
 a coarse label (browser and system from the User-Agent), the first and last IP, the person's `roles_version` when it was
-trusted, the network where a code was last typed on it, and the day its last new-sign-in notice went). The browser keeps
+trusted, its browser family (browser and system, as the label), the network where a code was last typed on it, and the
+day and network of its last new-sign-in notice). The browser keeps
 `<user id>.<device id>.<secret>` in the `__Host-cp_device` cookie: Secure, HttpOnly, SameSite=Strict, Path=/, no Domain,
 `Max-Age` = `TRUSTED_DEVICE_DAYS`. No browser storage holds it.
 
@@ -498,12 +499,17 @@ reached its 12 h), the middleware calls `resume_from_device`. A fresh **normal**
 row and the device row as they are now, both locked: the account is active and enrolled (no enrolment link pending); the
 cookie names a device of THAT account and its secret matches (constant time, `vault.verify_digest`); the device is not
 revoked and is within `TRUSTED_DEVICE_DAYS` (30) of the moment it was trusted (use never extends it); the person's role
-set (`roles_version`) is the one it was trusted with, otherwise the device is revoked (`roles_changed`); and the address
-is not locked out (refused, but the cookie is kept). Anything else fails closed: no session, and the cookie is cleared.
+set (`roles_version`) is the one it was trusted with, otherwise the device is revoked (`roles_changed`); the browser
+family of the request is the one it was trusted from (the session's User-Agent binding, kept for the device), otherwise
+the device is revoked (`ua_changed`); and the address is not locked out (refused, but the cookie is kept). Anything else
+fails closed: no session, and the cookie is cleared.
+- **Throttle.** An address with 10 failed re-creations in a minute is refused before any account row is locked (the
+  cookie is kept); a cookie whose secret does not match counts as a sign-in failure of that account (the lockout).
 Signing in by hand still asks the password and the code.
 
 - **Every re-creation** is audited (`auth.signed_in`, `via: trusted_device`, with the device id) and sends the
-  new-sign-in notice at most once a day (Africa/Cairo) per device; the notice says it was a trusted device and how to
+  new-sign-in notice at most once a day (Africa/Cairo) per device, plus once a day for a network other than the
+  device's own; the notice says it was a trusted device and how to
   revoke it.
 - **Network.** A re-created session on another network (IPv4 /24, IPv6 /48) than the one where a code was last typed on
   the device starts with the `session.ip_changed` step-up pending: reads continue, the first write asks the code. A
@@ -513,8 +519,10 @@ Signing in by hand still asks the password and the code.
 - **Sign out** signs this session out AND forgets this device (the row revoked with `logout`, the cookie cleared).
 - **Revoking.** My account lists the live devices (last use, expiry) with Revoke and Revoke all; a person with
   `users.manage` (and rule 9) revokes every device of another user: `POST /api/users/<id>/revoke-devices/`. A password
-  change, a TOTP reset, a deactivation, a re-invitation and the use of a recovery code revoke ALL of the user's devices.
-  **Revoking a device ends every session signed in on it** (`UserSession.device`), at once.
+  change, a TOTP reset, a new TOTP enrolment, a deactivation, a re-invitation, the use of a recovery code and the
+  removal of a dangerous permission (by a role edit or a role change; `dangerous_permission_removed`) revoke ALL of the
+  user's devices. **Revoking a device ends every session signed in on it** (`UserSession.device`), at once, and
+  signing out a session that was signed in on a device (Sessions list) forgets that device too (`session_revoked`).
 - At most 10 live devices per user; trusting an 11th retires the one used least recently (reason `limit`).
 - **Audit** (no secret, no cookie): `auth.device_trusted`, `auth.device_revoked`, `auth.devices_revoked`,
   `auth.session_revoked` (`device_revoked`), `auth.signed_in` (`via: trusted_device`).

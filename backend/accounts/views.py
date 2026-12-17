@@ -198,6 +198,10 @@ class SessionRevokeView(APIView):
         if session is None:
             raise NotFound
         services.revoke(session, "revoked_by_user", request._request)
+        device = services.device_of(session, request.user)
+        if device is not None:  # a session signed in on a trusted device: signing it out forgets the device too
+            _signed_out_here(request, {device.pk})
+            services.revoke_device(device, "session_revoked", request._request)
         current_session = request.auth  # the UserSession of this request (StaffSessionAuthentication)
         if session.pk == current_session.pk:
             services.logout(request._request)

@@ -8,8 +8,8 @@ import { renderApp } from "@/test/renderApp";
 
 const me: Me = { id: "u1", email: "ann@example.test", name: "Ann", permissions: {} };
 const sessions = [
-  { id: "s-current", created_at: "2026-12-03T09:00:00Z", last_seen_at: "2026-12-03T10:00:00Z", ip: "203.0.113.1", current: true },
-  { id: "s-other", created_at: "2026-12-02T09:00:00Z", last_seen_at: "2026-12-02T10:00:00Z", ip: "198.51.100.7", current: false },
+  { id: "s-current", created_at: "2026-12-03T09:00:00Z", last_seen_at: "2026-12-03T10:00:00Z", ip: "203.0.113.1", current: true, trusted_device: false },
+  { id: "s-other", created_at: "2026-12-02T09:00:00Z", last_seen_at: "2026-12-02T10:00:00Z", ip: "198.51.100.7", current: false, trusted_device: true },
 ];
 const CODES = ["aaaa-bbbb-cccc", "dddd-eeee-ffff"];
 
@@ -104,6 +104,32 @@ describe("Account page", () => {
     await user.click(section.getByRole("button", { name: "Revoke all" }));
     expect(await section.findByText("No trusted devices")).toBeVisible();
     expect(requestsOf(fetch)).toContain("POST /api/auth/devices/revoke-all/");
+  });
+
+  it("says which session is on a trusted device, and signing it out refreshes the devices too", async () => {
+    const { fetch } = renderApp("/account", me, accountServer(trustedDevices));
+    const user = userEvent.setup();
+    const list = within(await screen.findByRole("list", { name: "Signed-in sessions" }));
+    const [current, other] = list.getAllByRole("listitem");
+    expect(other).toHaveTextContent("On a trusted device: signing it out also forgets the device.");
+    expect(current).not.toHaveTextContent("trusted device");
+    await screen.findByText("Chrome on Android");
+    const before = requestsOf(fetch).filter((call) => call === "GET /api/auth/devices/").length;
+    await user.click(within(other!).getByRole("button", { name: "Sign out" }));
+    await waitFor(() =>
+      expect(requestsOf(fetch).filter((call) => call === "GET /api/auth/devices/").length).toBeGreaterThan(before),
+    );
+  });
+
+  it("the trusted devices section reads in Egyptian Arabic, right to left", async () => {
+    renderApp("/account", { ...me, language: "ar" }, accountServer(trustedDevices));
+    const section = within(await screen.findByRole("region", { name: "الأجهزة الموثوقة" }));
+    const list = within(await section.findByRole("list", { name: "الأجهزة الموثوقة" }));
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(section.getByText("الإجراءات الحساسة هتفضل تطلب منك الكود كل مرة.")).toBeVisible();
+    expect(list.getAllByRole("listitem")[0]).toHaveTextContent("الجهاز ده");
+    expect(list.getAllByRole("button", { name: "إلغاء" })).toHaveLength(2);
+    expect(section.getByRole("button", { name: "إلغاء الكل" })).toBeVisible();
   });
 
   it("shows an empty state when no devices are trusted", async () => {
