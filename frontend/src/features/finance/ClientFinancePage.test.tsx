@@ -603,7 +603,7 @@ describe("A client's finance page: payments", () => {
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "  TRX-77  ");
     await user.click(dialog.getByRole("button", { name: "Record" }));
-    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    await confirmStepUp(user, /Record a client's payment or refund/);
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
       body: { kind: "payment", method: "instapay", amount_minor: 150_050, currency: "XXX", received_on: "2026-12-01", reference: "TRX-77", note: "" },
@@ -645,7 +645,7 @@ describe("A client's finance page: payments", () => {
     expect(dialog.getByText("Explain the reason in the note.")).toBeVisible();
     await user.type(dialog.getByLabelText("Note"), "Made-up: the bank reused the reference.");
     await user.click(dialog.getByRole("button", { name: "Record anyway" }));
-    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    await confirmStepUp(user, /Record a client's payment or refund/);
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
       body: {
@@ -723,7 +723,7 @@ describe("A client's finance page: payments", () => {
     expect(await dialog.findByText("This payment has already been reversed. The list has been reloaded.")).toBeVisible();
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/clients/c1/payments/").length).toBe(2));
     await user.click(dialog.getByRole("button", { name: "Reverse" }));
-    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    await confirmStepUp(user, /Record a client's payment or refund/);
     await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/payments/p-first/reverse/", body: { reason: "Made-up: recorded on the wrong client." } }]));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Payment reversed."));
   });
@@ -813,7 +813,7 @@ describe("Which invoice a payment pays", () => {
     } });
     renderApp(PAYMENTS_PATH, RECORD, api.handler);
     await user.click(await screen.findByRole("button", { name: "Mark paid by this payment" }));
-    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    await confirmStepUp(user, /Record a client's payment or refund/);
     expect(await screen.findByRole("link", { name: "Paid invoice INV-2026-0005" })).toHaveAttribute("href", DETAIL_PATH);
     expect(api.state.writes).toEqual([{ path: LINK_PATH, body: { invoice: "i-overdue" } }]);
     expect(toast.success).toHaveBeenCalledWith("Payment linked to invoice.");
@@ -909,7 +909,7 @@ describe("Which invoice a payment pays", () => {
     expect(api.state.writes).toEqual([]);
     await user.type(dialog.getByLabelText("Reason"), "Wrong invoice");
     await user.click(dialog.getByRole("button", { name: "Unlink payment" }));
-    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    await confirmStepUp(user, /Record a client's payment or refund/);
     expect(await screen.findByRole("button", { name: "Mark paid by this payment" })).toBeVisible();
     expect(screen.queryByText(/Paid invoice/)).toBeNull();
     expect(api.state.writes).toEqual([{ path: UNLINK_PATH, body: { reason: "Wrong invoice" } }]);
@@ -1005,7 +1005,7 @@ describe("Payments on the invoice", () => {
     expect(within(rows[0]!).getByRole("button", { name: "Pay with this" })).toBeDisabled();
     expect(within(rows[1]!).getByText("Suggested")).toBeVisible();
     await user.click(within(rows[1]!).getByRole("button", { name: "Pay with this" }));
-    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    await confirmStepUp(user, /Record a client's payment or refund/);
     const detail = within(await screen.findByRole("dialog", { name: /Invoice INV/ }));
     expect(await detail.findByText("Paid")).toBeVisible();
     expect(api.state.writes).toEqual([{ path: LINK_PATH, body: { invoice: "i-overdue" } }]);
