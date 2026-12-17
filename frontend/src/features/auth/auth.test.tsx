@@ -70,7 +70,7 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.type(await screen.findByLabelText("Authenticator code"), "123456");
-    const trust = screen.getByRole("checkbox", { name: "Trust this device for 30 days" });
+    const trust = screen.getByRole("checkbox", { name: "Keep me signed in on this device for 30 days" });
     expect(trust).not.toBeChecked();
     if (trustDevice) await user.click(trust);
     // /account/security is the old address of the account page and redirects to /account at once. Asserting the
@@ -83,29 +83,6 @@ describe("sign-in", () => {
     expect(seen[0]).toBe("/account/security");
     expect(sent.find((s) => s.key === "POST /api/auth/totp/verify/")?.body).toEqual({ code: "123456", trust_device: trustDevice });
     expect(await screen.findByRole("heading", { name: "My account and security" })).toBeVisible();
-  });
-
-  it("goes straight to the requested page when password sign-in returns full", async () => {
-    const sent = stubApi({
-      "GET /api/auth/csrf/": [200, {}],
-      "POST /api/auth/login/": [200, { next: "full" }],
-      "GET /api/me/": [200, ME],
-      "GET /api/auth/sessions/": [200, []],
-      "GET /api/auth/devices/": [200, []],
-    });
-    const router = renderApp("/login?next=%2Faccount");
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "op@example.test");
-    await user.type(screen.getByLabelText("Password"), "a-long-password");
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-
-    expect(await screen.findByRole("heading", { name: "My account and security" })).toBeVisible();
-    expect(router.state.location.pathname).toBe("/account");
-    const requests = sent.map(({ key }) => key);
-    expect(requests.filter((key) => key === "POST /api/auth/login/" || key === "GET /api/me/"))
-      .toEqual(["POST /api/auth/login/", "GET /api/me/"]);
-    expect(requests).not.toContain("POST /api/auth/totp/verify/");
-    expect(screen.queryByLabelText("Authenticator code")).not.toBeInTheDocument();
   });
 
   it("shows the one generic error and never redirects to an external next", async () => {
@@ -131,7 +108,7 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: /recovery code/ }));
-    expect(screen.queryByRole("checkbox", { name: "Trust this device for 30 days" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Keep me signed in on this device for 30 days" })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Recovery code"), "ABCDE-FGHJK");
     await user.click(screen.getByRole("button", { name: "Verify" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/enrol"));
@@ -238,28 +215,6 @@ describe("enrolment", () => {
 });
 
 describe("step-up dialog", () => {
-  it.each([
-    { graceSeconds: 300, alwaysAsk: [], expected: "No code needed again until 00:01." },
-    { graceSeconds: 300, alwaysAsk: ["step_up.test"], expected: "This action always asks for a code." },
-    { graceSeconds: 0, alwaysAsk: [], expected: "" },
-  ])("describes the policy with grace_seconds=$graceSeconds and always_ask=$alwaysAsk", async ({ graceSeconds, alwaysAsk, expected }) => {
-    stubApi({
-      "GET /api/me/": [200, { ...ME, step_up: { grace_seconds: graceSeconds, grace_until: null, always_ask: alwaysAsk } }],
-    });
-    renderApp("/");
-    await screen.findByRole("heading", { name: "Welcome, Op Erator" });
-    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 17, 21, 56) /* 23:56 in Cairo */);
-    act(() => {
-      void requestStepUp("step_up.test");
-    });
-
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveAccessibleDescription(
-      ["Test the confirmation step. Enter the code from your authenticator app.", expected].filter(Boolean).join(" "),
-    );
-    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
-  });
-
   it("asks for a code, proves it to the server and resolves true", async () => {
     const sent = stubApi({ "POST /api/auth/step-up/": [[400, INVALID], [204, null]] });
     renderApp("/login");

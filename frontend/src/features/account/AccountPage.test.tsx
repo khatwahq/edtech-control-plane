@@ -6,10 +6,7 @@ import type { Me } from "@/lib/api/api";
 import { requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-const me: Me = {
-  id: "u1", email: "ann@example.test", name: "Ann", permissions: {},
-  step_up: { grace_seconds: 0, grace_until: null, always_ask: [] },
-};
+const me: Me = { id: "u1", email: "ann@example.test", name: "Ann", permissions: {} };
 const sessions = [
   { id: "s-current", created_at: "2026-12-03T09:00:00Z", last_seen_at: "2026-12-03T10:00:00Z", ip: "203.0.113.1", current: true },
   { id: "s-other", created_at: "2026-12-02T09:00:00Z", last_seen_at: "2026-12-02T10:00:00Z", ip: "198.51.100.7", current: false },
@@ -90,6 +87,8 @@ describe("Account page", () => {
     const user = userEvent.setup();
     const section = within(await screen.findByRole("region", { name: "Trusted devices" }));
     const list = within(await section.findByRole("list", { name: "Trusted devices" }));
+    expect(section.getByText("Risky actions still ask for your code every time.")).toBeVisible();
+    expect(section.getByText(/Signing out on a device also forgets it/)).toBeVisible();
     const [current, other] = list.getAllByRole("listitem");
     expect(current).toHaveTextContent("Firefox on Mac");
     expect(current).toHaveTextContent("This device");

@@ -11,10 +11,7 @@ import { api, type Me } from "@/lib/api/api";
 import { hasPermission } from "./permissions";
 import { RequirePermission } from "./RequirePermission";
 
-const ME: Me = {
-  id: "u1", email: "op@example.test", name: "Op Erator", permissions: { "servers.view": "own" },
-  step_up: { grace_seconds: 0, grace_until: null, always_ask: [] },
-};
+const ME: Me = { id: "u1", email: "op@example.test", name: "Op Erator", permissions: { "servers.view": "own" } };
 
 function renderAt(path: string, status: number, body: unknown) {
   vi.stubGlobal(

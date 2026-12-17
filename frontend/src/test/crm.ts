@@ -88,10 +88,7 @@ export const PEOPLE = { results: [{ id: "u1", name: "Op Erator" }, { id: "u2", n
 
 /** A staff user with these CRM permissions, each at its scope. */
 export function crmUser(permissions: Record<string, "all" | "own">): Me {
-  return {
-    id: "u1", email: "op@example.test", name: "Op Erator", permissions,
-    step_up: { grace_seconds: 0, grace_until: null, always_ask: [] },
-  };
+  return { id: "u1", email: "op@example.test", name: "Op Erator", permissions };
 }
 
 export const READER = crmUser({ "crm.view": "all" });

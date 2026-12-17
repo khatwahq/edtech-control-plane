@@ -149,6 +149,14 @@ export function AccountPage() {
             </Button>
           ) : null}
         </div>
+        <p className="text-sm text-gray-600">
+          Browsers where you chose &quot;Keep me signed in on this device for 30 days&quot;. They sign you in with no
+          password and no code until the date shown. Revoke any you don&apos;t recognise: it is signed out at once.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 text-xs text-gray-500">
+          <li>Risky actions still ask for your code every time.</li>
+          <li>Signing out on a device also forgets it: next time it asks for your password and code.</li>
+        </ul>
         {deviceError && <p role="alert" className="text-sm text-red-600">{describeApiError(deviceError)}</p>}
         {devices.isError ? (
           <EmptyState icon={ServerCrash} title="Could not load your trusted devices" description={describeApiError(devices.error)}

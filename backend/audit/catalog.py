@@ -71,10 +71,9 @@ def actions() -> list[Action]:
 # ``auth.session_revoked``'s ``reason`` is a fixed code set by the code (logout, idle_timeout, totp_reset, ...).
 
 # --- sign-in and sessions (accounts) ----------------------------------------------------------------------------------
-_register("auth.signed_in", "Signed in (password and second factor)", "via")
+_register("auth.signed_in", "Signed in (password and second factor, or a trusted device)", "via", "device_id")
 _register("auth.signed_out", "Signed out")
 _register("auth.device_trusted", "A device was trusted after a password and a code", "device_id", "label", "days")
-_register("auth.device_used", "Signed in on a trusted device (no code asked today)", "device_id")
 _register("auth.device_revoked", "A trusted device was revoked", "device_id", "reason")
 _register("auth.devices_revoked", "Every trusted device of an account was revoked", "reason", "count")
 _register("auth.session_revoked", "Session(s) ended by the system or another action", "reason", "count")

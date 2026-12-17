@@ -151,11 +151,8 @@ ACCOUNTS = {
     "MFA_PENDING_SECONDS": 5 * 60,
     "ENROLMENT_SECONDS": 15 * 60,
     "STEP_UP_SECONDS": 5 * 60,
-    # After a step-up, further dangerous actions of the SAME session need no new code for this long (0 = off, as before
-    # the trusted-devices change). Never for an "always ask" purpose (accounts.services.GRACE_ALLOWED). Proposed 600.
-    "STEP_UP_GRACE_SECONDS": env_int("STEP_UP_GRACE_SECONDS", 10 * 60),
-    # A trusted device skips the TOTP on its next sign-ins of the same calendar day (Africa/Cairo) and is trusted for at
-    # most this many days from the day it was trusted (1-30). Proposed 30.
+    # "Keep me signed in on this device": the device re-creates a normal session with no password and no code for at
+    # most this many days from the moment it was trusted; use never extends it (1-30; decision 47, the owner: 30).
     "TRUSTED_DEVICE_DAYS": env_int("TRUSTED_DEVICE_DAYS", 30),
     "LINK_SECONDS": 30 * 60,
     "MFA_MAX_FAILURES_PER_SESSION": 5,
@@ -169,8 +166,6 @@ ACCOUNTS = {
 }
 if not 24 <= ACCOUNTS["TOTP_RESET_WAIT_HOURS"] <= 72:
     raise ImproperlyConfigured("TOTP_RESET_WAIT_HOURS must be between 24 and 72")
-if not 0 <= ACCOUNTS["STEP_UP_GRACE_SECONDS"] <= 30 * 60:
-    raise ImproperlyConfigured("STEP_UP_GRACE_SECONDS must be between 0 and 1800")
 if not 1 <= ACCOUNTS["TRUSTED_DEVICE_DAYS"] <= 30:
     raise ImproperlyConfigured("TRUSTED_DEVICE_DAYS must be between 1 and 30")
 

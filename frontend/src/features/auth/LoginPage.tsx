@@ -14,7 +14,7 @@ import { authErrorMessage } from "./authErrors";
 import { useCsrfQuery, useLoginMutation, useVerifyTotpMutation, type NextStage } from "./authApi";
 
 /**
- * Sign-in: email and password, then an authenticator or recovery code when required. The server answers every
+ * Sign-in: email and password, then a code from the authenticator (or a recovery code). The server answers every
  * failure the same way. Before the first enrolment, or after a recovery code, it sends the user to enrol.
  */
 export function LoginPage() {
@@ -96,10 +96,11 @@ export function LoginPage() {
             <div className="space-y-1">
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input type="checkbox" name="trust_device" className="accent-primary" aria-describedby={trustDeviceHelpId} />
-                Trust this device for 30 days
+                Keep me signed in on this device for 30 days
               </label>
               <p id={trustDeviceHelpId} className="text-xs text-muted-foreground">
-                You will not need a code on this device again today. Password still required.
+                No password or code on this device until then. Risky actions still ask for your code every time. Do
+                not tick this on a shared computer.
               </p>
             </div>
           )}

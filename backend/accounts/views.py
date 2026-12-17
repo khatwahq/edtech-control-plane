@@ -6,11 +6,10 @@ sign-in, or from an enrolment link), password-reset request and confirm, enrolme
 default ``IsAuthenticated`` (a full session), narrowed further where needed (Owner role, step-up).
 """
 
-from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
-from rest_framework import serializers, status
+from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -164,13 +163,7 @@ class EnrolmentLinkView(APIView):
 
 class MeView(APIView):
     def get(self, request):
-        until = services.grace_until(request.auth)
-        step_up = {
-            "grace_seconds": settings.ACCOUNTS["STEP_UP_GRACE_SECONDS"],
-            "grace_until": serializers.DateTimeField().to_representation(until) if until else None,
-            "always_ask": sorted(services.ALWAYS_ASK),
-        }
-        return Response({**s.MeSerializer(request.user).data, "step_up": step_up})
+        return Response(s.MeSerializer(request.user).data)
 
 
 class LogoutView(APIView):
@@ -214,22 +207,40 @@ class DeviceListView(APIView):
         return Response(s.TrustedDeviceSerializer(devices, many=True, context=context).data)
 
 
+def _signed_out_here(request, device_ids) -> None:
+    """Revoking a device ends its sessions: when this browser is that device, or this session was signed in on it, the
+    browser is signed out here too (both cookies cleared)."""
+    current = services.current_device(request.user, request._request)
+    if current is not None and current.pk in device_ids:
+        request._request.new_device_cookie = ""
+    if request.auth is not None and request.auth.device_id in device_ids:
+        request._request.new_session_cookie = ""
+
+
 class DeviceRevokeView(APIView):
+    """Revokes one of the person's trusted devices; every session signed in on it ends."""
+
     def post(self, request, pk):
         device = TrustedDevice.objects.for_user(request.user, SELF).live().filter(pk=pk).first()
         if device is None:
             raise NotFound
-        current = services.current_device(request.user, request._request)
+        _signed_out_here(request, {device.pk})
         services.revoke_device(device, "revoked_by_user", request._request)
-        if current is not None and current.pk == device.pk:
-            request._request.new_device_cookie = ""
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class DeviceRevokeAllView(APIView):
+    """Revokes every trusted device of the person; every session signed in on one of them ends."""
+
     def post(self, request):
+        ids = set(
+            TrustedDevice.objects.for_user(request.user, SELF)
+            .filter(revoked_at__isnull=True)
+            .values_list("pk", flat=True)
+        )
+        _signed_out_here(request, ids)
+        request._request.new_device_cookie = ""  # this browser keeps no device cookie after "revoke all"
         services.revoke_devices(request.user, "revoked_by_user", request._request, actor=request.user)
-        request._request.new_device_cookie = ""
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

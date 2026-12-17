@@ -9,11 +9,7 @@ export async function signOutFromMenu(user: { click: (element: Element) => Promi
 
 /** A staff user with exactly these permissions (all scope). */
 export function meWith(...keys: string[]): Me {
-  return {
-    id: "u1", email: "op@example.test", name: "Op Erator",
-    permissions: Object.fromEntries(keys.map((key) => [key, "all"])),
-    step_up: { grace_seconds: 0, grace_until: null, always_ask: [] },
-  };
+  return { id: "u1", email: "op@example.test", name: "Op Erator", permissions: Object.fromEntries(keys.map((key) => [key, "all"])) };
 }
 
 /** The API's error shape (ARCHITECTURE.md §8), with any extra fields the endpoint adds. */

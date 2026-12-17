@@ -478,61 +478,52 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
   only on confirmation, so an abandoned enrolment never replaces a working authenticator. Confirmation issues new
   recovery codes and revokes every other session.
 
-### 5.1a Step-up grace and the dangerous-action registry (session UX; PROPOSED, merges only with the owner's yes)
+### 5.1a Step-up is unchanged: no grace window (owner decision, 2026-12-17)
 
-`accounts.services.STEP_UP_PURPOSES` is THE list of dangerous actions, each with a one-line reason. Two more lists in the
-same module classify it: `GRACE_ALLOWED` (a grace window may cover the action) and `ALWAYS_ASK` (each with its reason:
-never covered). A purpose in neither list asks every time, and a test fails until a new purpose is placed in one of them.
+Every dangerous action in `accounts.services.STEP_UP_PURPOSES` asks a fresh code every time, as before: one proof, one
+purpose, used once, valid 5 minutes. There is no grace window, and a trusted device (§5.1b) changes nothing here.
 
-- After a successful step-up for a `GRACE_ALLOWED` purpose, **further dangerous actions of the same session** that are
-  also `GRACE_ALLOWED` need no new code for `STEP_UP_GRACE_SECONDS` (proposed 600; 0 switches it off, as before).
-  The proof of the first action is still spent as always; the window is stored on the session
-  (`step_up_grace_until`, `step_up_grace_roles_version`) and read from the database on every request.
-- **Per session, never per device.** A second session of the same person has no window. It ends at the window's end,
-  at logout, at any revocation of the session (a password change, TOTP reset, deactivation, "revoke" by the person),
-  at any change of the person's role set (`roles_version` differs from the one when the window began), and when the
-  session's network changes. A step-up for an always-ask purpose does not open a window.
-- **Grace allowed (9, proposed):** `features.manage`, `features.deliver`, `deploy.reconcile`, `finance.contract`,
-  `finance.settings`, `finance.invoice`, `finance.report_resolve`, `finance.send` (borderline: it emails a client),
-  `finance.fx`. The owner may move any of them to always-ask, or move one of the next list back.
-- **Always ask** (grace never covers them; none had its step-up removed): the harmless `step_up.test` (it opens no window,
-  so it cannot unlock the real ones), money in and out (`finance.payment`, refunds and reversals included), `deploy.request`
-  (pushes a release to client servers), recovery-code replacement, TOTP reset, ending a waiting period, dangerous grants,
-  inviting, re-inviting and deactivating, the network-changed step-up, server host key, report token and endpoints,
-  features signing (also `take_step_up`: a fresh proof every time), cancelling a held signing, the MAC rotation,
-  suspending a client, deployment confirm, the first gated deploy, provisioning, report-key trust, and accepting a
-  rebuild. The signer's freshness proofs (`take_step_up`) never honour grace in code.
-- Note: editing a role's permissions does not raise a user's `roles_version`, so a grace window survives it; the
-  permission checks of every request still apply.
-- `GET /api/me/` carries `step_up: {grace_seconds, grace_until, always_ask}`; the step-up dialog says when the window
-  ends ("No code needed again until 14:32") or that the action always asks.
+### 5.1b Trusted devices: "Keep me signed in on this device for 30 days" (decision 47)
 
-### 5.1b Trusted devices (session UX; PROPOSED, merges only with the owner's yes)
+After a password and a TOTP the person may tick "Keep me signed in on this device for 30 days". The server stores a
+`TrustedDevice` (user, random id, a keyed digest of a high-entropy secret, never the secret; created, last used, expires,
+a coarse label (browser and system from the User-Agent), the first and last IP, the person's `roles_version` when it was
+trusted, the network where a code was last typed on it, and the day its last new-sign-in notice went). The browser keeps
+`<user id>.<device id>.<secret>` in the `__Host-cp_device` cookie: Secure, HttpOnly, SameSite=Strict, Path=/, no Domain,
+`Max-Age` = `TRUSTED_DEVICE_DAYS`. No browser storage holds it.
 
-After a password and a TOTP the person may tick "Trust this device for 30 days". The server stores a `TrustedDevice`
-(user, random id, a keyed digest of a high-entropy secret, never the secret; created, last used, expires, a coarse
-label (browser and system from the User-Agent), the first and last IP, and `mfa_day`). The secret lives only in the
-`__Host-cp_device` cookie: Secure, HttpOnly, SameSite=Strict, Path=/, no Domain, `Max-Age` = `TRUSTED_DEVICE_DAYS`.
+**The exact rule.** When a request to `/api/` has no live session (the browser was closed, or the session idled out or
+reached its 12 h), the middleware calls `resume_from_device`. A fresh **normal** full session (idle 30 min, absolute
+12 h, as any other) is made with no password and no code only if ALL hold, checked inside one transaction on the account
+row and the device row as they are now, both locked: the account is active and enrolled (no enrolment link pending); the
+cookie names a device of THAT account and its secret matches (constant time, `vault.verify_digest`); the device is not
+revoked and is within `TRUSTED_DEVICE_DAYS` (30) of the moment it was trusted (use never extends it); the person's role
+set (`roles_version`) is the one it was trusted with, otherwise the device is revoked (`roles_changed`); and the address
+is not locked out (refused, but the cookie is kept). Anything else fails closed: no session, and the cookie is cleared.
+Signing in by hand still asks the password and the code.
 
-**The exact rule.** A device cookie is never a way in: the password is asked at every sign-in. The TOTP is skipped
-only if ALL hold: the password is right; the cookie names a device of THIS user and its secret matches (constant time,
-`vault.verify_digest`); the device is not revoked and not past its expiry (`TRUSTED_DEVICE_DAYS` from the day it was
-trusted, max 30, not extended by use); and the TOTP was last confirmed on this device on the SAME calendar day
-(`Africa/Cairo`, `TIME_ZONE`). The first sign-in of each new day asks the TOTP once (no tick needed again) and moves
-`mfa_day` to that day. The device row is locked and re-checked (live, not expired, same day) inside the sign-in's transaction, so a device revoked at the same moment never skips the code. A skipped TOTP still creates a normal session with the same idle (30 min) and absolute (12 h)
-lengths, the new-sign-in notice and the audit event `auth.signed_in` (`via: trusted_device`). Lockout and throttles are
-unchanged: a wrong password counts as before, and a locked address is refused alike with or without a cookie.
-
-- **Revoking.** My account lists the live devices; the person revokes one or all (revoking the current device clears
-  its cookie). A person with `users.manage` (and rule 9) revokes every device of another user:
-  `POST /api/users/<id>/revoke-devices/`. A password change, a TOTP reset, a deactivation (and re-invitation) and the
-  use of a recovery code revoke ALL of the user's devices.
+- **Every re-creation** is audited (`auth.signed_in`, `via: trusted_device`, with the device id) and sends the
+  new-sign-in notice at most once a day (Africa/Cairo) per device; the notice says it was a trusted device and how to
+  revoke it.
+- **Network.** A re-created session on another network (IPv4 /24, IPv6 /48) than the one where a code was last typed on
+  the device starts with the `session.ip_changed` step-up pending: reads continue, the first write asks the code. A
+  successful step-up on a device's session records its network on the device. A live session that moves network is
+  handled exactly as before.
+- **Step-up** is untouched: every dangerous action asks the code every time (§5.1a).
+- **Sign out** signs this session out AND forgets this device (the row revoked with `logout`, the cookie cleared).
+- **Revoking.** My account lists the live devices (last use, expiry) with Revoke and Revoke all; a person with
+  `users.manage` (and rule 9) revokes every device of another user: `POST /api/users/<id>/revoke-devices/`. A password
+  change, a TOTP reset, a deactivation, a re-invitation and the use of a recovery code revoke ALL of the user's devices.
+  **Revoking a device ends every session signed in on it** (`UserSession.device`), at once.
 - At most 10 live devices per user; trusting an 11th retires the one used least recently (reason `limit`).
-- **Audit** (no secret, no cookie): `auth.device_trusted`, `auth.device_used`, `auth.device_revoked`,
-  `auth.devices_revoked`.
-- **Lock order.** `TrustedDevice` rows are the last credential table (after `LoginLock`). Every caller that also takes
-  sessions holds the account row first, which serializes them.
-- Not changed: session lengths, the lockout, the throttles, the "every dangerous action still needs a code" rule.
+- **Audit** (no secret, no cookie): `auth.device_trusted`, `auth.device_revoked`, `auth.devices_revoked`,
+  `auth.session_revoked` (`device_revoked`), `auth.signed_in` (`via: trusted_device`).
+- **Lock order.** The account row first (every revocation takes it, and the re-creation holds it, so they are
+  serialized: a revocation that commits first refuses the re-creation, and one that comes during it waits and then ends
+  the session it made), then the device's sessions, then the `TrustedDevice` rows, the last credential table.
+- **Threat accepted by the owner.** Someone with the person's unlocked browser profile has up to 30 days of normal
+  access until the device is revoked. Mitigations: revoke from any other session, the admin revoke, the step-up on every
+  dangerous action, the network step-up, the role-change revocation and the new-sign-in notice.
 
 ### 5.2 Recovery codes
 

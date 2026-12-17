@@ -9,7 +9,7 @@ os.environ.setdefault("DATA_KEK", base64.urlsafe_b64encode(secrets.token_bytes(3
 os.environ.setdefault("POSTGRES_PASSWORD", secrets.token_urlsafe(16))  # overridden by CI and docker compose
 
 from .base import *  # noqa: F403
-from .base import ACCOUNTS, INSTALLED_APPS
+from .base import INSTALLED_APPS
 
 DEBUG = False
 ALLOWED_HOSTS = ["testserver"]
@@ -19,6 +19,3 @@ CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 CELERY_TASK_ALWAYS_EAGER = True
-# The step-up grace window is off in the general suite (each test then needs its own proof, as it always did); the tests
-# of the grace window itself turn it on.
-ACCOUNTS = {**ACCOUNTS, "STEP_UP_GRACE_SECONDS": 0}

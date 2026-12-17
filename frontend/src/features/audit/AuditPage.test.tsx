@@ -9,10 +9,7 @@ import { renderApp } from "@/test/renderApp";
 
 import { dayBoundary, detailEntries } from "./details";
 
-const reader: Me = {
-  id: "u1", email: "ann@example.test", name: "Ann", permissions: { "audit.view": "all" },
-  step_up: { grace_seconds: 0, grace_until: null, always_ask: [] },
-};
+const reader: Me = { id: "u1", email: "ann@example.test", name: "Ann", permissions: { "audit.view": "all" } };
 const ownReader: Me = { ...reader, permissions: { "audit.view": "own" } };
 
 const event = {

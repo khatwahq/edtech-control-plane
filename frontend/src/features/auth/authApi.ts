@@ -91,12 +91,12 @@ export const authApi = api.injectEndpoints({
     }),
     revokeDevice: build.mutation<void, string>({
       query: (id) => ({ url: `auth/devices/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
-      invalidatesTags: ["Devices"],
+      invalidatesTags: ["Devices", "Sessions"], // a revoked device's sessions end too
       extraOptions: { silent: true },
     }),
     revokeAllDevices: build.mutation<void, void>({
       query: () => ({ url: "auth/devices/revoke-all/", method: "POST", body: {} }),
-      invalidatesTags: ["Devices"],
+      invalidatesTags: ["Devices", "Sessions"],
       extraOptions: { silent: true },
     }),
   }),

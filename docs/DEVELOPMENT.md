@@ -460,7 +460,7 @@ step by ascending id, so two transactions never wait on each other in a cycle:
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
-4. **Credential rows**, by table and by ascending id inside each: `AccountLink`, then `RecoveryCode`, then `LoginLock`, then `TrustedDevice` (session UX; always taken under the account row).
+4. **Credential rows**, by table and by ascending id inside each: `AccountLink`, then `RecoveryCode`, then `LoginLock`, then `TrustedDevice` (always taken under the account row; a device's sessions are taken before it).
 5. **The audit chain head**, LAST: `audit.services.record()` locks the one `AuditChainHead` row (`FOR NO KEY UPDATE`)
    to append an event. After it, the transaction may read and insert, and record more events, but any other row lock
    or row change (`SELECT ... FOR ...`, `UPDATE`, `DELETE`) raises `LockOrderViolation`: a database execute wrapper

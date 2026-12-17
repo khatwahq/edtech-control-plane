@@ -18,7 +18,6 @@ export interface Me {
   permissions: Record<string, PermissionScope>;
   /** Dangerous permissions are suspended until then (after a recovery code or a TOTP reset); null when not. */
   dangerous_suspended_until?: string | null;
-  step_up: { grace_seconds: number; grace_until: string | null; always_ask: string[] };
 }
 
 /** The single API slice; feature endpoints are added with injectEndpoints. */

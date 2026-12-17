@@ -74,50 +74,6 @@ STEP_UP_PURPOSES = {
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 
-# The dangerous-action registry, second half (SECURITY_AND_PERMISSIONS.md §5.1a). STEP_UP_PURPOSES above is the list of
-# dangerous actions, each with its one-line reason. After one successful step-up the STEP_UP_GRACE_SECONDS window lets
-# the purposes named HERE pass without a new code, for the same session only. Every other purpose, and every purpose
-# added later and not named here, ASKS EVERY TIME ("always ask"): a new dangerous action is safe by default, and a test
-# makes the next person classify it. ``take_step_up`` (the signer's freshness proofs) never honours grace at all.
-GRACE_ALLOWED = frozenset(
-    {
-        "features.manage",
-        "features.deliver",
-        "deploy.reconcile",
-        "finance.contract",
-        "finance.settings",
-        "finance.invoice",
-        "finance.report_resolve",
-        "finance.send",
-        "finance.fx",
-    }
-)
-ALWAYS_ASK = {
-    "step_up.test": "the harmless test action: it opens no grace window, so it cannot unlock the real ones",
-    "finance.payment": "records or reverses money, refunds included",
-    "deploy.request": "pushes a release to a client's servers",
-    "recovery_codes.regenerate": "replaces the codes that can open the account",
-    "users.reset_totp": "removes another person's second factor",
-    "users.cancel_wait": "ends another person's waiting period for dangerous permissions",
-    "rbac.dangerous_grant": "gives someone a dangerous permission",
-    "users.invite": "invites a person who will hold a dangerous permission",
-    "users.reinvite": "brings a deactivated person back with a dangerous permission",
-    "users.deactivate": "locks a person out of the panel",
-    "session.ip_changed": "the network changed; proves the person is still there",
-    "servers.set_host_key": "changes what the panel trusts as a client's server",
-    "servers.secrets": "issues or revokes the credential a client's server reports with",
-    "servers.endpoints": "rewrites where every server reports and pulls from",
-    "features.sign": "signs what a client's server will obey (also needs a fresh proof every time)",
-    "features.hold_cancel": "cancels a signing request that is waiting (Owner)",
-    "features.mac_rotation": "moves a client to another signing key (Owner)",
-    "clients.suspend": "switches a client's service off or on (also needs a fresh proof every time)",
-    "deploy.confirm": "the final go for a deployment, with the client's name typed",
-    "deploy.first_gated": "first deployment of a fresh server (Owner)",
-    "deploy.provision": "uses the panel's root access to prepare a server",
-    "finance.report_key": "decides which key a server's money report is trusted with",
-    "releases.accept_rebuild": "accepts different images under a release already shipped (Owner)",
-}
-
 RECOVERY_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford base32: 32 symbols, 5 bits each
 RECOVERY_CODE_LENGTH = 10  # 50 bits
 RECOVERY_CODE_COUNT = 10
@@ -318,7 +274,6 @@ def resolve_session(request) -> SessionCheck:
         changes.update(ip_prefix=current_prefix, ip=client_ip(request))
         if session.stage == Stage.FULL:
             changes["ip_change_pending"] = True
-            changes["step_up_grace_until"] = None  # a new network ends the grace window
     if changes or now - session.last_seen_at >= timedelta(seconds=_conf("LAST_SEEN_WRITE_SECONDS")):
         changes["last_seen_at"] = now
         with transaction.atomic():
@@ -332,10 +287,21 @@ def resolve_session(request) -> SessionCheck:
 
 
 def logout(request) -> None:
+    """Signs this session out AND forgets this browser's trusted device (the device row revoked, its cookie cleared), so
+    "Sign out" really signs out: the next visit asks the password and the code again. Lock order: the account row,
+    this session, then the device (``revoke_device``)."""
     session = getattr(request, "staff_session", None)
     if session is not None:
-        revoke(session, "logout", request)
+        with transaction.atomic(), audit.batch():
+            user = locked_account(session.user_id, ACTIVE, INVITED, INACTIVE)
+            revoke(session, "logout", request)
+            devices = {
+                device.pk: device for device in (_presented_device(user, request), _device_of(session, user)) if device
+            }
+            for device in devices.values():
+                revoke_device(device, "logout", request)
     _set_cookie(request, None)
+    _forget_device_cookie(request)
 
 
 # --- password step -----------------------------------------------------------------------------------------------
@@ -541,13 +507,6 @@ def password_login(email: str, password: str, request) -> UserSession | None:
                 user = current
                 stage = Stage.MFA_PENDING if user.has_totp else Stage.ENROLMENT
                 session = create_session(user, request, stage)
-                device = _presented_device(user, request) if stage == Stage.MFA_PENDING else None
-                if (
-                    device is not None
-                    and device.mfa_day == timezone.localdate()
-                    and _skip_totp(user, session, device, request)
-                ):
-                    stage = Stage.FULL
     if session is None:
         _log_only("auth.login.failed", request, user=user, step="password", reason=reason)
         return None
@@ -557,15 +516,21 @@ def password_login(email: str, password: str, request) -> UserSession | None:
 
 # --- trusted devices -------------------------------------------------------------------------------------------------
 #
-# THE RULE (SECURITY_AND_PERMISSIONS.md §5.1b). A device cookie is never a way in: the password is always asked. After
-# a password and a TOTP the person may trust the browser; the server stores a TrustedDevice (a keyed digest of a random
-# secret, never the secret) and the browser keeps the secret in a ``__Host-`` cookie. On later sign-ins from that
-# browser the TOTP is skipped only if ALL of these hold: the password was right, the cookie names a device of THIS
-# user whose secret matches, the device is not revoked and not past its TRUSTED_DEVICE_DAYS, and the TOTP was last
-# confirmed on that device on the SAME calendar day (Africa/Cairo, TIME_ZONE). The first sign-in of each new day asks
-# the TOTP once and moves ``mfa_day`` to that day. Lockouts, throttles and the session's own lifetimes are unchanged.
+# THE RULE (SECURITY_AND_PERMISSIONS.md §5.1b, decision 47). After a password and a TOTP the person may tick "Keep me
+# signed in on this device for 30 days". The server stores a TrustedDevice (a keyed digest of a random secret, never the
+# secret) and the browser keeps ``<user id>.<device id>.<secret>`` in a ``__Host-`` cookie (Secure, HttpOnly,
+# SameSite=Strict, Path=/). When a request has no live session, the middleware calls ``resume_from_device``: a fresh,
+# NORMAL full session (the same idle and absolute timeouts as any other) is made with no password and no code if ALL
+# hold, checked on the account row and the device row as they are now, both locked: the account is active and enrolled;
+# the cookie names a device of THAT account whose secret matches (constant time); the device is not revoked and is
+# within TRUSTED_DEVICE_DAYS of the moment it was trusted (use never extends it); the person's role set is the one it
+# was trusted with (otherwise the device is revoked); and the address is not locked out. Step-up is untouched: every
+# dangerous action still asks the code, every time. Signing out forgets the device; revoking a device ends its
+# sessions. Lock order: the account row (step 1), sessions (step 3), then the device rows (after the step-4 credential
+# rows). Every revocation takes the account row first, so it is serialized with a re-creation.
 
 MAX_TRUSTED_DEVICES = 10  # live devices per user; trusting an 11th retires the one unused the longest
+DEVICE_SESSION_REASON = "device_revoked"  # why a session signed in on a revoked device ended
 
 
 def device_label(user_agent: str) -> str:
@@ -590,12 +555,32 @@ def device_label(user_agent: str) -> str:
     return f"{browser} on {system}" if system else browser
 
 
-def _presented_device(user: StaffUser, request) -> TrustedDevice | None:
-    """The live device of ``user`` the request's device cookie names, if the secret matches (constant time)."""
-    parsed = _split_token(request.COOKIES.get(settings.TRUSTED_DEVICE_COOKIE_NAME))
-    if parsed is None:
+def _device_cookie(request) -> tuple[uuid.UUID, uuid.UUID, str] | None:
+    """``(user id, device id, secret)`` from the device cookie, or None when there is none or it is malformed."""
+    value = request.COOKIES.get(settings.TRUSTED_DEVICE_COOKIE_NAME) if request is not None else None
+    if not value or not isinstance(value, str) or len(value) > 200 or value.count(".") != 2:
         return None
-    ident, secret = parsed
+    user_part, device_part, secret = value.split(".")
+    if not secret:
+        return None
+    try:
+        return uuid.UUID(hex=user_part), uuid.UUID(hex=device_part), secret
+    except ValueError:
+        return None
+
+
+def _forget_device_cookie(request) -> None:
+    """The middleware clears the device cookie on the response."""
+    if request is not None:
+        request.new_device_cookie = ""
+
+
+def _presented_device(user: StaffUser, request) -> TrustedDevice | None:
+    """The live device of ``user`` the request's device cookie names, if its secret matches (constant time)."""
+    parsed = _device_cookie(request)
+    if parsed is None or parsed[0] != user.pk:
+        return None
+    _, ident, secret = parsed
     device = TrustedDevice.objects.for_user(user, SELF).live().filter(pk=ident).first()
     if device is None or not vault.verify_digest("trusted-device", secret, device.secret_hash):
         return None
@@ -606,15 +591,25 @@ def current_device(user: StaffUser, request) -> TrustedDevice | None:
     return _presented_device(user, request)
 
 
-def _touch_device(device: TrustedDevice, request, *, totp_confirmed: bool) -> None:
-    fields = {"last_used_at": timezone.now(), "last_ip": client_ip(request)}
-    if totp_confirmed:
-        fields["mfa_day"] = timezone.localdate()
-    TrustedDevice.objects.for_user(device.user, SELF).filter(pk=device.pk, revoked_at__isnull=True).update(**fields)
+def _device_of(session: UserSession, user: StaffUser) -> TrustedDevice | None:
+    """The live device ``session`` was signed in on, if any."""
+    if session.device_id is None:
+        return None
+    return TrustedDevice.objects.for_user(user, SELF).filter(pk=session.device_id, revoked_at__isnull=True).first()
 
 
-def trust_device(user: StaffUser, request) -> TrustedDevice:
-    """Inside the sign-in's transaction, right after a TOTP was confirmed: a new device, its cookie queued."""
+def _attach_device(user: StaffUser, session: UserSession, device: TrustedDevice, request) -> None:
+    """A code was just typed on ``device``, on this network: the session belongs to it."""
+    UserSession.objects.for_user(user, SELF).filter(pk=session.pk).update(device=device)
+    session.device = device
+    TrustedDevice.objects.for_user(user, SELF).filter(pk=device.pk, revoked_at__isnull=True).update(
+        last_used_at=timezone.now(), last_ip=client_ip(request), ip_prefix=ip_prefix(client_ip(request))
+    )
+
+
+def trust_device(user: StaffUser, session: UserSession, request) -> TrustedDevice:
+    """Inside the TOTP step's transaction (the account row held), right after the code was confirmed: a new device for
+    TRUSTED_DEVICE_DAYS from now, the session attached to it, its cookie queued."""
     now = timezone.now()
     live = TrustedDevice.objects.for_user(user, SELF).live()
     overflow = max(0, live.count() - MAX_TRUSTED_DEVICES + 1)
@@ -630,9 +625,13 @@ def trust_device(user: StaffUser, request) -> TrustedDevice:
         first_ip=ip,
         last_ip=ip,
         expires_at=now + timedelta(days=_conf("TRUSTED_DEVICE_DAYS")),
-        mfa_day=timezone.localdate(now),
+        roles_version=user.roles_version,
+        ip_prefix=ip_prefix(ip),
+        notice_day=timezone.localdate(now),  # this sign-in's own notice is the one of today
     )
-    request.new_device_cookie = f"{device.pk.hex}.{secret}"
+    UserSession.objects.for_user(user, SELF).filter(pk=session.pk).update(device=device)
+    session.device = device
+    request.new_device_cookie = f"{user.pk.hex}.{device.pk.hex}.{secret}"
     _record(
         "auth.device_trusted",
         request,
@@ -642,32 +641,62 @@ def trust_device(user: StaffUser, request) -> TrustedDevice:
     return device
 
 
+def _end_device_sessions(user: StaffUser, device_ids: list, request, actor) -> int:
+    """Lock order step 3: ends every live session signed in on these devices (the account row is held)."""
+    sessions = UserSession.objects.for_user(user, SELF).filter(device_id__in=device_ids, revoked_at__isnull=True)
+    ids = _ordered_lock(sessions)
+    if not ids:
+        return 0
+    count = (
+        UserSession.objects.for_user(user, SELF)
+        .filter(pk__in=ids)
+        .update(revoked_at=timezone.now(), revoked_reason=DEVICE_SESSION_REASON)
+    )
+    _record(
+        "auth.session_revoked",
+        request,
+        user=user,
+        actor=actor,
+        details={"reason": DEVICE_SESSION_REASON, "count": count},
+    )
+    return count
+
+
 def revoke_device(device: TrustedDevice, reason: str, request=None, *, actor=_SELF_SERVICE) -> bool:
-    with transaction.atomic():
-        owned = TrustedDevice.objects.for_user(device.user, SELF).filter(pk=device.pk, revoked_at__isnull=True)
-        if not _ordered_lock(owned):
+    """Revokes one device and ends every session signed in on it. The account row is taken first, so a re-creation of
+    a session from this device (which holds that row) either finished before (its session is ended here) or comes
+    after and finds the device revoked. False when it was already revoked."""
+    actor = device.user if actor is _SELF_SERVICE else actor
+    with transaction.atomic(), audit.batch():
+        user = locked_account(device.user_id, ACTIVE, INVITED, INACTIVE)  # step 1
+        _end_device_sessions(user, [device.pk], request, actor)  # step 3
+        owned = TrustedDevice.objects.for_user(user, SELF).filter(pk=device.pk, revoked_at__isnull=True)
+        if not _ordered_lock(owned):  # last
             return False
         owned.update(revoked_at=timezone.now(), revoked_reason=reason)
         _record(
             "auth.device_revoked",
             request,
-            user=device.user,
-            actor=device.user if actor is _SELF_SERVICE else actor,
+            user=user,
+            actor=actor,
             details={"device_id": str(device.pk), "reason": reason},
         )
     return True
 
 
 def revoke_devices(user: StaffUser, reason: str, request=None, *, actor=audit.SYSTEM) -> int:
-    """Revokes every live device of ``user``, in the caller's transaction or its own. Lock order: the device rows are
-    the last credential table; every caller that also takes sessions holds the account row first (step 1), which
-    serializes them, and the person's own "revoke all" takes only these rows. Called for a password change, a TOTP
-    reset, a deactivation and the use of a recovery code, and by the person or an admin for "revoke all"."""
-    with transaction.atomic():
+    """Revokes every device of ``user`` and ends their sessions, in the caller's transaction or its own. Called for a
+    password change, a TOTP reset, a deactivation, a re-invitation and the use of a recovery code, and by the person or
+    an admin for "revoke all". The account row is taken first (a no-op when the caller holds it), so the set of devices
+    cannot grow meanwhile."""
+    with transaction.atomic(), audit.batch():
+        user = locked_account(user.pk, ACTIVE, INVITED, INACTIVE)  # step 1
         owned = TrustedDevice.objects.for_user(user, SELF).filter(revoked_at__isnull=True)
-        ids = _ordered_lock(owned)
-        if not ids:
+        device_ids = list(owned.order_by("pk").values_list("pk", flat=True))
+        if not device_ids:
             return 0
+        _end_device_sessions(user, device_ids, request, actor)  # step 3
+        ids = _ordered_lock(owned.filter(pk__in=device_ids))  # last
         count = (
             TrustedDevice.objects.for_user(user, SELF)
             .filter(pk__in=ids)
@@ -677,24 +706,69 @@ def revoke_devices(user: StaffUser, reason: str, request=None, *, actor=audit.SY
     return count
 
 
-def _skip_totp(user: StaffUser, session: UserSession, device: TrustedDevice, request) -> bool:
-    """Inside password_login's transaction: this sign-in already has its TOTP for today on this device. The device row
-    is locked and checked again (live, same Cairo day) before anything is written, so a revocation that committed
-    first, or one that comes later and waits for this transaction, never lets a revoked device skip the code. Fails
-    closed: False leaves the session at the code step."""
-    owned = TrustedDevice.objects.for_user(user, SELF).filter(
-        pk=device.pk, revoked_at__isnull=True, expires_at__gt=timezone.now(), mfa_day=timezone.localdate()
+def resume_from_device(request) -> UserSession | None:
+    """Called by the middleware when the request has no live session: a fresh full session from a valid trusted-device
+    cookie, with no password and no code (see THE RULE above), or None. Fails closed: anything not proven valid gives
+    None, and the cookie is cleared unless only the address lockout refused it (the device stays usable once that
+    ends)."""
+    parsed = _device_cookie(request)
+    if parsed is None:
+        if request.COOKIES.get(settings.TRUSTED_DEVICE_COOKIE_NAME):
+            _forget_device_cookie(request)
+        return None
+    with transaction.atomic(), audit.batch():
+        session, forget = _resume(request, *parsed)
+    if session is None:
+        _log_only("auth.device_resume.refused", request, cleared=forget)
+        if forget:
+            _forget_device_cookie(request)
+    return session
+
+
+def _resume(request, user_id, device_id, secret: str) -> tuple[UserSession | None, bool]:
+    """Inside resume_from_device's transaction: ``(session, False)``, or ``(None, forget the cookie)``."""
+    try:
+        user = locked_account(user_id)  # step 1, active only: a deactivation that committed first refuses this
+    except (AccountStateError, StaffUser.DoesNotExist):
+        return None, True
+    if user.enrolment_link_required or not user.has_totp:
+        return None, True
+    now = timezone.now()
+    device = TrustedDevice.objects.for_user(user, SELF).filter(pk=device_id).first()
+    if device is None or not vault.verify_digest("trusted-device", secret, device.secret_hash):
+        return None, True
+    if device.revoked_at is not None or device.expires_at <= now:
+        return None, True
+    if device.roles_version != user.roles_version:  # the role set changed since it was trusted: never again
+        revoke_device(device, "roles_changed", request, actor=audit.SYSTEM)
+        return None, True
+    if _is_locked(user, request):
+        return None, False
+    # The device row, locked and checked again as it is NOW (last in the lock order). Every revocation holds the
+    # account row first, which this transaction holds, so none can commit between this check and the commit.
+    live = TrustedDevice.objects.for_user(user, SELF).filter(
+        pk=device.pk, revoked_at__isnull=True, expires_at__gt=now, roles_version=user.roles_version
     )
-    if not _ordered_lock(owned):
-        return False
-    if not rotate(session, request, stage=Stage.FULL, mfa_at=timezone.now(), sign_in_network=_network(request)):
-        return False
-    _touch_device(device, request, totp_confirmed=False)
-    _queue_session_notice(session)
-    StaffUser.objects.for_user(user, SELF).update(last_login=timezone.now())
-    _record("auth.signed_in", request, user=user, details={"via": "trusted_device"})
-    _record("auth.device_used", request, user=user, details={"device_id": str(device.pk)})
-    return True
+    if not _ordered_lock(live):
+        return None, True
+    network = ip_prefix(client_ip(request))
+    session = create_session(
+        user,
+        request,
+        Stage.FULL,
+        device=device,
+        mfa_at=now,  # the moment of this sign-in (the code itself was typed when the device was trusted)
+        sign_in_network=_network(request),
+        ip_change_pending=network != device.ip_prefix,  # another network than the code's: step-up before a write
+    )
+    today = timezone.localdate(now)
+    notify_now = device.notice_day != today  # the new-sign-in notice: at most once a day per device
+    live.update(last_used_at=now, last_ip=client_ip(request), **({"notice_day": today} if notify_now else {}))
+    if notify_now:
+        _queue_session_notice(session)
+    StaffUser.objects.for_user(user, SELF).update(last_login=now)
+    _record("auth.signed_in", request, user=user, details={"via": "trusted_device", "device_id": str(device.pk)})
+    return session, False
 
 
 # --- TOTP ----------------------------------------------------------------------------------------------------------
@@ -801,10 +875,10 @@ def _verify_mfa(
     StaffUser.objects.filter(pk=user.pk).update(last_login=timezone.now())
     _record("auth.signed_in", request, user=user, details={"via": "totp"})
     device = _presented_device(user, request)
-    if device is not None:  # a trusted browser: the TOTP of this day is done
-        _touch_device(device, request, totp_confirmed=True)
-    elif trust_this_device:
-        trust_device(user, request)
+    if device is not None:  # already a trusted browser (say its address was locked a while): the code was typed here
+        _attach_device(user, session, device, request)
+    elif trust_this_device:  # "Keep me signed in on this device for 30 days"
+        trust_device(user, session, request)
     return Stage.FULL
 
 
@@ -1052,12 +1126,13 @@ def step_up(session: UserSession, purpose: str, code: str, request) -> bool:
         return False
     _clear_failures(session.user, request)
     proof = {} if purpose == IP_CHANGED_PURPOSE else {"step_up_at": timezone.now(), "step_up_purpose": purpose}
-    if purpose in GRACE_ALLOWED and _conf("STEP_UP_GRACE_SECONDS") > 0:
-        proof["step_up_grace_until"] = timezone.now() + timedelta(seconds=_conf("STEP_UP_GRACE_SECONDS"))
-        proof["step_up_grace_roles_version"] = _roles_version(session.user)
     with transaction.atomic():
         if not rotate(session, request, ip_change_pending=False, **proof):
             return False
+        if session.device_id is not None:  # a code was typed on this trusted device, on this network
+            TrustedDevice.objects.for_user(session.user, SELF).filter(
+                pk=session.device_id, revoked_at__isnull=True
+            ).update(ip_prefix=session.ip_prefix)
         _record("auth.step_up", request, user=session.user, details={"purpose": purpose})
     return True
 
@@ -1093,36 +1168,13 @@ def take_step_up(session: UserSession | None, purpose: str):
 
 
 def consume_step_up(session: UserSession, purpose: str) -> bool:
-    """True once per proof: the proof must name ``purpose`` and be younger than STEP_UP_SECONDS. Otherwise True while
-    the session's grace window covers ``purpose`` (see ``grace_until``); never for an always-ask purpose."""
+    """True once per proof: the proof must name ``purpose`` and be younger than STEP_UP_SECONDS."""
     fresh_after = timezone.now() - timedelta(seconds=_conf("STEP_UP_SECONDS"))
-    consumed = (
-        UserSession.objects.for_user(session.user, SELF)
-        .filter(pk=session.pk, revoked_at__isnull=True, step_up_purpose=purpose, step_up_at__gt=fresh_after)
-        .update(step_up_purpose="", step_up_at=None)
-    )
-    return bool(consumed) or (purpose in GRACE_ALLOWED and grace_until(session) is not None)
-
-
-def _roles_version(user: StaffUser) -> int | None:
-    return StaffUser.objects.for_user(user, SELF).values_list("roles_version", flat=True).first()
-
-
-def grace_until(session: UserSession | None):
-    """When this session's grace window ends, or None when there is none now: not started, over, the session revoked
-    or not a full one, the person's role set changed since it began (an elevation), or the window is switched off. Read
-    from the database on every call, so a revocation or a role change is seen at once."""
-    if session is None or _conf("STEP_UP_GRACE_SECONDS") <= 0:
-        return None
-    row = (
-        UserSession.objects.for_user(session.user, SELF)
-        .filter(pk=session.pk, revoked_at__isnull=True, stage=Stage.FULL, step_up_grace_until__gt=timezone.now())
-        .values_list("step_up_grace_until", "step_up_grace_roles_version")
-        .first()
-    )
-    if row is None or row[1] != _roles_version(session.user):
-        return None
-    return row[0]
+    # guard: unscoped-ok: consumes the proof on the session row of this request
+    consumed = UserSession.objects.filter(
+        pk=session.pk, revoked_at__isnull=True, step_up_purpose=purpose, step_up_at__gt=fresh_after
+    ).update(step_up_purpose="", step_up_at=None)
+    return bool(consumed)
 
 
 # --- single-use links (password reset, enrolment) --------------------------------------------------------------------
@@ -1398,11 +1450,7 @@ def _revoke_and_clear(user: StaffUser, reason: str, request, now) -> int:
     count = revoke_all(user, reason, request)
     # guard: unscoped-ok: clears proofs and pending seeds on every session of the locked account row
     UserSession.objects.filter(user=user).update(
-        step_up_at=None,
-        step_up_purpose="",
-        step_up_grace_until=None,
-        pending_totp_nonce=None,
-        pending_totp_ciphertext=None,
+        step_up_at=None, step_up_purpose="", pending_totp_nonce=None, pending_totp_ciphertext=None
     )
     return count
 

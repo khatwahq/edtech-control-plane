@@ -155,14 +155,13 @@ class UserSession(BaseModel):
     # Step-up proof: one purpose, single use, valid STEP_UP_TTL after step_up_at.
     step_up_at = models.DateTimeField(null=True, blank=True)
     step_up_purpose = models.CharField(max_length=64, blank=True, default="")
-    # The step-up grace window (accounts.services): until when dangerous actions of THIS session need no new code, and
-    # the user's roles_version when it began (a change of the role set ends it). Per session, never per device.
-    step_up_grace_until = models.DateTimeField(null=True, blank=True)
-    step_up_grace_roles_version = models.PositiveIntegerField(null=True, blank=True)
     # The client's IP prefix changed: reads continue, the next write needs a step-up (SECURITY §5.4).
     ip_change_pending = models.BooleanField(default=False)
     revoked_at = models.DateTimeField(null=True, blank=True)
     revoked_reason = models.CharField(max_length=32, blank=True, default="")
+    # The trusted device this session was signed in on (made by its TOTP step with the tick, or re-created from its
+    # cookie). Revoking the device ends this session too.
+    device = models.ForeignKey("TrustedDevice", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     objects = ScopedManager.from_queryset(UserSessionQuerySet)()
 
@@ -185,10 +184,11 @@ class TrustedDeviceQuerySet(ScopedQuerySet):
 
 
 class TrustedDevice(BaseModel):
-    """A browser the user trusted after a password and TOTP sign-in (decision proposed in DECISIONS.md). The cookie
-    holds ``<id>.<secret>``; only a keyed digest of the secret is stored. On this device the TOTP is asked once per
-    calendar day (Africa/Cairo): ``mfa_day`` is the day it was last confirmed here. Never a way in by itself: the
-    password is always needed."""
+    """A browser the person chose to keep signed in on, after a password and a TOTP ("Keep me signed in on this device
+    for 30 days", decision 47). While it is live, its cookie re-creates a normal full session with no password and no
+    code (``accounts.services.resume_from_device``), until ``expires_at`` (TRUSTED_DEVICE_DAYS from the trust moment;
+    use never extends it). The cookie holds ``<user id>.<device id>.<secret>``; only a keyed digest of the secret is
+    stored. Dangerous actions still ask the code every time (step-up is unchanged)."""
 
     user = models.ForeignKey(StaffUser, on_delete=models.CASCADE, related_name="+")
     secret_hash = models.CharField(max_length=80)
@@ -197,7 +197,13 @@ class TrustedDevice(BaseModel):
     last_used_at = models.DateTimeField(default=timezone.now)
     last_ip = models.GenericIPAddressField(null=True, blank=True)
     expires_at = models.DateTimeField()
-    mfa_day = models.DateField(null=True, blank=True)
+    # The person's role set when the device was trusted: any change since (StaffUser.roles_version) revokes it.
+    roles_version = models.PositiveIntegerField()
+    # The network (ip_prefix) where a code was last typed on this device: a session re-created from another network
+    # starts with the IP-change step-up pending, exactly as a live session that moved would.
+    ip_prefix = models.CharField(max_length=64, blank=True, default="")
+    # The Cairo day the new-sign-in notice was last sent for this device: at most one notice a day per device.
+    notice_day = models.DateField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     revoked_reason = models.CharField(max_length=32, blank=True, default="")
 
