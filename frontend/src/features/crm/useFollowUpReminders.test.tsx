@@ -343,7 +343,7 @@ describe("the bell", () => {
     const user = userEvent.setup();
     renderApp("/crm/leads", SALES, crmServer((_request, url) => url.pathname === "/api/crm/follow-ups/reminders/"
       ? Response.json({ attention: 2, items: [DUE, { ...SECOND, status: "overdue" }], to_remind: [], play_sound: true }) : undefined));
-    const bell = await screen.findByRole("button", { name: "Follow-ups: 2 due or overdue" });
+    const bell = await screen.findByRole("button", { name: "Reminders: 2 due or overdue" });
     await user.click(bell);
     const list = within(await screen.findByRole("list", { name: "Due follow-ups" }));
     expect(list.getAllByRole("listitem")).toHaveLength(2);
@@ -355,7 +355,7 @@ describe("the bell", () => {
     const user = userEvent.setup();
     renderApp("/crm/leads", SALES, crmServer((_request, url) => url.pathname === "/api/crm/follow-ups/reminders/"
       ? Response.json({ attention: 23, items: many(20), to_remind: [], play_sound: true }) : undefined));
-    await user.click(await screen.findByRole("button", { name: "Follow-ups: 23 due or overdue" }));
+    await user.click(await screen.findByRole("button", { name: "Reminders: 23 due or overdue" }));
     const list = within(await screen.findByRole("list", { name: "Due follow-ups" }));
     expect(list.getAllByRole("listitem")).toHaveLength(20);
     expect(screen.getByRole("link", { name: "and 3 more due" })).toHaveAttribute("href", "/crm/follow-ups");
@@ -364,7 +364,7 @@ describe("the bell", () => {
   it("says nothing is due when nothing is, and is absent without a CRM reader permission", async () => {
     const user = userEvent.setup();
     renderApp("/crm/leads", SALES, crmServer(reminders(0)));
-    await user.click(await screen.findByRole("button", { name: "Follow-ups: none due" }));
+    await user.click(await screen.findByRole("button", { name: "Reminders: none due" }));
     expect(await screen.findByText("Nothing is due. You are up to date.")).toBeVisible();
   });
 
@@ -374,7 +374,7 @@ describe("the bell", () => {
       if (url.pathname === "/api/crm/preferences/" && request.method === "PUT") return Response.json({ play_sound: false });
       return reminders(0)(request, url);
     }));
-    await user.click(await screen.findByRole("button", { name: "Follow-ups: none due" }));
+    await user.click(await screen.findByRole("button", { name: "Reminders: none due" }));
     await waitFor(() => expect(polls(fetch)).toHaveLength(1));
     const lists = () => requestsOf(fetch).filter((line) => line.startsWith("GET /api/crm/prospects/")).length;
     await waitFor(() => expect(lists()).toBeGreaterThan(0));
@@ -391,7 +391,7 @@ describe("the bell", () => {
       if (url.pathname === "/api/crm/preferences/" && request.method === "PUT") { saved.push(await request.json()); return Response.json({ play_sound: false }); }
       return undefined;
     }));
-    await user.click(await screen.findByRole("button", { name: "Follow-ups: none due" }));
+    await user.click(await screen.findByRole("button", { name: "Reminders: none due" }));
     await user.click(await screen.findByRole("switch", { name: "Play a sound for due follow-ups" }));
     await waitFor(() => expect(saved).toEqual([{ play_sound: false }]));
   });
