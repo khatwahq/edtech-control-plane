@@ -69,6 +69,9 @@ export const ABANDON_REFUSAL_TEXT: Record<string, string> = {
   host_key_changed: "The server's host key is not the one confirmed for this prepare, so the panel will not log in.",
   host_hold: "The 1-hour hold after pinning the host key is still running.",
   no_provisioning_key: "The provisioning key is already destroyed, so a line left on the server opens nothing.",
+  key_replaced:
+    "This prepare's provisioning key is already destroyed, so a line it left on the server opens nothing. The server's " +
+    "key now is a newer one, for the next prepare: Run again uses it.",
 };
 
 export function abandonRefusalText(code: string): string {

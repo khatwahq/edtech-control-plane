@@ -379,7 +379,7 @@ const FAILED_SETUP = run({
   state: "failed", failure_code: "setup_failed", exit_status: 1, confirmed_fingerprint: PIN, finished_at: "2026-12-16T09:30:00Z",
   result: { status: "failed", exit_code: 1, changed: 0, floor: "", release_key: "", reason: "missing docker" },
   log: "edtech-ops-setup: preflight\nmissing docker",
-  abandon: { refusal: "", auto_at: "2026-12-17T08:00:00Z" },
+  abandon: { refusal: "", auto_at: new Date(Date.now() + 6 * 3_600_000).toISOString() },  // ahead of the test's clock
 });
 
 describe("Prepare server: abandon a failed prepare (FINDING-11)", () => {
@@ -457,6 +457,26 @@ describe("Prepare server: abandon a failed prepare (FINDING-11)", () => {
     expect(dialog.getByRole("button", { name: "Run again" })).toBeVisible();
     expect(abandonRefusalText("host_key_changed")).toMatch(/^The server's host key/);
     expect(abandonRefusalText("constructor")).toBe("It cannot be abandoned now.");
+  });
+
+  it("rewords the time the panel abandons it by itself once that time has passed (review m5)", async () => {
+    const user = userEvent.setup();
+    const late = { ...FAILED_SETUP, abandon: { refusal: "", auto_at: new Date(Date.now() - 60_000).toISOString() } };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: late })));
+    const dialog = await openPrepare(user);
+    expect(dialog.queryByText(/^If nobody runs it again/)).toBeNull();
+    expect(dialog.getByText(/^The panel was due to abandon it by itself at .* It does so at its next check, unless a reason shows here\.$/)).toBeVisible();
+  });
+
+  it("a newer provisioning key is the next attempt's: no button, a plain sentence, and Run again (review M1)", async () => {
+    const user = userEvent.setup();
+    const prepare = { ...FAILED_SETUP, abandon: { refusal: "key_replaced", auto_at: null } };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare })));
+    const dialog = await openPrepare(user);
+    expect(dialog.queryByRole("button", { name: "Abandon this prepare" })).toBeNull();
+    expect(dialog.queryByText(/may still be in root/)).toBeNull();
+    expect(dialog.getByText(/^This prepare's provisioning key is already destroyed, .* Run again uses it\.$/)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Run again" })).toBeVisible();
   });
 
   it("shows an abandoned prepare, and Prepare again starts a new one", async () => {

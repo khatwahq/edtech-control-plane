@@ -144,7 +144,8 @@ class _Base(APIView):
         key = fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_BOOTSTRAP)
         ops = fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_EDTECH_OPS)
         # guard: unscoped-ok: the server's newest prepare, for an Owner
-        latest = ServerPrepare.objects.select_related("release").filter(server=server).order_by("-created_at").first()
+        rows = ServerPrepare.objects.select_related("release").filter(server=server)
+        latest = rows.order_by("-created_at", "-id").first()  # the same order as provisioning's "newest"
         slug = client.slug if client is not None else ""
         data = {
             "server": {

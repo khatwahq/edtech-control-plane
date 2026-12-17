@@ -29,6 +29,16 @@ class Migration(migrations.Migration):
             name='abandoned_by',
             field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to=settings.AUTH_USER_MODEL),
         ),
+        migrations.AddField(
+            model_name='serverprepare',
+            name='bootstrap_fingerprint',
+            field=models.CharField(blank=True, max_length=50),
+        ),
+        migrations.AddField(
+            model_name='serverprepare',
+            name='auto_abandon_refused_at',
+            field=models.DateTimeField(blank=True, null=True),
+        ),
         migrations.AlterField(
             model_name='serverprepare',
             name='state',

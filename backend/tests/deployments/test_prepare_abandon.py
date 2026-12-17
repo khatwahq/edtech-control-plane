@@ -24,7 +24,7 @@ from fleet.models import Server, ServerCredential
 from notifications.models import Alert
 from remote import actions, prepare_jobs, transport
 from tests.rbac.conftest import as_request
-from tests.remote.conftest import PIN
+from tests.remote.conftest import PIN, add_key
 
 from .conftest import events
 from .test_prepare import (
@@ -292,18 +292,124 @@ def test_the_beat_abandons_a_failed_prepare_before_the_keys_end(
     assert sent[-1] == (provisioning.SSH_CLOSE, str(row.pk))
     (event,) = events("server.prepare_abandoned")
     assert event.actor_label == "system" and event.details["trigger"] == "expiry"
-    assert any("abandoned" in message.subject for message in mail.outbox)
+    (notice,) = [message for message in mail.outbox if "abandoned" in message.subject]
+    assert "provisioning key ends at" in notice.body and "nobody ran it" not in notice.body  # review m3: neutral
     assert provisioning.tick(now=when + timedelta(seconds=2)) == 0  # claimed once
     prepare_jobs.close(str(row.pk))
     assert current(world).state == P.ABANDONED and key_row(world).destroyed_at is not None
     assert boss.get(url(world)).json()["prepare"]["abandoned_automatically"] is True
 
 
-def test_the_beat_uses_24_hours_after_the_failure_when_the_key_is_newer(boss, clock, world, scan, fetched, fake):
+def test_the_beat_uses_24_hours_after_the_failure_when_its_own_key_outlives_them(
+    boss, clock, world, scan, fetched, fake, sent, django_capture_on_commit_callbacks
+):
+    """The 24 h bound, should the prepare's OWN key (the same fingerprint) end later than 24 h after the failure (it
+    never does with a key issued before the attempt; a newer key is never closed: see key_replaced below)."""
     row = failed(boss, clock, world, scan, fetched, fake)
     later = row.finished_at + timedelta(days=3)
     ServerCredential.objects.filter(pk=world.bootstrap.pk).update(expires_at=later)
-    assert provisioning.auto_abandon_at(row, key_row(world)) == row.finished_at + provisioning.ABANDON_AFTER
+    assert row.bootstrap_fingerprint in (key_row(world).fingerprint,)
+    when = provisioning.auto_abandon_at(row, key_row(world))
+    assert when == row.finished_at + provisioning.ABANDON_AFTER
+    mail.outbox.clear()
+    with django_capture_on_commit_callbacks(execute=True):
+        assert provisioning.tick(now=when + timedelta(seconds=1)) == 1
+    (notice,) = [message for message in mail.outbox if "abandoned" in message.subject]
+    assert "nobody ran it again within 24 hours" in notice.body  # review m3: the 24 h passed
+
+
+# --- review M1: an abandon closes only the prepare's own key, never a newer one ------------------------------------
+
+
+def _new_key(world) -> ServerCredential:
+    """The Owner generates a new provisioning key (the host command): the old one is destroyed if still active."""
+    key, _ = add_key(world.server, ServerCredential.Kind.SSH_BOOTSTRAP, replace=True)
+    return key
+
+
+def test_a_newer_key_survives_the_beat_and_run_again_uses_it(boss, clock, world, scan, fetched, fake, sent):
+    row = failed(boss, clock, world, scan, fetched, fake)
+    fleet.destroy_ssh_key(world.bootstrap.pk, reason="expired")  # K1 reached its 24 h
+    later = row.finished_at + timedelta(days=3)
+    newer = _new_key(world)  # days later, K2 for the next attempt
+    assert provisioning.auto_abandon_at(current(world), newer) is None
+    before = len(sent)
+    assert provisioning.tick(now=later) == 0
+    assert current(world).state == P.FAILED and current(world).abandoned_at is None
+    assert ServerCredential.objects.get(pk=newer.pk).destroyed_at is None  # K2 survives
+    assert len(sent) == before and fake.calls == [] and not events("server.prepare_abandoned")
+    response = abandon(boss, clock, world)  # the Owner's abandon is refused in plain words
+    assert (response.status_code, response.json()["code"]) == (409, "key_replaced")
+    assert boss.get(url(world)).json()["prepare"]["abandon"] == {"refusal": "key_replaced", "auto_at": None}
+    assert ask(boss, clock, world).status_code == 202  # Run again works with K2
+    assert current(world).bootstrap_fingerprint in (newer.fingerprint,)
+
+
+def test_a_newer_key_made_while_k1_is_still_active_is_not_closed_either(boss, clock, world, scan, fetched, fake):
+    failed(boss, clock, world, scan, fetched, fake)
+    newer = _new_key(world)  # the host command destroys K1 and makes K2 (replace)
+    assert abandon(boss, clock, world).json()["code"] == "key_replaced"
+    assert provisioning.tick(now=timezone.now() + timedelta(days=2)) == 0
+    assert ServerCredential.objects.get(pk=newer.pk).destroyed_at is None
+
+
+@pytest.mark.parametrize(("made", "code"), [("before", None), ("after", "key_replaced")])
+def test_a_row_from_before_the_fingerprint_owns_only_a_key_older_than_its_end(
+    boss, clock, world, scan, fetched, fake, made, code
+):
+    row = failed(boss, clock, world, scan, fetched, fake)
+    key = key_row(world)
+    created = row.finished_at + (timedelta(hours=1) if made == "after" else -timedelta(hours=1))
+    ServerCredential.objects.filter(pk=key.pk).update(created_at=created)
+    ServerPrepare.objects.filter(pk=row.pk).update(bootstrap_fingerprint="")
+    assert provisioning.owns_key(current(world), key_row(world)) is (code is None)
+    response = abandon(boss, clock, world)
+    if code is None:
+        assert response.status_code == 202
+    else:
+        assert (response.status_code, response.json()["code"]) == (409, code)
+
+
+def test_the_prepare_records_the_key_it_used(boss, clock, world, scan, fetched, fake):
+    row = failed(boss, clock, world, scan, fetched, fake)
+    assert row.bootstrap_fingerprint in (world.bootstrap.fingerprint,)
+    assert ask(boss, clock, world).status_code == 202
+    assert current(world).bootstrap_fingerprint in (world.bootstrap.fingerprint,)
+
+
+# --- review m1: the beat refused in the key's last ABANDON_LEAD: a warning, and the Owners told once ----------------
+
+
+def test_a_beat_refusal_before_the_keys_end_warns_and_tells_the_owners_once(
+    boss, clock, world, scan, fetched, fake, sent, caplog, django_capture_on_commit_callbacks
+):
+    failed(boss, clock, world, scan, fetched, fake)
+    at = due(world)
+    Server.objects.filter(pk=world.server.pk).update(host_hold_until=at + timedelta(hours=1))
+    mail.outbox.clear()
+    with django_capture_on_commit_callbacks(execute=True), caplog.at_level("INFO", logger="deployments.provisioning"):
+        assert provisioning.tick(now=at) == 0
+        assert provisioning.tick(now=at + timedelta(minutes=1)) == 0
+    assert current(world).state == P.FAILED and current(world).auto_abandon_refused_at is not None
+    notices = [message for message in mail.outbox if "not abandoned" in message.subject]
+    assert len(notices) == 1 and "(host_hold)" in notices[0].body and "provisioning key ends at" in notices[0].body
+    warnings = [record for record in caplog.records if record.levelname == "WARNING" and "host_hold" in record.message]
+    assert len(warnings) == 2
+
+
+def test_a_beat_refusal_with_time_left_only_logs(
+    boss, clock, world, scan, fetched, fake, sent, caplog, django_capture_on_commit_callbacks
+):
+    row = failed(boss, clock, world, scan, fetched, fake)
+    ServerCredential.objects.filter(pk=world.bootstrap.pk).update(expires_at=row.finished_at + timedelta(days=3))
+    at = row.finished_at + provisioning.ABANDON_AFTER + timedelta(minutes=1)
+    Server.objects.filter(pk=world.server.pk).update(host_hold_until=at + timedelta(hours=1))
+    mail.outbox.clear()
+    with django_capture_on_commit_callbacks(execute=True), caplog.at_level("INFO", logger="deployments.provisioning"):
+        assert provisioning.tick(now=at) == 0
+    assert not [message for message in mail.outbox if "not abandoned" in message.subject]
+    assert current(world).auto_abandon_refused_at is None
+    assert not [record for record in caplog.records if record.levelname == "WARNING"]
 
 
 @pytest.mark.parametrize(

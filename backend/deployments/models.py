@@ -465,6 +465,11 @@ class ServerPrepare(BaseModel):
     abandoned_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # FINDING-11 (review M1): the fingerprint of the provisioning key this prepare used (set at the request, refreshed
+    # when a root step is claimed): an abandon closes only that key, never one generated later ("" on older rows)
+    bootstrap_fingerprint = models.CharField(max_length=50, blank=True)
+    # FINDING-11 (review m1): when the beat could not abandon it in the key's last ABANDON_LEAD and told the Owners
+    auto_abandon_refused_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()

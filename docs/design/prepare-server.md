@@ -199,6 +199,12 @@ failed after the Owner added it). Before this, only the key's 24 h end made that
   never scans and never connects without that pin); the pin's hold still runs (`host_hold`); the provisioning key is
   already destroyed (`no_provisioning_key`: the line left on the server opens nothing). An expired key not yet destroyed
   still closes (the close may use it, §1).
+- **Only the prepare's own key** (review M1). The prepare records the fingerprint of the provisioning key it used
+  (`bootstrap_fingerprint`: at the request and at Run setup, refreshed when a root step is claimed). An abandon closes
+  only that key: when the server's active provisioning key is another one (the Owner generated a new key for the next
+  attempt), it is refused `key_replaced` and the beat skips the row (no `auto_at`). The old key is already destroyed
+  then, so its line opens nothing. A row from before the fingerprint was recorded owns only a key created before it
+  ended.
 - **Kept.** The row keeps its `failure_code` through the close (`abandoned_at`, `abandoned_by`: null when the beat did
   it). The database allows a code outside `failed` only on an abandoned row, and `abandoned` only with `abandoned_at`.
 - **The beat.** `prepare_tick` abandons a server's newest `failed` prepare left alone, with the same checks and the
@@ -206,6 +212,9 @@ failed after the Owner added it). Before this, only the key's 24 h end made that
   logs in with that key, and the key-expiry beat destroys it at its end whatever happens; 2 h covers the ssh-worker's
   queue, 1 h, and the close's 10 minutes). With the key issued before the attempt, the second bound is the one that
   applies. A refusal leaves the row for the next beat; a prepare that never had a confirmed pin is never touched.
+  A refusal inside the key's last `ABANDON_LEAD` is logged as a warning and every Owner is told once
+  (`auto_abandon_refused_at`): the key's end then destroys the key, but its line stays until removed by hand. The
+  Owners' email after the beat's abandon gives the reason that applied: the 24 h, or the key's end (neutral).
 - **No race with Run again.** "Run again" (`request`), the Owner's abandon and the beat all take the server's row lock
   first, then the prepare's, and re-check the state under them: whichever comes second finds `closing` (Run again:
   `prepare_in_progress`) or a newer prepare (`not_latest`: the beat closes nothing, and the key the new attempt needs

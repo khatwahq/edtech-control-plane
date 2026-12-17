@@ -434,7 +434,11 @@ function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; on
     && (Boolean(run.result.status) || run.exit_status != null || run.lost || Boolean(run.log));
   const refusal = run.abandon.refusal;
   // offered while the panel may still hold a root key line there: a key not yet destroyed and a confirmed host key
-  const offered = refusal === "" || (refusal !== "wrong_state" && refusal !== "no_provisioning_key" && Boolean(run.confirmed_fingerprint));
+  // (a newer key is the next attempt's: key_replaced says so in plain words, with no button)
+  const offered = refusal === "" || (refusal !== "wrong_state" && refusal !== "no_provisioning_key" && refusal !== "key_replaced"
+    && Boolean(run.confirmed_fingerprint));
+  const autoAt = run.abandon.auto_at;
+  const autoPast = autoAt !== null && Date.parse(autoAt) <= Date.now();
   if (abandoning) return <AbandonForm view={view} run={run} onBack={() => setAbandoning(false)} />;
   return (
     <div className="grid gap-4">
@@ -452,12 +456,16 @@ function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; on
             The panel&apos;s provisioning key may still be in root&apos;s <code>authorized_keys</code>. Run the prepare again,
             or abandon it: the panel then removes the key&apos;s line and destroys the key.
           </p>
-          {run.abandon.auto_at && (
-            <p>If nobody runs it again, the panel abandons it by itself at {formatExact(run.abandon.auto_at)}.</p>
+          {autoAt && !autoPast && (
+            <p>If nobody runs it again, the panel abandons it by itself at {formatExact(autoAt)}.</p>
+          )}
+          {autoAt && autoPast && (
+            <p>The panel was due to abandon it by itself at {formatExact(autoAt)}. It does so at its next check, unless a reason shows here.</p>
           )}
           {refusal !== "" && <p className="text-amber-800">{abandonRefusalText(refusal)}</p>}
         </div>
       )}
+      {refusal === "key_replaced" && <p className="text-sm text-gray-700">{abandonRefusalText(refusal)}</p>}
       {!view.server.archived && (
         <DialogFooter>
           {offered && (
