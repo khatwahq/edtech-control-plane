@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError } from "@/components/ui/field";
+import { Field, FormError, LABEL_COLON } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -173,8 +174,8 @@ export function ClientEditor({ client }: { client?: ClientDetail }) {
 function StageChoice() {
   const { t } = useT();
   return (
-    <div className="space-y-1.5">
-      <span id="client-stage-label" className="text-sm font-medium text-t1">{t("clients.stage.label")}</span>
+    <div className="flex flex-col items-start gap-4">
+      <Label id="client-stage-label" className={LABEL_COLON}>{t("clients.stage.label")}</Label>
       <div role="radiogroup" aria-labelledby="client-stage-label" className="inline-flex rounded-lg border border-border bg-muted p-0.5">
         <span role="radio" aria-checked="true" className="rounded-md bg-background px-3 py-1 text-sm font-medium text-t1 shadow-sm">
           {t("clients.stage.uat")}
@@ -189,7 +190,7 @@ function StageChoice() {
         </Tooltip>
         </TooltipProvider>
       </div>
-      <p id="client-stage-live-why" className="text-xs text-muted-foreground">{t("clients.stage.hint")}</p>
+      <p id="client-stage-live-why" className="text-sm text-muted-foreground">{t("clients.stage.hint")}</p>
     </div>
   );
 }
