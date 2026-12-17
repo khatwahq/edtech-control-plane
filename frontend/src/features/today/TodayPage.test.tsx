@@ -529,7 +529,7 @@ describe("Today: the keyboard", () => {
 
   it("in Arabic an English alert title is its own isolated run laid out by its own letters, so its full stop stays at its end", async () => {
     open(FULL, { ...ME, language: "ar" });
-    const rows = within(await screen.findByRole("list", { name: "الأمور التي بانتظارك" }));
+    const rows = within(await screen.findByRole("list", { name: "الحاجات اللي مستنياك" }));
     const title = rows.getByText("Server web-1 is down.");
     expect(title.tagName).toBe("BDI");
     expect(title).toHaveAttribute("dir", "auto");
@@ -569,14 +569,14 @@ describe("Today: the keyboard", () => {
 describe("Today: Arabic", () => {
   it("reads right to left with the page's own words, Western digits and the numbers in mono", async () => {
     open(FULL, { ...ME, language: "ar" });
-    await screen.findByRole("list", { name: "الأمور التي بانتظارك" });
-    expect(await screen.findByRole("heading", { name: /^صباح الخير، .*Op/, level: 1 })).toBeVisible();
+    await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
+    expect(await screen.findByRole("heading", { name: /^صباح الخير يا .*Op/, level: 1 })).toBeVisible();
     expect(document.documentElement.dir).toBe("rtl");
     expect(screen.getByText("الأربعاء، 9 ديسمبر 2026")).toBeVisible();
-    expect(screen.getByText("16 أمرًا")).toBeVisible();
-    const rows = (await screen.findByRole("list", { name: "الأمور التي بانتظارك" })).querySelectorAll("[role=listitem]");
+    expect(screen.getByText("16 حاجة")).toBeVisible();
+    const rows = (await screen.findByRole("list", { name: "الحاجات اللي مستنياك" })).querySelectorAll("[role=listitem]");
     expect(rows).toHaveLength(9);
-    expect(within(rows[2] as HTMLElement).getByText(exact("Sample Prospect 1 · متأخرة منذ 30 دقيقة"))).toBeVisible();
+    expect(within(rows[2] as HTMLElement).getByText(exact("Sample Prospect 1 · متأخرة 30 دقيقة"))).toBeVisible();
     expect(within(rows[2] as HTMLElement).getByText("11:00").tagName).toBe("BDI");
     expect(screen.getByRole("button", { name: /^المتابعات/ })).toBeVisible();
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);

@@ -80,9 +80,9 @@ describe("the reminder toast", () => {
     vi.stubGlobal("navigator", { languages: ["ar"], language: "ar" });
     render(<Provider store={store}><PreferencesProvider><ReminderToastCard followUp={FOLLOW_UP} handlers={handlers()} dismiss={() => undefined} /></PreferencesProvider></Provider>);
     const card = screen.getByRole("status");
-    expect(within(card).getByText("مستحقة الآن")).toBeVisible();
+    expect(within(card).getByText("مستحق دلوقتي")).toBeVisible();
     expect(within(card).getByText("11:16").tagName).toBe("BDI");
-    expect(within(card).getAllByRole("button").map((button) => button.textContent)).toEqual(["تم", "أجّل ساعة", "فتح العميل المحتمل"]);
+    expect(within(card).getAllByRole("button").map((button) => button.textContent)).toEqual(["خلصت", "أجّلها ساعة", "افتح العميل المحتمل"]);
     expect(card.textContent).not.toMatch(/[٠-٩]/);
   });
 });
