@@ -261,6 +261,14 @@ own list; that number is given in brackets. References in the code and docs use 
     server, rotating DATA_KEK and SSH_KEK, replacing the panel's SSH key on every server it reached (BREAK_GLASS.md §4,
     §5) and a new SIGN_KEK stay recommended.
 
+47. **Payment to invoice link: PROPOSED, for the owner to confirm** (PR F4b, neutral F4 default, 2026-12-17). One
+    payment pays at most one invoice; one invoice may be paid by several payments (partials); there is no allocation
+    table and nothing is split automatically (a payment bigger than what is owed is refused, `would_overpay`). The
+    link is its own append-only record; unlinking ends it with a reason (the row stays); relinking is a new row. Paid
+    state is computed from the links, never stored, and a reversal of a linked payment reopens what is owed. A paid
+    invoice stops being overdue and its warning resolves; a paid invoice is not voided. Reuses `finance.record_payment`
+    and its step-up. If the owner wants one payment to cover several invoices, an allocation table replaces this.
+
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
 Staff users may hold any number of roles. Their permissions are the union of those roles, with `all` taking

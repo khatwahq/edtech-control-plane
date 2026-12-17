@@ -252,12 +252,12 @@ export function ClientFinancePage() {
         )}
         {readsFinance && (
           <TabsContent value="invoices" className="bg-white rounded-lg p-6">
-            <InvoicesTab clientId={clientId} canManage={canManage} />
+            <InvoicesTab clientId={clientId} canManage={canManage} canRecord={canRecord} />
           </TabsContent>
         )}
         {readsPayments && (
           <TabsContent value="payments" className="bg-white rounded-lg p-6">
-            <PaymentsTab clientId={clientId} canRecord={canRecord} currency={currency} />
+            <PaymentsTab clientId={clientId} canRecord={canRecord} readsInvoices={readsFinance} currency={currency} />
           </TabsContent>
         )}
       </Tabs>

@@ -95,7 +95,7 @@ the client's finance page, never fixed automatically.
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `Payment` | → Client, → Invoice (nullable: an advance is applied later), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
-| `PaymentAllocation` | → Payment, → Invoice, amount_minor | only if one payment may cover several invoices; F4 decides whether to build it or keep one invoice per payment (neutral) |
+| `PaymentLink` | → Payment, → Invoice, linked_by, linked_at, unlinked_at / unlinked_by / unlink_reason (written once, together) | **PROPOSED, for the owner (decision 47):** one payment pays at most one invoice; one invoice may be paid by several payments; no allocation table, no automatic split. Append-only: inserted once, ended once by an unlink with a reason, never edited or deleted (model, queryset and triggers, migration 0016); a partial unique index gives a payment one active link, and an insert trigger repeats the rules (same client and currency, issued invoice, a `payment` not reversed, no overpayment, under the invoice's row lock). Paid state is **computed, never stored**: `unpaid` / `partly_paid` / `paid` / `credited` and the outstanding sum, from the active links of payments not reversed. Reuses `finance.record_payment` and the step-up `finance.payment`; audited `finance.payment_linked` / `finance.payment_unlinked` (ids and the number, never an amount) |
 
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.
@@ -444,9 +444,9 @@ client) appear as their own "unassigned" row, so the fleet's cost is complete.
   refunds reduce the month they are made in; a void invoice's credit notes are left out with it. A month can be
   negative;
 - payments, refunds and reversals never change revenue (they are cash, not invoicing);
-- **paid and outstanding are not shown apart yet**: payments carry no invoice link (F4), so nothing can say which
-  invoice is paid. The page says "Paid / outstanding: not available until payments are linked to invoices." The
-  split waits for the owner's allocation decision; no client-level cash or balance rule is invented meanwhile.
+- **paid and outstanding are not shown apart on this dashboard yet**: payments now link to invoices (§1.3, PR F4b,
+  proposed decision 47) and each invoice shows its own paid state, but the dashboard's split waits for the owner's
+  confirmation of that decision; no client-level cash or balance rule is invented meanwhile.
 
 ### 6.2 Who may see it
 

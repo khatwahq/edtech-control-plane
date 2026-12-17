@@ -1,5 +1,5 @@
 import { Banknote, CirclePlus, TriangleAlert, Undo2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,8 @@ import {
   useReversePaymentMutation,
 } from "./financeApi";
 import { CURRENCY_RE, formatMinor, parseAmount } from "./format";
+
+import { PaymentInvoiceLink } from "./PaymentInvoiceLink";
 
 const KIND_BADGE: Record<PaymentKind, "success" | "orange" | "secondary"> = { payment: "success", refund: "orange", reversal: "secondary" };
 
@@ -71,11 +73,10 @@ const AMOUNT_HEAD = <TableHead className={`text-right ${PHONE_CELL}`}>Amount</Ta
 
 /**
  * The Payments tab of a client's finance page (the Deal CRM's lead tabs; the list as the CRM's reservation fees
- * table): every payment, refund and reversal as the API gives it, newest first. A payment carries no invoice link
- * (F4): nothing here allocates one to an invoice. finance.record_payment records one and reverses one; each needs a
- * fresh code (step-up finance.payment).
+ * table): every payment, refund and reversal as the API gives it, newest first. A payment can be linked to the
+ * invoice it pays. Recording, reversing, linking and unlinking use a fresh code (step-up finance.payment).
  */
-export function PaymentsTab({ clientId, canRecord, currency }: { clientId: string; canRecord: boolean; currency: string }) {
+export function PaymentsTab({ clientId, canRecord, readsInvoices, currency }: { clientId: string; canRecord: boolean; readsInvoices: boolean; currency: string }) {
   const payments = useGetClientPaymentsQuery(clientId);
   // On a phone the Amount is the 2nd column (after the date), so it shows without scrolling; on a desktop it keeps its place.
   const narrow = useNarrow();
@@ -91,7 +92,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
       description={canRecord ? "Record money received from the client with Record payment." : "Payments appear here once someone with finance.record_payment records them."} />;
   } else {
     body = (
-      <div className="overflow-x-auto">
+      <div className="@container overflow-x-auto">
         <Table aria-label="Payments">
           <TableHeader>
             <TableRow>
@@ -101,20 +102,37 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id} id={rowId(row.id)}>
-                <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
-                {narrow && <TableCell className={`whitespace-nowrap text-right tabular-nums ${PHONE_CELL}`}>{formatMinor(row.amount_minor, row.currency)}</TableCell>}
-                <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{labelOf(PAYMENT_KIND_TEXT, row.kind)}</Badge></TableCell>
-                <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
-                <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
-                {!narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
-                <TableCell className="min-w-56"><Marks row={row} byId={byId} /></TableCell>
-                {canRecord && (
-                  <TableCell>{row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}</TableCell>
-                )}
-              </TableRow>
-            ))}
+            {rows.map((row) => {
+              const link = row.kind === "payment" && (row.link || (!row.reversed_by && row.suggested_invoice))
+                ? <PaymentInvoiceLink payment={row} canRecord={canRecord && readsInvoices} readsInvoices={readsInvoices} />
+                : null;
+              return (
+                <Fragment key={row.id}>
+                  <TableRow id={rowId(row.id)}>
+                    <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
+                    {narrow && <TableCell className={`whitespace-nowrap text-right tabular-nums ${PHONE_CELL}`}>{formatMinor(row.amount_minor, row.currency)}</TableCell>}
+                    <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{labelOf(PAYMENT_KIND_TEXT, row.kind)}</Badge></TableCell>
+                    <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
+                    <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
+                    {!narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
+                    <TableCell className="min-w-56">
+                      <Marks row={row} byId={byId} />
+                      {!narrow && link}
+                    </TableCell>
+                    {canRecord && (
+                      <TableCell>{row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}</TableCell>
+                    )}
+                  </TableRow>
+                  {narrow && link && (
+                    <TableRow>
+                      <TableCell colSpan={canRecord ? 7 : 6} className={PHONE_CELL}>
+                        <div className="sticky left-2 w-[calc(100cqw-1rem)]">{link}</div>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
+              );
+            })}
           </TableBody>
         </Table>
         {payments.currentData.more && <p className="mt-3 text-sm text-muted-foreground">The newest 200 rows are shown.</p>}

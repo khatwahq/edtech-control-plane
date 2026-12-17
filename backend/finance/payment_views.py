@@ -60,11 +60,18 @@ def _reader(user) -> str:
 
 def _readable(user):
     reader = _reader(user)
-    links = PaymentLink.objects.for_user(user, reader).filter(unlinked_at__isnull=True).select_related("invoice")
     return (
         Payment.objects.for_user(user, reader)
         .select_related("client", "reversed_by")
-        .prefetch_related(Prefetch("links", queryset=links, to_attr="scoped_links"))
+        .prefetch_related(
+            Prefetch(
+                "links",
+                queryset=PaymentLink.objects.for_user(user, reader)
+                .filter(unlinked_at__isnull=True)
+                .select_related("invoice"),
+                to_attr="scoped_links",
+            )
+        )
     )
 
 

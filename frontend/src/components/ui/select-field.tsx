@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -12,6 +12,7 @@ const EMPTY = "__empty__";
 export interface SelectOption {
   value: string;
   label: string;
+  content?: ReactNode;
   disabled?: boolean;
 }
 
@@ -19,12 +20,13 @@ export interface SelectOption {
  * A form's single choice, in the CRM's select (the FilterSelect trigger: h-12, full width, Radix listbox). There is
  * no native select element anywhere in the panel; this replaces it, with "" allowed as an ordinary option value.
  */
-export function SelectField({ value, onValueChange, options, id, className, disabled, "aria-label": label, "aria-describedby": describedBy }: {
+export function SelectField({ value, onValueChange, options, id, className, contentClassName, disabled, "aria-label": label, "aria-describedby": describedBy }: {
   value: string;
   onValueChange: (value: string) => void;
   options: SelectOption[];
   id?: string;
   className?: string;
+  contentClassName?: string;
   disabled?: boolean;
   "aria-label"?: string;
   "aria-describedby"?: string;
@@ -35,10 +37,10 @@ export function SelectField({ value, onValueChange, options, id, className, disa
       <SelectTrigger id={id} aria-label={label} aria-describedby={describedBy} className={className ?? "h-12 w-full"}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={contentClassName}>
         {options.map((option) => (
-          <SelectItem key={option.value || EMPTY} value={option.value || EMPTY} disabled={option.disabled}>
-            {option.label}
+          <SelectItem key={option.value || EMPTY} value={option.value || EMPTY} disabled={option.disabled} textValue={option.content ? option.label : undefined}>
+            {option.content ?? option.label}
           </SelectItem>
         ))}
       </SelectContent>

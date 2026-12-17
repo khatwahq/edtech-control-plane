@@ -1523,8 +1523,9 @@ table `finance_proposaldismissal` (finance migration 0013).
 | dismiss a proposal (`POST /api/finance/suspension-proposals/<alert id>/dismiss/`) | the **Owner role** (no step-up: §5 asks none and §7.2 asks one for money writes only) | checked first (403 `owner_only`, audited, before the body is read or the proposal looked up); a reason (400); the alert's version (428, 409 `stale_version`); still open (409 `proposal_closed`); a proposal only (404). Audited `finance.suspension_proposal_dismissed` (ids, number, `returns_on`; never the reason) |
 
 - **Clearing.** A void, or the credit note that brings the credited sum to the invoice's total, resolves both alerts in
-  its own transaction; a fully credited invoice is never warned about. Nothing marks an invoice paid yet (payments
-  carry no invoice link, F4): once allocation exists, marking one paid calls the same `finance.overdue.clear`.
+  its own transaction; a fully credited invoice is never warned about. Linking the payment that pays the rest of
+  an invoice (PR F4b, `finance.payment_links.link`) calls the same `finance.overdue.clear`; the sweep skips an invoice
+  its linked payments cover, and warns again after an unlink or a reversal reopens what is owed.
 - **Return.** A dismissed proposal is raised again 7 days after the dismissal (not before) if the invoice is still
   overdue and not fully credited.
 - **Never automatic.** Nothing in `finance` suspends a client, signs a features file or changes `Client.status`; an

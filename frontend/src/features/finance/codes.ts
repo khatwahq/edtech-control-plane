@@ -1,6 +1,8 @@
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
+import type { PaymentState } from "./financeApi";
+
 /**
  * Every code finance's contract and Settings writes refuse a request with (backend finance/services.py,
  * finance/finance_settings.py, finance/exceptions.py), in plain words. A test (codes.test.ts) reads those files and fails
@@ -117,6 +119,7 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   stale_draft: "An adjustment on this draft is now on another invoice. Rebuild the draft first.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
+  has_payments: "A payment is linked to this invoice: unlink it first.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
   credit_exceeds_total: "The credit notes would add up to more than the invoice's total.",
   invoice_exists: "This month already has an invoice for the client.",
@@ -186,6 +189,35 @@ export function paymentErrorText(error: unknown): string {
   const code = errorCode(error);
   return code && Object.hasOwn(PAYMENT_REFUSAL_TEXT, code) ? PAYMENT_REFUSAL_TEXT[code]! : describeApiError(error);
 }
+
+/** The link and unlink refusals from finance/payment_links.py, and the payment step-up. */
+export const LINK_REFUSAL_TEXT: Record<string, string> = {
+  different_client: "The payment and invoice belong to different clients.",
+  different_currency: "The payment and invoice are in different currencies.",
+  invoice_not_issued: "Issue this invoice before linking a payment.",
+  invoice_void: "This invoice is void and cannot be paid.",
+  not_a_payment: "Only a payment received can be linked to an invoice.",
+  payment_reversed: "This payment was reversed and cannot be linked.",
+  already_linked: "This payment is already linked to an invoice.",
+  would_overpay: "This payment is more than what is still owed on the invoice.",
+  not_linked: "This payment is already unlinked.",
+  link_refused: "This payment could not be linked to this invoice.",
+  reason_required: "Give the reason for unlinking.",
+  too_long: "Keep the reason to 500 characters or fewer.",
+  not_found: "This payment or invoice could not be found. Reload the page.",
+  permission_denied: "You need permission to record payments and see invoices.",
+  business_numbers_hidden: "Needs the business numbers permission.",
+  step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
+};
+
+export function linkErrorText(error: unknown): string {
+  const code = errorCode(error);
+  return code && Object.hasOwn(LINK_REFUSAL_TEXT, code) ? LINK_REFUSAL_TEXT[code]! : "The request could not be completed. Try again.";
+}
+
+export const PAYMENT_STATE_TEXT: Record<PaymentState, string> = {
+  unpaid: "Unpaid", partly_paid: "Partly paid", paid: "Paid", credited: "Credited",
+};
 
 /** The duplicate warnings of a payment (design/finance.md §9.3, decision 45): confirmed with a reason, never a block. */
 export function isDuplicateWarning(error: unknown): boolean {

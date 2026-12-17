@@ -252,16 +252,17 @@ def unlink(actor, payment_id, *, reason: str, request=None) -> PaymentLink:
 
 def _scoped_invoices(user, reader: str, client_id):
     """The client's issued and overdue invoices with what pays them and what credits them, read for ``user``."""
-    links = (
-        PaymentLink.objects.for_user(user, reader)
-        .filter(unlinked_at__isnull=True)
-        .select_related("payment", "payment__reversed_by")
-    )
     return (
         Invoice.objects.for_user(user, reader)
         .filter(client_id=client_id, status__in=LIVE)
         .prefetch_related(
-            Prefetch("payment_links", queryset=links, to_attr="scoped_links"),
+            Prefetch(
+                "payment_links",
+                queryset=PaymentLink.objects.for_user(user, reader)
+                .filter(unlinked_at__isnull=True)
+                .select_related("payment", "payment__reversed_by"),
+                to_attr="scoped_links",
+            ),
             Prefetch("credit_notes", queryset=CreditNote.objects.for_user(user, reader), to_attr="scoped_credit_notes"),
             Prefetch("lines", queryset=InvoiceLine.objects.for_user(user, reader), to_attr="scoped_lines"),
         )

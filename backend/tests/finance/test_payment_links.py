@@ -91,7 +91,7 @@ def unlink(actor, clock, payment, reason="Linked to the wrong invoice"):
     return actor.send("post", link_path(_pk(payment), "unlink"), {"reason": reason})
 
 
-def code(response) -> str:
+def refusal(response) -> str:
     return response.json()["code"]
 
 
@@ -197,7 +197,7 @@ def test_the_invoice_must_be_of_the_same_client(boss, accountant, clock):
     other_invoice = issue_period(boss, clock, other, PERIOD)  # issued too, so the refusal is the client, not the state
     payment = make_payment(accountant, clock, other.client, 10_000)
     response = link(accountant, clock, payment, invoice)
-    assert response.status_code == 409 and code(response) == "different_client"
+    assert response.status_code == 409 and refusal(response) == "different_client"
     assert PaymentLink.objects.count() == 0  # guard: unscoped-ok: test
     assert linked(accountant, clock, payment, other_invoice)["link"]["invoice"] == str(other_invoice.pk)
 
@@ -207,7 +207,7 @@ def test_the_currency_must_be_the_same(boss, accountant, clock):
     invoice = issued(boss, clock, platform)
     payment = make_payment(accountant, clock, platform.client, 10_000, currency="YYY")
     response = link(accountant, clock, payment, invoice)
-    assert response.status_code == 409 and code(response) == "different_currency"
+    assert response.status_code == 409 and refusal(response) == "different_currency"
     assert links_of(payment) == []
     options = accountant.get(f"/api/finance/invoices/{invoice.pk}/payment-options/").json()
     assert options["results"] == []  # a payment of another currency is never offered
@@ -219,11 +219,11 @@ def test_a_draft_and_a_void_invoice_are_not_paid(boss, accountant, clock):
     draft = Invoice.objects.get(client=platform.client, period=PERIOD)  # guard: unscoped-ok: test
     payment = make_payment(accountant, clock, platform.client, 10_000)
     response = link(accountant, clock, payment, draft)
-    assert response.status_code == 409 and code(response) == "invoice_not_issued"
+    assert response.status_code == 409 and refusal(response) == "invoice_not_issued"
     issued_invoice = issue_period(boss, clock, platform, PERIOD)
     assert void(boss, clock, issued_invoice).status_code == 200
     response = link(accountant, clock, payment, issued_invoice)
-    assert response.status_code == 409 and code(response) == "invoice_void"
+    assert response.status_code == 409 and refusal(response) == "invoice_void"
     assert links_of(payment) == []
 
 
@@ -232,12 +232,12 @@ def test_only_a_payment_that_is_not_reversed_pays(boss, accountant, clock):
     invoice = issued(boss, clock, platform)
     refund = paid(accountant, clock, platform.client, kind="refund", amount_minor=1_000, method="cash")
     response = link(accountant, clock, refund, invoice)
-    assert response.status_code == 409 and code(response) == "not_a_payment"
+    assert response.status_code == 409 and refusal(response) == "not_a_payment"
     wrong = make_payment(accountant, clock, platform.client, 2_000, method="wallet")
     reversal = reverse(accountant, clock, wrong["id"])
     assert reversal.status_code == 201
-    assert code(link(accountant, clock, wrong, invoice)) == "payment_reversed"
-    assert code(link(accountant, clock, reversal.json(), invoice)) == "not_a_payment"
+    assert refusal(link(accountant, clock, wrong, invoice)) == "payment_reversed"
+    assert refusal(link(accountant, clock, reversal.json(), invoice)) == "not_a_payment"
     assert PaymentLink.objects.count() == 0  # guard: unscoped-ok: test
 
 
@@ -248,7 +248,7 @@ def test_a_payment_pays_one_invoice_at_a_time(boss, accountant, clock):
     payment = make_payment(accountant, clock, platform.client, 10_000)
     linked(accountant, clock, payment, first)
     response = link(accountant, clock, payment, second)
-    assert response.status_code == 409 and code(response) == "already_linked"
+    assert response.status_code == 409 and refusal(response) == "already_linked"
     assert [row.invoice_id for row in links_of(payment)] == [first.pk]
 
 
@@ -257,19 +257,19 @@ def test_would_overpay_is_refused_and_nothing_is_split(boss, accountant, clock):
     invoice = issued(boss, clock, platform)
     too_much = make_payment(accountant, clock, platform.client, BASE_FEE + 1, method="cash")
     response = link(accountant, clock, too_much, invoice)
-    assert response.status_code == 409 and code(response) == "would_overpay"
+    assert response.status_code == 409 and refusal(response) == "would_overpay"
     assert str(BASE_FEE) not in response.content.decode()  # no amount in the refusal
     assert links_of(too_much) == []
     near = make_payment(accountant, clock, platform.client, BASE_FEE - 100, method="wallet")
     linked(accountant, clock, near, invoice)
     one_more = make_payment(accountant, clock, platform.client, 101, method="instapay")
-    assert code(link(accountant, clock, one_more, invoice)) == "would_overpay"
+    assert refusal(link(accountant, clock, one_more, invoice)) == "would_overpay"
     last = make_payment(accountant, clock, platform.client, 100, method="bank_transfer", reference="LAST")
     linked(accountant, clock, last, invoice)
     assert read(accountant, invoice)["payment_status"] == "paid"
     assert PaymentLink.objects.count() == 2  # guard: unscoped-ok: test
     after = make_payment(accountant, clock, platform.client, 1, method="other")
-    assert code(link(accountant, clock, after, invoice)) == "would_overpay"  # nothing left to pay
+    assert refusal(link(accountant, clock, after, invoice)) == "would_overpay"  # nothing left to pay
 
 
 def test_credit_notes_lower_what_a_payment_may_cover(boss, accountant, clock):
@@ -277,7 +277,7 @@ def test_credit_notes_lower_what_a_payment_may_cover(boss, accountant, clock):
     invoice = issued(boss, clock, platform)
     assert credit(boss, clock, invoice, 23_456).status_code == 201
     big = make_payment(accountant, clock, platform.client, BASE_FEE, method="cash")
-    assert code(link(accountant, clock, big, invoice)) == "would_overpay"
+    assert refusal(link(accountant, clock, big, invoice)) == "would_overpay"
     right = make_payment(accountant, clock, platform.client, BASE_FEE - 23_456, method="wallet")
     linked(accountant, clock, right, invoice)
     data = read(accountant, invoice)
@@ -318,7 +318,7 @@ def test_linking_needs_the_payment_permission_and_a_way_to_read_invoices(
     payment = make_payment(accountant, clock, platform.client, 10_000)
     for actor in (viewer, recorder_only):
         response = link(actor, clock, payment, invoice)
-        assert response.status_code == 403 and code(response) == "permission_denied"
+        assert response.status_code == 403 and refusal(response) == "permission_denied"
         assert unlink(actor, clock, payment).status_code == 403
     assert links_of(payment) == []
     refused = events("finance.payment_linked")
@@ -330,11 +330,11 @@ def test_a_link_needs_a_fresh_single_use_step_up(boss, accountant, clock):
     invoice = issued(boss, clock, platform)
     payment = make_payment(accountant, clock, platform.client, 10_000)
     response = accountant.send("post", link_path(payment["id"]), {"invoice": str(invoice.pk)})
-    assert response.status_code == 403 and code(response) == "step_up_required"
+    assert response.status_code == 403 and refusal(response) == "step_up_required"
     assert links_of(payment) == []
     assert linked(accountant, clock, payment, invoice)
     again = accountant.send("post", link_path(payment["id"], "unlink"), {"reason": "Wrong invoice"})
-    assert again.status_code == 403 and code(again) == "step_up_required"  # the proof was spent by the link
+    assert again.status_code == 403 and refusal(again) == "step_up_required"  # the proof was spent by the link
 
 
 def test_an_invoice_with_a_commission_line_needs_the_business_numbers_to_link(boss, accountant, no_sales, clock):
@@ -343,7 +343,7 @@ def test_an_invoice_with_a_commission_line_needs_the_business_numbers_to_link(bo
     invoice = issued(boss, clock, platform)
     payment = make_payment(accountant, clock, platform.client, 50_000)
     response = link(no_sales, clock, payment, invoice)
-    assert response.status_code == 403 and code(response) == "business_numbers_hidden"
+    assert response.status_code == 403 and refusal(response) == "business_numbers_hidden"
     assert links_of(payment) == []
     # what the reader without them gets: no state, no sum, locked options
     data = read(no_sales, invoice)
@@ -402,7 +402,7 @@ def test_unlinking_ends_the_link_keeps_the_row_and_lets_the_payment_be_linked_ag
     assert row.unlink_reason == "It was for December"
     data = read(accountant, second)
     assert (data["payment_status"], data["payments"]) == ("unpaid", [])
-    assert code(unlink(accountant, clock, payment)) == "not_linked"
+    assert refusal(unlink(accountant, clock, payment)) == "not_linked"
     assert unlink(accountant, clock, {"id": MISSING}).status_code == 404
     linked(accountant, clock, payment, first)  # linked again, to the right invoice, by a new row
     rows = links_of(payment)
@@ -650,7 +650,7 @@ def test_equal_due_dates_go_by_number_and_a_payment_that_does_not_fit_says_so(bo
     assert payment["suggested_invoice"]["id"] == str(first.pk)
     options = accountant.get(f"/api/finance/payments/{payment['id']}/invoice-options/").json()
     assert [(o["id"], o["fits"]) for o in options["results"]] == [(str(first.pk), False), (str(second.pk), False)]
-    assert code(link(accountant, clock, payment, first)) == "would_overpay"
+    assert refusal(link(accountant, clock, payment, first)) == "would_overpay"
 
 
 def test_the_suggestion_skips_refunds_other_currencies_and_a_paid_up_client(boss, accountant, clock):
@@ -770,7 +770,7 @@ def test_an_invoice_with_a_payment_is_not_voided_until_it_is_unlinked(boss, acco
     payment = make_payment(accountant, clock, platform.client, 10_000)
     linked(accountant, clock, payment, invoice)
     response = void(boss, clock, invoice)
-    assert response.status_code == 409 and code(response) == "has_payments"
+    assert response.status_code == 409 and refusal(response) == "has_payments"
     assert unlink(accountant, clock, payment).status_code == 200
     assert void(boss, clock, fresh(invoice)).status_code == 200
     # a reversed payment pays nothing, so it does not stop a void
@@ -805,9 +805,9 @@ def test_link_and_unlink_are_audited_with_ids_and_the_number_only(boss, accounta
     )
     link(viewer, clock, payment, invoice)  # refused: audited as refused
     linked(accountant, clock, payment, invoice)
-    assert code(link(accountant, clock, payment, invoice)) == "already_linked"  # refused too
+    assert refusal(link(accountant, clock, payment, invoice)) == "already_linked"  # refused too
     unlink(accountant, clock, payment, reason="REASON-SECRETIVE")
-    assert code(unlink(accountant, clock, payment)) == "not_linked"
+    assert refusal(unlink(accountant, clock, payment)) == "not_linked"
     made, ended = events("finance.payment_linked"), events("finance.payment_unlinked")
     assert [e.outcome for e in made] == ["refused", "success"]  # a 409 on the panel's own state is not an audit event
     assert [e.outcome for e in ended] == ["success"]

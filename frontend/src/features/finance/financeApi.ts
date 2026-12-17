@@ -179,6 +179,7 @@ export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"
  * (design/finance.md §7.1). The screen shows what the API gives and never computes a hidden value. Every write needs
  * finance.manage, a fresh step-up (finance.invoice, which the base query asks for) and the invoice's version.
  */
+export type PaymentState = "unpaid" | "partly_paid" | "paid" | "credited";
 export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
 export type LineKind = "base_fee" | "commission" | "adjustment";
 export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
@@ -202,6 +203,18 @@ export interface CreditNote {
   currency: string;
   reason: string;
   snapshot_sha256: string;
+}
+
+export interface InvoicePayment {
+  id: string;
+  payment: string;
+  received_on: string;
+  method: PaymentMethod;
+  reference: string | null;
+  amount_minor: number | null;
+  currency: string;
+  reversed: boolean;
+  linked_at: string;
 }
 
 export interface Invoice {
@@ -229,6 +242,10 @@ export interface Invoice {
   due_on: string | null;
   payment_terms_days: number | null;
   days_overdue: number;
+  payment_status: PaymentState | null;
+  paid_minor: number | null;
+  outstanding_minor: number | null;
+  payments: InvoicePayment[];
   snapshot_sha256: string | null;
   voided_at: string | null;
   void_reason: string | null;
@@ -269,12 +286,41 @@ export interface Recipient {
 
 /**
  * Payments, refunds and reversals (PR F4; backend finance/payment_views.py). Read with finance.view or
- * finance.record_payment; recording or reversing needs finance.record_payment and a fresh step-up (finance.payment).
- * A payment carries no invoice link (F4): the screen shows none and allocates nothing.
+ * finance.record_payment. Recording, reversing, linking and unlinking use the finance.payment step-up. A payment
+ * may pay one invoice, and the API may suggest the client's oldest open invoice in the payment's currency.
  */
 export type PaymentKind = "payment" | "refund" | "reversal";
 export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
 export type DuplicateReason = "separate_payment" | "other";
+
+interface SuggestedInvoice {
+  id: string;
+  number: string;
+  due_on: string;
+  currency: string;
+  outstanding_minor: number | null;
+}
+
+interface PaymentInvoiceOptions {
+  payment: string;
+  suggested: string | null;
+  results: (Omit<SuggestedInvoice, "currency"> & {
+    period: string;
+    status: InvoiceStatus;
+    locked: boolean;
+    fits: boolean | null;
+  })[];
+}
+
+interface InvoicePaymentOptions {
+  invoice: string;
+  locked: boolean;
+  outstanding_minor: number | null;
+  suggested: string | null;
+  results: (Pick<Payment, "id" | "received_on" | "method" | "reference" | "note" | "amount_minor" | "currency" | "exponent"> & {
+    fits: boolean | null;
+  })[];
+}
 
 export interface Payment {
   id: string;
@@ -297,6 +343,8 @@ export interface Payment {
   duplicate_reason: DuplicateReason | null;
   recorded_by: string;
   recorded_at: string;
+  link: { id: string; invoice: string; invoice_number: string | null; linked_at: string } | null;
+  suggested_invoice: SuggestedInvoice | null;
 }
 
 export interface PaymentInput {
@@ -311,13 +359,22 @@ export interface PaymentInput {
   duplicate_reason?: DuplicateReason;
 }
 
-const invoiceWrite = {
+const invoiceWrite = (changesPayableInvoices = false) => ({
   extraOptions: { silent: true },
-  // a stale version reloads the invoice too, so the next try names its new version
-  invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
-    error && error.code !== "stale_version" ? [] : ["Invoices", "Alerts"],
+  // A stale version reloads the invoice. Issuing, voiding or crediting can also change a payment's suggestion.
+  invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts" | "Payments")[] => {
+    if (error && error.code !== "stale_version") return [];
+    return changesPayableInvoices ? ["Invoices", "Alerts", "Payments"] : ["Invoices", "Alerts"];
+  },
+});
+
+const paymentLinkWrite = {
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Payments" | "Invoices" | "Alerts")[] =>
+    error && error.code !== "already_linked" && error.code !== "not_linked" ? [] : ["Payments", "Invoices", "Alerts"],
 };
 
+const paymentPath = (id: string) => `finance/payments/${encodeURIComponent(id)}/`;
 const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
 
 export const invoiceApi = api.injectEndpoints({
@@ -334,20 +391,20 @@ export const invoiceApi = api.injectEndpoints({
     }),
     issueInvoice: build.mutation<Invoice, { id: string; version: number }>({
       query: ({ id, version }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body: { version } }),
-      ...invoiceWrite,
+      ...invoiceWrite(true),
     }),
     voidInvoice: build.mutation<Invoice, { id: string; version: number; reason_code: VoidReason; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}void/`, method: "POST", body }),
-      ...invoiceWrite,
+      ...invoiceWrite(true),
     }),
     creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}credit-notes/`, method: "POST", body }),
-      ...invoiceWrite,
+      ...invoiceWrite(true),
     }),
     /** A signed amount added to a draft (positive adds, negative takes off). */
     adjustInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}adjustments/`, method: "POST", body }),
-      ...invoiceWrite,
+      ...invoiceWrite(),
     }),
     /** PR F9: finance.manage and the client's contact permission (else 403 contacts_hidden). */
     getInvoiceRecipients: build.query<{ results: Recipient[] }, string>({
@@ -376,10 +433,28 @@ export const invoiceApi = api.injectEndpoints({
       invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
     }),
     reversePayment: build.mutation<Payment, { id: string; reason: string }>({
-      query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
+      query: ({ id, reason }) => ({ url: `${paymentPath(id)}reverse/`, method: "POST", body: { reason } }),
       extraOptions: { silent: true },
       // already reversed by someone else: the list is reloaded too, so it shows the reversal
-      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments"]),
+      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments", "Invoices", "Alerts"]),
+    }),
+    getPaymentInvoiceOptions: build.query<PaymentInvoiceOptions, string>({
+      query: (id) => `${paymentPath(id)}invoice-options/`,
+      providesTags: ["Payments", "Invoices"],
+      extraOptions: { silent: true },
+    }),
+    getInvoicePaymentOptions: build.query<InvoicePaymentOptions, string>({
+      query: (id) => `${invoicePath(id)}payment-options/`,
+      providesTags: ["Payments", "Invoices"],
+      extraOptions: { silent: true },
+    }),
+    linkPayment: build.mutation<Payment, { id: string; invoice: string }>({
+      query: ({ id, invoice }) => ({ url: `${paymentPath(id)}link/`, method: "POST", body: { invoice } }),
+      ...paymentLinkWrite,
+    }),
+    unlinkPayment: build.mutation<Payment, { id: string; reason: string }>({
+      query: ({ id, reason }) => ({ url: `${paymentPath(id)}unlink/`, method: "POST", body: { reason } }),
+      ...paymentLinkWrite,
     }),
   }),
 });
@@ -417,6 +492,7 @@ export const { useGetClientPlanQuery } = planApi;
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
   useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+  useGetPaymentInvoiceOptionsQuery, useGetInvoicePaymentOptionsQuery, useLinkPaymentMutation, useUnlinkPaymentMutation,
 } = invoiceApi;
 
 /**

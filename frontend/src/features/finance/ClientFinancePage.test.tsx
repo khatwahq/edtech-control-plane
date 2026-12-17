@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
-import { apiError, chooseDay, chooseOption, meWith, requestsOf } from "@/test/api";
+import { apiError, chooseDay, chooseOption, meWith, optionsOf, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { Contract, Invoice, InvoiceSend, Payment, Recipient } from "./financeApi";
@@ -21,7 +21,7 @@ const INVOICE = (patch: Partial<Invoice>): Invoice => ({
   status: "draft", currency: "XXX", exponent: 2, subtotal_minor: 150_000, total_minor: 150_000, commission: "none", commission_notes: [],
   report: null, newer_data: false, edited_at: null, built_at: "2026-11-03T04:00:00Z", issued_on: null, due_on: null,
   payment_terms_days: null, days_overdue: 0, snapshot_sha256: null, voided_at: null, void_reason: null, void_reason_code: null,
-  version: 1, credit_notes: [],
+  version: 1, credit_notes: [], payment_status: null, paid_minor: null, outstanding_minor: null, payments: [],
   lines: [{ position: 1, kind: "base_fee", description: "Base fee, October 2026", amount_minor: 150_000, basis: null, adjustment: null }],
   ...patch,
 });
@@ -57,13 +57,15 @@ const VOID = INVOICE({
 /** As the API answers a reader without clients.business_metrics: the commission and the totals that reveal it are null. */
 const HIDDEN = (invoice: Invoice): Invoice => ({
   ...invoice, commission: "hidden", subtotal_minor: null, total_minor: null, snapshot: null,
+  payment_status: null, paid_minor: null, outstanding_minor: null,
+  payments: invoice.payments.map((row) => ({ ...row, amount_minor: null })),
   lines: invoice.lines.map((line) => (line.kind === "commission" ? { ...line, amount_minor: null, basis: null } : line)),
   credit_notes: invoice.credit_notes.map((note) => ({ ...note, amount_minor: null })),
 });
 const PAYMENT = (patch: Partial<Payment>): Payment => ({
   id: "p", client: CLIENT, kind: "payment", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
   received_on: "2026-11-20", reference: null, note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
-  duplicate_reason: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
+  duplicate_reason: null, link: null, suggested_invoice: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
 });
 const PAYMENTS = [
   PAYMENT({ id: "p-rev", kind: "reversal", received_on: "2026-11-25", reverses: "p-wrong", reason: "Made-up: entered for the wrong client." }),
@@ -85,6 +87,8 @@ interface Options {
   hide?: boolean;
   write?: (request: Request, url: URL, body: Record<string, unknown>) => Response | undefined;
   stepped?: boolean;
+  read?: (url: URL) => Response | undefined;
+  afterWrite?: (url: URL, body: Record<string, unknown>) => Response | undefined;
   /** The Send dialog's contacts, or a refusal of the client's contacts (403 contacts_hidden). */
   recipients?: Recipient[] | "hidden";
   /** What the mail server does with a send (PR F9): the answer is a 201 record either way. */
@@ -94,9 +98,9 @@ interface Options {
 const FAILED_TEXT = "The mail server refused the email or could not be reached: nothing was sent. Try again later.";
 
 function serve({
-  invoices = [DRAFT, ISSUED, OVERDUE, VOID], payments = PAYMENTS, hide = false, write, stepped = false, recipients = RECIPIENTS, outcome = "sent",
+  invoices = [DRAFT, ISSUED, OVERDUE, VOID], payments = PAYMENTS, hide = false, write, read, afterWrite, stepped = false, recipients = RECIPIENTS, outcome = "sent",
 }: Options = {}) {
-  const state = { invoices: invoices.map((row) => ({ ...row, snapshot: row.number ? SNAPSHOT : null })), stepUps: 0, writes: [] as { path: string; body: Record<string, unknown> }[] };
+  const state = { payments: [...payments], invoices: invoices.map((row) => ({ ...row, snapshot: row.number ? SNAPSHOT : null })), stepUps: 0, writes: [] as { path: string; body: Record<string, unknown> }[] };
   let proven = stepped;
   const shown = (row: Invoice) => (hide && row.commission !== "none" ? HIDDEN(row) : row);
   const handler = async (request: Request, url: URL) => {
@@ -110,6 +114,8 @@ function serve({
       // the list carries no snapshot: only one invoice's answer does
       return Response.json({ results: state.invoices.map((row) => ({ ...shown(row), snapshot: undefined })), more: false });
     }
+    const extra = request.method === "GET" ? read?.(url) : undefined;
+    if (extra) return extra;
     const listed = /^\/api\/finance\/invoices\/([\w-]+)\/recipients\/$/.exec(url.pathname);
     if (listed && request.method === "GET") {
       return recipients === "hidden" ? apiError(403, "contacts_hidden") : Response.json({ results: recipients });
@@ -119,7 +125,7 @@ function serve({
       const row = state.invoices.find((invoice) => invoice.id === one[1]);
       return row ? Response.json(shown(row)) : undefined;
     }
-    if (url.pathname === "/api/finance/clients/c1/payments/" && request.method === "GET") return Response.json({ results: payments, more: false });
+    if (url.pathname === "/api/finance/clients/c1/payments/" && request.method === "GET") return Response.json({ results: state.payments, more: false });
     if (request.method === "POST" && url.pathname.startsWith("/api/finance/")) {
       const body = await request.json() as Record<string, unknown>;
       // an answer of `write` comes before the code is asked for, as the server's own checks do (version, duplicates)
@@ -129,6 +135,8 @@ function serve({
       if (!proven) return apiError(403, "step_up_required", { purpose });
       proven = false;
       state.writes.push({ path: url.pathname, body });
+      const changed = afterWrite?.(url, body);
+      if (changed) return changed;
       const sent = /^\/api\/finance\/invoices\/([\w-]+)\/send\/$/.exec(url.pathname);
       if (sent) {
         const record: InvoiceSend = {
@@ -595,7 +603,7 @@ describe("A client's finance page: payments", () => {
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "  TRX-77  ");
     await user.click(dialog.getByRole("button", { name: "Record" }));
-    await confirmStepUp(user, /Record a client's payment or refund, or reverse one/);
+    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
       body: { kind: "payment", method: "instapay", amount_minor: 150_050, currency: "XXX", received_on: "2026-12-01", reference: "TRX-77", note: "" },
@@ -637,7 +645,7 @@ describe("A client's finance page: payments", () => {
     expect(dialog.getByText("Explain the reason in the note.")).toBeVisible();
     await user.type(dialog.getByLabelText("Note"), "Made-up: the bank reused the reference.");
     await user.click(dialog.getByRole("button", { name: "Record anyway" }));
-    await confirmStepUp(user, /Record a client's payment or refund/);
+    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
       body: {
@@ -715,7 +723,7 @@ describe("A client's finance page: payments", () => {
     expect(await dialog.findByText("This payment has already been reversed. The list has been reloaded.")).toBeVisible();
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/clients/c1/payments/").length).toBe(2));
     await user.click(dialog.getByRole("button", { name: "Reverse" }));
-    await confirmStepUp(user, /Record a client's payment or refund, or reverse one/);
+    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
     await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/payments/p-first/reverse/", body: { reason: "Made-up: recorded on the wrong client." } }]));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Payment reversed."));
   });
@@ -760,6 +768,14 @@ describe("A client's finance page: on a phone", () => {
     expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentBank transferTRX9ab");
   });
 
+  it("shows the suggestion and primary button at 390 px", async () => {
+    phone();
+    vi.stubGlobal("innerWidth", 390);
+    renderApp(PAYMENTS_PATH, RECORD, serve({ payments: [UNLINKED] }).handler);
+    expect(await screen.findByText(/Suggested: INV-2026-0005/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark paid by this payment" })).toBeVisible();
+  });
+
   it("keeps the desktop order of both tables", async () => {
     const user = userEvent.setup();
     renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
@@ -768,5 +784,243 @@ describe("A client's finance page: on a phone", () => {
     await user.click(screen.getByRole("tab", { name: "Payments" }));
     await screen.findByRole("table", { name: "Payments" });
     expect(heads("Payments")).toEqual(["Received on", "Kind", "Method", "Reference", "Amount", "Details"]);
+  });
+});
+
+const SUGGESTION = { id: "i-overdue", number: "INV-2026-0005", due_on: "2026-09-17", currency: "XXX", outstanding_minor: 150_000 };
+const UNLINKED = PAYMENT({ id: "p-first", suggested_invoice: SUGGESTION });
+const LINKED_AT = "2026-12-17T09:00:00Z";
+const LINKED = PAYMENT({ id: "p-first", link: { id: "link-1", invoice: SUGGESTION.id, invoice_number: SUGGESTION.number, linked_at: LINKED_AT } });
+const PARTLY_PAID = {
+  ...OVERDUE, payment_status: "partly_paid" as const, paid_minor: 40_000, outstanding_minor: 110_000,
+  payments: [
+    { id: "link-1", payment: "p-first", received_on: "2026-11-01", method: "bank_transfer" as const, reference: "TRX-1", amount_minor: 40_000, currency: "XXX", reversed: false, linked_at: LINKED_AT },
+    { id: "link-2", payment: "p-reversed", received_on: "2026-11-02", method: "cash" as const, reference: null, amount_minor: 20_000, currency: "XXX", reversed: true, linked_at: LINKED_AT },
+  ],
+};
+const RECORD = meWith("finance.view", "finance.record_payment");
+const PAYMENTS_PATH = "/finance/contracts/c1?tab=payments";
+const DETAIL_PATH = "/finance/contracts/c1?tab=invoices&invoice=i-overdue";
+const LINK_PATH = "/api/finance/payments/p-first/link/";
+const UNLINK_PATH = "/api/finance/payments/p-first/unlink/";
+
+describe("Which invoice a payment pays", () => {
+  it("links the suggestion in one click after step-up, then reloads the list", async () => {
+    const user = userEvent.setup();
+    const api = serve({ payments: [UNLINKED], afterWrite: () => {
+      api.state.payments = [LINKED];
+      return Response.json(LINKED, { status: 201 });
+    } });
+    renderApp(PAYMENTS_PATH, RECORD, api.handler);
+    await user.click(await screen.findByRole("button", { name: "Mark paid by this payment" }));
+    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    expect(await screen.findByRole("link", { name: "Paid invoice INV-2026-0005" })).toHaveAttribute("href", DETAIL_PATH);
+    expect(api.state.writes).toEqual([{ path: LINK_PATH, body: { invoice: "i-overdue" } }]);
+    expect(toast.success).toHaveBeenCalledWith("Payment linked to invoice.");
+  });
+
+  it.each([150_000, null])("shows the suggested invoice and only shows a visible outstanding amount (%s)", async (outstanding_minor) => {
+    renderApp(PAYMENTS_PATH, meWith("finance.view"), serve({
+      payments: [PAYMENT({ suggested_invoice: { ...SUGGESTION, outstanding_minor } }), LINKED],
+    }).handler);
+    const suggestion = await screen.findByText(/Suggested: INV-2026-0005/);
+    expect(suggestion).toHaveTextContent("due 17 Sep 2026");
+    expect(suggestion.textContent?.includes("XXX 1,500.00 still owed")).toBe(outstanding_minor !== null);
+    expect(screen.getByRole("link", { name: "Paid invoice INV-2026-0005" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Mark paid|Other invoice|Unlink/ })).toBeNull();
+  });
+
+  it("loads other invoices on demand and disables the locked and non-fitting choices", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ payments: [UNLINKED], stepped: true, read: (url) => {
+      if (!url.pathname.endsWith("/invoice-options/")) return undefined;
+      const option = { period: "2026-08", due_on: "2026-09-17", status: "issued", outstanding_minor: 160_000, locked: false, fits: true };
+      return Response.json({ payment: "p-first", suggested: "i-overdue", results: [
+        { ...option, id: "i-overdue", number: "INV-2026-0005" },
+        { ...option, id: "i-locked", number: "INV-2026-0006", outstanding_minor: null, locked: true, fits: null },
+        { ...option, id: "i-small", number: "INV-2026-0007", outstanding_minor: 100, fits: false },
+        { ...option, id: "i-other", number: "INV-2026-0008" },
+      ] });
+    } });
+    const { fetch } = renderApp(PAYMENTS_PATH, RECORD, handler);
+    const other = await screen.findByRole("button", { name: "Other invoice" });
+    expect(requestsOf(fetch).some((line) => line.endsWith("/invoice-options/"))).toBe(false);
+    await user.click(other);
+    const dialog = within(await screen.findByRole("dialog", { name: "Other invoice" }));
+    const select = await dialog.findByRole("combobox", { name: "Invoice" });
+    const options = await optionsOf(user, select);
+    expect(options.find((row) => row.name.includes("INV-2026-0006"))).toEqual({
+      name: expect.stringMatching(/INV-2026-0006.*Needs the business numbers permission/), disabled: true,
+    });
+    expect(options.find((row) => row.name.includes("INV-2026-0006"))?.name).not.toContain("XXX");
+    expect(options.find((row) => row.name.includes("INV-2026-0007"))).toEqual({
+      name: expect.stringMatching(/INV-2026-0007.*This payment is more than what is still owed/), disabled: true,
+    });
+    expect(dialog.getByRole("button", { name: "Link payment" })).toBeDisabled();
+    await chooseOption(user, select, /INV-2026-0008.*17 Sep 2026.*XXX 1,600.00/);
+    await user.click(dialog.getByRole("button", { name: "Link payment" }));
+    await waitFor(() => expect(state.writes).toEqual([{ path: LINK_PATH, body: { invoice: "i-other" } }]));
+  });
+
+  it.each([
+    ["would_overpay", "This payment is more than what is still owed on the invoice."],
+    ["already_linked", "This payment is already linked to an invoice."],
+    ["different_currency", "The payment and invoice are in different currencies."],
+  ])("shows %s beside the link control", async (code, message) => {
+    const user = userEvent.setup();
+    const api = serve({ payments: [UNLINKED], write: () => {
+      if (code === "already_linked") api.state.payments = [LINKED];
+      return apiError(409, code, { message: "Server included XXX 1,500.00" });
+    } });
+    renderApp(PAYMENTS_PATH, RECORD, api.handler);
+    await user.click(await screen.findByRole("button", { name: "Mark paid by this payment" }));
+    if (code === "already_linked") await screen.findByRole("link", { name: "Paid invoice INV-2026-0005" });
+    expect(await within(screen.getByRole("table", { name: "Payments" })).findByText(message)).toBeVisible();
+  });
+
+  it("submits one link request on a double click", async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { handler, state } = serve({ payments: [UNLINKED], stepped: true });
+    const { fetch } = renderApp(PAYMENTS_PATH, RECORD, async (request, url) => {
+      if (url.pathname === LINK_PATH) await gate;
+      return handler(request, url);
+    });
+    const button = await screen.findByRole("button", { name: "Mark paid by this payment" });
+    await user.dblClick(button);
+    expect(button).toBeDisabled();
+    release();
+    await waitFor(() => expect(state.writes).toHaveLength(1));
+    expect(requestsOf(fetch).filter((line) => line === `POST ${LINK_PATH}`)).toHaveLength(1);
+  });
+
+  it("requires an unlink reason and reloads the unlinked payment after step-up", async () => {
+    const user = userEvent.setup();
+    const api = serve({ payments: [LINKED], afterWrite: () => {
+      api.state.payments = [UNLINKED];
+      return Response.json(UNLINKED);
+    } });
+    renderApp(PAYMENTS_PATH, RECORD, api.handler);
+    await user.click(await screen.findByRole("button", { name: "Unlink" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Unlink payment?" }));
+    await user.click(dialog.getByRole("button", { name: "Unlink payment" }));
+    expect(dialog.getByText("Give the reason for unlinking.")).toBeVisible();
+    expect(api.state.writes).toEqual([]);
+    await user.type(dialog.getByLabelText("Reason"), "Wrong invoice");
+    await user.click(dialog.getByRole("button", { name: "Unlink payment" }));
+    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    expect(await screen.findByRole("button", { name: "Mark paid by this payment" })).toBeVisible();
+    expect(screen.queryByText(/Paid invoice/)).toBeNull();
+    expect(api.state.writes).toEqual([{ path: UNLINK_PATH, body: { reason: "Wrong invoice" } }]);
+  });
+
+  it("shows a reversed payment's invoice without offering link actions", async () => {
+    renderApp(PAYMENTS_PATH, RECORD, serve({ payments: [{ ...LINKED, reversed_by: "p-reversed" }] }).handler);
+    expect(await screen.findByText(/Paid invoice INV-2026-0005.*reversed/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Mark paid|Other invoice|Unlink/ })).toBeNull();
+  });
+});
+
+describe("Payments on the invoice", () => {
+  it("explains that linked payments must be unlinked before voiding", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ invoices: [PARTLY_PAID], write: () => apiError(409, "has_payments") });
+    renderApp(DETAIL_PATH, meWith("finance.view", "finance.manage"), handler);
+    await user.click(await screen.findByRole("button", { name: "Void" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Void invoice INV-2026-0005?" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Why" }), "Wrong client");
+    await user.type(dialog.getByLabelText("Reason, in words"), "Billed to the wrong client.");
+    await user.click(dialog.getByRole("button", { name: "Void invoice" }));
+    expect(await dialog.findByText("A payment is linked to this invoice: unlink it first.")).toBeVisible();
+    expect(state.stepUps).toBe(0);
+  });
+
+  it("shows the payment state and outstanding on the list and detail", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/contracts/c1?tab=invoices", RECORD, serve({ invoices: [PARTLY_PAID] }).handler);
+    const table = within(await screen.findByRole("table", { name: "Invoices" }));
+    expect(table.getByText("Partly paid")).toBeVisible();
+    expect(table.getByText("Outstanding XXX 1,100.00")).toBeVisible();
+    await user.click(table.getByRole("button", { name: "View" }));
+    const detail = within(await screen.findByRole("dialog", { name: /Invoice INV/ }));
+    expect(detail.getByText("Partly paid")).toBeVisible();
+    expect(detail.getByText("Outstanding XXX 1,100.00")).toBeVisible();
+    const payments = within(detail.getByRole("region", { name: "Payments" }));
+    expect(payments.getByText("TRX-1")).toBeVisible();
+    expect(payments.getByText("Bank transfer")).toBeVisible();
+    expect(payments.getByText("XXX 400.00")).toBeVisible();
+    expect(payments.getByText("Reversed")).toBeVisible();
+    expect(payments.getAllByRole("button", { name: "Unlink" })).toHaveLength(1);
+    await user.click(payments.getByRole("button", { name: "Unlink" }));
+    expect(await screen.findByRole("dialog", { name: "Unlink payment?" })).toBeVisible();
+  });
+
+  it("hides the Overdue badge and days for a paid invoice", async () => {
+    renderApp(DETAIL_PATH, RECORD, serve({
+      invoices: [{ ...PARTLY_PAID, payment_status: "paid", outstanding_minor: 0, days_overdue: 0 }],
+    }).handler);
+    const detail = within(await screen.findByRole("dialog", { name: /Invoice INV/ }));
+    expect(detail.getByText("Paid")).toBeVisible();
+    expect(detail.getByText("Outstanding XXX 0.00")).toBeVisible();
+    expect(detail.queryByText("Overdue", { exact: true })).toBeNull();
+    expect(detail.queryByText("Days overdue")).toBeNull();
+    expect(detail.queryByRole("button", { name: "Record payment received" })).toBeNull();
+  });
+
+  it("hides outstanding and linked amounts when the server hides them, with no actions for readers", async () => {
+    renderApp(DETAIL_PATH, meWith("finance.view"), serve({
+      invoices: [{ ...PARTLY_PAID, commission: "shown" }], hide: true,
+    }).handler);
+    const detail = within(await screen.findByRole("dialog", { name: /Invoice INV/ }));
+    expect(detail.queryByText(/Outstanding|Partly paid/)).toBeNull();
+    const payments = within(detail.getByRole("region", { name: "Payments" }));
+    expect(payments.getByText("TRX-1")).toBeVisible();
+    expect(payments.queryByText("XXX 400.00")).toBeNull();
+    expect(payments.getAllByText("—").length).toBeGreaterThan(0);
+    expect(payments.queryByRole("button", { name: /Record payment received|Unlink/ })).toBeNull();
+  });
+
+  it("offers unlinked payments oldest first and links the suggested payment in one click", async () => {
+    const user = userEvent.setup();
+    const available = { method: "cash", note: "", currency: "XXX", exponent: 2, amount_minor: 110_000 };
+    const api = serve({ invoices: [PARTLY_PAID], read: (url) => url.pathname.endsWith("/payment-options/") ? Response.json({
+      invoice: "i-overdue", locked: false, outstanding_minor: 110_000, suggested: "p-first", results: [
+        { ...available, id: "p-large", reference: "TRX-OLDER", received_on: "2026-11-19", amount_minor: 120_000, fits: false },
+        { ...available, id: "p-first", reference: "TRX-FIRST", received_on: "2026-11-20", fits: true },
+        { ...available, id: "p-new", reference: "TRX-NEW", received_on: "2026-11-21", fits: true },
+      ],
+    }) : undefined, afterWrite: () => {
+      api.state.invoices[0] = { ...api.state.invoices[0]!, payment_status: "paid", outstanding_minor: 0, days_overdue: 0 };
+      return Response.json(LINKED, { status: 201 });
+    } });
+    renderApp(DETAIL_PATH, RECORD, api.handler);
+    await user.click(await screen.findByRole("button", { name: "Record payment received" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment received" }));
+    await dialog.findByText("TRX-FIRST");
+    const rows = dialog.getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("19 Nov 2026"), expect.stringContaining("20 Nov 2026"), expect.stringContaining("21 Nov 2026"),
+    ]);
+    expect(within(rows[0]!).getByRole("button", { name: "Pay with this" })).toBeDisabled();
+    expect(within(rows[1]!).getByText("Suggested")).toBeVisible();
+    await user.click(within(rows[1]!).getByRole("button", { name: "Pay with this" }));
+    await confirmStepUp(user, /Record or reverse a client's payment or refund/);
+    const detail = within(await screen.findByRole("dialog", { name: /Invoice INV/ }));
+    expect(await detail.findByText("Paid")).toBeVisible();
+    expect(api.state.writes).toEqual([{ path: LINK_PATH, body: { invoice: "i-overdue" } }]);
+  });
+
+  it("directs staff to Payments when there is no unlinked payment", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({ invoices: [PARTLY_PAID], read: (url) => url.pathname.endsWith("/payment-options/") ? Response.json({
+      invoice: "i-overdue", locked: false, outstanding_minor: 110_000, suggested: null, results: [],
+    }) : undefined });
+    renderApp(DETAIL_PATH, RECORD, handler);
+    await user.click(await screen.findByRole("button", { name: "Record payment received" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment received" }));
+    expect(await dialog.findByText("No unlinked payment of this client in this currency. Record one on the Payments tab.")).toBeVisible();
+    await user.click(dialog.getByRole("link", { name: "Go to Payments" }));
+    expect(screen.getByRole("tab", { name: "Payments", selected: true })).toBeVisible();
   });
 });
