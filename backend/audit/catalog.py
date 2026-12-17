@@ -786,3 +786,23 @@ _register("onboarding.brand_completed", "Brand step finished", "step")
 _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
 _register("onboarding.asset_removed", "Logo or icon removed", "step", "role")
 _register("onboarding.brand_downloaded", "Brand files downloaded", "step")
+
+# --- a client's brand edit (W-2) ------------------------------------------------------------------------------------
+# Ids, field NAMES, picture roles, git shas, the branch, the PR number and the guard's status line: never a brand
+# value, a name, a colour or a file's bytes.
+_register("brand_edit.requested", "Brand edit asked for a client", "client_id")
+_register("brand_edit.base_read", "Client's current brand read from the platform", "base", "roles")
+_register("brand_edit.saved", "Brand edit saved", "fields", "problem_fields")
+_register("brand_edit.asset_uploaded", "Replacement logo or icon uploaded", "role", "suffix", "size")
+_register("brand_edit.asset_reverted", "Replacement logo or icon dropped", "role")
+_register("brand_edit.previewed", "Brand edit's before and after shown", "fields", "roles", "files")
+_register("brand_edit.confirmed", "Brand edit confirmed (step-up)", "fields", "files")
+_register("brand_edit.cancelled", "Brand edit cancelled")
+_register("brand_edit.pushed", "Brand edit pushed to the platform (one commit)", "branch", "commit", "base", "files")
+_register("brand_edit.pr_opened", "Brand edit's pull request opened", "pr")
+_register("brand_edit.status_seen", "Platform guard's status seen", "pr", "head", "state", "description", "creator")
+_register(
+    "brand_edit.rebuilt", "Brand edit rebuilt on the platform's new main", "old_pr", "pr", "branch", "commit", "base"
+)
+_register("brand_edit.merged", "Brand edit merged", "pr", "merge", "head", "by_person")
+_register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr", "branch", "error", "closed")

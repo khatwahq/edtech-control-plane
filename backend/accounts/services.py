@@ -71,6 +71,8 @@ STEP_UP_PURPOSES = {
     "finance.send": "email an issued invoice or a credit note to one of the client's contacts (design/finance.md §4.4)",
     "finance.fx": "enter a month's exchange rate for the revenue dashboard (design/finance.md §6.3, §7.2)",
     "releases.accept_rebuild": "accept a client's rebuilt images under the same release version (Owner; GAP 8b)",
+    "clients.brand_edit": "confirm a client's brand edit: the panel sends it to the platform and merges it once the "
+    "platform's checks pass (W-2)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 

@@ -42,6 +42,7 @@ SSH_WORKER_NEVER = (
     "GHCR_USERNAME",
     "GHCR_TOKEN",
     "REGISTRY_MIRROR_PASSWORD",
+    "BRAND_EDIT_GITHUB_TOKEN",
 )
 # The GHCR mirror (decision 34; releases.mirror): only the default worker (PANEL_SERVICE=worker in
 # deploy/compose.prod.yml) holds the GHCR credential and the registry's `mirror` password. web, beat, migrate and the
@@ -74,6 +75,11 @@ if not 60 <= FEATURES_HOLD_MINUTES <= 24 * 60:
 _mirror_held = [name for name in MIRROR_CREDENTIALS if os.environ.get(name)]
 if _mirror_held and not SSH_WORKER and not SIGNER and PANEL_SERVICE != "worker":
     raise ImproperlyConfigured(f"only the worker (PANEL_SERVICE=worker) may have: {', '.join(_mirror_held)}")
+# W-2 (onboarding.brand_edits): the brand-edit bot's token can write to the platform repository. Only the default
+# worker runs the bot (releases.tasks.brand_edit_tick), so only it may hold the token; a compose edit that hands it to
+# web, beat, migrate, the signer or the ssh-worker stops that service at start.
+if os.environ.get("BRAND_EDIT_GITHUB_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
+    raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: BRAND_EDIT_GITHUB_TOKEN")
 if os.environ.get("REGISTRY_MIRROR_HTPASSWD_HASH") and not SSH_WORKER:
     raise ImproperlyConfigured("REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker (SSH_KEK set) only")
 if SSH_WORKER:
