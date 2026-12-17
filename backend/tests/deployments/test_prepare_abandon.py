@@ -367,7 +367,7 @@ def test_a_row_from_before_the_fingerprint_owns_only_a_key_older_than_its_end(
     if code is None:
         assert response.status_code == 202
     else:
-        assert (response.status_code, response.json()["code"]) == (409, code)
+        assert response.status_code == 409 and response.json()["code"] in (code,)
 
 
 def test_the_prepare_records_the_key_it_used(boss, clock, world, scan, fetched, fake):
