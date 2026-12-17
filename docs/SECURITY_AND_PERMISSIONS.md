@@ -478,6 +478,61 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
   only on confirmation, so an abandoned enrolment never replaces a working authenticator. Confirmation issues new
   recovery codes and revokes every other session.
 
+### 5.1a Step-up is unchanged: no grace window (owner decision, 2026-12-17)
+
+Every dangerous action in `accounts.services.STEP_UP_PURPOSES` asks a fresh code every time, as before: one proof, one
+purpose, used once, valid 5 minutes. There is no grace window, and a trusted device (§5.1b) changes nothing here.
+
+### 5.1b Trusted devices: "Keep me signed in on this device for 30 days" (decision 48)
+
+After a password and a TOTP the person may tick "Keep me signed in on this device for 30 days". The server stores a
+`TrustedDevice` (user, random id, a keyed digest of a high-entropy secret, never the secret; created, last used, expires,
+a coarse label (browser and system from the User-Agent), the first and last IP, the person's `roles_version` when it was
+trusted, its browser family (browser and system, as the label), the network where a code was last typed on it, and the
+day and network of its last new-sign-in notice). The browser keeps
+`<user id>.<device id>.<secret>` in the `__Host-cp_device` cookie: Secure, HttpOnly, SameSite=Strict, Path=/, no Domain,
+`Max-Age` = `TRUSTED_DEVICE_DAYS`. No browser storage holds it.
+
+**The exact rule.** When a request to `/api/` has no live session (the browser was closed, or the session idled out or
+reached its 12 h), the middleware calls `resume_from_device`. A fresh **normal** full session (idle 30 min, absolute
+12 h, as any other) is made with no password and no code only if ALL hold, checked inside one transaction on the account
+row and the device row as they are now, both locked: the account is active and enrolled (no enrolment link pending); the
+cookie names a device of THAT account and its secret matches (constant time, `vault.verify_digest`); the device is not
+revoked and is within `TRUSTED_DEVICE_DAYS` (30) of the moment it was trusted (use never extends it); the person's role
+set (`roles_version`) is the one it was trusted with, otherwise the device is revoked (`roles_changed`); the browser
+family of the request is the one it was trusted from (the session's User-Agent binding, kept for the device), otherwise
+the device is revoked (`ua_changed`); and the address is not locked out (refused, but the cookie is kept). Anything else
+fails closed: no session, and the cookie is cleared.
+- **Throttle.** An address with 10 failed re-creations in a minute is refused before any account row is locked (the
+  cookie is kept); a cookie whose secret does not match counts as a sign-in failure of that account (the lockout).
+Signing in by hand still asks the password and the code.
+
+- **Every re-creation** is audited (`auth.signed_in`, `via: trusted_device`, with the device id) and sends the
+  new-sign-in notice at most once a day (Africa/Cairo) per device, plus once a day for a network other than the
+  device's own; the notice says it was a trusted device and how to
+  revoke it.
+- **Network.** A re-created session on another network (IPv4 /24, IPv6 /48) than the one where a code was last typed on
+  the device starts with the `session.ip_changed` step-up pending: reads continue, the first write asks the code. A
+  successful step-up on a device's session records its network on the device. A live session that moves network is
+  handled exactly as before.
+- **Step-up** is untouched: every dangerous action asks the code every time (§5.1a).
+- **Sign out** signs this session out AND forgets this device (the row revoked with `logout`, the cookie cleared).
+- **Revoking.** My account lists the live devices (last use, expiry) with Revoke and Revoke all; a person with
+  `users.manage` (and rule 9) revokes every device of another user: `POST /api/users/<id>/revoke-devices/`. A password
+  change, a TOTP reset, a new TOTP enrolment, a deactivation, a re-invitation, the use of a recovery code and the
+  removal of a dangerous permission (by a role edit or a role change; `dangerous_permission_removed`) revoke ALL of the
+  user's devices. **Revoking a device ends every session signed in on it** (`UserSession.device`), at once, and
+  signing out a session that was signed in on a device (Sessions list) forgets that device too (`session_revoked`).
+- At most 10 live devices per user; trusting an 11th retires the one used least recently (reason `limit`).
+- **Audit** (no secret, no cookie): `auth.device_trusted`, `auth.device_revoked`, `auth.devices_revoked`,
+  `auth.session_revoked` (`device_revoked`), `auth.signed_in` (`via: trusted_device`).
+- **Lock order.** The account row first (every revocation takes it, and the re-creation holds it, so they are
+  serialized: a revocation that commits first refuses the re-creation, and one that comes during it waits and then ends
+  the session it made), then the device's sessions, then the `TrustedDevice` rows, the last credential table.
+- **Threat accepted by the owner.** Someone with the person's unlocked browser profile has up to 30 days of normal
+  access until the device is revoked. Mitigations: revoke from any other session, the admin revoke, the step-up on every
+  dangerous action, the network step-up, the role-change revocation and the new-sign-in notice.
+
 ### 5.2 Recovery codes
 
 - 10 codes at TOTP enrolment, each 10 characters from a 32-symbol alphabet (50 bits), shown once, written down or copied by hand (no download: the panel offers no export of any kind, since PR 2c).

@@ -29,7 +29,13 @@ def send_new_session_email(session_id: str) -> None:
             session.user,
             "New sign-in",
             f"Time (UTC): {session.mfa_at.astimezone(UTC).isoformat()}\n"
-            f"Network: {session.sign_in_network}\nUser agent: {session.user_agent[:200]}",
+            f"Network: {session.sign_in_network}\nUser agent: {session.user_agent[:200]}"
+            + (
+                "\nHow: kept signed in on a trusted device (no password or code). If this was not you, revoke the "
+                "device in My account or ask an admin to."
+                if session.device_id
+                else ""
+            ),
         )
         if sent:
             services.record_new_session_email(session)

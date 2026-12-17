@@ -270,6 +270,12 @@ own list; that number is given in brackets. References in the code and docs use 
     is still `releases.github` (the one GitHub module), with its own token (`BRAND_EDIT_GITHUB_TOKEN`, created and held
     by the owner, never stored); the flow itself (`onboarding.brand_edits`) has no network code. Off unless
     `CLIENT_BRAND_EDIT` is set.
+48. **Trusted devices: "Keep me signed in on this device for 30 days"** (the owner's decision, 2026-12-17, via the
+    Supervisor). On a device the person chose to trust after a password and a code, a valid device cookie re-creates a
+    normal session with no password and no code, for up to 30 days from the trust moment (not extended by use). There is
+    NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
+    one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
+    are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

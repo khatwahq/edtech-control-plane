@@ -161,6 +161,9 @@ ACCOUNTS = {
     "MFA_PENDING_SECONDS": 5 * 60,
     "ENROLMENT_SECONDS": 15 * 60,
     "STEP_UP_SECONDS": 5 * 60,
+    # "Keep me signed in on this device": the device re-creates a normal session with no password and no code for at
+    # most this many days from the moment it was trusted; use never extends it (1-30; decision 48, the owner: 30).
+    "TRUSTED_DEVICE_DAYS": env_int("TRUSTED_DEVICE_DAYS", 30),
     "LINK_SECONDS": 30 * 60,
     "MFA_MAX_FAILURES_PER_SESSION": 5,
     "LINK_MAX_ATTEMPTS": 5,  # credential checks one link allows, from any network; 5 failures burn it
@@ -173,6 +176,8 @@ ACCOUNTS = {
 }
 if not 24 <= ACCOUNTS["TOTP_RESET_WAIT_HOURS"] <= 72:
     raise ImproperlyConfigured("TOTP_RESET_WAIT_HOURS must be between 24 and 72")
+if not 1 <= ACCOUNTS["TRUSTED_DEVICE_DAYS"] <= 30:
+    raise ImproperlyConfigured("TRUSTED_DEVICE_DAYS must be between 1 and 30")
 
 # Roles and grants (SECURITY_AND_PERMISSIONS.md §6.1 rule 6): a dangerous grant takes effect this long after it is made.
 RBAC = {"GRANT_DELAY_HOURS": 24}
@@ -209,6 +214,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # __Host- cookies: Secure, Path=/, no Domain. The session cookie is HttpOnly. The CSRF cookie is read by the SPA,
 # which sends it back as X-CSRFToken, so it is not HttpOnly (Django's documented double-submit pattern).
 SESSION_COOKIE_NAME = "__Host-cp_session"
+TRUSTED_DEVICE_COOKIE_NAME = "__Host-cp_device"  # the trusted-device secret: Secure, HttpOnly, SameSite=Strict, Path=/
 SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Strict"
