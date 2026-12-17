@@ -181,18 +181,26 @@ describe("the due pop-up", () => {
 
   it("Done and Snooze use the existing endpoints on the version shown, and refresh the poll", async () => {
     const user = userEvent.setup();
-    const server = popupServer({ rows: [DUE] });
+    const snoozed = { ...SECOND, version: 5 };
+    const server = popupServer({ rows: [DUE, snoozed] });
     renderApp("/crm/leads", SALES, crmServer(server.handler));
-    const popup = await screen.findByRole("alertdialog");
+    const popup = await screen.findByRole("alertdialog", { name: "2 follow-ups are due" });
+    // each row has its own buttons and its own in-flight state, so the two actions are on two rows and each click
+    // waits until its button is enabled (a row's buttons are disabled while that row's own write is in flight)
+    const rowOf = (title: string) => within(within(popup).getByText(title).closest("li") as HTMLElement);
     const before = server.polls();
-    await user.click(within(popup).getByRole("button", { name: "Done" }));
+    const done = rowOf("Send the timetable").getByRole("button", { name: "Done" });
+    await waitFor(() => expect(done).toBeEnabled());
+    await user.click(done);
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(server.writes[0]).toEqual({ path: "complete", body: { version: 2 } });
     await waitFor(() => expect(server.polls()).toBeGreaterThan(before));
-    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Snooze 1 hour" }));
+    const snooze = rowOf("Confirm the demo").getByRole("button", { name: "Snooze 1 hour" });
+    await waitFor(() => expect(snooze).toBeEnabled());
+    await user.click(snooze);
     await waitFor(() => expect(server.writes).toHaveLength(2));
     expect(server.writes[1]!.path).toBe("reschedule");
-    expect(server.writes[1]!.body).toMatchObject({ version: 2, due_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), due_time: expect.stringMatching(/^\d\d:\d\d$/) });
+    expect(server.writes[1]!.body).toMatchObject({ version: 5, due_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), due_time: expect.stringMatching(/^\d\d:\d\d$/) });
   });
 
   it("a reader without crm.manage can open the lead but not finish or snooze", async () => {
