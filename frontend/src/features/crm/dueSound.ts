@@ -52,7 +52,7 @@ export function playDueTone(): boolean {
     const Audio = window.AudioContext;
     if (!Audio) return false;
     context ??= new Audio();
-    if (context.state === "suspended") void context.resume();
+    if (context.state === "suspended") context.resume().catch(() => undefined); // a refused resume is no error: no tone, nothing else
     const start = context.currentTime;
     const oscillator = context.createOscillator();
     const gain = context.createGain();

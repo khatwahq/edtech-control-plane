@@ -69,16 +69,16 @@ export const followUpsApi = api.injectEndpoints({
     // a background poll: a failure is not worth a toast; the next poll tries again
     getFollowUpReminders: build.query<FollowUpReminders, void>({
       query: () => "crm/follow-ups/reminders/",
-      providesTags: ["Prospects"],
+      providesTags: ["Prospects", "CrmPreferences"], // the poll carries my sound switch
       extraOptions: { silent: true },
     }),
     getCrmPreferences: build.query<{ play_sound: boolean }, void>({
       query: () => "crm/preferences/",
-      providesTags: ["Prospects"],
+      providesTags: ["CrmPreferences"],
     }),
     setCrmPreferences: build.mutation<{ play_sound: boolean }, { play_sound: boolean }>({
       query: (body) => ({ url: "crm/preferences/", method: "PUT", body }),
-      invalidatesTags: ["Prospects"],
+      invalidatesTags: ["CrmPreferences"], // the switch's own query and the reminders poll that carries it; no lead list reloads
     }),
     /** `show` is true for the first caller only, across tabs and devices: only then is the toast shown. */
     markReminded: build.mutation<{ show: boolean }, string>({

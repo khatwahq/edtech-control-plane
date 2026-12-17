@@ -307,6 +307,22 @@ describe("the due sound", () => {
     expect(tones).toHaveLength(0);
   });
 
+  it("a refused resume of the audio context is caught: no tone, no unhandled rejection", async () => {
+    class Suspended extends FakeAudioContext {
+      state = "suspended";
+      resume() { return Promise.reject(new Error("blocked by the browser")); }
+    }
+    vi.stubGlobal("AudioContext", Suspended);
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    renderApp("/crm/leads", SALES, crmServer(popupServer({ rows: [DUE] }).handler));
+    fireEvent.pointerDown(document.body);
+    await screen.findByRole("region", POPUP);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
   it("plays again only for a new item, not for ones already shown", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const server = popupServer({ rows: [DUE], later: () => [DUE, SECOND] });
@@ -350,6 +366,22 @@ describe("the bell", () => {
     renderApp("/crm/leads", SALES, crmServer(reminders(0)));
     await user.click(await screen.findByRole("button", { name: "Follow-ups: none due" }));
     expect(await screen.findByText("Nothing is due. You are up to date.")).toBeVisible();
+  });
+
+  it("saving the switch refreshes the preferences and the poll that carries it, and no lead list", async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderApp("/crm/leads", SALES, crmServer(async (request, url) => {
+      if (url.pathname === "/api/crm/preferences/" && request.method === "PUT") return Response.json({ play_sound: false });
+      return reminders(0)(request, url);
+    }));
+    await user.click(await screen.findByRole("button", { name: "Follow-ups: none due" }));
+    await waitFor(() => expect(polls(fetch)).toHaveLength(1));
+    const lists = () => requestsOf(fetch).filter((line) => line.startsWith("GET /api/crm/prospects/")).length;
+    await waitFor(() => expect(lists()).toBeGreaterThan(0));
+    const listsBefore = lists();
+    await user.click(await screen.findByRole("switch", { name: "Play a sound for due follow-ups" }));
+    await waitFor(() => expect(polls(fetch)).toHaveLength(2));
+    expect(lists()).toBe(listsBefore);
   });
 
   it("holds the sound switch, saved on the server", async () => {
