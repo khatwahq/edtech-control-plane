@@ -57,7 +57,7 @@ describe("the small pieces", () => {
     expect(number).toHaveClass("tabular-nums");
   });
 
-  it("SegmentedProgress draws 10 segments, the filled ones indigo", () => {
+  it("SegmentedProgress draws 10 segments, the filled ones blue", () => {
     render(<SegmentedProgress value={3} label="Onboarding" />);
     const bar = screen.getByRole("progressbar", { name: "Onboarding" });
     expect(bar).toHaveAttribute("aria-valuenow", "3");

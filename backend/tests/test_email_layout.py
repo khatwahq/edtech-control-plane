@@ -121,3 +121,53 @@ def test_a_long_or_colon_label_is_not_a_button(panel):
     long_label = "x" * 61
     assert "<a " not in layout.staff_html("Notice", f"{long_label}: {panel}/x")
     assert "<a " not in layout.staff_html("Notice", f"Kind: a: {panel}/x")
+
+
+def _luminance(hex_colour: str) -> float:
+    channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(a: str, b: str) -> float:
+    x, y = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+@pytest.mark.parametrize(
+    ("foreground", "background", "minimum"),
+    [
+        (layout.INK, layout.WHITE, 4.5),
+        (layout.INK, layout.PAGE, 4.5),
+        (layout.INK, layout.TINT, 4.5),
+        (layout.MUTED, layout.WHITE, 4.5),
+        (layout.MUTED, layout.HEADER, 4.5),
+        (layout.MUTED, layout.PANEL, 4.5),
+        (layout.BLUE_TEXT, layout.TINT, 4.5),  # the total line: blue text only in the strong shade
+        (layout.BLUE_TEXT, layout.WHITE, 4.5),
+        (layout.WHITE, layout.ACTION, 4.5),  # the button
+        (layout.WHITE, layout.BLUE, 3.0),  # the k tile: 23-25px bold is large text
+    ],
+)
+def test_the_email_colours_meet_aa(foreground, background, minimum):
+    assert _contrast(foreground, background) >= minimum
+
+
+def test_the_brand_v1_palette_leaves_no_indigo_or_violet():
+    source = Path(layout.__file__).read_text().lower()
+    for old in ("#431bd9", "#3511a6", "#ebe7fa", "#f1edfc", "#e9e2fa", "#6136df", "#43325f", "indigo"):
+        assert old not in source, old
+    assert layout.BLUE == "#1476ef" and layout.ACTION == layout.INK == "#101217" and layout.PAGE == "#f4f5f7"
+
+
+def test_a_staff_mail_has_the_blue_k_tile_and_a_carbon_button(panel):
+    html = layout.staff_html("Reset", f"Open it.\n\n{panel}/reset")
+    assert f'class="mail-mark" width="37" height="37" bgcolor="{layout.BLUE}"' in html and ">k</td>" in html
+    assert f'class="mail-primary" bgcolor="{layout.ACTION}"' in html  # a primary button stays Carbon
+    assert f'bgcolor="{layout.BLUE}"' in html and html.count(f'bgcolor="{layout.BLUE}"') == 1
+
+
+def test_a_document_is_monochrome_with_no_khatwa_blue():
+    rows = [("Fee", "EGP 1.00"), ("Total", "EGP 1.00")]
+    html = layout.document_html("Invoice", [("From", "Acme")], rows, "Pay.", sender="Acme")
+    assert 'class="mail-mono"' in html and layout.BLUE not in html and layout.BLUE_TEXT not in html

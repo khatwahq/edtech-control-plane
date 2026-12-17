@@ -41,7 +41,7 @@ function CalendarDayButton({ day, modifiers, className, ...props }: DayButtonPro
     <Button ref={ref} type="button" variant="ghost" data-day={day.isoDate} className={cn(
       "h-8 w-8 p-0 font-normal aria-selected:opacity-100",
       modifiers.range_middle && "bg-accent text-accent-foreground hover:bg-accent",
-      modifiers.selected && !modifiers.range_middle && "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
+      modifiers.selected && !modifiers.range_middle && "bg-primary-strong text-primary-foreground hover:bg-primary-strong hover:text-primary-foreground focus:bg-primary-strong focus:text-primary-foreground",
       modifiers.today && !modifiers.selected && "bg-accent text-accent-foreground",
       modifiers.outside && "text-muted-foreground",
       modifiers.disabled && "text-muted-foreground opacity-50",

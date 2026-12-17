@@ -86,7 +86,7 @@ export function BusinessPage() {
             <TableBody>
               {clients.map((client) => (
                 <TableRow key={client.id}>
-                  <TableCell><Link className="font-medium text-primary hover:underline" to={businessPath(client.id)}>{client.name}</Link></TableCell>
+                  <TableCell><Link className="font-medium text-primary-text hover:underline" to={businessPath(client.id)}>{client.name}</Link></TableCell>
                   <TableCell><Badge variant={client.status === "active" ? "success" : "secondary"}>{labelOf(CLIENT_STATUS_LABELS, client.status)}</Badge></TableCell>
                   <TableCell><RelativeDay value={client.latest_day} empty="No numbers yet" /></TableCell>
                 </TableRow>
@@ -127,7 +127,7 @@ export function ClientBusinessPage() {
   return (
     <div className="container min-w-0 space-y-6">
       <PageHeader title={data ? `${data.client.name}: business` : "Business numbers"} />
-      <Link to="/business" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+      <Link to="/business" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />All clients
       </Link>
       {data?.source_missing && <NoBusinessSource />}

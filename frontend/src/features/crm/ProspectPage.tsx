@@ -134,7 +134,7 @@ function ActivityCard({ activity, stages }: { activity: Activity; stages: Stage[
       className={cn("rounded-xl border p-3 sm:p-4", person ? "border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md" : "border-gray-100 bg-gray-50 text-gray-500")}>
       <header>
         <div className="flex items-center gap-3">
-          <div aria-hidden="true" className={cn("flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full", person ? "bg-primary/10 text-primary" : "bg-gray-100 text-gray-400")}>
+          <div aria-hidden="true" className={cn("flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full", person ? "bg-primary/10 text-primary-text" : "bg-gray-100 text-gray-400")}>
             <Icon className="h-4 w-4" />
           </div>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -210,7 +210,7 @@ function FollowUpCard({ followUp, canManage }: { followUp: FollowUp; canManage: 
   return (
     <article className={cn("rounded-xl border bg-white p-3 shadow-sm sm:p-4", followUp.status === "overdue" ? "border-red-200" : "border-gray-200", !open && "opacity-80")}>
       <div className="flex flex-wrap items-center gap-3">
-        <div aria-hidden="true" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <div aria-hidden="true" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary-text">
           <CalendarClock className="h-4 w-4" />
         </div>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -295,7 +295,7 @@ function Header({ prospect, stages }: { prospect: ProspectDetail; stages: Stage[
 function ConvertedTo({ prospect }: { prospect: ProspectDetail }) {
   if (!prospect.converted_client) return <>a client</>;
   return (
-    <Link to={clientPagePath(prospect.converted_client)} className="text-primary hover:underline">
+    <Link to={clientPagePath(prospect.converted_client)} className="text-primary-text hover:underline">
       {prospect.converted_client_name || "the client"}
     </Link>
   );
@@ -342,7 +342,7 @@ export function ProspectPage() {
   const source = options?.sources.find((item) => item.slug === data.source)?.name ?? data.source;
   return (
     <section className="container my-5 min-w-0">
-      <Link to="/crm/leads" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+      <Link to="/crm/leads" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />Leads
       </Link>
       {actions && (

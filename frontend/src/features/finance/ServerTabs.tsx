@@ -34,7 +34,7 @@ function MonthlyCost({ cost }: { cost: FleetRow["monthly_cost"] }) {
 }
 
 function ServerLink({ row }: { row: FleetRow }) {
-  return <Link to={statusPath(row.id)} className="font-medium text-primary hover:underline">{row.label}</Link>;
+  return <Link to={statusPath(row.id)} className="font-medium text-primary-text hover:underline">{row.label}</Link>;
 }
 
 function NoServers() {
@@ -122,7 +122,7 @@ function Running({ clientId, linkServers }: { clientId: string; linkServers: boo
               <TableRow key={row.server.id}>
                 <TableCell>
                   {linkServers
-                    ? <Link to={statusPath(row.server.id)} className="font-medium text-primary hover:underline">{row.server.label}</Link>
+                    ? <Link to={statusPath(row.server.id)} className="font-medium text-primary-text hover:underline">{row.server.label}</Link>
                     : <span className="font-medium">{row.server.label}</span>}
                 </TableCell>
                 <TableCell>

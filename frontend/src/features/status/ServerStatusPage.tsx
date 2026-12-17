@@ -22,7 +22,7 @@ import { STATUS_TABS, type StatusTab, useGetServerStatusQuery } from "./statusAp
 import { TabPanel } from "./tabs";
 
 /** The underline tabs of the CRM's detail pages (pages/users/UserDetails.tsx), in the Khatwa primary. */
-const TAB_TRIGGER = "relative h-9 shrink-0 rounded-none bg-transparent px-0 text-sm font-normal text-gray-600 data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-primary data-[state=active]:shadow-none data-[state=active]:after:absolute data-[state=active]:after:-bottom-1 data-[state=active]:after:h-[2px] data-[state=active]:after:w-full data-[state=active]:after:bg-primary";
+const TAB_TRIGGER = "relative h-9 shrink-0 rounded-none bg-transparent px-0 text-sm font-normal text-gray-600 data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-primary-text data-[state=active]:shadow-none data-[state=active]:after:absolute data-[state=active]:after:-bottom-1 data-[state=active]:after:h-[2px] data-[state=active]:after:w-full data-[state=active]:after:bg-primary";
 
 /**
  * A server's system status (design/observability.md §7.2), laid out like the owner's reference screenshots: the
@@ -55,7 +55,7 @@ export function ServerStatusPage() {
     <section className="container my-5 min-w-0 space-y-4">
       <PageHeader title="Server status" />
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-gray-500">
-        <Link to="/fleet/status" className="hover:text-primary hover:underline">Fleet status</Link>
+        <Link to="/fleet/status" className="hover:text-primary-text hover:underline">Fleet status</Link>
         <ChevronRight aria-hidden="true" className="h-4 w-4" />
         <span className="text-gray-700">{data?.server.label ?? "Server"}</span>
       </nav>

@@ -327,7 +327,7 @@ function Body({ row }: { row: Deployment }) {
           </p>
           {row.reason && <p className="text-sm text-gray-700"><span className="text-gray-500">Reason:</span> {row.reason}</p>}
           {row.reconciles && (
-            <p className="text-sm"><Link className="text-primary hover:underline" to={`/deployments/${encodeURIComponent(row.reconciles)}`}>The deployment this reconciles</Link></p>
+            <p className="text-sm"><Link className="text-primary-text hover:underline" to={`/deployments/${encodeURIComponent(row.reconciles)}`}>The deployment this reconciles</Link></p>
           )}
         </div>
         {!final && (
@@ -428,7 +428,7 @@ export function DeploymentPage() {
     <section className="container my-5 min-w-0 space-y-4">
       <PageHeader title="Deployment" />
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-gray-500">
-        <Link to="/deployments" className="hover:text-primary hover:underline">Deployments</Link>
+        <Link to="/deployments" className="hover:text-primary-text hover:underline">Deployments</Link>
         <ChevronRight aria-hidden="true" className="h-4 w-4" />
         <span className="text-gray-700">{row ? `${row.client_name} · ${row.server_label}` : "Deployment"}</span>
       </nav>

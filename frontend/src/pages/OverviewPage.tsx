@@ -208,7 +208,7 @@ export function OverviewPage() {
                     </TableCell></TableRow>
                   ) : attention.length ? attention.map((item) => (
                     <TableRow key={item.key}>
-                      <TableCell><Link className="font-medium text-primary hover:underline" to={item.to}>{item.name}</Link></TableCell>
+                      <TableCell><Link className="font-medium text-primary-text hover:underline" to={item.to}>{item.name}</Link></TableCell>
                       <TableCell className="whitespace-normal">
                         <Badge className={item.tone === "error" ? "bg-red-400 hover:bg-red-500 text-black" :
                           item.tone === "warning" ? "bg-orange-400 hover:bg-orange-500 text-black" : "bg-blue-400 hover:bg-blue-500 text-black"}>
@@ -235,7 +235,7 @@ export function OverviewPage() {
             )}
             {readsAudit && (
               <Panel title="Recent activity" id="audit-heading"
-                action={<Link to="/audit" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Audit log<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
+                action={<Link to="/audit" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">Audit log<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
                 {audit.isError ? <QueryError title="Could not load the audit log." error={audit.error} retry={audit.refetch} />
                   : !audit.currentData ? <div role="status" aria-label="Loading recent activity" className="flex items-center justify-center h-[200px]">Loading activity...</div>
                   : !audit.currentData.results?.length ? <p className="text-gray-500 text-center py-4">No events yet.</p>

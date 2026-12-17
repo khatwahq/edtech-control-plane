@@ -45,7 +45,7 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         header: "Client",
         cell: ({ row: { original: row } }) => (
           <div className="flex w-36 flex-col">
-            <Link to={deploymentPath(row)} className="font-medium text-primary hover:underline">{row.client_name}</Link>
+            <Link to={deploymentPath(row)} className="font-medium text-primary-text hover:underline">{row.client_name}</Link>
             <span className="text-sm text-gray-500">{row.client_slug}</span>
           </div>
         ),
@@ -57,7 +57,7 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         header: compact ? "Release" : "Release and server",
         cell: ({ row: { original: row } }) => (
           <div className="flex max-w-[12rem] flex-col">
-            <Link to={deploymentPath(row)} className="whitespace-nowrap font-medium text-primary hover:underline">{row.tag}</Link>
+            <Link to={deploymentPath(row)} className="whitespace-nowrap font-medium text-primary-text hover:underline">{row.tag}</Link>
             <span className="break-words text-sm text-gray-600">to {row.server_label}</span>
             {compact && <span className="break-words text-xs text-gray-500">by <Email value={row.requested_by} /></span>}
           </div>

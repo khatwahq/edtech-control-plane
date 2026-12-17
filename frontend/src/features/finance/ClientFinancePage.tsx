@@ -208,16 +208,16 @@ export function ClientFinancePage() {
 
   return (
     <section className="container my-5 min-w-0 space-y-5">
-      <Link to="/finance/contracts" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+      <Link to="/finance/contracts" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />All contracts
       </Link>
       <PageHeader title={name ? `${name}: finance` : "Client finance"} />
       <div className="flex flex-wrap items-center gap-4">
         {readsClient && (
-          <Link to={`/clients?client=${encodeURIComponent(clientId)}`} className="text-sm font-medium text-primary hover:underline">Client page</Link>
+          <Link to={`/clients?client=${encodeURIComponent(clientId)}`} className="text-sm font-medium text-primary-text hover:underline">Client page</Link>
         )}
         {hasPermission(me, "clients.business_metrics") && (
-          <Link to={businessPath(clientId)} className="text-sm font-medium text-primary hover:underline">Business numbers</Link>
+          <Link to={businessPath(clientId)} className="text-sm font-medium text-primary-text hover:underline">Business numbers</Link>
         )}
       </div>
       <Tabs value={tab} onValueChange={choose}>

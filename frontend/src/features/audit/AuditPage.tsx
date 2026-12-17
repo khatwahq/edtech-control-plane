@@ -115,7 +115,7 @@ function EventCard({ row, onActor }: { row: AuditRow; onActor: () => void }) {
               <div className="min-w-0">
                 <h3 className="font-medium text-gray-900 break-all">
                   {row.actorId ? (
-                    <Button type="button" variant="link" className="h-auto p-0 text-start text-base font-medium text-gray-900 whitespace-normal hover:text-primary" title="Show only this actor"
+                    <Button type="button" variant="link" className="h-auto p-0 text-start text-base font-medium text-gray-900 whitespace-normal hover:text-primary-text" title="Show only this actor"
                       onClick={onActor}>{row.actorLabel || row.actorId}</Button>
                   ) : row.actorLabel || "—"}
                 </h3>

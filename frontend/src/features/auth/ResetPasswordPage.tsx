@@ -40,7 +40,7 @@ export function ResetPasswordPage() {
   if (!token) {
     return (
       <AuthCard title={t("auth.forgotPage.title")} description={t("auth.reset.needLink")}>
-        <Link to="/forgot-password" className="text-sm font-medium text-primary hover:underline">
+        <Link to="/forgot-password" className="text-sm font-medium text-primary-text hover:underline">
           {t("auth.reset.askNew")}
         </Link>
       </AuthCard>
@@ -53,7 +53,7 @@ export function ResetPasswordPage() {
           <p role="status" className="text-sm text-gray-900">
             {t("auth.reset.done")}
           </p>
-          <Link to="/login" className="text-sm font-medium text-primary hover:underline">
+          <Link to="/login" className="text-sm font-medium text-primary-text hover:underline">
             {t("auth.reset.signIn")}
           </Link>
         </>

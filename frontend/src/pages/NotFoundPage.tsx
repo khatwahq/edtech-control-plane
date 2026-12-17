@@ -8,7 +8,7 @@ import { useMe } from "@/features/auth/useMe";
 import { useT } from "@/i18n";
 
 const TINTS = [
-  "bg-brand-soft text-primary group-hover:bg-primary/10",
+  "bg-brand-soft text-primary-text group-hover:bg-primary/10",
   "bg-blue-100 text-blue-600 group-hover:bg-blue-200",
   "bg-green-100 text-green-600 group-hover:bg-green-200",
   "bg-orange-100 text-orange-600 group-hover:bg-orange-200",
@@ -27,7 +27,7 @@ export function NotFoundPage() {
     <div className="min-h-[70vh] rounded-xl bg-gradient-to-br from-brand-soft via-white to-brand-soft flex items-center justify-center p-4">
       <div className="max-w-2xl w-full text-center">
         <div className="mb-8">
-          <div aria-hidden="true" className="text-8xl md:text-9xl font-bold text-primary/20 mb-4 motion-safe:animate-pulse">404</div>
+          <div aria-hidden="true" className="text-8xl md:text-9xl font-bold text-primary-text/20 mb-4 motion-safe:animate-pulse">404</div>
           <h1 className="text-3xl md:text-4xl font-bold text-gray-900 mb-4">Page not found</h1>
           <p className="text-lg text-gray-600 mb-8 max-w-md mx-auto">
             This address does not match any page. Check the link, or go back to the overview.

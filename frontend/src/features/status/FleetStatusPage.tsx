@@ -149,7 +149,7 @@ export function FleetStatusPage() {
                       return (
                         <TableRow key={row.id} data-stale={stale || undefined}>
                           <TableCell className="px-3">
-                            <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary hover:underline">{row.label}</Link>
+                            <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary-text hover:underline">{row.label}</Link>
                             <p className="max-w-[11rem] text-xs text-gray-500">{[row.client_name ?? "No client", row.stage, row.provider].filter(Boolean).join(" · ")}</p>
                           </TableCell>
                           <TableCell className="px-3"><WorstAlertCell row={row} /></TableCell>

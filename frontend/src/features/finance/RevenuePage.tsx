@@ -214,13 +214,13 @@ export function RevenuePage() {
     <div className="container min-w-0 space-y-6">
       <PageHeader title="Revenue" subtitle={SUBTITLE} />
       <p className="flex items-start gap-2 rounded-lg border border-border bg-white p-4 text-sm text-gray-700 shadow-sm">
-        <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" aria-hidden="true" />
+        <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary-text" aria-hidden="true" />
         <span>
           {NOT_LINKED}
           {data?.columns.includes("margin") && (
             <>
               {" "}A margin in another currency uses the month's exchange rate, entered by hand
-              {readsRates ? <> in <Link to={FX_RATES_PATH} className="text-primary underline">Exchange rates</Link></> : null}.
+              {readsRates ? <> in <Link to={FX_RATES_PATH} className="text-primary-text underline">Exchange rates</Link></> : null}.
             </>
           )}
         </span>

@@ -176,7 +176,7 @@ function AlertSheet({ id, canAck, close, returnFocus }: {
               ))}
             </dl>
             {isPanelPath(alert.link) && (
-              <Link to={alert.link} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+              <Link to={alert.link} className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
                 {alert.kind === "finance.report_conflict" ? "Resolve conflict" : "Open where it is handled"}
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>

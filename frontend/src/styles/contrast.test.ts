@@ -18,17 +18,22 @@ const PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
   ["foreground", "background", "text", "CRM body"],
   ["card-foreground", "card", "text", "card content"],
   ["popover-foreground", "popover", "text", "menu and popover text"],
-  ["primary-foreground", "primary", "text", "default button"],
-  ["primary-foreground", "primary-strong", "text", "default button and badge, hover; active status pill count"],
+  ["primary-foreground", "primary-strong", "text", "blue fills under white text: default badge, selected tab and day; active status pill count"],
   ["secondary-foreground", "secondary", "text", "secondary button"],
   ["muted-foreground", "muted", "text", "muted surface"],
   ["muted-foreground", "background", "text", "table headings and descriptions"],
   ["accent-foreground", "accent", "text", "highlighted menu items"],
   ["destructive-foreground", "destructive", "text", "destructive actions"],
   ["destructive-foreground", "destructive-badge-hover", "text", "destructive badge, hover"],
-  ["primary", "background", "text", "links and selected navigation text"],
-  ["primary", "brand-soft", "text", "active sidebar item"],
+  // Electric Blue #1476EF is 4.31:1 on white and 3.95:1 on Paper: under AA for text, so text uses the strong shade (primary-text).
+  ["primary-text", "background", "text", "links and selected navigation text"],
+  ["primary-text", "canvas", "text", "links on Paper"],
+  ["primary-text", "brand-soft", "text", "active sidebar item"],
+  ["primary", "background", "ui", "focus ring, progress bars, dots, selection edge on white"],
+  ["primary", "canvas", "ui", "the same on Paper"],
+  ["white", "carbon", "text", "the sign-in panel"],
   ["ink", "background", "text", "dark text and headings"],
+  ["ink", "canvas", "text", "dark text on Paper"],
   ["ink", "brand-soft", "text", "text on the soft surface, menu hover"],
   ["foreground", "tabs-surface", "text", "inactive tab"],
   ["black", "badge-gold", "text", "gold badge"],
@@ -208,18 +213,21 @@ describe("brand colour tokens", () => {
 
   it("keeps the documented anchors", () => {
     // The Khatwa logo palette (DECISIONS.md), in place of the CRM's purple; everything else is the CRM's.
-    expect(colours["primary"]).toBe("#4f46e5");
-    expect(colours["ink"]).toBe("#111113");
-    expect(colours["foreground"]).toBe("#111113");
-    expect(colours["brand-light"]).toBe("#a5b4fc");
-    expect(colours["brand-soft"]).toBe("#f6f6fe");
-    expect(colours["ring"]).toBe("#4f46e5");
+    expect(colours["primary"]).toBe("#1476ef"); // Electric Blue (brand-v1)
+    expect(colours["primary-strong"]).toBe("#1164cb");
+    expect(colours["primary-text"]).toBe("#1164cb");
+    expect(colours["ink"]).toBe("#101217"); // Carbon
+    expect(colours["carbon"]).toBe("#101217");
+    expect(colours["foreground"]).toBe("#101217");
+    expect(colours["brand-light"]).toBe("#95c1f8");
+    expect(colours["brand-soft"]).toBe("#f1f7fe");
+    expect(colours["ring"]).toBe("#1476ef");
     expect(colours["muted"]).toBe("#f4f4f2");
     expect(colours["gray-500"]).toBe("#6b7280"); // the CRM's Tailwind 3 value, not Tailwind 4's OKLCH one
-    expect(colours["primaryColor"]).toBe("#111113"); // the ink
+    expect(colours["primaryColor"]).toBe("#101217"); // the ink
     // Design System v3 (DS_V3_SPEC.md): the exact values
-    const spec = { canvas: "#f3f3f1", surface: "#ffffff", soft: "#f4f4f2", "nav-active": "#e8e8e5", "kbd-surface": "#fafaf9", t1: "#111113", t2: "#3f3f46", t3: "#71717a", t4: "#a1a1aa",
-      line: "#ececea", "line-panel": "#e6e6e3", danger: "#dc2626", warning: "#d97706", success: "#16a34a", "neutral-dot": "#a1a1aa", action: "#111113" };
+    const spec = { canvas: "#f4f5f7", surface: "#ffffff", soft: "#f4f4f2", "nav-active": "#e8e8e5", "kbd-surface": "#fafaf9", t1: "#101217", t2: "#3f3f46", t3: "#71717a", t4: "#a1a1aa",
+      line: "#ececea", "line-panel": "#e6e6e3", danger: "#dc2626", warning: "#d97706", success: "#16a34a", "neutral-dot": "#a1a1aa", action: "#101217" }; // primary buttons stay Carbon
     for (const [name, value] of Object.entries(spec)) expect(colours[name], name).toBe(value);
   });
 });
@@ -243,8 +251,14 @@ describe("the dark theme (same names, dark values)", () => {
     ["danger", "surface", "text", "overdue and error text"],
     ["positive", "surface", "text", "KPI subline in green"],
     ["avatar-foreground", "avatar", "text", "avatar initials"],
-    ["primary-foreground", "primary", "text", "indigo fills"],
-    ["primary", "surface", "ui", "links, focus ring, progress"],
+    ["primary-foreground", "primary-strong", "text", "blue fills under white text"],
+    ["primary-text", "surface", "text", "links"],
+    ["primary-text", "canvas", "text", "links on the page background"],
+    ["primary-text", "soft", "text", "links on the soft fill"],
+    ["primary-text", "nav-active", "text", "the selected nav entry"],
+    ["primary-text", "brand-soft", "text", "blue text on the selected tint"],
+    ["primary", "surface", "ui", "focus ring, progress"],
+    ["primary", "canvas", "ui", "focus ring on the page background"],
     ["foreground", "background", "text", "body"],
     ["muted-foreground", "background", "text", "descriptions"],
     ["gray-500", "surface", "text", "the older screens' helper text"],
@@ -257,10 +271,10 @@ describe("the dark theme (same names, dark values)", () => {
   ];
 
   it("keeps the spec's dark values", () => {
-    const spec = { canvas: "#0e0e10", surface: "#151518", line: "#232328", t1: "#ededef", t3: "#9a9aa3", action: "#ededef", "action-foreground": "#111113" };
+    const spec = { canvas: "#0e0e10", surface: "#151518", line: "#232328", t1: "#ededef", t3: "#9a9aa3", action: "#ededef", "action-foreground": "#101217", primary: "#3d8ef5" };
     for (const [name, value] of Object.entries(spec)) expect(dark[name], name).toBe(value);
-    // the selected tint is indigo at 12%, laid over the panel
-    expect(dark["brand-soft"]).toBe(composite(99, 102, 241, 0.12, "#151518"));
+    // the selected tint is the blue at 14%, laid over the panel
+    expect(dark["brand-soft"]).toBe(composite(61, 142, 245, 0.14, "#151518"));
   });
 
   it("redeclares only names the light theme has", () => {
@@ -281,6 +295,14 @@ describe("exempt colours are never used as text or as a control boundary", () =>
 
   it("scans the sources", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(20);
+  });
+
+  it("finds no raw Electric Blue used as text (it is 4.31:1 on white): text uses primary-text", () => {
+    const hits = Object.entries(sources)
+      .filter(([file]) => !file.endsWith(".test.ts") && !file.endsWith(".test.tsx"))
+      .filter(([, text]) => /(?<![-\w])(?:[a-z-]+:)*text-primary(?![-\w])/.test(text))
+      .map(([file]) => file);
+    expect(hits).toEqual([]);
   });
 
   it("finds no decorative colours used for text or control boundaries", () => {

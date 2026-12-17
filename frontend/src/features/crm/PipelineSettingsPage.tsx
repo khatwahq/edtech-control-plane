@@ -74,7 +74,7 @@ const STAGE_COLORS: { value: StageColor; label: string }[] = [
 const SQUARE: Record<StageColor, string> = {
   neutral: "bg-gray-100 text-gray-700",
   info: "bg-blue-50 text-blue-700",
-  primary: "bg-primary/10 text-primary",
+  primary: "bg-primary/10 text-primary-text",
   warning: "bg-amber-50 text-amber-800",
   success: "bg-green-50 text-green-700",
   danger: "bg-red-50 text-red-700",
@@ -98,7 +98,7 @@ export function PipelineSettingsPage() {
       {/* the Deal CRM's section header (StagesSettings): an icon square, the title and what it is for */}
       <div className="flex items-center gap-3">
         <div className="p-2 bg-primary/10 rounded-lg">
-          <GitBranch className="w-6 h-6 text-primary" aria-hidden="true" />
+          <GitBranch className="w-6 h-6 text-primary-text" aria-hidden="true" />
         </div>
         <div>
           <h1 className="text-2xl font-medium text-gray-800 dark:text-gray-100">Pipeline</h1>

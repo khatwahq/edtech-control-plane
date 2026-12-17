@@ -75,7 +75,7 @@ export default function LineChartCard({ title, icon: Icon, at, series, range, fo
     <figure aria-label={title} className="rounded-xl border border-border bg-white p-5 shadow-sm">
       <figcaption className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2 text-base font-semibold text-gray-900">
-          <span className="rounded-lg bg-brand-soft p-1.5 text-primary"><Icon aria-hidden="true" className="h-4 w-4" /></span>
+          <span className="rounded-lg bg-brand-soft p-1.5 text-primary-text"><Icon aria-hidden="true" className="h-4 w-4" /></span>
           {title}
         </span>
         <span className="flex flex-wrap items-center gap-3 text-xs text-gray-600" aria-hidden="true">
