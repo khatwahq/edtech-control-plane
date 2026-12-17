@@ -118,7 +118,10 @@ def test_the_email_is_the_invoice_from_its_snapshot_with_no_amount_in_the_subjec
     (html, kind), *more = message.alternatives
     assert kind == "text/html" and more == []
     assert "<h1" in html and f"Invoice {invoice.number}" in html and total in html
-    assert line in html
+    item, period = line.rsplit(", ", 1)
+    assert f">{item}</strong>" in html and f">{period}</div>" in html
+    assert "MONTHLY INVOICE" in html and f"Please pay by {due}." in html
+    assert "<a" not in html and "Pay" not in html
     lowered = html.lower()
     for forbidden in ("<img", "src=", "href", "http", "url(", "<script", "<link", "@import", "<iframe"):
         assert forbidden not in lowered, forbidden  # no picture, no pixel, no link of any kind
@@ -341,6 +344,8 @@ def test_a_credit_note_is_sent_the_same_way(sender, boss, clock, ready):
     assert message.subject == f"Credit note {note.number} from {COMPANY}"
     assert "234.56" not in message.subject
     assert f"Against invoice     {invoice.number}" in message.body and "Amount credited\n    XXX 234.56" in message.body
+    ((html, mime),) = message.alternatives
+    assert mime == "text/html" and "CREDIT NOTE" in html and "Amount credited" in html and "<a" not in html
     (row,) = sends()
     assert row.credit_note_id == note.pk
     (event,) = events("finance.invoice_sent")
