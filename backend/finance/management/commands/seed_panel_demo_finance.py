@@ -13,6 +13,9 @@ Everything through finance's own services, with a step-up proof for each write t
   issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``); and an issued one
   of the fourth client with a commission line (its flat terms need no report), hidden from a reader without
   ``clients.business_metrics``;
+- a payment applied to invoices for the first client (``_settlements``): one marked payment, recorded through
+  ``payments.record`` and applied oldest first, pays its oldest open invoice in full and half of the next one. The
+  earlier seed payments are recorded before any invoice exists, so they stay the client's credit;
 - one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``), and the finance
   Settings' company name that an email names (``_company``: ``COMPANY``, the seed's own made-up value, through
   ``finance_settings.change``, only while the name is empty: a name someone set is left alone and reported);
@@ -60,8 +63,11 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from finance import finance_settings, fx, invoices, monthly, overdue, payments, services
+from core.security import constant_time_equals
+from finance import allocations, finance_settings, fx, invoices, monthly, overdue, payments, services
+from finance.exceptions import Conflict
 from finance.models import (
+    RECORD_PAYMENT,
     VIEW,
     Contract,
     ContractVersion,
@@ -77,6 +83,7 @@ from finance.server_costs import exponent
 from fleet.models import Client, ClientContact, Server
 from notifications import services as alerts
 from notifications.models import Severity, Subject
+from rbac import services as rbac
 
 CURRENCY = "EGP"
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
@@ -127,6 +134,7 @@ class Command(BaseCommand):
         self._sent()
         self._company()
         self._history()
+        self._settlements()
         self._costs()
         self._rate()
         self._missing()
@@ -229,6 +237,7 @@ class Command(BaseCommand):
                 note=MARK,
                 confirm_duplicate=separate,
                 duplicate_reason=Payment.DuplicateReason.SEPARATE_PAYMENT if separate else None,
+                apply=False if kind == Payment.Kind.PAYMENT else None,  # the client's credit, whatever is open
                 request=self.context.request,
             )
             self.context.count("payments")
@@ -396,6 +405,49 @@ class Command(BaseCommand):
                 )
                 if self._issue(client, invoice, number=reserved, issued_on=months(period, 1) + timedelta(days=4)):
                     self.context.count("issued invoices (history)")
+
+    def _settlements(self) -> None:
+        """One payment applied oldest first: the first client's oldest open invoice paid in full, the next one half."""
+        client = self.clients.get("01")
+        if client is None:
+            return
+        actor, request = self.context.actor, self.context.request
+        reference = f"{REFERENCE}PAY-APPLIED"
+        skipped = f"payment ({reference})"
+        same = Payment.objects.for_user(actor, RECORD_PAYMENT).filter(client=client, reference=reference)
+        if same.exists():
+            if same.exclude(note=MARK).exists():  # someone else's payment holds the reference: left alone
+                self.context.skipped.append(skipped)
+            return
+        permissions = rbac.effective_permissions(actor)
+        found = allocations.open_invoices(actor, VIEW, permissions, client.pk, lock=False)
+        mine = [item for item in found if item.invoice.currency == CURRENCY]
+        if len(mine) < 2 or len(found) != len(mine):
+            self.context.skipped.append(f"{skipped} needs two open {CURRENCY} invoices and no other currency")
+            return
+        amount = mine[0].owed + mine[1].owed // 2
+        self._prove(payments.PURPOSE)
+        try:
+            payments.record(
+                actor,
+                client.pk,
+                kind=Payment.Kind.PAYMENT,
+                method=Payment.Method.BANK_TRANSFER,
+                amount_minor=amount,
+                currency=CURRENCY,
+                received_on=self.context.today - timedelta(days=1),
+                reference=reference,
+                note=MARK,
+                apply=True,
+                request=request,
+            )
+        except Conflict as exc:
+            if not constant_time_equals(exc.code, "duplicate_reference"):
+                raise
+            self.context.skipped.append(skipped)
+            return
+        self.context.count("payments")
+        self.context.count("payments applied")
 
     def _costs(self) -> None:
         """Each seed server's cost for the last 12 closed months, at its current cost (direct: module docstring)."""

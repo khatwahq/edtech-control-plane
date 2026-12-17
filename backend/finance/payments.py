@@ -4,8 +4,10 @@ Every write needs ``finance.record_payment`` and a **fresh step-up** (purpose ``
 only on a write that would happen), and is audited with ids, the kind, the method and flags. **Never an amount, a
 reference or a free text** (§7.3: ``audit.view`` holders are not finance readers).
 
-- **record** a ``payment`` or a ``refund`` against a client (invoices come with F5, which adds the link and its
-  overpayment and currency checks). A refund needs no earlier payment: the panel does not define that rule yet.
+- **record** a ``payment`` or a ``refund`` against a client. A payment received is applied, in the same transaction,
+  to the client's oldest open invoices in its currency (``finance.allocations``; the person is asked first only when
+  that is not obvious: ``apply`` true or false). A refund needs no earlier payment: the panel does not define that
+  rule yet.
 - **duplicates** (§9.3, decision 45): two warnings, each recorded only when the person confirms
   (``confirm_duplicate``) with a reason code, which is stored on the row and audited as a code. Reversed rows and
   reversals never count.
@@ -18,9 +20,10 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
   reversal is never reversed (409 ``cannot_reverse_reversal``; an insert trigger too). Nothing is ever edited or
   deleted (the model, its queryset and triggers).
 
-Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the ``Client`` row (step 2b), the reversed ``Payment``
-row, then the session (step 3), the step-up, the write and the audit event (last). The client lock serialises every
-write of one client, so two submissions cannot both pass the duplicate checks.
+Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the ``Client`` row (step 2b), the client's issued and
+overdue invoices by ascending id (a payment received, step 2f), the reversed ``Payment`` row, then the session (step
+3), the step-up, the writes, the alerts (step 2d) and the audit events (last). The client lock serialises every write
+of one client, so two submissions cannot both pass the duplicate checks, nor apply the same money twice.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from audit import services as audit
 from fleet.models import Client
 from rbac import services as rbac
 
+from . import allocations
 from .exceptions import Conflict, Forbidden, Invalid, NotFound
 from .models import CURRENCY, NOTE_MAX, RECORD_PAYMENT, REFERENCE_MAX, Payment
 from .serializers import MAX_MINOR
@@ -175,13 +179,13 @@ def _possible_duplicate(values: dict, found: list[tuple[str, date]]) -> Conflict
 
 
 @audit.refusals("finance.payment_recorded", target_type="client")
-def _record_payment(actor, client_id, values: dict, *, confirm: bool, reason: str, request=None) -> Payment:
-    return _record(actor, client_id, values, confirm=confirm, reason=reason, request=request)
+def _record_payment(actor, client_id, values: dict, *, confirm: bool, reason: str, apply: bool | None, request=None):
+    return _record(actor, client_id, values, confirm=confirm, reason=reason, apply=apply, request=request)
 
 
 @audit.refusals("finance.refund_recorded", target_type="client")
-def _record_refund(actor, client_id, values: dict, *, confirm: bool, reason: str, request=None) -> Payment:
-    return _record(actor, client_id, values, confirm=confirm, reason=reason, request=request)
+def _record_refund(actor, client_id, values: dict, *, confirm: bool, reason: str, request=None):
+    return _record(actor, client_id, values, confirm=confirm, reason=reason, apply=None, request=request)
 
 
 def record(
@@ -197,10 +201,13 @@ def record(
     note: str = "",
     confirm_duplicate: bool = False,
     duplicate_reason: str | None = None,
+    apply: bool | None = None,
     request=None,
-) -> Payment:
-    """Records money received from (``payment``) or returned to (``refund``) a client. Nothing is computed from it
-    here: no balance, no credit and no invoice status (F5)."""
+) -> tuple[Payment, allocations.Result | None]:
+    """Records money received from (``payment``) or returned to (``refund``) a client. A payment received is applied
+    to the client's oldest open invoices in its currency in the same transaction (``finance.allocations``): ``apply``
+    None lets the panel decide and ask (409 ``apply_choice`` / ``currency_not_open``), true applies, false keeps it as
+    credit. Returns the row and what happened to it (None for a refund)."""
     values = _checked(
         kind=kind,
         method=method,
@@ -219,12 +226,19 @@ def record(
         raise Invalid("Say why this is not a duplicate.", "duplicate_reason_required")
     if confirm_duplicate and reason == Payment.DuplicateReason.OTHER and not values["note"]:
         raise Invalid("Explain the reason in the note.", "note_required")
-    writer = _record_refund if kind == Kind.REFUND else _record_payment
-    return writer(actor, client_id, values, confirm=bool(confirm_duplicate), reason=reason, request=request)
+    if apply is not None and apply is not True and apply is not False:
+        raise Invalid("apply is true, false or left out.", "invalid_apply")
+    if apply is not None and kind == Kind.REFUND:
+        raise Invalid("Only a payment received is applied to invoices.", "invalid_apply")
+    if kind == Kind.REFUND:
+        return _record_refund(actor, client_id, values, confirm=bool(confirm_duplicate), reason=reason, request=request)
+    return _record_payment(
+        actor, client_id, values, confirm=bool(confirm_duplicate), reason=reason, apply=apply, request=request
+    )
 
 
-def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, request) -> Payment:
-    with transaction.atomic():
+def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, apply: bool | None, request):
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         client = _lock_client(client_id)
@@ -232,6 +246,11 @@ def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, reque
         if found and not confirm:
             raise _possible_duplicate(values, found)  # a warning, never a silent block: confirm with a reason
         flagged = bool(found)
+        planned = None
+        if values["kind"] == Kind.PAYMENT:  # locks the client's open invoices; may ask first (before the step-up)
+            planned = allocations.prepare(
+                actor, permissions, client, currency=values["currency"], amount=values["amount_minor"], apply=apply
+            )
         _step_up(actor, request)
         # guard: unscoped-ok: system write under the client lock
         payment = Payment.objects.create(
@@ -269,7 +288,9 @@ def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, reque
                 request=request,
                 details=details,
             )
-    return payment
+        if planned is not None:
+            allocations.write(actor, payment, planned, how="on_record", request=request)
+    return payment, planned
 
 
 # --- reverse ---------------------------------------------------------------------------------------------------------
@@ -278,7 +299,7 @@ def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, reque
 @audit.refusals("finance.payment_reversed", target_type="payment")
 def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
     """Cancels a payment or a refund with a ``reversal`` row: the same amount, currency and method, dated the Cairo
-    day it is recorded. The reason stays on the row; the audit event says only which rows."""
+    day it is recorded. Ends any active allocations before inserting the reversal."""
     reason = _text(reason, NOTE_MAX)
     if not reason:
         raise Invalid("Give the reason for the reversal.", "reason_required")
@@ -290,6 +311,7 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
         if client_id is None:
             raise NotFound("This payment does not exist.", "not_found")
         client = _lock_client(client_id)
+        allocations.lock_payment_invoices(actor, payment_id)  # the invoices it touched, before the payment
         # guard: unscoped-ok: the payment named, locked after its client: a second reversal waits here, then sees this
         original = Payment.objects.select_for_update(no_key=True).get(pk=payment_id)
         if original.kind == Kind.REVERSAL:
@@ -297,7 +319,10 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
         # guard: unscoped-ok: whether the locked payment was reversed already
         if Payment.objects.filter(reverses=original).exists():
             raise Conflict("This payment has already been reversed.", "already_reversed")
+        rows = allocations.lock_active(actor, original)
+        allocations.require_no_newer(actor, rows, show_invoices=allocations._reader(permissions) is not None)
         _step_up(actor, request)
+        allocations.end_allocations(actor, rows)
         try:
             with transaction.atomic():
                 # guard: unscoped-ok: system write under the client and payment locks

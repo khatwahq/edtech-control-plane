@@ -4,6 +4,8 @@
     "client": {"from": "clients/?search=sample-client-01", "field": "id"},
     "business_client": {"from": "clients/?search=demo-northwind", "field": "id"},
     "contract_client": {"from": "finance/contracts/?client={client}", "field": "client.id"},
+    "settlement_payment": {"from": "finance/clients/{contract_client}/payments/", "field": "id"},
+    "settlement_invoice": {"from": "finance/invoices/?client={contract_client}", "field": "id"},
     "server": {"from": "servers/?search=demo-", "field": "id"},
     "status_server": {"from": "servers/?search=demo-bluebird-1", "field": "id"},
     "prepare_server": {"from": "servers/?search=sample-srv-07", "field": "id"},
@@ -125,19 +127,19 @@
     },
     "/finance/contracts/:clientId": {
       "page": "/finance/contracts/{contract_client}",
-      "note": "the client's finance page (PRs F7a, F7b); the tab is ?tab=, the Contract tab has none. Transactions merges the invoices, their credit notes and the payments the two reads give (no read of its own)",
+      "note": "Sample Client 01 shows a payment applied to its oldest open invoices (one paid, one partly paid) and earlier payments kept as credit. Use ?tab= to open a tab. Transactions merges invoices, credit notes and payments from the two list reads.",
       "api": ["finance/contracts/?client={contract_client}"],
       "tabs": {
         "contract": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
-        "invoices": {"page": "/finance/contracts/{contract_client}?tab=invoices", "api": ["finance/invoices/?client={contract_client}"]},
-        "payments": {"page": "/finance/contracts/{contract_client}?tab=payments", "api": ["finance/clients/{contract_client}/payments/"]},
+        "invoices": {"page": "/finance/contracts/{contract_client}?tab=invoices", "api": ["finance/invoices/?client={contract_client}", "finance/invoices/{settlement_invoice}/"]},
+        "payments": {"page": "/finance/contracts/{contract_client}?tab=payments", "api": ["finance/clients/{contract_client}/payments/", "finance/payments/{settlement_payment}/"]},
         "plan": {"page": "/finance/contracts/{contract_client}?tab=plan", "api": [{"path": "finance/clients/{contract_client}/plan/", "check": ["results", "default_payment_terms_days"]}]},
         "servers": {"page": "/finance/contracts/{contract_client}?tab=servers", "api": [{"path": "monitoring/fleet/?client={contract_client}", "check": ["results"]}]},
         "releases": {"page": "/finance/contracts/{contract_client}?tab=releases", "api": [{"path": "monitoring/fleet/?client={contract_client}", "check": ["results"]}, "clients/{contract_client}/deployments/"]},
         "transactions": {"page": "/finance/contracts/{contract_client}?tab=transactions", "api": ["finance/invoices/?client={contract_client}", "finance/clients/{contract_client}/payments/"]}
       }
     },
-    "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart until payments are linked to invoices (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
+    "/finance/revenue": {"page": "/finance/revenue", "note": "Revenue uses issued invoice totals net of credits. The dashboard does not break out applied payments or outstanding balances.", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {

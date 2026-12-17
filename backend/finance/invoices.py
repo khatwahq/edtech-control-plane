@@ -19,9 +19,9 @@ JSON with a random 32-byte salt, whose SHA-256 goes into ``finance.invoice_issue
 ``finance.manage``, step-up, a reason (kept on the row; the audit gets a code or nothing). **Adjustments**: a signed
 amount with a reason added to a draft, the same way.
 
-**Overdue** (``sweep_overdue``, daily): an issued invoice whose ``due_on`` has passed becomes ``overdue``; the API
-exposes ``days_overdue``. Payments carry no invoice link (PR F4), so no invoice is ever marked paid here and the
-sweep cannot tell a paid one: allocation is the owner's to decide (reported with this PR). The same sweep raises the
+**Overdue** (``sweep_overdue``, daily): an issued invoice whose ``due_on`` has passed and that is not paid becomes
+``overdue``; the API exposes ``days_overdue`` (0 once nothing is owed). Whether an invoice is paid is computed from the
+payments applied to it (``finance.settlement``, ``finance.allocations``), never stored. The same sweep raises the
 "invoice overdue" warning and, from ``FinanceSettings.overdue_proposal_days``, the suspension proposal
 (``finance.overdue``, PR F6); a void or the credit note that covers the rest clears both in its own transaction.
 
@@ -51,7 +51,7 @@ from fleet.models import Client
 from monitoring.models import BusinessDay
 from rbac import services as rbac
 
-from . import commission, finance_settings, monthly, overdue
+from . import commission, finance_settings, monthly, overdue, settlement
 from . import monthly_schema as schema
 from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
@@ -720,8 +720,8 @@ def issue(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
 @audit.refusals("finance.invoice_voided", target_type="invoice")
 def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | None, request=None) -> Invoice:
     """Voids an issued or overdue invoice: it keeps its number, shown as void, never reused. An invoice with a credit
-    note is not voided (409 ``has_credit_notes``). Payments carry no invoice link yet (F4), so a paid invoice cannot
-    be told apart here: the person checks the client's payments first."""
+    note is not voided (409 ``has_credit_notes``), nor one that has a payment applied to it that is not reversed (409
+    ``has_payments``: undo it first, or credit the invoice and refund)."""
     reason = _reason(reason)
     if reason_code not in Invoice.VoidReason.values:
         raise Invalid("Choose a known reason.", "invalid_reason_code")
@@ -737,6 +737,8 @@ def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | Non
         # guard: unscoped-ok: whether the locked invoice has a credit note
         if CreditNote.objects.filter(invoice=invoice).exists():
             raise Conflict("This invoice has a credit note: credit the rest instead.", "has_credit_notes")
+        if settlement.paid_minor(actor, invoice, MANAGE) > 0:
+            raise Conflict("A payment is applied to this invoice: undo it first.", "has_payments")
         _step_up(actor, request)
         invoice.status = Status.VOID
         invoice.voided_by = actor
@@ -817,8 +819,8 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         )
         invoice.version += 1
         invoice.save()
-        if overdue.fully_credited(invoice):  # nothing is owed any more: the warning and the proposal resolve
-            overdue.clear(invoice)
+        if overdue.settled(invoice, settlement.paid_minor(actor, invoice, MANAGE)):
+            overdue.clear(invoice)  # nothing is owed any more: the warning and the proposal resolve
         audit.record(
             "finance.credit_note_issued",
             actor=actor,
@@ -854,13 +856,18 @@ def sweep_overdue(today: date | None = None) -> int:
     proposal_days = finance_settings.current().overdue_proposal_days
     moved = 0
     # guard: unscoped-ok: system sweep by the beat; nothing is shown
-    due = list(Invoice.objects.filter(status__in=LIVE, due_on__lt=today).values_list("pk", flat=True))
-    for pk in due:
+    found = Invoice.objects.filter(status__in=LIVE, due_on__lt=today).with_paid()
+    due = list(found.values_list("pk", "version", "paid_minor"))
+    for pk, seen, paid in due:
         with transaction.atomic(), audit.batch():
             # guard: unscoped-ok: the invoice the sweep found, locked
             invoice = Invoice.objects.select_for_update().filter(pk=pk, status__in=LIVE).first()
             if invoice is None:
                 continue
+            if invoice.version != seen:
+                continue  # an allocation, an Undo or a credit note moved it since it was read: the next sweep reads it
+            if paid and overdue.settled(invoice, paid):
+                continue  # paid: not overdue, no warning (a credited one still moves, and is never warned about)
             if invoice.status == Status.ISSUED:
                 invoice.status = Status.OVERDUE
                 invoice.version += 1

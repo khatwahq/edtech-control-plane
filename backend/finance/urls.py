@@ -43,6 +43,9 @@ urlpatterns = [
         payment_views.PaymentReverseView.as_view(),
         name="finance-payment-reverse",
     ),
+    # what a payment pays (PR F4b, decision 48): applied oldest first when recorded; Undo ends it, Apply puts it back
+    path("finance/payments/<uuid:pk>/undo/", payment_views.PaymentUndoView.as_view(), name="finance-payment-undo"),
+    path("finance/payments/<uuid:pk>/apply/", payment_views.PaymentApplyView.as_view(), name="finance-payment-apply"),
     # Settings and invoices (PR F5a): an issued invoice is never changed or deleted; a void keeps its number
     path("finance/settings/", invoice_views.SettingsView.as_view(), name="finance-settings"),
     path("finance/invoices/", invoice_views.InvoiceListView.as_view(), name="finance-invoices"),

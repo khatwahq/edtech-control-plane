@@ -95,7 +95,7 @@ the client's finance page, never fixed automatically.
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `Payment` | → Client, → Invoice (nullable: an advance is applied later), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
-| `PaymentAllocation` | → Payment, → Invoice, amount_minor | only if one payment may cover several invoices; F4 decides whether to build it or keep one invoice per payment (neutral) |
+| `PaymentAllocation` | → Payment, → Invoice, amount_minor, left_minor, applied_by, applied_at, undone_at / undone_by (written once, together) | **Decision 48 (the owner's, 2026-12-17):** a payment received is applied automatically to the client's oldest open invoices in its currency (by due date, then number), in whole minor units: each share at most what its invoice still owes, the rest kept as credit. The person is asked only when it is not obvious (open invoices in several currencies; none in the payment's). One plain line says what happened, with Undo; Undo ends exactly that payment's rows and is refused while a later payment's share on the same invoice depends on them. Append-only (model, queryset and triggers, migration 0017); an insert trigger repeats the rules under the invoice's and the payment's row locks. Paid state is **computed, never stored**: `unpaid` / `partly_paid` / `paid` / `credited` and the outstanding sum, from the active rows of payments not reversed. Reuses `finance.record_payment` and the step-up `finance.payment`; audited `finance.payment_applied` / `finance.payment_apply_undone` (ids, invoice numbers and whether each is paid in full, never an amount) |
 
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.
@@ -454,9 +454,9 @@ client) appear as their own "unassigned" row, so the fleet's cost is complete.
   refunds reduce the month they are made in; a void invoice's credit notes are left out with it. A month can be
   negative;
 - payments, refunds and reversals never change revenue (they are cash, not invoicing);
-- **paid and outstanding are not shown apart yet**: payments carry no invoice link (F4), so nothing can say which
-  invoice is paid. The page says "Paid / outstanding: not available until payments are linked to invoices." The
-  split waits for the owner's allocation decision; no client-level cash or balance rule is invented meanwhile.
+- **paid and outstanding are not shown apart on this dashboard yet**: payments are now applied to invoices (§1.3, PR
+  F4b, decision 48) and each invoice shows its own paid state; the dashboard's split is a later change, and no
+  client-level cash or balance rule is invented meanwhile.
 
 ### 6.2 Who may see it
 

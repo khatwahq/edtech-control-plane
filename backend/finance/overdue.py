@@ -15,10 +15,11 @@ number and the days; no amount).
 ``Client.status``: an Owner who agrees uses the Suspend action, with its own permission, reason and step-up. An
 import-linter contract keeps ``finance`` from importing ``features`` (where the suspend service lives) at all.
 
-**Clearing.** Both alerts resolve in the transaction that voids the invoice or credits the rest of it (``clear``,
-called by ``invoices.void`` and ``invoices.credit``). Payments carry no invoice link (PR F4), so nothing marks an
-invoice paid yet: once payment allocation exists, marking an invoice paid calls ``clear`` the same way. An invoice
-whose credit notes already cover its total is never warned about.
+**Clearing.** Both alerts resolve in the transaction that voids the invoice, credits the rest of it, or applies the
+payment that pays the rest (``clear``, called by ``invoices.void``, ``invoices.credit`` and ``allocations.write``).
+An invoice whose credit notes and applied payments already cover its total is never warned about (``settled``): the
+sweep reads what was paid in the same query that finds the invoice, and skips it if the invoice's version moved
+meanwhile. If an Undo or a reversal reopens what is owed, the next sweep warns again.
 
 **Dismissal** (``dismiss``): an Owner (the Owner role; no permission is enough) sets the proposal aside with a reason
 (kept on a ``ProposalDismissal`` row, never audited, since it is free text), naming the alert's version (428
@@ -75,9 +76,15 @@ def client_link(client_id) -> str:
 
 def fully_credited(invoice: Invoice) -> bool:
     """The invoice's credit notes cover its total: nothing is owed on it."""
+    return settled(invoice, 0)
+
+
+def settled(invoice: Invoice, paid_minor: int) -> bool:
+    """Nothing is owed on the invoice: its credit notes and the payments applied to it (``paid_minor``, not reversed;
+    ``finance.settlement``) cover its total."""
     # guard: unscoped-ok: system check of the invoice the caller holds locked; a flag only, never shown as a number
     notes = CreditNote.objects.filter(invoice=invoice).values_list("amount_minor", flat=True)
-    return sum(notes) >= invoice.total_minor
+    return sum(notes) + paid_minor >= invoice.total_minor
 
 
 def _client_name(client_id) -> str:
@@ -101,10 +108,11 @@ def _dismissed_recently(invoice: Invoice, today: date) -> bool:
     return last is not None and today < returns_on(last.dismissed_on)
 
 
-def raise_alerts(invoice: Invoice, *, today: date, proposal_days: int) -> None:
+def raise_alerts(invoice: Invoice, *, today: date, proposal_days: int, paid_minor: int = 0) -> None:
     """The sweep's step for one overdue invoice, inside its transaction and under the invoice's lock: the day-1
-    warning (opened once; seen again on later days, which sends nothing), then the proposal from ``proposal_days``."""
-    if invoice.status != Invoice.Status.OVERDUE or invoice.due_on is None or fully_credited(invoice):
+    warning (opened once; seen again on later days, which sends nothing), then the proposal from ``proposal_days``.
+    An invoice nothing is owed on (credited, or paid by its applied payments: ``paid_minor``) is never warned about."""
+    if invoice.status != Invoice.Status.OVERDUE or invoice.due_on is None or settled(invoice, paid_minor):
         return
     days = (today - invoice.due_on).days
     if days < 1:
@@ -153,7 +161,7 @@ def raise_alerts(invoice: Invoice, *, today: date, proposal_days: int) -> None:
 
 def clear(invoice: Invoice) -> None:
     """Resolves the invoice's warning and proposal, in the caller's transaction (a void, the credit note that covers
-    the rest, and once allocation exists, a payment that settles it). Nothing to resolve is fine."""
+    the rest, and a payment applied that settles it). Nothing to resolve is fine."""
     alerts.resolve_alert(overdue_dedupe(invoice.pk))
     alerts.resolve_alert(proposal_dedupe(invoice.pk))
 

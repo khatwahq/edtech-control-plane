@@ -273,5 +273,7 @@ def test_the_query_count_is_bounded_and_does_not_grow_with_the_rows(clock):
         make_followup(prospect, assignee=owner.user, due_on=timezone.localdate() - timedelta(days=n))
     many = _queries(owner)
     assert many == few  # no N+1: the rows add no queries
-    assert many <= 20, many  # session and permissions (about 8) plus the four sections
+    # session and permissions (about 8) plus the four sections; the invoices' section reads its credit notes and the
+    # payments applied to it in subqueries, each scoped with for_user (one permission read each)
+    assert many <= 22, many
     assert FollowUp.objects.for_user(owner.user, "crm.view").count() == 6

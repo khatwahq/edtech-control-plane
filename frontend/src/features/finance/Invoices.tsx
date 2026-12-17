@@ -25,7 +25,7 @@ import { formatExact, formatMonth } from "@/lib/datetime";
 import { useNarrow } from "@/lib/useNarrow";
 
 import {
-  INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
+  INVOICE_STATUS_TEXT, LINE_KIND_TEXT, PAYMENT_STATE_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
 } from "./codes";
 import {
   type Invoice, type InvoiceSend, type InvoiceStatus, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
@@ -34,12 +34,39 @@ import {
 } from "./financeApi";
 import { formatMinor, parseAmount, short } from "./format";
 
+import { InvoicePayments } from "./InvoicePayments";
+
 const STATUS_BADGE: Record<InvoiceStatus, "secondary" | "silver" | "destructive" | "outline"> = {
   draft: "secondary", issued: "silver", overdue: "destructive", void: "outline",
 };
 
 export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   return <Badge variant={STATUS_BADGE[status] ?? "outline"}>{labelOf(INVOICE_STATUS_TEXT, status)}</Badge>;
+}
+
+function daysOverdue(invoice: Invoice): number {
+  return invoice.status === "overdue" && invoice.payment_status !== "paid" && invoice.outstanding_minor !== 0
+    ? invoice.days_overdue
+    : 0;
+}
+
+function InvoiceState({ invoice }: { invoice: Invoice }) {
+  const status = invoice.status === "overdue" && !daysOverdue(invoice) ? "issued" : invoice.status;
+  const paid = status === "issued" || status === "overdue" ? invoice.payment_status : null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <InvoiceStatusBadge status={status} />
+      {paid && <Badge variant={paid === "paid" ? "success" : "secondary"}>{PAYMENT_STATE_TEXT[paid]}</Badge>}
+    </div>
+  );
+}
+
+function Outstanding({ invoice }: { invoice: Invoice }) {
+  return invoice.outstanding_minor == null ? null : (
+    <p className="whitespace-nowrap text-sm text-muted-foreground">
+      {`Outstanding ${formatMinor(invoice.outstanding_minor, invoice.currency)}`}
+    </p>
+  );
 }
 
 const HIDDEN = "Hidden: commission";
@@ -60,7 +87,7 @@ function numberText(invoice: Pick<Invoice, "number">): string {
  * commission line is hidden without clients.business_metrics, as the API sends it. View opens the invoice, whose id
  * is kept in the address (`?tab=invoices&invoice=<id>`).
  */
-export function InvoicesTab({ clientId, canManage }: { clientId: string; canManage: boolean }) {
+export function InvoicesTab({ clientId, canManage, canRecord }: { clientId: string; canManage: boolean; canRecord: boolean }) {
   // On a phone the Total is the 2nd column (after the number), so it shows without scrolling; on a desktop it keeps its place.
   const narrow = useNarrow();
   const invoices = useGetInvoicesQuery({ client: clientId });
@@ -101,9 +128,9 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
                 <TableCell className="whitespace-nowrap">{formatMonth(invoice.period)}</TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={invoice.issued_on} /></TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={invoice.due_on} /></TableCell>
-                <TableCell><InvoiceStatusBadge status={invoice.status} /></TableCell>
+                <TableCell className="space-y-1"><InvoiceState invoice={invoice} /><Outstanding invoice={invoice} /></TableCell>
                 {!narrow && <TableCell className="whitespace-nowrap tabular-nums">{amount(invoice.total_minor, invoice.currency, invoice.commission === "hidden")}</TableCell>}
-                <TableCell className="tabular-nums">{invoice.status === "overdue" ? invoice.days_overdue : "—"}</TableCell>
+                <TableCell className="tabular-nums">{daysOverdue(invoice) || "—"}</TableCell>
                 <TableCell><ViewButton onClick={() => show(invoice.id)} /></TableCell>
               </TableRow>
             ))}
@@ -116,7 +143,7 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
   return (
     <>
       {body}
-      {open && <InvoiceDetail id={open} canManage={canManage} close={() => show(null)} />}
+      {open && <InvoiceDetail id={open} canManage={canManage} canRecord={canRecord} close={() => show(null)} />}
     </>
   );
 }
@@ -229,7 +256,7 @@ function Lines({ invoice }: { invoice: Invoice }) {
  * offered on an invoice whose commission is hidden from the reader: the server refuses them without
  * clients.business_metrics (it would compare against the hidden total).
  */
-function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolean; close: () => void }) {
+function InvoiceDetail({ id, canManage, canRecord, close }: { id: string; canManage: boolean; canRecord: boolean; close: () => void }) {
   const query = useGetInvoiceQuery(id);
   const invoice = query.currentData;
   const hidden = invoice?.commission === "hidden";
@@ -252,7 +279,8 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
         ) : !invoice ? <Spinner /> : (
           <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap items-center gap-2">
-              <InvoiceStatusBadge status={invoice.status} />
+              <InvoiceState invoice={invoice} />
+              <Outstanding invoice={invoice} />
               {invoice.newer_data && <Badge variant="orange">Newer data available</Badge>}
               {canManage && (
                 <div role="toolbar" aria-label="Invoice actions" className="ms-auto flex flex-wrap gap-2">
@@ -272,7 +300,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
               <DetailItem icon={CalendarDays} label="Issued on"><Day value={invoice.issued_on} /></DetailItem>
               <DetailItem icon={CalendarClock} label="Due on"><Day value={invoice.due_on} /></DetailItem>
               <DetailItem icon={CalendarClock} label="Payment terms">{invoice.payment_terms_days === null ? "—" : `${invoice.payment_terms_days} days`}</DetailItem>
-              {invoice.status === "overdue" && <DetailItem icon={CalendarClock} label="Days overdue">{invoice.days_overdue}</DetailItem>}
+              {daysOverdue(invoice) > 0 && <DetailItem icon={CalendarClock} label="Days overdue">{daysOverdue(invoice)}</DetailItem>}
               {invoice.snapshot_sha256 && <DetailItem icon={Fingerprint} label="Snapshot SHA-256">{`${short(invoice.snapshot_sha256)}…`}</DetailItem>}
               {invoice.status === "void" && (
                 <DetailItem icon={Ban} label="Void">
@@ -280,6 +308,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
                 </DetailItem>
               )}
             </ul>
+            <InvoicePayments invoice={invoice} canRecord={canRecord} />
             {invoice.commission_notes.length > 0 && (
               <ul aria-label="Commission notes" className="list-disc ps-5 text-sm text-muted-foreground">
                 {invoice.commission_notes.map((note) => <li key={note.code}>{note.text}</li>)}
