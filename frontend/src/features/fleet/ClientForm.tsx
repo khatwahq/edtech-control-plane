@@ -1,4 +1,4 @@
-import { SquarePlus } from "lucide-react";
+import { Lock, SquarePlus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +9,8 @@ import { Field, FormError } from "@/components/ui/field";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { useT } from "@/i18n";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 
@@ -112,9 +114,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
       )}
       {fieldError("support_whatsapp_url")}
       {!editing && (
-        <Field label="Stage" hint="Every new client starts in UAT (test data, no real students). Take it live later from the client's page, once the live gate's checks pass.">
-          <Input readOnly aria-readonly="true" value="UAT" className="bg-muted text-foreground" />
-        </Field>
+        <StageChoice />
       )}
       <LabeledSelect label="Kind" value={draft.kind ?? ""} onValueChange={(value) => set("kind")({ target: { value } })}
           options={options(KIND_LABELS).map(([value, label]) => ({ value, label }))} />
@@ -163,5 +163,33 @@ export function ClientEditor({ client }: { client?: ClientDetail }) {
         </DialogContent>
       )}
     </Dialog>
+  );
+}
+
+/**
+ * The stage of a new client, as a display (never a disabled input): a two-option segmented control with UAT chosen and
+ * Live locked. Live opens from the client's page once the live checks pass, so nothing here is sent with the form.
+ */
+function StageChoice() {
+  const { t } = useT();
+  return (
+    <div className="space-y-1.5">
+      <span id="client-stage-label" className="text-sm font-medium text-t1">{t("clients.stage.label")}</span>
+      <div role="radiogroup" aria-labelledby="client-stage-label" className="inline-flex rounded-lg border border-border bg-muted p-0.5">
+        <span role="radio" aria-checked="true" className="rounded-md bg-background px-3 py-1 text-sm font-medium text-t1 shadow-sm">
+          {t("clients.stage.uat")}
+        </span>
+        <TooltipProvider delayDuration={150}>
+        <Tooltip content={t("clients.stage.liveLocked")}>
+          <span role="radio" aria-checked="false" aria-disabled="true" tabIndex={0} aria-describedby="client-stage-live-why"
+            className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md px-3 py-1 text-sm text-t3">
+            <Lock aria-hidden="true" className="size-3.5" />
+            {t("clients.stage.live")}
+          </span>
+        </Tooltip>
+        </TooltipProvider>
+      </div>
+      <p id="client-stage-live-why" className="text-xs text-muted-foreground">{t("clients.stage.hint")}</p>
+    </div>
   );
 }

@@ -496,7 +496,7 @@ describe("Clients page: the support WhatsApp group link", () => {
     }
   });
 
-  it("the create form shows the stage as UAT, read only, and never sends it", async () => {
+  it("the create form shows the stage as a UAT | Live choice with Live locked, and never sends it", async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
     renderApp("/clients", MANAGE, serve(async (request, url) => {
@@ -508,9 +508,12 @@ describe("Clients page: the support WhatsApp group link", () => {
     }));
     await user.click(await screen.findByRole("button", { name: "Create client" }));
     const form = within(await screen.findByRole("dialog", { name: "Create client" }));
-    const stage = form.getByLabelText("Stage");
-    expect(stage).toHaveValue("UAT");
-    expect(stage).toHaveAttribute("readonly");
+    const stage = form.getByRole("radiogroup", { name: "Stage" });
+    expect(within(stage).getByRole("radio", { name: "UAT" })).toHaveAttribute("aria-checked", "true");
+    const live = within(stage).getByRole("radio", { name: "Live" });
+    expect(live).toHaveAttribute("aria-checked", "false");
+    expect(live).toHaveAttribute("aria-disabled", "true");
+    expect(form.queryByRole("textbox", { name: "Stage" })).toBeNull();
     expect(form.getByText(/Every new client starts in UAT/)).toBeVisible();
     await user.type(form.getByLabelText("Name"), "Client B");
     await user.type(form.getByLabelText("Slug"), "client-b");

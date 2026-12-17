@@ -325,5 +325,10 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "reminder.dueToday": "مستحق النهارده",
   "reminder.done": "خلصت",
   "reminder.snooze": "أجّلها ساعة",
+  "clients.stage.label": "المرحلة",
+  "clients.stage.uat": "تجربة (UAT)",
+  "clients.stage.live": "شغّال (Live)",
+  "clients.stage.liveLocked": "يتفتح من صفحة العميل لما شروط الـ Live تكمل",
+  "clients.stage.hint": "أي عميل جديد بيبدأ في UAT: بيانات تجربة، من غير طلاب حقيقيين. وتحوّله Live بعدين من صفحة العميل.",
   "reminder.open": "افتح العميل المحتمل",
 };
