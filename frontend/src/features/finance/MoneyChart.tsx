@@ -1,13 +1,12 @@
 import { BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip, type TooltipItem } from "chart.js";
 import { Bar } from "react-chartjs-2";
 
-import { themeColor, withOpacity } from "@/lib/themeColor";
+import { axisStyle, chartBase, SERIES, useChartColors } from "@/lib/chartTheme";
+import { withOpacity } from "@/lib/themeColor";
 
 import { formatAxis, formatMinor } from "./format";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
-
-const COLOURS = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"];
 
 export interface MoneySeries {
   label: string;
@@ -27,28 +26,31 @@ export default function MoneyChart({ title, currency, labels, series }: {
 }) {
   const hasCanvas = typeof CanvasRenderingContext2D !== "undefined";
   const stacked = series.length > 1;
+  const colors = useChartColors();
+  const base = chartBase(colors);
   const data = {
     labels,
     datasets: series.map((one, index) => {
-      const colour = themeColor(COLOURS[index % COLOURS.length]!);
+      const colour = colors[SERIES[index % SERIES.length]!];
       return { label: one.label, data: one.values, backgroundColor: withOpacity(colour, 0.8), borderColor: colour, borderWidth: 1 };
     }),
   };
   const options = {
     responsive: true,
     maintainAspectRatio: false,
+    color: base.color,
     plugins: {
       legend: { display: stacked, position: "bottom" as const },
-      tooltip: { callbacks: { label: (item: TooltipItem<"bar">) => `${item.dataset.label}: ${formatMinor(item.raw as number, currency)}` } },
+      tooltip: { ...base.plugins.tooltip, callbacks: { label: (item: TooltipItem<"bar">) => `${item.dataset.label}: ${formatMinor(item.raw as number, currency)}` } },
     },
     scales: {
-      x: { stacked },
-      y: { stacked, beginAtZero: true, ticks: { precision: 0, callback: (value: string | number) => formatAxis(Number(value), currency) } },
+      x: { stacked, ...axisStyle(colors, false) },
+      y: { stacked, beginAtZero: true, ...axisStyle(colors, true), ticks: { color: colors.inkMuted, precision: 0, callback: (value: string | number) => formatAxis(Number(value), currency) } },
     },
   };
   return (
-    <div className="bg-white p-6 rounded-xl shadow-md min-w-0">
-      <h3 className="text-xl font-semibold mb-4 text-gray-800">{title}</h3>
+    <div className="min-w-0 rounded-2xl border border-ui-line bg-ui-card p-5">
+      <h3 className="text-[15px] font-semibold mb-4 text-ui-ink">{title}</h3>
       <figure aria-label={title}>
         {hasCanvas && <div className="h-64"><Bar data={data} options={options} aria-hidden="true" /></div>}
         <ul className={hasCanvas ? "sr-only" : undefined}>

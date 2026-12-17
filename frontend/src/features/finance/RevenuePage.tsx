@@ -30,22 +30,22 @@ export const NOT_LINKED = "Paid / outstanding: not available until payments are 
 
 /** The amounts of one cell, one line per currency (two currencies are never added); "—" when there are none. */
 function Amounts({ amounts }: { amounts: Amount[] | undefined }) {
-  if (!amounts?.length) return <span className="text-muted-foreground">—</span>;
+  if (!amounts?.length) return <span className="text-ui-ink-muted">—</span>;
   return <>{amounts.map((one) => <span key={one.currency} className="block whitespace-nowrap">{formatMinor(one.amount_minor, one.currency)}</span>)}</>;
 }
 
 /** A month's margin, or why there is none: "No rate" names the currency that has no rate entered for the month. */
 export function MarginText({ margin }: { margin: Margin | null | undefined }) {
-  if (!margin) return <span className="text-muted-foreground">—</span>;
-  if (margin.state === "several_currencies") return <span className="text-muted-foreground">Several currencies</span>;
+  if (!margin) return <span className="text-ui-ink-muted">—</span>;
+  if (margin.state === "several_currencies") return <span className="text-ui-ink-muted">Several currencies</span>;
   if (margin.state === "no_rate") {
     return (
-      <span className="whitespace-nowrap text-muted-foreground" title={`No ${margin.missing.join(", ")} to ${margin.currency} rate entered for this month`}>
+      <span className="whitespace-nowrap text-ui-ink-muted" title={`No ${margin.missing.join(", ")} to ${margin.currency} rate entered for this month`}>
         No rate ({margin.missing.join(", ")})
       </span>
     );
   }
-  const tone = margin.amount_minor < 0 ? "text-red-700" : "text-green-700";
+  const tone = margin.amount_minor < 0 ? "text-ui-bad" : "text-ui-good";
   return (
     <span className={`whitespace-nowrap ${tone}`} title={margin.converted ? "The cost was converted with the month's rate" : undefined}>
       {formatMinor(margin.amount_minor, margin.currency)}{margin.converted ? " *" : ""}
@@ -57,9 +57,9 @@ function Cell({ cell, costs }: { cell: RevenueCell; costs: boolean }) {
   if (!costs) return <Amounts amounts={cell.revenue} />;
   return (
     <dl className="grid gap-0.5 text-xs">
-      <div><dt className="sr-only">Revenue</dt><dd className="text-sm font-medium text-foreground"><Amounts amounts={cell.revenue} /></dd></div>
-      <div className="flex gap-1"><dt className="text-muted-foreground">Cost</dt><dd><Amounts amounts={cell.cost} /></dd></div>
-      <div className="flex gap-1"><dt className="text-muted-foreground">Margin</dt><dd><MarginText margin={cell.margin} /></dd></div>
+      <div><dt className="sr-only">Revenue</dt><dd className="text-sm font-medium text-ui-ink"><Amounts amounts={cell.revenue} /></dd></div>
+      <div className="flex gap-1"><dt className="text-ui-ink-muted">Cost</dt><dd><Amounts amounts={cell.cost} /></dd></div>
+      <div className="flex gap-1"><dt className="text-ui-ink-muted">Margin</dt><dd><MarginText margin={cell.margin} /></dd></div>
     </dl>
   );
 }
@@ -70,9 +70,9 @@ function rowName(row: RevenueRow): string {
 
 function ClientTable({ data, costs }: { data: Revenue; costs: boolean }) {
   return (
-    <section aria-labelledby="revenue-clients" className="border border-border p-5 rounded-lg w-full shadow-md bg-white min-w-0">
-      <h2 id="revenue-clients" className="text-lg font-semibold text-gray-800">Per client and month</h2>
-      <p className="mb-4 text-sm text-muted-foreground">
+    <section aria-labelledby="revenue-clients" className="rounded-2xl border border-ui-line bg-ui-card p-5 w-full min-w-0">
+      <h2 id="revenue-clients" className="text-[15px] font-semibold text-ui-ink">Per client and month</h2>
+      <p className="mb-4 text-sm text-ui-ink-muted">
         {costs
           ? "Each month: revenue, the servers' cost and the margin. A margin with * used the month's exchange rate."
           : "Each month's revenue, in each currency apart."}
@@ -90,7 +90,7 @@ function ClientTable({ data, costs }: { data: Revenue; costs: boolean }) {
           <TableBody>
             {data.clients.map((row) => (
               <TableRow key={row.client?.id ?? "unassigned"}>
-                <TableHead scope="row" className={`${STICKY} font-medium text-foreground`}><span className={PHONE_LABEL} title={rowName(row)}>{rowName(row)}</span></TableHead>
+                <TableHead scope="row" className={`${STICKY} font-medium text-ui-ink`}><span className={PHONE_LABEL} title={rowName(row)}>{rowName(row)}</span></TableHead>
                 {row.months.map((cell) => <TableCell key={cell.month} className="align-top"><Cell cell={cell} costs={costs} /></TableCell>)}
                 <TableCell className="align-top font-medium"><Amounts amounts={row.revenue_total} /></TableCell>
                 {costs && <TableCell className="align-top"><Amounts amounts={row.cost_total} /></TableCell>}
@@ -106,9 +106,9 @@ function ClientTable({ data, costs }: { data: Revenue; costs: boolean }) {
 function ProviderTable({ data }: { data: Revenue }) {
   const providers = data.providers ?? [];
   return (
-    <section aria-labelledby="revenue-providers" className="border border-border p-5 rounded-lg w-full shadow-md bg-white min-w-0">
-      <h2 id="revenue-providers" className="mb-4 text-lg font-semibold text-gray-800">Server cost per provider</h2>
-      {!providers.length ? <p className="text-sm text-muted-foreground">No server cost in these months.</p> : (
+    <section aria-labelledby="revenue-providers" className="rounded-2xl border border-ui-line bg-ui-card p-5 w-full min-w-0">
+      <h2 id="revenue-providers" className="mb-4 text-[15px] font-semibold text-ui-ink">Server cost per provider</h2>
+      {!providers.length ? <p className="text-sm text-ui-ink-muted">No server cost in these months.</p> : (
         <div className="overflow-x-auto">
           <Table aria-label="Server cost per provider">
             <TableHeader>
@@ -121,7 +121,7 @@ function ProviderTable({ data }: { data: Revenue }) {
             <TableBody>
               {providers.map((row) => (
                 <TableRow key={row.provider}>
-                  <TableHead scope="row" className="font-medium text-foreground">{row.provider || "No provider"}</TableHead>
+                  <TableHead scope="row" className="font-medium text-ui-ink">{row.provider || "No provider"}</TableHead>
                   {row.months.map((cell) => <TableCell key={cell.month} className="align-top"><Amounts amounts={cell.amounts} /></TableCell>)}
                   <TableCell className="align-top font-medium"><Amounts amounts={row.total} /></TableCell>
                 </TableRow>
@@ -145,13 +145,13 @@ function valuesIn(months: MonthAmounts[], currency: string): (number | null)[] {
 
 /** The CRM's info card (components/crm/InfoCard.tsx): a twelve-month total in one currency. */
 function Total({ icon, name, amount, tone }: { icon: ReactNode; name: string; amount: Amount; tone: "primary" | "yellow" }) {
-  const tones = { primary: { card: "bg-brand-soft", icon: "bg-primary" }, yellow: { card: "bg-yellow_card_soft", icon: "bg-yellow_card" } }[tone];
+  const tones = { primary: { card: "bg-ui-tint-primary", icon: "bg-ui-primary text-ui-on-primary" }, yellow: { card: "bg-ui-warn-bg", icon: "bg-ui-warn text-ui-card" } }[tone];
   const text = formatMinor(amount.amount_minor, amount.currency);
   return (
-    <div className={`w-full p-5 rounded-lg ${tones.card}`} role="group" aria-label={`${name}: ${text}`}>
-      <div className={`icon w-fit p-2 rounded-lg text-white ${tones.icon}`}>{icon}</div>
-      <h2 className="text-2xl font-semibold mt-4">{text}</h2>
-      <h3 className="text-base font-medium mb-1 text-gray-800">{name}</h3>
+    <div className={`w-full p-5 rounded-2xl ${tones.card}`} role="group" aria-label={`${name}: ${text}`}>
+      <div className={`icon w-fit p-2 rounded-lg ${tones.icon}`}>{icon}</div>
+      <h2 className="text-2xl font-semibold mt-4 text-ui-ink">{text}</h2>
+      <h3 className="text-base font-medium mb-1 text-ui-ink">{name}</h3>
     </div>
   );
 }
@@ -213,14 +213,14 @@ export function RevenuePage() {
   return (
     <div className="container min-w-0 space-y-6">
       <PageHeader title="Revenue" subtitle={SUBTITLE} />
-      <p className="flex items-start gap-2 rounded-lg border border-border bg-white p-4 text-sm text-gray-700 shadow-sm">
-        <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" aria-hidden="true" />
+      <p className="flex items-start gap-2 rounded-xl bg-ui-tint-primary p-3 text-sm text-ui-ink">
+        <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-ui-primary-ink" aria-hidden="true" />
         <span>
           {NOT_LINKED}
           {data?.columns.includes("margin") && (
             <>
               {" "}A margin in another currency uses the month's exchange rate, entered by hand
-              {readsRates ? <> in <Link to={FX_RATES_PATH} className="text-primary underline">Exchange rates</Link></> : null}.
+              {readsRates ? <> in <Link to={FX_RATES_PATH} className="text-ui-primary-ink underline">Exchange rates</Link></> : null}.
             </>
           )}
         </span>

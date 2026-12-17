@@ -48,9 +48,9 @@ function useReleaseCount(filters: Partial<ReleaseFilters>, skip: boolean) {
 
 function Panel({ title, id, children, action }: { title: string; id: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="border border-border p-5 rounded-lg w-full shadow-md">
+    <section aria-labelledby={id} className="rounded-2xl border border-ui-line bg-ui-card p-5 w-full">
       <div className="flex items-center justify-between gap-3 mb-3">
-        <h2 id={id} className="text-2xl font-medium capitalize">{title}</h2>
+        <h2 id={id} className="text-[15px] font-semibold text-ui-ink capitalize">{title}</h2>
         {action}
       </div>
       {children}
@@ -145,23 +145,23 @@ export function OverviewPage() {
   return (
     <div className="container my-5">
       <header className="mb-5">
-        <h1 className="text-2xl font-semibold">Welcome, {me.name || me.email}</h1>
-        <p className="text-sm text-gray-700">
+        <h1 className="font-ui-display text-2xl font-semibold text-ui-ink">Welcome, {me.name || me.email}</h1>
+        <p className="text-sm text-ui-ink-soft">
           Signed in{roles.length ? ` with ${roles.length === 1 ? "the role" : "the roles"} ${roles.map((role) => role.name).join(", ")}` : ", with no role"}.
         </p>
       </header>
 
       {(me.dangerous_suspended_until || pending.length > 0) && (
-        <ul aria-label="Account notices" className="mb-5 space-y-2 text-sm">
+        <ul aria-label="Account notices" className="mb-5 space-y-2">
           {me.dangerous_suspended_until ? (
-            <li className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
-              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+            <li className="flex items-start gap-2 rounded-xl bg-ui-tint-primary p-3 text-sm text-ui-ink">
+              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />
               Dangerous permissions are suspended until {when(me.dangerous_suspended_until)}.
             </li>
           ) : null}
           {pending.map((grant) => (
-            <li key={`${grant.key}:${grant.scope}`} className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
-              <CalendarClock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+            <li key={`${grant.key}:${grant.scope}`} className="flex items-start gap-2 rounded-xl bg-ui-tint-primary p-3 text-sm text-ui-ink">
+              <CalendarClock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-primary-ink" />
               <span><span className="font-mono">{grant.key}</span> ({grant.scope}) takes effect {when(grant.effective_at)}.</span>
             </li>
           ))}
@@ -193,7 +193,7 @@ export function OverviewPage() {
         {(readsClients || readsServers) && (
           <div className="lg:col-span-2 min-w-0 space-y-2">
             {readsServers && (
-              <Suspense fallback={<div className="h-80 bg-gray-100 rounded animate-pulse" />}>
+              <Suspense fallback={<div className="h-80 bg-ui-sunken rounded animate-pulse" />}>
                 <BarChartCard title="Servers by status"
                   series={[["Planned", planned], ["Provisioned", provisioned], ["Ready", ready], ["Decommissioned", decommissioned]]} />
               </Suspense>
@@ -208,10 +208,10 @@ export function OverviewPage() {
                     </TableCell></TableRow>
                   ) : attention.length ? attention.map((item) => (
                     <TableRow key={item.key}>
-                      <TableCell><Link className="font-medium text-primary hover:underline" to={item.to}>{item.name}</Link></TableCell>
+                      <TableCell><Link className="font-medium text-ui-primary-ink hover:underline" to={item.to}>{item.name}</Link></TableCell>
                       <TableCell className="whitespace-normal">
-                        <Badge className={item.tone === "error" ? "bg-red-400 hover:bg-red-500 text-black" :
-                          item.tone === "warning" ? "bg-orange-400 hover:bg-orange-500 text-black" : "bg-blue-400 hover:bg-blue-500 text-black"}>
+                        <Badge className={item.tone === "error" ? "border-none bg-ui-bad-bg text-ui-bad shadow-none hover:bg-ui-bad-bg" :
+                          item.tone === "warning" ? "border-none bg-ui-warn-bg text-ui-warn shadow-none hover:bg-ui-warn-bg" : "border-none bg-ui-tint-primary text-ui-primary-ink shadow-none hover:bg-ui-tint-primary"}>
                           {item.reason}
                         </Badge>
                       </TableCell>
@@ -221,39 +221,39 @@ export function OverviewPage() {
                   )}
                 </TableBody>
               </Table>
-              {partial && <p className="mt-3 text-sm text-gray-700">Checked the first {SCAN} active clients and the first {SCAN} servers.</p>}
+              {partial && <p className="mt-3 text-sm text-ui-ink-muted">Checked the first {SCAN} active clients and the first {SCAN} servers.</p>}
             </Panel>
           </div>
         )}
         {(readsClients || readsAudit) && (
           <div className="col-span-1 mt-2 lg:mt-0 min-w-0 space-y-2">
             {readsClients && (
-              <Suspense fallback={<div className="h-60 bg-gray-100 rounded animate-pulse" />}>
+              <Suspense fallback={<div className="h-60 bg-ui-sunken rounded animate-pulse" />}>
                 <DoughnutChartCard title="Clients by status" legendTitle="Clients" noun="clients" datasetLabel="Clients by status"
                   values={[["Active", active], ["Suspended", suspended], ["Archived", archived]]} />
               </Suspense>
             )}
             {readsAudit && (
               <Panel title="Recent activity" id="audit-heading"
-                action={<Link to="/audit" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Audit log<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
+                action={<Link to="/audit" className="inline-flex items-center gap-1 text-sm font-medium text-ui-primary-ink hover:underline">Audit log<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
                 {audit.isError ? <QueryError title="Could not load the audit log." error={audit.error} retry={audit.refetch} />
                   : !audit.currentData ? <div role="status" aria-label="Loading recent activity" className="flex items-center justify-center h-[200px]">Loading activity...</div>
-                  : !audit.currentData.results?.length ? <p className="text-gray-500 text-center py-4">No events yet.</p>
+                  : !audit.currentData.results?.length ? <p className="text-ui-ink-muted text-center py-4">No events yet.</p>
                   : (
                     <ul aria-label="Recent audit events" className="space-y-5">
                       {audit.currentData.results.slice(0, 8).map((event) => (
                         <li key={event.seq} className="flex justify-between items-center gap-2">
                           <div className="flex space-x-2 items-center min-w-0">
-                            <div className="rounded-full h-10 w-10 shrink-0 flex items-center justify-center bg-muted">
+                            <div className="rounded-full h-10 w-10 shrink-0 flex items-center justify-center bg-ui-sunken text-ui-ink-soft">
                               <ScrollText aria-hidden="true" className="h-5 w-5" />
                             </div>
                             <div className="min-w-0">
-                              <h3 className="break-words">{event.action} · {event.actor_label || "system"}</h3>
-                              <p className="text-sm text-gray-700">{when(event.created_at)}</p>
+                              <h3 className="break-words text-ui-ink">{event.action} · {event.actor_label || "system"}</h3>
+                              <p className="text-sm text-ui-ink-muted">{when(event.created_at)}</p>
                             </div>
                           </div>
-                          <Badge className={event.outcome === "success" ? "bg-emerald-400 hover:bg-emerald-500 text-black"
-                            : event.outcome === "denied" ? "bg-red-400 hover:bg-red-500 text-black" : "bg-gray-200 text-black"}>{event.outcome}</Badge>
+                          <Badge className={event.outcome === "success" ? "border-none bg-ui-good-bg text-ui-good shadow-none hover:bg-ui-good-bg"
+                            : event.outcome === "denied" ? "border-none bg-ui-bad-bg text-ui-bad shadow-none hover:bg-ui-bad-bg" : "border-none bg-ui-sunken text-ui-ink-soft shadow-none hover:bg-ui-sunken"}>{event.outcome}</Badge>
                         </li>
                       ))}
                     </ul>

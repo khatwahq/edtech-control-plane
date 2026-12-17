@@ -1,13 +1,10 @@
 import { Chart as ChartJS, DoughnutController, ArcElement, Tooltip, Legend, type TooltipItem } from "chart.js";
 import { Doughnut } from "react-chartjs-2";
-import { themeColor } from "@/lib/themeColor";
+import { SERIES, useChartColors } from "@/lib/chartTheme";
 
 import CustomLegend from "./CustomLegend";
 
 ChartJS.register(DoughnutController, ArcElement, Tooltip, Legend);
-
-/** Series colours from the theme: the Khatwa primary first, its light accent second, then the theme's other chart colours. */
-const palette = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"] as const;
 
 interface DoughnutChartProps {
   title: string;
@@ -18,7 +15,9 @@ interface DoughnutChartProps {
 }
 
 export default function DoughnutChartCard({ title, legendTitle, noun, datasetLabel, values }: DoughnutChartProps) {
-  const colors = values.map((_, index) => themeColor(palette[index % palette.length] ?? palette[0]));
+  const theme = useChartColors();
+  // The v2 chart palette (the platform's ChartsV2.tsx series order).
+  const colors = values.map((_, index) => theme[SERIES[index % SERIES.length] ?? SERIES[0]]);
   const stagesData = values.filter((entry): entry is [string, number] => entry[1] !== undefined);
 
   // The CRM's StagesReport: one ring, one dataset.
@@ -29,7 +28,7 @@ export default function DoughnutChartCard({ title, legendTitle, noun, datasetLab
         label: datasetLabel,
         data: values.map(([, value]) => value),
         backgroundColor: colors,
-        borderColor: Array(values.length).fill(themeColor("white")) as string[],
+        borderColor: Array(values.length).fill(theme.card) as string[],
         borderWidth: 2,
       },
     ],
@@ -42,6 +41,8 @@ export default function DoughnutChartCard({ title, legendTitle, noun, datasetLab
       legend: { display: false },
       tooltip: {
         enabled: true,
+        backgroundColor: theme.card, titleColor: theme.inkMuted, bodyColor: theme.ink, borderColor: theme.lineStrong,
+        borderWidth: 1, cornerRadius: 10, padding: 10,
         callbacks: {
           label: (context: TooltipItem<"doughnut">) => `${context.label || ""}: ${context.parsed || 0} ${noun}`,
         },
@@ -50,10 +51,10 @@ export default function DoughnutChartCard({ title, legendTitle, noun, datasetLab
     layout: { padding: { top: 10, bottom: 10, left: 10, right: 10 } },
   };
   return (
-    <div className="border border-border p-5 rounded-lg w-full shadow-md">
-      <h2 className="text-2xl mb-3 font-medium capitalize">{title}</h2>
+    <div className="w-full rounded-2xl border border-ui-line bg-ui-card p-5">
+      <h2 className="mb-3 text-[15px] font-semibold capitalize text-ui-ink">{title}</h2>
       {stagesData.length !== values.length ? (
-        <div role="status" className="flex items-center justify-center h-[300px]"><p>Loading chart data...</p></div>
+        <div role="status" className="flex items-center justify-center h-[300px] text-sm text-ui-ink-muted"><p>Loading chart data...</p></div>
       ) : stagesData.length ? (
         <figure aria-label={title} className="flex flex-col xl:flex-row gap-4">
           {typeof CanvasRenderingContext2D !== "undefined" && (
@@ -66,7 +67,7 @@ export default function DoughnutChartCard({ title, legendTitle, noun, datasetLab
           <CustomLegend stagesData={stagesData} colors={colors} title={legendTitle} noun={noun} />
         </figure>
       ) : (
-        <div className="flex items-center justify-center h-[300px]"><p>No data available</p></div>
+        <div className="flex items-center justify-center h-[300px] text-sm text-ui-ink-muted"><p>No data available</p></div>
       )}
     </div>
   );

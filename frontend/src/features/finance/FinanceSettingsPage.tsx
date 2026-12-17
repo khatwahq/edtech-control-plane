@@ -30,9 +30,9 @@ const hasControl = (text: string) => [...text].some((char) => char.charCodeAt(0)
 /** A section of the page, as the CRM's settings pages draw one (components/settings/LeadsSettings.tsx). */
 function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="bg-white rounded-2xl shadow-sm p-6 border border-gray-100">
-      <h2 className="text-xl font-medium text-gray-800 mb-2">{title}</h2>
-      <p className="text-sm text-gray-600 mb-4">{description}</p>
+    <section aria-label={title} className="rounded-2xl border border-ui-line bg-ui-card p-6">
+      <h2 className="text-[15px] font-semibold text-ui-ink mb-2">{title}</h2>
+      <p className="text-sm text-ui-ink-muted mb-4">{description}</p>
       {children}
     </section>
   );
@@ -41,8 +41,8 @@ function Section({ title, description, children }: { title: string; description:
 function Value({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-2 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
+      <dt className="text-ui-ink-muted">{label}</dt>
+      <dd className="col-span-2 break-words text-ui-ink">{children}</dd>
     </div>
   );
 }
@@ -170,7 +170,7 @@ function SettingsForm({ settings, onDone }: { settings: FinanceSettings; onDone:
       <fieldset className="grid gap-4">
         <legend className="mb-2 text-base font-medium">Default commission terms</legend>
         {hidden ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-ui-ink-muted">
             The default terms are hidden: changing them needs clients.business_metrics too. Saving here leaves them as they are.
           </p>
         ) : (
@@ -242,7 +242,7 @@ export function FinanceSettingsPage() {
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-medium">Finance settings</h1>
+        <h1 className="font-ui-display text-2xl font-semibold text-ui-ink">Finance settings</h1>
         {canManage && settings && <EditSettings settings={settings} />}
       </div>
       {error ? (
@@ -254,18 +254,18 @@ export function FinanceSettingsPage() {
           <Section title="Default commission terms"
             description="What a new contract version can copy when it is recorded. A version keeps its own copy: changing this never changes a signed version.">
             {terms && hidden ? (
-              <dl className="divide-y divide-border text-sm">
+              <dl className="divide-y divide-ui-line text-sm">
                 <Value label="Model">{MODEL_TEXT[terms.model] ?? terms.model}</Value>
-                <Value label="Rates and amounts"><span className="text-muted-foreground">the default terms (hidden: needs clients.business_metrics)</span></Value>
+                <Value label="Rates and amounts"><span className="text-ui-ink-muted">the default terms (hidden: needs clients.business_metrics)</span></Value>
               </dl>
             ) : terms ? <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} /> : (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-ui-ink-muted">
                 No default yet. A new contract version can still be given its own terms.
               </p>
             )}
             {terms && (
-              <dl className="border-t border-border text-sm">
-                <Value label="Currency">{terms.currency ?? <span className="text-muted-foreground">Each version's own</span>}</Value>
+              <dl className="border-t border-ui-line text-sm">
+                <Value label="Currency">{terms.currency ?? <span className="text-ui-ink-muted">Each version's own</span>}</Value>
               </dl>
             )}
           </Section>
@@ -273,12 +273,12 @@ export function FinanceSettingsPage() {
             <dl>
               <Value label="Count">
                 {settings.student_count_source ? COUNT_SOURCE_TEXT[settings.student_count_source] ?? settings.student_count_source
-                  : <span className="text-muted-foreground">Not chosen: a student-band contract gives no commission line yet</span>}
+                  : <span className="text-ui-ink-muted">Not chosen: a student-band contract gives no commission line yet</span>}
               </Value>
             </dl>
           </Section>
           <Section title="Invoices" description="When an issued invoice is due, and when an unpaid one leads to a suspension proposal.">
-            <dl className="divide-y divide-border">
+            <dl className="divide-y divide-ui-line">
               <Value label="Payment terms">{`${settings.payment_terms_days} days`}</Value>
               <Value label="Suspension proposal">{`${settings.overdue_proposal_days} days overdue`}</Value>
             </dl>
@@ -286,11 +286,11 @@ export function FinanceSettingsPage() {
           <Section title="Invoice email" description="Who an emailed invoice is from. The email's body is the invoice as issued, sent to a client contact.">
             <dl>
               <Value label="Company name">
-                {settings.company_name ?? <span className="text-muted-foreground">Not set: no invoice is emailed until it is</span>}
+                {settings.company_name ?? <span className="text-ui-ink-muted">Not set: no invoice is emailed until it is</span>}
               </Value>
             </dl>
           </Section>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-ui-ink-muted">
             Last changed {formatExact(settings.updated_at)}.{canManage ? "" : " Only someone with finance.manage can change these."}
           </p>
         </>

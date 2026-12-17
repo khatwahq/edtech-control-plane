@@ -104,7 +104,7 @@ function RateForm({ rates, onDone }: { rates: FxRate[]; onDone: () => void }) {
       </Field>
       <FormError message={shown.note ?? fields.source_note?.join(" ")} />
       <FormError message={error && !Object.keys(fields).length ? fxErrorText(error) : null} />
-      {isStale(error) && <p className="text-sm text-muted-foreground">The list below the dialog shows the rate entered meanwhile.</p>}
+      {isStale(error) && <p className="text-sm text-ui-ink-muted">The list below the dialog shows the rate entered meanwhile.</p>}
       <DialogFooter>
         <Button type="submit" disabled={creating.isLoading}>Save rate</Button>
       </DialogFooter>
@@ -149,10 +149,10 @@ export function FxRatesPage() {
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-medium">Exchange rates</h1>
+        <h1 className="font-ui-display text-2xl font-semibold text-ui-ink">Exchange rates</h1>
         {canManage && rates && <EnterRate rates={rates} />}
       </div>
-      <p className="text-sm text-gray-600">
+      <p className="text-sm text-ui-ink-muted">
         A month's rate converts a server cost into the currency of a client's invoices on the revenue dashboard. A month
         without a rate for that pair shows "No rate" instead of a margin. A rate is only used in the direction it was
         entered.
@@ -162,9 +162,9 @@ export function FxRatesPage() {
       ) : !rates ? (
         <Spinner />
       ) : !rates.length ? (
-        <p className="text-sm text-muted-foreground">No rate entered yet: every margin in another currency shows "No rate".</p>
+        <p className="text-sm text-ui-ink-muted">No rate entered yet: every margin in another currency shows "No rate".</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-2xl border border-ui-line bg-ui-card">
           <Table aria-label="Exchange rates">
             <TableHeader>
               <TableRow>
@@ -182,7 +182,7 @@ export function FxRatesPage() {
                   <TableCell className="whitespace-nowrap">{formatMonth(one.month)}</TableCell>
                   <TableCell className="whitespace-nowrap">{`${one.from_currency} to ${one.to_currency}`}</TableCell>
                   <TableCell className="whitespace-nowrap font-medium">{one.rate}</TableCell>
-                  <TableCell>{one.source_note || <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell>{one.source_note || <span className="text-ui-ink-muted">—</span>}</TableCell>
                   <TableCell className="whitespace-nowrap">{`${one.entered_by.name || "—"}, ${formatExact(one.entered_at)}`}</TableCell>
                   <TableCell>{one.current ? <Badge>In use</Badge> : <Badge variant="outline">Replaced</Badge>}</TableCell>
                 </TableRow>
@@ -191,7 +191,7 @@ export function FxRatesPage() {
           </Table>
         </div>
       )}
-      {!canManage && <p className="text-xs text-muted-foreground">Only someone with finance.manage can enter a rate.</p>}
+      {!canManage && <p className="text-xs text-ui-ink-muted">Only someone with finance.manage can enter a rate.</p>}
     </section>
   );
 }
