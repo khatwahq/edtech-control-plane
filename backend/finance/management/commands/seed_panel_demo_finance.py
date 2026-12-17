@@ -13,6 +13,8 @@ Everything through finance's own services, with a step-up proof for each write t
   issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``); and an issued one
   of the fourth client with a commission line (its flat terms need no report), hidden from a reader without
   ``clients.business_metrics``;
+- payment settlement for the first client: two of its history invoices are linked to marked payments, one paid and
+  one partly paid. A third payment stays unlinked and fits the oldest open invoice;
 - one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``), and the finance
   Settings' company name that an email names (``_company``: ``COMPANY``, the seed's own made-up value, through
   ``finance_settings.change``, only while the name is empty: a name someone set is left alone and reported);
@@ -60,8 +62,10 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from finance import finance_settings, fx, invoices, monthly, overdue, payments, services
+from finance import finance_settings, fx, invoices, monthly, overdue, payment_links, payments, services, settlement
+from finance.exceptions import Conflict
 from finance.models import (
+    RECORD_PAYMENT,
     VIEW,
     Contract,
     ContractVersion,
@@ -71,6 +75,7 @@ from finance.models import (
     InvoiceSend,
     MonthlyReport,
     Payment,
+    PaymentLink,
     ServerCostMonth,
 )
 from finance.server_costs import exponent
@@ -127,6 +132,7 @@ class Command(BaseCommand):
         self._sent()
         self._company()
         self._history()
+        self._settlements()
         self._costs()
         self._rate()
         self._missing()
@@ -396,6 +402,89 @@ class Command(BaseCommand):
                 )
                 if self._issue(client, invoice, number=reserved, issued_on=months(period, 1) + timedelta(days=4)):
                     self.context.count("issued invoices (history)")
+
+    def _settlements(self) -> None:
+        """Show a paid invoice, a partial payment and an unlinked payment that fits the oldest history invoice."""
+        client = self.clients.get("01")
+        if client is None:
+            return
+        actor = self.context.actor
+        own = Invoice.objects.for_user(actor, VIEW).filter(client=client)
+        rows = (
+            ("H01-05", "PAID", 2),
+            ("H01-06", "PARTIAL", 1),
+            ("H01-13", "UNLINKED", 0),
+        )
+        for number, example, days in rows:
+            reference = f"{REFERENCE}PAY-{example}"
+            invoice = own.filter(number=f"{REFERENCE}{number}").first()
+            if invoice is None or invoice.status not in invoices.LIVE:
+                self.context.skipped.append(f"payment ({reference}, {REFERENCE}{number} unavailable)")
+                continue
+            self._settlement_payment(invoice, reference, example, days)
+
+    def _settlement_payment(self, invoice: Invoice, reference: str, example: str, days: int) -> None:
+        actor, request = self.context.actor, self.context.request
+        scoped = Payment.objects.for_user(actor, RECORD_PAYMENT)
+        same = list(scoped.filter(client_id=invoice.client_id, reference=reference)[:2])
+        skipped = f"payment ({reference})"
+        payment = same[0] if same else None
+        if payment is not None:
+            if len(same) > 1 or payment.note != MARK or payment.kind != Payment.Kind.PAYMENT:
+                self.context.skipped.append(skipped)
+                return
+            links = PaymentLink.objects.for_user(actor, RECORD_PAYMENT).filter(payment=payment)
+            active = links.filter(unlinked_at__isnull=True).first()
+            if scoped.filter(reverses=payment).exists():
+                self.context.skipped.append(f"{skipped} was reversed")
+                return
+            if active is not None or links.exists():
+                if example == "UNLINKED" or active is None or active.invoice_id != invoice.pk:
+                    self.context.skipped.append(f"{skipped} has a different link state")
+                return
+
+        net = invoice.total_minor - invoices.credited(invoice)
+        amount = net
+        if example == "PARTIAL":
+            amount = net // 2
+        elif example == "UNLINKED":
+            amount = min(10_000, net)
+        if amount <= 0 or settlement.paid_minor(actor, invoice, VIEW):
+            self.context.skipped.append(f"{skipped} cannot demonstrate settlement on {invoice.number}")
+            return
+        if payment is not None and (payment.currency != invoice.currency or payment.amount_minor != amount):
+            self.context.skipped.append(f"{skipped} no longer matches {invoice.number}")
+            return
+        if payment is None:
+            self._prove(payments.PURPOSE)
+            try:
+                payment = payments.record(
+                    actor,
+                    invoice.client_id,
+                    kind=Payment.Kind.PAYMENT,
+                    method=Payment.Method.BANK_TRANSFER,
+                    amount_minor=amount,
+                    currency=invoice.currency,
+                    received_on=self.context.today - timedelta(days=days),
+                    reference=reference,
+                    note=MARK,
+                    request=request,
+                )
+            except Conflict as exc:
+                if exc.code != "duplicate_reference":
+                    raise
+                self.context.skipped.append(skipped)
+                return
+            self.context.count("payments")
+        if example == "UNLINKED":
+            return
+        self._prove(payment_links.PURPOSE)
+        try:
+            payment_links.link(actor, payment.pk, invoice.pk, request=request)
+        except Conflict as exc:
+            self.context.skipped.append(f"payment link ({reference}, {invoice.number}, {exc.code})")
+        else:
+            self.context.count("payment links")
 
     def _costs(self) -> None:
         """Each seed server's cost for the last 12 closed months, at its current cost (direct: module docstring)."""
