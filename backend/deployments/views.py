@@ -32,8 +32,9 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.security import constant_time_equals
 from features import services as features_services
-from features.models import FeatureFile, SigningRequest
+from features.models import FeatureFile, SigningRequest, hold_minutes
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
@@ -295,6 +296,11 @@ class ClientSuspensionView(APIView):
                     "refusal": row.refusal,
                     "created_at": row.created_at,
                     "hold_ends_at": suspension.hold_ends_at(row),
+                    # for the held suspend's buttons: whether this person asked for it (never who did), and whether a
+                    # second Owner approved this hold (the signer then signs it at its next run, after checking again)
+                    "requested_by_me": row.requested_by_id is not None and row.requested_by_id == request.user.pk,
+                    "approved": row.approved_by_id is not None
+                    and constant_time_equals(row.approved_hold_seal, row.hold_seal),
                 },
                 "file": None if file is None else {"version": file.version, "state": file.state},
                 "confirmed_version": state.confirmed_version,
@@ -305,5 +311,7 @@ class ClientSuspensionView(APIView):
                 "waiting": row is not None and row.state in undecided,
                 "has_set": features_services.current_features(client) is not None,
                 "support_link_set": bool(client.support_whatsapp_url),
+                # how long a suspend is held (FEATURES_SUSPEND_HOLD_MINUTES), for the suspend dialog's words
+                "suspend_hold_minutes": hold_minutes(SigningRequest.Kind.SUSPEND),
             }
         )

@@ -361,8 +361,28 @@ _register(
     "risky",
     "support_whatsapp",
     "support_whatsapp_changed",
+    "approver_id",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
+# A suspend's early approval (owner, 17 Dec; design/signer.md §5): a second Owner, never the requester, with a step-up
+# (purpose features.suspend_approve). Web records it; the signer verifies it again before it signs early, and records
+# one that does not verify (dropped; the hold runs on). Ids and the hold's start; never the approver's note.
+_register(
+    "features.suspend_approved",
+    "Held suspension approved now by a second Owner",
+    "request_id",
+    "kind",
+    "requester_id",
+    "approver_id",
+    "hold_started_at",
+    "reason_given",
+)
+_register(
+    "features.hold_approval_refused",
+    "Early approval of a held suspension dropped by the signer (did not verify)",
+    "request_id",
+    "kind",
+)
 _register(
     "features.hold_started",
     "Risky features file held before signing (every Owner told)",
