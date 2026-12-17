@@ -231,7 +231,10 @@
   --tracking-kpi: -0.03em;
 }
 
-/* Arabic: Alexandria, about 1px larger at row/meta size, taller lines, never letter-spaced (spec, "Language"). */
+/*
+ * Arabic: Alexandria, about 1px larger at row/meta size, taller lines (body, rows, nav 1.6-1.7; headings 1.3), never
+ * letter-spaced (spec, "Language"). Nav rows are 30px with 13.5px text, as the approved artboard "Today · v3 · عربي".
+ */
 :lang(ar) {
   --tracking-eyebrow: 0em;
   --tracking-title: 0em;
@@ -240,7 +243,7 @@
   --text-row: 15px;
   --text-meta: 13px;
   --text-section: 14px;
-  --text-nav: 14px;
+  --text-nav: 13.5px;
   --text-btn: 13.5px;
   --text-chip: 12px;
   --text-lead: 16px;

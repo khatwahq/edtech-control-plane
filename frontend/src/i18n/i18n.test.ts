@@ -58,7 +58,7 @@ describe("translate", () => {
 
   it("picks the plural form of the language: Arabic has one, two, few, many and other", () => {
     expect(translateCount("ar", "nav.followUpsDue", 1)).toBe("متابعة واحدة مستحقة أو متأخرة");
-    expect(translateCount("ar", "nav.followUpsDue", 2)).toBe("متابعتان مستحقتان أو متأخرتان");
+    expect(translateCount("ar", "nav.followUpsDue", 2)).toBe("متابعتين مستحقتين أو متأخرتين");
     expect(translateCount("ar", "nav.followUpsDue", 5)).toBe("5 متابعات مستحقة أو متأخرة");
     expect(translateCount("ar", "nav.followUpsDue", 12)).toBe("12 متابعة مستحقة أو متأخرة");
     expect(translateCount("ar", "nav.followUpsDue", 100)).toBe("100 متابعة مستحقة أو متأخرة");
