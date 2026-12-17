@@ -1,18 +1,21 @@
-import { Button } from "@/components/ui/button";
 import { ChevronDown, ChevronUp, type LucideIcon } from "lucide-react";
 import { useId, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 import type { NavGroup } from "./navigation";
 import { SidebarItem } from "./SideBarItem";
+import { FOCUS } from "./styles";
 
-export function CollapsibleItem({ isOpen, group: { label, items }, icon: Icon, counts }: {
+export function CollapsibleItem({ isOpen, group: { label, items }, icon: Icon, counts, onNavigate }: {
   isOpen: boolean;
   group: NavGroup;
   icon: LucideIcon;
   /** An entry's count by its path (My follow-ups: my due and overdue ones). */
   counts?: Record<string, { value: number; label: string }>;
+  onNavigate?: () => void;
 }) {
   const id = useId();
   const [isCollapseOpen, setIsCollapseOpen] = useState(true);
@@ -23,25 +26,27 @@ export function CollapsibleItem({ isOpen, group: { label, items }, icon: Icon, c
       aria-label={label}
       aria-expanded={isCollapseOpen}
       aria-controls={`${id}-items`}
-      className={`h-auto flex items-center justify-between capitalize cursor-pointer w-full ${
-        isOpen ? "gap-3 px-4" : "justify-center px-2"
-      } py-3 text-sm font-medium rounded-lg transition-colors text-gray-600 hover:bg-gray-50 hover:text-primary`}
+      className={cn(
+        "flex h-10 w-full cursor-pointer items-center rounded-xl py-0 text-[13px] font-semibold capitalize text-ui-ink-muted",
+        "transition-colors hover:bg-ui-sunken hover:text-ui-ink", FOCUS,
+        isOpen ? "justify-between gap-3 px-3" : "justify-center px-0",
+      )}
       onClick={() => setIsCollapseOpen(!isCollapseOpen)}
     >
       <span className="flex items-center gap-3">
-        <Icon className="h-5 w-5" aria-hidden="true" />
+        <Icon className="size-[18px]" aria-hidden="true" />
         {isOpen && <span>{label}</span>}
       </span>
-      {isCollapseOpen ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
+      {isOpen && (isCollapseOpen ? <ChevronUp className="size-4" aria-hidden="true" /> : <ChevronDown className="size-4" aria-hidden="true" />)}
     </Button>
   );
   return (
     <section aria-labelledby={id}>
-      <h2 id={id}>
+      <h2 id={id} className="m-0 text-base font-normal">
         {isOpen ? toggle : <Tooltip content={label} side="right">{toggle}</Tooltip>}
       </h2>
-      <div id={`${id}-items`} hidden={!isCollapseOpen} className="space-y-1 pl-4">
-        {items.map((item) => <SidebarItem key={item.to} item={item} showLabel={isOpen} subItem count={counts?.[item.to]} />)}
+      <div id={`${id}-items`} hidden={!isCollapseOpen} className={cn("space-y-1", isOpen && "ps-3")}>
+        {items.map((item) => <SidebarItem key={item.to} item={item} showLabel={isOpen} subItem count={counts?.[item.to]} onNavigate={onNavigate} />)}
       </div>
     </section>
   );

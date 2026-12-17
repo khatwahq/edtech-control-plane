@@ -145,3 +145,21 @@ export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
   return SETTINGS_PATHS.flatMap((path) => open.filter((item) => item.to === path));
 }
+
+/**
+ * Where the current page sits in the menu, for the header's title area: the entry whose path is the longest match for the
+ * address (a client's finance page under Contracts) with its group. The account page is not in the menu.
+ */
+export function pageContext(pathname: string): { group?: string; label: string } | null {
+  if (pathname === "/account" || pathname.startsWith("/account/")) return { label: "My account" };
+  if (pathname === "/") return { label: HOME_ITEM.label };
+  let best: { group: string; label: string; length: number } | null = null;
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      const under = pathname === item.to || pathname.startsWith(`${item.to}/`);
+      const excepted = item.except?.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+      if (under && !excepted && (!best || item.to.length > best.length)) best = { group: group.label, label: item.label, length: item.to.length };
+    }
+  }
+  return best ? { group: best.group, label: best.label } : null;
+}

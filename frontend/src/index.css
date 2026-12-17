@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* The staff dashboard's v2 tokens (bg-ui-card, text-ui-ink, ...) and the dark mode of the existing pages. */
+@import "./styles/tokens.css";
+@import "./styles/dark.css";
 
 /* The CRM ships its light palette independently of the OS colour scheme. */
 @custom-variant dark (&:where(.dark, .dark *));

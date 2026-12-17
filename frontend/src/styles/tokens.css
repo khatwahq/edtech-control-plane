@@ -1,0 +1,107 @@
+/*
+ * The staff dashboard's v2 design tokens, ported for the panel (UI v2 step 1). Source: the platform's
+ * dashboard/src/styles/tokens.css (+ staff-tokens.css), the same names and the same derivation, so a screen copied
+ * from the platform's v2 reads the same classes (bg-ui-card, text-ui-ink-soft, border-ui-line, ...).
+ *
+ * Differences from the platform file, all deliberate:
+ *  - the brand comes from the panel's own theme tokens (index.css: --color-primary, --color-brand-light), not a
+ *    client's brand plugin: the panel has one brand, the Khatwa logo palette;
+ *  - the tokens live on :root and the dark set under `.dark` on <html> (index.css already declares
+ *    `@custom-variant dark` for that class), so dialogs, menus and toasts drawn in a portal follow the theme too;
+ *  - no web fonts: the panel serves no third-party font (the font-host guard in styles/), so the stack is the system's.
+ */
+@theme inline {
+  --color-ui-page: var(--ui-surface-page);
+  --color-ui-card: var(--ui-surface-card);
+  --color-ui-sunken: var(--ui-surface-sunken);
+  --color-ui-line: var(--ui-line);
+  --color-ui-line-strong: var(--ui-line-strong);
+  --color-ui-ink: var(--ui-ink);
+  --color-ui-ink-soft: var(--ui-ink-soft);
+  --color-ui-ink-muted: var(--ui-ink-muted);
+  --color-ui-primary: var(--ui-brand-primary);
+  --color-ui-accent: var(--ui-brand-accent);
+  --color-ui-on-primary: var(--ui-on-primary);
+  --color-ui-on-accent: var(--ui-on-accent);
+  --color-ui-primary-ink: var(--ui-primary-ink);
+  --color-ui-accent-ink: var(--ui-accent-ink);
+  --color-ui-tint-primary: var(--ui-tint-primary);
+  --color-ui-tint-accent: var(--ui-tint-accent);
+  --color-ui-good: var(--ui-good);
+  --color-ui-warn: var(--ui-warn);
+  --color-ui-bad: var(--ui-bad);
+  --color-ui-good-bg: var(--ui-good-bg);
+  --color-ui-warn-bg: var(--ui-warn-bg);
+  --color-ui-bad-bg: var(--ui-bad-bg);
+  --font-ui-display: var(--ui-font-display);
+  --font-ui-body: var(--ui-font-body);
+  --shadow-ui: var(--ui-shadow);
+}
+
+:root {
+  --ui-neutral-0: #ffffff;
+  --ui-neutral-50: #f6f8fb;
+  --ui-neutral-100: #eef2f6;
+  --ui-neutral-200: #e2e8f0;
+  --ui-neutral-600: #475569;
+  --ui-neutral-900: #0f172a;
+  /* dark surfaces: card vs page >= 1.5:1, so cards read as cards (tokens.contrast.test.ts) */
+  --ui-dark-page: #03050a;
+  --ui-dark-card: #283247;
+  --ui-dark-raised: #323d54;
+  --ui-dark-line: #424f69;
+  --ui-dark-line-strong: #5d6a84;
+
+  --ui-brand-primary: var(--color-primary);
+  --ui-brand-accent: var(--color-brand-light);
+  --ui-on-primary: var(--color-white);
+  --ui-on-accent: var(--ui-neutral-900);
+
+  /* light mode (default) */
+  --ui-surface-page: color-mix(in srgb, var(--ui-brand-primary) 7%, var(--ui-neutral-50));
+  --ui-surface-card: var(--ui-neutral-0);
+  --ui-surface-sunken: var(--ui-neutral-50);
+  --ui-line: var(--ui-neutral-100);
+  --ui-line-strong: var(--ui-neutral-200);
+  --ui-ink: var(--ui-neutral-900);
+  --ui-ink-soft: var(--ui-neutral-600);
+  --ui-ink-muted: #5b6a7e;
+  --ui-tint-primary: color-mix(in srgb, var(--ui-brand-primary) 10%, var(--ui-surface-card));
+  --ui-tint-accent: color-mix(in srgb, var(--ui-brand-accent) 22%, var(--ui-surface-card));
+  --ui-primary-ink: var(--ui-brand-primary);
+  --ui-accent-ink: #4f5d8a;
+  --ui-good: #146c43;
+  --ui-warn: #8a5300;
+  --ui-bad: #b42318;
+  --ui-good-bg: color-mix(in srgb, #22c55e 14%, var(--ui-surface-card));
+  --ui-warn-bg: color-mix(in srgb, #fbbf24 16%, var(--ui-surface-card));
+  --ui-bad-bg: color-mix(in srgb, #ef4444 12%, var(--ui-surface-card));
+  --ui-shadow: 0 10px 30px -14px color-mix(in srgb, var(--ui-brand-primary) 45%, transparent);
+
+  --ui-font-display: system-ui, sans-serif;
+  --ui-font-body: system-ui, sans-serif;
+}
+
+/* dark mode: the same brand on dark surfaces; inks recomputed for the dark card */
+.dark {
+  --ui-surface-page: color-mix(in srgb, var(--ui-brand-primary) 5%, var(--ui-dark-page));
+  --ui-surface-card: var(--ui-dark-card);
+  --ui-surface-sunken: var(--ui-dark-raised);
+  --ui-line: var(--ui-dark-line);
+  --ui-line-strong: var(--ui-dark-line-strong);
+  --ui-ink: #e8edf5;
+  --ui-ink-soft: #c3ccd9;
+  --ui-ink-muted: #a7b2c4;
+  --ui-tint-primary: color-mix(in srgb, var(--ui-brand-primary) 18%, var(--ui-surface-card));
+  --ui-tint-accent: color-mix(in srgb, var(--ui-brand-accent) 28%, var(--ui-surface-card));
+  --ui-primary-ink: var(--color-brand-light);
+  --ui-accent-ink: #e0e7ff;
+  --ui-good: #4ade80;
+  --ui-warn: #fbbf24;
+  /* the platform's staff-tokens.css lift: reads 5.8:1 on its own tint */
+  --ui-bad: #fca5a5;
+  --ui-good-bg: color-mix(in srgb, #22c55e 18%, var(--ui-surface-card));
+  --ui-warn-bg: color-mix(in srgb, #fbbf24 20%, var(--ui-surface-card));
+  --ui-bad-bg: color-mix(in srgb, #ef4444 18%, var(--ui-surface-card));
+  --ui-shadow: 0 10px 30px -16px rgb(0 0 0 / 0.6);
+}

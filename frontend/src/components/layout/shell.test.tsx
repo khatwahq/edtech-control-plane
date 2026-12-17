@@ -1,8 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { meWith } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
+
+import { pageContext } from "./navigation";
 
 describe("app shell", () => {
   it("collapses the sidebar to icons, keeping every link's name, without browser storage", async () => {
@@ -16,7 +18,7 @@ describe("app shell", () => {
     expect(within(nav).getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/audit");
     // Each collapsed link keeps its own row styling (a tooltip trigger once turned the class function into text).
     for (const link of within(nav).getAllByRole("link")) {
-      expect(link.className).toMatch(/\bpy-3\b/);
+      expect(link.className).toMatch(/\bh-1[01]\b/);
       expect(link.className).not.toContain("=>");
     }
     expect(setItem).not.toHaveBeenCalled();
@@ -97,5 +99,77 @@ describe("app shell", () => {
     await user.click(await screen.findByRole("button", { name: "User menu: Op Erator" }));
     expect(await screen.findByRole("menuitem", { name: "My account and security" })).toHaveAttribute("href", "/account");
     expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("has a skip link that moves focus to the page area", async () => {
+    const user = userEvent.setup();
+    renderApp("/account", meWith());
+    const skip = await screen.findByRole("link", { name: "Skip to content" });
+    await user.click(skip);
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
+  it("names the current page's place in the header", async () => {
+    renderApp("/account", meWith("clients.view"));
+    expect(await screen.findByTestId("page-context")).toHaveTextContent("My account");
+  });
+
+  it("opens the menu in a drawer below md, with the same links, and closes it on Escape and on a link", async () => {
+    const user = userEvent.setup();
+    renderApp("/account", meWith("clients.view"));
+    await user.click(await screen.findByRole("button", { name: "Open menu" }));
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    expect(within(drawer).getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/clients");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Menu" })).getByRole("link", { name: "Clients" }));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+  });
+
+  it("switches dark mode from the header on <html>, for the visit only, without browser storage", async () => {
+    const user = userEvent.setup();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    renderApp("/account", meWith());
+    const toggle = await screen.findByRole("button", { name: "Dark mode" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(document.documentElement).not.toHaveClass("dark");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(document.documentElement).toHaveClass("dark");
+    await user.click(toggle);
+    expect(document.documentElement).not.toHaveClass("dark");
+    await user.click(toggle);
+    cleanup();
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("starts dark when the system asks for it", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-color-scheme: dark"), media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    renderApp("/account", meWith());
+    expect(await screen.findByRole("button", { name: "Dark mode" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.documentElement).toHaveClass("dark");
+  });
+});
+
+describe("pageContext", () => {
+  it.each([
+    ["/", undefined, "Overview"],
+    ["/clients", "Operations", "Clients"],
+    ["/clients/12", "Operations", "Clients"],
+    ["/crm/leads/5", "Business", "Leads"],
+    ["/crm/follow-ups", "Business", "My follow-ups"],
+    ["/finance/contracts/7", "Finance", "Contracts"],
+    ["/audit", "Admin", "Audit log"],
+    ["/account", undefined, "My account"],
+  ])("%s is %s / %s", (path, group, label) => {
+    expect(pageContext(path)).toEqual(group ? { group, label } : { label });
+  });
+
+  it("is nothing for an address outside the menu", () => {
+    expect(pageContext("/nowhere")).toBeNull();
   });
 });

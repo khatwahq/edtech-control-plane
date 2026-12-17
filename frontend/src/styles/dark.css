@@ -1,0 +1,215 @@
+/*
+ * Dark mode for the pages that were drawn before it existed (UI v2, step 1). The shell puts `dark` on <html> while the
+ * panel is open in the staff member's dark choice (components/layout/AppShell.tsx), and every rule here sits under it.
+ * Nothing in a page is edited: the CRM palette's pale ramps (gray, and the tinted notice backgrounds) are re-pointed
+ * at the dark surfaces, and the text-* and bg-white classes the pages use are given their dark counterparts.
+ * The values are tokens (styles/tokens.css) and the palette's own shades; styles/tokens.contrast.test.ts measures
+ * them. Best effort: the PR lists the pages that still look wrong.
+ */
+.dark {
+  color-scheme: dark;
+
+  /* the shadcn variables the CRM components read (hsl triplets: styles/tokens.css gives the same surfaces as hex) */
+  --background: 221 28% 22%;
+  --card: 221 28% 22%;
+  --popover: 221 28% 22%;
+  --secondary: 221 25% 26%;
+  --muted: 221 25% 26%;
+  --muted-foreground: 217 18% 72%;
+  --border: 219 23% 33%;
+  --input: 219 20% 42%;
+
+  /* single-colour tokens of index.css that are light-only */
+  --color-ink: var(--ui-ink);
+  --color-brand-soft: var(--ui-tint-primary);
+  --color-tabs-surface: var(--ui-surface-sunken);
+
+  /* the pale ramp: surfaces and rules, from the page's dark card up */
+  --color-gray-50: var(--ui-surface-sunken);
+  --color-gray-100: var(--ui-surface-sunken);
+  --color-gray-200: var(--ui-line);
+  --color-gray-300: var(--ui-line-strong);
+  --color-slate-50: var(--ui-surface-sunken);
+  --color-slate-100: var(--ui-surface-sunken);
+  --color-slate-200: var(--ui-line);
+  --color-slate-300: var(--ui-line-strong);
+  --color-zinc-50: var(--ui-surface-sunken);
+  --color-zinc-100: var(--ui-surface-sunken);
+  --color-zinc-200: var(--ui-line);
+  --color-zinc-300: var(--ui-line-strong);
+  --color-neutral-50: var(--ui-surface-sunken);
+  --color-neutral-100: var(--ui-surface-sunken);
+  --color-neutral-200: var(--ui-line);
+  --color-neutral-300: var(--ui-line-strong);
+
+  --color-red-50: color-mix(in srgb, var(--color-red-500) 14%, var(--ui-surface-card));
+  --color-red-100: color-mix(in srgb, var(--color-red-500) 20%, var(--ui-surface-card));
+  --color-red-200: color-mix(in srgb, var(--color-red-500) 34%, var(--ui-surface-card));
+  --color-orange-50: color-mix(in srgb, var(--color-orange-500) 14%, var(--ui-surface-card));
+  --color-orange-100: color-mix(in srgb, var(--color-orange-500) 20%, var(--ui-surface-card));
+  --color-orange-200: color-mix(in srgb, var(--color-orange-500) 34%, var(--ui-surface-card));
+  --color-amber-50: color-mix(in srgb, var(--color-amber-500) 14%, var(--ui-surface-card));
+  --color-amber-100: color-mix(in srgb, var(--color-amber-500) 20%, var(--ui-surface-card));
+  --color-amber-200: color-mix(in srgb, var(--color-amber-500) 34%, var(--ui-surface-card));
+  --color-yellow-50: color-mix(in srgb, var(--color-yellow-500) 14%, var(--ui-surface-card));
+  --color-yellow-100: color-mix(in srgb, var(--color-yellow-500) 20%, var(--ui-surface-card));
+  --color-yellow-200: color-mix(in srgb, var(--color-yellow-500) 34%, var(--ui-surface-card));
+  --color-green-50: color-mix(in srgb, var(--color-green-500) 14%, var(--ui-surface-card));
+  --color-green-100: color-mix(in srgb, var(--color-green-500) 20%, var(--ui-surface-card));
+  --color-green-200: color-mix(in srgb, var(--color-green-500) 34%, var(--ui-surface-card));
+  --color-emerald-50: color-mix(in srgb, var(--color-emerald-500) 14%, var(--ui-surface-card));
+  --color-emerald-100: color-mix(in srgb, var(--color-emerald-500) 20%, var(--ui-surface-card));
+  --color-emerald-200: color-mix(in srgb, var(--color-emerald-500) 34%, var(--ui-surface-card));
+  --color-teal-50: color-mix(in srgb, var(--color-teal-500) 14%, var(--ui-surface-card));
+  --color-teal-100: color-mix(in srgb, var(--color-teal-500) 20%, var(--ui-surface-card));
+  --color-teal-200: color-mix(in srgb, var(--color-teal-500) 34%, var(--ui-surface-card));
+  --color-cyan-50: color-mix(in srgb, var(--color-cyan-500) 14%, var(--ui-surface-card));
+  --color-cyan-100: color-mix(in srgb, var(--color-cyan-500) 20%, var(--ui-surface-card));
+  --color-cyan-200: color-mix(in srgb, var(--color-cyan-500) 34%, var(--ui-surface-card));
+  --color-sky-50: color-mix(in srgb, var(--color-sky-500) 14%, var(--ui-surface-card));
+  --color-sky-100: color-mix(in srgb, var(--color-sky-500) 20%, var(--ui-surface-card));
+  --color-sky-200: color-mix(in srgb, var(--color-sky-500) 34%, var(--ui-surface-card));
+  --color-blue-50: color-mix(in srgb, var(--color-blue-500) 14%, var(--ui-surface-card));
+  --color-blue-100: color-mix(in srgb, var(--color-blue-500) 20%, var(--ui-surface-card));
+  --color-blue-200: color-mix(in srgb, var(--color-blue-500) 34%, var(--ui-surface-card));
+  --color-indigo-50: color-mix(in srgb, var(--color-indigo-500) 14%, var(--ui-surface-card));
+  --color-indigo-100: color-mix(in srgb, var(--color-indigo-500) 20%, var(--ui-surface-card));
+  --color-indigo-200: color-mix(in srgb, var(--color-indigo-500) 34%, var(--ui-surface-card));
+  --color-violet-50: color-mix(in srgb, var(--color-violet-500) 14%, var(--ui-surface-card));
+  --color-violet-100: color-mix(in srgb, var(--color-violet-500) 20%, var(--ui-surface-card));
+  --color-violet-200: color-mix(in srgb, var(--color-violet-500) 34%, var(--ui-surface-card));
+  --color-purple-50: color-mix(in srgb, var(--color-purple-500) 14%, var(--ui-surface-card));
+  --color-purple-100: color-mix(in srgb, var(--color-purple-500) 20%, var(--ui-surface-card));
+  --color-purple-200: color-mix(in srgb, var(--color-purple-500) 34%, var(--ui-surface-card));
+  --color-pink-50: color-mix(in srgb, var(--color-pink-500) 14%, var(--ui-surface-card));
+  --color-pink-100: color-mix(in srgb, var(--color-pink-500) 20%, var(--ui-surface-card));
+  --color-pink-200: color-mix(in srgb, var(--color-pink-500) 34%, var(--ui-surface-card));
+  --color-rose-50: color-mix(in srgb, var(--color-rose-500) 14%, var(--ui-surface-card));
+  --color-rose-100: color-mix(in srgb, var(--color-rose-500) 20%, var(--ui-surface-card));
+  --color-rose-200: color-mix(in srgb, var(--color-rose-500) 34%, var(--ui-surface-card));
+}
+
+.dark body { background-color: var(--ui-surface-page); }
+.dark .bg-white { background-color: var(--ui-surface-card); }
+.dark .bg-yellow_card_soft { background-color: color-mix(in srgb, var(--color-yellow_card) 18%, var(--ui-surface-card)); }
+.dark .bg-red_card_soft { background-color: color-mix(in srgb, var(--color-red_card) 18%, var(--ui-surface-card)); }
+.dark .bg-green_card_soft { background-color: color-mix(in srgb, var(--color-green_card) 18%, var(--ui-surface-card)); }
+.dark .bg-tabs-surface { background-color: var(--ui-surface-sunken); }
+.dark .bg-gray-900 { background-color: var(--ui-surface-sunken); }
+.dark .border-white { border-color: var(--ui-surface-card); }
+.dark .text-primary,
+.dark .hover\:text-primary:hover { color: var(--ui-primary-ink); }
+.dark .text-ink,
+.dark .text-primaryColor { color: var(--ui-ink); }
+.dark .text-black { color: var(--ui-ink); }
+
+.dark .text-gray-400 { color: var(--ui-ink-muted); }
+.dark .text-slate-400 { color: var(--ui-ink-muted); }
+.dark .text-zinc-400 { color: var(--ui-ink-muted); }
+.dark .text-neutral-400 { color: var(--ui-ink-muted); }
+.dark .text-gray-500 { color: var(--ui-ink-muted); }
+.dark .text-slate-500 { color: var(--ui-ink-muted); }
+.dark .text-zinc-500 { color: var(--ui-ink-muted); }
+.dark .text-neutral-500 { color: var(--ui-ink-muted); }
+.dark .text-gray-600 { color: var(--ui-ink-soft); }
+.dark .text-slate-600 { color: var(--ui-ink-soft); }
+.dark .text-zinc-600 { color: var(--ui-ink-soft); }
+.dark .text-neutral-600 { color: var(--ui-ink-soft); }
+.dark .text-gray-700 { color: var(--ui-ink-soft); }
+.dark .text-slate-700 { color: var(--ui-ink-soft); }
+.dark .text-zinc-700 { color: var(--ui-ink-soft); }
+.dark .text-neutral-700 { color: var(--ui-ink-soft); }
+.dark .text-gray-800 { color: var(--ui-ink); }
+.dark .text-slate-800 { color: var(--ui-ink); }
+.dark .text-zinc-800 { color: var(--ui-ink); }
+.dark .text-neutral-800 { color: var(--ui-ink); }
+.dark .text-gray-900 { color: var(--ui-ink); }
+.dark .text-slate-900 { color: var(--ui-ink); }
+.dark .text-zinc-900 { color: var(--ui-ink); }
+.dark .text-neutral-900 { color: var(--ui-ink); }
+.dark .text-gray-950 { color: var(--ui-ink); }
+.dark .text-slate-950 { color: var(--ui-ink); }
+.dark .text-zinc-950 { color: var(--ui-ink); }
+.dark .text-neutral-950 { color: var(--ui-ink); }
+
+.dark .text-red-500 { color: var(--color-red-300); }
+.dark .text-red-600 { color: var(--color-red-300); }
+.dark .text-red-700 { color: var(--color-red-300); }
+.dark .text-red-800 { color: var(--color-red-300); }
+.dark .text-red-900 { color: var(--color-red-300); }
+.dark .text-orange-500 { color: var(--color-orange-300); }
+.dark .text-orange-600 { color: var(--color-orange-300); }
+.dark .text-orange-700 { color: var(--color-orange-300); }
+.dark .text-orange-800 { color: var(--color-orange-300); }
+.dark .text-orange-900 { color: var(--color-orange-300); }
+.dark .text-amber-500 { color: var(--color-amber-300); }
+.dark .text-amber-600 { color: var(--color-amber-300); }
+.dark .text-amber-700 { color: var(--color-amber-300); }
+.dark .text-amber-800 { color: var(--color-amber-300); }
+.dark .text-amber-900 { color: var(--color-amber-300); }
+.dark .text-yellow-500 { color: var(--color-yellow-300); }
+.dark .text-yellow-600 { color: var(--color-yellow-300); }
+.dark .text-yellow-700 { color: var(--color-yellow-300); }
+.dark .text-yellow-800 { color: var(--color-yellow-300); }
+.dark .text-yellow-900 { color: var(--color-yellow-300); }
+.dark .text-green-500 { color: var(--color-green-300); }
+.dark .text-green-600 { color: var(--color-green-300); }
+.dark .text-green-700 { color: var(--color-green-300); }
+.dark .text-green-800 { color: var(--color-green-300); }
+.dark .text-green-900 { color: var(--color-green-300); }
+.dark .text-emerald-500 { color: var(--color-emerald-300); }
+.dark .text-emerald-600 { color: var(--color-emerald-300); }
+.dark .text-emerald-700 { color: var(--color-emerald-300); }
+.dark .text-emerald-800 { color: var(--color-emerald-300); }
+.dark .text-emerald-900 { color: var(--color-emerald-300); }
+.dark .text-teal-500 { color: var(--color-teal-300); }
+.dark .text-teal-600 { color: var(--color-teal-300); }
+.dark .text-teal-700 { color: var(--color-teal-300); }
+.dark .text-teal-800 { color: var(--color-teal-300); }
+.dark .text-teal-900 { color: var(--color-teal-300); }
+.dark .text-cyan-500 { color: var(--color-cyan-300); }
+.dark .text-cyan-600 { color: var(--color-cyan-300); }
+.dark .text-cyan-700 { color: var(--color-cyan-300); }
+.dark .text-cyan-800 { color: var(--color-cyan-300); }
+.dark .text-cyan-900 { color: var(--color-cyan-300); }
+.dark .text-sky-500 { color: var(--color-sky-300); }
+.dark .text-sky-600 { color: var(--color-sky-300); }
+.dark .text-sky-700 { color: var(--color-sky-300); }
+.dark .text-sky-800 { color: var(--color-sky-300); }
+.dark .text-sky-900 { color: var(--color-sky-300); }
+.dark .text-blue-500 { color: var(--color-blue-300); }
+.dark .text-blue-600 { color: var(--color-blue-300); }
+.dark .text-blue-700 { color: var(--color-blue-300); }
+.dark .text-blue-800 { color: var(--color-blue-300); }
+.dark .text-blue-900 { color: var(--color-blue-300); }
+.dark .text-indigo-500 { color: var(--color-indigo-300); }
+.dark .text-indigo-600 { color: var(--color-indigo-300); }
+.dark .text-indigo-700 { color: var(--color-indigo-300); }
+.dark .text-indigo-800 { color: var(--color-indigo-300); }
+.dark .text-indigo-900 { color: var(--color-indigo-300); }
+.dark .text-violet-500 { color: var(--color-violet-300); }
+.dark .text-violet-600 { color: var(--color-violet-300); }
+.dark .text-violet-700 { color: var(--color-violet-300); }
+.dark .text-violet-800 { color: var(--color-violet-300); }
+.dark .text-violet-900 { color: var(--color-violet-300); }
+.dark .text-purple-500 { color: var(--color-purple-300); }
+.dark .text-purple-600 { color: var(--color-purple-300); }
+.dark .text-purple-700 { color: var(--color-purple-300); }
+.dark .text-purple-800 { color: var(--color-purple-300); }
+.dark .text-purple-900 { color: var(--color-purple-300); }
+.dark .text-pink-500 { color: var(--color-pink-300); }
+.dark .text-pink-600 { color: var(--color-pink-300); }
+.dark .text-pink-700 { color: var(--color-pink-300); }
+.dark .text-pink-800 { color: var(--color-pink-300); }
+.dark .text-pink-900 { color: var(--color-pink-300); }
+.dark .text-rose-500 { color: var(--color-rose-300); }
+.dark .text-rose-600 { color: var(--color-rose-300); }
+.dark .text-rose-700 { color: var(--color-rose-300); }
+.dark .text-rose-800 { color: var(--color-rose-300); }
+.dark .text-rose-900 { color: var(--color-rose-300); }
+
+/* a placeholder and the form field edges, as the pages draw them */
+.dark :where(input, textarea)::placeholder { color: var(--ui-ink-muted); }
+.dark ::-webkit-scrollbar-thumb { background: var(--ui-line-strong); }
+.dark .scroll-x-visible::-webkit-scrollbar-track { background: var(--ui-surface-sunken); }
+.dark .scroll-x-visible::-webkit-scrollbar-thumb { background: var(--ui-line-strong); border-color: var(--ui-surface-sunken); }
