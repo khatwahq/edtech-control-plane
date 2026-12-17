@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, duplicateReaders, rotationReaders, financeReaders, packageManagers,
+  alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, duplicateReaders, rotationReaders, financeReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -34,6 +34,7 @@ import { FxRatesPage } from "@/features/finance/FxRatesPage";
 import { RevenuePage } from "@/features/finance/RevenuePage";
 import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
+import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
 import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
@@ -44,7 +45,9 @@ import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
+import { DesignSheetPage } from "@/pages/DesignSheetPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { TodayPage } from "@/features/today/TodayPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { RouteErrorPage } from "@/pages/RouteErrorPage";
 
@@ -64,13 +67,19 @@ export const routes: RouteObject[] = [
             // Inside the shell: a page that throws shows the error page there, the sidebar and header stay.
             errorElement: <RouteErrorPage />,
             children: [
-              { index: true, element: <OverviewPage /> },
+              // the page after sign-in: the staff's daily work; the Overview stays one click away
+              { index: true, element: <TodayPage /> },
+              { path: "overview", element: <OverviewPage /> },
               { path: "account", element: <AccountPage /> },
+              // the v3 building blocks on one page, for reviewing both languages and both themes (no data, no permission)
+              { path: "design", element: <DesignSheetPage /> },
               { path: "account/security", element: <Navigate to="/account" replace /> },
               // Operations
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
               // a client's own path (an alert's link, PR F6): the Clients page with its sheet open
               { path: "clients/:clientId", element: <ClientLinkRedirect /> },
+              // a client's brand edit (W-2): clients.brand.edit, as the API asks
+              { path: "clients/:clientId/brand", element: <RequirePermission anyOf={brandEditors}><BrandEditPage /></RequirePermission> },
               // the onboarding wizard (W-1): clients.onboard, as the API asks
               { path: "onboarding", element: <RequirePermission anyOf={onboardReaders}><OnboardingListPage /></RequirePermission> },
               { path: "onboarding/:onboardingId", element: <RequirePermission anyOf={onboardReaders}><OnboardingPage /></RequirePermission> },

@@ -205,12 +205,23 @@ def test_after_the_commit_every_message_is_delivered_at_once(people, django_capt
     assert set(Notification.objects.values_list("state", flat=True)) == {"sent"}
 
 
-def test_the_message_texts_name_the_condition_and_link_to_the_panel(people, django_capture_on_commit_callbacks):
+def test_the_message_texts_name_the_condition_and_link_to_the_panel(
+    people, django_capture_on_commit_callbacks, settings
+):
+    settings.PUBLIC_BASE_URL = "https://panel.example.test"
     with django_capture_on_commit_callbacks(execute=True):
-        _open("warning")
+        alert = _open("warning")
     message = mail.outbox[0]
     assert message.subject == "[Control Plane] [WARNING] Server example-1 is down"
-    assert "Server example-1 is down" in message.body and message.body.rstrip().endswith("/alerts")
+    assert sorted(email for item in mail.outbox for email in item.to) == READERS
+    assert message.body == (
+        "An alert was opened.\n\nServer example-1 is down\n\n"
+        f"Kind: health.down\nOpened: {alert.opened_at:%Y-%m-%d %H:%M %Z}\n\n"
+        "See it in the panel: https://panel.example.test/alerts"
+    )
+    ((html, mime),) = message.alternatives
+    assert mime == "text/html" and ">ALERT</td>" in html
+    assert 'href="https://panel.example.test/alerts"' in html and ">See it in the panel <span" in html
 
 
 # --- concurrency ------------------------------------------------------------------------------------------------------

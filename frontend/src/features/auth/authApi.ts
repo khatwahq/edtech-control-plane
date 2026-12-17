@@ -104,6 +104,7 @@ export function sentence(text: string): string {
 /** Labels for the step-up purposes the server knows (accounts.services.STEP_UP_PURPOSES). */
 export const STEP_UP_LABELS: Record<string, string> = {
   "step_up.test": "Test the confirmation step",
+  "clients.brand_edit": "Send this brand change to the platform",
   "recovery_codes.regenerate": "Replace your recovery codes",
   "users.reset_totp": "Reset another user's authenticator",
   "rbac.dangerous_grant": "Grant a dangerous permission",
@@ -116,6 +117,7 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "features.manage": "Change a feature package, or the package a client is meant to have",
   "features.sign": "Sign a features file",
   "features.hold_cancel": "Cancel a held features file",
+  "features.suspend_approve": "Approve a held suspension now",
   "deploy.request": "Request a deployment of a release to a client's servers",
   "deploy.confirm": "Confirm a deployment after its dry-run",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",

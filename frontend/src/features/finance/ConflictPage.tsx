@@ -7,6 +7,7 @@ import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/crm/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -222,14 +223,8 @@ export function ConflictPage() {
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />Alerts
       </Link>
 
-      <div className="relative bg-gradient-to-r from-primary to-primary/10 rounded-[20px] h-32 flex justify-start items-center p-10 overflow-hidden">
-        <div>
-          <h1 className="text-3xl font-medium text-white">Resolve conflict</h1>
-          <p className="text-white/70 text-sm mt-1">
-            {data.client.name} — {formatMonth(data.period)} — version {data.report_version}
-          </p>
-        </div>
-      </div>
+      <PageHeader level={1} title="Resolve conflict"
+        subtitle={`${data.client.name} — ${formatMonth(data.period)} — version ${data.report_version}`} />
 
       <Card className="mt-6">
         <CardContent className="p-5">

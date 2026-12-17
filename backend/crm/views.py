@@ -82,6 +82,7 @@ from .models import (
     strip_days,
     tab_filter,
 )
+from .services import reader_key, visible_followups
 from .throttles import ContactThrottle
 
 SEARCH_MAX = 100
@@ -125,13 +126,6 @@ def _valid(serializer_class, request, *, partial: bool = False) -> dict:
     serializer = serializer_class(data=request.data, partial=partial)
     serializer.is_valid(raise_exception=True)
     return dict(serializer.validated_data)
-
-
-def reader_key(user) -> str:
-    """The CRM reader permission with the widest scope the user holds (``crm.view`` or ``crm.manage``): a prospect is
-    visible to whoever may view or manage it."""
-    held = rbac.effective_permissions(user)
-    return max(PROSPECT_READERS, key=lambda key: {ALL: 2}.get(held.get(key), 1 if key in held else 0))
 
 
 def visible(user):
@@ -694,14 +688,6 @@ class PipelineOrderView(_PipelineView):
 
 
 # --- activities and follow-ups (PR C2) --------------------------------------------------------------------------------
-
-
-def visible_followups(user, *, deleted: bool = False):
-    """Follow-ups of the prospects the caller may see (``own``: assigned to them), whoever their own assignee is. The
-    follow-ups of a deleted lead are left out of every list, count and reminder; only the lead's own page (gated by
-    ``crm.view_deleted``) asks for them with ``deleted=True``."""
-    rows = FollowUp.objects.for_user(user, reader_key(user)).select_related("prospect", "assignee")
-    return rows if deleted else rows.filter(prospect__deleted_at__isnull=True)
 
 
 def _followups(rows, request) -> list:

@@ -58,12 +58,18 @@ class LockOrderViolation(RuntimeError):
     """A row lock or row change after the audit head lock in the same transaction (DEVELOPMENT.md, "Lock order")."""
 
 
-def recorded(action: str, *, outcome: str = SUCCESS, **details) -> bool:
+def recorded(action: str, *, outcome: str = SUCCESS, by=None, between=None, **details) -> bool:
     """Whether the log holds an event of ``action`` with ``outcome`` whose details carry each of ``details`` (compared
-    as details are stored: a UUID as its text). A read only. The log is append-only for every database client of the
-    application (the triggers of migration 0002), so code that can rewrite other rows (``web``: T5) cannot take a
-    recorded event back, and a check made on one cannot be undone by rewriting those rows."""
+    as details are stored: a UUID as its text), done by the staff user whose id is ``by`` when it is given, and
+    appended within ``between`` (two datetimes, both included) when it is given. A read only. The log is append-only
+    for every database client of the application (the triggers of migration 0002), so code that can rewrite other rows
+    (``web``: T5) cannot take a recorded event back, and a check made on one cannot be undone by rewriting those
+    rows."""
     lookups = {f"details__{name}": _scalar(value) for name, value in details.items()}
+    if by is not None:
+        lookups["actor_id"] = by
+    if between is not None:
+        lookups["created_at__range"] = between
     # guard: unscoped-ok: a system check of the log for one recorded decision (no user, no listing)
     return AuditEvent.objects.filter(action=action, outcome=outcome, **lookups).exists()
 

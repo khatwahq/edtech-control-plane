@@ -60,12 +60,11 @@ describe("Servers page: gating", () => {
     expect(requestsOf(fetch).filter((line) => line.startsWith("GET /api/clients/?") || line === "GET /api/clients/")).toEqual([]);
   });
 
-  it("has the large page banner with the building image", async () => {
+  it("has the v3 page header: a 34 px title and no banner picture", async () => {
     renderApp("/servers", meWith("servers.view"), serve(SERVER));
-    const banner = (await screen.findByRole("heading", { name: "Servers", level: 2 })).closest("section");
-    expect(banner).not.toHaveAttribute("data-variant");
-    expect(banner).toHaveClass("h-32");
-    expect(banner!.querySelector("img")).not.toBeNull();
+    const title = await screen.findByRole("heading", { name: "Servers", level: 2 });
+    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
+    expect(title.closest("header")!.querySelector("img")).toBeNull();
   });
 });
 

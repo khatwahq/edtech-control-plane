@@ -3,6 +3,7 @@ import { NavLink, Outlet } from "react-router";
 import { settingsPages } from "@/components/layout/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { useMe } from "@/features/auth/useMe";
+import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 import { PageHeader } from "./PageHeader";
@@ -13,6 +14,7 @@ import { PageHeader } from "./PageHeader";
  */
 export function SettingsLayout() {
   const me = useMe();
+  const { t } = useT();
   const menuItems = settingsPages(me);
   // Someone with no Admin page gets the page's own "no access" answer, without an empty Settings frame around it.
   if (!menuItems.length) return <Outlet context={me} />;
@@ -46,7 +48,7 @@ export function SettingsLayout() {
                         }
                       >
                         <Icon className="w-4 h-4 flex-shrink-0" />
-                        <span className="truncate">{item.label}</span>
+                        <span className="truncate">{t(item.labelKey)}</span>
                       </NavLink>
                     );
                   })}

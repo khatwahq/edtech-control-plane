@@ -26,7 +26,18 @@ from fleet import validators
 from fleet.models import Client
 from tests.features import platform_verifier as platform
 from tests.features.conftest import events, make_client, sign_in
-from tests.features.test_signer import SIGN, A, B, confirmed_file, file_of, later, make_request, new_kek, verify
+from tests.features.test_signer import (
+    SIGN,
+    A,
+    B,
+    confirmed_file,
+    file_of,
+    later,
+    make_request,
+    new_kek,
+    session_of,
+    verify,
+)
 from tests.features.test_signer_vector import CLIENT, ENABLED, EXPIRES_AT, ISSUED_AT, VECTOR, VERSION, vector_key
 
 LINK = "https://chat.whatsapp.com/MadeUpInviteCode0000AB"  # made up
@@ -366,7 +377,7 @@ def test_repeated_link_edits_during_a_hold_notify_each_time_and_never_move_its_e
     original end with the link as it is then."""
     client, req = _held_suspension(suspender, LINK)
     started = req.hold_started_at
-    for minutes, value in ((10, OTHER), (20, None), (30, LINK), (40, OTHER)):
+    for minutes, value in ((3, OTHER), (6, None), (9, LINK), (12, OTHER)):  # inside the suspend's 15-minute hold
         later(monkeypatch, minutes)
         _store(client, value)
         assert signer.sign(req.pk) == "held"
@@ -382,21 +393,21 @@ def test_repeated_link_edits_during_a_hold_notify_each_time_and_never_move_its_e
         assert "MadeUp" not in text and "chat.whatsapp.com" not in text
     for event in events("features.hold_link_changed"):
         assert set(event.details) == {"request_id", "kind"}
-    later(monkeypatch, 61)  # the original end
+    later(monkeypatch, 16)  # the original end
     assert signer.sign(req.pk) == "signed"
     assert verify(file_of(req), client.slug).support_whatsapp_url == OTHER  # the latest link
     assert len(events("features.hold_started")) == 1
 
 
-def test_a_content_change_during_a_hold_still_restarts_it(suspender, key, monkeypatch):
-    """(b) Anything but the link, here the request's set rewritten by web, starts the hold again as before."""
+def test_a_content_change_during_a_hold_still_restarts_it(suspender, key, monkeypatch, clock):
+    """(b) Anything but the link, here the request's requester rewritten by web, starts the hold again as before.
+    (Rewritten into an un-suspend it would be signed at once, as any un-suspend is: owner, 17 Dec.)"""
     client, req = _held_suspension(suspender, LINK)
-    later(monkeypatch, 30)
-    SigningRequest.objects.filter(pk=req.pk).update(  # guard: unscoped-ok: test (another request kind)
-        kind="unsuspend"
-    )
-    Client.objects.filter(pk=client.pk).update(status=Client.Status.ACTIVE)  # guard: unscoped-ok: test
-    later(monkeypatch, 61)
+    later(monkeypatch, 8)
+    other = sign_in(clock, "other.suspender@example.test", {"clients.suspend": "all", "clients.view": "all"})
+    req.requested_by, req.step_up_session_ref = other.user, session_of(other.user).pk  # web rewrites the row (T5)
+    req.save(update_fields=["requested_by", "step_up_session_ref", "updated_at"])
+    later(monkeypatch, 16)
     assert signer.sign(req.pk) == "held"
     assert not FeatureFile.objects.filter(request=req).exists()  # guard: unscoped-ok: test
     signing.chain_sign_events()
@@ -409,7 +420,7 @@ def test_a_running_hold_without_a_link_and_without_a_link_seal_stays_valid(suspe
     signed at its end."""
     client, req = _held_suspension(suspender, None)
     SigningRequest.objects.filter(pk=req.pk).update(hold_link_seal="")  # guard: unscoped-ok: test (an older row)
-    later(monkeypatch, 61)
+    later(monkeypatch, 16)
     assert signer.sign(req.pk) == "signed"
     assert not _link_notices(client)
     assert len(SignEvent.objects.filter(action="features.hold_started")) == 1  # guard: unscoped-ok: test
