@@ -7,6 +7,9 @@ import { renderApp } from "@/test/renderApp";
 
 import { type Today, TODAY_REFRESH } from "./todayApi";
 
+// Wednesday 9 Dec 2026, 11:30 in Cairo (09:30 UTC): the clock the page reads
+const NOW = new Date("2026-12-09T09:30:00Z");
+
 const ME: Me = {
   id: "u1", email: "op@example.test", name: "Op Erator",
   permissions: { "crm.view": "own", "crm.manage": "own", "alerts.view": "all", "alerts.ack": "all", "finance.view": "all", "clients.onboard": "all" },
@@ -15,16 +18,26 @@ const SELLER: Me = { ...ME, permissions: { "crm.view": "own", "crm.manage": "own
 
 const FOLLOW_UP = {
   id: "f1", prospect: "p1", prospect_name: "Sample Prospect 1", kind: "call", title: "Call back about the demo",
-  due_on: "2026-12-07", due_time: "14:00:00", status: "overdue" as const, version: 2,
+  due_on: "2026-12-09", due_time: "11:00:00", status: "overdue" as const, version: 2,
 };
+const ALERT = { subject_type: "panel" as const, link: "", opened_at: "2026-12-09T07:00:00Z", times_seen: 1 };
 const FULL: Today = {
   sections: {
-    follow_ups: { count: 9, can_act: true, results: [FOLLOW_UP, { ...FOLLOW_UP, id: "f2", title: "Send the price list", prospect: "p2", prospect_name: "Sample Prospect 2", due_time: null, status: "due" as const }] },
-    alerts: {
-      count: 2, can_act: true, by_severity: { critical: 1, warning: 1, info: 0 },
+    follow_ups: {
+      count: 9, can_act: true,
       results: [
-        { id: "a1", severity: "critical", subject_type: "server", text: "Server web-1 is down.", link: "/fleet/servers/s1/status", opened_at: "2026-12-09T08:00:00Z", times_seen: 2, version: 4 },
-        { id: "a2", severity: "warning", subject_type: "panel", text: "Disk is filling up.", link: "", opened_at: "2026-12-09T07:00:00Z", times_seen: 1, version: 1 },
+        FOLLOW_UP,
+        { ...FOLLOW_UP, id: "f2", title: "Send the price list", prospect: "p2", prospect_name: "Sample Prospect 2", due_time: null, status: "due" as const, version: 5 },
+        { ...FOLLOW_UP, id: "f3", title: "Confirm the venue", prospect: "p3", prospect_name: "Sample Prospect 3", due_on: "2026-12-07", due_time: null, version: 1 },
+      ],
+    },
+    alerts: {
+      count: 4, can_act: true, by_severity: { critical: 1, warning: 2, info: 1 },
+      results: [
+        { ...ALERT, id: "a1", severity: "critical", subject_type: "server", text: "Server web-1 is down.", link: "/fleet/servers/s1/status", opened_at: "2026-12-09T08:00:00Z", version: 4 },
+        { ...ALERT, id: "a2", severity: "warning", text: "Disk is filling up.", version: 1 },
+        { ...ALERT, id: "a3", severity: "warning", text: "Disk is filling up.", version: 7 },
+        { ...ALERT, id: "a4", severity: "info", text: "A new release is out.", version: 1 },
       ],
     },
     invoices: {
@@ -36,7 +49,7 @@ const FULL: Today = {
     },
     onboardings: {
       count: 1, can_act: true,
-      results: [{ id: "o1", client: { id: "c3", name: "Client C", slug: "client-c" }, current_step: "Brand", steps_done: 0, steps_total: 10, updated_at: "2026-12-09T06:00:00Z" }],
+      results: [{ id: "o1", client: { id: "c3", name: "Client C", slug: "client-c" }, current_step: "Brand", steps_done: 3, steps_total: 10, updated_at: "2026-12-08T09:30:00Z" }],
     },
   },
 };
@@ -61,35 +74,144 @@ function open(today: Today | Response, me: Me = ME, extra?: Handler) {
 }
 
 const todayReads = (fetch: Parameters<typeof requestsOf>[0]) => requestsOf(fetch).filter((line) => line === "GET /api/today/");
-const section = async (name: string) => within(await screen.findByRole("region", { name: new RegExp(name) }));
+const list = async () => within(await screen.findByRole("list", { name: "Things that need you" }));
+const rowOf = async (text: string) => within((await list()).getByText(text).closest<HTMLElement>("[role=listitem]")!);
 
-describe("Today: the page and its sections", () => {
-  it("is the page at / and shows each section with its count and its rows", async () => {
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("Today: the header and the figures", () => {
+  it("is the page at /, with the date, a greeting by the hour and the lead naming how many things need you", async () => {
     const { router } = open(FULL);
-    expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeVisible();
+    await list();
+    expect(await screen.findByRole("heading", { name: "Good morning, Op", level: 1 })).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
-    expect((await section("My follow-ups")).getByLabelText("9 in total")).toBeVisible();
-    expect((await section("Open alerts")).getByLabelText("2 in total")).toBeVisible();
-    expect((await section("Overdue invoices")).getByLabelText("2 in total")).toBeVisible();
-    expect((await section("Onboardings in progress")).getByLabelText("1 in total")).toBeVisible();
-    expect((await section("My follow-ups")).getByText("Showing 2 of 9.")).toBeVisible();
+    expect(screen.getByText("Wed 9 Dec 2026")).toBeVisible();
+    // 9 follow-ups + 2 invoices + 4 alerts + 1 onboarding
+    expect(screen.getByText("16 things")).toHaveClass("font-medium", "text-t1");
+    expect(screen.getByText(/need you today\./)).toBeVisible();
   });
 
-  it("shows only the sections the server sent: a seller sees follow-ups and no invoice section", async () => {
+  it("shows one figure per section the person may see, with its subline", async () => {
+    open(FULL);
+    await list();
+    const strip = within(document.querySelector("dl")!);
+    expect(strip.getByText("Follow-ups due").parentElement).toHaveTextContent("9");
+    expect(strip.getByText("2 overdue")).toHaveClass("text-danger"); // f1 and f3 are overdue; the other 7 are beyond the list
+    expect(strip.getByText("Overdue invoices").parentElement).toHaveTextContent("2");
+    expect(strip.getByText("Oldest: 19 days")).toBeVisible();
+    expect(strip.getByText("Critical alerts").parentElement).toHaveTextContent("1");
+    expect(strip.getByText("4 open")).toHaveClass("text-danger");
+    expect(strip.getByText("In onboarding").parentElement).toHaveTextContent("1");
+    expect(strip.getByText("Latest: Client C")).toBeVisible();
+  });
+
+  it("shows only the figures and rows the server sent: a seller sees follow-ups alone", async () => {
     open({ sections: { follow_ups: FULL.sections.follow_ups! } }, SELLER);
-    await section("My follow-ups");
-    expect(screen.queryByRole("region", { name: /Overdue invoices/ })).toBeNull();
-    expect(screen.queryByRole("region", { name: /Open alerts/ })).toBeNull();
-    expect(screen.queryByRole("region", { name: /Onboardings/ })).toBeNull();
+    await list();
+    expect(screen.queryByText("Overdue invoices")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Alerts/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Money/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Onboard a client" })).toBeNull();
+  });
+});
+
+describe("Today: one prioritised list", () => {
+  it("mixes follow-ups, money, alerts and onboarding, urgent first, then by the time due", async () => {
+    open(FULL);
+    const rows = (await list()).getAllByRole("listitem");
+    const titles = rows.map((row) => within(row).getAllByText(/./)[1]!.textContent);
+    // danger: the follow-up from 7 Dec, the critical alert (10:00), today's 11:00 follow-up; warning: the invoices, then the grouped alert;
+    // neutral: today's follow-up with no time, the info alert, then the onboarding (no due time) last
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Confirm the venue"),
+      expect.stringContaining("Server web-1 is down."),
+      expect.stringContaining("Call back about the demo"),
+      expect.stringContaining("INV-2026-0003"),
+      expect.stringContaining("INV-2026-0004"),
+      expect.stringContaining("Disk is filling up."),
+      expect.stringContaining("Send the price list"),
+      expect.stringContaining("A new release is out."),
+      expect.stringContaining("Client C is waiting on Brand"),
+    ]);
+    expect(titles).toHaveLength(9);
   });
 
-  it("says each empty section in plain words", async () => {
+  it("gives each row its time, a dot named for its urgency, a kind tag and the meta line", async () => {
+    open(FULL);
+    const call = await rowOf("Call back about the demo");
+    expect(call.getByText("11:00")).toBeVisible();
+    expect(call.getByRole("img", { name: "Urgent" })).toBeVisible();
+    expect(call.getByText("Follow-up")).toBeVisible();
+    expect(call.getByText("Sample Prospect 1 · 30 min overdue")).toBeVisible();
+    const old = await rowOf("Confirm the venue");
+    expect(old.getByText("07/12")).toBeVisible();
+    expect(old.getByText("Sample Prospect 3 · 2 days overdue")).toBeVisible();
+    expect((await rowOf("Send the price list")).getByText("Sample Prospect 2 · Due today")).toBeVisible();
+    const alert = await rowOf("Server web-1 is down.");
+    expect(alert.getByText("10:00")).toBeVisible(); // 08:00 UTC is 10:00 in Cairo
+    expect(alert.getByText("Opened 1 h ago")).toBeVisible();
+    expect(alert.getByText("Alert")).toBeVisible();
+    const onboarding = await rowOf("Client C is waiting on Brand");
+    expect(onboarding.getByText("3 of 10 steps done · saved 1 day ago")).toBeVisible();
+  });
+
+  it("collapses alerts of the same kind and target into one row with a count", async () => {
+    open(FULL);
+    const rows = (await list()).getAllByText(/Disk is filling up\./);
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!.closest<HTMLElement>("[role=listitem]")!).getByText("×2")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Alerts/ })).toHaveTextContent("4"); // the count is the alerts, not the rows
+  });
+
+  it("keeps a hidden amount hidden and shows a shown one in mono", async () => {
+    open(FULL);
+    const first = await rowOf("INV-2026-0003");
+    expect(first.getByText("XXX 1,234.56").closest("bdi")).toHaveAttribute("dir", "ltr");
+    expect(first.getByText(/ · 19 days overdue$/)).toBeVisible();
+    const second = await rowOf("INV-2026-0004");
+    expect(second.getByText(/Amount hidden/)).toBeVisible();
+    expect(second.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/finance/contracts/c2?tab=invoices");
+  });
+
+  it("filters by kind with a count on each filter, and says so when a filter is empty", async () => {
+    const user = userEvent.setup();
+    open({ sections: { ...FULL.sections, alerts: { ...FULL.sections.alerts!, count: 0, results: [] } } });
+    await list();
+    const filters = within(screen.getByRole("group", { name: "Needs you" }));
+    expect(filters.getByRole("button", { name: /^All/ })).toHaveTextContent("12");
+    expect(filters.getByRole("button", { name: /^Follow-ups/ })).toHaveTextContent("9");
+    expect(filters.getByRole("button", { name: /^Money/ })).toHaveTextContent("2");
+    expect(filters.getByRole("button", { name: /^Onboarding/ })).toHaveTextContent("1");
+    await user.click(filters.getByRole("button", { name: /^Money/ }));
+    expect((await list()).getAllByRole("listitem")).toHaveLength(2);
+    expect(filters.getByRole("button", { name: /^Money/ })).toHaveAttribute("aria-pressed", "true");
+    await user.click(filters.getByRole("button", { name: /^Alerts/ }));
+    expect(screen.getByText("Nothing in this list.")).toBeVisible();
+  });
+
+  it("says how many are not shown and links to the full pages", async () => {
+    open(FULL);
+    await list();
+    expect(screen.getByText("6 more not shown")).toBeVisible();
+    expect(screen.getByRole("link", { name: "See all follow-ups" })).toHaveAttribute("href", "/crm/follow-ups");
+    expect(screen.queryByRole("link", { name: "See all onboardings" })).toBeNull(); // that section is complete
+  });
+
+  it("puts the alerts and the onboardings in the right rail, with the steps as segments", async () => {
+    open(FULL);
+    await list();
+    expect(document.querySelectorAll("[role=progressbar][aria-valuenow='3'][aria-valuemax='10']")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("href", "/alerts");
+  });
+});
+
+describe("Today: empty, loading and failing", () => {
+  it("says in plain words when nothing needs you", async () => {
     open(EMPTY);
-    expect((await section("My follow-ups")).getByText("Nothing due. Good.")).toBeVisible();
-    expect((await section("Open alerts")).getByText("No open alerts. Good.")).toBeVisible();
-    expect((await section("Overdue invoices")).getByText("Nothing overdue. Good.")).toBeVisible();
-    expect((await section("Onboardings in progress")).getByText("No onboarding in progress.")).toBeVisible();
-    expect(screen.queryByRole("link", { name: /See all/ })).toBeNull(); // no "see all" for nothing
+    expect(await screen.findByText("Nothing needs you right now.")).toBeVisible();
+    expect(screen.getByText("Nothing needs you right now")).toBeVisible();
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
   it("says so when the role has no section at all, and points to the overview", async () => {
@@ -98,55 +220,29 @@ describe("Today: the page and its sections", () => {
     expect(screen.getByRole("link", { name: "Open the overview" })).toHaveAttribute("href", "/overview");
   });
 
-  it("shows a loading state, then an error with Try again when the read fails", async () => {
+  it("shows a loading line, then an error with Try again when the read fails", async () => {
     let calls = 0;
     open(apiError(500, "server_error"), ME, async (_request, url) => {
       if (url.pathname !== "/api/today/") return undefined;
       await new Promise((resolve) => setTimeout(resolve, 50));
       return ++calls > 1 ? Response.json(FULL) : undefined;
     });
-    expect(await screen.findByLabelText("Loading")).toBeInTheDocument();
+    expect(await screen.findByText("Loading Today")).toBeInTheDocument();
     const user = userEvent.setup();
     expect(await screen.findByText("Could not load Today")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("region", { name: /My follow-ups/ })).toBeVisible();
+    expect(await screen.findByRole("list", { name: "Things that need you" })).toBeVisible();
   });
 
-  it("refreshes on focus and every minute, but not while the tab is hidden", () => {
+  it("makes one read, refreshes on focus and every minute, and not while the tab is hidden", async () => {
     expect(TODAY_REFRESH).toEqual({ refetchOnFocus: true, pollingInterval: 60_000, skipPollingIfUnfocused: true });
-  });
-
-  it("links each row to where it is handled and each section to its full page", async () => {
-    open(FULL);
-    const followUps = await section("My follow-ups");
-    expect(followUps.getByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/leads/p1");
-    expect(followUps.getByRole("link", { name: "See all follow-ups" })).toHaveAttribute("href", "/crm/follow-ups");
-    const alerts = await section("Open alerts");
-    expect(alerts.getByRole("link", { name: "Open where it is handled" })).toHaveAttribute("href", "/fleet/servers/s1/status");
-    expect(alerts.getByRole("link", { name: "See all alerts" })).toHaveAttribute("href", "/alerts");
-    const invoices = await section("Overdue invoices");
-    expect(invoices.getAllByRole("link", { name: "Open invoice" })[0]).toHaveAttribute("href", "/finance/contracts/c1?tab=invoices");
-    const onboardings = await section("Onboardings in progress");
-    expect(onboardings.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/onboarding/o1");
-    expect(onboardings.getByText(/Now: Brand · 0 of 10 steps done/)).toBeVisible();
+    const { fetch } = open(FULL);
+    await list();
+    expect(todayReads(fetch)).toHaveLength(1);
   });
 });
 
-describe("Today: invoices are read-only and keep a hidden amount hidden", () => {
-  it("shows number, client, amount and days overdue; a hidden total reads 'Amount hidden'", async () => {
-    open(FULL);
-    const invoices = await section("Overdue invoices");
-    const first = within(invoices.getByRole("listitem", { name: "INV-2026-0003, Client A" }));
-    expect(first.getByText("XXX 1,234.56")).toBeVisible();
-    expect(first.getByText("19 days overdue")).toBeVisible();
-    const second = within(invoices.getByRole("listitem", { name: "INV-2026-0004, Client B" }));
-    expect(second.getByText("Amount hidden")).toBeVisible();
-    expect(second.getByText("1 day overdue")).toBeVisible();
-    expect(invoices.queryByRole("button")).toBeNull(); // nothing to press: it is read-only here
-  });
-});
-
-describe("Today: inline actions use the existing endpoints and reload the page", () => {
+describe("Today: actions use the existing endpoints and reload the page", () => {
   it("Done sends the version shown to the follow-up endpoint, then the page reloads", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
@@ -155,7 +251,7 @@ describe("Today: inline actions use the existing endpoints and reload the page",
       bodies.push(await request.json());
       return Response.json({ ...FOLLOW_UP, status: "done" });
     });
-    const row = within(await screen.findByRole("listitem", { name: /Call back about the demo/ }));
+    const row = await rowOf("Call back about the demo");
     const before = todayReads(fetch).length;
     await user.click(row.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(bodies).toEqual([{ version: 2 }]));
@@ -165,99 +261,184 @@ describe("Today: inline actions use the existing endpoints and reload the page",
   it("a refused Done says why next to the row", async () => {
     const user = userEvent.setup();
     open(FULL, ME, (_request, url) => (url.pathname === "/api/crm/follow-ups/f1/complete/" ? apiError(409, "followup_closed") : undefined));
-    const row = within(await screen.findByRole("listitem", { name: /Call back about the demo/ }));
+    const row = await rowOf("Call back about the demo");
     await user.click(row.getByRole("button", { name: "Done" }));
-    expect(await row.findByText("This follow-up is already done or cancelled.")).toBeVisible();
+    expect(await row.findByRole("alert")).toHaveTextContent("This follow-up is already done or cancelled.");
   });
 
-  it("Reschedule opens the follow-up's own dialog and posts to the reschedule endpoint", async () => {
+  it("a stale Done says so in words, in the language in use", async () => {
+    const user = userEvent.setup();
+    open(FULL, ME, (_request, url) => (url.pathname === "/api/crm/follow-ups/f1/complete/" ? apiError(409, "stale_version") : undefined));
+    const row = await rowOf("Call back about the demo");
+    await user.click(row.getByRole("button", { name: "Done" }));
+    expect(await row.findByRole("alert")).toHaveTextContent("Someone else changed this follow-up. It has been reloaded: try again.");
+  });
+
+  it("Snooze 1 h moves the follow-up one hour later, Cairo time, on the version shown", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
-    const { fetch } = open(FULL, ME, async (request, url) => {
+    open(FULL, ME, async (request, url) => {
       if (url.pathname !== "/api/crm/follow-ups/f1/reschedule/") return undefined;
       bodies.push(await request.json());
       return Response.json(FOLLOW_UP);
     });
-    const row = within(await screen.findByRole("listitem", { name: /Call back about the demo/ }));
-    const before = todayReads(fetch).length;
-    await user.click(row.getByRole("button", { name: "Reschedule" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    await user.clear(dialog.getByLabelText("Due time"));
-    await user.type(dialog.getByLabelText("Due time"), "16:30");
-    await user.click(dialog.getByRole("button", { name: "Reschedule" }));
-    await waitFor(() => expect(bodies).toEqual([{ version: 2, due_on: "2026-12-07", due_time: "16:30" }]));
-    await waitFor(() => expect(todayReads(fetch).length).toBeGreaterThan(before));
+    await user.click((await rowOf("Call back about the demo")).getByRole("button", { name: "Snooze 1 h" }));
+    await waitFor(() => expect(bodies).toEqual([{ version: 2, due_on: "2026-12-09", due_time: "12:30" }]));
   });
 
-  it("Acknowledge sends the alert's version to its endpoint, then the page reloads", async () => {
+  it("Acknowledge on a group sends each alert's own version, then the page reloads", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
     const { fetch } = open(FULL, ME, async (request, url) => {
-      if (url.pathname !== "/api/alerts/a1/acknowledge/") return undefined;
-      bodies.push(await request.json());
+      const match = /^\/api\/alerts\/(a\d)\/acknowledge\/$/.exec(url.pathname);
+      if (!match) return undefined;
+      bodies.push([match[1], await request.json()]);
       return Response.json({});
     });
-    const row = within(await screen.findByRole("listitem", { name: "Server web-1 is down." }));
+    const row = await rowOf("Disk is filling up.");
     const before = todayReads(fetch).length;
     await user.click(row.getByRole("button", { name: "Acknowledge" }));
-    await waitFor(() => expect(bodies).toEqual([{ version: 4 }]));
+    await waitFor(() => expect(bodies).toEqual([["a2", { version: 1 }], ["a3", { version: 7 }]]));
     await waitFor(() => expect(todayReads(fetch).length).toBeGreaterThan(before));
   });
 
-  it("a stale Acknowledge says so in words next to the alert", async () => {
+  it("a refused Acknowledge says why next to the alert", async () => {
     const user = userEvent.setup();
     open(FULL, ME, (_request, url) => (url.pathname === "/api/alerts/a1/acknowledge/" ? apiError(409, "already_acknowledged") : undefined));
-    const row = within(await screen.findByRole("listitem", { name: "Server web-1 is down." }));
+    const row = await rowOf("Server web-1 is down.");
     await user.click(row.getByRole("button", { name: "Acknowledge" }));
     expect(await row.findByRole("alert")).toBeVisible();
   });
 
-  it("offers no action where the server says the person cannot act", async () => {
+  it("offers no write where the server says the person cannot act, only Open", async () => {
     open({ sections: { follow_ups: { ...FULL.sections.follow_ups!, can_act: false }, alerts: { ...FULL.sections.alerts!, can_act: false } } });
-    const followUps = await section("My follow-ups");
-    expect(followUps.queryByRole("button", { name: "Done" })).toBeNull();
-    expect(followUps.queryByRole("button", { name: "Reschedule" })).toBeNull();
-    expect((await section("Open alerts")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    const row = await rowOf("Call back about the demo");
+    expect(row.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(row.queryByRole("button", { name: "Snooze 1 h" })).toBeNull();
+    expect(row.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/crm/leads/p1");
+    expect((await rowOf("Server web-1 is down.")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  });
+
+  it("clicking a row opens where it is handled", async () => {
+    const user = userEvent.setup();
+    const { router } = open(FULL);
+    await user.click(await screen.findByText("Client C is waiting on Brand"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding/o1"));
   });
 });
 
 describe("Today: the keyboard", () => {
-  it("j and k move through the rows, in the order on screen, and Enter opens the row", async () => {
+  const selected = () => document.querySelector<HTMLElement>("[role=listitem][data-selected=true]");
+
+  it("j and k move the selection, never past either end, and Enter opens the row", async () => {
     const user = userEvent.setup();
     const { router } = open(FULL);
-    await section("My follow-ups");
-    const rows = screen.getAllByRole("listitem").filter((row) => row.hasAttribute("data-today-row"));
-    expect(rows).toHaveLength(7);
+    await list();
+    expect(selected()).toBeNull();
     await user.keyboard("j");
-    expect(rows[0]).toHaveFocus();
-    await user.keyboard("jj");
-    expect(rows[2]).toHaveFocus(); // the first alert: the next section
-    await user.keyboard("k");
-    expect(rows[1]).toHaveFocus();
-    await user.keyboard("k");
-    await user.keyboard("k");
-    expect(rows[0]).toHaveFocus(); // never past the first
+    expect(selected()).toHaveTextContent("Confirm the venue");
+    await user.keyboard("j");
+    expect(selected()).toHaveTextContent("Server web-1 is down.");
+    await user.keyboard("kkkk");
+    expect(selected()).toHaveTextContent("Confirm the venue");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads/p1"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads/p3"));
   });
 
-  it("ignores j and k while typing in a field", async () => {
+  it("shows the key of each action beside its button on the selected row only", async () => {
     const user = userEvent.setup();
     open(FULL);
-    await user.click((await screen.findAllByRole("button", { name: "Reschedule" }))[0]!);
-    const time = await screen.findByLabelText("Due time");
-    await user.click(time);
+    await list();
+    expect(document.querySelectorAll("main kbd")).toHaveLength(3); // the J, K and Enter of the footer
     await user.keyboard("j");
-    expect(time).toHaveFocus();
+    const row = within(selected()!);
+    expect(row.getByText("D").tagName).toBe("KBD");
+    expect(row.getByText("S").tagName).toBe("KBD");
+    expect(row.getByText("O").tagName).toBe("KBD");
+    await user.keyboard("j"); // the alert: Acknowledge and Open
+    expect(within(selected()!).getByText("A").tagName).toBe("KBD");
+    expect(within(selected()!).queryByText("D")).toBeNull();
   });
 
-  it("every row is in the tab order and the rows show the panel's focus ring", async () => {
+  it("D completes the selected follow-up, S snoozes it, A acknowledges the selected alert, O opens the row", async () => {
+    const user = userEvent.setup();
+    const posts: string[] = [];
+    const { router } = open(FULL, ME, async (request, url) => {
+      if (request.method !== "POST") return undefined;
+      posts.push(`${url.pathname} ${JSON.stringify(await request.json())}`);
+      return Response.json({});
+    });
+    await list();
+    await user.keyboard("jd");
+    await waitFor(() => expect(posts).toEqual(['/api/crm/follow-ups/f3/complete/ {"version":1}']));
+    await user.keyboard("s");
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toBe('/api/crm/follow-ups/f3/reschedule/ {"version":1,"due_on":"2026-12-09","due_time":"12:30"}');
+    await user.keyboard("j"); // the critical alert
+    await user.keyboard("a");
+    await waitFor(() => expect(posts[2]).toBe('/api/alerts/a1/acknowledge/ {"version":4}'));
+    await user.keyboard("o");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/fleet/servers/s1/status"));
+  });
+
+  it("a letter that is not an action of the selected row does nothing (D on an alert)", async () => {
+    const user = userEvent.setup();
+    const { fetch } = open(FULL);
+    await list();
+    await user.keyboard("jjd");
+    expect(requestsOf(fetch).filter((line) => line.startsWith("POST"))).toEqual([]);
+  });
+
+  it("does nothing while typing in a field, with a modifier held, or with no row selected", async () => {
+    const user = userEvent.setup();
+    const { fetch } = open(FULL);
+    await list();
+    await user.keyboard("d"); // no row selected
+    await user.keyboard("j");
+    const input = document.body.appendChild(document.createElement("input"));
+    input.focus();
+    await user.keyboard("djk");
+    expect(input).toHaveValue("djk");
+    expect(document.querySelector("[data-selected=true]")).toHaveTextContent("Confirm the venue"); // j in the field did not move it
+    input.remove();
+    await user.keyboard("{Control>}d{/Control}");
+    expect(requestsOf(fetch).filter((line) => line.startsWith("POST"))).toEqual([]);
+  });
+
+  it("moving over a row with the mouse selects it, and a filter clears the selection", async () => {
+    const user = userEvent.setup();
     open(FULL);
-    await section("My follow-ups");
-    for (const row of screen.getAllByRole("listitem").filter((item) => item.hasAttribute("data-today-row"))) {
-      expect(row).toHaveAttribute("tabindex", "0");
-      expect(row.className).toContain("focus-visible:ring-2");
-    }
+    await list();
+    await user.hover(screen.getByText("Send the price list"));
+    expect(document.querySelector("[data-selected=true]")).toHaveTextContent("Send the price list");
+    await user.click(screen.getByRole("button", { name: /^Money/ }));
+    expect(document.querySelector("[data-selected=true]")).toBeNull();
+  });
+
+  it("keeps nothing in the browser's storage", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const user = userEvent.setup();
+    open(FULL);
+    await list();
+    await user.keyboard("jj");
+    expect(setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe("Today: Arabic", () => {
+  it("reads right to left with the page's own words, Western digits and the numbers in mono", async () => {
+    open(FULL, { ...ME, language: "ar" });
+    await screen.findByRole("list", { name: "الأمور التي بانتظارك" });
+    expect(await screen.findByRole("heading", { name: "صباح الخير، Op", level: 1 })).toBeVisible();
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(screen.getByText("الأربعاء، 9 ديسمبر 2026")).toBeVisible();
+    expect(screen.getByText("16 أمرًا")).toBeVisible();
+    const rows = (await screen.findByRole("list", { name: "الأمور التي بانتظارك" })).querySelectorAll("[role=listitem]");
+    expect(rows).toHaveLength(9);
+    expect(within(rows[2] as HTMLElement).getByText("Sample Prospect 1 · متأخرة منذ 30 دقيقة")).toBeVisible();
+    expect(within(rows[2] as HTMLElement).getByText("11:00").tagName).toBe("BDI");
+    expect(screen.getByRole("button", { name: /^المتابعات/ })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/[٠-٩]/);
   });
 });
 

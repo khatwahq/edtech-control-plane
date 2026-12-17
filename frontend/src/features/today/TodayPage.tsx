@@ -1,290 +1,325 @@
-import { AlertTriangle, ArrowRight, CalendarClock, ClipboardList, Receipt, Sun } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { Kbd } from "@/components/ds/Kbd";
+import { KpiStrip, type Kpi } from "@/components/ds/KpiStrip";
+import { ListRow, ListRows } from "@/components/ds/ListRow";
+import { Num } from "@/components/ds/Num";
+import { SectionHeader } from "@/components/ds/SectionHeader";
+import { isTypingTarget, useListKeys } from "@/components/ds/useListKeys";
+import { PageHeader } from "@/components/crm/PageHeader";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import { FormError } from "@/components/ui/field";
-import { QueryError } from "@/components/ui/query-error";
-import { SeverityBadge } from "@/components/ui/severity-badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { RelativeTime } from "@/components/ui/when";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { useAcknowledgeAlertMutation } from "@/features/alerts/alertsApi";
+import { useMe } from "@/features/auth/useMe";
+import { hasPermission } from "@/features/auth/permissions";
 import { crmErrorText, isStale } from "@/features/crm/codes";
-import { useCompleteFollowUpMutation } from "@/features/crm/crmApi";
-import { RescheduleDialog } from "@/features/crm/FollowUpActions";
-import { shortTime } from "@/features/crm/format";
-import { FollowUpStatusPill } from "@/features/crm/look";
+import { useCompleteFollowUpMutation, useRescheduleFollowUpMutation } from "@/features/crm/crmApi";
 import { formatMinor } from "@/features/finance/format";
-import { cairoToday, formatDay, formatRelativeDay } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { cairoPlusHour, cairoToday, formatClock, formatLongDay } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
-import {
-  type Section, type TodayAlert, type TodayFollowUp, type TodayInvoice, type TodayOnboarding, TODAY_REFRESH, useGetTodayQuery,
-} from "./todayApi";
+import { buildItems, type Filter, type Item, listed, type Kind, totals } from "./model";
+import { TodayRail } from "./TodayRail";
+import { TODAY_REFRESH, useGetTodayQuery } from "./todayApi";
+import { days, duration, emphasised, greetingKey } from "./text";
 
-const ROW = "[data-today-row]";
-const FOCUS = "rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+const FILTERS = [
+  { key: "all", label: "today.filter.all" },
+  { key: "followUp", label: "today.filter.followUps" },
+  { key: "money", label: "today.filter.money" },
+  { key: "alert", label: "today.filter.alerts" },
+  { key: "onboarding", label: "today.filter.onboarding" },
+] as const;
 
-/** A key press that belongs to the page's shortcuts only: not in a field, not in a dialog, not with a modifier. */
-function isPageKey(event: KeyboardEvent): boolean {
-  if (event.metaKey || event.ctrlKey || event.altKey) return false;
-  const target = event.target;
-  if (!(target instanceof HTMLElement)) return true;
-  if (target.isContentEditable || target.closest("input, textarea, select, [role=dialog], [role=alertdialog], [role=menu]")) return false;
-  return true;
+const SEE_ALL = {
+  followUp: { to: "/crm/follow-ups", label: "today.seeAll.followUps" },
+  money: { to: "/finance/contracts", label: "today.seeAll.money" },
+  alert: { to: "/alerts", label: "today.seeAll.alerts" },
+  onboarding: { to: "/onboarding", label: "today.seeAll.onboarding" },
+} as const;
+
+const TAG = { followUp: "today.tag.followUp", money: "today.tag.money", alert: "today.tag.alert", onboarding: "today.tag.onboarding" } as const;
+
+const STATUS_LABEL = { danger: "today.status.danger", warning: "today.status.warning", success: "today.status.neutral", neutral: "today.status.neutral" } as const;
+
+type Action = "done" | "snooze" | "acknowledge" | "open";
+
+/** The letter of each action: shown as a key hint on the selected row and pressed to run it. */
+const KEY_OF: Record<Action, string> = { done: "d", snooze: "s", acknowledge: "a", open: "o" };
+
+const LABEL = {
+  done: "today.action.done", snooze: "today.action.snooze", acknowledge: "today.action.acknowledge", open: "today.action.open",
+} as const;
+
+/** The actions of a row, the person's permissions applied (the server decides again on every write). */
+function actionsOf(item: Item, canAct: Record<Kind, boolean>): Action[] {
+  if (item.kind === "followUp") return canAct.followUp ? ["done", "snooze", "open"] : ["open"];
+  if (item.kind === "alert") return canAct.alert ? ["acknowledge", "open"] : ["open"];
+  return ["open"];
+}
+
+function withoutKey<V>(record: Record<string, V>, key: string): Record<string, V> {
+  return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+}
+
+function Joined({ parts }: { parts: ReactNode[] }) {
+  return <>{parts.map((part, index) => <Fragment key={index}>{index > 0 ? " · " : ""}{part}</Fragment>)}</>;
 }
 
 /**
- * j and k move through the rows of every section, in the order on screen; Enter on a row opens it (its main link).
- * Rows are in the tab order (each is focusable) and show the panel's focus ring.
+ * Today (`/`, the page after sign-in): the staff's daily home. ONE prioritised "Needs you" list mixes the follow-ups due,
+ * the overdue invoices, the open alerts (alerts of one kind and target are one row with a count) and the onboardings in
+ * progress, the most urgent first. J and K move, Enter opens, and D, S, A and O run the row's actions; the buttons are
+ * there for the mouse and the touch. One request (`GET /api/today/`) feeds the whole page, the right rail included.
  */
-function useRowKeys(root: React.RefObject<HTMLElement | null>) {
+export function TodayPage() {
+  const { t, tc, language } = useT();
+  const me = useMe();
+  const navigate = useNavigate();
+  const today = useGetTodayQuery(undefined, TODAY_REFRESH);
+  const sections = today.currentData?.sections;
+  const [filter, setFilter] = useState<Filter>("all");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [complete] = useCompleteFollowUpMutation();
+  const [reschedule] = useRescheduleFollowUpMutation();
+  const [acknowledge] = useAcknowledgeAlertMutation();
+
+  const now = new Date();
+  const all = sections ? buildItems(sections, now) : [];
+  const shown = filter === "all" ? all : all.filter((item) => item.kind === filter);
+  const canAct: Record<Kind, boolean> = {
+    followUp: sections?.follow_ups?.can_act ?? false,
+    money: false,
+    alert: sections?.alerts?.can_act ?? false,
+    onboarding: sections?.onboardings?.can_act ?? false,
+  };
+
+  const openItem = useCallback((index: number) => { const item = shown[index]; if (item) void navigate(item.open); }, [shown, navigate]);
+  const { active, setActive, rowProps } = useListKeys({ count: shown.length, onOpen: openItem });
+
+  // a list that got shorter (a row done, a filter changed) never leaves the selection past its end
+  useEffect(() => { if (active >= shown.length) setActive(shown.length - 1); }, [active, shown.length, setActive]);
+
+  async function run(item: Item, action: Action) {
+    if (action === "open") { void navigate(item.open); return; }
+    if (busy[item.key]) return;
+    setBusy((current) => ({ ...current, [item.key]: true }));
+    setErrors((current) => withoutKey(current, item.key));
+    let error: string | null = null;
+    if (item.kind === "followUp") {
+      const { id, version } = item.row;
+      const result = action === "done" ? await complete({ id, version }) : await reschedule({ id, version, ...cairoPlusHour() });
+      if (result.error) error = isStale(result.error) ? t("today.stale") : crmErrorText(result.error);
+      else toast.success(t(action === "done" ? "today.done" : "today.snoozed"));
+    } else if (item.kind === "alert") {
+      // a group is acknowledged one alert after the other, and stops at the first one that is refused
+      for (const alert of item.rows) {
+        const result = await acknowledge({ id: alert.id, version: alert.version });
+        if (result.error) { error = describeApiError(result.error); break; }
+      }
+      if (!error) toast.success(t("today.acknowledged"));
+    }
+    setBusy((current) => withoutKey(current, item.key));
+    if (error) setErrors((current) => ({ ...current, [item.key]: error }));
+  }
+
+  // the single letters run the selected row's actions; never while typing, in a dialog or with a modifier held
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (!isPageKey(event) || !root.current) return;
-      const rows = Array.from(root.current.querySelectorAll<HTMLElement>(ROW));
-      if (event.key === "j" || event.key === "k") {
-        if (rows.length === 0) return;
-        event.preventDefault();
-        const at = rows.findIndex((row) => row === document.activeElement || row.contains(document.activeElement));
-        const next = event.key === "j" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at < 0 ? 0 : at - 1);
-        const row = rows[next]!;
-        row.focus();
-        row.scrollIntoView?.({ block: "nearest" });
-      } else if (event.key === "Enter" && document.activeElement instanceof HTMLElement && document.activeElement.matches(ROW)) {
-        const open = document.activeElement.querySelector<HTMLElement>("[data-open]");
-        if (open) { event.preventDefault(); open.click(); }
-      }
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
+      const item = shown[active];
+      if (!item) return;
+      const action = actionsOf(item, canAct).find((candidate) => KEY_OF[candidate] === event.key.toLowerCase());
+      if (!action) return;
+      event.preventDefault();
+      void run(item, action);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [root]);
-}
+  });
 
-function Row({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <li data-today-row tabIndex={0} aria-label={label}
-      className={cn("flex flex-col gap-2 border-b border-gray-100 px-3 py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between", FOCUS)}>
-      {children}
-    </li>
+  const total = Object.values(totals(sections ?? {})).reduce<number>((sum, count) => sum + (count ?? 0), 0);
+  const name = (me.name ?? "").trim().split(/\s+/)[0] || me.email;
+  const hour = Number(formatClock(now.toISOString()).slice(0, 2));
+  const canOnboard = hasPermission(me, "clients.onboard");
+  const canLeads = hasPermission(me, "crm.view") || hasPermission(me, "crm.manage");
+
+  const lead = sections && total === 0 ? t("today.leadNone") : tc("today.lead", total);
+  const header = (
+    <PageHeader level={1} className="mb-0" eyebrow={formatLongDay(cairoToday(now), language)} title={t(greetingKey(hour), { name })}
+      subtitle={sections ? emphasised(lead).map((part, index) => (part.strong ? <span key={index} className="font-medium text-t1">{part.text}</span> : <span key={index}>{part.text}</span>)) : undefined}
+      actions={canLeads || canOnboard ? (
+        <>
+          {canLeads ? <Button asChild variant="secondary" size="page"><Link to="/crm/leads">{t("nav.leads")}</Link></Button> : null}
+          {canOnboard ? <Button asChild size="page"><Link to="/onboarding">{t("nav.onboard")}</Link></Button> : null}
+        </>
+      ) : undefined} />
   );
-}
 
-function Panel({ id, title, icon: Icon, count, seeAll, children }: {
-  id: string;
-  title: string;
-  icon: typeof Sun;
-  count: number;
-  /** Where the full list is, and what to call it. */
-  seeAll?: { to: string; label: string };
-  children: ReactNode;
-}) {
+  if (today.error && !sections) {
+    return (
+      <div className="flex flex-col gap-7">
+        {header}
+        <section className="flex flex-col items-start gap-3" role="alert">
+          <h2 className="m-0 text-section font-semibold text-t1">{t("today.error.title")}</h2>
+          <p className="m-0 text-meta text-t3">{describeApiError(today.error)}</p>
+          <Button variant="secondary" onClick={() => void today.refetch()}>{t("common.tryAgain")}</Button>
+        </section>
+      </div>
+    );
+  }
+  if (!sections) {
+    return (
+      <div className="flex flex-col gap-7">
+        {header}
+        <p aria-busy="true" role="status" className="m-0 text-meta text-t3">{t("today.loading")}</p>
+      </div>
+    );
+  }
+  if (Object.keys(sections).length === 0) {
+    return (
+      <div className="flex flex-col gap-7">
+        {header}
+        <section className="flex flex-col items-start gap-3">
+          <h2 className="m-0 text-section font-semibold text-t1">{t("today.none.title")}</h2>
+          <p className="m-0 max-w-[60ch] text-meta text-t3">{t("today.none.body")}</p>
+          <Button asChild variant="secondary"><Link to="/overview">{t("today.none.overview")}</Link></Button>
+        </section>
+      </div>
+    );
+  }
+
+  const count = totals(sections);
+  const rows = listed(sections);
+  const followUps = sections.follow_ups;
+  const overdue = followUps?.results.filter((row) => row.status === "overdue").length ?? 0;
+  const invoices = sections.invoices;
+  const alerts = sections.alerts;
+  const onboardings = sections.onboardings;
+  const kpis: Kpi[] = [];
+  if (followUps) {
+    kpis.push({
+      label: t("today.kpi.followUps"), value: followUps.count,
+      subline: overdue === 0 ? t("today.kpi.noneOverdue") : followUps.count > followUps.results.length && overdue === followUps.results.length ? t("today.kpi.overdueMore", { count: overdue }) : tc("today.kpi.overdue", overdue),
+      tone: overdue > 0 ? "danger" : "neutral",
+    });
+  }
+  if (invoices) {
+    const oldest = invoices.results[0]?.days_overdue;
+    kpis.push({ label: t("today.kpi.invoices"), value: invoices.count, subline: oldest ? t("today.kpi.oldest", { dur: days(tc, oldest) }) : t("today.kpi.noInvoices") });
+  }
+  if (alerts) {
+    kpis.push({
+      label: t("today.kpi.alerts"), value: alerts.by_severity.critical,
+      subline: alerts.count > 0 ? t("today.kpi.alertsOpen", { count: alerts.count }) : t("today.kpi.noAlerts"), tone: alerts.by_severity.critical > 0 ? "danger" : "neutral",
+    });
+  }
+  if (onboardings) {
+    kpis.push({ label: t("today.kpi.onboardings"), value: onboardings.count, subline: onboardings.results[0] ? t("today.kpi.latest", { name: onboardings.results[0].client.name }) : t("today.kpi.noOnboardings") });
+  }
+
+  const hidden = Object.entries(count).reduce((sum, [kind, value]) => (filter === "all" || filter === kind ? sum + Math.max(0, (value ?? 0) - rows[kind as Kind]) : sum), 0);
+  const kinds = (["followUp", "money", "alert", "onboarding"] as const).filter((kind) => count[kind] !== null);
+  const seeAll = kinds.filter((kind) => (filter === "all" || filter === kind) && (count[kind] ?? 0) > rows[kind]);
+  const filters = FILTERS.filter((entry) => entry.key === "all" || count[entry.key] !== null)
+    .map((entry) => ({ key: entry.key, label: t(entry.label), count: entry.key === "all" ? total : count[entry.key] ?? 0 }));
+
   return (
-    <section aria-labelledby={id} className="min-w-0 rounded-lg border border-border bg-white p-4 shadow-sm">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 id={id} className="flex items-center gap-2 text-lg font-semibold">
-          <Icon aria-hidden="true" className="h-5 w-5 text-primary" />
-          {title}
-          <span aria-label={`${count} in total`} className="rounded-full bg-gray-100 px-2 py-0.5 text-sm font-medium tabular-nums text-gray-700">{count}</span>
-        </h2>
-        {seeAll && count > 0 && (
-          <Link to={seeAll.to} className={cn("inline-flex items-center gap-1 px-1 text-sm font-medium text-primary hover:underline", FOCUS)}>
-            {seeAll.label}<ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
+    <div className="flex flex-col gap-7">
+      {header}
+      <KpiStrip items={kpis} className={{ 1: "sm:grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-4" }[kpis.length as 1 | 2 | 3 | 4]} />
+      <section aria-label={t("today.needs")} className="flex flex-col gap-1.5">
+        <SectionHeader title={t("today.needs")} count={total} filters={filters} active={filter} onFilter={(key) => { setFilter(key as Filter); setActive(-1); }} />
+        {shown.length === 0 ? (
+          <div className="px-4 py-6">
+            <p className="m-0 text-row font-medium text-t1">{filter === "all" ? t("today.emptyTitle") : t("today.emptyFilter")}</p>
+            {filter === "all" ? <p className="m-0 mt-1 max-w-[60ch] text-meta text-t3">{t("today.emptyBody")}</p> : null}
+          </div>
+        ) : (
+          <ListRows label={t("today.listLabel")}>
+            {shown.map((item, index) => (
+              <Row key={item.key} item={item} actions={actionsOf(item, canAct)} busy={busy[item.key] === true} error={errors[item.key]}
+                selected={index === active} onRun={(action) => void run(item, action)} props={rowProps(index)} now={now} />
+            ))}
+          </ListRows>
         )}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** The rows of a section, or its sentence in plain words when there are none. */
-function Rows<Row>({ section, empty, render }: { section: Section<Row>; empty: string; render: (row: Row) => ReactNode }) {
-  if (section.results.length === 0) return <p className="px-3 py-6 text-sm text-gray-600">{empty}</p>;
-  return (
-    <>
-      <ul>{section.results.map(render)}</ul>
-      {section.count > section.results.length && (
-        <p className="px-3 pt-2 text-xs text-gray-600">Showing {section.results.length} of {section.count}.</p>
-      )}
-    </>
-  );
-}
-
-function FollowUpRow({ followUp, canAct }: { followUp: TodayFollowUp; canAct: boolean }) {
-  const [complete, completing] = useCompleteFollowUpMutation();
-  const [error, setError] = useState<unknown>(null);
-  const due = followUp.due_time ? `${formatRelativeDay(followUp.due_on)}, ${shortTime(followUp.due_time)}` : formatRelativeDay(followUp.due_on);
-
-  async function done() {
-    setError(null);
-    const result = await complete({ id: followUp.id, version: followUp.version });
-    if (result.error) setError(result.error);
-    else toast.success("Follow-up done.");
-  }
-
-  return (
-    <Row label={`${followUp.title}, ${followUp.prospect_name}`}>
-      <div className="min-w-0 space-y-1">
-        <p className="break-words font-medium text-gray-900">{followUp.title}</p>
-        <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
-          <FollowUpStatusPill status={followUp.status} />
-          <span>{due}</span>
-          <span aria-hidden="true">·</span>
-          <Link data-open to={`/crm/leads/${encodeURIComponent(followUp.prospect)}`} className={cn("font-medium text-primary hover:underline", FOCUS)}>
-            {followUp.prospect_name}
-          </Link>
-        </div>
-        <FormError message={error ? (isStale(error) ? "Someone else changed this follow-up. It has been reloaded: try again." : crmErrorText(error)) : null} />
-      </div>
-      {canAct && (
-        <div className="flex shrink-0 flex-wrap gap-2">
-          <Button size="sm" disabled={completing.isLoading} onClick={() => void done()}>Done</Button>
-          <RescheduleDialog followUp={followUp} />
-        </div>
-      )}
-    </Row>
-  );
-}
-
-function AlertRow({ alert, canAct, now }: { alert: TodayAlert; canAct: boolean; now: string }) {
-  const [acknowledge, acknowledging] = useAcknowledgeAlertMutation();
-  const [error, setError] = useState<unknown>(null);
-
-  async function ack() {
-    setError(null);
-    const result = await acknowledge({ id: alert.id, version: alert.version });
-    if (result.error) setError(result.error);
-    else toast.success("Alert acknowledged.");
-  }
-
-  return (
-    <Row label={alert.text}>
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <SeverityBadge severity={alert.severity} />
-          <span className="break-words font-medium text-gray-900">{alert.text}</span>
-        </div>
-        <p className="text-sm text-gray-600">
-          Opened <RelativeTime value={alert.opened_at} now={now} />
-          {alert.link && <> · <Link data-open to={alert.link} className={cn("font-medium text-primary hover:underline", FOCUS)}>Open where it is handled</Link></>}
+        <p className="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-4 py-2.5 text-section text-t3">
+          <span className="flex gap-1"><Kbd>J</Kbd><Kbd>K</Kbd></span> {t("keys.move")} · <Kbd>Enter</Kbd> {t("keys.open")}
+          {hidden > 0 ? <> · <span className="font-medium text-t1">{tc("today.more", hidden)}</span></> : null}
+          {seeAll.map((kind) => <span key={kind}> · <Link to={SEE_ALL[kind].to} className="text-primary hover:underline">{t(SEE_ALL[kind].label)}</Link></span>)}
         </p>
-        <FormError message={error ? describeApiError(error) : null} />
-      </div>
-      <div className="flex shrink-0 gap-2">
-        {!alert.link && <Link data-open to="/alerts" className={cn("inline-flex h-9 items-center px-2 text-sm font-medium text-primary hover:underline", FOCUS)}>Details</Link>}
-        {canAct && <Button size="sm" variant="outline" disabled={acknowledging.isLoading} onClick={() => void ack()}>Acknowledge</Button>}
-      </div>
-    </Row>
-  );
-}
-
-function InvoiceRow({ invoice }: { invoice: TodayInvoice }) {
-  const total = invoice.total_minor === null ? "Amount hidden" : formatMinor(invoice.total_minor, invoice.currency);
-  const number = invoice.number ?? "Draft";
-  return (
-    <Row label={`${number}, ${invoice.client.name}`}>
-      <div className="min-w-0 space-y-1">
-        <p className="break-words font-medium text-gray-900">{invoice.client.name}</p>
-        <p className="text-sm text-gray-600">
-          <span className="font-medium text-gray-800">{number}</span> · <span className="tabular-nums">{total}</span> ·{" "}
-          <span className="font-medium text-red-700">{invoice.days_overdue} {invoice.days_overdue === 1 ? "day" : "days"} overdue</span>
-          {" "}(due {formatDay(invoice.due_on)})
-        </p>
-      </div>
-      <Link data-open to={`/finance/contracts/${encodeURIComponent(invoice.client.id)}?tab=invoices`}
-        className={cn("inline-flex h-9 shrink-0 items-center gap-1 px-2 text-sm font-medium text-primary hover:underline", FOCUS)}>
-        Open invoice<ArrowRight aria-hidden="true" className="h-4 w-4" />
-      </Link>
-    </Row>
-  );
-}
-
-function OnboardingRow({ onboarding, now }: { onboarding: TodayOnboarding; now: string }) {
-  return (
-    <Row label={onboarding.client.name}>
-      <div className="min-w-0 space-y-1">
-        <p className="break-words font-medium text-gray-900">{onboarding.client.name}</p>
-        <p className="text-sm text-gray-600">
-          Now: {onboarding.current_step} · {onboarding.steps_done} of {onboarding.steps_total} steps done · saved <RelativeTime value={onboarding.updated_at} now={now} />
-        </p>
-      </div>
-      <Button asChild size="sm"><Link data-open to={`/onboarding/${encodeURIComponent(onboarding.id)}`}>Continue</Link></Button>
-    </Row>
-  );
-}
-
-function Loading() {
-  return (
-    <div className="grid gap-4 lg:grid-cols-2" aria-busy="true" aria-label="Loading">
-      {[0, 1, 2, 3].map((n) => <Skeleton key={n} className="h-48 w-full rounded-lg" />)}
+      </section>
+      <TodayRail sections={sections} items={all} now={now} />
     </div>
   );
 }
 
-/**
- * Today (`/`, the page after sign-in): what needs a person now, from one request. Follow-ups due and overdue, open alerts,
- * overdue invoices, onboardings in progress; each section only for the person who may open its own page (the server
- * leaves the others out), with its count, at most a few rows, an inline action where the person may act, and a link to
- * the full page. Refreshes on focus and every minute, and after any action here.
- */
-export function TodayPage() {
-  const today = useGetTodayQuery(undefined, TODAY_REFRESH);
-  const root = useRef<HTMLDivElement>(null);
-  useRowKeys(root);
-  const sections = today.currentData?.sections;
-  const now = new Date().toISOString();
+function Row({ item, actions, busy, error, selected, onRun, props, now }: {
+  item: Item;
+  actions: Action[];
+  busy: boolean;
+  error: string | undefined;
+  selected: boolean;
+  onRun: (action: Action) => void;
+  props: ReturnType<ReturnType<typeof useListKeys>["rowProps"]>;
+  now: Date;
+}) {
+  const { t, tc } = useT();
+  let title: ReactNode;
+  let meta: ReactNode;
+  if (item.kind === "followUp") {
+    title = item.row.title;
+    const when = item.row.status === "overdue"
+      ? t("today.meta.overdueBy", { dur: item.overdueDays > 0 ? days(tc, item.overdueDays) : duration(tc, item.overdueMs) })
+      : t("today.meta.dueToday");
+    meta = <Joined parts={[item.row.prospect_name, when]} />;
+  } else if (item.kind === "money") {
+    const { row } = item;
+    title = <>{t("today.invoice")} <Num>{row.number ?? "—"}</Num></>;
+    meta = <Joined parts={[
+      row.client.name,
+      row.total_minor === null ? t("today.invoice.hidden") : <Num>{formatMinor(row.total_minor, row.currency)}</Num>,
+      t("today.meta.overdueBy", { dur: days(tc, row.days_overdue) }),
+    ]} />;
+  } else if (item.kind === "alert") {
+    title = item.rows.length > 1 ? <>{item.rows[0]!.text} <Num className="font-normal text-t3">×{item.rows.length}</Num></> : item.rows[0]!.text;
+    meta = t("today.meta.opened", { dur: duration(tc, now.getTime() - Math.min(...item.rows.map((alert) => Date.parse(alert.opened_at)))) });
+  } else {
+    title = t("today.onboarding.waiting", { client: item.row.client.name, step: item.row.current_step });
+    meta = <Joined parts={[
+      t("today.meta.steps", { done: item.row.steps_done, total: item.row.steps_total }),
+      t("today.meta.saved", { dur: duration(tc, now.getTime() - Date.parse(item.row.updated_at)) }),
+    ]} />;
+  }
 
+  const [primary] = actions;
   return (
-    <div ref={root} className="space-y-4 py-4">
-      <header className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-3xl font-medium">Today</h1>
-          <p className="text-sm text-gray-600">{formatDay(cairoToday())}. Press j and k to move, Enter to open.</p>
-        </div>
-      </header>
-      {today.error && !sections ? (
-        <QueryError title="Could not load Today" error={today.error} retry={today.refetch} />
-      ) : !sections ? (
-        <Loading />
-      ) : Object.keys(sections).length === 0 ? (
-        <EmptyState icon={Sun} title="Nothing assigned to you here"
-          description="Today shows follow-ups, alerts, overdue invoices and onboardings for the people who work with them. Your role has none of these."
-          action={<Button asChild variant="outline"><Link to="/overview">Open the overview</Link></Button>} />
-      ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          {sections.follow_ups && (
-            <Panel id="today-follow-ups" title="My follow-ups" icon={CalendarClock} count={sections.follow_ups.count}
-              seeAll={{ to: "/crm/follow-ups", label: "See all follow-ups" }}>
-              <Rows section={sections.follow_ups} empty="Nothing due. Good."
-                render={(row) => <FollowUpRow key={row.id} followUp={row} canAct={sections.follow_ups!.can_act} />} />
-            </Panel>
-          )}
-          {sections.alerts && (
-            <Panel id="today-alerts" title="Open alerts" icon={AlertTriangle} count={sections.alerts.count}
-              seeAll={{ to: "/alerts", label: "See all alerts" }}>
-              <Rows section={sections.alerts} empty="No open alerts. Good."
-                render={(row) => <AlertRow key={row.id} alert={row} canAct={sections.alerts!.can_act} now={now} />} />
-            </Panel>
-          )}
-          {sections.invoices && (
-            <Panel id="today-invoices" title="Overdue invoices" icon={Receipt} count={sections.invoices.count}
-              seeAll={{ to: "/finance/contracts", label: "Open finance" }}>
-              <Rows section={sections.invoices} empty="Nothing overdue. Good." render={(row) => <InvoiceRow key={row.id} invoice={row} />} />
-            </Panel>
-          )}
-          {sections.onboardings && (
-            <Panel id="today-onboardings" title="Onboardings in progress" icon={ClipboardList} count={sections.onboardings.count}
-              seeAll={{ to: "/onboarding", label: "See all onboardings" }}>
-              <Rows section={sections.onboardings} empty="No onboarding in progress."
-                render={(row) => <OnboardingRow key={row.id} onboarding={row} now={now} />} />
-            </Panel>
-          )}
-        </div>
-      )}
-    </div>
+    <ListRow
+      {...props}
+      selected={selected}
+      time={item.time}
+      status={item.status}
+      statusLabel={t(STATUS_LABEL[item.status])}
+      tag={t(TAG[item.kind])}
+      title={title}
+      meta={error ? <span role="alert" className="text-danger">{error}</span> : meta}
+      onOpen={() => onRun("open")}
+      actions={actions.map((action) => {
+        const label = action === "open" && item.kind === "onboarding" ? t("today.action.continue") : t(LABEL[action]);
+        const variant = action === primary && selected ? "default" : action === "snooze" ? "ghost" : "secondary";
+        return (
+          <span key={action} className="flex items-center gap-1.5">
+            {action === "open"
+              ? <Button asChild variant={variant}><Link to={item.open}>{label}</Link></Button>
+              : <Button variant={variant} disabled={busy} onClick={() => onRun(action)}>{label}</Button>}
+            {selected ? <Kbd className={cn("max-sm:hidden")}>{KEY_OF[action].toUpperCase()}</Kbd> : null}
+          </span>
+        );
+      })}
+    />
   );
 }
