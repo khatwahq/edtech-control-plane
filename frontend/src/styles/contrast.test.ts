@@ -2,7 +2,9 @@ import { readFrontendFile, readSources } from "@/test/files";
 
 import { contrast } from "./contrast";
 
-const css = readFrontendFile("src/index.css");
+const fullCss = readFrontendFile("src/index.css");
+// The light theme is everything before the dark block (the same token names with dark values, DS_V3_SPEC.md "Dark mode").
+const [css = "", darkCss = ""] = fullCss.split("/* DARK-THEME-OVERRIDES");
 
 /**
  * The brand tokens are the colours declared in index.css. Every pair below is a foreground/background combination
@@ -42,6 +44,21 @@ const PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
   ["primaryColor", "background", "ui", "select focus"],
   ["input", "background", "ui", "control boundaries"],
   // The CRM palette colours the pages use for text (styles/contrast.test.ts lists every one in use).
+  // Design System v3 (DS_V3_SPEC.md): the neutral text scale, the shell and the core components. t4 is decoration, never text.
+  ["t1", "surface", "text", "titles and row titles"],
+  ["t2", "surface", "text", "secondary text"],
+  ["t3", "surface", "text", "meta, eyebrow, lead, KPI label"],
+  ["t2", "soft", "text", "kind tag"],
+  ["t3", "kbd-surface", "text", "key hint"],
+  ["t3-canvas", "canvas", "text", "sidebar group labels and counts"],
+  ["t3-canvas", "nav-active", "text", "search pill"],
+  ["t2", "canvas", "text", "sidebar entry"],
+  ["t1", "nav-active", "text", "current sidebar entry"],
+  ["action-foreground", "action", "text", "primary button"],
+  ["action-foreground", "action-hover", "text", "primary button, hover"],
+  ["danger", "surface", "text", "overdue and error text"],
+  ["positive", "surface", "text", "KPI subline in green"],
+  ["avatar-foreground", "avatar", "text", "avatar initials"],
   ["gray-900", "white", "text", "headings and body on cards"],
   ["gray-800", "white", "text", "strong text"],
   ["gray-700", "white", "text", "secondary text"],
@@ -72,10 +89,10 @@ const PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
  * (DECISIONS.md 24; BRAND.md lists them as C1 to C4). Each pin is the CRM's own ratio, so a further drop still fails.
  */
 const CRM_PINNED: Record<string, { ratio: number; decision: string }> = {
-  "muted-foreground on muted": { ratio: 4.34, decision: "BRAND.md pin C1 (CRM muted text)" },
+  "muted-foreground on muted": { ratio: 4.38, decision: "BRAND.md pin C1 (muted text on the soft fill; t3 on #F4F4F2 in DS v3)" },
   "destructive-foreground on destructive": { ratio: 3.6, decision: "BRAND.md pin C2 (CRM red)" },
   "destructive-foreground on destructive-badge-hover": { ratio: 2.87, decision: "BRAND.md pin C2 (CRM red)" },
-  "input on background": { ratio: 1.25, decision: "BRAND.md pin C3 (CRM input border)" },
+  "input on background": { ratio: 1.25, decision: "BRAND.md pin C3 (input border, #E6E6E3 in DS v3)" },
   "emerald-600 on emerald-50": { ratio: 3.57, decision: "BRAND.md pin C4 (CRM activity card colours)" },
 };
 
@@ -85,7 +102,13 @@ const EXEMPT: Record<string, string> = {
   yellow_card: "decorative CRM card colour",
   red_card: "decorative CRM card colour",
   green_card: "decorative CRM card colour",
-  "brand-light": "the Khatwa light accent: chart series and the banner gradient, never text or a control edge",
+  "brand-light": "the Khatwa light accent: chart series, never text or a control edge",
+  line: "DS v3 dividers (#ECECEA)",
+  "line-panel": "DS v3 panel and toast border (#E6E6E3)",
+  warning: "DS v3 status dot and square only; the words use another colour",
+  success: "DS v3 status dot and square only; green text is `positive`",
+  "neutral-dot": "DS v3 neutral status dot and square",
+  t4: "DS v3 decoration (#A1A1AA): never text that must be read",
   ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`chart-${n}`, "chart graphics with separate text labels"])),
 };
 
@@ -109,11 +132,23 @@ function onWhite(colour: string, opacity: number) {
   return hex([1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) * opacity + 255 * (1 - opacity)));
 }
 
-function declaredColours(): Record<string, string> {
-  const root = Object.fromEntries([...css.matchAll(/^ {4}--([\w-]+): ([^;]+);/gm)].map(([, name, value]) => [name!, value!]));
-  const declarations = Object.fromEntries([...css.matchAll(/^ {2}--color-([\w-]+): ([^;]+);/gm)].map(([, name, value]) => [name!, value!]));
+/** A colour with an alpha, laid over the panel it sits on (the dark theme's tints are written as rgb(r g b / a)). */
+function composite(r: number, g: number, b: number, alpha: number, over: string) {
+  return hex([r, g, b].map((v, i) => v * alpha + parseInt(over.slice(1 + 2 * i, 3 + 2 * i), 16) * (1 - alpha)));
+}
+
+function declaredColours(light: string, dark = "", panel = "#ffffff"): Record<string, string> {
+  // the light blocks first; the dark block's names, later, replace them (and the hsl triplets of the shadcn tokens, two spaces in)
+  const root = Object.fromEntries([
+    ...light.matchAll(/^ {4}--([\w-]+): ([^;]+);/gm),
+    ...dark.matchAll(/^ {2}--(?!color-)([\w-]+): ([^;]+);/gm),
+  ].map(([, name, value]) => [name!, value!]));
+  const declarations = Object.fromEntries([...light.matchAll(/^ {2}--color-([\w-]+): ([^;]+);/gm), ...dark.matchAll(/^ {2}--color-([\w-]+): ([^;]+);/gm)]
+    .map(([, name, value]) => [name!, value!]));
   function resolve(name: string): string {
     const value = declarations[name] ?? "";
+    const rgba = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(value);
+    if (rgba) return composite(Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), Number(rgba[4]), panel);
     if (/^#[\da-f]{6}$/i.test(value)) return value.toLowerCase();
     if (/^#[\da-f]{3}$/i.test(value)) return `#${[...value.slice(1)].map((c) => c + c).join("")}`.toLowerCase();
     const hsl = /^hsl\(var\(--([\w-]+)\)\)$/.exec(value);
@@ -129,7 +164,7 @@ function declaredColours(): Record<string, string> {
 }
 
 describe("brand colour tokens", () => {
-  const colours = declaredColours();
+  const colours = declaredColours(css);
 
   it("are read from index.css", () => {
     expect(Object.keys(colours).length).toBeGreaterThan(15);
@@ -174,14 +209,69 @@ describe("brand colour tokens", () => {
   it("keeps the documented anchors", () => {
     // The Khatwa logo palette (DECISIONS.md), in place of the CRM's purple; everything else is the CRM's.
     expect(colours["primary"]).toBe("#4f46e5");
-    expect(colours["ink"]).toBe("#111827");
-    expect(colours["foreground"]).toBe("#111827");
+    expect(colours["ink"]).toBe("#111113");
+    expect(colours["foreground"]).toBe("#111113");
     expect(colours["brand-light"]).toBe("#a5b4fc");
-    expect(colours["brand-soft"]).toBe("#f5f5ff");
+    expect(colours["brand-soft"]).toBe("#f6f6fe");
     expect(colours["ring"]).toBe("#4f46e5");
-    expect(colours["muted"]).toBe("#f5f5f5");
+    expect(colours["muted"]).toBe("#f4f4f2");
     expect(colours["gray-500"]).toBe("#6b7280"); // the CRM's Tailwind 3 value, not Tailwind 4's OKLCH one
-    expect(colours["primaryColor"]).toBe("#111827");
+    expect(colours["primaryColor"]).toBe("#111113"); // the ink
+    // Design System v3 (DS_V3_SPEC.md): the exact values
+    const spec = { canvas: "#f3f3f1", surface: "#ffffff", soft: "#f4f4f2", "nav-active": "#e8e8e5", "kbd-surface": "#fafaf9", t1: "#111113", t2: "#3f3f46", t3: "#71717a", t4: "#a1a1aa",
+      line: "#ececea", "line-panel": "#e6e6e3", danger: "#dc2626", warning: "#d97706", success: "#16a34a", "neutral-dot": "#a1a1aa", action: "#111113" };
+    for (const [name, value] of Object.entries(spec)) expect(colours[name], name).toBe(value);
+  });
+});
+
+describe("the dark theme (same names, dark values)", () => {
+  const dark = declaredColours(css, darkCss, "#151518");
+  const DARK_PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
+    ["t1", "surface", "text", "titles"],
+    ["t2", "surface", "text", "secondary text"],
+    ["t3", "surface", "text", "meta, eyebrow, lead"],
+    ["t3", "soft", "text", "muted text on the soft fill"],
+    ["t2", "soft", "text", "kind tag"],
+    ["t3", "kbd-surface", "text", "key hint"],
+    ["t3-canvas", "canvas", "text", "sidebar group labels and counts"],
+    ["t3-canvas", "nav-active", "text", "search pill"],
+    ["t2", "canvas", "text", "sidebar entry"],
+    ["t1", "nav-active", "text", "current sidebar entry"],
+    ["t3", "brand-soft", "text", "meta on a selected row"],
+    ["action-foreground", "action", "text", "primary button (inverted)"],
+    ["action-foreground", "action-hover", "text", "primary button, hover"],
+    ["danger", "surface", "text", "overdue and error text"],
+    ["positive", "surface", "text", "KPI subline in green"],
+    ["avatar-foreground", "avatar", "text", "avatar initials"],
+    ["primary-foreground", "primary", "text", "indigo fills"],
+    ["primary", "surface", "ui", "links, focus ring, progress"],
+    ["foreground", "background", "text", "body"],
+    ["muted-foreground", "background", "text", "descriptions"],
+    ["gray-500", "surface", "text", "the older screens' helper text"],
+    ["gray-700", "surface", "text", "the older screens' secondary text"],
+    ["gray-900", "surface", "text", "the older screens' headings"],
+    ["red-700", "red-50", "text", "form error"],
+    ["green-700", "green-50", "text", "success notice"],
+    ["amber-800", "amber-50", "text", "warning"],
+    ["blue-700", "blue-50", "text", "info notice"],
+  ];
+
+  it("keeps the spec's dark values", () => {
+    const spec = { canvas: "#0e0e10", surface: "#151518", line: "#232328", t1: "#ededef", t3: "#9a9aa3", action: "#ededef", "action-foreground": "#111113" };
+    for (const [name, value] of Object.entries(spec)) expect(dark[name], name).toBe(value);
+    // the selected tint is indigo at 12%, laid over the panel
+    expect(dark["brand-soft"]).toBe(composite(99, 102, 241, 0.12, "#151518"));
+  });
+
+  it("redeclares only names the light theme has", () => {
+    const light = declaredColours(css);
+    const added = Object.keys(dark).filter((name) => !(name in light));
+    expect(added).toEqual(["destructive-badge-hover"].filter((name) => !(name in light)));
+  });
+
+  it.each(DARK_PAIRS)("%s on %s (%s) meets its minimum", (fg, bg, kind, use) => {
+    const ratio = contrast(dark[fg]!, dark[bg]!);
+    expect(ratio, `${fg} on ${bg} (${use}) is ${ratio.toFixed(2)}:1, needs ${MIN[kind]}:1`).toBeGreaterThanOrEqual(MIN[kind]);
   });
 });
 

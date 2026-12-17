@@ -315,8 +315,9 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   the database, Redis, `PANEL_SERVICE=signer` and `SIGN_KEK`. Production settings refuse `SIGN_KEK` in any other
   service and refuse the signer `DATA_KEK`, SMTP, Telegram, GitHub, GHCR, `SSH_KEK` and the mirror values. `web`
   writes a `SigningRequest` and queues `features.sign(<id>)`; the signer locks the client, re-checks everything
-  (design/phase-3.md §3.5), holds a risky change for `FEATURES_HOLD_MINUTES` from its own clock (beat re-queues
-  `features.sign_due`), signs with the active key and writes the `FeatureFile` and a `SignEvent` row in one
+  (design/phase-3.md §3.5), holds a risky change from its own clock (`FEATURES_HOLD_MINUTES`; a suspend
+  `FEATURES_SUSPEND_HOLD_MINUTES`, which a second Owner's re-checked approval may end early; an un-suspend is not held;
+  beat re-queues `features.sign_due`), signs with the active key and writes the `FeatureFile` and a `SignEvent` row in one
   transaction. Renewal (`features.renew_due`, hourly) also runs there. The default `worker` turns `SignEvent` rows into
   audit events, the critical hold alert and the Owners' notices (`features.chain_sign_events`), as for `SshEvent`.
   Nothing is delivered to a server yet (3h).

@@ -21,12 +21,15 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from audit import services as audit
+from core.querysets import ALL
 from fleet.models import Client
 from rbac import services as rbac
 
 from . import brand_form, brand_rules
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, ProblemsFound, StaleVersion, VersionRequired
-from .models import AssetRole, Onboarding, OnboardingAsset
+from .models import LIVE_STEPS, STEPS, AssetRole, Onboarding, OnboardingAsset
+
+KEY = "clients.onboard"  # every route of the wizard, and the Today section, needs it at the ``all`` scope
 
 STEP = "brand"
 # One request may carry at most this many bytes of image: the platform's cap (1.5 MB), held under the panel's proxy
@@ -254,3 +257,70 @@ def export_zip(actor, onboarding: Onboarding, *, request=None) -> bytes:
         _require(permissions)
         _record("onboarding.brand_downloaded", request, actor, onboarding.pk, {"step": STEP})
     return buffer.getvalue()
+
+
+# --- reading: the wizard's steps and the list's rows ---------------------------------------------------------------
+
+
+def steps_of(row: Onboarding) -> list[dict]:
+    """done / current / next per step. Only Brand is live in W-1 (the others say "coming next"): it is done once its
+    step is finished, else it is the current one; every other step is next."""
+    out, current_set = [], False
+    for key, title, hint, link in STEPS:
+        live = key in LIVE_STEPS
+        done = live and bool(row.brand_done_at)
+        if done:
+            state = "done"
+        elif live and not current_set:
+            state, current_set = "current", True
+        else:
+            state = "next"
+        out.append({"key": key, "title": title, "hint": hint, "live": live, "state": state, "link": link})
+    return out
+
+
+def summary_of(row: Onboarding) -> dict:
+    steps = steps_of(row)
+    return {
+        "id": str(row.pk),
+        "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
+        "brand_done": bool(row.brand_done_at),
+        "steps_done": sum(1 for step in steps if step["state"] == "done"),
+        "steps_total": len(steps),
+        "updated_at": row.updated_at,
+        "created_at": row.created_at,
+    }
+
+
+def today_onboardings(user, held, limit: int) -> dict | None:
+    """The "Today" page's onboarding section (``GET /api/today/``): the onboardings in progress, the latest saved
+    first, each with the step the wizard is on; ``None`` without ``clients.onboard`` (at the ``all`` scope, as the
+    wizard's own routes ask). Two queries whatever the number of rows."""
+    if held.get(KEY) != ALL:
+        return None
+    rows = Onboarding.objects.for_user(user, KEY).order_by("-updated_at", "id")
+    results = []
+    for row in rows.select_related("client")[:limit]:
+        steps = steps_of(row)
+        current = next((step for step in steps if step["state"] == "current"), None) or next(
+            (step for step in steps if step["state"] != "done"), steps[-1]
+        )
+        results.append({**summary_of(row), "current_step": current["title"]})
+    return {"count": rows.count(), "results": results, "can_act": True}
+
+
+# --- W-2, a client's brand edit: what the bot's task (releases.tasks.brand_edit_tick) calls --------------------------
+
+
+def brand_edit_enabled() -> bool:
+    """Whether brand edits are switched on (``CLIENT_BRAND_EDIT``). Off: nothing is asked of GitHub."""
+    from . import brand_edits
+
+    return brand_edits.enabled()
+
+
+def brand_edit_tick(repo) -> None:
+    """One run of the brand-edit bot (onboarding.brand_edits.tick) with the platform repository's client."""
+    from . import brand_edits
+
+    brand_edits.tick(repo)

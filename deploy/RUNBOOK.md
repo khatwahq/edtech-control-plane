@@ -230,6 +230,11 @@ Fill these lines (after the `=`, no spaces, no quotes, unless the comment above 
   (the developer gives it: `scripts/release_sign.py allowed-signers` in the platform repository). With it the mirror
   verifies each `release.json.sig` before storing it, and accepts a release that the platform re-published with one
   client added or rebuilt. Empty: signatures are stored unverified and a re-published `release.json` is refused.
+- `FEATURES_HOLD_MINUTES=` and `FEATURES_SUSPEND_HOLD_MINUTES=` (optional; leave empty for the defaults). How long the
+  signer holds a risky features file before signing it, every Owner told (design/signer.md §5): a removal or a key
+  rotation `FEATURES_HOLD_MINUTES` (empty = 60; 60 to 1440), a **suspend** `FEATURES_SUSPEND_HOLD_MINUTES` (empty = 15;
+  15 to 1440). During a suspend's hold any Owner may cancel it and a second Owner (never the one who asked) may approve
+  it now. An un-suspend is never held. `web` and the `signer` both read them (one shows the end, the other keeps it).
 
 Leave the generated lines (`DJANGO_SECRET_KEY`, `DATA_KEK`, `DATA_KEK_ID`, `SSH_KEK`, `SIGN_KEK`, `POSTGRES_PASSWORD`,
 `POSTGRES_APP_PASSWORD`, `REGISTRY_MIRROR_PASSWORD`, `REGISTRY_MIRROR_HTPASSWD_HASH`) as they are. `SSH_KEK` encrypts

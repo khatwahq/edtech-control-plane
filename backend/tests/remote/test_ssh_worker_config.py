@@ -280,3 +280,19 @@ def test_the_mirror_hash_is_for_the_ssh_worker_only():
     ):
         assert result.returncode != 0 and "REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker" in result.stderr
         assert SENTINEL_HASH not in result.stderr
+
+
+# --- the brand-edit bot's token (W-2): the default worker only --------------------------------------------------------
+
+BRAND_TOKEN = "sentinelbrandtoken" + "0" * 24
+
+
+def test_the_worker_starts_with_the_brand_edit_token():
+    result = _prod(PANEL_SERVICE="worker", BRAND_EDIT_GITHUB_TOKEN=BRAND_TOKEN)
+    assert result.returncode == 0, result.stderr
+
+
+def test_production_refuses_the_brand_edit_token_outside_the_worker():
+    for result in (_prod(BRAND_EDIT_GITHUB_TOKEN=BRAND_TOKEN), _ssh_worker(BRAND_EDIT_GITHUB_TOKEN=BRAND_TOKEN)):
+        assert result.returncode != 0
+        assert "BRAND_EDIT_GITHUB_TOKEN" in result.stderr and BRAND_TOKEN not in result.stderr

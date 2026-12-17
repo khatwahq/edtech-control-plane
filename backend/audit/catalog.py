@@ -92,6 +92,7 @@ _register("users.invitation_resent", "Invitation sent again", "invitations_close
 _register("users.invitation_cancelled", "Invitation cancelled", "revoked_count", "invitations_closed")
 _register("users.deactivated", "Staff user deactivated", "revoked_count", "invitations_closed", "dangerous_held")
 _register("users.reinvited", "Deactivated staff user invited again", "roles", "dangerous")
+_register("users.preferences_changed", "Own language or theme changed", "language", "theme")
 _register("users.activated", "Invited staff user activated", "dangerous", "dangerous_effective_at")
 _register("users.totp_reset", "Authenticator reset by an Owner", "reason_given", "dangerous_suspended_until")
 _register(
@@ -252,7 +253,7 @@ _register(
 _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
-    "baseline_status", "baseline_exit", "baseline_changed",
+    "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
@@ -360,8 +361,28 @@ _register(
     "risky",
     "support_whatsapp",
     "support_whatsapp_changed",
+    "approver_id",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
+# A suspend's early approval (owner, 17 Dec; design/signer.md §5): a second Owner, never the requester, with a step-up
+# (purpose features.suspend_approve). Web records it; the signer verifies it again before it signs early, and records
+# one that does not verify (dropped; the hold runs on). Ids and the hold's start; never the approver's note.
+_register(
+    "features.suspend_approved",
+    "Held suspension approved now by a second Owner",
+    "request_id",
+    "kind",
+    "requester_id",
+    "approver_id",
+    "hold_started_at",
+    "reason_given",
+)
+_register(
+    "features.hold_approval_refused",
+    "Early approval of a held suspension dropped by the signer (did not verify)",
+    "request_id",
+    "kind",
+)
 _register(
     "features.hold_started",
     "Risky features file held before signing (every Owner told)",
@@ -697,8 +718,9 @@ _register(
     "fingerprint", "rotation",
 )  # fmt: skip
 _register(
-    "finance.report_key_trusted", "Monthly report key trusted by a person", "server_id", "fingerprint",
-    "retired_fingerprints",
+    "finance.report_key_trusted",
+    "Monthly report key trusted (by a person, or by the system from the server's own prepare)", "server_id",
+    "fingerprint", "retired_fingerprints", "reason", "prepare_id",
 )  # fmt: skip
 _register("finance.report_key_retired", "Monthly report key retired", "server_id", "fingerprint")
 _register(
@@ -785,3 +807,23 @@ _register("onboarding.brand_completed", "Brand step finished", "step")
 _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
 _register("onboarding.asset_removed", "Logo or icon removed", "step", "role")
 _register("onboarding.brand_downloaded", "Brand files downloaded", "step")
+
+# --- a client's brand edit (W-2) ------------------------------------------------------------------------------------
+# Ids, field NAMES, picture roles, git shas, the branch, the PR number and the guard's status line: never a brand
+# value, a name, a colour or a file's bytes.
+_register("brand_edit.requested", "Brand edit asked for a client", "client_id")
+_register("brand_edit.base_read", "Client's current brand read from the platform", "base", "roles")
+_register("brand_edit.saved", "Brand edit saved", "fields", "problem_fields")
+_register("brand_edit.asset_uploaded", "Replacement logo or icon uploaded", "role", "suffix", "size")
+_register("brand_edit.asset_reverted", "Replacement logo or icon dropped", "role")
+_register("brand_edit.previewed", "Brand edit's before and after shown", "fields", "roles", "files")
+_register("brand_edit.confirmed", "Brand edit confirmed (step-up)", "fields", "files")
+_register("brand_edit.cancelled", "Brand edit cancelled")
+_register("brand_edit.pushed", "Brand edit pushed to the platform (one commit)", "branch", "commit", "base", "files")
+_register("brand_edit.pr_opened", "Brand edit's pull request opened", "pr")
+_register("brand_edit.status_seen", "Platform guard's status seen", "pr", "head", "state", "description", "creator")
+_register(
+    "brand_edit.rebuilt", "Brand edit rebuilt on the platform's new main", "old_pr", "pr", "branch", "commit", "base"
+)
+_register("brand_edit.merged", "Brand edit merged", "pr", "merge", "head", "by_person")
+_register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr", "branch", "error", "closed")

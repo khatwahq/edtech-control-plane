@@ -28,11 +28,10 @@ import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from django.conf import settings
 from django.db import transaction
 
 from audit import services as audit
-from features.models import FeatureFile, SigningRequest
+from features.models import FeatureFile, SigningRequest, hold_minutes
 from fleet.models import Client
 from notifications import services as alerts
 from notifications.models import Severity, Subject
@@ -124,9 +123,11 @@ def state_of(client: Client) -> State:
 
 
 def hold_ends_at(request: SigningRequest | None):
+    """When the request's hold ends: its start plus its kind's length (``features.models.hold_minutes``: 15 minutes for
+    a suspend). None when it was never held (an un-suspend never is)."""
     if request is None or request.hold_started_at is None:
         return None
-    return request.hold_started_at + timedelta(minutes=int(settings.FEATURES_HOLD_MINUTES))
+    return request.hold_started_at + timedelta(minutes=hold_minutes(request.kind))
 
 
 def _alert_text(client: Client, state: State) -> str:
@@ -134,7 +135,11 @@ def _alert_text(client: Client, state: State) -> str:
     if state.request is None:
         why = "no suspend or un-suspend was asked for: the status and the client's file disagree"
     elif state.request.state in (SigningRequest.State.PENDING, SigningRequest.State.HELD):
-        why = "the features file waits for the signer and its 1-hour hold"
+        if state.request.kind in (SigningRequest.Kind.SUSPEND,):
+            minutes = hold_minutes(state.request.kind)
+            why = f"the features file waits for the signer and its {minutes}-minute hold (another Owner may approve it)"
+        else:
+            why = "the features file waits for the signer (an un-suspension has no hold)"
     elif state.request.state in (SigningRequest.State.REFUSED, SigningRequest.State.CANCELLED):
         why = f"the signing request was {state.request.state}; act again to settle it"
     elif state.servers == 0:

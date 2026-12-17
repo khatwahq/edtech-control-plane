@@ -24,6 +24,9 @@ export interface SigningRequest {
   hold_ends_at: string | null;
   /** What a held (or once held) request removes, as the signer told the Owners; null when never held. */
   removed: string[] | null;
+  /** A held suspend approved now by a second Owner (their email, and when), while that approval stands. */
+  approved_by: string | null;
+  approved_at: string | null;
   /** The signer's refusal code (features.signer.Refusal); empty unless refused. */
   refusal: string;
   decided_at: string | null;
@@ -191,7 +194,7 @@ export const signerApi = api.injectEndpoints({
     cancelSigningRequest: build.mutation<SigningRequest, string>({
       query: (id) => ({ url: `features/requests/${encodeURIComponent(id)}/cancel/`, method: "POST", body: {} }),
       extraOptions: { silent: true },
-      invalidatesTags: (_result, error) => (!error || (error as { code?: string }).code === "not_cancellable" ? ["Signing"] : []),
+      invalidatesTags: (_result, error) => (!error || (error as { code?: string }).code === "not_cancellable" ? ["Signing", "Suspension"] : []),
     }),
   }),
 });

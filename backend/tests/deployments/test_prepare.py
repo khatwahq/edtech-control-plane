@@ -16,6 +16,7 @@ import pytest
 from django.utils import timezone
 
 from audit.models import AuditEvent
+from core.security import constant_time_equals
 from deployments import prechecks, provisioning
 from deployments.models import DeployJob, Deployment, ServerPrepare, ServerPrepareFile
 from fleet import services as fleet
@@ -765,3 +766,89 @@ def test_a_deployment_is_refused_while_the_server_is_being_prepared(boss, clock,
         state="failed", failure_code="cancelled"
     )  # guard: unscoped-ok
     _check_busy(world.client, world.server)  # a finished prepare does not block
+
+
+# --- GAP 4c: the report-signing key named by the setup's result line --------------------------------------------------
+
+
+def made_up_fingerprint(seed: str = "a") -> str:
+    """A fingerprint in the exact form, computed at run time (no key-shaped literal in the source)."""
+    return "sha256:" + hashlib.sha256(seed.encode()).hexdigest()
+
+
+def pins():
+    from finance.models import ReportKeyPin
+
+    return list(ReportKeyPin.objects.all())  # guard: unscoped-ok: test
+
+
+@pytest.mark.parametrize(
+    ("extra", "code"),
+    [
+        ({"report_key_fingerprint": made_up_fingerprint()}, "recorded"),
+        ({"report_key_fingerprint": ""}, "empty"),
+        ({}, "absent"),
+        ({"report_key_fingerprint": None}, "invalid"),
+        ({"report_key_fingerprint": made_up_fingerprint().upper()}, "invalid"),
+        ({"report_key_fingerprint": made_up_fingerprint().replace("sha256:", "SHA256:")}, "invalid"),
+        ({"report_key_fingerprint": made_up_fingerprint()[:-1]}, "invalid"),
+        ({"report_key_fingerprint": made_up_fingerprint() + "0"}, "invalid"),
+        ({"report_key_fingerprint": " " + made_up_fingerprint()}, "invalid"),
+        ({"report_key_fingerprint": ["sha256:"]}, "invalid"),
+        ({"report_key_fingerprint": 0}, "invalid"),
+    ],
+)
+def test_the_report_key_field_is_kept_only_in_its_exact_form(extra, code):
+    result = provisioning.parse_result([result_line(**extra)])
+    assert result.ok and constant_time_equals(result.report_fingerprint_code, code)  # never decides the outcome
+    expected = extra["report_key_fingerprint"] if code in ("recorded",) else ""
+    assert constant_time_equals(result.report_fingerprint, expected)
+
+
+def test_a_prepare_that_ends_ok_pins_the_report_key_its_setup_named(boss, clock, world, scan, fetched, fake):
+    to_running(boss, clock, world, scan, fetched)
+    fingerprint = made_up_fingerprint("ok")
+    row = run_setup(fake, world, lines=[result_line(report_key_fingerprint=fingerprint)])
+    assert row.state == P.OK and constant_time_equals(row.result_report_fingerprint, fingerprint)
+    assert constant_time_equals(row.result_report_fingerprint_code, "recorded")
+    (pin,) = pins()
+    assert (pin.server_id, pin.fingerprint, pin.prepare_id) == (world.server.pk, fingerprint, row.pk)
+    fleet.chain_ssh_events()
+    finished = events("server.prepare_finished")[-1]
+    assert finished.details["report_signer"] == "recorded"
+    assert finished.details["report_signer_fingerprint"] == fingerprint
+
+
+@pytest.mark.parametrize("value", ["", None, "not-a-fingerprint"])
+def test_no_pin_without_an_exact_fingerprint(boss, clock, world, scan, fetched, fake, value, caplog):
+    to_running(boss, clock, world, scan, fetched)
+    row = run_setup(fake, world, lines=[result_line(report_key_fingerprint=value)])
+    assert row.state == P.OK and not row.result_report_fingerprint and pins() == []
+    if value != "":
+        assert "report_key_invalid" in caplog.text
+
+
+def test_no_pin_from_an_older_setup(boss, clock, world, scan, fetched, fake):
+    to_running(boss, clock, world, scan, fetched)
+    row = run_setup(fake, world)  # the line has no report_key_fingerprint at all
+    assert row.state == P.OK and constant_time_equals(row.result_report_fingerprint_code, "absent") and pins() == []
+
+
+def test_a_failed_setup_pins_nothing_and_keeps_no_fingerprint(boss, clock, world, scan, fetched, fake):
+    to_running(boss, clock, world, scan, fetched)
+    line = result_line("failed", 1, reason="stopped", report_key_fingerprint=made_up_fingerprint())
+    row = run_setup(fake, world, lines=[line], exit_status=1)
+    assert row.state == P.FAILED and not row.result_report_fingerprint and pins() == []
+
+
+def test_a_key_left_pins_only_once_it_ends_ok(boss, clock, world, scan, fetched, fake):
+    to_running(boss, clock, world, scan, fetched)
+    fake.login_result = False
+    fingerprint = made_up_fingerprint("left")
+    row = run_setup(fake, world, lines=[result_line(report_key_fingerprint=fingerprint)])
+    assert row.state == P.KEY_LEFT and pins() == []
+    fleet.chain_ssh_events()
+    fleet.destroy_ssh_key(world.bootstrap.pk, reason="expired")
+    provisioning.tick()
+    assert current(world).state == P.OK
+    assert [pin.fingerprint for pin in pins()] == [fingerprint]

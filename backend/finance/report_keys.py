@@ -12,11 +12,19 @@ Each needs an Owner or a holder of ``servers.secrets`` (dangerous), and a **fres
 - **revoke** a pending, trusted or retired key (a suspected leak), final: the reports it signed are **marked**
   (``signer_revoked``), never deleted.
 
+**From the server's own prepare** (GAP 4c; owner 16 Dec 14:12, the installer route): when the panel's "Prepare
+server" ends ``ok`` and the setup's result line named its report key, ``pin_from_prepare`` records that fingerprint
+for the server (``ReportKeyPin``). The monthly ingest then trusts that key on first sight, as the system, audited
+(``finance.report_key_trusted``, reason ``prepare_pinned``), only under :func:`pinned_prepare`'s rule. Every other
+key stays ``pending`` for a person.
+
 Every change names the key's ``version`` (missing: 428; stale: 409). Lock order: the actor (step 1), the ``Server`` row
 (step 2b), the server's key rows, the session (step 3), the step-up, the writes, the audit event (last).
 """
 
 from __future__ import annotations
+
+import re
 
 from django.db import transaction
 from django.utils import timezone
@@ -27,11 +35,50 @@ from fleet.models import Server
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import MonthlyReport, ReportSigningKey
+from .models import FINGERPRINT, MonthlyReport, ReportKeyPin, ReportSigningKey
 
 PURPOSE = "finance.report_key"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 PERMISSION = "servers.secrets"
 State = ReportSigningKey.State
+
+
+PREPARE_PINNED = "prepare_pinned"  # the audit reason of a trust from the server's own prepare
+_FINGERPRINT = re.compile(FINGERPRINT)
+
+
+def pin_from_prepare(server_id, prepare_id, fingerprint: str) -> bool:
+    """Called by ``deployments.provisioning`` when a prepare of ``server_id`` ends ``ok`` and its setup's result line
+    named the server's report key. Records (or replaces) the server's pin; False, recording nothing, for anything but
+    exactly ``sha256:<64 lowercase hex>``. In the caller's transaction; no audit event of its own (the prepare's
+    ``server.prepare_finished`` carries the fingerprint)."""
+    if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
+        return False
+    # guard: unscoped-ok: system write by the prepare that read the fingerprint over pinned SSH
+    ReportKeyPin.objects.update_or_create(
+        server_id=server_id,
+        defaults={"fingerprint": fingerprint, "prepare_id": prepare_id, "pinned_at": timezone.now()},
+    )
+    return True
+
+
+def pinned_prepare(server: Server, fingerprint: str):
+    """The id of the prepare whose pin lets the system trust ``fingerprint`` for ``server`` on first sight, or None.
+
+    Only when all hold: the server's pin (recorded by a prepare that ended ``ok``) is exactly this fingerprint; the
+    server has no trusted key (a rotation candidate always waits for a person); and no server has this fingerprint
+    revoked. The caller has already checked that the presented public key hashes to ``fingerprint`` and that this
+    server has never seen it."""
+    # guard: unscoped-ok: the reporting server's own pin (system read by the ingest)
+    pin = ReportKeyPin.objects.filter(server=server).first()
+    if pin is None or pin.fingerprint not in (fingerprint,):
+        return None
+    # guard: unscoped-ok: system read by the ingest; states only
+    keys = ReportSigningKey.objects.all()
+    if keys.filter(server=server, state=State.TRUSTED).exists():
+        return None
+    if keys.filter(fingerprint=fingerprint, state=State.REVOKED).exists():
+        return None
+    return pin.prepare_id
 
 
 def _require(actor, permissions: dict) -> None:
