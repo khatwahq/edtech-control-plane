@@ -14,17 +14,17 @@ import { staleCurrent } from "@/features/rbac/rbacApi";
 
 import { type ClientDetail, type ClientInput, useCreateClientMutation, useUpdateClientMutation } from "./fleetApi";
 import { KIND_LABELS, POLICY_LABELS, options } from "./labels";
-import { SUPPORT_LINK_HINT, SUPPORT_LINK_MAX, normaliseSupportLink, supportLinkError, supportLinkSavedAs } from "./supportLink";
+import { SUPPORT_LINK_HINT, SUPPORT_LINK_MAX, supportLinkError, supportLinkSavedAs } from "./supportLink";
 import { type Draft, toPayload, useVersionedDraft, withoutKeys } from "./versionedDraft";
 
 const DATES = ["support_until", "contract_start", "contract_end"];
 const SUPPORT_LINK = "support_whatsapp_url";
 
-/** The support group link as sent: cleaned as the server cleans it (normaliseSupportLink), and null when empty (none).
- * Other fields unchanged. */
+/** The support group link as sent: trimmed, and null when empty (none); the server cleans a paste and stores the
+ * canonical link. Other fields unchanged. */
 function withSupportLink<T extends Record<string, unknown>>(payload: T): T {
   if (!(SUPPORT_LINK in payload)) return payload;
-  const value = normaliseSupportLink(String(payload[SUPPORT_LINK] ?? ""));
+  const value = String(payload[SUPPORT_LINK] ?? "").trim();
   return { ...payload, [SUPPORT_LINK]: value || null };
 }
 
@@ -107,7 +107,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
       <FormError message={linkError} />
       {savedAs && (
         <p className="-mt-2 text-sm text-muted-foreground" aria-live="polite">
-          Saved as <span dir="ltr" className="break-all font-mono text-foreground">{savedAs}</span>
+          Saved as <span dir="ltr" className="break-all font-mono text-foreground">{savedAs}</span> (over https; WhatsApp&apos;s extras removed)
         </p>
       )}
       {fieldError("support_whatsapp_url")}

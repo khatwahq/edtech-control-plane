@@ -475,9 +475,10 @@ describe("Clients page: the support WhatsApp group link", () => {
     await user.type(input, `  chat.whatsapp.com/DemoInviteCode0000000?mode=gi_t `);
     expect(form.queryByRole("alert")).toBeNull();
     expect(input).not.toHaveAttribute("aria-invalid");
-    expect(form.getByText("Saved as").closest("p")).toHaveTextContent(`Saved as ${LINK}`);
+    expect(form.getByText(/^Saved as/)).toHaveTextContent("Saved as chat.whatsapp.com/DemoInviteCode0000000 (over https; WhatsApp's extras removed)");
     await user.click(form.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(sent).toEqual([{ version: 1, support_whatsapp_url: LINK }]));
+    // the paste goes trimmed; the server cleans it and stores the canonical link
+    await waitFor(() => expect(sent).toEqual([{ version: 1, support_whatsapp_url: "chat.whatsapp.com/DemoInviteCode0000000?mode=gi_t" }]));
   });
 
   it("an evil paste is still refused, with no Saved as line", async () => {
@@ -491,7 +492,7 @@ describe("Clients page: the support WhatsApp group link", () => {
       await user.clear(input);
       await user.type(input, evil);
       expect(form.getByRole("alert")).toHaveTextContent("Only a WhatsApp group invite link");
-      expect(form.queryByText("Saved as")).toBeNull();
+      expect(form.queryByText(/^Saved as/)).toBeNull();
       expect(form.getByRole("button", { name: "Save changes" })).toBeDisabled();
     }
   });
@@ -517,7 +518,7 @@ describe("Clients page: the support WhatsApp group link", () => {
     await user.type(form.getByLabelText("Support WhatsApp group link"), `${LINK}?mode=gi_t`);
     await user.click(form.getByRole("button", { name: "Create client" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ name: "Client B", slug: "client-b", support_whatsapp_url: LINK });
+    expect(sent[0]).toMatchObject({ name: "Client B", slug: "client-b", support_whatsapp_url: `${LINK}?mode=gi_t` });
     expect(sent[0]).not.toHaveProperty("stage");
   });
 

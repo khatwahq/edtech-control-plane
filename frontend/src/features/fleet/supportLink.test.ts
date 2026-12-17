@@ -1,4 +1,4 @@
-import { normaliseSupportLink, supportLinkError, supportLinkSavedAs } from "./supportLink";
+import { supportLinkCode, supportLinkError, supportLinkSavedAs } from "./supportLink";
 
 const CODE = "DemoInviteCode0000000";
 const LINK = `https://chat.whatsapp.com/${CODE}`;
@@ -23,10 +23,10 @@ describe("supportLinkError: the server's rule, client-side", () => {
     `chat.whatsapp.com/${CODE}?mode=gi_t`,
     `HTTPS://CHAT.WHATSAPP.COM/${CODE}`,
     `Https://Chat.WhatsApp.com/${CODE}?mode=gi_t`,
-  ])("cleans the paste %j to the canonical link", (paste) => {
+  ])("recognises the paste %j and says what is saved", (paste) => {
     expect(supportLinkError(paste)).toBeNull();
-    expect(normaliseSupportLink(paste)).toBe(LINK);
-    expect(supportLinkSavedAs(paste)).toBe(LINK);
+    expect(supportLinkCode(paste)).toBe(CODE);
+    expect(supportLinkSavedAs(paste)).toBe(`chat.whatsapp.com/${CODE}`);
   });
 
   it.each([

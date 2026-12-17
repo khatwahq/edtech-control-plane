@@ -84,7 +84,10 @@ function GoLiveForm({ client, gate, onDone }: { client: Pick<ClientDetail, "id" 
  * is never offered (the server says why). The server checks everything again.
  */
 export function StageSection({ client, canManage }: { client: Pick<ClientDetail, "id" | "name" | "slug" | "stage" | "status">; canManage: boolean }) {
-  const { currentData: gate, error, refetch, isFetching } = useGetLiveGateQuery(client.id);
+  const { currentData: answer, error, refetch, isFetching } = useGetLiveGateQuery(client.id);
+  // only an answer of the expected shape is shown; anything else reads as "could not load"
+  const gate = answer && Array.isArray(answer.checks) && answer.back_to_uat ? answer : undefined;
+  const malformed = Boolean(answer) && !gate;
   const [open, setOpen] = useState(false);
   const stage = gate?.stage ?? client.stage;
   const failing = gate ? gate.checks.filter((check) => !check.ok).length : 0;
@@ -120,7 +123,7 @@ export function StageSection({ client, canManage }: { client: Pick<ClientDetail,
         )}
       </div>
       <p className="text-sm text-gray-700">{STAGE_TEXT[stage]}</p>
-      {error ? (
+      {error || malformed ? (
         <div className="flex items-center gap-2 text-sm text-gray-700">
           <span>Could not load the live gate&apos;s checks.</span>
           <Button type="button" size="sm" variant="outline" disabled={isFetching} onClick={() => void refetch()}>Try again</Button>
