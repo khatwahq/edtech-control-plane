@@ -380,6 +380,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "payments.toast.recorded": "الدفعة اتسجلت.",
   "payments.toast.applied": "اتسدد بالدفعة.",
   "payments.toast.undone": "اتراجعنا: الفواتير رجعت مفتوحة.",
+  "payments.list.separator": "، ",
   "payments.result.dismiss": "إخفاء",
   "payments.ask.choice": "العميل عليه فواتير بـ {currencies}. نسدّد بدفعة الـ {currency} دي أقدم فواتير الـ {currency} المفتوحة؟",
   "payments.ask.notOpen": "مفيش فاتورة مفتوحة بالـ {currency}، فواتير العميل بـ {currencies}. راجع العملة، أو خلّي الدفعة رصيد.",

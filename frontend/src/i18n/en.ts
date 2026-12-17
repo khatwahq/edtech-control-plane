@@ -349,6 +349,7 @@ export const en = {
   "payments.toast.recorded": "Payment recorded.",
   "payments.toast.applied": "Payment applied.",
   "payments.toast.undone": "Payment undone: the invoices are open again.",
+  "payments.list.separator": ", ",
   "payments.result.dismiss": "Hide",
   "payments.ask.choice": "This client owes in {currencies}. Apply this {currency} payment to its oldest open {currency} invoices?",
   "payments.ask.notOpen": "No open invoice is in {currency}; this client's are in {currencies}. Check the currency, or keep the payment as credit.",

@@ -81,8 +81,11 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
   );
 }
 
-/** "Applied to INV-0012 (full), INV-0013 (EGP 2,000.00)" and the credit left, as the API gives them. */
-function Applied({ row }: { row: Payment }) {
+/**
+ * "Applied to INV-0012 (full), INV-0013 (EGP 2,000.00)" and the credit left, as the API gives them, with Undo or Apply
+ * right under the words they act on.
+ */
+function Applied({ row, actions }: { row: Payment; actions?: ReactNode }) {
   const { t } = useT();
   if (row.kind !== "payment" || row.reversed_by) return null;
   const list = row.applied_to.map((item) => {
@@ -93,16 +96,17 @@ function Applied({ row }: { row: Payment }) {
       : t("payments.applied.part", { number, amount: formatMinor(item.amount_minor, row.currency) });
   });
   const credit = row.credit_minor ?? 0;
-  if (!list.length && credit <= 0) return null;
+  if (!list.length && credit <= 0 && !actions) return null;
   return (
     <div className="flex flex-col items-start gap-1 text-sm">
       {list.length > 0 && (
         <span className="flex items-start gap-1.5 text-t1">
           <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-t3 rtl:-scale-x-100" aria-hidden="true" />
-          <span>{t("payments.applied.to", { list: list.join(", ") })}</span>
+          <span>{t("payments.applied.to", { list: list.join(t("payments.list.separator")) })}</span>
         </span>
       )}
       {credit > 0 && <span className="text-t3">{t("payments.credit", { amount: formatMinor(credit, row.currency) })}</span>}
+      {actions}
     </div>
   );
 }
@@ -204,17 +208,20 @@ export function PaymentsTab({ clientId, canRecord, readsInvoices, currency }: { 
                   {narrow && amount}
                   <TableCell><Tag>{kindText(t, row.kind)}</Tag></TableCell>
                   <TableCell className="whitespace-nowrap">{methodText(t, row.method)}</TableCell>
-                  <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
+                  <TableCell className="max-w-40 whitespace-normal break-all">{row.reference ?? "—"}</TableCell>
                   {!narrow && amount}
-                  <TableCell className="w-72 min-w-56 space-y-1.5 whitespace-normal">
-                    <Applied row={row} />
+                  <TableCell className="w-64 min-w-56 space-y-1.5 whitespace-normal">
+                    <Applied row={row} actions={canRecord && readsInvoices && (row.can_undo || row.can_apply) ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {row.can_undo && <UndoButton payment={row} shown={(answer) => setLast(answer.result ? { paymentId: answer.id, result: answer.result } : null)} />}
+                        {row.can_apply && <ApplyButton payment={row} shown={(answer) => show(answer, "payments.toast.applied")} />}
+                      </div>
+                    ) : undefined} />
                     <Marks row={row} byId={byId} />
                   </TableCell>
                   {canRecord && (
                     <TableCell>
                       <div className="flex flex-wrap justify-end gap-1.5">
-                        {readsInvoices && row.can_undo && <UndoButton payment={row} shown={(answer) => setLast(answer.result ? { paymentId: answer.id, result: answer.result } : null)} />}
-                        {readsInvoices && row.can_apply && <ApplyButton payment={row} shown={(answer) => show(answer, "payments.toast.applied")} />}
                         {row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}
                       </div>
                     </TableCell>
