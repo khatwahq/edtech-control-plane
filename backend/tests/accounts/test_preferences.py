@@ -62,11 +62,13 @@ def test_only_the_own_row_changes_whatever_the_body_names(signed_in, clock):
     client, staff, _ = signed_in
     other, _ = make_user("other@example.test")
     response = patch(client, {"language": "en", "id": str(other.pk), "email": "x@example.test", "is_active": False})
-    assert response.status_code == 200
+    assert response.status_code == 400  # unknown keys are refused, not ignored
+    assert "Unknown field" in response.content.decode()
     other.refresh_from_db()
     staff.refresh_from_db()
     assert other.language == ""
-    assert (staff.language, staff.email, staff.is_active) == ("en", "staff@example.test", True)
+    assert (staff.language, staff.email, staff.is_active) == ("", "staff@example.test", True)
+    # (not even the valid language changed)
 
 
 def test_no_other_route_writes_a_preference(signed_in):
@@ -94,9 +96,15 @@ def test_a_session_still_waiting_for_the_second_factor_cannot_write_it(user):
     assert staff.language == ""
 
 
-def test_a_write_without_a_csrf_token_is_refused():
-    client = new_client(enforce_csrf_checks=True)
-    assert patch(client, {"language": "ar"}).status_code in (401, 403)
+def test_a_write_without_a_csrf_token_is_refused(signed_in):
+    client, staff, _ = signed_in
+    # the same signed-in, fully verified session, but a client that enforces CSRF and sends no token
+    strict = new_client(enforce_csrf_checks=True)
+    strict.cookies = client.cookies
+    assert strict.get("/api/me/").status_code == 200  # the session itself is good
+    assert patch(strict, {"language": "ar"}).status_code == 403
+    staff.refresh_from_db()
+    assert (staff.language, staff.theme) == ("", "")
 
 
 def test_a_change_is_audited_with_the_fields_and_never_a_secret(signed_in):

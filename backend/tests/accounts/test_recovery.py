@@ -378,6 +378,12 @@ def test_owner_role_is_not_settable_through_me(signed_in):
             # PATCH is the preferences write (DS-1): it refuses a body with neither field; PUT and POST do not exist
             assert response.status_code == (400 if method == "patch" else 405)
     assert not rbac.holds_owner_role(staff)
+    # a role next to a valid preference is refused whole: neither the role nor the language changes
+    for payload in ({"roles": [str(owner_role.pk)], "language": "ar"}, {"is_owner": True, "language": "ar"}):
+        response = client.patch("/api/me/", payload, content_type="application/json")
+        assert response.status_code == 400
+    staff.refresh_from_db()
+    assert not rbac.holds_owner_role(staff) and staff.language == ""
 
 
 def test_session_record_never_holds_the_plain_secret(signed_in):

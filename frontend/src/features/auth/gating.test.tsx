@@ -50,7 +50,7 @@ describe("protected layout", () => {
     expect(await screen.findByText("op@example.test")).toBeInTheDocument(); // the menu names the signed-in person
     await user.keyboard("{Escape}");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(screen.getByRole("main")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome, Op Erator" })).toBeInTheDocument();
   });
 
   it("shows an error state, not the login page, when the server fails", async () => {

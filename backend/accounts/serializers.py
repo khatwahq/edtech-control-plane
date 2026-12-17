@@ -39,6 +39,10 @@ class PreferencesSerializer(serializers.Serializer):
     theme = serializers.ChoiceField(choices=StaffUser.THEMES, allow_null=True, required=False)
 
     def validate(self, attrs):
+        # closed, like rbac's ClosedSerializer: a field not declared here (id, email, roles ...) is a 400, never ignored
+        unknown = sorted(set(getattr(self, "initial_data", {}) or {}) - set(self.fields))
+        if unknown:
+            raise serializers.ValidationError({key: ["Unknown field."] for key in unknown})
         if not attrs:
             raise serializers.ValidationError("Give a language, a theme, or both.")
         return attrs
