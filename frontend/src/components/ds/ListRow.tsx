@@ -46,7 +46,7 @@ export function ListRow({ time, status, statusLabel, tag, title, meta, actions, 
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           {tag ? <Tag>{tag}</Tag> : null}
-          <span className="text-row font-medium text-t1 sm:truncate">{title}</span>
+          <span dir="auto" className="text-row font-medium text-t1 sm:truncate">{title}</span>
         </div>
         {meta ? <div className="mt-1 text-meta text-t3 sm:truncate">{meta}</div> : null}
       </div>

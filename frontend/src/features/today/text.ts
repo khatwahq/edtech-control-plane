@@ -1,4 +1,4 @@
-import type { MessageKey } from "@/i18n";
+import type { Language, MessageKey } from "@/i18n";
 import type { PluralBase } from "@/i18n/core";
 
 export type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
@@ -22,4 +22,9 @@ export function emphasised(text: string): { text: string; strong: boolean }[] {
 
 export function greetingKey(hour: number): "today.greeting.morning" | "today.greeting.afternoon" | "today.greeting.evening" {
   return hour < 12 ? "today.greeting.morning" : hour < 18 ? "today.greeting.afternoon" : "today.greeting.evening";
+}
+
+/** A name or a server's words inside a sentence of the other direction: isolated, so Arabic punctuation does not jump around it. */
+export function isolate(value: string, language: Language): string {
+  return language === "ar" ? `\u2068${value}\u2069` : value;
 }

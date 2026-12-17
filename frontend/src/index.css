@@ -233,6 +233,7 @@
 
 /* Arabic: Alexandria, about 1px larger at row/meta size, taller lines, never letter-spaced (spec, "Language"). */
 :lang(ar) {
+  --text-eyebrow: 13px;
   --tracking-eyebrow: 0em;
   --tracking-title: 0em;
   --tracking-kpi: 0em;

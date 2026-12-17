@@ -429,7 +429,7 @@ describe("Today: Arabic", () => {
   it("reads right to left with the page's own words, Western digits and the numbers in mono", async () => {
     open(FULL, { ...ME, language: "ar" });
     await screen.findByRole("list", { name: "الأمور التي بانتظارك" });
-    expect(await screen.findByRole("heading", { name: "صباح الخير، Op", level: 1 })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: /^صباح الخير، .*Op/, level: 1 })).toBeVisible();
     expect(document.documentElement.dir).toBe("rtl");
     expect(screen.getByText("الأربعاء، 9 ديسمبر 2026")).toBeVisible();
     expect(screen.getByText("16 أمرًا")).toBeVisible();

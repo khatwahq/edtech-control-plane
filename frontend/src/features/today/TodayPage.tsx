@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { buildItems, type Filter, type Item, listed, type Kind, totals } from "./model";
 import { TodayRail } from "./TodayRail";
 import { TODAY_REFRESH, useGetTodayQuery } from "./todayApi";
-import { days, duration, emphasised, greetingKey } from "./text";
+import { days, duration, emphasised, greetingKey, isolate } from "./text";
 
 const FILTERS = [
   { key: "all", label: "today.filter.all" },
@@ -150,12 +150,12 @@ export function TodayPage() {
 
   const lead = sections && total === 0 ? t("today.leadNone") : tc("today.lead", total);
   const header = (
-    <PageHeader level={1} className="mb-0" eyebrow={formatLongDay(cairoToday(now), language)} title={t(greetingKey(hour), { name })}
+    <PageHeader level={1} className="mb-0" eyebrow={formatLongDay(cairoToday(now), language)} title={t(greetingKey(hour), { name: isolate(name, language) })}
       subtitle={sections ? emphasised(lead).map((part, index) => (part.strong ? <span key={index} className="font-medium text-t1">{part.text}</span> : <span key={index}>{part.text}</span>)) : undefined}
       actions={canLeads || canOnboard ? (
         <>
-          {canLeads ? <Button asChild variant="secondary" size="page"><Link to="/crm/leads">{t("nav.leads")}</Link></Button> : null}
-          {canOnboard ? <Button asChild size="page"><Link to="/onboarding">{t("nav.onboard")}</Link></Button> : null}
+          {canLeads ? <Button asChild variant="secondary"><Link to="/crm/leads">{t("nav.leads")}</Link></Button> : null}
+          {canOnboard ? <Button asChild><Link to="/onboarding">{t("nav.onboard")}</Link></Button> : null}
         </>
       ) : undefined} />
   );
@@ -219,7 +219,7 @@ export function TodayPage() {
     });
   }
   if (onboardings) {
-    kpis.push({ label: t("today.kpi.onboardings"), value: onboardings.count, subline: onboardings.results[0] ? t("today.kpi.latest", { name: onboardings.results[0].client.name }) : t("today.kpi.noOnboardings") });
+    kpis.push({ label: t("today.kpi.onboardings"), value: onboardings.count, subline: onboardings.results[0] ? t("today.kpi.latest", { name: isolate(onboardings.results[0].client.name, language) }) : t("today.kpi.noOnboardings") });
   }
 
   const hidden = Object.entries(count).reduce((sum, [kind, value]) => (filter === "all" || filter === kind ? sum + Math.max(0, (value ?? 0) - rows[kind as Kind]) : sum), 0);
@@ -268,7 +268,7 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
   props: ReturnType<ReturnType<typeof useListKeys>["rowProps"]>;
   now: Date;
 }) {
-  const { t, tc } = useT();
+  const { t, tc, language } = useT();
   let title: ReactNode;
   let meta: ReactNode;
   if (item.kind === "followUp") {
@@ -289,7 +289,7 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
     title = item.rows.length > 1 ? <>{item.rows[0]!.text} <Num className="font-normal text-t3">×{item.rows.length}</Num></> : item.rows[0]!.text;
     meta = t("today.meta.opened", { dur: duration(tc, now.getTime() - Math.min(...item.rows.map((alert) => Date.parse(alert.opened_at)))) });
   } else {
-    title = t("today.onboarding.waiting", { client: item.row.client.name, step: item.row.current_step });
+    title = t("today.onboarding.waiting", { client: isolate(item.row.client.name, language), step: isolate(item.row.current_step, language) });
     meta = <Joined parts={[
       t("today.meta.steps", { done: item.row.steps_done, total: item.row.steps_total }),
       t("today.meta.saved", { dur: duration(tc, now.getTime() - Date.parse(item.row.updated_at)) }),

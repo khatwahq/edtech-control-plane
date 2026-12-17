@@ -33,7 +33,7 @@ export function TodayRail({ sections, items, now }: { sections: Today["sections"
               <Dot status={item.status} className="mt-1.5" />
               <div className="min-w-0">
                 <div className="text-section font-medium text-t1">
-                  {item.rows[0]!.text}{item.rows.length > 1 ? <> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : null}
+                  <span className="[unicode-bidi:isolate]">{item.rows[0]!.text}</span>{item.rows.length > 1 ? <> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : null}
                 </div>
                 <div className="mt-0.5 text-xs text-t3">{t("today.meta.opened", { dur: duration(tc, now.getTime() - Date.parse(item.rows[0]!.opened_at)) })}</div>
               </div>
