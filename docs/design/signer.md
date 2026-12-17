@@ -119,7 +119,9 @@ server is never mistaken for a first file.
   - **Approve and cancel.** Both take the client's row lock first, as the signer does, so they never cross: an Owner
     may cancel a suspend that another Owner approved until the signer has signed it (the cancel wins, nothing is
     signed); once it is signed, the cancel is refused (409 `not_cancellable`); an approval after a cancel is refused
-    (409 `not_approvable`).
+    (409 `not_approvable`). A cancelled suspend or un-suspend is told to every Owner on the request notice's channels
+    (in-app, email, Telegram), naming the client, who cancelled and when (owner, 17 Dec 12:29); a cancelled removal
+    or rotation is audited and shown on the Features file tab, as before.
   - **What the early release costs (T5).** The signer has no `DATA_KEK`, so it cannot check a TOTP itself: code
     running in `web` could still forge an approval, as it could forge the requester. What it must forge is now an
     approval naming a real, active, enrolled second Owner, plus two events in the append-only audit log (that Owner's

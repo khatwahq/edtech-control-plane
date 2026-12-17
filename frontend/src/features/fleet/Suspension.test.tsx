@@ -166,6 +166,23 @@ describe("Suspending a client", () => {
     await waitFor(() => expect(bodies).toEqual([["/api/clients/c1/unsuspend/", { version: 4, reason: "Paid in full" }]]));
   });
 
+  it("hides Suspend again while the suspension still waits for the signer, as the server would refuse it", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", OWNER, serve(SUSPENDED, HELD));
+    const panel = await openClient(user);
+    expect(await panel.findByRole("button", { name: "Approve now" })).toBeVisible();
+    expect(panel.getByRole("button", { name: "Un-suspend" })).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Suspend again" })).toBeNull();
+  });
+
+  it("offers Suspend again once the signer decided (here: refused), to settle the pending status", async () => {
+    const user = userEvent.setup();
+    const refused = { ...HELD, waiting: false, request: { ...HELD.request!, state: "refused" as const, refusal: "client_archived" } };
+    renderApp("/clients", OWNER, serve(SUSPENDED, refused));
+    const panel = await openClient(user);
+    expect(await panel.findByRole("button", { name: "Suspend again" })).toBeVisible();
+  });
+
   it("a request still waiting for the signer blocks a new one, in words", async () => {
     const user = userEvent.setup();
     renderApp("/clients", SUSPENDER, serve(SUSPENDED, HELD));

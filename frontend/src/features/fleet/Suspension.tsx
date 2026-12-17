@@ -330,7 +330,9 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
  * Suspend or Un-suspend (PR 3i; design/phase-3.md §4.1), for holders of clients.suspend: a dialog with what happens,
  * a written reason and a step-up (purpose clients.suspend, asked for by the base query). The main button changes the
  * status. While a suspension or un-suspension is pending, "Suspend again" or "Un-suspend again" is offered too: the
- * same action, which restores agreement with the servers (§4.1). The server checks everything again.
+ * same action, which restores agreement with the servers (§4.1). Never while the signer still has the last one
+ * waiting or in its hold (owner, 17 Dec 12:29): the server refuses that (`suspension_waiting`), and the hold's own
+ * Approve now and Cancel are the actions then. The server checks everything again.
  */
 export function SuspendActions({ client }: { client: Pick<ClientDetail, "id" | "name" | "status"> }) {
   const [open, setOpen] = useState<"suspend" | "unsuspend" | null>(null);
@@ -338,7 +340,7 @@ export function SuspendActions({ client }: { client: Pick<ClientDetail, "id" | "
   if (client.status === "archived") return null;
   const main = client.status === "suspended" ? "unsuspend" : "suspend";
   const again = client.status === "suspended" ? "suspend" : "unsuspend";
-  const offerAgain = state?.client === client.id && PENDING.includes(state.state);
+  const offerAgain = state?.client === client.id && PENDING.includes(state.state) && !state.waiting;
   const label = { suspend: "Suspend", unsuspend: "Un-suspend" } as const;
   return (
     <Dialog open={open !== null} onOpenChange={(next) => setOpen(next ? main : null)}>

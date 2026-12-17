@@ -311,6 +311,46 @@ def test_cancel_inside_the_window_means_nothing_is_signed(suspender, first_owner
     assert signer.sign(req.pk) == "cancelled" and no_file(req)
 
 
+def test_a_cancel_tells_every_owner_who_cancelled_and_when_and_never_a_reason(
+    suspender, first_owner, second_owner, key, clock, commit_per_request, monkeypatch
+):
+    """Owner, 17 Dec 12:29: a cancelled suspend or un-suspend reaches every Owner on the request notice's channels
+    (in-app and email, and Telegram). The other kinds are not told (unchanged)."""
+    paged: list[tuple[str, str]] = []
+    monkeypatch.setattr("accounts.services.alert_telegram", lambda severity, text: paged.append((severity, text)))
+    client, req = suspend(suspender, clock)
+    mail.outbox.clear()
+    assert cancel(first_owner, clock, req).status_code == 200
+    req.refresh_from_db()
+    when = timezone.localtime(req.decided_at).strftime("%-d %b %Y, %H:%M")
+    notices = [
+        message
+        for message in mail.outbox
+        if message.subject == f"[Control Plane] Suspension of {client.name} cancelled"
+    ]
+    assert sorted(address for message in notices for address in message.to) == sorted(
+        [first_owner.user.email, second_owner.user.email]
+    )  # every Owner, the one who cancelled too; not the suspender, who is no Owner
+    for text in [notices[0].body, paged[0][1]]:
+        assert f"of {client.name} ({client.slug}) cancelled by {first_owner.user.email} on {when} (Cairo time)" in text
+        assert (
+            "Overdue" not in text and "Reason" not in text
+        )  # a cancel has no reason, and the request's is not repeated
+    assert [severity for severity, _ in paged] == ["critical"]
+    # an un-suspend waiting for the signer: told the same way
+    resume = make_request(suspender, client, [A, B], kind="unsuspend", state=State.PENDING)
+    mail.outbox.clear()
+    assert cancel(second_owner, clock, resume).status_code == 200
+    assert {message.subject for message in mail.outbox} == {f"[Control Plane] Un-suspension of {client.name} cancelled"}
+    assert f"cancelled by {second_owner.user.email}" in paged[-1][1]
+    # another kind (a signing that removes a module): audited as before, no notice
+    other = make_request(suspender, make_client(), [A], kind="sign", state=State.HELD)
+    mail.outbox.clear()
+    paged.clear()
+    assert cancel(first_owner, clock, other).status_code == 200
+    assert (mail.outbox, paged) == ([], [])
+
+
 def test_approve_after_a_cancel_is_refused(suspender, first_owner, second_owner, key, clock):
     client, req = suspend(suspender, clock)
     assert cancel(first_owner, clock, req).status_code == 200
