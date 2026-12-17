@@ -398,6 +398,9 @@ def _key_data(row: ReportSigningKey) -> dict:
         "state": row.state,
         "first_seen_at": row.first_seen_at,
         "trusted_at": row.trusted_at,
+        # who trusted it: "person" (an Owner or servers.secrets, comparing the fingerprint), "prepare" (the system,
+        # from the server's own "Prepare server", GAP 4c), or null while it never was
+        "trusted_via": "prepare" if row.trusted_from_prepare else ("person" if row.trusted_by_id else None),
         "retired_at": row.retired_at,
         "revoked_at": row.revoked_at,
         "version": row.version,

@@ -5,7 +5,7 @@ import { mayPlay, playDueTone, watchForInteraction } from "./dueSound";
 import { REMINDERS_POLL, useGetFollowUpRemindersQuery, useMarkRemindedMutation } from "./followUpsApi";
 
 /**
- * The in-app reminders (docs/design/crm.md §5.2; PR C5, reworked in PR C-B), for the header. Polls my reminders once a
+ * The in-app reminders (docs/design/crm.md §5.2; PR C5, reworked in PR C-B), for the bell (in the sidebar's top row) and the pop-up. Polls my reminders once a
  * minute while the panel's tab is in front (RTK Query's `pollingInterval` with `skipPollingIfUnfocused`; no websocket).
  *
  * - `attention` and `items`: my due and overdue follow-ups, for the bell and the sidebar's badge.
@@ -52,8 +52,11 @@ export function useFollowUpReminders(enabled: boolean): Reminders {
   const popup = useMemo(() => {
     if (!data) return queue;
     const latest = new Map([...data.to_remind, ...data.items].map((row) => [row.id, row]));
+    // `items` is the earliest few only: when more are due than it lists, a row missing from it may still be due (more than
+    // 20 due made the later ones vanish), so only a COMPLETE list can say a row is no longer due
+    const complete = data.attention <= data.items.length;
     // one that is no longer due (done, snoozed or rescheduled, here or elsewhere) leaves; the rest show their newest version
-    return queue.flatMap((row) => { const now = latest.get(row.id); return now ? [now] : []; });
+    return queue.flatMap((row) => { const now = latest.get(row.id); return now ? [now] : complete ? [] : [row]; });
   }, [queue, data]);
 
   const displayed = useCallback((id: string) => {
@@ -62,7 +65,14 @@ export function useFollowUpReminders(enabled: boolean): Reminders {
     void markReminded(id); // the answer does not matter: it was shown, and the server records that it was
   }, [markReminded]);
   const dismiss = useCallback((id: string) => setQueue((current) => current.filter((row) => row.id !== id)), []);
-  const dismissAll = useCallback(() => setQueue([]), []);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  // "Dismiss all" is the person's acknowledgement of every queued row, shown or not: each is reported shown, so the next
+  // poll or tab does not bring them back
+  const dismissAll = useCallback(() => {
+    for (const row of queueRef.current) displayed(row.id);
+    setQueue([]);
+  }, [displayed]);
 
   return {
     attention: enabled ? data?.attention ?? 0 : 0, items: enabled ? items : [], popup: enabled ? popup : [],
@@ -72,11 +82,11 @@ export function useFollowUpReminders(enabled: boolean): Reminders {
 
 /** While `count` follow-ups wait unacknowledged, the document title flashes ("(2) Follow-up due" and the page's own
  * title); with reduced motion it only carries the count, without flashing. The title is put back afterwards. */
-export function useTitleFlash(count: number) {
+export function useTitleFlash(count: number, label: string) {
   useEffect(() => {
     if (!count) return;
     const original = document.title;
-    const alert = `(${count}) Follow-up due`;
+    const alert = `(${count}) ${label}`;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       document.title = `(${count}) ${original}`;
       return () => { document.title = original; };
@@ -85,5 +95,5 @@ export function useTitleFlash(count: number) {
     document.title = alert;
     const timer = window.setInterval(() => { on = !on; document.title = on ? alert : original; }, 1000);
     return () => { window.clearInterval(timer); document.title = original; };
-  }, [count]);
+  }, [count, label]);
 }

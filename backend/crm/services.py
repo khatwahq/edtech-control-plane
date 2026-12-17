@@ -82,8 +82,11 @@ from .models import (
     LOST,
     OUTCOMES,
     OVERDUE,
+    OVERDUE_TAB,
     PEOPLE_KINDS,
+    PROSPECT_READERS,
     TIMED_KINDS,
+    TODAY_TAB,
     WON,
     FollowUp,
     Kind,
@@ -92,7 +95,9 @@ from .models import (
     ProspectActivity,
     Source,
     Stage,
+    followup_status,
     status_filter,
+    tab_filter,
 )
 
 BULK_MAX = 50
@@ -962,3 +967,50 @@ def convert(
             {"client_id": str(client.pk), "contact_copied": bool(copy_contact), "from_stage": previous},
         )
     return prospect, client
+
+
+# --- reading: who sees which follow-ups ------------------------------------------------------------------------------
+
+
+def reader_key(user) -> str:
+    """The CRM reader permission with the widest scope the user holds (``crm.view`` or ``crm.manage``): a prospect is
+    visible to whoever may view or manage it."""
+    held = rbac.effective_permissions(user)
+    return max(PROSPECT_READERS, key=lambda key: {ALL: 2}.get(held.get(key), 1 if key in held else 0))
+
+
+def visible_followups(user, *, deleted: bool = False):
+    """Follow-ups of the prospects the caller may see (``own``: assigned to them), whoever their own assignee is. The
+    follow-ups of a deleted lead are left out of every list, count and reminder; only the lead's own page (gated by
+    ``crm.view_deleted``) asks for them with ``deleted=True``."""
+    rows = FollowUp.objects.for_user(user, reader_key(user)).select_related("prospect", "assignee")
+    return rows if deleted else rows.filter(prospect__deleted_at__isnull=True)
+
+
+def today_follow_ups(user, held, limit: int) -> dict | None:
+    """The "Today" page's CRM section (``GET /api/today/``): MY follow-ups that are overdue or due today, on the
+    prospects the caller's scope sees, the earliest first; ``None`` for a caller who holds no CRM reader permission.
+    The same scoped queryset as "My follow-ups"; one count and one page, whatever the number of rows."""
+    if not any(key in held for key in PROSPECT_READERS):
+        return None
+    now = timezone.now()
+    rows = visible_followups(user).filter(assignee=user)
+    rows = rows.filter(tab_filter(OVERDUE_TAB, now) | tab_filter(TODAY_TAB, now)).order_by(*FollowUp._meta.ordering)
+    return {
+        "count": rows.count(),
+        "results": [
+            {
+                "id": str(row.pk),
+                "prospect": str(row.prospect_id),
+                "prospect_name": row.prospect.name,
+                "kind": row.kind,
+                "title": row.title,
+                "due_on": row.due_on,
+                "due_time": row.due_time,
+                "status": followup_status(row, now),
+                "version": row.version,
+            }
+            for row in rows[:limit]
+        ],
+        "can_act": "crm.manage" in held,
+    }

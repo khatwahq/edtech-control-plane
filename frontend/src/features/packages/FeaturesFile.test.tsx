@@ -28,7 +28,8 @@ const CHOSEN: ClientPackage = {
 const BASE: SigningRequest = {
   id: "r1", client: "c1", kind: "sign", features: ["interactive_questions"], package: "p1", package_version: 2,
   reason: "Customer asked for the small plan", requested_by: "signer@example.test", state: "pending", risky: null,
-  hold_started_at: null, hold_ends_at: null, removed: null, refusal: "", decided_at: null, created_at: "2026-12-08T10:00:00Z",
+  hold_started_at: null, hold_ends_at: null, removed: null, approved_by: null, approved_at: null, refusal: "", decided_at: null,
+  created_at: "2026-12-08T10:00:00Z",
 };
 // 12:30 UTC is 14:30 in Cairo (UTC+2 in December): the banner must say the Cairo time, whatever the browser's zone
 const HELD: SigningRequest = {
@@ -253,6 +254,17 @@ describe("The features file tab", () => {
     const panel = await openTab(user);
     const banner = within(await panel.findByRole("region", { name: "Held features file" }));
     expect(banner.getByText(/Suspends the client/)).toBeVisible();
+    expect(banner.getByText(/another Owner \(not the one who asked\) may approve it now, on the client's details/)).toBeVisible();
+    expect(banner.queryByText(/always runs its full time/)).toBeNull();
+  });
+
+  it("says who approved a held suspension", async () => {
+    const user = userEvent.setup();
+    const approved = { ...HELD, kind: "suspend" as const, removed: [], approved_by: "second.owner@example.test", approved_at: "2026-12-08T11:35:00Z" };
+    renderApp("/clients", meWith("clients.view", "features.manage"), serve([approved]));
+    const panel = await openTab(user);
+    const banner = within(await panel.findByRole("region", { name: "Held features file" }));
+    expect(banner.getByText("Approved by second.owner@example.test: the signer checks everything again and signs it now.")).toBeVisible();
   });
 
   it("shows the held banner without Cancel to someone who is not an Owner", async () => {

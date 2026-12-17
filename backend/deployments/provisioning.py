@@ -13,7 +13,8 @@ ssh-worker's run (``remote.prepare_jobs.run``). That job runs two root sessions,
 first the platform's ``server-baseline.sh --swap 4`` (GAP 4b, ``baseline``; :func:`record_baseline` decides on its
 result line's ``status`` and ``exit_code`` only, :func:`parse_baseline`), and only when it ended ``ok``,
 ``edtech-ops-setup.sh`` (``running``). ``record_run`` decides on the setup's result line the same way
-(:func:`parse_result`); on ``ok`` the server becomes
+(:func:`parse_result`; GAP 4c: it also keeps the report-signing key's fingerprint the line names, which the prepare
+pins for the monthly ingest when it ends ``ok``, :func:`_pin_report_key`); on ``ok`` the server becomes
 ``provisioned`` and the same job removes the panel's root key line (``record_close``): ``ok``, or ``key_left`` when
 root still accepts the key (a critical alert; ``remove_key`` tries again). Any failure ends ``failed`` with a fixed
 ``failure_code`` and its scrubbed log; "Run again" is a new request (the setup is idempotent).
@@ -39,6 +40,8 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core.security import constant_time_equals
+from finance import services as finance
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
 from rbac import services as rbac
@@ -406,11 +409,21 @@ def _finished_event(row: ServerPrepare, **extra) -> None:
             baseline_status=row.baseline.get("status", ""),
             baseline_exit=row.baseline.get("exit_code"),
             baseline_changed=row.baseline.get("changed"),
+            report_signer=row.result_report_fingerprint_code,
+            report_signer_fingerprint=row.result_report_fingerprint,
             **extra,
         ),
         alert_text=alert,
         owners=(subject, f"{subject}. Release {row.release.tag}. The audit log has the details."),
     )
+
+
+def _pin_report_key(row: ServerPrepare) -> None:
+    """GAP 4c: a prepare that ended ``ok`` pins the report key its setup named, read over the pinned root session, so
+    the monthly ingest trusts that key on first sight (``finance.services.pin_report_key_from_prepare``). In the
+    caller's transaction."""
+    if row.state == P.OK and row.result_report_fingerprint:
+        finance.pin_report_key_from_prepare(row.server_id, row.pk, row.result_report_fingerprint)
 
 
 def _fail(prepare_id, code: str) -> None:
@@ -593,6 +606,10 @@ def scrub(lines: list[str]) -> str:
     return "\n".join(out[-LOG_LINES:])
 
 
+REPORT_KEY_RECORDED, REPORT_KEY_EMPTY, REPORT_KEY_ABSENT, REPORT_KEY_INVALID = "recorded", "empty", "absent", "invalid"
+_REPORT_KEY = re.compile(r"sha256:[0-9a-f]{64}")
+
+
 @dataclass(frozen=True)
 class Result:
     ok: bool
@@ -602,6 +619,22 @@ class Result:
     floor: str = ""
     release_key: str = ""
     reason: str = ""
+    report_fingerprint: str = ""  # the report-signing key's public fingerprint, only in the exact form
+    report_fingerprint_code: str = REPORT_KEY_ABSENT
+
+
+def _report_key(data: dict) -> tuple[str, str]:
+    """The result line's ``report_key_fingerprint`` (GAP 4c; platform #219): exactly ``sha256:<64 lowercase hex>``
+    (``finance.report_signature.fingerprint``), or "" when the setup stopped before the key step; missing on an older
+    setup. Anything else (null, another type, case or length) is ignored as missing, with its own code."""
+    if "report_key_fingerprint" not in data:
+        return "", REPORT_KEY_ABSENT
+    value = data["report_key_fingerprint"]
+    if isinstance(value, str) and value == "":
+        return "", REPORT_KEY_EMPTY
+    if isinstance(value, str) and _REPORT_KEY.fullmatch(value):
+        return value, REPORT_KEY_RECORDED
+    return "", REPORT_KEY_INVALID
 
 
 def _reject_constant(value: str):
@@ -625,6 +658,7 @@ def parse_result(lines: list[str]) -> Result | None:
         return None
     changed = data.get("changed")
     floor, key, reason = data.get("floor"), data.get("release_key"), data.get("reason")
+    report_key, report_key_code = _report_key(data)
     return Result(
         ok=status == "ok" and code == 0,
         status=status,
@@ -633,6 +667,8 @@ def parse_result(lines: list[str]) -> Result | None:
         floor=floor[:10] if isinstance(floor, str) else "",
         release_key=key[:12] if isinstance(key, str) else "",
         reason=_text(reason, 300),
+        report_fingerprint=report_key,
+        report_fingerprint_code=report_key_code,
     )
 
 
@@ -737,6 +773,9 @@ def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:
             row.result_floor, row.result_release_pin, row.result_reason = (
                 result.floor, result.release_key, result.reason,
             )  # fmt: skip
+            row.result_report_fingerprint_code = result.report_fingerprint_code
+            if constant_time_equals(result.report_fingerprint_code, REPORT_KEY_INVALID):
+                logger.warning("prepare %s: report_key_fingerprint ignored (report_key_invalid)", row.pk)
         if outcome.lost:
             code = "lost"
         elif result is None:
@@ -749,6 +788,7 @@ def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:
             _end(row, code)
             _finished_event(row)
             return False
+        row.result_report_fingerprint = result.report_fingerprint  # kept only from a setup that ended ok
         server = _lock_server(row.server_id)
         if server.status == Server.Status.PLANNED:
             server.status = Server.Status.PROVISIONED
@@ -784,6 +824,7 @@ def record_close(prepare_id, removed: bool, *, refusal: str = "") -> None:
         if removed:
             row.state, row.root_line_removed, row.finished_at = P.OK, True, now
             row.save()
+            _pin_report_key(row)
             _finished_event(row)
             return
         row.state = P.KEY_LEFT
@@ -828,5 +869,6 @@ def tick(now=None) -> int:
                 locked.state, locked.finished_at = P.OK, now
                 locked.version += 1
                 locked.save()
+                _pin_report_key(locked)
                 done += 1
     return done

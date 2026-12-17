@@ -5,12 +5,11 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.conf import settings
 from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
 
-from .models import FeatureFile, MacRotation, Package, SigningRequest
+from .models import FeatureFile, MacRotation, Package, SigningRequest, hold_minutes
 
 
 class ClosedSerializer(serializers.Serializer):
@@ -93,14 +92,24 @@ class CancelSerializer(ClosedSerializer):
     pass
 
 
+class ApproveSerializer(ClosedSerializer):
+    """A second Owner approves a held suspend now (owner, 17 Dec): the request they saw, and an optional note."""
+
+    request = serializers.UUIDField()
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
 class SigningRequestSerializer(StrictModelSerializer):
     """``removed`` (what a held request removes, from the signer's hold event; the view passes it in the context) and
-    ``hold_ends_at`` (the hold's start plus ``FEATURES_HOLD_MINUTES``; the signer signs at its next sweep after it)
-    are for the held banner. Never the hold's seal or the step-up session."""
+    ``hold_ends_at`` (the hold's start plus its kind's length, ``models.hold_minutes``: 15 minutes for a suspend, else
+    ``FEATURES_HOLD_MINUTES``; the signer signs at its next sweep after it) are for the held banner, with
+    ``approved_by`` and ``approved_at`` (a suspend's early approval by a second Owner, while it stands). Never the
+    hold's seal or the step-up session."""
 
     requested_by = serializers.SerializerMethodField()
     hold_ends_at = serializers.SerializerMethodField()
     removed = serializers.SerializerMethodField()
+    approved_by = serializers.SerializerMethodField()
 
     class Meta:
         model = SigningRequest
@@ -118,6 +127,8 @@ class SigningRequestSerializer(StrictModelSerializer):
             "hold_started_at",
             "hold_ends_at",
             "removed",
+            "approved_by",
+            "approved_at",
             "refusal",
             "decided_at",
             "created_at",
@@ -127,10 +138,13 @@ class SigningRequestSerializer(StrictModelSerializer):
     def get_requested_by(self, row) -> str | None:
         return row.requested_by.email if row.requested_by_id else None
 
+    def get_approved_by(self, row) -> str | None:
+        return row.approved_by.email if row.approved_by_id else None
+
     def get_hold_ends_at(self, row):
         if row.state != SigningRequest.State.HELD or row.hold_started_at is None:
             return None
-        ends = row.hold_started_at + timedelta(minutes=int(settings.FEATURES_HOLD_MINUTES))
+        ends = row.hold_started_at + timedelta(minutes=hold_minutes(row.kind))
         return serializers.DateTimeField().to_representation(ends)
 
     def get_removed(self, row) -> list[str] | None:

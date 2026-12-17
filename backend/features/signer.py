@@ -17,7 +17,11 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
-   (``web`` cannot write a hold that the signer accepts); there is no early release;
+   (``web`` cannot write a hold that the signer accepts): ``FEATURES_HOLD_MINUTES`` (60) for a removal or a rotation,
+   ``FEATURES_SUSPEND_HOLD_MINUTES`` (15) for a suspend (``models.hold_minutes``). An un-suspend is not held (owner,
+   17 Dec): it is signed at once, after the same re-checks. The one early release is a suspend's: a second Owner's
+   approval, which the signer verifies again under its locks and binds to this exact hold (``_approver``); every
+   other held kind always runs its full time;
 4. signs with the one ``active`` key: version ``max(last + 1, now)``, ``issued_at`` now, ``expires_at`` + 30 days,
    and the client's support WhatsApp link as it is now, when it is set and valid (``support_link_of``; omitted
    otherwise, so a file without one is byte-for-byte the five-field form). Every features file takes the link as it
@@ -61,6 +65,7 @@ from django.utils import timezone
 
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
+from core.security import constant_time_equals
 from fleet.models import DELIVERY_STATUSES, SUPPORT_WHATSAPP_MAX_LENGTH, Client, Server, validate_support_whatsapp_url
 from rbac import services as rbac
 from vault import services as vault
@@ -68,6 +73,7 @@ from vault import services as vault
 from . import catalog
 from .exceptions import Invalid
 from .models import (
+    APPROVE_PURPOSE,
     SIGN,
     SUSPEND,
     FeatureFile,
@@ -77,6 +83,7 @@ from .models import (
     SignEvent,
     SigningKey,
     SigningRequest,
+    hold_minutes,
 )
 
 logger = logging.getLogger("features.signer")
@@ -817,8 +824,17 @@ def _check_hold_link(req: SigningRequest, client: Client, the_plan: Plan) -> Non
     )
 
 
-def _hold_minutes() -> int:
-    return int(settings.FEATURES_HOLD_MINUTES)
+def _hold_minutes(req: SigningRequest) -> int:
+    return hold_minutes(req.kind)
+
+
+def _held(req: SigningRequest, the_plan: Plan) -> bool:
+    """Whether the signer holds this request before signing it: every risky one but an un-suspend (owner, 17 Dec:
+    resume is immediate). An un-suspend that would also remove a module (it never does: its set is the client's latest
+    intent, ``intent_of``) keeps the hold of a removal."""
+    if req.kind in (Kind.UNSUSPEND,) and not the_plan.removed:
+        return False
+    return the_plan.risky
 
 
 def _hold_ended(req: SigningRequest, the_plan: Plan, now: datetime) -> bool | None:
@@ -827,7 +843,7 @@ def _hold_ended(req: SigningRequest, the_plan: Plan, now: datetime) -> bool | No
     started, seal = req.hold_started_at, req.hold_seal
     if started is None or not seal or not hmac.compare_digest(seal, _hold_seal(req, the_plan, started)):
         return None
-    return now >= started + timedelta(minutes=_hold_minutes())
+    return now >= started + timedelta(minutes=_hold_minutes(req))
 
 
 def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
@@ -845,17 +861,23 @@ def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
     if the_plan.support_link_changed:
         change += "; support link changed"  # that it changed, never the link
     requester = req.requested_by.email if req.requested_by_id else "the system"
+    approve = " Another Owner (not the requester) may approve it now." if req.kind in (Kind.SUSPEND,) else ""
     return (
-        f"Features file for {client.name} ({client.slug}) held {_hold_minutes()} min: {change}. "
-        f"Requested by {requester}. Reason: {req.reason or '-'}. Any Owner may cancel it."
+        f"Features file for {client.name} ({client.slug}) held {_hold_minutes(req)} min: {change}. "
+        f"Requested by {requester}. Reason: {req.reason or '-'}. Any Owner may cancel it.{approve}"
     )
 
 
 def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> None:
+    """A new hold (the first, or one started again because what the Owners were told changed): from the signer's own
+    clock, sealed. An approval given for an earlier hold is cleared: it approved other content, so it never carries
+    over (``_approver`` also checks the seal it names)."""
     req.hold_started_at, req.hold_seal = now, _hold_seal(req, the_plan, now)
     req.hold_link_seal = _hold_link_seal(req, the_plan.support_link, now)
     req.state, req.risky = State.HELD, True
-    req.save(update_fields=["hold_started_at", "hold_seal", "hold_link_seal", "state", "risky", "updated_at"])
+    _clear_approval(req)
+    req.save(update_fields=["hold_started_at", "hold_seal", "hold_link_seal", "state", "risky", *APPROVAL_FIELDS,
+                            "updated_at"])  # fmt: skip
     text = _describe(req, client, the_plan)
     _event(
         "features.hold_started",
@@ -867,7 +889,7 @@ def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: dateti
             "kind": req.kind,
             "features": the_plan.enabled,
             "removed": the_plan.removed,
-            "hold_minutes": _hold_minutes(),
+            "hold_minutes": _hold_minutes(req),
         },
         alert_kind=HOLD_ALERT,
         alert_text=text,
@@ -879,6 +901,93 @@ def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: dateti
 
 def hold_dedupe(request_id) -> str:
     return f"{HOLD_ALERT}:request:{request_id}"
+
+
+# --- a suspend's early approval by a second Owner (owner, 17 Dec; design/signer.md §5) --------------------------------
+#
+# ``web`` writes the approval (``features.suspension.approve``): the approver, when, the time of their step-up (purpose
+# ``features.suspend_approve``), and a copy of the hold's seal as it was then; it records ``features.suspend_approved``
+# in the append-only audit log in the same transaction. None of that is trusted as written. Before a held suspend is
+# signed early, the signer re-checks, under the client's and the request's locks (``_approver``):
+# - the request is a SUSPEND, in a hold the signer sealed for exactly this content (``_hold_ended`` is not None), and
+#   the approval names that very seal (so it cannot move to another request, or to a hold started again);
+# - the approver is active, enrolled, an Owner (``rbac.is_owner``) and holds ``clients.suspend`` (the suspend's own
+#   permission: an approval co-signs the action), and is not the requester (ids, never emails);
+# - the approval was given during this hold, within ``STEP_UP_SECONDS`` of the approver's step-up, and the log holds
+#   that step-up (``auth.step_up`` by the approver, for ``features.suspend_approve``, between the two times) and the
+#   approval itself (``features.suspend_approved`` by the approver, for this request and this hold's start).
+# An approval that fails any check is cleared, recorded (``features.hold_approval_refused``, critical alert) and the
+# hold runs on to its end: a bad approval can never shorten a hold, nor refuse or cancel the suspend.
+
+APPROVAL_FIELDS = ("approved_by", "approved_at", "approve_step_up_at", "approved_hold_seal", "approval_reason")
+
+
+def _clear_approval(req: SigningRequest) -> None:
+    req.approved_by, req.approved_at, req.approve_step_up_at = None, None, None
+    req.approved_hold_seal, req.approval_reason = "", ""
+
+
+def _has_approval(req: SigningRequest) -> bool:
+    return bool(req.approved_by_id or req.approved_at or req.approve_step_up_at or req.approved_hold_seal)
+
+
+def _check_approval(req: SigningRequest, now: datetime) -> StaffUser:
+    """The approver of this held suspend's approval, every check passed (the comment above), else ``Refusal``."""
+    if req.kind not in (Kind.SUSPEND,):
+        raise Refusal("approval_not_suspend")
+    if not constant_time_equals(req.hold_seal, req.approved_hold_seal):
+        raise Refusal("approval_other_hold")
+    approver = req.approved_by if req.approved_by_id else None
+    if approver is None or not approver.is_active or approver.activated_at is None:
+        raise Refusal("approver_inactive")
+    if not approver.has_totp:
+        raise Refusal("approver_not_enrolled")
+    if not rbac.is_owner(approver):
+        raise Refusal("approver_not_owner")
+    if SUSPEND not in rbac.effective_permissions(approver):
+        raise Refusal("approver_lacks_permission")
+    if req.requested_by_id is None or approver.pk == req.requested_by_id:
+        raise Refusal("approver_is_requester")
+    step_up_at, approved_at, started = req.approve_step_up_at, req.approved_at, req.hold_started_at
+    window = timedelta(seconds=settings.ACCOUNTS["STEP_UP_SECONDS"])
+    if step_up_at is None or approved_at is None or not step_up_at <= approved_at <= step_up_at + window:
+        raise Refusal("approval_step_up_not_fresh")
+    if not started <= approved_at <= now:
+        raise Refusal("approval_outside_hold")
+    step_up = {"purpose": APPROVE_PURPOSE}
+    if not audit.recorded("auth.step_up", by=approver.pk, between=(step_up_at, approved_at), **step_up):
+        raise Refusal("approval_step_up_not_recorded")
+    approval = {"request_id": str(req.pk), "approver_id": str(approver.pk), "hold_started_at": started}
+    if not audit.recorded("features.suspend_approved", by=approver.pk, between=(started, now), **approval):
+        raise Refusal("approval_not_recorded")
+    return approver
+
+
+def _approver(req: SigningRequest, client: Client, now: datetime) -> StaffUser | None:
+    """The Owner whose verified approval ends this hold now, or None (no approval, or one that did not verify: it is
+    cleared and recorded with a critical alert, and the hold runs on)."""
+    if not _has_approval(req):
+        return None
+    try:
+        return _check_approval(req, now)
+    except Refusal as refusal:
+        _clear_approval(req)
+        req.save(update_fields=[*APPROVAL_FIELDS, "updated_at"])
+        _event(
+            "features.hold_approval_refused",
+            actor="system",
+            target_type="client",
+            target_ref=client.pk,
+            outcome=audit.REFUSED,
+            details={"request_id": req.pk, "kind": req.kind, "refusal": refusal.code},
+            alert_kind=REFUSAL_ALERT,
+            alert_text=(
+                f"An early approval of the held features file for {client.name} ({client.slug}) did not verify "
+                f"({refusal.code}): it was dropped and the hold runs to its end. Check who wrote it."
+            ),
+            alert_dedupe=f"{REFUSAL_ALERT}:request:{req.pk}:{refusal.code}",
+        )
+        return None
 
 
 def _refuse(req: SigningRequest, client: Client, refusal: Refusal, now: datetime) -> None:
@@ -942,16 +1051,24 @@ def _unlock(key: SigningKey, *, purpose: str, req: SigningRequest) -> Ed25519Pri
     return _private_key(key)
 
 
-def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> FeatureFile:
+def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime, *, approver=None) -> FeatureFile:
     key = _key_for(FEATURES, req)
     if req.kind in (Kind.MAC_ROTATION,) and key.fingerprint != the_plan.new_fingerprint:
         # GAP 7: the active key (locked since the plan) must still be the one the rotation moves to
         raise Refusal("not_panel_key", alert=True)
-    return _write_file(req, client, the_plan, now, key, _unlock(key, purpose=FEATURES, req=req))
+    private = _unlock(key, purpose=FEATURES, req=req)
+    return _write_file(req, client, the_plan, now, key, private, approver=approver)
 
 
 def _write_file(
-    req: SigningRequest, client: Client, the_plan: Plan, now: datetime, key: SigningKey, private: Ed25519PrivateKey
+    req: SigningRequest,
+    client: Client,
+    the_plan: Plan,
+    now: datetime,
+    key: SigningKey,
+    private: Ed25519PrivateKey,
+    *,
+    approver: StaffUser | None = None,
 ) -> FeatureFile:
     now_s = int(now.timestamp())
     version = next_version(client, now_s)
@@ -990,6 +1107,15 @@ def _write_file(
     )
     req.state, req.decided_at, req.risky = State.SIGNED, now, the_plan.risky
     req.save(update_fields=["state", "decided_at", "risky", "updated_at"])
+    early = {}
+    if approver is not None:
+        # signed before the hold's end on a second Owner's approval: every Owner is told by the worker, from the
+        # signer's own outbox (web cannot hold this notice back)
+        text = (
+            f"The suspension of {client.name} ({client.slug}) was signed before its hold ended: approved by "
+            f"{approver.email}, asked by {req.requested_by.email}. The file is now delivered to its servers."
+        )
+        early = {"owners_subject": f"Suspension of {client.name} approved and signed"[:200], "owners_body": text}
     _event(
         "features.file_signed",
         actor="system",
@@ -1009,7 +1135,10 @@ def _write_file(
             "risky": the_plan.risky,
             "support_whatsapp": link_outcome,  # included, not_set or omitted_invalid: never the link
             "support_whatsapp_changed": the_plan.support_link_changed,  # against the previous file: never the link
+            # a suspend signed before its hold's end, on a second Owner's verified approval: who approved
+            **({"approver_id": approver.pk} if approver is not None else {}),
         },
+        **early,
     )
     return row
 
@@ -1094,19 +1223,22 @@ def sign(request_id) -> str:
             if not sign_kek_configured():
                 raise Refusal("sign_kek_missing", alert=True)
             the_plan = plan(req, client)
-            if the_plan.risky:
+            approver = None
+            if _held(req, the_plan):
                 ended = _hold_ended(req, the_plan, now)
                 if ended is None:
                     _start_hold(req, client, the_plan, now)
                     return State.HELD
                 _check_hold_link(req, client, the_plan)  # a link-only change: a notice, never a restart
                 if not ended:
-                    return State.HELD
+                    approver = _approver(req, client, now)  # a suspend's second Owner, verified again here
+                    if approver is None:
+                        return State.HELD
             with transaction.atomic():  # a savepoint: a refusal while signing leaves no half-written pair
                 if req.kind in (Kind.ROTATION,):
                     _sign_rotation(req, client, the_plan, now)
                 else:
-                    _sign(req, client, the_plan, now)
+                    _sign(req, client, the_plan, now, approver=approver)
                     _mac_rotation_decided(req, MacRotation.State.SIGNED)
         except Refusal as refusal:
             _refuse(req, client, refusal, now)

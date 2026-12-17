@@ -71,7 +71,7 @@ export function OnboardingPage() {
 
   return (
     <section className="container min-w-0">
-      <PageHeader title={detail ? `Onboard ${detail.client.name}` : "Onboard a client"} sentenceCase
+      <PageHeader title={detail ? `Onboard ${detail.client.name}` : "Onboard a client"}
         subtitle="Steps to get a new client ready. Your work is saved, so you can leave and come back." />
       <div className="mt-4">
         <Button asChild variant="ghost" className="space-x-2"><Link to="/onboarding"><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span>All onboardings</span></Link></Button>

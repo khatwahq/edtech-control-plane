@@ -77,6 +77,13 @@ A **risky** file waits in a hold before the signer signs it:
 
 Anything else signs at once: a renewal, a file that only adds modules, or a client's first file.
 
+**Owner decision, 17 Dec (APPROVALS "Owner decision 17 Dec 10:53", 10:59):** of the risky files, only these are held:
+a **suspend** (15 minutes, and a second Owner may end the hold early: below), a removal and a key rotation (1 hour, no
+early end). An **un-suspend is not held**: resuming a client is immediate. It still goes through the signer and every
+re-check of §3.5 (the requester, their step-up, `clients.suspend`, the set), so a stolen session that un-suspends a
+client is still refused for anything those checks refuse; it only no longer waits. (An un-suspend never removes a
+module: its set is the client's latest intent. If one ever did, it would keep the hold of a removal.)
+
 **"Removes" and "first" are measured against what the server really has.** The base is the verified installed payload
 when the server reports one (§3.6 (2)); otherwise it is the panel's newest confirmed `FeatureFile`. A file is a "first
 file" only when the server reports no installed file **and** the panel has none. A server that still runs a file signed
@@ -85,16 +92,44 @@ stores as a verify-only `SigningKey` (state `external`, no private part). So a r
 server is never mistaken for a first file.
 
 - **During the hold:**
-  - **Length:** 1 hour by default (`FEATURES_HOLD_MINUTES`), the same as the host-key hold of 3e.
+  - **Length:** a suspend 15 minutes (`FEATURES_SUSPEND_HOLD_MINUTES`; production accepts 15 to 1440); a removal or a
+    rotation 1 hour by default (`FEATURES_HOLD_MINUTES`), the same as the host-key hold of 3e. `features.models
+    .hold_minutes(kind)` is the one rule; the signer times holds with it and web shows their end with it.
   - **Notice:** every Owner gets an in-app notice and an email, and a critical Telegram alert is sent. It names the
     client, the change (which modules, suspend or un-suspend), the requester and the reason.
   - **Cancel:** any Owner can cancel the request, with a step-up (purpose `features.hold_cancel`, used once, valid
     5 min); it is audited.
-  - **No early release.** The hold always runs its full time. An early release by "another Owner" would be a row that
-    code in `web` could forge, like the requester (T5), so it would weaken the hold without adding safety.
+  - **Early release: a suspend only, by a second Owner (owner, 17 Dec).** During a suspend's hold, an Owner who is
+    **not** the requester may approve it now (`POST /api/clients/<id>/suspend/approve/`, step-up purpose
+    `features.suspend_approve`, its own). Web checks it (Owner, `clients.suspend`, a client reader, never the requester:
+    403 `self_approval`; this very request, a suspend in its hold: 409 `not_approvable`; once per hold: 409
+    `already_approved`), records the approver, the time, their step-up's time and a copy of the hold's seal on the
+    request, audits `features.suspend_approved` (approver, requester, request, the hold's start, `reason_given`), tells
+    every Owner and queues the signer. **The signer is the authority**: under the client's and the request's locks it
+    re-checks that the request is a suspend in a hold it sealed for exactly this content and that the approval names
+    that seal (so an approval never moves to another request or to a hold started again: a new hold also clears it);
+    that the approver is active, enrolled, an Owner and holds `clients.suspend`, and is not the requester (ids); that
+    the approval was made during this hold within `STEP_UP_SECONDS` of the step-up; and that the append-only audit log
+    holds both the approver's `auth.step_up` for `features.suspend_approve` between those two times and the
+    `features.suspend_approved` event for this request and this hold's start. Only then does it sign before the end; its
+    `features.file_signed` names the approver, and the worker tells every Owner from the signer's own outbox. An
+    approval that fails any check is dropped, recorded (`features.hold_approval_refused`, critical alert), and the hold
+    runs to its end: a bad approval never shortens a hold, refuses or cancels the suspend. Every other kind (a removal,
+    a rotation, a Mac rotation) has **no** early release: its hold always runs its full time.
+  - **Approve and cancel.** Both take the client's row lock first, as the signer does, so they never cross: an Owner
+    may cancel a suspend that another Owner approved until the signer has signed it (the cancel wins, nothing is
+    signed); once it is signed, the cancel is refused (409 `not_cancellable`); an approval after a cancel is refused
+    (409 `not_approvable`). A cancelled suspend or un-suspend is told to every Owner on the request notice's channels
+    (in-app, email, Telegram), naming the client, who cancelled and when (owner, 17 Dec 12:29); a cancelled removal
+    or rotation is audited and shown on the Features file tab, as before.
+  - **What the early release costs (T5).** The signer has no `DATA_KEK`, so it cannot check a TOTP itself: code
+    running in `web` could still forge an approval, as it could forge the requester. What it must forge is now an
+    approval naming a real, active, enrolled second Owner, plus two events in the append-only audit log (that Owner's
+    step-up and the approval) that it can never take back, and every Owner is told by the worker when the file is
+    signed early. The owner accepted this to make a suspension quicker when two Owners agree (17 Dec).
   - **The signer starts the hold itself.** It records `hold_started_at` when it first reads the request, from its own
-    clock, and refuses to sign before `hold_started_at + FEATURES_HOLD_MINUTES`. A `hold_until` written by `web` is
-    never trusted.
+    clock, and refuses to sign before `hold_started_at` plus its kind's length (a suspend: unless a second Owner's
+    approval verifies, above). A `hold_until` written by `web` is never trusted.
 - **After the hold:** the signer signs, unless the request was cancelled or a re-check now fails, for example the
   client changed meanwhile.
 - **A decided request stays decided.** `web` can write the request row back to `held` with its old seal (T5), so the
@@ -104,7 +139,8 @@ server is never mistaken for a first file.
   signed file. A request found decided is set back to that state, refused (`already_decided`) with a critical alert,
   and never signed. A forged record can only make the signer refuse (PR #55 re-verify, PR #59 review note).
 - **What the hold does:** it turns "a stolen session signs anything" into "a stolen session asks, and every Owner hears
-  about it for an hour". A file that only adds modules is not held: it cannot switch a platform off, and its risk is
+  about it for an hour" (a quarter of an hour for a suspend, which a second Owner may also approve sooner; an
+  un-suspend does not wait). A file that only adds modules is not held: it cannot switch a platform off, and its risk is
   accepted (§7).
 
 ## 6. Rotation, revocation and migration from the Mac key
@@ -320,8 +356,8 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
 | Who or what is compromised | What they can do | What limits it |
 | --- | --- | --- |
 | A staff session (stolen cookie) without the second factor | nothing that signs: every signing needs a fresh TOTP step-up | step-up (SECURITY §5) |
-| A person with `features.sign`, or a stolen session with its TOTP | ask for any set for any client | additions sign at once (accepted). Removals, suspensions and rotations wait 1 h with every Owner notified on three channels, and any Owner can cancel. The 24 h wait on granting `features.sign`. Audit of every request |
-| Code running in `web` (T5) | write the rows the signer re-checks, so it can request **any** file, forge a requester, a grant and a step-up | the signer starts every hold from its own clock and there is no early release, so `web` cannot skip a hold. The notices go out from `worker`, which `web` does not control. The installer refuses anything not signed by the trusted key. **Accepted:** files that only add modules sign at once (decision 26's accepted risk, narrowed by §5) |
+| A person with `features.sign`, or a stolen session with its TOTP | ask for any set for any client | additions sign at once (accepted), and so does an un-suspend (owner, 17 Dec). Removals and rotations wait 1 h, suspensions 15 min, with every Owner notified on three channels, and any Owner can cancel; a suspension ends early only on a second Owner's approval, never the requester's. The 24 h wait on granting `features.sign`. Audit of every request |
+| Code running in `web` (T5) | write the rows the signer re-checks, so it can request **any** file, forge a requester, a grant and a step-up; and (17 Dec) forge a second Owner's approval of a held suspend | the signer starts every hold from its own clock; only a suspend's hold can end early, and only on an approval the signer re-checks (a real, active second Owner, the exact sealed hold, and that Owner's step-up and the approval both in the append-only log, which `web` can never take back). Every other hold always runs its full time. The notices go out from `worker`, which `web` does not control, including the one for a suspend signed early. The installer refuses anything not signed by the trusted key. **Accepted:** files that only add modules sign at once (decision 26's accepted risk, narrowed by §5); an un-suspend signs at once, and a forged approval can shorten a suspend's 15-minute hold (owner, 17 Dec) |
 | Code running in `worker` alone (T6 without the host) | drop or delay the hold notices, so a stolen `features.sign` session's removal or suspension goes unnoticed for its hour; forge audit chaining | it cannot sign (no `SIGN_KEK`) and cannot skip the hold. Owners still see held requests on the panel's screen (later screens). The audit anchor is shipped off the host (Q6), so a gap shows. **Accepted until** the notices also come from a second path |
 | The `signer` container, or the whole host (T6) | read `SIGN_KEK`, decrypt the key, sign anything, skip the hold; **sign rotation files to its own key**, so the servers trust the attacker's key | delivery still needs the SSH channel to each server, which the host also has. A rotation to the attacker's key **outlives a rebuild of the panel**: until an Owner fixes each server as root (§6.3), those servers accept only the attacker's files. Recovery is revocation by root on every server. This is the largest risk; the key is on the same host as the panel by design (K1) |
 | A database dump or a backup | nothing: the key is encrypted, and `SIGN_KEK` is never in the database or the backup | AES-GCM with associated data |
@@ -335,7 +371,7 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
 | S-V1 | a shared test vector, committed to both repositories with a test-only key: the platform's verifier accepts the panel's file and refuses it with one byte changed |
 | S-V2 | `SIGN_KEK` exists in the signer only: settings refusals plus a test on the rendered compose environment |
 | S-V3 | `features_key generate` prints no private material: test with captured stdout and logs |
-| S-V4 | every §3.5 refusal and every §5 hold case has a test: removal held, addition not held, suspension held, a migrated server's removal held (not a "first file"), cancel, a sign attempt before the signer's own hold end refused even when a row says otherwise, and a re-check that fails after the hold |
+| S-V4 | every §3.5 refusal and every §5 hold case has a test: removal held, addition not held, suspension held, a migrated server's removal held (not a "first file"), cancel, a sign attempt before the signer's own hold end refused even when a row says otherwise, and a re-check that fails after the hold. **17 Dec:** a suspend's 15-minute hold ends on its own, other kinds keep 60, an un-suspend signs with no hold, and a second Owner's approval (self-approval refused, a non-Owner refused, no step-up refused, a non-suspend refused, a replay onto a restarted hold refused, approve and cancel in both orders, the signer and a cancel racing): `tests/features/test_suspend_approval.py` |
 | S-V5 | the restore drill (#44) restores a panel that can sign again with the offline `SIGN_KEK` alone |
 | S-V6 | two requests for one client at once give two increasing versions, never the same version twice |
 | S-V7 | a rotation file: accepted when signed by the trusted key; refused when signed by another key or naming another client; a later file signed by the old key is refused. **Built (P-ROT, panel side):** `tests/features/test_rotation_vector.py` (the shared vector and the ported rules) and `tests/features/test_signer_rotation.py` |

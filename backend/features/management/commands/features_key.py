@@ -106,8 +106,9 @@ class Command(BaseCommand):
         rows = signer.request_rotation(slug=None if every else client)
         for row in rows:
             self.stdout.write(f"rotation requested for {row.client.slug} (request {row.pk})")
+        minutes = signer.hold_minutes(signer.Kind.ROTATION)
         self.stdout.write(
-            f"{len(rows)} rotation request(s). Each is held {signer._hold_minutes()} min (every Owner is told), then "
+            f"{len(rows)} rotation request(s). Each is held {minutes} min (every Owner is told), then "
             "signed. Delivery and the switch of keys come with PR 3h."
         )
 

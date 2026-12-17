@@ -30,6 +30,8 @@ import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { clientFinanceReaders, deployReaders } from "@/components/layout/navigation";
 import { SalesHistoryLink } from "@/features/crm/SalesHistoryLink";
 import { clientContractsPath } from "@/features/finance/financeApi";
+import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
+import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { useFilterSet } from "@/lib/useFilterSet";
@@ -179,6 +181,7 @@ function ClientSheet({
   const me = useMe();
   const readsBusiness = hasPermission(me, "clients.business_metrics");
   const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key)); // the client's finance page (F7a)
+  const editsBrand = hasPermission(me, "clients.brand.edit"); // W-2: the client's brand page (the server checks again)
   const canSuspend = hasPermission(me, "clients.suspend"); // PR 3i: suspend and un-suspend (the server checks again)
   const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
   // the Features file tab: signing requests and signed files (features.manage or features.sign; decision 36)
@@ -229,6 +232,14 @@ function ClientSheet({
                   className="text-sm font-medium text-primary hover:underline"
                 >
                   Finance
+                </Link>
+              )}
+              {editsBrand && client.kind === "customer" && client.status !== "archived" && (
+                <Link
+                  to={clientBrandPath(client.id)}
+                  className="text-sm font-medium text-primary hover:underline"
+                >
+                  Brand
                 </Link>
               )}
               <SalesHistoryLink clientId={client.id} />
@@ -368,6 +379,7 @@ function ClientSheet({
                   </Detail>
                 </dl>
                 {client.status !== "archived" && <SuspensionNote clientId={client.id} />}
+                {editsBrand && client.kind === "customer" && <BrandEditNote clientId={client.id} />}
                 <p className="text-xs text-muted-foreground">
                   Enforced by the deploy engine: a client that may not receive
                   updates gets no deployment.
