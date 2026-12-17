@@ -483,7 +483,7 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
 Every dangerous action in `accounts.services.STEP_UP_PURPOSES` asks a fresh code every time, as before: one proof, one
 purpose, used once, valid 5 minutes. There is no grace window, and a trusted device (§5.1b) changes nothing here.
 
-### 5.1b Trusted devices: "Keep me signed in on this device for 30 days" (decision 47)
+### 5.1b Trusted devices: "Keep me signed in on this device for 30 days" (decision 48)
 
 After a password and a TOTP the person may tick "Keep me signed in on this device for 30 days". The server stores a
 `TrustedDevice` (user, random id, a keyed digest of a high-entropy secret, never the secret; created, last used, expires,
@@ -781,6 +781,7 @@ Added after review:
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
+| `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
 | `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |

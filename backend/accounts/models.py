@@ -65,6 +65,13 @@ class StaffUser(AbstractBaseUser, BaseModel):
     # the version it was made on (409 otherwise). Written only by rbac, under this row's lock.
     roles_version = models.PositiveIntegerField(default=1)
 
+    # Display preferences, the user's own (DS-1). Empty = follow the browser (language) or the system (theme); the API
+    # shows it as null. Last write wins: they are not a shared record, so there is no version to check.
+    LANGUAGES = ("ar", "en")
+    THEMES = ("light", "dark")
+    language = models.CharField(max_length=2, blank=True, default="")
+    theme = models.CharField(max_length=5, blank=True, default="")
+
     USERNAME_FIELD = "email"
     EMAIL_FIELD = "email"
     REQUIRED_FIELDS = ["name"]
@@ -185,7 +192,7 @@ class TrustedDeviceQuerySet(ScopedQuerySet):
 
 class TrustedDevice(BaseModel):
     """A browser the person chose to keep signed in on, after a password and a TOTP ("Keep me signed in on this device
-    for 30 days", decision 47). While it is live, its cookie re-creates a normal full session with no password and no
+    for 30 days", decision 48). While it is live, its cookie re-creates a normal full session with no password and no
     code (``accounts.services.resume_from_device``), until ``expires_at`` (TRUSTED_DEVICE_DAYS from the trust moment;
     use never extends it). The cookie holds ``<user id>.<device id>.<secret>``; only a keyed digest of the secret is
     stored. Dangerous actions still ask the code every time (step-up is unchanged)."""

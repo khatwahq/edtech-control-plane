@@ -71,6 +71,8 @@ STEP_UP_PURPOSES = {
     "finance.send": "email an issued invoice or a credit note to one of the client's contacts (design/finance.md §4.4)",
     "finance.fx": "enter a month's exchange rate for the revenue dashboard (design/finance.md §6.3, §7.2)",
     "releases.accept_rebuild": "accept a client's rebuilt images under the same release version (Owner; GAP 8b)",
+    "clients.brand_edit": "confirm a client's brand edit: the panel sends it to the platform and merges it once the "
+    "platform's checks pass (W-2)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 
@@ -516,7 +518,7 @@ def password_login(email: str, password: str, request) -> UserSession | None:
 
 # --- trusted devices -------------------------------------------------------------------------------------------------
 #
-# THE RULE (SECURITY_AND_PERMISSIONS.md §5.1b, decision 47). After a password and a TOTP the person may tick "Keep me
+# THE RULE (SECURITY_AND_PERMISSIONS.md §5.1b, decision 48). After a password and a TOTP the person may tick "Keep me
 # signed in on this device for 30 days". The server stores a TrustedDevice (a keyed digest of a random secret, never the
 # secret) and the browser keeps ``<user id>.<device id>.<secret>`` in a ``__Host-`` cookie (Secure, HttpOnly,
 # SameSite=Strict, Path=/). When a request has no live session, the middleware calls ``resume_from_device``: a fresh,
@@ -1739,3 +1741,17 @@ def notify_owners(subject: str, body: str, *, exclude: StaffUser | None = None) 
 
 def alert_telegram(severity: str, text: str) -> None:
     notify.telegram(severity, text)
+
+
+def set_preferences(user: StaffUser, changes: dict, request=None) -> None:
+    """Save the signed-in user's own language and/or theme (validated values; None = follow the browser or system).
+    Audited with the names of the fields, and what they were set to: neither is a secret."""
+    with transaction.atomic(), audit.batch():
+        locked = StaffUser.objects.for_user(user, SELF).select_for_update().get(pk=user.pk)
+        for field in ("language", "theme"):
+            if field in changes:
+                setattr(locked, field, changes[field] or "")
+        locked.save(update_fields=[field for field in ("language", "theme") if field in changes])
+        _record("users.preferences_changed", request, user=locked, details={f: changes[f] for f in changes})
+    for field in changes:
+        setattr(user, field, changes[field] or "")

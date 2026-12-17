@@ -12,6 +12,8 @@ interface PreviewProps {
   logoUrl: string | null;
   /** The surfaces the checked pairs sit on, from the server (one definition: the contrast check uses the same). */
   surfaces: OnboardingDetail["preview"];
+  /** The box's heading ("Now", "After a change"); the Brand step's own by default. */
+  heading?: string;
 }
 
 /** A colour the person typed, only once it is one the server would accept (else the header keeps its neutral look). */
@@ -55,8 +57,8 @@ export function BrandPreview(props: PreviewProps) {
   const { light_surface: light, dark_surface: dark, header_text: white } = props.surfaces;
   const shared = { ...props, fontDisplay: font };
   return (
-    <section aria-label="Preview of the headers" className="space-y-4 rounded-lg border bg-white p-4">
-      <h3 className="text-sm font-semibold">How the headers will look</h3>
+    <section aria-label={props.heading ? `Headers: ${props.heading}` : "Preview of the headers"} className="space-y-4 rounded-lg border bg-white p-4">
+      <h3 className="text-sm font-semibold">{props.heading ?? "How the headers will look"}</h3>
       <div className="grid gap-3">
         <Header {...shared} title="Student header, light" background={primary} mainText={white} accentText={accent} neutral="bg-gray-500" />
         <Header {...shared} title="Student header, dark" background={dark} mainText={white} accentText={accent} neutral="" />

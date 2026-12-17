@@ -18,13 +18,16 @@ export interface Me {
   permissions: Record<string, PermissionScope>;
   /** Dangerous permissions are suspended until then (after a recovery code or a TOTP reset); null when not. */
   dangerous_suspended_until?: string | null;
+  /** The user's own display settings, kept on the server; null = follow the browser (language) or the system (theme). */
+  language?: "ar" | "en" | null;
+  theme?: "light" | "dark" | null;
 }
 
 /** The single API slice; feature endpoints are added with injectEndpoints. */
 export const api = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Me", "Sessions", "Devices", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "ReportTokens", "ReportKeys", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Endpoints", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates", "Onboarding"],
+  tagTypes: ["Me", "Sessions", "Devices", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "ReportTokens", "ReportKeys", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Endpoints", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates", "Onboarding", "BrandEdits"],
   endpoints: (build) => ({
     getMe: build.query<Me, void>({
       query: () => "me/",

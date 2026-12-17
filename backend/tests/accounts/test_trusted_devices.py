@@ -1,4 +1,4 @@
-"""Trusted devices (SECURITY_AND_PERMISSIONS.md §5.1b, decision 47): "Keep me signed in on this device for 30 days".
+"""Trusted devices (SECURITY_AND_PERMISSIONS.md §5.1b, decision 48): "Keep me signed in on this device for 30 days".
 
 The rule under test: while the device cookie is valid, a request with no live session gets a fresh normal session with
 no password and no code, for at most TRUSTED_DEVICE_DAYS from the trust moment (use never extends it); it is refused

@@ -131,6 +131,7 @@ export function sentence(text: string): string {
 /** Labels for the step-up purposes the server knows (accounts.services.STEP_UP_PURPOSES). */
 export const STEP_UP_LABELS: Record<string, string> = {
   "step_up.test": "Test the confirmation step",
+  "clients.brand_edit": "Send this brand change to the platform",
   "recovery_codes.regenerate": "Replace your recovery codes",
   "users.reset_totp": "Reset another user's authenticator",
   "rbac.dangerous_grant": "Grant a dangerous permission",

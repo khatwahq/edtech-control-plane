@@ -113,6 +113,13 @@ SIGN_KEK = env_str("SIGN_KEK", "")
 # The onboarding wizard's "Create brand request" (opens the platform's pull request): OFF, and no setting turns it on in
 # W-1. It needs a GitHub token only the owner can make (INBOX_CP, QUESTIONS); nothing here reads or stores one.
 ONBOARDING_BRAND_REQUEST = False
+# W-2, editing an EXISTING client's brand (owner 16 Dec 17:11): the panel's bot pushes one commit to the platform
+# repository, opens the pull request and merges it once the platform's guard (client-onboard-guard, platform #220)
+# has passed it. OFF unless set: it needs the bot's GitHub token, which only the owner creates and holds
+# (BRAND_EDIT_GITHUB_TOKEN, read by releases.github at call time, never stored). While off, nothing reaches GitHub.
+CLIENT_BRAND_EDIT = env_bool("CLIENT_BRAND_EDIT", default=False)
+# How long a brand edit waits for the guard and the platform's checks before it stops and waits for a person.
+CLIENT_BRAND_EDIT_WAIT_MINUTES = env_int("CLIENT_BRAND_EDIT_WAIT_MINUTES", 60)
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
 # finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
 # later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
@@ -326,6 +333,9 @@ CELERY_BEAT_SCHEDULE = {
     # the deploy engine (PR 3f), on the default worker: the ssh-worker's deploy events become audit events and alerts;
     # unconfirmed deployments expire; finished runs are verified against the reported version; unknown ones observed.
     "deployments-tick": {"task": "deployments.tasks.tick", "schedule": 60},
+    # W-2, a client's brand edit (onboarding.brand_edits): reads the client's brand from the platform, pushes the
+    # confirmed edit, follows the guard and merges. Does nothing while CLIENT_BRAND_EDIT is off (no GitHub call).
+    "releases-brand-edit-tick": {"task": "releases.tasks.brand_edit_tick", "schedule": 60, "options": {"expires": 55}},
     # GAP 4, prepare a new server (docs/design/prepare-server.md): a step past its deadline ends (timeout, or key_left
     # for the key removal); a prepare whose root key was left is followed until the key is gone.
     "deployments-prepare-tick": {"task": "deployments.tasks.prepare_tick", "schedule": 60},
