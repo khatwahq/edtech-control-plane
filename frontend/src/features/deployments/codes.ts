@@ -69,10 +69,12 @@ export const REFUSAL_TEXT: Record<string, string> = {
   wrong_state: "This deployment is no longer at that step. The page has been refreshed.",
   expired: "The dry-run is more than 30 minutes old. Request the deployment again.",
   confirmation_mismatch: "Type the client's slug exactly to confirm.",
-  reconcile_busy: "A reconcile of this deployment is already running.",
+  reconcile_busy: "A reconcile or a re-run of this deployment is already active.",
   not_found: "This deployment, client or release no longer exists.",
   // the ssh-worker's re-check before it connects (ARCHITECTURE.md §3)
   requester_inactive: "The requester's account is no longer active, so the run was not started.",
+  requester_not_owner: "The person who ran the deploy again is no longer an Owner, so the run was not started.",
+  original_settled: "The deployment it ran again was settled meanwhile, so the run was not started. Nothing changed.",
   requester_not_enrolled: "The requester has no authenticator enrolled, so the run was not started.",
   requester_session_ended:
     "The requester's session ended before the run was picked up (signed out, or idle too long), so it was not started.",
@@ -210,6 +212,21 @@ export const MAPPED_STATE_TEXT: Record<string, string> = {
   needs_human: "needs a person",
   unknown: "unknown",
 };
+
+/** FINDING-10: the worker's re-check of a re-run reads the Owner who ran it again, not the job's requester. */
+export const RERUN_REQUESTER_TEXT: Record<string, string> = {
+  requester_inactive: "The Owner who ran it again no longer has an active account, so the run was not started.",
+  requester_not_owner: "The Owner who ran it again is no longer an Owner, so the run was not started.",
+  requester_not_enrolled: "The Owner who ran it again has no authenticator enrolled, so the run was not started.",
+  requester_session_ended:
+    "The session of the Owner who ran it again ended before the run was picked up (signed out, or idle too long), so it was not started.",
+};
+
+/** A deployment's own code: a re-run's requester refusals name the Owner who ran it again. */
+export function describeRowCode(rerun: boolean, code: string): string {
+  if (rerun && Object.hasOwn(RERUN_REQUESTER_TEXT, code)) return RERUN_REQUESTER_TEXT[code]!;
+  return describeCode(code);
+}
 
 /** One plain sentence for any code the engine records or answers. Unknown codes are shown as they are, never hidden. */
 export function describeCode(code: string): string {

@@ -55,6 +55,7 @@ class DeploymentSerializer(StrictModelSerializer):
     requested_by = serializers.CharField(source="job.requested_by.email", read_only=True)
     reason = serializers.CharField(source="job.reason", read_only=True)
     confirm_until = serializers.SerializerMethodField()
+    confirmed_by = serializers.SerializerMethodField()  # FINDING-10: the name only (the Owner who ran it again)
 
     class Meta:
         model = Deployment
@@ -62,11 +63,14 @@ class DeploymentSerializer(StrictModelSerializer):
             "id", "job", "client", "client_name", "client_slug", "server", "server_label", "release", "tag", "kind",
             "reconciles", "stage", "state", "requested_by", "reason",
             "approval_rule", "from_version", "expected_version", "dry_run_at", "dry_run_result", "confirm_until",
-            "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
+            "confirmed_by", "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
             "finished_at", "verify_until", "settled_at", "pull_access_revoked", "backup_unverified_no_agent",
             "first_gated_file", "created_at",
         ]  # fmt: skip
         read_only_fields = fields
+
+    def get_confirmed_by(self, row):
+        return row.confirmed_by.name if row.confirmed_by_id else None
 
     def get_confirm_until(self, row):
         waiting = row.state in (Deployment.State.AWAITING_CONFIRMATION, Deployment.State.APPROVED)

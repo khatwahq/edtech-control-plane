@@ -38,6 +38,8 @@ export interface Deployment {
   dry_run_result: string;
   /** The end of the 30 minutes after the dry-run, while it waits for a confirmation or its run; null otherwise. */
   confirm_until: string | null;
+  /** The name of who confirmed it (FINDING-10: the Owner who ran it again). */
+  confirmed_by: string | null;
   confirmed_at: string | null;
   exit_status: number | null;
   lost: boolean;
@@ -134,6 +136,13 @@ export const deploymentsApi = api.injectEndpoints({
       query: (deploymentId) => ({ url: `${deploymentPath(deploymentId)}cancel/`, method: "POST", body: {} }),
       ...write,
     }),
+    /** FINDING-10: an Owner runs a needs_human deployment's release again (the slug typed, step-up deploy.confirm). */
+    rerunDeployment: build.mutation<Deployment, { id: string; confirm: string }>({
+      query: ({ id: deploymentId, confirm }) => ({ url: `${deploymentPath(deploymentId)}rerun/`, method: "POST", body: { confirm } }),
+      ...write,
+      // the purpose stays deploy.confirm; only the dialog's words differ (not "after its dry-run": a re-run has none)
+      extraOptions: { silent: true, stepUpLabel: "Run a deployment again" },
+    }),
     reconcileDeployment: build.mutation<Deployment, string>({
       query: (deploymentId) => ({ url: `${deploymentPath(deploymentId)}reconcile/`, method: "POST", body: {} }),
       ...write,
@@ -150,4 +159,5 @@ export const {
   useRunDeploymentMutation,
   useCancelDeploymentMutation,
   useReconcileDeploymentMutation,
+  useRerunDeploymentMutation,
 } = deploymentsApi;

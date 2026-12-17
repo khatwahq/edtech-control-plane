@@ -16,10 +16,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { isOwner } from "@/features/fleet/hostRules";
 import { formatExact } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
-import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, STATE_INFO, WARNING_TEXT, describeCode } from "./codes";
+import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, STATE_INFO, WARNING_TEXT, describeCode, describeRowCode } from "./codes";
 import { LiveGateNote } from "./DeployDialog";
 import {
   type Deployment,
@@ -27,10 +28,14 @@ import {
   useConfirmDeploymentMutation,
   useGetDeploymentQuery,
   useReconcileDeploymentMutation,
+  useRerunDeploymentMutation,
   useRunDeploymentMutation,
 } from "./deploymentsApi";
 import { POLL_MS, UNCLEAR_POLL_MS, deployErrorText, permissionFor, raisedAlert, timeLeft, useNow } from "./logic";
 import { DeploymentStateBadge, StepList } from "./parts";
+
+/** FINDING-10: the dry_run_result of a deployment an Owner ran again: it had no dry-run, on purpose. */
+const RERUN = "rerun";
 
 /** The waiting states in which the requester's session must stay live until the ssh-worker claims the run (#60). */
 const SESSION_MATTERS = new Set(["awaiting_confirmation", "approved", "queued"]);
@@ -111,13 +116,13 @@ function Checklist({ row }: { row: Deployment }) {
         {CHECKS.map((check) => {
           const skipped = check.skip?.(row);
           const warned = check.warn?.(row);
-          if (row.refusal && check.codes.includes(row.refusal)) return <CheckLine key={check.name} status="failed" name={check.name} detail={describeCode(row.refusal)} />;
+          if (row.refusal && check.codes.includes(row.refusal)) return <CheckLine key={check.name} status="failed" name={check.name} detail={describeRowCode(row.dry_run_result === RERUN, row.refusal)} />;
           if (warned) return <CheckLine key={check.name} status="warning" name={check.name} detail={warned} />;
           if (skipped) return <CheckLine key={check.name} status="skipped" name={check.name} detail={skipped} />;
           return <CheckLine key={check.name} status="passed" name={check.name} />;
         })}
         {row.refusal && !failedHere && (
-          <CheckLine status="failed" name="Checked again before the run" detail={describeCode(row.refusal)} />
+          <CheckLine status="failed" name="Checked again before the run" detail={describeRowCode(row.dry_run_result === RERUN, row.refusal)} />
         )}
       </ul>
     </div>
@@ -273,6 +278,52 @@ function ReconcileButton({ row }: { row: Deployment }) {
   );
 }
 
+/** FINDING-10: "Run the deploy again" for a deployment that needs a person (Owners only; the slug typed, step-up). */
+function RerunForm({ row }: { row: Deployment }) {
+  const [typed, setTyped] = useState("");
+  const [rerun, rerunning] = useRerunDeploymentMutation();
+  const [error, setError] = useState<unknown>(null);
+  const navigate = useNavigate();
+  const matches = typed.trim() === row.client_slug;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!matches || rerunning.isLoading) return;
+    setError(null);
+    const result = await rerun({ id: row.id, confirm: typed.trim() });
+    if (result.error) setError(result.error);
+    else {
+      toast.success("The deploy is queued again. Keep this page open until it starts.");
+      navigate(`/deployments/${encodeURIComponent(result.data.id)}`);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid max-w-2xl gap-4" aria-labelledby="deploy-run-the-deploy-again">
+      <p className="text-sm text-gray-700">
+        This runs {row.tag} on {row.server_label} again, the same way: the same release, the same signed command. There
+        is no dry-run first. Fix what made it fail before you run it again (for example the files&apos; owner on the server).
+      </p>
+      <p className="text-sm text-gray-700">
+        If it ends well, this deployment is settled, and the client is free again once the run is verified. If it fails,
+        this deployment still needs a person, with the new exit code. If the run is refused before it starts, nothing
+        changes here.
+      </p>
+      <Field label={`Type ${row.client_slug} to run it again`} hint="The client's slug, exactly. It asks for a fresh code.">
+        <Input value={typed} autoComplete="off" spellCheck={false} onChange={(event) => setTyped(event.target.value)} />
+      </Field>
+      <FormError message={error ? rerunErrorText(error) : null} />
+      <div><Button type="submit" disabled={!matches || rerunning.isLoading}>Run the deploy again</Button></div>
+    </form>
+  );
+}
+
+function rerunErrorText(error: unknown): string {
+  // owner_required is shared with the first gated deploy: say what it means here
+  if ((error as { code?: string } | null)?.code === "owner_required") return "Only an Owner can run a deploy again.";
+  return deployErrorText(error);
+}
+
 function Outcome({ row }: { row: Deployment }) {
   const state = STATE_INFO[row.state];
   const raised = raisedAlert(row);
@@ -287,7 +338,7 @@ function Outcome({ row }: { row: Deployment }) {
         )}
       </div>
       {state && <p className="text-sm text-gray-700">{state.text}</p>}
-      {(row.refusal || row.result) && <p className="text-sm text-gray-900">{describeCode(row.refusal || row.result)}</p>}
+      {(row.refusal || row.result) && <p className="text-sm text-gray-900">{describeRowCode(row.dry_run_result === RERUN, row.refusal || row.result)}</p>}
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Fact label="Exit code">{row.exit_status ?? "—"}</Fact>
         <Fact label="Running after">{row.running_version || "not known"}</Fact>
@@ -322,7 +373,7 @@ function Body({ row }: { row: Deployment }) {
           </h1>
           <p className="text-sm text-gray-600">
             <span className="font-medium text-gray-900">{row.client_name}</span> ({row.client_slug}) · {row.stage === "live" ? "Live" : "UAT"}
-            {" · "}{row.kind === "first" ? "first deploy" : row.kind === "reconcile" ? "reconcile re-run" : `update from ${row.from_version || "an unknown version"}`}
+            {" · "}{row.kind === "first" ? "first deploy" : row.kind === "reconcile" ? (row.dry_run_result === RERUN ? `run again by ${row.confirmed_by || "an Owner"}` : "reconcile re-run") : `update from ${row.from_version || "an unknown version"}`}
             {" · "}requested by {row.requested_by} <RelativeTime value={row.created_at} now={new Date()} />
           </p>
           {row.reason && <p className="text-sm text-gray-700"><span className="text-gray-500">Reason:</span> {row.reason}</p>}
@@ -355,6 +406,8 @@ function Body({ row }: { row: Deployment }) {
         <Card title="Dry-run">
           {row.state === "dry_running" && !row.dry_run_result ? (
             <p className="text-sm text-gray-700">The dry-run is running on the server. It changes nothing.</p>
+          ) : row.dry_run_result === RERUN ? (
+            <p className="text-sm text-gray-700">No dry-run: an Owner ran the deploy again after it needed a person.</p>
           ) : row.dry_run_result ? (
             <DryRunResult code={row.dry_run_result} />
           ) : (
@@ -394,6 +447,9 @@ function Body({ row }: { row: Deployment }) {
 
       {mayAct && RECONCILABLE_STATES.has(row.state) && row.kind !== "reconcile" && (
         <Card title="Reconcile"><ReconcileButton row={row} /></Card>
+      )}
+      {row.state === "needs_human" && isOwner(me) && (
+        <Card title="Run the deploy again"><RerunForm row={row} /></Card>
       )}
       {mayAct && CANCELLABLE_STATES.has(row.state) && (
         <div className="flex justify-end"><CancelButton row={row} /></div>

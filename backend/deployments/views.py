@@ -11,6 +11,8 @@ Owner's first deploy of a fresh server with its features file: ``first_gated_fil
 | ``/api/deployments/<id>/run/`` | | the requester queues the run |
 | ``/api/deployments/<id>/cancel/`` | | cancel before the run starts |
 | ``/api/deployments/<id>/reconcile/`` | | re-run a lost or unclear one (step-up ``deploy.reconcile``) |
+| ``/api/deployments/<id>/rerun/`` | | an Owner runs a ``needs_human`` one again, typing the slug (step-up
+``deploy.confirm``; FINDING-10) |
 | ``/api/clients/<id>/features/deliveries/`` | the client's features deliveries, servers and days left (PR 3h) | |
 | ``/api/features/files/<id>/deliver/`` | | deliver the newest file (step-up ``features.deliver``) |
 | ``/api/clients/<id>/suspension/`` | the client's suspension state, "suspension pending" included (PR 3i) | |
@@ -81,7 +83,7 @@ def _deployments(user):
     return (
         Deployment.objects.for_user(user, _readers(user)[0])
         .filter(client__in=_clients(user).values("pk"))
-        .select_related("server", "release", "client", "job__requested_by")
+        .select_related("server", "release", "client", "job__requested_by", "confirmed_by")
     )
 
 
@@ -173,6 +175,14 @@ class CancelView(_One):
         _valid(EmptySerializer, request)
         services.cancel(request.user, self._row(request, pk), request=request._request)
         return self._answer(request, pk)
+
+
+class RerunView(_One):
+    def post(self, request, pk):
+        data = _valid(ConfirmSerializer, request)
+        row = self._row(request, pk)
+        row = services.rerun(request.user, row, confirm_slug=data["confirm"], request=request._request)
+        return self._answer(request, row.pk, status.HTTP_202_ACCEPTED)
 
 
 class ReconcileView(_One):
