@@ -63,7 +63,10 @@ runs, after the pin's 1-hour hold) → `fetching` (default worker) → `baseline
 state, so a lost or repeated task does nothing. The beat tick fails a row stuck past its deadline (`timeout`).
 Transport timeout 15 min (each step's limit starts when the ssh-worker claims it, §7); the log (stdout and stderr, scrubbed: no key blob, no PEM block, at most 400 lines) and the
 parsed result line (`status`, `exit_code`, `changed`, `floor`, `release_key`; `reason` stored as display text only,
-never parsed) are kept on the row. **Decision:** `ok` only when the LAST stdout line is a JSON object with
+never parsed) are kept on the row. GAP 4c: `report_key_fingerprint` (exactly `sha256:<64 hex>`, or `""`; absent on
+older setups; anything else ignored as absent with the code `invalid`, logged) is kept from a setup that ended ok and,
+when the prepare ends `ok`, pinned for the monthly ingest, which trusts that report key on first sight
+(design/finance.md §2.3). It never decides the outcome. **Decision:** `ok` only when the LAST stdout line is a JSON object with
 `step:"result"`, `tool:"edtech-ops-setup"`, `status:"ok"`, `exit_code:0` (strict types) **and** the session's exit
 status is 0. Anything else, a missing or unparsable last line included, is `failed` (`setup_failed`,
 `no_result_line`).

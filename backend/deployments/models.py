@@ -440,6 +440,13 @@ class ServerPrepare(BaseModel):
     result_floor = models.CharField(max_length=10, blank=True)
     result_release_pin = models.CharField(max_length=12, blank=True)
     result_reason = models.CharField(max_length=300, blank=True)  # free text from the server: shown, never parsed
+    # GAP 4c: the server's report-signing key's public fingerprint as the setup's result line named it ("sha256:<64
+    # hex>"; the field names say fingerprint: nothing secret is kept here), kept
+    # only when the setup ended ok; and what the line said about it: "recorded", "empty" (setup stopped before the key
+    # step), "absent" (an older setup) or "invalid" (anything else: ignored as absent). A prepare that ends ``ok``
+    # pins it for the monthly ingest (finance.report_keys.pin_from_prepare).
+    result_report_fingerprint = models.CharField(max_length=71, blank=True)
+    result_report_fingerprint_code = models.CharField(max_length=8, blank=True)
     log = models.TextField(blank=True)  # scrubbed, bounded (deployments.provisioning.scrub); Owners only
     root_line_removed = models.BooleanField(default=False)
     # GAP 4b: the baseline's session exit status, its result line's typed summary (deployments.provisioning.
