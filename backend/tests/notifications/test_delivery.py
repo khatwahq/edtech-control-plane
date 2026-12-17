@@ -173,7 +173,7 @@ def test_email_down_is_retried_and_reported_on_telegram_without_the_servers_text
     def smtp_down(*args, **kwargs):
         raise smtplib.SMTPAuthenticationError(535, b"user smtp-user@example.test password hunter2 rejected")
 
-    monkeypatch.setattr(services, "send_mail", smtp_down)
+    monkeypatch.setattr("django.core.mail.EmailMultiAlternatives.send", smtp_down)
     caplog.set_level(logging.DEBUG)
     row = _row("email", _open("warning"))  # a warning: email only
     for _ in range(services.CHANNEL_ALERT_AFTER):
