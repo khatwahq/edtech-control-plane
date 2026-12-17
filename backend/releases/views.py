@@ -8,7 +8,7 @@ there is no DELETE route.
 | ``/api/releases/<id>/`` | releases.view or releases.manage | |
 | ``/api/releases/poll/`` | releases.view or releases.manage (poll state) | releases.manage (poll; 60 s cooldown) |
 | ``/api/releases/<id>/withdraw/``, ``restore/`` | | releases.manage (with ``version``) |
-| ``/api/releases/<id>/mirror/`` | | releases.manage (queues the GHCR mirror on the worker; 202) |
+| ``/api/releases/<id>/mirror/`` | | releases.manage ("Mirror now": queues the GHCR mirror on the worker; 202) |
 | ``/api/releases/<id>/rebuilds/`` | releases.view or releases.manage (a client's rebuilds: GAP 8b) | |
 | ``/api/releases/<id>/rebuilds/<r>/accept/`` | | an Owner, step-up ``releases.accept_rebuild`` (with ``version``) |
 
@@ -141,7 +141,8 @@ class RestoreView(WithdrawView):
 
 class MirrorView(_ReleasesView):
     """Asks the worker to mirror the release's images into the registry (decision 34). The run itself is audited and
-    alerts on its own; this answer says only that it was queued."""
+    alerts on its own; this answer says only that it was queued (the release with ``mirror_queued_at`` set: the page
+    then reads the release again while the run is queued or under way, for its progress and its result)."""
 
     def post(self, request, pk):
         _valid(s.EmptySerializer, request)

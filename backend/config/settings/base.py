@@ -283,7 +283,9 @@ CELERY_BEAT_SCHEDULE_FILENAME = str(Path(tempfile.gettempdir()) / "celerybeat-sc
 # beat (ARCHITECTURE.md §1): small idempotent sweeps; each claims its rows with a conditional update.
 CELERY_BEAT_SCHEDULE = {
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},
-    "releases-poll": {"task": "releases.tasks.poll_releases", "schedule": 24 * 60 * 60},
+    # hourly (R2): the poll queues the automatic mirror runs. Two to ten GitHub requests a poll, far below even the
+    # anonymous limit (60 an hour); the poll's own 60 s cooldown still holds against every other trigger.
+    "releases-poll": {"task": "releases.tasks.poll_releases", "schedule": 60 * 60},
     # the GHCR mirror (decision 34): a run the hard time limit killed (its own ending never ran) is failed with the
     # warning alert, and the run directories it left on the worker's tmpfs are removed
     "releases-mirror-sweep": {"task": "releases.tasks.mirror_sweep", "schedule": 5 * 60},
