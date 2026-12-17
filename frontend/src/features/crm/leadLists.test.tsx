@@ -48,7 +48,7 @@ describe("lead sub-lists in the sidebar", () => {
     renderApp("/crm/leads", BOSS, server());
     const lists = within(await screen.findByRole("list", { name: "Lead lists" }));
     expect(lists.getByRole("link", { name: "Rotated, 1" })).toHaveAttribute("href", "/crm/leads?list=rotated");
-    expect(lists.getByRole("link", { name: "Duplicate, 3" })).toHaveAttribute("href", "/crm/duplicates");
+    expect(lists.getByRole("link", { name: "Duplicates, 3" })).toHaveAttribute("href", "/crm/duplicates");
     expect(lists.getByRole("link", { name: "Deleted, 2" })).toHaveAttribute("href", "/crm/leads?list=deleted");
   });
 
