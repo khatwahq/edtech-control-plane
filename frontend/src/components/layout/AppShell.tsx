@@ -4,8 +4,11 @@ import { Outlet } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { DueFollowUpsPopup } from "@/features/crm/DueFollowUpsPopup";
 import { LeadSubLists } from "@/features/crm/LeadSubLists";
+import { ReminderBell } from "@/features/crm/ReminderBell";
 import { useFollowUpReminders } from "@/features/crm/useFollowUpReminders";
 import { usePreferences, useT } from "@/i18n";
 import type { Me } from "@/lib/api/api";
@@ -37,7 +40,9 @@ export function AppShell() {
   useAdoptPreferences(me);
   // the in-app reminders poll only while "My follow-ups" is shown to this user; they also show each due one's toast
   const followUps = visibleNavItems(me).some((item) => item.to === FOLLOW_UPS_PATH);
-  const attention = useFollowUpReminders(followUps);
+  const reminders = useFollowUpReminders(followUps);
+  const { attention } = reminders;
+  const canManage = hasPermission(me, "crm.manage");
   const [drawer, setDrawer] = useState(false);
   const [searching, setSearching] = useState(false);
   const [railNode, setRailNode] = useState<HTMLElement | null>(null);
@@ -61,18 +66,19 @@ export function AppShell() {
 
   const counts = { [FOLLOW_UPS_PATH]: { value: attention, label: tc("nav.followUpsDue", attention) } };
   const extras = { "/crm/leads": <LeadSubLists onNavigate={() => setDrawer(false)} /> };
+  const bell = followUps ? <ReminderBell reminders={reminders} canManage={canManage} /> : undefined;
   const openSearch = () => { setDrawer(false); setSearching(true); };
   return (
     <div className="flex min-h-screen bg-canvas text-t1">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-nav">{t("shell.skip")}</a>
       <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 lg:block">
-        <SidebarContent me={me} counts={counts} extras={extras} onSearch={openSearch} />
+        <SidebarContent me={me} counts={counts} extras={extras} bell={bell} onSearch={openSearch} />
       </aside>
       <Sheet open={drawer} onOpenChange={setDrawer}>
         <SheetContent side="left" className="w-[260px] max-w-[85vw] border-line-panel bg-canvas p-0 sm:max-w-[260px] lg:hidden">
           <SheetTitle className="sr-only">{t("shell.menu")}</SheetTitle>
           <SheetDescription className="sr-only">{t("shell.menuDescription")}</SheetDescription>
-          <SidebarContent me={me} counts={counts} extras={extras} onSearch={openSearch} onNavigate={() => setDrawer(false)} />
+          <SidebarContent me={me} counts={counts} extras={extras} bell={bell} onSearch={openSearch} onNavigate={() => setDrawer(false)} />
         </SheetContent>
       </Sheet>
       <div className="relative m-2 flex min-h-[calc(100vh-16px)] min-w-0 flex-1 rounded-2xl border border-line-panel bg-surface lg:ms-0">
@@ -87,6 +93,7 @@ export function AppShell() {
         </main>
         <aside ref={setRailNode} aria-label={t("shell.rail")} className={cn("w-[320px] shrink-0 flex-col gap-9 border-s border-line px-7 py-11", railUsers > 0 ? "hidden xl:flex" : "hidden")} />
       </div>
+      {followUps && <DueFollowUpsPopup reminders={reminders} />}
       <CommandSearch me={me} open={searching} onOpenChange={setSearching} />
     </div>
   );

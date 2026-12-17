@@ -19,6 +19,7 @@ import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { LegacyCrmRedirect } from "@/features/crm/LegacyCrmRedirect";
+import { ActivitiesPage } from "@/features/crm/ActivitiesPage";
 import { DuplicatesPage } from "@/features/crm/DuplicatesPage";
 import { FollowUpsPage } from "@/features/crm/FollowUpsPage";
 import { RotationSettingsPage } from "@/features/crm/RotationSettingsPage";
@@ -98,6 +99,7 @@ export const routes: RouteObject[] = [
               { path: "crm/leads/:id", element: <RequirePermission anyOf={crmReaders}><ProspectPage /></RequirePermission> },
               // the duplicate cases (PR C-A): crm.duplicates, as the API asks
               { path: "crm/duplicates", element: <RequirePermission anyOf={duplicateReaders}><DuplicatesPage /></RequirePermission> },
+              { path: "crm/activity", element: <RequirePermission anyOf={crmReaders}><ActivitiesPage /></RequirePermission> },
               { path: "crm/follow-ups", element: <RequirePermission anyOf={crmReaders}><FollowUpsPage /></RequirePermission> },
               // the old "Prospects" paths (before the rename to Leads): old links and bookmarks still land
               { path: "crm", element: <LegacyCrmRedirect /> },

@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, ClipboardList, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
+  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, ClipboardList, Contact, GitBranch, Handshake, History, KeyRound, LayoutDashboard,
   PackageCheck, RefreshCw, Rocket, ScrollText, Server, SlidersHorizontal, Sun, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
@@ -57,6 +57,7 @@ export const duplicateReaders = ["crm.duplicates"];
 export const rotationReaders = ["crm.rotation_settings"];
 export const ROTATION_PATH = "/crm/rotation";
 export const FOLLOW_UPS_PATH = "/crm/follow-ups";
+export const ACTIVITIES_PATH = "/crm/activity";
 // finance (docs/design/finance.md §7.1): the readers its contracts and Settings answer (finance READERS); finance.manage
 // reads back what it writes. A contract's own terms need nothing more; no other permission opens these pages.
 export const financeReaders = ["finance.view", "finance.manage"];
@@ -100,6 +101,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
       // its badge counts my due and overdue follow-ups (Sidebar, useFollowUpReminders)
       { labelKey: "nav.followUps", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
+      { labelKey: "nav.activities", to: ACTIVITIES_PATH, icon: History, anyPermission: crmReaders },
       { labelKey: "nav.businessNumbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { labelKey: "nav.packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
     ],

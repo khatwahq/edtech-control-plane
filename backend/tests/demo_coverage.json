@@ -121,6 +121,11 @@
         "upcoming": {"page": "/crm/follow-ups?tab=upcoming", "api": ["crm/follow-ups/?tab=upcoming"]}
       }
     },
+    "/crm/activity": {
+      "page": "/crm/activity?period=month",
+      "note": "PR C-B: the Activities page (the seed's calls, WhatsApp messages, meetings and demos of the last weeks) and the header bell's poll (follow-ups due today)",
+      "api": ["crm/activities/?period=month", {"path": "crm/follow-ups/reminders/", "check": ["attention", "items", "to_remind"]}, "crm/preferences/"]
+    },
     "/crm": {"exempt": "redirects to /crm/leads (links from before the rename)"},
     "/crm/:id": {"exempt": "redirects to /crm/leads/:id (links from before the rename)"},
     "/onboarding": {"page": "/onboarding", "api": ["onboarding/"]},

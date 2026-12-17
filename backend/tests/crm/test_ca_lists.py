@@ -9,6 +9,7 @@ from datetime import timedelta
 
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from audit.models import AuditEvent
@@ -18,7 +19,7 @@ from crm.models import CrmSettings, DuplicateCase, FollowUp, Prospect, ProspectA
 from rbac import catalog
 from rbac.models import RolePermission
 
-from .conftest import LEAD, SALES, error_of, fresh, make_followup, make_prospect, phone, sign_in, staff
+from .conftest import LEAD, SALES, error_of, fresh, make_followup, make_prospect, phone, sign_in, staff, version_of
 
 pytestmark = pytest.mark.django_db
 
@@ -235,6 +236,44 @@ def test_scan_opens_one_case_the_newer_waits_read_only(twins):
     assert actor.send("get", "/api/crm/prospects/lists/").json()["duplicate"] == 1
 
 
+def test_scan_is_stable_when_one_lead_matches_two_different_leads(clock):
+    """A's phone matches B and A's WhatsApp matches C: A waits in ONE case, the same one on every scan (it used to swap
+    between the two cases each time, bumping its version and counting as new)."""
+    actor = sign_in(clock, "a@example.test", {**ALL_PERMS, "crm.assign": "all"})
+    first = make_prospect(actor.user, phone=phone(7))
+    second = make_prospect(actor.user, phone=phone(8))
+    both = make_prospect(actor.user, phone=phone(7), whatsapp=phone(8))
+    touch(first, created_at=timezone.now() - timedelta(days=3))
+    touch(second, created_at=timezone.now() - timedelta(days=2))
+    assert actor.send("post", "/api/crm/duplicates/scan/").json() == {"cases": 1, "leads": 1}
+    case = only_case()  # one case: the lead already waits there, so the other pair opens nothing
+    assert fresh(both).duplicate_case_id == case.pk
+    settled = (fresh(both).duplicate_case_id, version_of(both))
+    for _ in range(3):
+        assert actor.send("post", "/api/crm/duplicates/scan/").json() == {"cases": 0, "leads": 0}
+        assert (fresh(both).duplicate_case_id, version_of(both)) == settled
+    assert (
+        DuplicateCase.objects.count() == 1
+        and fresh(first).duplicate_case_id is None
+        and fresh(second).duplicate_case_id is None
+    )
+
+
+def test_scan_keeps_the_case_a_lead_already_waits_in(clock):
+    """A lead already waiting in a case stays there when a second group names it: the later pair does not take it."""
+    actor = sign_in(clock, "a@example.test", {**ALL_PERMS, "crm.assign": "all"})
+    first = make_prospect(actor.user, phone=phone(7))
+    both = make_prospect(actor.user, phone=phone(7), whatsapp=phone(8))
+    touch(first, created_at=timezone.now() - timedelta(days=3))
+    assert actor.send("post", "/api/crm/duplicates/scan/").json() == {"cases": 1, "leads": 1}
+    waiting_in = fresh(both).duplicate_case_id
+    second = make_prospect(actor.user, phone=phone(8))
+    touch(second, created_at=timezone.now() - timedelta(days=4))  # the oldest of the number both shares with `both`
+    actor.send("post", "/api/crm/duplicates/scan/")
+    assert fresh(both).duplicate_case_id == waiting_in
+    assert actor.send("post", "/api/crm/duplicates/scan/").json() == {"cases": 0, "leads": 0}
+
+
 def _resolve(actor, resolution, **extra):
     case = only_case()
     body = {"resolution": resolution, "version": case.version, **extra}
@@ -266,6 +305,19 @@ def test_reassign(twins):
     assert response.status_code == 200, response.content
     assert fresh(older).assignee_id == seller.pk and fresh(newer).assignee_id == seller.pk
     assert fresh(newer).duplicate_case_id is None
+
+
+def test_reassign_locks_the_new_owner_before_the_leads(twins):
+    """Lock order (docs/DEVELOPMENT.md): account rows (the actor's and the new owner's) come before any crm row."""
+    actor, _older, _newer = twins
+    seller = staff("s@example.test", {"crm.view": "all", "crm.manage": "all"})
+    actor.send("post", "/api/crm/duplicates/scan/")
+    with CaptureQueriesContext(connection) as captured:
+        assert _resolve(actor, "reassign", assignee=str(seller.pk)).status_code == 200
+    locks = [q["sql"] for q in captured if "FOR NO KEY UPDATE" in q["sql"]]
+    first_crm = next(i for i, sql in enumerate(locks) if 'FROM "crm_' in sql)
+    owner_rows = [i for i, sql in enumerate(locks) if 'FROM "accounts_staffuser"' in sql and seller.pk.hex in sql]
+    assert owner_rows and min(owner_rows) < first_crm, locks  # a later re-lock of a held row is harmless
 
 
 def test_delete_closes_the_case_when_one_lead_is_left(twins):
@@ -404,7 +456,12 @@ def test_a_deleted_leads_follow_ups_are_in_no_list_count_or_reminder(clock):
         assert reader.send("get", url).json()["results"] == [], url
     counts = reader.send("get", "/api/crm/follow-ups/counts/").json()
     assert set(counts["tabs"].values()) == {0}
-    assert reader.send("get", "/api/crm/follow-ups/reminders/").json() == {"attention": 0, "to_remind": []}
+    assert reader.send("get", "/api/crm/follow-ups/reminders/").json() == {
+        "attention": 0,
+        "items": [],
+        "to_remind": [],
+        "play_sound": True,
+    }
     assert reader.send("post", f"/api/crm/follow-ups/{due.pk}/reminded/").status_code == 404
     # the lead's own page, gated by crm.view_deleted, still shows them
     assert len(actor.send("get", f"/api/crm/prospects/{lead.pk}/follow-ups/").json()["results"]) == 1

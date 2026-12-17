@@ -237,6 +237,29 @@ class ActivitySerializer(StrictModelSerializer):
         read_only_fields = fields
 
 
+class ActivityFeedSerializer(ActivitySerializer):
+    """One row of the Activities page (PR C-B): a timeline row and the lead it is on (its name, its current stage, and
+    whether the lead is deleted). The queryset must also ``select_related("prospect")``. No contact."""
+
+    prospect = serializers.UUIDField(source="prospect_id", read_only=True)
+    prospect_name = serializers.SerializerMethodField()
+    prospect_stage = serializers.SerializerMethodField()
+    prospect_deleted = serializers.SerializerMethodField()
+
+    def get_prospect_name(self, obj) -> str:
+        return obj.prospect.name
+
+    def get_prospect_stage(self, obj) -> str:
+        return obj.prospect.stage_id
+
+    def get_prospect_deleted(self, obj) -> bool:
+        return obj.prospect.deleted_at is not None
+
+    class Meta(ActivitySerializer.Meta):
+        fields = [*ActivitySerializer.Meta.fields, "prospect", "prospect_name", "prospect_stage", "prospect_deleted"]
+        read_only_fields = fields
+
+
 class FollowUpSerializer(StrictModelSerializer):
     """A follow-up with its derived ``status`` (now, Cairo time). The queryset must ``select_related("prospect",
     "assignee")``. No contact data: the prospect's name only, as in the list."""
@@ -442,6 +465,12 @@ class StrictBoolean(serializers.BooleanField):
         if type(data) is not bool:
             self.fail("invalid", input=data)
         return data
+
+
+class PreferencesSerializer(ClosedSerializer):
+    """My preferences (PR C-B): a strict true or false, nothing else."""
+
+    play_sound = StrictBoolean()
 
 
 def _pipeline_name():

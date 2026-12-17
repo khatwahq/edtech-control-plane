@@ -18,13 +18,15 @@ import { UserMenu } from "./UserMenu";
  * The sidebar: it has no fill (it sits on the app background), 232 px wide. The brand, the search pill, the entries by
  * group, then Settings and the signed-in user at the bottom. The same content fills the drawer on a narrow screen.
  */
-export function SidebarContent({ me, groups = NAV_GROUPS, counts, extras, onSearch, onNavigate }: {
+export function SidebarContent({ me, groups = NAV_GROUPS, counts, extras, bell, onSearch, onNavigate }: {
   me: Me;
   groups?: NavGroup[];
   /** A count beside an entry, by its path (My follow-ups: my due and overdue follow-ups). */
   counts?: Record<string, { value: number; label: string }>;
   /** More under an entry, by its path (Leads: its sub-lists with their counts). */
   extras?: Record<string, ReactNode>;
+  /** The follow-ups bell, beside the brand, for those who may see follow-ups. */
+  bell?: ReactNode;
   onSearch: () => void;
   /** After a link is followed (closes the drawer). */
   onNavigate?: () => void;
@@ -38,9 +40,12 @@ export function SidebarContent({ me, groups = NAV_GROUPS, counts, extras, onSear
   const firstSettingsPage = settings[0] ?? adminPages[0];
   return (
     <div className="flex h-full flex-col gap-px px-2.5 py-3.5">
-      <Link to="/" onClick={onNavigate} aria-label={PRODUCT_LABEL} className="flex items-center gap-[9px] rounded-md px-2.5 pb-3.5 pt-1.5">
-        <BrandMark sidebar />
-      </Link>
+      <div className="flex items-center justify-between gap-2 pb-3.5 pt-1.5">
+        <Link to="/" onClick={onNavigate} aria-label={PRODUCT_LABEL} className="flex min-w-0 items-center gap-[9px] rounded-md px-2.5">
+          <BrandMark sidebar />
+        </Link>
+        {bell}
+      </div>
       <Button type="button" variant="ghost" onClick={onSearch} aria-label={t("shell.searchOpen")}
         className="mb-3.5 h-[30px] w-full justify-start gap-2 bg-nav-active px-2.5 text-nav font-normal text-t3-canvas hover:bg-nav-active hover:text-t1">
         <Search aria-hidden="true" className="size-3.5" strokeWidth={1.75} />

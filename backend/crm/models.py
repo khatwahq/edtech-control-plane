@@ -619,6 +619,23 @@ class SettingsQuerySet(ScopedQuerySet):
     scope_permissions = frozenset(("crm.rotation_settings",))
 
 
+class PreferenceQuerySet(ScopedQuerySet):
+    owner_field = "user"  # SELF only: no catalog permission lists another person's preferences
+
+
+class CrmPreference(BaseModel):
+    """PR C-B: one person's CRM preferences (so far: the sound for due follow-ups, ON by default). A person reads
+    and writes only their own row (``for_user(user, SELF)``); no permission opens anyone else's. No row means the
+    defaults."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    play_sound = models.BooleanField(default=True)
+    objects = ScopedManager.from_queryset(PreferenceQuerySet)()
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class CrmSettings(BaseModel):
     """The CRM's one settings row (made by migration 0008): the rotation switch (OFF by default) and its minutes."""
 
