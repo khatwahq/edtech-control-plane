@@ -69,6 +69,7 @@
       }
     },
     "/releases": {"page": "/releases", "api": ["releases/", "releases/{rebuilt_release}/rebuilds/"]},
+    "/releases/:releaseId": {"page": "/releases/{rebuilt_release}", "note": "a redirect to /releases?release=<id> (a mirror alert's link, R2)", "api": ["releases/{rebuilt_release}/"]},
     "/deployments": {"page": "/deployments", "api": ["deployments/"]},
     "/deployments/:id": {"page": "/deployments/{deployment}", "api": [{"path": "deployments/{deployment}/", "check": ["steps"]}]},
     "/alerts": {"page": "/alerts", "api": ["alerts/"]},

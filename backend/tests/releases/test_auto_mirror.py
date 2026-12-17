@@ -257,7 +257,8 @@ def test_the_new_client_run_copies_its_images(key, configured, poll, sent):
     (first,) = sent
     tasks.mirror_release(first)
     row = Release.objects.get(pk=first)
-    assert (row.mirror_state, row.mirror_clients, row.release_signature) == ("mirrored", ["client-a"], "verified")
+    assert (row.mirror_state, row.mirror_clients) == ("mirrored", ["client-a"])
+    assert row.release_signature in (SignatureState.VERIFIED,)
     assert (row.mirror_images_done, row.mirror_images_total, row.mirror_error) == (3, 3, "")
     make_client(slug="client-b")
     poll("v1.4.0")
@@ -333,7 +334,7 @@ def test_the_host_command_keeps_mirroring_an_unsigned_release(key, configured):
     row = make_release("v1.2.0")
     mirroring.run(row.pk, mirroring.HOST)  # an Owner on the host decides (deploy/RESTORE.md)
     row.refresh_from_db()
-    assert (row.mirror_state, row.release_signature) == ("mirrored", "unsigned")
+    assert row.mirror_state == "mirrored" and row.release_signature in (SignatureState.UNSIGNED,)
 
 
 def test_without_a_key_mirror_now_still_mirrors_a_signed_release_unverified(no_key, configured):
@@ -343,7 +344,7 @@ def test_without_a_key_mirror_now_still_mirrors_a_signed_release_unverified(no_k
     row = make_release()
     tasks.mirror_release(str(row.pk))
     row.refresh_from_db()
-    assert (row.mirror_state, row.release_signature) == ("mirrored", "signature_unverified")
+    assert row.mirror_state == "mirrored" and row.release_signature in (SignatureState.UNVERIFIED,)
 
 
 # --- concurrent polls -------------------------------------------------------------------------------------------------
