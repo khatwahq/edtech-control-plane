@@ -131,7 +131,7 @@ export function ReleaseMirror({ release, canManage }: { release: Release; canMan
           <p className="text-gray-500">{blocked}</p>
         ) : (
           <div className="space-y-2">
-            <Button type="button" disabled={busy || state.isLoading} onClick={() => void run()}>
+            <Button type="button" className="gap-2" disabled={busy || state.isLoading} onClick={() => void run()}>
               <CloudDownload aria-hidden="true" className="h-4 w-4" />
               {state.isLoading ? "Asking…" : "Mirror now"}
             </Button>
