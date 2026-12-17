@@ -45,7 +45,8 @@ VERIFIED_PAIR = SignatureState.VERIFIED
 @dataclass
 class Decision:
     queued: list[Release] = field(default_factory=list)  # runs to queue after the commit (rows already marked)
-    skipped: list[Release] = field(default_factory=list)  # new stable releases not queued: no release key pinned
+    skipped: list[Release] = field(default_factory=list)  # new stable releases not queued: no usable release key
+    key_state: str = ""  # PINNED, UNSET or INVALID (RELEASE_SIGNERS)
 
 
 def version_of(tag: str) -> tuple[int, int, int] | None:
@@ -87,11 +88,16 @@ def clients_cause(slugs: list[str]) -> str:
     return "clients:" + hashlib.sha256(",".join(sorted(slugs)).encode()).hexdigest()[:55]
 
 
-def _pinned() -> bool:
+PINNED, UNSET, INVALID = "pinned", "unset", "invalid"
+
+
+def key_state() -> str:
+    """Whether ``RELEASE_SIGNERS`` holds a usable release key. A bad value verifies nothing: never automatic (a run
+    fails as not_configured anyway)."""
     try:
-        return release_signature.pinned_key() is not None
+        return PINNED if release_signature.pinned_key() is not None else UNSET
     except release_signature.SignersError:
-        return False  # a bad setting verifies nothing: never automatic (the run fails as not_configured anyway)
+        return INVALID
 
 
 def _mark(row: Release, cause: str, now) -> None:
@@ -119,7 +125,8 @@ def decide(rows: list[Release], new_ids: set) -> Decision:
     ]
     if newest_stored is None:
         first = first[-1:]  # nothing mirrored yet: the newest release only, never the whole history
-    if not _pinned():
+    decision.key_state = key_state()
+    if decision.key_state not in (PINNED,):
         decision.skipped = [row for row in first if row.pk in new_ids]
         return decision
     for row in first:
@@ -138,15 +145,20 @@ def decide(rows: list[Release], new_ids: set) -> Decision:
     return decision
 
 
-def alert_skipped(row: Release) -> None:
-    """The warning for a new stable release that was not mirrored automatically because no release key is pinned."""
+def alert_skipped(row: Release, state: str = UNSET) -> None:
+    """The warning for a new stable release that was not mirrored automatically: no usable release key."""
+    why = (
+        "The panel's release key setting (RELEASE_SIGNERS) is invalid, so it cannot check that the release is the "
+        "platform's. Fix the setting (deploy/RUNBOOK.md; deploy/scripts/check-env.sh says what is wrong)."
+        if state in (INVALID,)
+        else "The panel has no release key (RELEASE_SIGNERS), so it cannot check that the release is the platform's. "
+        "Set the key (deploy/RUNBOOK.md), or, if you are sure of this release, use Mirror now on the Releases page."
+    )
     alerts.open_alert(
         SKIPPED_ALERT,
         Severity.WARNING,
         subject_type=Subject.PANEL,
-        text=f"{row.tag} was not auto-mirrored: signature not verified. The panel has no release key "
-        "(RELEASE_SIGNERS), so it cannot check that the release is the platform's. Set the key (deploy/RUNBOOK.md), "
-        "or, if you are sure of this release, use Mirror now on the Releases page.",
+        text=f"{row.tag} was not auto-mirrored: signature not verified. {why}",
         dedupe=f"{SKIPPED_ALERT}:{row.pk}",
         link=f"/releases/{row.pk}",
     )

@@ -161,8 +161,8 @@ def record_releases(fetched: github.Fetched, actor, request=None, claimed_at=Non
             releases_seen=len(fetched.entries),
         )
         outcome = Outcome(new, unchanged, fetched.ignored, alerts)
-        for row in auto.skipped:  # no release key pinned: a warning per new stable release, once
-            auto_mirror.alert_skipped(row)
+        for row in auto.skipped:  # no usable release key: a warning per new stable release, once
+            auto_mirror.alert_skipped(row, auto.key_state)
         # the audit events come last: no row is locked after the audit head (DEVELOPMENT.md, "Lock order")
         for pk in moved:
             audit.record(
@@ -181,7 +181,8 @@ def record_releases(fetched: github.Fetched, actor, request=None, claimed_at=Non
                 target_id=row.pk,
                 details={"release_id": str(row.pk), "tag": row.tag},
             )
-            transaction.on_commit(lambda release_id=str(row.pk): tasks.mirror_release.delay(release_id))
+            # robust: a broker error is logged, not raised into the poll; the sweep answers the queue mark it leaves
+            transaction.on_commit(lambda release_id=str(row.pk): tasks.mirror_release.delay(release_id), robust=True)
         audit.record(
             "release.poll",
             actor=actor,

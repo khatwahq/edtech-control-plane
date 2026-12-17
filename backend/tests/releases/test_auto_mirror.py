@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import importlib
 import json
+from datetime import timedelta
 
 import pytest
+from django.apps import apps
 from django.conf import settings as django_settings
 from django.utils import timezone
 
@@ -20,7 +23,7 @@ from audit.models import AuditEvent
 from fleet.models import Client
 from notifications.models import Alert
 from releases import auto_mirror, github, mirror, mirroring, release_signature, services, tasks
-from releases.models import MirrorState, Release, SignatureState
+from releases.models import MirrorState, Release, ReleaseImage, SignatureState
 from tests.accounts.test_review_blockers import _run_named
 from tests.fleet.conftest import make_client
 from tests.rbac.test_staff_races import RACE, _join, _lock_waiters, _pause_after, _wait_until
@@ -31,9 +34,11 @@ from .test_mirror import (
     GHCR_TOKEN,
     GHCR_USER,
     GITHUB_TOKEN,
+    MANIFESTS,
     MIRROR_PASSWORD,
     FakeGitHub,
     FakeSkopeo,
+    dig,
     make_release,
     release_json,
 )
@@ -409,18 +414,23 @@ def test_mirror_now_marks_the_release_queued_and_refuses_a_second_request(manage
     assert again.status_code == 409 and again.json()["code"] == "mirror_running"
 
 
-def test_mirror_now_refuses_a_release_known_unsigned_when_the_key_is_pinned(manager, sent, key):
+def test_mirror_now_takes_a_release_stored_unsigned_that_is_signed_now(manager, sent, key, configured):
+    """Review F2: the stored state is not the judge; the run fetches the pair again and it now verifies."""
+    github_, _ = configured
     body = body_of(release_json(()))
     row = make_release(
         release_json=body,
         release_signature=SignatureState.UNSIGNED,
         release_json_sha256=hashlib.sha256(body).hexdigest(),
+        mirror_state=MirrorState.MIRRORED,
     )
+    github_.serve(body, sig=key.sign(body))  # the platform signed it since
     response = manager.send("post", f"/api/releases/{row.pk}/mirror/", {})
-    assert response.status_code == 409 and response.json()["code"] == "signature_not_verified"
-    assert "not signed with the release key" in response.json()["message"]
+    assert response.status_code == 202, response.content
+    tasks.mirror_release(str(row.pk))
     row.refresh_from_db()
-    assert row.mirror_queued_at is None and sent == []
+    assert row.mirror_state == "mirrored" and row.mirror_error == ""
+    assert row.release_signature in (SignatureState.VERIFIED,)
 
 
 def test_mirror_now_takes_an_unsigned_release_without_a_key(manager, sent, no_key):
@@ -450,3 +460,122 @@ def test_a_reader_sees_the_runs_progress_and_its_result(clock):
 def test_the_poll_is_hourly_on_beat():
     entry = django_settings.CELERY_BEAT_SCHEDULE["releases-poll"]
     assert entry["task"] == "releases.tasks.poll_releases" and entry["schedule"] == 60 * 60
+
+
+# --- review fixes (PR #150): a failed re-run keeps a mirrored release deployable; backfill; lost queue marks --------
+
+
+def test_a_failed_new_clients_run_keeps_the_release_mirrored(key, configured, poll, sent):
+    github_, skopeo = configured
+    make_client(slug="client-a")
+    body = body_of(release_json(("client-a", "client-b"), tag="v1.4.0"))
+    github_.serve(body, tag="v1.4.0", sig=key.sign(body))
+    poll("v1.4.0")
+    (release_id,) = sent
+    tasks.mirror_release(release_id)
+    make_client(slug="client-b")
+    poll("v1.4.0")
+    skopeo.refuse_push = True  # the new client's copy fails
+    tasks.mirror_release(release_id)
+    row = Release.objects.get(pk=release_id)
+    # its images are still in the registry: deploys of v1.4.0 go on (deployments' release_not_mirrored precheck)
+    assert (row.mirror_state, row.mirror_error, row.mirror_clients) == ("mirrored", "copy_failed", ["client-a"])
+    assert row.mirror_queued_at is None and row.mirror_run_id is None
+    (alert,) = alerts_of(mirroring.FAILED_ALERT)
+    assert alert.link == f"/releases/{row.pk}"
+    poll("v1.4.0")
+    assert sent == [release_id, release_id]  # a failed run keeps its cause: no retry every poll
+
+
+def test_an_integrity_refusal_still_takes_mirrored_away(key, configured, poll, sent):
+    github_, skopeo = configured
+    body = body_of(release_json((), tag="v1.4.0"))
+    github_.serve(body, tag="v1.4.0", sig=key.sign(body))
+    poll("v1.4.0")
+    (release_id,) = sent
+    tasks.mirror_release(release_id)
+    skopeo.registry[("edtech/edtech-backend", "v1.4.0")] = "sha256:" + "f" * 64  # another image under the tag
+    MANIFESTS["sha256:" + "f" * 64] = b"{}"
+    tasks.mirror_release(release_id)
+    row = Release.objects.get(pk=release_id)
+    assert (row.mirror_state, row.mirror_error) == ("refused", "tag_exists")
+
+
+def _backfill():
+    importlib.import_module("releases.migrations.0007_backfill_mirror_clients").backfill(apps, None)
+
+
+def test_the_backfill_records_the_clients_a_release_already_covered_so_it_is_not_re_run(key, poll, sent):
+    a, b = make_client(slug="client-a"), make_client(slug="client-b")
+    row = mirrored_release("v1.4.0", ("client-a", "client-b"), [])  # mirrored before 0006: nothing recorded
+    for client in (a, b):
+        for app in ("frontend", "dashboard"):
+            ReleaseImage.objects.create(
+                release=row,
+                app=app,
+                client=client,
+                repository=f"edtech/edtech-{app}-{client.slug}",
+                digest=dig(f"{app}-{client.slug}"),
+            )
+    ReleaseImage.objects.create(release=row, app="backend", repository="edtech/edtech-backend", digest=dig("backend"))
+    _backfill()
+    row.refresh_from_db()
+    assert row.mirror_clients == ["client-a", "client-b"]
+    poll("v1.4.0")
+    assert sent == []
+
+
+def test_a_client_archived_then_restored_is_mirrored_again(key, configured, poll, sent):
+    github_, _ = configured
+    make_client(slug="client-a")
+    b = make_client(slug="client-b")
+    body = body_of(release_json(("client-a", "client-b", "client-c"), tag="v1.4.0"))
+    github_.serve(body, tag="v1.4.0", sig=key.sign(body))
+    poll("v1.4.0")
+    (release_id,) = sent
+    tasks.mirror_release(release_id)  # covers a and b
+    Client.objects.filter(pk=b.pk).update(status=Client.Status.ARCHIVED)
+    make_client(slug="client-c")
+    poll("v1.4.0")
+    tasks.mirror_release(release_id)  # covers a and c (b archived)
+    row = Release.objects.get(pk=release_id)
+    assert row.mirror_clients == ["client-a", "client-c"] and row.auto_mirror_cause == ""
+    Client.objects.filter(pk=b.pk).update(status=Client.Status.ACTIVE)
+    poll("v1.4.0")
+    assert sent == [release_id, release_id, release_id]
+    row.refresh_from_db()
+    assert row.auto_mirror_cause == auto_mirror.clients_cause(["client-b"])
+
+
+def test_the_sweep_answers_a_queue_mark_no_run_ever_took(key):
+    old = timezone.now() - mirroring.STALE_AFTER - timedelta(minutes=1)
+    lost = make_release("v1.4.0", mirror_queued_at=old)
+    kept = mirrored_release("v1.3.0", (), [], mirror_queued_at=old)
+    fresh = make_release("v1.5.0", mirror_queued_at=timezone.now())
+    assert mirroring.sweep() == 2
+    lost.refresh_from_db()
+    kept.refresh_from_db()
+    fresh.refresh_from_db()
+    assert (lost.mirror_state, lost.mirror_error, lost.mirror_queued_at) == ("failed", "no_result", None)
+    assert (kept.mirror_state, kept.mirror_error, kept.mirror_queued_at) == ("mirrored", "no_result", None)
+    assert fresh.mirror_queued_at is not None and fresh.mirror_state == ""
+    links = sorted(alert.link for alert in alerts_of(mirroring.FAILED_ALERT))
+    assert links == sorted([f"/releases/{lost.pk}", f"/releases/{kept.pk}"])
+
+
+def test_a_request_refused_because_a_run_is_under_way_no_longer_waits(key):
+    row = make_release(
+        mirror_run_id="00000000-0000-4000-8000-000000000003",
+        mirror_started_at=timezone.now(),
+        mirror_queued_at=timezone.now(),
+    )
+    tasks.mirror_release(str(row.pk))  # refused: mirror_running
+    row.refresh_from_db()
+    assert row.mirror_queued_at is None and row.mirror_run_id is not None
+
+
+def test_an_invalid_key_says_so_in_the_warning(monkeypatch, poll, sent):
+    monkeypatch.setenv(release_signature.SIGNERS_ENV, "edtech-release ssh-rsa sentinel-not-a-key")
+    poll("v1.4.0")
+    (alert,) = alerts_of(auto_mirror.SKIPPED_ALERT)
+    assert "RELEASE_SIGNERS) is invalid" in alert.text and "has no release key" not in alert.text

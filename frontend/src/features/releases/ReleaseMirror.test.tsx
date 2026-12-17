@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { mirrorPhase, mirrorReason } from "./mirrorState";
@@ -74,18 +74,26 @@ describe("Mirror now (R2)", () => {
     expect(requestsOf(fetch).filter((line) => line === "POST /api/releases/r1/mirror/")).toHaveLength(1);
   }, 15_000);
 
-  it("says in words why a release known to be unsigned is refused", async () => {
+  it("says in words why an unsigned release was refused, and lets a manager try again once it is signed", async () => {
     const user = userEvent.setup();
-    renderApp("/releases", meWith("releases.manage"), serve(() => UNSIGNED, (request, url) =>
-      url.pathname === "/api/releases/r1/mirror/" && request.method === "POST" ? apiError(409, "signature_not_verified") : undefined));
+    const { fetch } = renderApp("/releases", meWith("releases.manage"), serve(() => UNSIGNED, (request, url) =>
+      url.pathname === "/api/releases/r1/mirror/" && request.method === "POST"
+        ? Response.json({ queued: true, release: { ...UNSIGNED, mirror_queued_at: NOW } }, { status: 202 })
+        : undefined));
     const copy = await openSheet(user);
     expect(copy.getByText(/Signature not verified: this release is not signed with the panel's release key/)).toBeVisible();
     expect(copy.getByText("Not signed.")).toBeVisible();
+    // the run decides on what GitHub serves now (the release may have been signed since): no refusal before it
     await user.click(copy.getByRole("button", { name: "Mirror now" }));
-    await waitFor(() =>
-      expect(copy.getAllByRole("alert").map((node) => node.textContent)).toContain(
-        "Not mirrored: this release is not signed with the panel's release key. Ask the developer to sign it, then mirror it again.",
-      ));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("POST /api/releases/r1/mirror/"));
+  });
+
+  it("keeps a mirrored release mirrored when a later run did not finish, and says why", async () => {
+    const user = userEvent.setup();
+    renderApp("/releases", meWith("releases.view"), serve(() => ({ ...MIRRORED, mirror_error: "copy_failed" })));
+    const copy = await openSheet(user);
+    expect(copy.getByText(/^Mirrored on/)).toHaveTextContent("The last run did not finish: An image could not be copied");
+    expect(copy.getByText(/^Mirrored on/)).toHaveTextContent("The images mirrored before are kept.");
   });
 
   it("gives a reader the state but no Mirror now, and a manager none for a withdrawn release", async () => {

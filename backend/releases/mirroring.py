@@ -399,6 +399,9 @@ def _claim(release_id) -> tuple[Release, uuid.UUID | None]:
             raise NotFound("This release no longer exists.", "not_found")
         now = timezone.now()
         if row.mirror_run_id is not None and row.mirror_started_at > now - STALE_AFTER:
+            if row.mirror_queued_at is not None:  # this request is answered (refused): it no longer waits
+                row.mirror_queued_at = None
+                row.save(update_fields=["mirror_queued_at", "updated_at"])
             return row, None
         row.mirror_run_id, row.mirror_started_at = uuid.uuid4(), now
         # the queued request is now this run; its progress and error start again
@@ -421,11 +424,14 @@ def _holds(row: Release, run_id) -> bool:
     return run_id is not None and row.mirror_run_id is not None and str(row.mirror_run_id) in (str(run_id),)
 
 
-def _finish_refused(release: Release, actor, exc: Exception, run_id=None) -> None:
+def _finish_refused(release: Release, actor, exc: Exception, run_id=None, *, lost_queue: bool = False) -> None:
     """Records a refusal or a failure. Only the run that still holds the release's marker writes its state (and the
     warning of a failure): a run the sweep already failed, or one refused because another was under way, never moves
     a later result (``mirrored`` included) back. A refusal by a mirror rule opens its critical alert whatever run
-    found it."""
+    found it. A release already ``mirrored`` stays ``mirrored`` after anything but an integrity refusal (a failed
+    re-run for new clients, a time limit, a signature race): its images are still in the registry, so its deploys go
+    on; only ``mirror_error`` and the alert say what went wrong. ``lost_queue`` (the sweep): a request that was queued
+    and never started is recorded as this release's result although no run holds the marker."""
     integrity = isinstance(exc, Refused) and exc.integrity
     code = exc.code if isinstance(exc, (Refused, mirror.MirrorError)) else "error"
     blocked = code in (PENDING_BLOCKS,)  # a warning: the release keeps its state (mirrored) and its pair
@@ -438,15 +444,17 @@ def _finish_refused(release: Release, actor, exc: Exception, run_id=None) -> Non
     with transaction.atomic(), audit.batch():
         # guard: unscoped-ok: the mirror job locks the release it ran for (a system action)
         row = Release.objects.select_for_update(no_key=True).get(pk=release.pk)
-        current = _holds(row, run_id)
+        current = _holds(row, run_id) or lost_queue
         fields = []
         if current:
             if not blocked:
-                row.mirror_state = MirrorState.REFUSED if isinstance(exc, Refused) else MirrorState.FAILED
+                if integrity or row.mirror_state not in (MirrorState.MIRRORED,):
+                    row.mirror_state = MirrorState.REFUSED if isinstance(exc, Refused) else MirrorState.FAILED
+                    fields.append("mirror_state")
                 row.mirror_error = code[:40]
-                fields += ["mirror_state", "mirror_error"]
-            row.mirror_run_id = row.mirror_started_at = None
-            fields += ["mirror_run_id", "mirror_started_at"]
+                fields.append("mirror_error")
+            row.mirror_run_id = row.mirror_started_at = row.mirror_queued_at = None
+            fields += ["mirror_run_id", "mirror_started_at", "mirror_queued_at"]
         if code in (SIGNATURE_MISMATCH,):
             row.signature_failures += 1
             fields.append("signature_failures")
@@ -622,6 +630,11 @@ def _finish_mirrored(
         alerts.resolve_alert(f"{FAILED_ALERT}:{row.pk}")
         alerts.resolve_alert(f"{REFUSED_ALERT}:{row.pk}:{PENDING_BLOCKS}")  # the newer file is mirrored now
         alerts.resolve_alert(f"{REFUSED_ALERT}:{row.pk}:{NOT_VERIFIED}")  # a verified pair (or no key) now
+        if row.auto_mirror_cause.startswith("clients:"):
+            # covered now: the same set of clients, should it be missing again later (archived, then restored), is a
+            # new cause; a failed run keeps its cause, so a failure is still never retried automatically
+            row.auto_mirror_cause = ""
+            row.save(update_fields=["auto_mirror_cause", "updated_at"])
         # a pending rebuild whose file GitHub no longer serves (a newer rebuild, or another change) is never accepted
         _supersede(row, actor, keep_sha256=fetched.sha256 if rebuild is not None else None, now=now)
         if rebuild is not None and rebuild.existing is None:
@@ -980,28 +993,30 @@ def sweep(now=None) -> int:
     """Beat, every 5 minutes, on the default worker: a run still marked under way :data:`STALE_AFTER` after it
     started was killed by the hard time limit (SIGKILL: its own ending never ran). Its release becomes ``failed``
     with the warning alert, audited as the system (``no_result``); the directories such runs left on the tmpfs (their
-    auth file inside) are removed. Returns how many runs it failed."""
+    auth file inside) are removed. A request queued :data:`STALE_AFTER` ago that no run ever started (its task was
+    lost) is answered the same way, its queue mark cleared. A ``mirrored`` release stays ``mirrored`` (see
+    :func:`_finish_refused`). Returns how many runs it failed."""
     now = now or timezone.now()
+    since = now - STALE_AFTER
     # guard: unscoped-ok: system sweep over the releases whose mirror run outlived the hard time limit
-    stale = Release.objects.filter(mirror_run_id__isnull=False, mirror_started_at__lt=now - STALE_AFTER)
+    stale = Release.objects.filter(
+        Q(mirror_run_id__isnull=False, mirror_started_at__lt=since)
+        | Q(mirror_run_id__isnull=True, mirror_queued_at__lt=since)
+    )
     done = 0
     for pk in list(stale.values_list("pk", flat=True)[:200]):
         with transaction.atomic():
             # guard: unscoped-ok: the release of the stale run, locked
             row = Release.objects.select_for_update(no_key=True).get(pk=pk)
-            if row.mirror_run_id is None or row.mirror_started_at >= now - STALE_AFTER:
-                continue  # it ended, or another run took its place, meanwhile
-            _finish_refused(row, SYSTEM, mirror.MirrorError("no_result"), row.mirror_run_id)
+            if row.mirror_run_id is not None and row.mirror_started_at < since:
+                _finish_refused(row, SYSTEM, mirror.MirrorError("no_result"), row.mirror_run_id)
+            elif row.mirror_run_id is None and row.mirror_queued_at is not None and row.mirror_queued_at < since:
+                _finish_refused(row, SYSTEM, mirror.MirrorError("no_result"), lost_queue=True)
+            else:
+                continue  # it ended, started, or another run took its place, meanwhile
             done += 1
     mirror.remove_stale_directories(STALE_AFTER.total_seconds())
     return done
-
-
-def _key_pinned() -> bool:
-    try:
-        return release_signature.pinned_key() is not None
-    except release_signature.SignersError:
-        return False  # the run fails as not_configured
 
 
 # --- asking for a run (the API) ---------------------------------------------------------------------------------------
@@ -1011,8 +1026,9 @@ def _key_pinned() -> bool:
 def request_mirror(actor, release: Release, *, request=None) -> Release:
     """A holder of ``releases.manage`` asks for a mirror run ("Mirror now"); the worker runs it after the commit.
     Refused while a run of the release is queued or under way (``mirror_running``; the worker refuses a second run
-    anyway), and, with the release key pinned, for a release the panel already knows is unsigned
-    (``signature_not_verified``: the worker refuses any pair that does not verify, this says so at once)."""
+    anyway). Whether the release is signed is decided by the run, on what GitHub serves now (a release stored
+    ``unsigned`` may have been signed since): with the release key pinned it refuses a pair that does not verify
+    (``signature_not_verified``), and the page shows why."""
     from . import tasks  # here: tasks imports this module
 
     with transaction.atomic():
@@ -1031,12 +1047,6 @@ def request_mirror(actor, release: Release, *, request=None) -> Release:
             raise Conflict(
                 "A mirror run of this release is queued or under way; ask again once it ends.", "mirror_running"
             )
-        if release.release_signature in (SignatureState.UNSIGNED,) and _key_pinned():
-            raise Conflict(
-                f"{release.tag} is not signed with the release key, so it is not mirrored. Ask the developer to sign "
-                "the release, then mirror it again.",
-                NOT_VERIFIED,
-            )
         rbac.require_session(actor, request)
         release.mirror_queued_at = now
         release.save(update_fields=["mirror_queued_at", "updated_at"])
@@ -1049,7 +1059,9 @@ def request_mirror(actor, release: Release, *, request=None) -> Release:
             details={"release_id": str(release.pk), "tag": release.tag},
         )
         release_id = str(release.pk)
-        transaction.on_commit(lambda: tasks.mirror_release.delay(release_id))
+        # robust: a broker error after the commit is logged, never raised into the answer; the queue mark it leaves is
+        # answered by the sweep
+        transaction.on_commit(lambda: tasks.mirror_release.delay(release_id), robust=True)
     return release
 
 

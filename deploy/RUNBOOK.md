@@ -723,8 +723,12 @@ mirrors, with nobody asking:
 
 A failed automatic run is not retried by itself: its alert (on Today and Alerts, linked to the release) says why; fix
 the cause, then **Mirror now** on the release (Releases, the release; `releases.manage`). The page shows the run live:
-queued, running with images done of the total, mirrored, or failed with the reason. With `RELEASE_SIGNERS` set, "Mirror
-now" refuses a release that is not signed with the key, exactly as the automatic run does. Without `RELEASE_SIGNERS`
+queued, running with images done of the total, mirrored, or failed with the reason. With `RELEASE_SIGNERS` set, a run
+from "Mirror now" refuses a release that is not signed with the key, exactly as the automatic run does (it checks what
+GitHub serves at that moment, so a release signed since is taken). A release that was already mirrored stays mirrored,
+and deployable, when a later run fails for any reason but a mirror rule's refusal: its images are still in the
+registry. A run queued but never started (the worker was down) is answered as `failed: no_result` within about 40
+minutes. Without `RELEASE_SIGNERS`
 nothing is mirrored automatically: each new stable release opens a warning alert ("not auto-mirrored: signature not
 verified"), and "Mirror now" still works.
 

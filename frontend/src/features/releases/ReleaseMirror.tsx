@@ -81,6 +81,11 @@ function Status({ release, phase }: { release: Release; phase: MirrorPhase }) {
       <p role="status">
         Mirrored{release.mirrored_at ? <> on <time dateTime={release.mirrored_at}>{formatExact(release.mirrored_at)}</time></> : null}. Client
         servers pull this release's images from the panel's registry.
+        {release.mirror_error && (
+          <span className="mt-2 block text-amber-700">
+            The last run did not finish: {mirrorReason(release.mirror_error)} The images mirrored before are kept.
+          </span>
+        )}
       </p>
     );
   if (phase === "failed")

@@ -63,10 +63,9 @@ export function mirrorReason(code: string): string {
   return `A mirror rule refused this release (${code}). Do not deploy it: the alert says what to check.`;
 }
 
-/** The refusals of "Mirror now" itself, in words. */
+/** The refusals of "Mirror now" itself, in words. Whether the release is signed is decided by the run, on what GitHub
+ * serves now: its refusal (signature_not_verified) shows as the run's result. */
 export const MIRROR_NOW_REFUSALS: Record<string, string> = {
-  signature_not_verified:
-    "Not mirrored: this release is not signed with the panel's release key. Ask the developer to sign it, then mirror it again.",
   mirror_running: "A run of this release is already queued or under way. Its progress is shown here.",
   withdrawn: "A withdrawn release is not mirrored.",
 };
