@@ -74,6 +74,7 @@
     "/deployments/:id": {"page": "/deployments/{deployment}", "api": [{"path": "deployments/{deployment}/", "check": ["steps"]}]},
     "/alerts": {"page": "/alerts", "api": ["alerts/"]},
     "/business": {"page": "/business", "api": ["business/clients/"]},
+    "/clients/:clientId/brand": {"page": "/clients/{client}/brand", "note": "W-2: brand edits are off in the local demo (CLIENT_BRAND_EDIT unset), so the page shows the client and why editing is off; no edit row is seeded, since a seeded one would show a change that never went to the platform", "api": ["clients/{client}/", {"path": "brand-edits/?client={client}", "check": ["switch.reason"]}]},
     "/clients/:clientId/business": {
       "page": "/clients/{business_client}/business",
       "api": [{"path": "clients/{business_client}/business/", "check": ["days"]}],
