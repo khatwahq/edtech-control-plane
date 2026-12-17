@@ -184,6 +184,7 @@ REQUIRED_SCRIPTS = (
     "report-token-install.sh",
     "features-install.sh",
     "features-trust-reset.sh",
+    "panel-endpoints.sh",  # platform #210: v1.3.0's setup stops without it
 )
 FROM_MAX = 200
 _FROM = re.compile(r"[0-9a-f.:/]+(,[0-9a-f.:/]+)*")
