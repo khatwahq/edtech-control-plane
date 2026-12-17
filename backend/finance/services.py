@@ -31,6 +31,7 @@ from fleet import services as fleet
 from fleet.models import Client
 from rbac import services as rbac
 
+from . import report_keys
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
@@ -458,3 +459,13 @@ def today_overdue_invoices(user, held, limit: int) -> dict | None:
             }
         )
     return {"count": rows.count(), "results": results, "can_act": False}
+
+
+# --- GAP 4c: the report key a server's own prepare named (the one entry point other apps use) -------------------------
+
+
+def pin_report_key_from_prepare(server_id, prepare_id, fingerprint: str) -> bool:
+    """For ``deployments.provisioning``: a prepare of ``server_id`` ended ``ok`` and its setup's result line named the
+    server's report-signing key (a public fingerprint). Pins it so the monthly ingest trusts that key on first sight
+    (``report_keys.pinned_prepare``). False, pinning nothing, for anything but the exact form."""
+    return report_keys.pin_from_prepare(server_id, prepare_id, fingerprint)

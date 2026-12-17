@@ -71,6 +71,8 @@ STEP_UP_PURPOSES = {
     "finance.send": "email an issued invoice or a credit note to one of the client's contacts (design/finance.md §4.4)",
     "finance.fx": "enter a month's exchange rate for the revenue dashboard (design/finance.md §6.3, §7.2)",
     "releases.accept_rebuild": "accept a client's rebuilt images under the same release version (Owner; GAP 8b)",
+    "clients.brand_edit": "confirm a client's brand edit: the panel sends it to the platform and merges it once the "
+    "platform's checks pass (W-2)",
 }
 IP_CHANGED_PURPOSE = "session.ip_changed"
 
@@ -1004,6 +1006,8 @@ def send_password_reset_email(user_id: str) -> None:
         "Open this link within 30 minutes to choose a new password. You will need your authenticator code.\n\n"
         f"{url}\n\n"
         "If you did not ask for this, ignore this email.",
+        kind="Password reset",
+        expires_in="30 minutes",
     )
 
 
@@ -1130,14 +1134,17 @@ def accept_invitation(token: str, email: str, new_password: str, request) -> Use
 
 
 def send_invitation(user: StaffUser, url: str, *, again: bool = False) -> None:
-    """The invitation email: fixed subject, plain text, and the one-time link as its only secret. No name, inviter or
-    other free text from a request is put in it. Called after the commit that made the link."""
+    """The invitation email: fixed subject, plain text (with the panel's HTML layout as the alternative, the link as its
+    button: core/email.py), and the one-time link as its only secret. No name, inviter or other free text from a
+    request is put in it. Called after the commit that made the link."""
     notify.email_user(
         user,
         "You are invited to the control plane",
         ("A new invitation link was issued; earlier links no longer work.\n\n" if again else "")
         + "Open this link within 30 minutes, enter this email address, choose a password and enrol an "
         f"authenticator app:\n\n{url}\n\nIf you did not expect this, ignore this email.",
+        kind="Staff invite",
+        expires_in="30 minutes",
     )
 
 

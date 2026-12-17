@@ -307,3 +307,20 @@ def today_onboardings(user, held, limit: int) -> dict | None:
         )
         results.append({**summary_of(row), "current_step": current["title"]})
     return {"count": rows.count(), "results": results, "can_act": True}
+
+
+# --- W-2, a client's brand edit: what the bot's task (releases.tasks.brand_edit_tick) calls --------------------------
+
+
+def brand_edit_enabled() -> bool:
+    """Whether brand edits are switched on (``CLIENT_BRAND_EDIT``). Off: nothing is asked of GitHub."""
+    from . import brand_edits
+
+    return brand_edits.enabled()
+
+
+def brand_edit_tick(repo) -> None:
+    """One run of the brand-edit bot (onboarding.brand_edits.tick) with the platform repository's client."""
+    from . import brand_edits
+
+    brand_edits.tick(repo)

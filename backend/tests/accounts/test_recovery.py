@@ -148,12 +148,23 @@ def test_recovery_code_login_suspends_dangerous_permissions_and_forces_enrolment
 # --- password reset link ---------------------------------------------------------------------------------------------
 
 
-def test_reset_request_answers_the_same_for_known_and_unknown_emails(user):
+def test_reset_request_answers_the_same_for_known_and_unknown_emails(user, settings):
+    settings.PUBLIC_BASE_URL = "https://panel.example.test"
     staff, _ = user
     known = post(new_client(), "/api/auth/password-reset/", {"email": staff.email})
     unknown = post(new_client(), "/api/auth/password-reset/", {"email": "nobody@example.test"})
     assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
     assert known.status_code == 202 and len(mail.outbox) == 1 and mail.outbox[0].to == [staff.email]
+    (message,) = mail.outbox
+    url = _link_from_mail()
+    assert message.subject == "[Control Plane] Reset your password"
+    assert message.body == (
+        "Open this link within 30 minutes to choose a new password. You will need your authenticator code.\n\n"
+        f"{url}\n\nIf you did not ask for this, ignore this email."
+    )
+    ((html, mime),) = message.alternatives
+    assert mime == "text/html" and "PASSWORD RESET" in html
+    assert "Email address" in html and html.count(staff.email) == 1 and f'href="{url}"' in html
 
 
 def test_reset_needs_the_link_and_a_totp_and_works_once(user, clock):

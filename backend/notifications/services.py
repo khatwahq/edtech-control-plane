@@ -39,13 +39,14 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.core.mail import EmailMultiAlternatives, send_mail
+from django.core.mail import EmailMultiAlternatives
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.utils import timezone
 
 from accounts.models import StaffUser
 from audit import services as audit
+from core.email import staff_html
 from core.querysets import ALL
 from rbac import services as rbac
 
@@ -445,8 +446,14 @@ def _send(row: Notification) -> None:
         except telegram.SendError as exc:
             raise ChannelError(exc.code) from None
         return
+    # built before the try: a rendering bug is not an SMTP outage (no "email down" alert for it)
+    message = EmailMultiAlternatives(
+        f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
+    )
+    kind = "Staff notice" if row.event == Notification.Event.MESSAGE else "Alert"
+    message.attach_alternative(staff_html(row.subject, row.body, kind=kind), "text/html")
     try:
-        send_mail(f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email])
+        message.send()
     except Exception:  # an SMTP outage, a refused address: the error text may quote the server; dropped
         raise ChannelError(_E.SMTP) from None
 
