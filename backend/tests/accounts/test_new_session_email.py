@@ -33,7 +33,9 @@ def test_new_session_email_only_after_commit(first_enrolment, clock, django_capt
     assert message.body == f"Time (UTC): {stamp}\nNetwork: 2001:db8:11:22::/64\nUser agent: {agent[:200]}"
 
 
-@pytest.mark.parametrize("target", ["accounts.notify.send_mail", "accounts.tasks.send_new_session_email.delay"])
+@pytest.mark.parametrize(
+    "target", ["django.core.mail.EmailMultiAlternatives.send", "accounts.tasks.send_new_session_email.delay"]
+)
 def test_notification_outage_still_allows_full_login(
     target, user, clock, monkeypatch, django_capture_on_commit_callbacks, caplog
 ):
