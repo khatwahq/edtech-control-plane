@@ -62,6 +62,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
+from core.security import constant_time_equals
 from finance import finance_settings, fx, invoices, monthly, overdue, payment_links, payments, services, settlement
 from finance.exceptions import Conflict
 from finance.models import (
@@ -471,7 +472,7 @@ class Command(BaseCommand):
                     request=request,
                 )
             except Conflict as exc:
-                if exc.code != "duplicate_reference":
+                if not constant_time_equals(exc.code, "duplicate_reference"):
                     raise
                 self.context.skipped.append(skipped)
                 return
