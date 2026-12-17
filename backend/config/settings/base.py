@@ -108,12 +108,15 @@ SSH_KEK = env_str("SSH_KEK", "")
 # signer service gets it (deploy/compose.prod.yml); everywhere else it is empty, prod.py refuses it outside the signer,
 # and features.signer (the one module that reads it) refuses to sign or generate without it.
 SIGN_KEK = env_str("SIGN_KEK", "")
-# design/signer.md §5: a risky features file (a removal, a suspend or un-suspend, a rotation) waits this long, timed by
-# the signer from its own clock. 60 minutes unless set; never less than 60 in production (prod.py).
 # The onboarding wizard's "Create brand request" (opens the platform's pull request): OFF, and no setting turns it on in
 # W-1. It needs a GitHub token only the owner can make (INBOX_CP, QUESTIONS); nothing here reads or stores one.
 ONBOARDING_BRAND_REQUEST = False
+# design/signer.md §5: a risky features file (a removal, a rotation) waits this long, timed by the signer from its own
+# clock. 60 minutes unless set; never less than 60 in production (prod.py).
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
+# design/signer.md §5 (owner, 17 Dec): a SUSPEND waits this long instead, and a second Owner (never the requester) may
+# approve it sooner. An un-suspend is not held. 15 minutes unless set; production accepts 15 to 1440 (prod.py).
+FEATURES_SUSPEND_HOLD_MINUTES = env_int("FEATURES_SUSPEND_HOLD_MINUTES", 15)
 # finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
 # later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
 FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)

@@ -2,21 +2,29 @@ import { Hourglass } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { useMe } from "@/features/auth/useMe";
+import { useCancelSigningRequestMutation } from "@/features/packages/signerApi";
 import { refusalText } from "@/features/packages/refusals";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
-import { formatExact } from "@/lib/datetime";
+import { requestStepUp } from "@/lib/api/stepUp";
+import { formatClock, formatExact } from "@/lib/datetime";
 
 import type { ClientDetail } from "./fleetApi";
+import { isOwner } from "./hostRules";
 import { CLIENT_STATUS_LABELS, labelOf } from "./labels";
-import { type Suspension, useChangeSuspensionMutation, useGetSuspensionQuery } from "./suspensionApi";
+import { type Suspension, useApproveSuspensionMutation, useChangeSuspensionMutation, useGetSuspensionQuery } from "./suspensionApi";
 import { SUSPENSION_STATE_TEXT, suspendRefusalText } from "./suspensionCodes";
 
 type Variant = "success" | "orange" | "secondary" | "destructive";
@@ -26,6 +34,15 @@ function statusVariant(status: string): Variant {
 }
 
 const PENDING = ["suspension_pending", "unsuspension_pending"];
+const APPROVE_PURPOSE = "features.suspend_approve";
+/** The suspend hold's length when the server does not say (FEATURES_SUSPEND_HOLD_MINUTES' default). */
+const SUSPEND_HOLD_MINUTES = 15;
+
+/** A suspend in the signer's hold: the one request a second Owner may approve now (owner, 17 Dec). */
+function heldSuspend(state: Suspension): NonNullable<Suspension["request"]> | null {
+  const row = state.request;
+  return row && row.kind === "suspend" && row.state === "held" ? row : null;
+}
 
 /**
  * The client's status badge (PR 3i): "Suspended", "Suspension pending" or "Un-suspension pending" from the
@@ -52,6 +69,10 @@ function pendingReasons(state: Suspension): string[] {
       : "A suspended features file is still installed although the client is active. Un-suspend the client to settle it.");
   } else if (row.state === "pending") {
     lines.push("The features file waits for the signer.");
+  } else if (row.state === "held" && row.kind === "suspend") {
+    lines.push(row.approved
+      ? "Another Owner approved it: the signer signs it now, then sends it to the servers."
+      : "Every Owner was told. Any Owner may cancel it; another Owner (not the one who asked) may approve it now.");
   } else if (row.state === "held") {
     lines.push(`The features file is held by the signer until ${formatExact(row.hold_ends_at)} (Cairo time). Every Owner was told; any Owner may cancel it.`);
   } else if (row.state === "refused") {
@@ -78,6 +99,7 @@ function pendingReasons(state: Suspension): string[] {
 export function SuspensionNote({ clientId }: { clientId: string }) {
   const { currentData: state } = useGetSuspensionQuery(clientId);
   if (!state || !PENDING.includes(state.state)) return null;
+  const held = heldSuspend(state);
   return (
     <section
       role="status"
@@ -88,11 +110,106 @@ export function SuspensionNote({ clientId }: { clientId: string }) {
         <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
         <div className="min-w-0 space-y-1">
           <h4 className="font-semibold">{SUSPENSION_STATE_TEXT[state.state]}</h4>
+          {held && !held.approved && (
+            <p className="font-medium">
+              Suspension waits until <time dateTime={held.hold_ends_at ?? undefined}>{held.hold_ends_at ? formatClock(held.hold_ends_at) : "—"}</time> (Cairo)
+            </p>
+          )}
           {pendingReasons(state).map((line) => <p key={line}>{line}</p>)}
           <p className="text-gray-700">A critical alert stays open until it is done.</p>
         </div>
       </div>
+      {held && !held.approved && <HoldActions clientId={clientId} row={held} />}
     </section>
+  );
+}
+
+/**
+ * A held suspend's two buttons (owner, 17 Dec): "Approve now" for an Owner who did not ask for it (a fresh code
+ * first, then a confirm), and "Cancel" for any Owner (a confirm, then a fresh code). The one who asked is told why
+ * they cannot approve. The server and then the signer check everything again.
+ */
+function HoldActions({ clientId, row }: { clientId: string; row: NonNullable<Suspension["request"]> }) {
+  const me = useMe();
+  const owner = isOwner(me);
+  const [cancel] = useCancelSigningRequestMutation();
+  if (!owner && !row.requested_by_me) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 ps-6 pt-1">
+      {owner && !row.requested_by_me && <ApproveNow clientId={clientId} requestId={row.id} />}
+      {owner && (
+        <ConfirmAction
+          trigger="Cancel"
+          danger
+          title="Cancel this suspension?"
+          confirmLabel="Cancel the suspension"
+          success="Cancelled. Nothing will be signed for this suspension."
+          description={
+            <>
+              <p>The signer never signs this suspension, and the client keeps its features. Every Owner can see it was cancelled, and it is recorded in the audit log.</p>
+              <p>You will be asked for a fresh code from your authenticator app.</p>
+            </>
+          }
+          version={0}
+          run={async () => {
+            const result = await cancel(row.id);
+            const code = (result.error as { code?: string } | undefined)?.code;
+            if (code === "owner_required") return { error: { ...result.error, code: undefined, message: "Only an Owner can cancel a held suspension." } };
+            if (code === "not_cancellable") return { error: { ...result.error, code: undefined, message: "The signer has already decided this suspension. The page has been reloaded." } };
+            return result;
+          }}
+        />
+      )}
+      {row.requested_by_me && <p className="text-sm text-gray-700">You asked for this suspension. Another Owner must approve it to sign it sooner.</p>}
+    </div>
+  );
+}
+
+function ApproveNow({ clientId, requestId }: { clientId: string; requestId: string }) {
+  const [approve, sending] = useApproveSuspensionMutation();
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function start() {
+    setAsking(true);
+    setError(null);
+    const proven = await requestStepUp(APPROVE_PURPOSE);
+    setAsking(false);
+    if (proven) setOpen(true);
+  }
+
+  async function confirm() {
+    setError(null);
+    const result = await approve({ clientId, requestId });
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setOpen(false);
+    toast.success("Approved. The signer signs the suspension now.");
+  }
+
+  return (
+    <>
+      <Button type="button" size="sm" disabled={asking} onClick={() => void start()}>Approve now</Button>
+      <AlertDialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Approve this suspension now?</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>The signer signs the suspension at once instead of at the end of its hold, then sends it to the client&apos;s servers.</p>
+              <p>Every Owner is told that you approved it, and it is recorded in the audit log.</p>
+            </div>
+          </AlertDialogDescription>
+          <div className="mt-3"><FormError message={error ? errorText(error) : null} /></div>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
+            <AlertDialogCancel asChild><Button variant="outline">Back</Button></AlertDialogCancel>
+            <Button variant="destructive" disabled={sending.isLoading} onClick={() => void confirm()}>Approve and sign now</Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -107,11 +224,12 @@ function errorText(error: unknown): string {
 
 /** What a suspension does, in plain words (design/phase-3.md §4.1, §4.2). */
 function WhatHappens({ action, name, state }: { action: "suspend" | "unsuspend"; name: string; state: Suspension }) {
+  const minutes = state.suspend_hold_minutes ?? SUSPEND_HOLD_MINUTES;
   if (action === "unsuspend") {
     return (
       <ul className="list-disc space-y-1 ps-5 text-sm">
         <li>The panel signs a new features file for {name} without suspended mode, so the client gets back exactly its features.</li>
-        <li>The file waits in the signer&apos;s 1-hour hold first. Every Owner is told, and any Owner may cancel it.</li>
+        <li>The signer signs it at once: an un-suspension has no hold. Every Owner is told.</li>
         <li>Then it is sent to each server in service, again every hour until each one has installed it. Until then the client shows &ldquo;Un-suspension pending&rdquo;.</li>
         <li>Deployments to this client are allowed again once its status is active.</li>
       </ul>
@@ -121,7 +239,7 @@ function WhatHappens({ action, name, state }: { action: "suspend" | "unsuspend";
     <>
       <ul className="list-disc space-y-1 ps-5 text-sm">
         <li>The panel signs a new features file for {name}: its current features plus suspended mode.</li>
-        <li>The file waits in the signer&apos;s 1-hour hold first. Every Owner is told, and any Owner may cancel it.</li>
+        <li>The file waits in the signer&apos;s {minutes}-minute hold first. Every Owner is told. Any Owner may cancel it, and another Owner (not you) may approve it sooner.</li>
         <li>Then it is sent to each server in service, again every hour until each one has installed it. Until then the client shows &ldquo;Suspension pending&rdquo;.</li>
         <li>No deployment reaches this client while it is suspended.</li>
       </ul>
@@ -171,7 +289,10 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
       if (latest !== undefined) setVersion(latest);
       return;
     }
-    toast.success(action === "suspend" ? "Suspension asked for: the signer holds it for 1 hour." : "Un-suspension asked for: the signer holds it for 1 hour.");
+    const minutes = state.suspend_hold_minutes ?? SUSPEND_HOLD_MINUTES;
+    toast.success(action === "suspend"
+      ? `Suspension asked for: the signer holds it for ${minutes} minutes, or until another Owner approves it.`
+      : "Un-suspension asked for: the signer signs it now.");
     onDone();
   }
 

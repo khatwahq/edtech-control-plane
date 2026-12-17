@@ -2,10 +2,14 @@
 
 A suspension is a signed features file whose ``enabled`` list is the client's current set **plus ``suspended_mode``**;
 an un-suspension is a new, higher version without it, so the client gets back exactly its set. Both are signing
-requests (``kind`` ``suspend`` / ``unsuspend``) that the signer (``features.signer``) re-checks, holds for its hour
-(design/signer.md §5: every suspend and un-suspend is risky) and signs; the default worker then delivers the file
-(``deployments.delivery``, PR 3h), retrying every hour until every server in service installed it. Until then the client
-shows "suspension pending" (``deployments.suspension``).
+requests (``kind`` ``suspend`` / ``unsuspend``) that the signer (``features.signer``) re-checks and signs; the default
+worker then delivers the file (``deployments.delivery``, PR 3h), retrying every hour until every server in service
+installed it. Until then the client shows "suspension pending" (``deployments.suspension``).
+
+**The hold** (design/signer.md §5; owner, 17 Dec): a suspend waits ``FEATURES_SUSPEND_HOLD_MINUTES`` (15) in the
+signer's hold, with every Owner told; any Owner may cancel it (``features.signing.cancel``), and a **second, different
+Owner** may approve it now (``approve``: step-up ``features.suspend_approve``), after which the signer verifies that
+approval again and signs at once. An un-suspend is not held: the signer re-checks it and signs it at once.
 
 Each action needs ``clients.suspend`` (dangerous), a client reader, the client's version, a written reason and a fresh
 step-up (purpose ``clients.suspend``), whose time the request records. In ONE transaction it sets ``Client.status``
@@ -17,9 +21,10 @@ step-up (purpose ``clients.suspend``), whose time the request records. In ONE tr
 the panel shows as suspended whose server is not, and the reverse), with the same ceremony; the status stays.
 
 **One at a time:** a second suspend or un-suspend of a client is refused (``suspension_waiting``) while the signer has
-not decided the last one (waiting or in its hold); an Owner may cancel that one (``features.signing.cancel``). Once it
-is signed, a new action is allowed at once, even while its file is still being delivered: the new file has a higher
-version, and only the newest file is delivered.
+not decided the last one (waiting, or a suspend in its hold); an Owner may cancel that one
+(``features.signing.cancel``). An un-suspend waits only for the signer's next run (seconds). Once it is signed, a new
+action is allowed at once, even while its file is still being delivered: the new file has a higher version, and only
+the newest file is delivered.
 
 **The set:** the client's newest signed file's product keys (the latest intent: signed, delivered, confirmed or failed,
 never one a confirmed file superseded), else its chosen package (#48). A pending change is never a reason to refuse a
@@ -35,17 +40,19 @@ session (step 3), the step-up, the audit event, then the alert.
 from __future__ import annotations
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from core.security import constant_time_equals
 from fleet.models import CLIENT_READERS, Client
 from notifications import services as notifications
 from notifications.models import Severity, Subject
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, StaleVersion, VersionRequired
-from .models import SUSPEND, SigningRequest
+from .models import APPROVE_PURPOSE, SUSPEND, SigningRequest, hold_minutes
 from .services import current_features
 
 PERMISSION = SUSPEND  # "clients.suspend"
@@ -176,10 +183,16 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
 def _text(client: Client, *, suspend: bool, actor, reason: str, restores: bool) -> str:
     what = "Suspension" if suspend else "Un-suspension"
     again = " (restores agreement: the panel already showed this status)" if restores else ""
+    if suspend:
+        when = (
+            f"The features file is signed after the signer's {hold_minutes(SigningRequest.Kind.SUSPEND)}-minute hold, "
+            "or sooner if another Owner approves it, then delivered"
+        )
+    else:
+        when = "The features file is signed now (an un-suspension has no hold), then delivered"
     return (
         f"{what} of {client.name} ({client.slug}) pending{again}. Asked by {actor.email}. Reason: {reason}. "
-        "The features file is signed after the signer's 1-hour hold, then delivered; this alert resolves once every "
-        "server in service has installed it."
+        f"{when}; this alert resolves once every server in service has installed it."
     )
 
 
@@ -187,3 +200,78 @@ def _queue(request_id) -> None:
     from .signing import _queue as queue_signing
 
     queue_signing(request_id)
+
+
+# --- a second Owner approves a held suspend now (owner, 17 Dec; design/signer.md §5) ---------------------------------
+
+
+@audit.refusals("features.suspend_approved", target_type="client", target_arg="client")
+def approve(actor, client: Client, *, signing_request_id, reason: str = "", request=None) -> SigningRequest:
+    """A second Owner approves the client's held suspend, so the signer signs it now instead of at the hold's end.
+    Needs an Owner with ``clients.suspend`` and a client reader, who is NOT the one who asked (ids; 403
+    ``self_approval``), on that very request (``signing_request_id``: the one the person saw) while it is a suspend in
+    its hold (409 ``not_approvable``), not approved for this hold yet (409 ``already_approved``), and a fresh step-up
+    with its own purpose (``features.suspend_approve``), whose time is recorded. The approval names the hold it
+    approves (a copy of its seal); it is audited (``features.suspend_approved``: approver, requester, request, the
+    hold's start, whether a note was given; never the note), every Owner is told, and the signer is queued. The signer
+    re-checks all of it under its own locks before signing (``features.signer._approver``); this row alone signs
+    nothing.
+
+    Lock order: the actor (step 1), the ``Client`` row (step 2: the signer and a cancel take it first too, so an
+    approval, a cancel and a signing never cross; whichever commits first wins), the session (step 3), the step-up,
+    then the audit event."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        if not rbac.is_owner(actor):
+            raise Forbidden("Only an Owner can approve a held suspension.", "owner_required")
+        if PERMISSION not in permissions:
+            raise Forbidden(f"You need the {PERMISSION} permission.", "permission_denied")
+        if not any(key in permissions for key in CLIENT_READERS):
+            raise Forbidden("You need to be able to see clients to suspend one.", "client_reader_required")
+        client = _lock_client(client.pk)
+        row = waiting(client)
+        held = row is not None and row.kind in (SigningRequest.Kind.SUSPEND,)
+        held = held and row.state in (SigningRequest.State.HELD,)
+        if not held or str(row.pk) != str(signing_request_id) or not row.hold_seal or row.hold_started_at is None:
+            raise Conflict(
+                "This suspension is no longer waiting in its hold: it was signed, cancelled or refused. Reload the "
+                "page.",
+                "not_approvable",
+            )
+        if row.requested_by_id is not None and row.requested_by_id == actor.pk:
+            raise Forbidden("You asked for this suspension. Another Owner must approve it.", "self_approval")
+        if row.approved_by_id is not None and constant_time_equals(row.approved_hold_seal, row.hold_seal):
+            raise Conflict("Another Owner has already approved this suspension.", "already_approved")
+        note = (reason or "").strip()
+        rbac.require_session(actor, request)
+        session = getattr(request, "staff_session", None)
+        step_up_at = accounts.take_step_up(session, APPROVE_PURPOSE)
+        row.approved_by, row.approved_at, row.approve_step_up_at = actor, timezone.now(), step_up_at
+        row.approved_hold_seal, row.approval_reason = row.hold_seal, note
+        row.save(update_fields=["approved_by", "approved_at", "approve_step_up_at", "approved_hold_seal",
+                                "approval_reason", "updated_at"])  # fmt: skip
+        requester = row.requested_by
+        audit.record(
+            "features.suspend_approved",
+            actor=actor,
+            target_type="client",
+            target_id=client.pk,
+            request=request,
+            details={
+                "request_id": row.pk,
+                "kind": row.kind,
+                "requester_id": row.requested_by_id,
+                "approver_id": actor.pk,
+                "hold_started_at": row.hold_started_at,
+                "reason_given": bool(note),
+            },
+        )
+        text = (
+            f"The suspension of {client.name} ({client.slug}) asked by {requester.email if requester else '-'} was "
+            f"approved by {actor.email}: the signer signs it now instead of at the hold's end. "
+            f"Note: {note or '-'}."
+        )
+        subject = f"Suspension of {client.name} approved"[:200]
+        transaction.on_commit(lambda: accounts.notify_owners(subject, text))
+        transaction.on_commit(lambda: _queue(row.pk))
+    return row

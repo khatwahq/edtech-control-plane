@@ -16,6 +16,7 @@ from .base import (
     DATA_KEK_RETIRED,
     DEBUG,
     FEATURES_HOLD_MINUTES,
+    FEATURES_SUSPEND_HOLD_MINUTES,
     REMOTE_ALLOW_PRIVATE_ADDRESSES,
     SECRET_KEY,
     SIGN_KEK,
@@ -71,6 +72,10 @@ if SIGNER:
     SECRET_KEY = secrets.token_urlsafe(64)
 if not 60 <= FEATURES_HOLD_MINUTES <= 24 * 60:
     raise ImproperlyConfigured("FEATURES_HOLD_MINUTES must be from 60 to 1440 in production (design/signer.md §5)")
+if not 15 <= FEATURES_SUSPEND_HOLD_MINUTES <= 24 * 60:
+    raise ImproperlyConfigured(
+        "FEATURES_SUSPEND_HOLD_MINUTES must be from 15 to 1440 in production (design/signer.md §5)"
+    )
 _mirror_held = [name for name in MIRROR_CREDENTIALS if os.environ.get(name)]
 if _mirror_held and not SSH_WORKER and not SIGNER and PANEL_SERVICE != "worker":
     raise ImproperlyConfigured(f"only the worker (PANEL_SERVICE=worker) may have: {', '.join(_mirror_held)}")

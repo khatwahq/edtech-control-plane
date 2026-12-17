@@ -68,8 +68,10 @@ x-backend-env: &backend_env
   API_THROTTLE_USER: ${API_THROTTLE_USER:-}
   CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
   GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
-  # design/signer.md §5: the hold of a risky features file (shown by web; timed by the signer, which has its own copy)
+  # design/signer.md §5: the hold of a risky features file, and the shorter hold of a suspend (shown by web; timed by
+  # the signer, which has its own copy)
   FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+  FEATURES_SUSPEND_HOLD_MINUTES: ${FEATURES_SUSPEND_HOLD_MINUTES:-}
   # design/finance.md §11.3 (PR F5a): issuing invoices is on unless this is false (only if the accountant asks)
   FINANCE_ISSUING_ENABLED: ${FINANCE_ISSUING_ENABLED:-}
 
@@ -294,6 +296,7 @@ services:
       PANEL_SERVICE: signer
       SIGN_KEK: ${SIGN_KEK:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-sign-secret.sh}
       FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+      FEATURES_SUSPEND_HOLD_MINUTES: ${FEATURES_SUSPEND_HOLD_MINUTES:-}
     command: ["celery", "-A", "config", "worker", "-Q", "sign", "-n", "sign@%h", "--loglevel=INFO", "--concurrency=1",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     networks: [data]
