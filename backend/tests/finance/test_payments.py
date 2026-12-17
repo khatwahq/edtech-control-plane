@@ -701,7 +701,7 @@ def test_the_model_refuses_every_change_and_delete(clock, recorder):
         "UPDATE finance_payment SET note = 'changed'",
         "UPDATE finance_payment SET reverses_id = NULL",
         "DELETE FROM finance_payment",
-        "TRUNCATE finance_payment",
+        "TRUNCATE finance_payment CASCADE",  # CASCADE: a payment link (PR F4b) references it
     ],
 )
 def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, sql):
@@ -710,7 +710,11 @@ def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, 
     payment = paid(recorder, clock, make_client())
     reverse(recorder, clock, payment["id"])
     before = _snapshot()
-    with pytest.raises(DatabaseError, match="immutable"), transaction.atomic(), connection.cursor() as cursor:
+    with (
+        pytest.raises(DatabaseError, match=r"immutable|never deleted"),
+        transaction.atomic(),
+        connection.cursor() as cursor,
+    ):
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
         cursor.execute(sql)
     assert _snapshot() == before

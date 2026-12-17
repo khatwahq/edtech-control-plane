@@ -724,6 +724,16 @@ _register(
     "client_id", "kind", "reversed_kind", "method", "reason_given",
 )  # fmt: skip
 
+# the payment-to-invoice link (PR F4b): ids and the invoice's number; NEVER an amount, a reference or the reason's words
+_register(
+    "finance.payment_linked", "Payment linked to the invoice it pays", "payment_id", "invoice_id", "invoice_number",
+    "client_id",
+)  # fmt: skip
+_register(
+    "finance.payment_unlinked", "Payment unlinked from an invoice (the link kept, ended)", "payment_id", "invoice_id",
+    "invoice_number", "client_id", "reason_given",
+)  # fmt: skip
+
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
 # Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
 # adjustment's and a credit note's stay on their rows). The Settings change lists the changed field NAMES only.

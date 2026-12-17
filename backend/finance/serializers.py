@@ -134,6 +134,14 @@ class ReversePaymentSerializer(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX)
 
 
+class LinkPaymentSerializer(Closed):
+    invoice = serializers.UUIDField()
+
+
+class UnlinkPaymentSerializer(Closed):
+    reason = serializers.CharField(max_length=NOTE_MAX)
+
+
 # --- Settings and invoices (PR F5a) ----------------------------------------------------------------------------------
 
 

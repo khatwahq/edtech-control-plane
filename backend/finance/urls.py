@@ -43,6 +43,21 @@ urlpatterns = [
         payment_views.PaymentReverseView.as_view(),
         name="finance-payment-reverse",
     ),
+    # which invoice a payment pays (PR F4b): its own append-only record, ended by an unlink, never deleted
+    path("finance/payments/<uuid:pk>/link/", payment_views.PaymentLinkView.as_view(), name="finance-payment-link"),
+    path(
+        "finance/payments/<uuid:pk>/unlink/", payment_views.PaymentUnlinkView.as_view(), name="finance-payment-unlink"
+    ),
+    path(
+        "finance/payments/<uuid:pk>/invoice-options/",
+        payment_views.PaymentInvoiceOptionsView.as_view(),
+        name="finance-payment-invoice-options",
+    ),
+    path(
+        "finance/invoices/<uuid:pk>/payment-options/",
+        invoice_views.InvoicePaymentOptionsView.as_view(),
+        name="finance-invoice-payment-options",
+    ),
     # Settings and invoices (PR F5a): an issued invoice is never changed or deleted; a void keeps its number
     path("finance/settings/", invoice_views.SettingsView.as_view(), name="finance-settings"),
     path("finance/invoices/", invoice_views.InvoiceListView.as_view(), name="finance-invoices"),
