@@ -26,6 +26,10 @@ export interface BrandMarkProps extends VariantProps<typeof markStyles> {
 }
 
 /**
+ * The brand mark is ONE swappable asset: the symbol is `assets/brand/khatwa-k.svg` (its colour lives in the file) and
+ * every place that shows it, the sidebar included, goes through this component. The shell writes no brand colour;
+ * swapping the brand later is a change to that one file (and the wordmark text in the catalogue).
+ *
  * The K symbol and the product label. The text is the accessible name, so the symbol is decorative (empty alt).
  * The label comes from the single PRODUCT_LABEL constant.
  */

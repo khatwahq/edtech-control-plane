@@ -49,13 +49,13 @@ export function UserMenu({ me }: { me: Me }) {
           <Avatar className="size-6 rounded-full">
             <AvatarFallback className="rounded-full bg-avatar text-[11px] font-semibold text-avatar-foreground">{initials(me)}</AvatarFallback>
           </Avatar>
-          <span className="truncate text-nav font-medium text-t2">{name}</span>
+          <bdi className="truncate font-sans text-nav font-medium text-t2">{name}</bdi>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-[260px] min-w-[260px] rounded-xl border-line-panel bg-surface p-1 shadow-float">
         <DropdownMenuLabel className="px-3 py-2.5 font-normal">
-          <span className="block truncate text-nav font-medium text-t1">{name}</span>
-          <span className="block truncate text-meta text-t3">{me.email}</span>
+          <bdi className="block truncate font-sans text-nav font-medium text-t1">{name}</bdi>
+          <bdi className="block truncate font-sans text-meta text-t3">{me.email}</bdi>
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="bg-line" />
         <DropdownMenuItem asChild className="cursor-pointer rounded-md px-3 py-2 text-nav">
