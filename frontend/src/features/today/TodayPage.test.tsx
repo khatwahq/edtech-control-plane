@@ -5,7 +5,7 @@ import type { Me } from "@/lib/api/api";
 import { apiError, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import { type Today, TODAY_REFRESH } from "./todayApi";
+import { type Today, TODAY_REFRESH, todayApi } from "./todayApi";
 
 // Wednesday 9 Dec 2026, 11:30 in Cairo (09:30 UTC): the clock the page reads
 const NOW = new Date("2026-12-09T09:30:00Z");
@@ -310,6 +310,16 @@ describe("Today: actions use the existing endpoints and reload the page", () => 
     expect(await row.findByRole("alert")).toBeVisible();
   });
 
+  it("a stale Acknowledge says so next to the alert and reads the page again", async () => {
+    const user = userEvent.setup();
+    const { fetch } = open(FULL, ME, (_request, url) => (url.pathname === "/api/alerts/a1/acknowledge/" ? apiError(409, "stale_version") : undefined));
+    const row = await rowOf("Server web-1 is down.");
+    const before = todayReads(fetch).length;
+    await user.click(row.getByRole("button", { name: "Acknowledge" }));
+    expect(await row.findByRole("alert")).toHaveTextContent("Someone else changed this alert. It has been reloaded: try again.");
+    await waitFor(() => expect(todayReads(fetch).length).toBeGreaterThan(before));
+  });
+
   it("offers no write where the server says the person cannot act, only Open", async () => {
     open({ sections: { follow_ups: { ...FULL.sections.follow_ups!, can_act: false }, alerts: { ...FULL.sections.alerts!, can_act: false } } });
     const row = await rowOf("Call back about the demo");
@@ -371,6 +381,7 @@ describe("Today: the keyboard", () => {
     await list();
     await user.keyboard("jd");
     await waitFor(() => expect(posts).toEqual(['/api/crm/follow-ups/f3/complete/ {"version":1}']));
+    await waitFor(() => expect(within(selected()!).getByRole("button", { name: "Done" })).toBeEnabled()); // the page has read the new state
     await user.keyboard("s");
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]).toBe('/api/crm/follow-ups/f3/reschedule/ {"version":1,"due_on":"2026-12-09","due_time":"12:30"}');
@@ -413,6 +424,118 @@ describe("Today: the keyboard", () => {
     expect(document.querySelector("[data-selected=true]")).toHaveTextContent("Send the price list");
     await user.click(screen.getByRole("button", { name: /^Money/ }));
     expect(document.querySelector("[data-selected=true]")).toBeNull();
+  });
+
+  describe("the selection is a row, not a position", () => {
+    const EARLIER = { ...FOLLOW_UP, id: "f0", prospect: "p0", prospect_name: "Sample Prospect 0", title: "Call the early bird", due_on: "2026-12-05", due_time: null, version: 3 };
+    function openChanging() {
+      let current: Today = FULL;
+      const sent: string[] = [];
+      const view = open(FULL, ME, async (request, url) => {
+        if (url.pathname === "/api/today/") return Response.json(current);
+        if (request.method !== "POST") return undefined;
+        sent.push(`${url.pathname} ${JSON.stringify(await request.json())}`);
+        return Response.json({});
+      });
+      const reload = async () => {
+        const before = todayReads(view.fetch).length;
+        view.store.dispatch(todayApi.util.invalidateTags(["Alerts"]));
+        await waitFor(() => expect(todayReads(view.fetch).length).toBeGreaterThan(before));
+      };
+      return { ...view, sent, reload, set: (next: Today) => { current = next; } };
+    }
+
+    it("a reload that reorders the list keeps the same row selected, and D completes that row (its id and version)", async () => {
+      const user = userEvent.setup();
+      const view = openChanging();
+      await list();
+      await user.keyboard("j");
+      expect(selected()).toHaveTextContent("Confirm the venue");
+      view.set({ sections: { ...FULL.sections, follow_ups: { ...FULL.sections.follow_ups!, results: [EARLIER, ...FULL.sections.follow_ups!.results] } } });
+      await view.reload();
+      await waitFor(() => expect(screen.getByText("Call the early bird")).toBeInTheDocument());
+      expect(selected()).toHaveTextContent("Confirm the venue"); // it moved down one place, the highlight went with it
+      await user.keyboard("d");
+      await waitFor(() => expect(view.sent).toEqual(['/api/crm/follow-ups/f3/complete/ {"version":1}']));
+    });
+
+    it("when the selected row is gone the row now in its place is selected, and nothing else is acted on", async () => {
+      const user = userEvent.setup();
+      const view = openChanging();
+      await list();
+      await user.keyboard("j");
+      expect(selected()).toHaveTextContent("Confirm the venue");
+      view.set({ sections: { ...FULL.sections, follow_ups: { ...FULL.sections.follow_ups!, results: FULL.sections.follow_ups!.results.filter((row) => row.id !== "f3") } } });
+      await view.reload();
+      await waitFor(() => expect(screen.queryByText("Confirm the venue")).toBeNull());
+      await waitFor(() => expect(selected()).not.toBeNull());
+      expect(selected()).toBe(screen.getAllByRole("listitem")[0]); // the row now in the first place, where it was
+      expect(view.sent).toEqual([]);
+    });
+
+    it("clears the selection when the list is empty after the reload", async () => {
+      const user = userEvent.setup();
+      const view = openChanging();
+      await list();
+      await user.keyboard("j");
+      view.set(EMPTY);
+      await view.reload();
+      await waitFor(() => expect(screen.getByText("Nothing needs you right now.")).toBeInTheDocument());
+      expect(selected()).toBeNull();
+    });
+
+    it("a row stays busy until the page has read the new version: a second D sends nothing, a later one sends the new version", async () => {
+      const user = userEvent.setup();
+      let version = 1;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; }); // the write is answered only when the test says
+      const sent: string[] = [];
+      open(FULL, ME, async (request, url) => {
+        if (url.pathname === "/api/today/") {
+          const results = FULL.sections.follow_ups!.results.map((row) => (row.id === "f3" ? { ...row, version } : row));
+          return Response.json({ sections: { ...FULL.sections, follow_ups: { ...FULL.sections.follow_ups!, results } } });
+        }
+        if (request.method !== "POST") return undefined;
+        sent.push(`${url.pathname} ${JSON.stringify(await request.json())}`);
+        await held;
+        version = 9; // the write landed: the next read shows the new version
+        return Response.json({});
+      });
+      await list();
+      await user.keyboard("jdd"); // the second D comes while the first write is still out
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(within(selected()!).getByRole("button", { name: "Done" })).toBeDisabled();
+      release();
+      await waitFor(() => expect(within(selected()!).getByRole("button", { name: "Done" })).toBeEnabled()); // read again
+      expect(sent).toEqual(['/api/crm/follow-ups/f3/complete/ {"version":1}']);
+      await user.keyboard("d");
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]).toBe('/api/crm/follow-ups/f3/complete/ {"version":9}');
+    });
+
+    it("Shift with a letter is not the shortcut", async () => {
+      const user = userEvent.setup();
+      const { fetch } = open(FULL);
+      await list();
+      await user.keyboard("j{Shift>}D{/Shift}");
+      await user.keyboard("{Shift>}J{/Shift}");
+      expect(selected()).toHaveTextContent("Confirm the venue");
+      expect(requestsOf(fetch).filter((line) => line.startsWith("POST"))).toEqual([]);
+    });
+  });
+
+  it("the rail says an alert group opened when its earliest alert did, as the list does, and isolates the client name", async () => {
+    const group = [
+      { ...ALERT, id: "g1", severity: "warning" as const, text: "Disk is filling up.", opened_at: "2026-12-09T08:00:00Z", version: 1 },
+      { ...ALERT, id: "g2", severity: "warning" as const, text: "Disk is filling up.", opened_at: "2026-12-09T06:30:00Z", version: 1 },
+    ];
+    open({ sections: { ...FULL.sections, alerts: { ...FULL.sections.alerts!, results: group } } });
+    const row = await rowOf("Disk is filling up.");
+    expect(row.getByText(/^Opened/)).toHaveTextContent("Opened 3 h ago");
+    const rail = within(screen.getByRole("heading", { name: "Alerts", level: 2 }).closest("section")!);
+    expect(rail.getByText(/^Opened/)).toHaveTextContent("Opened 3 h ago");
+    const onboarding = within(screen.getByRole("heading", { name: "Onboarding", level: 2 }).closest("section")!);
+    expect(onboarding.getByText("Client C").tagName).toBe("BDI");
   });
 
   it("keeps nothing in the browser's storage", async () => {

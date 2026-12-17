@@ -6,7 +6,7 @@ import { SegmentedProgress } from "@/components/ds/SegmentedProgress";
 import { RightRail } from "@/components/layout/RightRail";
 import { useT } from "@/i18n";
 
-import type { Item } from "./model";
+import { type Item, openedMs } from "./model";
 import type { Today } from "./todayApi";
 import { duration } from "./text";
 
@@ -35,7 +35,7 @@ export function TodayRail({ sections, items, now }: { sections: Today["sections"
                 <div className="text-section font-medium text-t1">
                   <span className="[unicode-bidi:isolate]">{item.rows[0]!.text}</span>{item.rows.length > 1 ? <> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : null}
                 </div>
-                <div className="mt-0.5 text-xs text-t3">{t("today.meta.opened", { dur: duration(tc, now.getTime() - Date.parse(item.rows[0]!.opened_at)) })}</div>
+                <div className="mt-0.5 text-xs text-t3">{t("today.meta.opened", { dur: duration(tc, now.getTime() - openedMs(item.rows)) })}</div>
               </div>
             </div>
           ))}
@@ -47,7 +47,8 @@ export function TodayRail({ sections, items, now }: { sections: Today["sections"
           {onboardings.map((row) => (
             <Link key={row.id} to={`/onboarding/${encodeURIComponent(row.id)}`} className="block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <div className="flex justify-between gap-2 text-section">
-                <span className="min-w-0 truncate font-medium text-t1">{row.client.name}</span>
+                {/* <bdi> isolates a Latin name inside Arabic text; font-sans because the global bdi rule is the mono face of numbers */}
+                <bdi className="min-w-0 truncate font-sans font-medium text-t1">{row.client.name}</bdi>
                 <Num className="text-xs text-t3">{row.steps_done}/{row.steps_total}</Num>
               </div>
               <SegmentedProgress className="mt-2" value={row.steps_done} total={row.steps_total} label={t("sheet.progressLabel", { done: row.steps_done, total: row.steps_total })} />

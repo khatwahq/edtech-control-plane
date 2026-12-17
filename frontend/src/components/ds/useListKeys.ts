@@ -11,10 +11,21 @@ export function isTypingTarget(target: EventTarget | null): boolean {
  * wired with `rowProps(index)`; `active` is the row in focus (-1 before the first key). It listens on the window, and
  * stands aside while someone types in a field, has a dialog or menu open, or holds Ctrl, Alt or the Command key.
  */
-export function useListKeys({ count, onOpen, enabled = true }: { count: number; onOpen?: (index: number) => void; enabled?: boolean }) {
-  const [active, setActive] = useState(-1);
+export function useListKeys({ count, onOpen, enabled = true, selected, onSelect }: {
+  count: number; onOpen?: (index: number) => void; enabled?: boolean;
+  /** Controlled mode: the row in focus is the caller's (say, tracked by a stable key); a move is reported to `onSelect`. */
+  selected?: number; onSelect?: (index: number) => void;
+}) {
+  const [inner, setInner] = useState(-1);
+  const active = selected ?? inner;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const setActive = useCallback((next: number | ((current: number) => number)) => {
+    const value = typeof next === "function" ? next(activeRef.current) : next;
+    activeRef.current = value; // two quick keys before a render still add up
+    if (onSelect) onSelect(value);
+    else setInner(value);
+  }, [onSelect]);
   const rows = useRef(new Map<number, HTMLElement>());
 
   useEffect(() => {
@@ -22,6 +33,7 @@ export function useListKeys({ count, onOpen, enabled = true }: { count: number; 
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
       const key = event.key.toLowerCase();
+      if (event.shiftKey && key.length === 1) return; // a capital letter is not the shortcut
       if (count === 0) return;
       if (key === "j" || key === "arrowdown") {
         event.preventDefault();
@@ -36,7 +48,7 @@ export function useListKeys({ count, onOpen, enabled = true }: { count: number; 
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [count, enabled, onOpen]);
+  }, [count, enabled, onOpen, setActive]);
 
   useEffect(() => {
     rows.current.get(active)?.scrollIntoView?.({ block: "nearest" });
@@ -49,7 +61,7 @@ export function useListKeys({ count, onOpen, enabled = true }: { count: number; 
       else rows.current.delete(index);
     },
     onActivate: () => setActive(index),
-  }), [active]);
+  }), [active, setActive]);
 
   return { active, setActive, rowProps };
 }

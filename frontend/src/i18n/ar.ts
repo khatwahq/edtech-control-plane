@@ -258,6 +258,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "today.action.continue": "متابعة",
   "today.done": "تم إنجاز المتابعة.",
   "today.stale": "غيّر شخص آخر هذه المتابعة. أُعيد تحميلها، حاول مرة أخرى.",
+  "today.staleAlert": "غيّر شخص آخر هذا التنبيه. أُعيد تحميله، حاول مرة أخرى.",
   "today.snoozed": "أُجّلت المتابعة ساعة.",
   "today.acknowledged": "تم الإقرار بالتنبيه.",
   "today.more.one": "يوجد عنصر واحد آخر غير معروض",

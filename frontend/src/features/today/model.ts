@@ -139,3 +139,15 @@ export function listed(sections: Today["sections"]): Record<Kind, number> {
     onboarding: sections.onboardings?.results.length ?? 0,
   };
 }
+
+/** What a row looked like when it was read: the versions its write would send. A write that landed changes it. */
+export function stampOf(item: Item): string {
+  if (item.kind === "followUp") return `${item.row.id}:${item.row.version}`;
+  if (item.kind === "alert") return item.rows.map((alert) => `${alert.id}:${alert.version}`).join(",");
+  return item.key;
+}
+
+/** When a group of alerts opened, as the list and the rail both say it: the earliest alert of the group. */
+export function openedMs(rows: TodayAlert[]): number {
+  return Math.min(...rows.map((alert) => Date.parse(alert.opened_at)));
+}

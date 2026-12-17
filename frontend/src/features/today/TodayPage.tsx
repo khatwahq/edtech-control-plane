@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
@@ -21,7 +21,7 @@ import { useT } from "@/i18n";
 import { cairoPlusHour, cairoToday, formatClock, formatLongDay } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
-import { buildItems, type Filter, type Item, listed, type Kind, totals } from "./model";
+import { buildItems, type Filter, type Item, listed, type Kind, openedMs, stampOf, totals } from "./model";
 import { TodayRail } from "./TodayRail";
 import { TODAY_REFRESH, useGetTodayQuery } from "./todayApi";
 import { days, duration, emphasised, greetingKey, isolate } from "./text";
@@ -83,11 +83,18 @@ export function TodayPage() {
   const sections = today.currentData?.sections;
   const [filter, setFilter] = useState<Filter>("all");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  // the rows being written: a row stays busy until the page has read the new version, so a second key never sends a stale one
+  const busyRef = useRef(new Map<string, { stamp: string; after: string | null }>());
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const [selKey, setSelKey] = useState<string | null>(null);
+  const lastIndex = useRef(-1);
   const [complete] = useCompleteFollowUpMutation();
   const [reschedule] = useRescheduleFollowUpMutation();
   const [acknowledge] = useAcknowledgeAlertMutation();
 
+  const fetching = today.isFetching;
+  const request = useRef<string | null>(null); // the latest read of the page; a new one after a write is the read of what it changed
+  request.current = today.requestId ?? null;
   const now = new Date();
   const all = sections ? buildItems(sections, now) : [];
   const shown = filter === "all" ? all : all.filter((item) => item.kind === filter);
@@ -98,39 +105,63 @@ export function TodayPage() {
     onboarding: sections?.onboardings?.can_act ?? false,
   };
 
-  const openItem = useCallback((index: number) => { const item = shown[index]; if (item) void navigate(item.open); }, [shown, navigate]);
-  const { active, setActive, rowProps } = useListKeys({ count: shown.length, onOpen: openItem });
+  // the selection is a row (its stable key), never a position: a reload that reorders or removes rows keeps the same row
+  const active = selKey === null ? -1 : shown.findIndex((item) => item.key === selKey);
+  if (active >= 0) lastIndex.current = active;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const openItem = useCallback((index: number) => { const item = shownRef.current[index]; if (item) void navigate(item.open); }, [navigate]);
+  const select = useCallback((index: number) => setSelKey(shownRef.current[index]?.key ?? null), []);
+  const { rowProps } = useListKeys({ count: shown.length, onOpen: openItem, selected: active, onSelect: select });
 
-  // a list that got shorter (a row done, a filter changed) never leaves the selection past its end
-  useEffect(() => { if (active >= shown.length) setActive(shown.length - 1); }, [active, shown.length, setActive]);
+  // the selected row is gone (done, acknowledged, no longer listed): the row now in its place is selected, or none; no jump
+  useEffect(() => {
+    if (selKey !== null && active < 0) setSelKey(shown[Math.min(lastIndex.current, shown.length - 1)]?.key ?? null);
+  }, [selKey, active, shown]);
+
+  // a busy row is released once a read finished after its write, or its version changed, or it is gone
+  useEffect(() => {
+    let cleared = false;
+    for (const [key, entry] of busyRef.current) {
+      const item = all.find((candidate) => candidate.key === key);
+      if (!item || stampOf(item) !== entry.stamp || (entry.after !== null && request.current !== entry.after && !fetching)) { busyRef.current.delete(key); cleared = true; }
+    }
+    if (cleared) redraw();
+  });
 
   async function run(item: Item, action: Action) {
     if (action === "open") { void navigate(item.open); return; }
-    if (busy[item.key]) return;
-    setBusy((current) => ({ ...current, [item.key]: true }));
+    if (busyRef.current.has(item.key)) return;
+    busyRef.current.set(item.key, { stamp: stampOf(item), after: null });
+    redraw();
     setErrors((current) => withoutKey(current, item.key));
     let error: string | null = null;
+    let stale = false;
     if (item.kind === "followUp") {
       const { id, version } = item.row;
       const result = action === "done" ? await complete({ id, version }) : await reschedule({ id, version, ...cairoPlusHour() });
-      if (result.error) error = isStale(result.error) ? t("today.stale") : crmErrorText(result.error);
+      if (result.error) { stale = isStale(result.error); error = stale ? t("today.stale") : crmErrorText(result.error); }
       else toast.success(t(action === "done" ? "today.done" : "today.snoozed"));
     } else if (item.kind === "alert") {
       // a group is acknowledged one alert after the other, and stops at the first one that is refused
       for (const alert of item.rows) {
         const result = await acknowledge({ id: alert.id, version: alert.version });
-        if (result.error) { error = describeApiError(result.error); break; }
+        if (result.error) { stale = isStale(result.error); error = stale ? t("today.staleAlert") : describeApiError(result.error); break; }
       }
       if (!error) toast.success(t("today.acknowledged"));
     }
-    setBusy((current) => withoutKey(current, item.key));
+    // a refused write that is not stale changed nothing: free the row; a stale one reads the page again, and so does a done one
+    if (error && !stale) busyRef.current.delete(item.key);
+    else if (busyRef.current.has(item.key)) busyRef.current.set(item.key, { stamp: stampOf(item), after: request.current });
+    if (stale) void today.refetch();
+    redraw();
     if (error) setErrors((current) => ({ ...current, [item.key]: error }));
   }
 
   // the single letters run the selected row's actions; never while typing, in a dialog or with a modifier held
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isTypingTarget(event.target)) return;
       const item = shown[active];
       if (!item) return;
       const action = actionsOf(item, canAct).find((candidate) => KEY_OF[candidate] === event.key.toLowerCase());
@@ -233,7 +264,7 @@ export function TodayPage() {
       {header}
       <KpiStrip items={kpis} className={{ 1: "sm:grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-4" }[kpis.length as 1 | 2 | 3 | 4]} />
       <section aria-label={t("today.needs")} className="flex flex-col gap-1.5">
-        <SectionHeader title={t("today.needs")} count={total} filters={filters} active={filter} onFilter={(key) => { setFilter(key as Filter); setActive(-1); }} />
+        <SectionHeader title={t("today.needs")} count={total} filters={filters} active={filter} onFilter={(key) => { setFilter(key as Filter); setSelKey(null); }} />
         {shown.length === 0 ? (
           <div className="px-4 py-6">
             <p className="m-0 text-row font-medium text-t1">{filter === "all" ? t("today.emptyTitle") : t("today.emptyFilter")}</p>
@@ -242,7 +273,7 @@ export function TodayPage() {
         ) : (
           <ListRows label={t("today.listLabel")}>
             {shown.map((item, index) => (
-              <Row key={item.key} item={item} actions={actionsOf(item, canAct)} busy={busy[item.key] === true} error={errors[item.key]}
+              <Row key={item.key} item={item} actions={actionsOf(item, canAct)} busy={busyRef.current.has(item.key)} error={errors[item.key]}
                 selected={index === active} onRun={(action) => void run(item, action)} props={rowProps(index)} now={now} />
             ))}
           </ListRows>
@@ -287,7 +318,7 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
     ]} />;
   } else if (item.kind === "alert") {
     title = item.rows.length > 1 ? <>{item.rows[0]!.text} <Num className="font-normal text-t3">×{item.rows.length}</Num></> : item.rows[0]!.text;
-    meta = t("today.meta.opened", { dur: duration(tc, now.getTime() - Math.min(...item.rows.map((alert) => Date.parse(alert.opened_at)))) });
+    meta = t("today.meta.opened", { dur: duration(tc, now.getTime() - openedMs(item.rows)) });
   } else {
     title = t("today.onboarding.waiting", { client: isolate(item.row.client.name, language), step: isolate(item.row.current_step, language) });
     meta = <Joined parts={[

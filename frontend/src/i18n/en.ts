@@ -248,6 +248,7 @@ export const en = {
   "today.action.continue": "Continue",
   "today.done": "Follow-up done.",
   "today.stale": "Someone else changed this follow-up. It has been reloaded: try again.",
+  "today.staleAlert": "Someone else changed this alert. It has been reloaded: try again.",
   "today.snoozed": "Follow-up moved one hour later.",
   "today.acknowledged": "Alert acknowledged.",
   "today.more.one": "{count} more not shown",
