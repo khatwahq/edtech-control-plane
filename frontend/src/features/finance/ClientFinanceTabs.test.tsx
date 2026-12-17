@@ -67,7 +67,7 @@ const DEPLOYMENT = {
   id: "d1", job: "j1", client: "c1", client_name: "Demo Client A", client_slug: "demo-a", server: "s1", server_label: "web-1",
   release: "r2", tag: "v1.9.0", kind: "update", reconciles: null, stage: "live", state: "verified", requested_by: "op@example.test",
   reason: "monthly update", approval_rule: "", from_version: "v1.8.0", expected_version: "v1.9.0", dry_run_at: "2026-12-01T09:55:00Z",
-  dry_run_result: "dry_run_ok", confirm_until: null, confirmed_at: "2026-12-01T10:00:00Z", exit_status: 0, lost: false, result: "verified",
+  dry_run_result: "dry_run_ok", confirm_until: null, confirmed_by: null, confirmed_at: "2026-12-01T10:00:00Z", exit_status: 0, lost: false, result: "verified",
   running_version: "v1.9.0", refusal: "", started_at: "2026-12-01T10:01:00Z", finished_at: "2026-12-01T10:08:00Z", verify_until: null,
   settled_at: "2026-12-01T10:08:00Z", pull_access_revoked: null, backup_unverified_no_agent: false, first_gated_file: null,
   created_at: "2026-12-01T09:54:00Z",

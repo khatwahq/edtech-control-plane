@@ -69,7 +69,7 @@ describe("baseQuery", () => {
     const handler = vi.fn(async () => true);
     setStepUpHandler(handler);
     const result = await makeStore().dispatch(extended.endpoints.save.initiate());
-    expect(handler).toHaveBeenCalledWith("step_up.test");
+    expect(handler).toHaveBeenCalledWith("step_up.test", undefined);  // no stepUpLabel: the purpose's shared label
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(result.data).toEqual({ ok: true });
   });

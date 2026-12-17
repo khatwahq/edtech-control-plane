@@ -38,7 +38,7 @@ function deployment(fields: Partial<Deployment> = {}): Deployment {
     server_label: "server-one", release: "r2", tag: "v1.2.0", kind: "update", reconciles: null, stage: "uat",
     state: "awaiting_confirmation", requested_by: "op@example.test", reason: "monthly update", approval_rule: "",
     from_version: "v1.0.0", expected_version: "", dry_run_at: "2026-12-08T09:55:00Z", dry_run_result: "dry_run_ok",
-    confirm_until: "2026-12-08T10:25:00Z", confirmed_at: null, exit_status: null, lost: false, result: "",
+    confirm_until: "2026-12-08T10:25:00Z", confirmed_by: null, confirmed_at: null, exit_status: null, lost: false, result: "",
     running_version: "", refusal: "", started_at: null, finished_at: null, verify_until: null, settled_at: null,
     pull_access_revoked: null, backup_unverified_no_agent: false, first_gated_file: null, created_at: "2026-12-08T09:54:00Z",
     steps: DRY_STEPS,
@@ -614,7 +614,7 @@ describe("The deployment page", () => {
     const bodies: unknown[] = [];
     let proven = false;
     const owner = { ...meWith(...DEPLOYER), ...OWNER_ROLE };
-    const queued = deployment({ id: "d2", kind: "reconcile", reconciles: "d1", state: "queued", dry_run_result: "rerun", confirm_until: null, steps: [] });
+    const queued = deployment({ id: "d2", kind: "reconcile", reconciles: "d1", state: "queued", dry_run_result: "rerun", confirm_until: null, confirmed_by: "Sample Owner", steps: [] });
     const { router } = renderApp("/deployments/d1", owner, servePage(NEEDS_HUMAN, async (request, url) => {
       if (url.pathname === "/api/auth/step-up/") {
         proofs.push(await request.json());
@@ -631,6 +631,8 @@ describe("The deployment page", () => {
     }).handler);
     const card = await screen.findByRole("region", { name: "Run the deploy again" });
     expect(card).toHaveTextContent("There is no dry-run first.");
+    expect(card).toHaveTextContent("the client is free again once the run is verified");
+    expect(card).toHaveTextContent("If the run is refused before it starts, nothing changes here.");
     const button = within(card).getByRole("button", { name: "Run the deploy again" });
     expect(button).toBeDisabled();
     await user.type(within(card).getByLabelText("Type client-a to run it again"), "client-b");
@@ -639,13 +641,24 @@ describe("The deployment page", () => {
     await user.type(within(card).getByLabelText("Type client-a to run it again"), "client-a");
     await user.click(button);
     const stepUp = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    // the purpose stays deploy.confirm; the dialog's words are the re-run's own (no "after its dry-run")
+    expect(stepUp).toHaveTextContent("Run a deployment again");
+    expect(stepUp).not.toHaveTextContent("after its dry-run");
     await user.type(within(stepUp).getByLabelText("Authenticator code"), "123456");
     await user.click(within(stepUp).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/deployments/d2"));
     expect(proofs).toEqual([{ purpose: "deploy.confirm", code: "123456" }]);
     expect(bodies.at(-1)).toEqual({ confirm: "client-a" });
     expect(await screen.findByText("No dry-run: an Owner ran the deploy again after it needed a person.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("run again by an Owner");
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("run again by Sample Owner");
+  });
+
+  it("a re-run the worker refused names the Owner who ran it again", async () => {
+    const refused = deployment({ id: "d1", kind: "reconcile", reconciles: "d0", state: "failed_nothing_changed", dry_run_result: "rerun",
+      refusal: "requester_session_ended", confirmed_by: "Sample Owner", confirm_until: null });
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(refused).handler);
+    expect(await screen.findAllByText(/^The session of the Owner who ran it again ended before the run was picked up/)).not.toHaveLength(0);
+    expect(screen.queryByText(/The requester's session ended/)).toBeNull();
   });
 
   it("offers Run the deploy again to Owners only, and only when the deployment needs a person", async () => {

@@ -121,6 +121,7 @@ SSH_DRY_RUN, SSH_RUN = "remote.deploy_jobs.dry_run", "remote.deploy_jobs.run"
 S = Deployment.State
 TERMINAL = frozenset(S.values) - set(Deployment.ACTIVE)
 SUCCESS_STATES = ("succeeded", "succeeded_with_warning", "unchanged", "rolled_back")
+DEPLOYED_STATES = ("succeeded", "succeeded_with_warning", "unchanged")  # the target runs (rolled_back: the previous)
 TOO_OLD = (
     "This server's deploy.sh is too old to pick up rebuilt images; re-run the v1.3.0 setup (or the server already "
     "runs these images)."
@@ -634,6 +635,10 @@ def claim_run(deployment_id) -> Claim | None:
         if row is None or row.state != S.QUEUED:
             return None
         refusal = _requester_refusal(row)
+        if not refusal and is_rerun(row):  # FINDING-10: the original, locked after the re-run (as record_run does)
+            original = _lock(row.reconciles_id)
+            if original is None or original.state != S.NEEDS_HUMAN:
+                refusal = "original_settled"  # settled meanwhile (stable reports, or another run): nothing to redo
         # guard: unscoped-ok: per client, one run at a time (the client row is locked above)
         if not refusal and Deployment.objects.filter(client_id=client_id, state=S.RUNNING).exists():
             refusal = "client_busy"
@@ -712,7 +717,7 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
                 text = (f"Deployment of {row.release.tag} to server {_label(row)} did not deliver the client's rebuilt "
                         f"images: deploy.sh answered unchanged. {TOO_OLD}")  # fmt: skip
             alert = (FAILED, mapped.severity, text)
-        if is_rerun(row) and mapped.state in SUCCESS_STATES and row.reconciles.first_gated_file_id is not None:
+        if is_rerun(row) and mapped.state in DEPLOYED_STATES and row.reconciles.first_gated_file_id is not None:
             alert = (delivery.FIRST_GATED_ALERT, Severity.CRITICAL, _rerun_gated_text(row))  # outranks a warning
         _event(
             row, "deployment.finished",
@@ -744,7 +749,8 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
 
 def _rerun_gated_text(row: Deployment) -> str:
     """FINDING-10: the original was a first gated deploy (GAP 11b), whose features file installs only after its own
-    run ends ``deployed``; a re-run carries no file, so the gated modules stay OFF until the file is delivered."""
+    run ends ``deployed``; a re-run carries no file, so the gated modules stay OFF until the file is delivered. Only
+    when the target runs (``DEPLOYED_STATES``): a rolled-back re-run keeps the rollback's own warning."""
     return (f"Release {row.release.tag} was run again on server {_label(row)} and deployed, but its first gated "
             "deploy's features file was never installed: gated modules are OFF. Deliver the file from the client's "
             "features file page.")  # fmt: skip

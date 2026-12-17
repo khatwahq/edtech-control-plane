@@ -82,7 +82,7 @@ def _deployments(user):
     return (
         Deployment.objects.for_user(user, _readers(user)[0])
         .filter(client__in=_clients(user).values("pk"))
-        .select_related("server", "release", "client", "job__requested_by")
+        .select_related("server", "release", "client", "job__requested_by", "confirmed_by")
     )
 
 

@@ -53,8 +53,8 @@ def again_of(response) -> Deployment:
     return Deployment.objects.get(pk=response.json()["id"])
 
 
-def _report(server, version):
-    when = timezone.now() + timedelta(seconds=1)
+def _report(server, version, seconds=1):
+    when = timezone.now() + timedelta(seconds=seconds)
     detail = {"detail": {"release": {"version": version}}}
     ServerHealth.objects.filter(server=server).update(last_report_at=when, current=detail)
     ReportSample.objects.create(server=server, sampled_at=when, received_at=when, stream="s",
@@ -177,16 +177,56 @@ def test_the_worker_refuses_a_re_run_of_someone_no_longer_an_owner(deployer, bos
     assert len(fake.calls) == calls
 
 
-def test_a_re_run_of_a_first_gated_deploy_says_the_gated_modules_are_off(deployer, boss, clock, world, fake):
+def _first_gated_needs_human(deployer, clock, world, fake) -> Deployment:
     left = needs_human(deployer, clock, world, fake)
     Deployment.objects.filter(pk=left.pk).update(state="closed")  # in its place: the same row, a first gated deploy
     fields = {f.attname: getattr(left, f.attname) for f in Deployment._meta.concrete_fields if not f.primary_key}
     fields.update(kind="first", state="needs_human", first_gated_file_id=make_file(world.client).pk)
-    row = Deployment.objects.create(**{k: v for k, v in fields.items() if k not in ("created_at", "updated_at")})
-    run(fake, again_of(rerun(boss, clock, row)))
+    return Deployment.objects.create(**{k: v for k, v in fields.items() if k not in ("created_at", "updated_at")})
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        RUN_OK,
+        [line("preflight"), result("unchanged", 0)],
+        [*RUN_OK[:-1], line("prune", "warning"), result("deployed", 0)],
+    ],
+)
+def test_a_re_run_of_a_first_gated_deploy_says_the_gated_modules_are_off(deployer, boss, clock, world, fake, lines):
+    row = _first_gated_needs_human(deployer, clock, world, fake)
+    run(fake, again_of(rerun(boss, clock, row)), lines)
     services.chain_events()
     (alert,) = Alert.objects.filter(kind=delivery.FIRST_GATED_ALERT)
     assert alert.severity == "critical" and "gated modules are OFF" in alert.text
+
+
+def test_a_rolled_back_re_run_keeps_the_rollbacks_warning_and_never_says_deployed(deployer, boss, clock, world, fake):
+    row = _first_gated_needs_human(deployer, clock, world, fake)
+    again = run(fake, again_of(rerun(boss, clock, row)), [line("switch"), result("rolled_back", 20)], 20)
+    assert again.result in ("rolled_back",)
+    services.chain_events()
+    assert not Alert.objects.filter(kind=delivery.FIRST_GATED_ALERT).exists()
+    alert = Alert.objects.get(dedupe=f"{services.FAILED}:deployment:{again.pk}")  # the re-run's own
+    assert alert.severity == "warning" and "deployed" not in alert.text
+    row.refresh_from_db()
+    assert (row.state, row.result) == ("reconciled", "rerun_rolled_back")
+
+
+def test_the_worker_refuses_a_re_run_whose_original_was_settled_meanwhile(deployer, boss, clock, world, fake):
+    row = needs_human(deployer, clock, world, fake)
+    again = again_of(rerun(boss, clock, row))
+    for seconds in (1, 2, 3):  # the agent reports the target, steadily, before the worker claims the re-run
+        _report(world.server, "v1.1.0", seconds)
+    services.tick()
+    row.refresh_from_db()
+    assert (row.state, row.result) == ("reconciled", "succeeded_unrecorded")
+    calls = len(fake.calls)
+    again = run(fake, again)
+    assert (again.state, again.refusal) == ("failed_nothing_changed", "original_settled")
+    assert len(fake.calls) == calls  # nothing ran
+    row.refresh_from_db()
+    assert (row.state, row.result) == ("reconciled", "succeeded_unrecorded")
 
 
 # --- the refusals ----------------------------------------------------------------------------------------------------
@@ -277,6 +317,8 @@ def test_the_deploy_screen_reads_the_re_run(deployer, boss, clock, world, fake):
     again = again_of(rerun(boss, clock, row))
     body = boss.get(f"/api/deployments/{again.pk}/").json()
     assert (body["kind"], body["reconciles"], body["dry_run_result"]) == ("reconcile", str(row.pk), "rerun")
+    assert body["confirmed_by"] == boss.user.name  # the name only, never the email or an id
+    assert boss.get(f"/api/deployments/{row.pk}/").json()["confirmed_by"] == deployer.user.name
 
 
 # --- two clicks at the same time: one run --------------------------------------------------------------------------

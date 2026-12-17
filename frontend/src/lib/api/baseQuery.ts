@@ -11,6 +11,8 @@ export interface RequestOptions {
   silent?: boolean;
   /** Auth endpoints (login, TOTP, links): a 401 there is an answer for the form, not a signed-out session. */
   noAuthRedirect?: boolean;
+  /** What the step-up dialog says the code is for, instead of the purpose's shared label (the purpose is unchanged). */
+  stepUpLabel?: string;
 }
 
 /** Same origin only: an absolute URL built from the page's own origin, so no request can leave it. */
@@ -56,7 +58,7 @@ export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError, Reque
     const first = toApiError(result.error);
     if (first.status === 403 && first.code === "step_up_required" && first.purpose) {
       // One dialog, one retry: a second step_up_required is returned to the caller, never looped.
-      if (await requestStepUp(first.purpose)) result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
+      if (await requestStepUp(first.purpose, extraOptions?.stepUpLabel)) result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
     }
   }
   if (!result.error) return { data: result.data, meta: result.meta };

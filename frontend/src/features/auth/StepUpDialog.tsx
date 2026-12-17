@@ -12,6 +12,7 @@ import { STEP_UP_LABELS, sentence, useStepUpMutation } from "./authApi";
 
 interface Pending {
   purpose: string;
+  label?: string;
   resolve: (ok: boolean) => void;
 }
 
@@ -30,10 +31,10 @@ export function StepUpDialog() {
 
   useEffect(() => {
     setStepUpHandler(
-      (purpose) =>
+      (purpose, label) =>
         new Promise<boolean>((resolve) => {
           pendingRef.current?.resolve(false); // one dialog at a time: an older request gives up
-          const next = { purpose, resolve };
+          const next = { purpose, label, resolve };
           pendingRef.current = next;
           setError(null);
           setPending(next);
@@ -63,7 +64,7 @@ export function StepUpDialog() {
       <DialogContent>
         <DialogTitle>{t("auth.stepUp.title")}</DialogTitle>
         <DialogDescription>
-          {sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
+          {sentence((pending && (pending.label ?? STEP_UP_LABELS[pending.purpose])) ?? t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
         </DialogDescription>
         <form className="mt-4 space-y-4" onSubmit={submit}>
           <Field label={t("auth.totp.codeLabel")}>

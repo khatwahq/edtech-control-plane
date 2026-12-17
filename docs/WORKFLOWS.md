@@ -151,10 +151,12 @@ may be run again from the panel by an **Owner**, typing the client's slug, with 
 (`reconciles` = the original, the same release, server and job) with **no dry-run** (`dry_run_result` = `rerun`),
 queued at once and run by the same ssh-worker task as any run: the same `deploy <tag>` command, the same signed frame
 on stdin, a new pull password revoked at the end. The worker's re-check reads the Owner who asked (still active,
-enrolled, still an Owner, the session live) and the reconcile pre-checks. Then:
+enrolled, still an Owner, the session live), the reconcile pre-checks, and that the original still needs a person
+(locked after the re-run; settled meanwhile → `original_settled`, nothing runs). Then:
 - a known end (`succeeded`, `succeeded_with_warning`, `unchanged`, `rolled_back`) settles the original `reconciled` /
   `rerun_<state>`, the re-run verifies as usual, and the client is free once it is final. If the original was a first
-  gated deploy, its features file was never installed: a critical alert says the gated modules are OFF;
+  gated deploy and the target now runs (`succeeded`, `succeeded_with_warning`, `unchanged`), its features file was
+  never installed: a critical alert says the gated modules are OFF (a `rolled_back` re-run keeps its own warning);
 - any other end leaves the original `needs_human` with the re-run's exit code and result (a refusal before anything
   ran changes nothing on it); a re-run that ends `unknown` or `needs_human` itself (or whose worker died) is `closed`,
   so the original stays the one row a person follows. Its alerts stay open.
