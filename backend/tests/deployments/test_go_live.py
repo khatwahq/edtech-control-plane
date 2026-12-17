@@ -318,3 +318,10 @@ def test_the_deploy_pre_checks_still_refuse_every_live_client(monkeypatch):
     )
     assert prechecks.permission_for(live) == "deploy.live"
     prechecks.check_person({"deploy.uat": "all"}, make_client())  # a UAT client is not affected
+
+
+def test_opening_the_gate_needs_the_dangerous_key():
+    """A tripwire (review of #151, F2): SECURITY_AND_PERMISSIONS.md §4.4 wants the dangerous ``clients.go_live`` key for
+    the transition. While the P10 gate is closed nobody can go live, so ``clients.manage`` is enough; whoever opens it
+    must change the key in the same PR (an owner decision)."""
+    assert golive.image_integrity_gate_open() is False or golive.PERMISSION == "clients.go_live"

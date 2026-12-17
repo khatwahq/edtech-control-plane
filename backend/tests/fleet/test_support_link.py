@@ -73,6 +73,9 @@ def test_a_link_is_set_trimmed_and_read_back(manager):
         f"https://chat.whatsapp.com/{CODE}​",  # an invisible character
         "https://chat.whatsapp.com/" + "A" * 60,  # too long for the field
         f"javascript:alert(1)//chat.whatsapp.com/{CODE}",
+        f"https://chat.what\u017fapp.com/{CODE}",  # U+017F folds to s
+        f"http\u017f://chat.whatsapp.com/{CODE}",
+        f"chat.whatsapp.com/{CODE[:-1]}\u212a",  # the Kelvin sign folds to k
         f"javascript://chat.whatsapp.com/{CODE}",
         f"//chat.whatsapp.com/{CODE}",  # scheme-relative
         f"ftp://chat.whatsapp.com/{CODE}",

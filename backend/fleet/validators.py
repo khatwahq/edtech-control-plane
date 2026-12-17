@@ -78,9 +78,11 @@ SUPPORT_WHATSAPP_PASTE_MAX_LENGTH = 200
 # A paste of an invite link: an optional https scheme (any case), the host chat.whatsapp.com (any case: DNS ignores
 # it), the invite code (the code's own charset and length, case kept), at most one trailing "/", then optionally a
 # query or a fragment of printable ASCII, which is dropped. Nothing else: no other host or subdomain, no user, no port,
-# no other path, no http, no space or control character. Anchored with \A and \Z.
+# no other path, no http, no space or control character. Anchored with \A and \Z. re.ASCII: without it the case
+# folding would let a non-ASCII lookalike (U+017F, the Kelvin sign) match an ASCII letter of the host or scheme.
 _SUPPORT_WHATSAPP_PASTE = re.compile(
-    r"\A(?:https://)?chat\.whatsapp\.com/(?P<code>[A-Za-z0-9]{20,24})/?(?:[?#][\x21-\x7e]*)?\Z", re.IGNORECASE
+    r"\A(?:https://)?chat\.whatsapp\.com/(?P<code>[A-Za-z0-9]{20,24})/?(?:[?#][\x21-\x7e]*)?\Z",
+    re.IGNORECASE | re.ASCII,
 )
 
 
