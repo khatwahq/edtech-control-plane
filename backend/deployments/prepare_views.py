@@ -9,6 +9,8 @@
 - ``POST .../prepare/<prepare>/run/``: run the setup (``confirm``; step-up ``deploy.provision``).
 - ``POST .../prepare/<prepare>/remove-key/``: remove the panel's root key again (``confirm``; ``deploy.provision``).
 - ``POST .../prepare/<prepare>/cancel/``: cancel before the setup runs.
+- ``POST .../prepare/<prepare>/abandon/``: abandon a failed prepare: the panel removes its root key line, checks root
+  refuses it, then destroys the key (``confirm``; ``deploy.provision``; FINDING-11).
 
 Never a private key, stdin or an unscrubbed line in an answer."""
 
@@ -70,7 +72,15 @@ def _baseline_data(summary) -> dict | None:
     return {name: summary.get(name) for name in BASELINE_FIELDS}
 
 
-def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
+def _abandon_data(server: Server, row: ServerPrepare, key) -> dict:
+    """FINDING-11: whether "Abandon this prepare" may be used now (else the code it would be refused with), and when
+    the beat abandons this failed prepare by itself if nobody runs it again."""
+    if row.state != ServerPrepare.State.FAILED:
+        return {"refusal": "wrong_state", "auto_at": None}
+    return {"refusal": provisioning.abandon_refusal(server, row), "auto_at": provisioning.auto_abandon_at(row, key)}
+
+
+def _prepare_data(row: ServerPrepare | None, slug: str, server: Server, key) -> dict | None:
     if row is None:
         return None
     return {
@@ -101,6 +111,10 @@ def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
         "baseline_exit_status": row.baseline_exit_status,
         "baseline_log": row.baseline_log,
         "root_line_removed": row.root_line_removed,
+        # FINDING-11: when the prepare was abandoned, and whether by the beat (no Owner) rather than an Owner
+        "abandoned_at": row.abandoned_at,
+        "abandoned_automatically": row.abandoned_at is not None and row.abandoned_by_id is None,
+        "abandon": _abandon_data(server, row, key),
         "app_dir": f"/opt/edtech/{slug}" if slug else "",
         "version": row.version,
     }
@@ -161,7 +175,7 @@ class _Base(APIView):
                 "provisioning_key": f"{HOST_COMMAND} {server.label} --kind bootstrap",
                 "edtech_ops_key": f"{HOST_COMMAND} {server.label}",
             },
-            "prepare": _prepare_data(latest, slug),
+            "prepare": _prepare_data(latest, slug, server, key),
         }
         return Response(data, status=code)
 
@@ -206,6 +220,17 @@ class RemoveKeyView(_Base):
         data = _valid(LabelSerializer, request)
         server = self._server(pk)
         provisioning.remove_key(
+            request.user, server, self._prepare(server, prepare_pk), confirm_label=data["confirm"],
+            request=request._request,
+        )  # fmt: skip
+        return self._answer(pk, status.HTTP_202_ACCEPTED)
+
+
+class AbandonView(_Base):
+    def post(self, request, pk, prepare_pk):
+        data = _valid(LabelSerializer, request)
+        server = self._server(pk)
+        provisioning.abandon(
             request.user, server, self._prepare(server, prepare_pk), confirm_label=data["confirm"],
             request=request._request,
         )  # fmt: skip

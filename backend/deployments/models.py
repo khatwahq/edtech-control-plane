@@ -396,10 +396,12 @@ class ServerPrepare(BaseModel):
 
     ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``baseline`` (GAP 4b) → ``running`` →
     ``closing`` → ``ok``, or ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a
-    fixed code). At most one active row per server. Kept: the setup's parsed result line (``result_*``;
-    ``result_reason`` is display text only, never decided on) and ``log``, the session's output scrubbed and bounded
-    (no key blob or PEM block); the baseline's the same way (``baseline``: its typed summary, ``baseline_log``). Shown
-    to Owners only. Never stdin, a private key or a password."""
+    fixed code). FINDING-11: a ``failed`` row may be abandoned (an Owner, or the beat before the key's 24 h):
+    ``failed`` → ``closing`` → ``abandoned`` (root refuses the key, the key destroyed) or ``key_left``; it keeps its
+    ``failure_code`` and ``abandoned_at`` is set. At most one active row per server. Kept: the setup's parsed result
+    line (``result_*``; ``result_reason`` is display text only, never decided on) and ``log``, the session's output
+    scrubbed and bounded (no key blob or PEM block); the baseline's the same way (``baseline``: its typed summary,
+    ``baseline_log``). Shown to Owners only. Never stdin, a private key or a password."""
 
     class State(models.TextChoices):
         REQUESTED = "requested"  # the host-key scan is queued
@@ -412,6 +414,8 @@ class ServerPrepare(BaseModel):
         KEY_LEFT = "key_left"  # setup ok, but root still accepts the panel's key: no first deploy offered
         OK = "ok"
         FAILED = "failed"
+        # FINDING-11: a failed prepare closed on purpose: root refuses the panel's key and the key is destroyed
+        ABANDONED = "abandoned"
 
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
@@ -455,6 +459,12 @@ class ServerPrepare(BaseModel):
     baseline_exit_status = models.IntegerField(null=True, blank=True)
     baseline = models.JSONField(default=dict, blank=True)
     baseline_log = models.TextField(blank=True)
+    # FINDING-11: when a failed prepare was abandoned (its close asked for) and by whom; null ``abandoned_by`` with
+    # ``abandoned_at`` set: the beat closed it before the provisioning key's 24 h
+    abandoned_at = models.DateTimeField(null=True, blank=True)
+    abandoned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
@@ -483,8 +493,14 @@ class ServerPrepare(BaseModel):
                 ),
                 name="deployments_one_active_prepare_per_server",
             ),
+            # an abandoned prepare keeps the code it failed with through its close (FINDING-11)
             models.CheckConstraint(
-                condition=Q(state="failed") | Q(failure_code=""), name="deployments_prepare_code_only_failed"
+                condition=Q(state="failed") | Q(failure_code="") | Q(abandoned_at__isnull=False),
+                name="deployments_prepare_code_only_failed",
+            ),
+            models.CheckConstraint(
+                condition=~Q(state="abandoned") | Q(abandoned_at__isnull=False),
+                name="deployments_prepare_abandoned_has_time",
             ),
         ]
 

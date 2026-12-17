@@ -91,7 +91,8 @@ code, result fields; alert `server.prepare_failed`, warning, resolved by a later
 2. The presented fingerprint, "compare it with the provider's console", Confirm (code); the hold's end.
 3. Run setup (label, code) → live progress (fetching, running, closing).
 4. `ok`: "Prepared. Next: First deploy with features file" → the client's deploy screen (#111's flow).
-   `failed`: the code in words, the result line's fields, the log, **Run again** (a new attempt, idempotent setup).
+   `failed`: the code in words, the result line's fields, the log, **Run again** (a new attempt, idempotent setup),
+   and **Abandon this prepare** (§9).
    `key_left`: the warning above and **Remove the key again**.
 
 ## 5. Threat model (short)
@@ -177,3 +178,42 @@ setup".
 - **The dialog** shows the progress as "Fetch and check the scripts", "Server baseline", "Platform setup" and "Remove the
   panel's root key". After the baseline it shows its summary (packages installed, Docker, Compose, swap). On a failure
   it shows the reason and the baseline's log.
+
+## 9. FINDING-11: "Abandon this prepare" (R15 C1)
+
+A `failed` prepare may leave the panel's provisioning key line in root's `authorized_keys` (the setup or the baseline
+failed after the Owner added it). Before this, only the key's 24 h end made that line useless.
+
+- **Who and how.** An Owner, from the `failed` state of the server's **newest** prepare: the label typed, step-up
+  `deploy.provision` (single use). `POST /api/servers/<id>/prepare/<prepare>/abandon/` with `confirm`.
+- **What runs.** Exactly the close of §1, nothing new: the row goes `failed` → `closing` (so it is active again: one
+  active prepare per server, and "Run again" is refused `prepare_in_progress` meanwhile), the ssh-worker removes every
+  line holding the key's blob (`remote.prepare_close`, the same fixed command), checks that root now **refuses** the
+  key (`transport.login_refused`), and only then destroys it → **`abandoned`** (`root_line_removed`). If the removal,
+  the check or the connection fails, the row ends **`key_left`** with the critical alert, as after a setup;
+  **Remove the key again** then ends `abandoned`, and a `key_left` whose key reached its 24 h ends `abandoned` too
+  (never `ok`: the server was not prepared, its status is unchanged and nothing is pinned).
+- **Refused** (409, nothing runs): not `failed` (`wrong_state`); a newer prepare exists (`not_latest`); anything else
+  under way on the server (`prepare_in_progress`, `server_busy`); the server archived or not planned/provisioned
+  (`server_state`); the pin is not the one confirmed for this prepare, or none was (`host_key_changed`: the close
+  never scans and never connects without that pin); the pin's hold still runs (`host_hold`); the provisioning key is
+  already destroyed (`no_provisioning_key`: the line left on the server opens nothing). An expired key not yet destroyed
+  still closes (the close may use it, §1).
+- **Kept.** The row keeps its `failure_code` through the close (`abandoned_at`, `abandoned_by`: null when the beat did
+  it). The database allows a code outside `failed` only on an abandoned row, and `abandoned` only with `abandoned_at`.
+- **The beat.** `prepare_tick` abandons a server's newest `failed` prepare left alone, with the same checks and the
+  same close: **24 h after it failed, but 2 h before the provisioning key's own 24 h end at the latest** (the close
+  logs in with that key, and the key-expiry beat destroys it at its end whatever happens; 2 h covers the ssh-worker's
+  queue, 1 h, and the close's 10 minutes). With the key issued before the attempt, the second bound is the one that
+  applies. A refusal leaves the row for the next beat; a prepare that never had a confirmed pin is never touched.
+- **No race with Run again.** "Run again" (`request`), the Owner's abandon and the beat all take the server's row lock
+  first, then the prepare's, and re-check the state under them: whichever comes second finds `closing` (Run again:
+  `prepare_in_progress`) or a newer prepare (`not_latest`: the beat closes nothing, and the key the new attempt needs
+  stays). The unique index on active prepares backs this.
+- **Told and audited.** `server.prepare_abandoned` (`failure`, `trigger`: `owner` or `expiry`; a refusal is recorded
+  `refused`), every Owner told at once by email; then, as for every root session, `remote.prepare_run` (all Owners
+  told) and `server.prepare_finished` with `state: abandoned`, which resolves the root-key alert (the failure's warning
+  stays until a later `ok` or an Owner closes it).
+- **The dialog.** The failed state shows **Abandon this prepare** next to **Run again**, with what it does in plain
+  words and when the panel will do it by itself; the button is off with the reason when it is refused. `abandoned`
+  shows "Prepare abandoned" and **Prepare again** (it needs a new provisioning key).

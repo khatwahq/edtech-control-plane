@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from features import catalog
+from features import catalog, services
 from features.catalog import Feature, problems
 
 from .conftest import sign_in
@@ -57,8 +57,26 @@ def test_the_copy_matches_the_platform_keys_and_rules():
         "reports": ((), True, False),
     }
     assert {f.key: (f.requires, f.released, f.control) for f in catalog.FEATURES} == expected
+    # BUG-9: the first release whose code checks the key (platform flags PR 5, 6 and 7 shipped in v1.3.0)
+    gated = {f.key: f.gated_since for f in catalog.FEATURES if f.gated_since}
+    assert gated == {"exams": "v1.3.0", "online_sales": "v1.3.0", "student_tracking": "v1.3.0"}
     assert not any(feature.core for feature in catalog.FEATURES)  # the core is outside the catalog (§3.8 item 2)
     assert "suspended_mode" not in {feature.key for feature in catalog.choosable()}
+
+
+@pytest.mark.parametrize(
+    ("tag", "keys"),
+    [
+        ("v1.2.0", []),
+        ("v1.2.9", []),
+        ("v1.3.0", ["exams", "online_sales", "student_tracking"]),
+        ("v1.3.1", ["exams", "online_sales", "student_tracking"]),
+        ("v2.0.0", ["exams", "online_sales", "student_tracking"]),
+        ("1.3.0", []),
+    ],
+)
+def test_the_real_catalog_gates_the_three_modules_from_v1_3_0(tag, keys):
+    assert services.gating_keys(tag) == keys
 
 
 @pytest.mark.parametrize(

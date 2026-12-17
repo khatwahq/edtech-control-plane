@@ -19,6 +19,7 @@ from audit.models import AuditEvent
 from deployments import delivery, exitmap, prechecks, services
 from deployments.models import DeployEvent, DeployJob, Deployment, FeatureDelivery
 from features import catalog
+from features import services as features_services
 from features.models import FeatureFile, RotationFile, SigningKey, SigningRequest
 from fleet.models import Client, Server
 from monitoring.models import ReportSample, ServerHealth
@@ -46,6 +47,7 @@ DRY_FRESH = [line("preflight"), line("images", "planned"), result("dry-run", 0, 
 RUN_DONE = result("deployed", 0, version=TAG, previous="none", fresh=True)
 RUN_OK = [line("preflight"), line("backup"), line("switch"), line("verify"), RUN_DONE]
 FAILED_ALERT = "deployment.first_gated_features_failed"
+REAL_CATALOG = catalog.FEATURES  # the panel's real copy (BUG-9: exams, online_sales, student_tracking gate v1.3.0)
 
 
 @pytest.fixture
@@ -337,6 +339,28 @@ def test_a_release_that_gates_no_module_needs_no_features_file(boss, clock, fres
     mirrored(plain, fresh.client)
     _refused(ask_first(boss, clock, SimpleNamespace(**{**vars(fresh), "release": plain})), "first_gated_not_needed")
     assert ask_plain(boss, clock, SimpleNamespace(**{**vars(fresh), "release": plain})).status_code == 202
+
+
+def test_with_the_real_catalog_v1_3_0_takes_the_first_gated_deploy(boss, clock, fresh, monkeypatch):
+    """BUG-9: the real catalog gates v1.3.0, so its first deploy goes with the features file (it was refused
+    ``first_gated_not_needed`` while the catalog had no ``gated_since``), and a plain first deploy is refused."""
+    monkeypatch.setattr(catalog, "FEATURES", REAL_CATALOG)  # undo the test entry: nothing else gates here
+    assert features_services.gating_keys(TAG) == ["exams", "online_sales", "student_tracking"]
+    plain = ask_plain(boss, clock, fresh)
+    _refused(plain, "features_file_not_confirmed")
+    assert plain.json()["first_gated_available"] is True
+    response = ask_first(boss, clock, fresh)
+    assert response.status_code == 202, response.content
+    assert (only_row().kind, only_row().first_gated_file_id) == ("first", fresh.file.pk)
+
+
+def test_with_the_real_catalog_an_older_release_still_needs_no_features_file(boss, clock, fresh, monkeypatch):
+    monkeypatch.setattr(catalog, "FEATURES", REAL_CATALOG)
+    plain = make_release("v1.2.0", mirror_state="mirrored")
+    mirrored(plain, fresh.client)
+    older = SimpleNamespace(**{**vars(fresh), "release": plain})
+    _refused(ask_first(boss, clock, older), "first_gated_not_needed")
+    assert ask_plain(boss, clock, older).status_code == 202
 
 
 def test_confirm_re_checks_that_the_release_still_gates_modules(boss, clock, fresh, ssh, monkeypatch):

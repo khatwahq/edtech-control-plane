@@ -19,6 +19,15 @@ pins for the monthly ingest when it ends ``ok``, :func:`_pin_report_key`); on ``
 root still accepts the key (a critical alert; ``remove_key`` tries again). Any failure ends ``failed`` with a fixed
 ``failure_code`` and its scrubbed log; "Run again" is a new request (the setup is idempotent).
 
+**Abandon** (FINDING-11). A ``failed`` prepare may leave the panel's provisioning key line on the server. ``abandon``
+(an Owner, the label typed, step-up ``deploy.provision``) runs the same close as an ``ok`` setup: the row goes back to
+``closing`` (so it is active again: one active prepare per server, and "Run again" is refused meanwhile), the
+ssh-worker removes the line, checks that root now refuses the key, and only then destroys it → ``abandoned``; else
+``key_left`` with its critical alert, as after a setup. ``tick`` does the same by itself for the server's newest
+``failed`` prepare left alone (:func:`auto_abandon_at`): 24 h after it failed, and in any case before the
+provisioning key's own 24 h end (the close needs the key). Both claim the row under the server's lock, the lock
+"Run again" (``request``) takes too, so only one of them wins.
+
 **The ssh-worker's side** (``claim_*``/``record_*``): it has no ``DATA_KEK``, so its outcomes are ``fleet.SshEvent``
 rows (``server.prepare_finished``, ``server.prepare_key_left``) that the default worker records with their alerts and
 Owner notices. ``tick`` (the default worker, every minute) fails a step still in progress past its deadline.
@@ -36,6 +45,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -63,6 +73,12 @@ FETCH_LIMIT = timedelta(minutes=10)
 BASELINE_LIMIT = timedelta(minutes=25)  # the transport's 20 minutes (apt on a fresh VPS), and a margin
 RUN_LIMIT = timedelta(minutes=20)  # the transport's 15 minutes, and a margin
 CLOSE_LIMIT = timedelta(minutes=10)
+# FINDING-11: a failed prepare left alone is abandoned (its close runs) this long after it failed, or ABANDON_LEAD
+# before its provisioning key's 24 h end, whichever comes first: the close logs in with that key, and
+# fleet.destroy_expired_bootstrap_keys destroys it at its end whatever happens. The lead covers the close's wait in the
+# ssh-worker's queue (QUEUE_LIMIT) and its own limit (CLOSE_LIMIT), with a margin.
+ABANDON_AFTER = timedelta(hours=24)
+ABANDON_LEAD = timedelta(hours=2)
 # The ssh-worker runs one task at a time, so a prepare's SSH step may wait behind a deploy (15 minutes each, several in
 # a row). Until the ssh-worker claims it, a step's deadline is this wait; the step's own limit (SCAN_LIMIT, RUN_LIMIT,
 # CLOSE_LIMIT) starts at the claim, so the tick never times out a step while it runs on the server.
@@ -349,6 +365,96 @@ def remove_key(actor, server: Server, prepare: ServerPrepare, *, confirm_label: 
     return row
 
 
+def _check_abandon(server: Server, row: ServerPrepare, now) -> ServerCredential:
+    """What an abandon (an Owner's or the beat's) needs, with the server and the row locked: the server's newest
+    prepare, nothing else under way on the server, the server still preparable, its pin still the one confirmed for
+    this prepare (the close connects with it; never a scan, never another key), the hold over, and the provisioning
+    key not yet destroyed (an expired one still closes: ``remote.services`` lets the close use it until it is gone).
+    The provisioning key it returns is the one the close will remove."""
+    # guard: unscoped-ok: the newest prepare of the server (locked)
+    newest = ServerPrepare.objects.filter(server=server).order_by("-created_at", "-id").values_list("pk", flat=True)
+    if newest.first() != row.pk:
+        raise Conflict("A newer prepare of this server exists: this one has nothing left to close.", "not_latest")
+    _busy(server, exclude=row.pk)
+    if server.archived_at is not None or server.status not in STATES:
+        raise Conflict("Only a planned or provisioned server's prepare can be abandoned.", "server_state")
+    if not row.confirmed_fingerprint or server.ssh_host_key_fingerprint != row.confirmed_fingerprint:
+        raise Conflict(
+            "The server's host key is not the one confirmed for this prepare: the panel will not log in.",
+            "host_key_changed",
+        )
+    if fleet.host_hold_active(server, now):
+        raise Conflict("The 1-hour hold after pinning the host key is still running.", "host_hold")
+    key = fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_BOOTSTRAP)
+    if key is None:
+        raise Conflict(
+            "The provisioning key is already destroyed: a line left on the server no longer opens it.",
+            "no_provisioning_key",
+        )
+    return key
+
+
+def abandon_refusal(server: Server, row: ServerPrepare) -> str:
+    """For the dialog: "" when an Owner may abandon ``row`` now, else the code ``abandon`` would refuse with (a read
+    without locks: ``abandon`` checks it all again under them)."""
+    if row.state != P.FAILED:
+        return "wrong_state"
+    try:
+        _check_abandon(server, row, timezone.now())
+    except (Conflict, Invalid) as exc:
+        return exc.code
+    return ""
+
+
+def _claim_abandon(row: ServerPrepare, actor, now) -> None:
+    """``failed`` → ``closing``: the row is active again (the unique index), and the close is queued at commit."""
+    row.state, row.abandoned_at, row.abandoned_by = P.CLOSING, now, actor
+    row.deadline, row.claimed_at = now + QUEUE_LIMIT, None  # CLOSE_LIMIT from the ssh-worker's claim
+    row.version += 1
+    try:
+        with transaction.atomic():
+            row.save()
+    except IntegrityError:  # another prepare of the server became active: never two at once
+        raise Conflict("This server is already being prepared.", "prepare_in_progress") from None
+    transaction.on_commit(lambda: _send(SSH_CLOSE, row.pk))
+
+
+def _tell_owners_abandoned(row: ServerPrepare, who: str) -> None:
+    label = row.server.label
+    subject = f"Server {label}: failed prepare abandoned"
+    body = (
+        f"{who} abandoned the failed prepare of server {label} (it failed with {row.failure_code or 'no code'}). The "
+        "panel now logs in as root with its provisioning key one last time, removes that key's line from "
+        "/root/.ssh/authorized_keys, checks that root refuses the key, and only then destroys it. You will be told how "
+        "it ended."
+    )
+    transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+
+
+@audit.refusals("server.prepare_abandoned", target_type="server", target_arg="server")
+def abandon(actor, server: Server, prepare: ServerPrepare, *, confirm_label: str, request=None) -> ServerPrepare:
+    """FINDING-11, "Abandon this prepare": a ``failed`` prepare's close (the label typed, step-up ``deploy.provision``).
+    The panel removes its root key line, checks that root refuses the key, then destroys it (``abandoned``), or ends
+    ``key_left`` with the critical alert. Every Owner is told."""
+    with transaction.atomic():
+        actor, _permissions = rbac.lock_actor(actor)
+        _owner(actor)
+        server = _lock_server(server.pk)
+        row = _row_of(server, prepare, (P.FAILED,))
+        _label(server, confirm_label)
+        now = timezone.now()
+        _check_abandon(server, row, now)
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), PURPOSE)
+        _claim_abandon(row, actor, now)
+        audit.record(
+            "server.prepare_abandoned", actor=actor, target_type="server", target_id=server.pk, request=request,
+            details=_details(row, failure=row.failure_code, trigger="owner"),
+        )  # fmt: skip
+        _tell_owners_abandoned(row, getattr(actor, "email", "") or "An Owner")
+    return row
+
+
 @audit.refusals("server.prepare_cancelled", target_type="server", target_arg="server")
 def cancel(actor, server: Server, prepare: ServerPrepare, *, request=None) -> ServerPrepare:
     """Before the setup runs: ``requested``, ``host_key_shown`` or ``confirmed`` end ``failed`` / ``cancelled``."""
@@ -390,6 +496,8 @@ def _finished_event(row: ServerPrepare, **extra) -> None:
     if row.state == P.FAILED:
         alert = f"Preparing server {label} failed ({row.failure_code}). Open the server's Prepare dialog for the log."
         subject = f"Server {label}: prepare failed"
+    elif row.state == P.ABANDONED:
+        alert, subject = "", f"Server {label}: failed prepare abandoned, the panel's root key removed and destroyed"
     else:
         alert, subject = "", f"Server {label}: prepared"
     fleet.ssh_event(
@@ -811,9 +919,15 @@ def claim_close(prepare_id) -> Claim | None:
         return Claim(row.pk, row.server_id, row.release_id)
 
 
+def _closed_state(row: ServerPrepare) -> str:
+    """Where a close that left no usable key ends: ``abandoned`` for an abandoned prepare (FINDING-11), else ``ok``."""
+    return P.ABANDONED if row.abandoned_at is not None else P.OK
+
+
 def record_close(prepare_id, removed: bool, *, refusal: str = "") -> None:
-    """``removed``: root now refuses the panel's key and the private key is destroyed → ``ok``. Else ``key_left``,
-    with the critical alert: the server is provisioned, but no first deploy is offered."""
+    """``removed``: root now refuses the panel's key and the private key is destroyed → ``ok`` (``abandoned`` for an
+    abandoned prepare: nothing is pinned, the server's status is unchanged). Else ``key_left``, with the critical
+    alert: no first deploy is offered."""
     with transaction.atomic():
         row = _lock(prepare_id)
         if row is None or row.state != P.CLOSING:
@@ -822,21 +936,22 @@ def record_close(prepare_id, removed: bool, *, refusal: str = "") -> None:
         row.claimed_at, row.deadline = None, None
         row.version += 1
         if removed:
-            row.state, row.root_line_removed, row.finished_at = P.OK, True, now
+            row.state, row.root_line_removed, row.finished_at = _closed_state(row), True, now
             row.save()
-            _pin_report_key(row)
+            _pin_report_key(row)  # an abandoned prepare's setup never ended ok: it pins nothing
             _finished_event(row)
             return
         row.state = P.KEY_LEFT
         row.save()
         label = row.server.label
+        what = "Its failed prepare was abandoned" if row.abandoned_at is not None else f"Server {label} is prepared"
         fleet.ssh_event(
             "server.prepare_key_left",
             actor=audit.SYSTEM,
             server_id=row.server_id,
             details=_details(row, cause=refusal or "still_accepted"),
             alert_text=(
-                f"Server {label} is prepared, but root still accepts the panel's provisioning key. Remove the line "
+                f"{what}, but root on server {label} still accepts the panel's provisioning key. Remove the line "
                 f"ending cp-bootstrap-{label} from /root/.ssh/authorized_keys, then use Remove the key again."
             ),
             owners=(f"Server {label}: the panel's root key is still on it", "Open the server's Prepare dialog."),
@@ -846,8 +961,9 @@ def record_close(prepare_id, removed: bool, *, refusal: str = "") -> None:
 def tick(now=None) -> int:
     """Beat (with the deploy tick): a step still in progress past its deadline ends ``failed`` / ``timeout`` (a key
     removal: ``key_left``, fail closed); a ``key_left`` whose provisioning key was destroyed at its 24 h ends ``ok``
-    without ``root_line_removed`` (the line left on the server is useless; the critical alert stays until the Owner
-    removes it by hand and acknowledges the alert)."""
+    (``abandoned`` for an abandoned prepare) without ``root_line_removed`` (the line left on the server is useless; the
+    critical alert stays until the Owner removes it by hand and acknowledges the alert); a server's newest ``failed``
+    prepare past :func:`auto_abandon_at` is abandoned (FINDING-11, :func:`_auto_abandon`)."""
     now = now or timezone.now()
     # guard: unscoped-ok: system sweep over prepares past their deadline
     rows = ServerPrepare.objects.filter(state__in=ServerPrepare.ACTIVE, deadline__lte=now)
@@ -866,9 +982,60 @@ def tick(now=None) -> int:
                 locked = _lock(row.pk)
                 if locked is None or locked.state != P.KEY_LEFT:
                     continue
-                locked.state, locked.finished_at = P.OK, now
+                locked.state, locked.finished_at = _closed_state(locked), now
                 locked.version += 1
                 locked.save()
                 _pin_report_key(locked)
                 done += 1
+    # FINDING-11: each server's newest prepare, when it failed after a confirmed pin and was not abandoned yet; only
+    # one whose time has come (its key still there) takes the locks
+    # guard: unscoped-ok: system sweep: the newest prepare of each server
+    newest = ServerPrepare.objects.filter(server=OuterRef("server_id")).order_by("-created_at", "-id").values("pk")[:1]
+    # guard: unscoped-ok: system sweep over failed prepares that may still leave the panel's root key on the server
+    failed = ServerPrepare.objects.filter(state=P.FAILED, abandoned_at__isnull=True, pk=Subquery(newest))
+    fields = ("pk", "server_id", "state", "confirmed_fingerprint", "finished_at")
+    for row in list(failed.exclude(confirmed_fingerprint="").only(*fields)):
+        when = auto_abandon_at(row, fleet.active_ssh_key(row.server_id, ServerCredential.Kind.SSH_BOOTSTRAP))
+        if when is not None and when <= now:
+            done += _auto_abandon(row.pk, row.server_id, now)
     return done
+
+
+def auto_abandon_at(row: ServerPrepare, key: ServerCredential | None):
+    """FINDING-11: when the beat abandons this ``failed`` prepare if nobody runs it again: 24 h after it failed, but
+    ``ABANDON_LEAD`` before the provisioning key's own end at the latest. None when it never will (no key left, never
+    confirmed, not failed)."""
+    if row.state != P.FAILED or key is None or not row.confirmed_fingerprint or row.finished_at is None:
+        return None
+    if key.expires_at is None:
+        return row.finished_at + ABANDON_AFTER
+    return min(row.finished_at + ABANDON_AFTER, key.expires_at - ABANDON_LEAD)
+
+
+def _auto_abandon(prepare_id, server_id, now) -> int:
+    """One failed prepare, under the same locks as "Run again" (the server, then the row): abandoned when it is still
+    ``failed``, its time has come and :func:`_check_abandon` passes. A refusal leaves it alone (the next beat looks
+    again; the key's 24 h end destroys the key in any case). 1 when its close was queued."""
+    with transaction.atomic():
+        try:
+            server = _lock_server(server_id)
+        except Conflict:
+            return 0
+        row = _lock(prepare_id)
+        if row is None or row.server_id != server.pk or row.state != P.FAILED or row.abandoned_at is not None:
+            return 0  # "Run again" or an Owner's abandon came first
+        when = auto_abandon_at(row, fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_BOOTSTRAP))
+        if when is None or when > now:
+            return 0
+        try:
+            _check_abandon(server, row, now)
+            _claim_abandon(row, None, now)
+        except (Conflict, Invalid) as exc:
+            logger.info("prepare %s not abandoned by the beat (%s)", prepare_id, exc.code)
+            return 0
+        audit.record(
+            "server.prepare_abandoned", actor=audit.SYSTEM, target_type="server", target_id=server.pk,
+            details=_details(row, failure=row.failure_code, trigger="expiry"),
+        )  # fmt: skip
+        _tell_owners_abandoned(row, "The panel, by itself (nobody ran it again in time),")
+        return 1

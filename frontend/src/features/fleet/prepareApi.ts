@@ -6,7 +6,8 @@ import { api } from "@/lib/api/api";
  * fingerprints, the setup's result fields and its scrubbed log. Never a private key.
  */
 export type PrepareState =
-  | "requested" | "host_key_shown" | "confirmed" | "fetching" | "baseline" | "running" | "closing" | "ok" | "key_left" | "failed";
+  | "requested" | "host_key_shown" | "confirmed" | "fetching" | "baseline" | "running" | "closing" | "ok" | "key_left" | "failed"
+  | "abandoned";
 
 /**
  * GAP 4b: the summary of the platform's server-baseline.sh result line, run before the setup (null until it ran). Only
@@ -49,6 +50,14 @@ export interface PrepareRun {
   /** The baseline's own output, scrubbed (secrets removed), the end only. */
   baseline_log: string;
   root_line_removed: boolean;
+  /** FINDING-11: when this (failed) prepare was abandoned, and whether the panel did it by itself (no Owner). */
+  abandoned_at: string | null;
+  abandoned_automatically: boolean;
+  /**
+   * "Abandon this prepare": `refusal` is "" when an Owner may use it now, else the code the server would refuse with;
+   * `auto_at` is when the panel abandons this failed prepare by itself if nobody runs it again (null: never).
+   */
+  abandon: { refusal: string; auto_at: string | null };
   app_dir: string;
   version: number;
 }
@@ -107,6 +116,12 @@ export const prepareApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: ["Prepare"],
     }),
+    // FINDING-11: step-up deploy.provision; the panel removes its root key line, checks root refuses it, destroys it
+    abandonPrepare: build.mutation<PrepareView, { serverId: string; prepareId: string; confirm: string }>({
+      query: ({ serverId, prepareId, confirm }) => ({ url: step(serverId, prepareId, "abandon"), method: "POST", body: { confirm } }),
+      extraOptions: { silent: true },
+      invalidatesTags: ["Prepare"],
+    }),
     cancelPrepare: build.mutation<PrepareView, { serverId: string; prepareId: string }>({
       query: ({ serverId, prepareId }) => ({ url: step(serverId, prepareId, "cancel"), method: "POST", body: {} }),
       extraOptions: { silent: true },
@@ -117,5 +132,5 @@ export const prepareApi = api.injectEndpoints({
 
 export const {
   useGetPrepareQuery, useRequestPrepareMutation, useConfirmHostKeyMutation, useRunPrepareMutation,
-  useRemovePrepareKeyMutation, useCancelPrepareMutation,
+  useRemovePrepareKeyMutation, useCancelPrepareMutation, useAbandonPrepareMutation,
 } = prepareApi;
