@@ -1,28 +1,61 @@
 import { Link } from "react-router";
 
 import { Dot } from "@/components/ds/Dot";
-import { Iso } from "@/components/ds/Iso";
+import { Iso, Msg } from "@/components/ds/Iso";
 import { Num } from "@/components/ds/Num";
 import { SegmentedProgress } from "@/components/ds/SegmentedProgress";
 import { RightRail } from "@/components/layout/RightRail";
+import type { FleetStatus, HealthState } from "@/features/status/statusApi";
 import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
 
+import { DOT, type FleetFigures, stripOf } from "./fleet";
 import { type Item, openedMs } from "./model";
 import type { Today } from "./todayApi";
 import { duration } from "./text";
 
+const STATE_LABEL = {
+  ok: "today.fleet.up", unknown: "today.fleet.unmonitored", down: "today.fleet.down",
+  silent: "today.fleet.silent", degraded: "today.fleet.degraded", maintenance: "today.fleet.maintenance",
+} as const satisfies Record<HealthState, string>;
+
+const SQUARE = { success: "bg-success", warning: "bg-warning", danger: "bg-danger", grey: "bg-line-panel" } as const;
+
 /**
- * The page's right rail (320 px, from 1280 px up): the open alerts as grouped, and the onboardings in progress with their
- * steps. The fleet squares of the design are not here: the Today read carries no fleet data, and the page makes no second
- * request for it.
+ * The page's right rail (320 px, from 1280 px up): the fleet (one square per server, only for a person who reads servers),
+ * the open alerts as grouped, and the onboardings in progress with their steps. The fleet comes from the Servers status
+ * page's own read (`fleet`), not from the Today read; while it loads or when it fails the card is not drawn.
  */
-export function TodayRail({ sections, items, now }: { sections: Today["sections"]; items: Item[]; now: Date }) {
+export function TodayRail({ sections, items, now, fleet, figures }: {
+  sections: Today["sections"]; items: Item[]; now: Date; fleet?: FleetStatus; figures?: FleetFigures;
+}) {
   const { t, tc } = useT();
   const alerts = items.filter((item) => item.kind === "alert");
   const onboardings = sections.onboardings?.results ?? [];
-  if (!sections.alerts && !sections.onboardings) return null;
+  const showFleet = fleet !== undefined && figures !== undefined && figures.total > 0;
+  if (!sections.alerts && !sections.onboardings && !showFleet) return null;
   return (
     <RightRail>
+      {showFleet ? (
+        <section aria-labelledby="rail-fleet" className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between">
+            <h2 id="rail-fleet" className="m-0 text-section font-semibold text-t1"><Link to="/servers" className="hover:underline">{t("today.rail.fleet")}</Link></h2>
+            <span className={cn("text-meta", figures.tone === "success" ? "text-success" : figures.tone === "warning" ? "text-warning" : "text-danger")}>
+              <Msg text={tc("today.rail.fleetUp", figures.total)} values={{ ratio: <Num>{figures.up} / {figures.total}</Num> }} />
+            </span>
+          </div>
+          <ul className="m-0 flex list-none flex-wrap gap-[5px] p-0">
+            {stripOf(fleet).map((row) => (
+              <li key={row.id}>
+                <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} title={row.label}
+                  aria-label={t("today.rail.dotLabel", { name: row.label, state: t(STATE_LABEL[row.state]) })}
+                  className={cn("block size-[18px] rounded-[5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", SQUARE[DOT[row.state]])} />
+              </li>
+            ))}
+          </ul>
+          {figures.unmonitored > 0 ? <p className="m-0 text-meta leading-normal text-t3">{tc("today.rail.unmonitored", figures.unmonitored)}</p> : null}
+        </section>
+      ) : null}
       {sections.alerts ? (
         <section aria-labelledby="rail-alerts" className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between">

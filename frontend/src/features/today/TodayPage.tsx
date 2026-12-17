@@ -12,17 +12,20 @@ import { isTypingTarget, useListKeys } from "@/components/ds/useListKeys";
 import { PageHeader } from "@/components/crm/PageHeader";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errorMessages";
+import { serverReaders } from "@/components/layout/navigation";
 import { useAcknowledgeAlertMutation } from "@/features/alerts/alertsApi";
 import { useMe } from "@/features/auth/useMe";
 import { hasPermission } from "@/features/auth/permissions";
 import { crmErrorText, isStale } from "@/features/crm/codes";
 import { useCompleteFollowUpMutation, useRescheduleFollowUpMutation } from "@/features/crm/crmApi";
+import { useGetFleetStatusQuery } from "@/features/status/statusApi";
 import { formatMinor } from "@/features/finance/format";
 import { useT } from "@/i18n";
 import { cairoPlusHour, cairoToday, formatClock, formatLongDay } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
 import { buildItems, type Filter, type Item, listed, type Kind, openedMs, stampOf, totals } from "./model";
+import { fleetFigures } from "./fleet";
 import { TodayRail } from "./TodayRail";
 import { TODAY_REFRESH, useGetTodayQuery } from "./todayApi";
 import { days, duration, emphasised, greetingKey } from "./text";
@@ -82,6 +85,10 @@ export function TodayPage() {
   const navigate = useNavigate();
   const today = useGetTodayQuery(undefined, TODAY_REFRESH);
   const sections = today.currentData?.sections;
+  // the fleet is the Servers status page's own read, only for a person who reads servers; the page never waits for it
+  const readsServers = serverReaders.some((key) => hasPermission(me, key));
+  const fleet = useGetFleetStatusQuery({ state: "", client: "", provider: "" }, { skip: !readsServers, ...TODAY_REFRESH }).currentData;
+  const figures = fleet && fleet.summary.servers > 0 ? fleetFigures(fleet) : undefined;
   const [filter, setFilter] = useState<Filter>("all");
   const [errors, setErrors] = useState<Record<string, string>>({});
   // the rows being written: a row stays busy until the page has read the new version, so a second key never sends a stale one
@@ -250,7 +257,14 @@ export function TodayPage() {
       subline: alerts.count > 0 ? t("today.kpi.alertsOpen", { count: alerts.count }) : t("today.kpi.noAlerts"), tone: alerts.by_severity.critical > 0 ? "danger" : "neutral",
     });
   }
-  if (onboardings) {
+  if (fleet && figures) {
+    // the artboard's fourth figure; a person who does not read servers keeps "In onboarding" there
+    kpis.push({
+      label: t("today.kpi.fleet"), value: `${figures.up} / ${figures.total}`,
+      subline: figures.attention === 0 ? t("today.kpi.fleetOk") : tc("today.kpi.fleetBad", figures.attention),
+      tone: figures.tone === "warning" ? "neutral" : figures.tone,
+    });
+  } else if (onboardings) {
     kpis.push({ label: t("today.kpi.onboardings"), value: onboardings.count, subline: onboardings.results[0] ? <Msg text={t("today.kpi.latest")} values={{ name: <Iso>{onboardings.results[0].client.name}</Iso> }} /> : t("today.kpi.noOnboardings") });
   }
 
@@ -285,7 +299,7 @@ export function TodayPage() {
           {seeAll.map((kind) => <span key={kind}> · <Link to={SEE_ALL[kind].to} className="text-primary hover:underline">{t(SEE_ALL[kind].label)}</Link></span>)}
         </p>
       </section>
-      <TodayRail sections={sections} items={all} now={now} />
+      <TodayRail sections={sections} items={all} now={now} fleet={fleet} figures={figures} />
     </div>
   );
 }

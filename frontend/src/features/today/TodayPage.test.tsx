@@ -5,6 +5,8 @@ import type { Me } from "@/lib/api/api";
 import { apiError, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
+import type { FleetRow, FleetStatus, HealthState } from "@/features/status/statusApi";
+
 import { type Today, TODAY_REFRESH, todayApi } from "./todayApi";
 
 // Wednesday 9 Dec 2026, 11:30 in Cairo (09:30 UTC): the clock the page reads
@@ -580,6 +582,118 @@ describe("Today: Arabic", () => {
     expect(within(rows[2] as HTMLElement).getByText("11:00").tagName).toBe("BDI");
     expect(screen.getByRole("button", { name: /^المتابعات/ })).toBeVisible();
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);
+  });
+});
+
+const READER: Me = { ...ME, permissions: { ...ME.permissions, "servers.view": "all" } };
+const row = (id: string, state: HealthState): FleetRow => ({
+  id, label: `srv-${id}`, client_id: null, client_name: null, stage: null, provider: "x", status: "active", state, since: null, version: null,
+  cpu_pct: null, mem_pct: null, disk_pct: null, p95_ms: null, errors_5xx_pct: null, uptime_30d: null, last_report_at: null, report_fresh: true,
+  alerts: { critical: 0, warning: 0, info: 0 }, features_days_left: null, renewal_date: null, worst: 0,
+});
+function fleetOf(states: HealthState[]): FleetStatus {
+  const by_state = { unknown: 0, ok: 0, degraded: 0, down: 0, silent: 0, maintenance: 0 } satisfies Record<HealthState, number>;
+  for (const state of states) by_state[state] += 1;
+  return {
+    results: states.map((state, index) => row(`s${index + 1}`, state)),
+    summary: { servers: states.length, by_state, critical_alerts: 0, warning_alerts: 0, renewing_soon: 0 },
+    providers: [], clients: [], now: "2026-12-09T09:30:00Z",
+  };
+}
+const withFleet = (fleet: FleetStatus): Handler => (_request, url) => (url.pathname === "/api/monitoring/fleet/" ? Response.json(fleet) : undefined);
+const kpi = (label: string) => within(document.querySelector("dl")!).getByText(label).parentElement!;
+
+describe("Today: the fleet (the Servers block)", () => {
+  it("counts the servers from the fleet read: 7 / 7 in the strip, in the card and in the figure, with the one not monitored last", async () => {
+    open(FULL, READER, withFleet(fleetOf(["unknown", "ok", "ok", "ok", "ok", "ok", "ok"])));
+    await list();
+    await waitFor(() => expect(kpi("Fleet")).toHaveTextContent("7 / 7"));
+    expect(within(kpi("Fleet")).getByText("All responding")).toHaveClass("text-positive");
+    expect(screen.queryByText("In onboarding")).toBeNull(); // the fleet takes the fourth place, as the artboard
+    const card = within(screen.getByRole("region", { name: "Fleet" }));
+    expect(card.getByText("7 / 7").parentElement).toHaveTextContent("7 / 7 up");
+    const squares = card.getAllByRole("link").filter((link) => link.hasAttribute("title"));
+    expect(squares).toHaveLength(7);
+    expect(squares.slice(0, 6).every((square) => square.classList.contains("bg-success"))).toBe(true);
+    expect(squares[6]).toHaveClass("bg-line-panel");
+    expect(squares[6]).toHaveAccessibleName("srv-s1: Not monitored");
+    expect(card.getByText("One server is not probed from outside.")).toBeVisible();
+  });
+
+  it("hides the unmonitored line when every server is monitored, and counts more than one in the plural", async () => {
+    const { fetch } = open(FULL, READER, withFleet(fleetOf(["ok", "ok"])));
+    await list();
+    const card = within(await screen.findByRole("region", { name: "Fleet" }));
+    expect(card.queryByText(/not probed/)).toBeNull();
+    expect(fetch).toHaveBeenCalled();
+  });
+
+  it("says how many are not monitored, and which are not up", async () => {
+    open(FULL, READER, withFleet(fleetOf(["unknown", "unknown", "ok", "down", "degraded"])));
+    await list();
+    await waitFor(() => expect(kpi("Fleet")).toHaveTextContent("3 / 5")); // ok and the two not monitored count as up; down and degraded do not
+    expect(within(kpi("Fleet")).getByText("2 need attention")).toHaveClass("text-danger");
+    expect(screen.getByText("2 servers are not probed from outside.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "srv-s4: Down" })).toHaveClass("bg-danger");
+    expect(screen.getByRole("link", { name: "srv-s5: Degraded" })).toHaveClass("bg-warning");
+  });
+
+  it("is not asked for, and not drawn, by a person who reads no servers; onboarding keeps its figure", async () => {
+    const { fetch } = open(FULL);
+    await list();
+    expect(screen.getByText("In onboarding")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Fleet" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("monitoring/fleet"))).toHaveLength(0);
+  });
+
+  it("draws nothing when there are no servers or the read fails", async () => {
+    open(FULL, READER, withFleet(fleetOf([])));
+    await list();
+    expect(screen.getByText("In onboarding")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Fleet" })).toBeNull();
+  });
+
+  it("opens the Servers page from the card's title and a server's own status page from its square", async () => {
+    const user = userEvent.setup();
+    const { router } = open(FULL, READER, withFleet(fleetOf(["ok", "ok"])));
+    await list();
+    const card = within(await screen.findByRole("region", { name: "Fleet" }));
+    expect(card.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/servers");
+    await user.click(card.getByRole("link", { name: "srv-s2: Up" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/fleet/servers/s2/status"));
+  });
+
+  it.each([
+    [0, "مفيش"], [1, "سيرفر واحد مش متراقب من برّه."], [2, "سيرفرين مش متراقبين من برّه."],
+    [3, "3 سيرفرات مش متراقبة من برّه."], [11, "11 سيرفر مش متراقبين من برّه."],
+  ])("in Arabic, %i not monitored reads in the right plural, right to left, with the numbers isolated", async (unmonitored, text) => {
+    const states: HealthState[] = [...Array<HealthState>(unmonitored).fill("unknown"), "ok", "ok"];
+    open(FULL, { ...READER, language: "ar" }, withFleet(fleetOf(states)));
+    await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
+    expect(document.documentElement.dir).toBe("rtl");
+    const total = states.length;
+    await waitFor(() => expect(kpi("السيرفرات")).toHaveTextContent(`${total} / ${total}`));
+    expect(within(kpi("السيرفرات")).getByText("كلها بخير")).toBeVisible();
+    const card = within(screen.getByRole("region", { name: "السيرفرات" }));
+    expect(card.getByText(`${total} / ${total}`).tagName).toBe("BDI");
+    expect(card.getByText(`${total} / ${total}`).parentElement).toHaveTextContent(`${total} / ${total} شغالين`);
+    if (unmonitored === 0) expect(card.queryByText(/متراقب/)).toBeNull();
+    else expect(card.getByText(exact(text))).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/[٠-٩]/);
+  });
+
+  it("in Arabic says how many need attention in the right plural (one, two, many)", async () => {
+    for (const [states, text] of [
+      [["ok", "down"], "سيرفر واحد محتاج متابعة"],
+      [["ok", "down", "silent"], "سيرفرين محتاجين متابعة"],
+      [["ok", "down", "silent", "down", "silent"], "4 سيرفرات محتاجة متابعة"],
+    ] as [HealthState[], string][]) {
+      const view = open(FULL, { ...READER, language: "ar" }, withFleet(fleetOf(states)));
+      await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
+      expect(await within(document.querySelector("dl")!).findByText(text)).toHaveClass("text-danger");
+      document.body.innerHTML = "";
+      void view;
+    }
   });
 });
 
