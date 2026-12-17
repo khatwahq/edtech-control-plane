@@ -17,7 +17,12 @@ export interface Suspension {
     /** The signer's refusal code (packages/refusals.ts); empty unless refused. */
     refusal: string;
     created_at: string;
+    /** While a suspend is held: when its hold ends (an un-suspend is never held). */
     hold_ends_at: string | null;
+    /** Whether the person reading asked for it (never who did): they cannot approve their own suspend. */
+    requested_by_me: boolean;
+    /** A second Owner approved this hold: the signer signs it at its next run, after checking again. */
+    approved: boolean;
   } | null;
   /** That request's signed file; null until the signer signed it. */
   file: { version: number; state: "signed" | "delivered" | "confirmed" | "superseded" | "failed" } | null;
@@ -34,6 +39,8 @@ export interface Suspension {
   has_set: boolean;
   /** Whether the client's support WhatsApp group link is set (never the link). */
   support_link_set: boolean;
+  /** How long the signer holds a suspend, in minutes (FEATURES_SUSPEND_HOLD_MINUTES, 15 by default). */
+  suspend_hold_minutes: number;
 }
 
 export interface SuspendResult {
@@ -61,7 +68,15 @@ export const suspensionApi = api.injectEndpoints({
         return code === "stale_version" || code === "suspension_waiting" ? ["Suspension", "Clients"] : [];
       },
     }),
+    // A second Owner approves the held suspend now (never the one who asked). The step-up (purpose
+    // features.suspend_approve) is taken first by the button; a stale one is asked for again by the base query.
+    approveSuspension: build.mutation<{ request: { id: string; kind: "suspend"; state: string; approved: boolean } }, { clientId: string; requestId: string }>({
+      query: ({ clientId, requestId }) => ({ url: path(clientId, "suspend/approve"), method: "POST", body: { request: requestId } }),
+      extraOptions: { silent: true },
+      // the state changed whatever the answer (approved, already approved, decided meanwhile): read it again
+      invalidatesTags: ["Suspension", "Signing"],
+    }),
   }),
 });
 
-export const { useGetSuspensionQuery, useChangeSuspensionMutation } = suspensionApi;
+export const { useGetSuspensionQuery, useChangeSuspensionMutation, useApproveSuspensionMutation } = suspensionApi;

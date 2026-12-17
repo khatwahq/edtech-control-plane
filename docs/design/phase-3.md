@@ -398,7 +398,11 @@ everything), controlled per client from the panel.
 
 A suspension is a new signed file whose `enabled` list is the client's current package **plus `suspended_mode`**;
 un-suspending signs a new, higher version without it, so the client gets back exactly its package. It needs
-`clients.suspend`, a written reason and a step-up; all Owners are notified and a Telegram alert is sent.
+`clients.suspend`, a written reason and a step-up; all Owners are notified and a Telegram alert is sent. **Owner,
+17 Dec:** a suspend waits in the signer's hold for 15 minutes (`FEATURES_SUSPEND_HOLD_MINUTES`); during it any Owner may
+cancel it and a **second, different Owner** may approve it now (step-up `features.suspend_approve`, audited), after which
+the signer re-checks that approval and signs at once (design/signer.md §5). An **un-suspend is immediate**: no hold, the
+signer's same re-checks, then the delivery.
 `fleet.Client.status` becomes `suspended` in the same transaction as the signing request; no deploys to a suspended
 client (DATA_MODEL.md, `client_suspended`).
 
@@ -448,13 +452,19 @@ server is outside this design's protection, as everywhere else.
 
 ### 4.4 Timing, failure and audit
 
+- **Timing (owner, 17 Dec):** a suspend is signed after its 15-minute hold, or as soon as a second Owner's approval
+  verifies; an un-suspend is signed at once and the delivery tick sends it like a file released from a hold. The
+  "one at a time" rule still applies to both: a new suspend or un-suspend waits until the signer has decided the last
+  one, which for an un-suspend is its next run (seconds). The client's pending alert says which of the two it waits for.
 - If delivery fails, the client shows **"suspension pending"** with an alert, and the panel retries. It reports a
   suspension as done only on the installer's `installed` result and, once §3.6 (2) exists, the server reporting
   `suspended: true`.
 - Audit: `client.suspended` / `client.unsuspended` (reason, file version, actor), plus §3.7's file events. As built:
   the reason's text is never audited (`reason_given`; the text stays on the signing request and in the Owners'
   notice), and the file version, known only after the signer's hold, is in `features.file_signed` (same request id)
-  and in `client.suspension_confirmed` (request, kind, file version) when every server installed it.
+  and in `client.suspension_confirmed` (request, kind, file version) when every server installed it. A second Owner's
+  early approval is `features.suspend_approved` (approver, requester, request, the hold's start, `reason_given`), and
+  `features.file_signed` then names the approver; one the signer refuses is `features.hold_approval_refused`.
 
 ## 5. One-click deploy of a tagged release (C1)
 

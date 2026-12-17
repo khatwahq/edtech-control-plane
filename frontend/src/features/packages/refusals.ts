@@ -58,6 +58,18 @@ export const REFUSAL_TEXT: Record<string, string> = {
   requester_lacks_permission: "The person who asked no longer holds the permission this request needs (to sign features files, or to suspend clients for a suspend or un-suspend).",
   step_up_not_fresh: "The authenticator code was not fresh when the request was made.",
   no_reason: "No reason was given.",
+  // a held suspension's early approval by a second Owner, re-checked by the signer (dropped: the hold runs to its end)
+  approval_not_suspend: "Only a suspension can be approved early. The approval was dropped; the hold runs to its end.",
+  approval_other_hold: "The approval was given for an earlier hold of this request. It was dropped; the hold runs to its end.",
+  approver_inactive: "The Owner who approved is no longer active. The approval was dropped; the hold runs to its end.",
+  approver_not_enrolled: "The Owner who approved has no authenticator set up any more. The approval was dropped; the hold runs to its end.",
+  approver_not_owner: "The person who approved is not an Owner. The approval was dropped; the hold runs to its end.",
+  approver_lacks_permission: "The Owner who approved no longer holds the permission to suspend clients. The approval was dropped; the hold runs to its end.",
+  approver_is_requester: "The approval was made by the person who asked for the suspension. It was dropped; the hold runs to its end.",
+  approval_step_up_not_fresh: "The approver's authenticator code was not fresh when they approved. The approval was dropped; the hold runs to its end.",
+  approval_outside_hold: "The approval was not given during this hold. It was dropped; the hold runs to its end.",
+  approval_step_up_not_recorded: "The audit log holds no confirmation with the approver's authenticator for this approval. It was dropped; the hold runs to its end.",
+  approval_not_recorded: "The audit log holds no record of this approval. It was dropped; the hold runs to its end.",
   // the client
   client_archived: "The client is archived.",
   client_on_hold: "The client is on hold: only a suspend or un-suspend can be signed for it now.",

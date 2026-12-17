@@ -77,16 +77,18 @@ def act(actor, clock, client, action="suspend", version=None):
 
 
 def after_hold(monkeypatch, req) -> FeatureFile:
-    """The signer holds every suspend and un-suspend (design/signer.md §5); its own clock moves past the hour."""
-    assert signer.sign(req.pk) == "held"
-    real = timezone.now
+    """The signer holds a suspend for its 15 minutes (design/signer.md §5; owner, 17 Dec): its own clock moves past
+    them. An un-suspend is not held: it is signed at once."""
+    if req.kind != "unsuspend":
+        assert signer.sign(req.pk) == "held"
+        real = timezone.now
 
-    class Later:
-        @staticmethod
-        def now():
-            return real() + timedelta(minutes=61)
+        class Later:
+            @staticmethod
+            def now():
+                return real() + timedelta(minutes=16)
 
-    monkeypatch.setattr(signer, "timezone", Later)
+        monkeypatch.setattr(signer, "timezone", Later)
     assert signer.sign(req.pk) == "signed"
     monkeypatch.setattr(signer, "timezone", timezone)
     return FeatureFile.objects.get(request=req)  # guard: unscoped-ok: test

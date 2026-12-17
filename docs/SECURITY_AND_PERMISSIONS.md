@@ -1037,12 +1037,13 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
 only**, **dangerous** (the 24 h grant wait, decision 32 B; losing it ends the holder's sessions), separate from
 `features.manage`, so one person can prepare packages and another sign them. Owners hold it through the system role.
 Two step-up purposes: **`features.sign`** (each signing request) and **`features.hold_cancel`** (an Owner cancelling a
-request). No screen in that PR: the sign action, the held requests and cancel came with the screens PR (§6.2m).
+request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner approving a held suspend now). No screen in that PR: the sign action, the held requests and cancel came with the screens PR (§6.2m).
 
 | Action | Who | Server checks |
 | --- | --- | --- |
 | ask for a signing (`POST /api/clients/<id>/features/sign/`) | `features.sign` **and** a client reader, + step-up `features.sign` | the client's chosen package exists and its version is named (428 `version_required`, 409 `stale_version`, 409 `no_chosen_package`); a written reason; not an archived client (409); the set still valid against the catalog (400). Writes a `SigningRequest` with the step-up's time and session, queues `features.sign(<id>)` on the `sign` queue (the id only), answers 202 |
-| cancel a request that waits or is held (`POST /api/features/requests/<id>/cancel/`) | **Owner** + step-up `features.hold_cancel` | not decided yet (409 `not_cancellable`); takes the client's lock first, as the signer does, so a cancel and a signing never cross |
+| cancel a request that waits or is held (`POST /api/features/requests/<id>/cancel/`) | **Owner** + step-up `features.hold_cancel` | not decided yet (409 `not_cancellable`); takes the client's lock first, as the signer does, so a cancel and a signing never cross. A cancelled suspend or un-suspend is told to every Owner (in-app, email and Telegram: the client, who cancelled, when; never a reason; owner, 17 Dec 12:29) |
+| approve a held suspend now (`POST /api/clients/<id>/suspend/approve/`, body `{request, reason?}`; owner, 17 Dec) | **Owner** with `clients.suspend` and a client reader, **not the requester**, + step-up `features.suspend_approve` | 403 `owner_required`, `self_approval` (ids, never emails); 409 `not_approvable` unless the named request is the client's suspend in its hold, 409 `already_approved` once per hold. Takes the client's lock first (as the signer and a cancel do). Records the approver, the time, the step-up's time and a copy of the hold's seal on the request; audits `features.suspend_approved`; tells every Owner; queues the signer. **The signer re-checks it all** (design/signer.md §5) before signing early |
 | read requests and files (`GET /api/clients/<id>/features/requests/`, `…/files/`, `/api/features/requests/<id>/`) | `features.manage` or `features.sign`, **and** a client reader | never a file's bytes (decision 22) |
 | generate, show, retire a key; add the owner's old public key verify-only (`features_key`) | Owner host command, in the `signer` container | never an API. Prints public keys and fingerprints only |
 | put clients on hold (`features_hold --all` after a restore, or one slug) | Owner host command | no release yet (it needs 3h's health read) |
@@ -1056,12 +1057,19 @@ request). No screen in that PR: the sign action, the held requests and cancel ca
   renewals; the envelope is at most 65 536 bytes. Refusal codes are stable (`requester_lacks_permission`,
   `step_up_not_fresh`, `file_pending`, `suspended_mode_mismatch`, …).
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
-  rotation. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest
+  rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
+  suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest
   confirmed file, verified again (an `external` verify-only key covers files signed by the owner's old key), else none.
   The hold is `FEATURES_HOLD_MINUTES` (60; production refuses less than 60) from `hold_started_at`, which only the
   signer writes, with a MAC under a key derived from `SIGN_KEK` (`hold_seal`): `web` has no `SIGN_KEK`, so a hold
-  start it writes is not accepted and the hold starts again. No early release. A re-check that fails after the hold
-  refuses.
+  start it writes is not accepted and the hold starts again. No early release, except a suspend's: a second Owner's
+  approval (above), which the signer accepts only after re-checking, under its locks, that the request is a suspend in
+  the exact hold it sealed (the approval names that seal; a new hold clears it), that the approver is an active,
+  enrolled Owner holding `clients.suspend` and not the requester, that the approval came within `STEP_UP_SECONDS` of
+  the approver's step-up during this hold, and that the append-only audit log holds that step-up (`auth.step_up`,
+  purpose `features.suspend_approve`) and the approval (`features.suspend_approved`, this request, this hold's start).
+  An approval that fails is dropped with `features.hold_approval_refused` (critical alert) and the hold runs to its
+  end. A re-check that fails after the hold refuses.
 - **The key** (`features.SigningKey`): Ed25519, born in the signer (`features_key generate`), the 32-byte private key
   encrypted with AES-256-GCM under `SIGN_KEK` (12-byte nonce; AAD `features_signingkey|<row id>|features-signing-key`).
   States `active` (the only one used to sign), `next`, `retired`, `revoked`, `external` (verify-only, no private part).
@@ -1073,8 +1081,9 @@ request). No screen in that PR: the sign action, the held requests and cancel ca
   A leak test checks that the private key and `SIGN_KEK` appear in no output, log, audit entry, outbox row, Celery
   argument or result, exception or database column other than the encrypted one.
 - **Audit** (the signer writes `features.SignEvent` rows; `worker` chains them, as for `fleet.SshEvent`):
-  `features.sign_requested` and `features.sign_cancelled` (web), `features.file_signed`, `features.sign_refused` (with
-  the refusal code), `features.hold_started`, `features.client_hold_set`, `features.key_generated`,
+  `features.sign_requested`, `features.sign_cancelled` and `features.suspend_approved` (web), `features.file_signed`
+  (with `approver_id` when a suspend was signed early on an approval), `features.sign_refused` (with the refusal code),
+  `features.hold_approval_refused`, `features.hold_started`, `features.client_hold_set`, `features.key_generated`,
   `features.key_retired`, `features.key_external_added`. Ids, versions, key lists, fingerprints and the file's sha256;
   never a signature, a private key, a whole file or a reason's text. The hold notice (the critical alert
   `features.hold`, and the Owners' in-app notice and email) names the client, the change, the requester and the reason.
@@ -1114,8 +1123,10 @@ no route returns a file's bytes (decision 22). The UI only hides; the server dec
 | "Sign features file" | shown to holders of `features.sign` only, for a client not archived | §6.2l's sign route, step-up `features.sign` |
 | read the chosen set to sign (`GET /api/clients/<id>/features/sign/`) | `features.sign` **and** a client reader | the same answer as the Package tab's (the chosen set with its package, version and features, and also the reason it was chosen and `chosen_at`), so a holder of `features.sign` without `features.manage` sees what it signs and the version the request names. `ChosenPackage` may now be listed with `features.sign` (only here and in the sign route's 409 answer, which before this gave such a holder version 0) |
 | "Cancel" on a held request | shown to Owners only, after a confirm dialog | §6.2l's cancel route, step-up `features.hold_cancel` |
+| "Approve now" on a held suspend (the client's pending note; owner, 17 Dec) | shown to Owners who did not ask for it; the requester is told "Another Owner must approve it". A fresh code first, then a confirm | §6.2l's approve route, step-up `features.suspend_approve`; the client's suspension read says only `requested_by_me` and `approved`, never who asked |
 
-Two read-only fields on a request: `hold_ends_at` (while held: `hold_started_at` + `FEATURES_HOLD_MINUTES`) and
+Read-only fields on a request: `hold_ends_at` (while held: `hold_started_at` + its kind's length, 15 minutes for a
+suspend, else `FEATURES_HOLD_MINUTES`), `approved_by` and `approved_at` (a suspend's standing early approval) and
 `removed` (what the hold removes, as the signer told the Owners in its `features.hold_started` event). A file adds
 `package_name`. Never the hold's seal or the step-up session.
 

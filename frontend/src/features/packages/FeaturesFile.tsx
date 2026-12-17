@@ -216,10 +216,18 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
             <dt className="text-gray-600">Reason</dt>
             <dd className="min-w-0 whitespace-pre-wrap break-words">{row.reason || "—"}</dd>
           </dl>
-          <p>
-            The hold always runs its full time; then the signer checks everything again and signs. Any Owner may
-            cancel it.
-          </p>
+          {row.kind === "suspend" ? (
+            <p>
+              {row.approved_by
+                ? `Approved by ${row.approved_by}: the signer checks everything again and signs it now.`
+                : "When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details."}
+            </p>
+          ) : (
+            <p>
+              The hold always runs its full time; then the signer checks everything again and signs. Any Owner may
+              cancel it.
+            </p>
+          )}
         </div>
       </div>
       {owner && (
@@ -352,7 +360,7 @@ const TRIGGER_LABELS: Record<Delivery["trigger"], string> = {
   manual: "Sent by a person",
   renewal: "Sent by the renewal",
   renewal_retry: "Sent again by the renewal",
-  hold_release: "Sent when its hold ended",
+  hold_release: "Sent automatically once signed",
   suspension_retry: "Sent again until the suspension is done",
   first_deploy: "Sent with the server's first deploy",
 };

@@ -146,6 +146,10 @@ def test_web_starts_without_sign_kek_and_the_hold_has_a_floor():
     assert result.stdout.strip().startswith("False")
     result = _web(FEATURES_HOLD_MINUTES="5")
     assert result.returncode != 0 and "FEATURES_HOLD_MINUTES must be from 60 to 1440" in result.stderr
+    # the suspend hold (owner, 17 Dec): 15 minutes by default, never less in production
+    result = _web(FEATURES_SUSPEND_HOLD_MINUTES="5")
+    assert result.returncode != 0 and "FEATURES_SUSPEND_HOLD_MINUTES must be from 15 to 1440" in result.stderr
+    assert _web(FEATURES_SUSPEND_HOLD_MINUTES="15").returncode == 0
 
 
 def test_only_the_signers_tasks_go_to_the_sign_queue():
@@ -192,6 +196,7 @@ def test_only_the_signer_gets_sign_kek_in_production():
         "PANEL_SERVICE",
         "SIGN_KEK",
         "FEATURES_HOLD_MINUTES",
+        "FEATURES_SUSPEND_HOLD_MINUTES",
     }
     assert signer["POSTGRES_USER"] == "${POSTGRES_APP_USER:-control_plane_app}"  # the runtime role, DML only
     block = _service(compose, "signer")
@@ -251,8 +256,20 @@ def test_generate_secrets_makes_a_sign_kek_unlike_the_other_keks(deploy):
         (lambda v: v.update(SIGN_KEK=v["DATA_KEK"]), "SIGN_KEK must differ from DATA_KEK and SSH_KEK"),
         (lambda v: v.update(SIGN_KEK=v["SSH_KEK"]), "SIGN_KEK must differ from DATA_KEK and SSH_KEK"),
         (lambda v: v.update(FEATURES_HOLD_MINUTES="10"), "FEATURES_HOLD_MINUTES must be a number of minutes"),
+        (
+            lambda v: v.update(FEATURES_SUSPEND_HOLD_MINUTES="10"),
+            "FEATURES_SUSPEND_HOLD_MINUTES must be a number of minutes",
+        ),
     ],
-    ids=["missing", "empty", "malformed", "same-as-data-kek", "same-as-ssh-kek", "hold-too-short"],
+    ids=[
+        "missing",
+        "empty",
+        "malformed",
+        "same-as-data-kek",
+        "same-as-ssh-kek",
+        "hold-too-short",
+        "suspend-hold-too-short",
+    ],
 )
 def test_check_env_requires_a_separate_sign_kek_without_printing_it(deploy, change, reason):
     values = valid_env()
