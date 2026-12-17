@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
 
+import { Iso } from "./Iso";
 import { ToastCard } from "./Toast";
 
 /** What the toast needs to know about a follow-up. */
@@ -48,8 +49,8 @@ export function ReminderToastCard({ followUp, handlers, dismiss }: { followUp: R
       status="danger"
       eyebrow={t(followUp.due_time ? "reminder.dueNow" : "reminder.dueToday")}
       time={followUp.due_time ? followUp.due_time.slice(0, 5) : undefined}
-      title={followUp.title}
-      meta={followUp.prospect_name}
+      title={<Iso>{followUp.title}</Iso>}
+      meta={<Iso>{followUp.prospect_name}</Iso>}
       actions={(
         <>
           <Button disabled={busy} onClick={() => void run(handlers.onDone)}>{t("reminder.done")}</Button>

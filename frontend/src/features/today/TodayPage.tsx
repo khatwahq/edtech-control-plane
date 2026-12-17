@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, useCallback, useEffect, useReducer, useRef, u
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { Iso, Msg } from "@/components/ds/Iso";
 import { Kbd } from "@/components/ds/Kbd";
 import { KpiStrip, type Kpi } from "@/components/ds/KpiStrip";
 import { ListRow, ListRows } from "@/components/ds/ListRow";
@@ -24,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { buildItems, type Filter, type Item, listed, type Kind, openedMs, stampOf, totals } from "./model";
 import { TodayRail } from "./TodayRail";
 import { TODAY_REFRESH, useGetTodayQuery } from "./todayApi";
-import { days, duration, emphasised, greetingKey, isolate } from "./text";
+import { days, duration, emphasised, greetingKey } from "./text";
 
 const FILTERS = [
   { key: "all", label: "today.filter.all" },
@@ -181,7 +182,7 @@ export function TodayPage() {
 
   const lead = sections && total === 0 ? t("today.leadNone") : tc("today.lead", total);
   const header = (
-    <PageHeader level={1} className="mb-0" eyebrow={formatLongDay(cairoToday(now), language)} title={t(greetingKey(hour), { name: isolate(name, language) })}
+    <PageHeader level={1} className="mb-0" eyebrow={formatLongDay(cairoToday(now), language)} title={<Msg text={t(greetingKey(hour))} values={{ name: <Iso>{name}</Iso> }} />}
       subtitle={sections ? emphasised(lead).map((part, index) => (part.strong ? <span key={index} className="font-medium text-t1">{part.text}</span> : <span key={index}>{part.text}</span>)) : undefined}
       actions={canLeads || canOnboard ? (
         <>
@@ -250,7 +251,7 @@ export function TodayPage() {
     });
   }
   if (onboardings) {
-    kpis.push({ label: t("today.kpi.onboardings"), value: onboardings.count, subline: onboardings.results[0] ? t("today.kpi.latest", { name: isolate(onboardings.results[0].client.name, language) }) : t("today.kpi.noOnboardings") });
+    kpis.push({ label: t("today.kpi.onboardings"), value: onboardings.count, subline: onboardings.results[0] ? <Msg text={t("today.kpi.latest")} values={{ name: <Iso>{onboardings.results[0].client.name}</Iso> }} /> : t("today.kpi.noOnboardings") });
   }
 
   const hidden = Object.entries(count).reduce((sum, [kind, value]) => (filter === "all" || filter === kind ? sum + Math.max(0, (value ?? 0) - rows[kind as Kind]) : sum), 0);
@@ -299,28 +300,28 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
   props: ReturnType<ReturnType<typeof useListKeys>["rowProps"]>;
   now: Date;
 }) {
-  const { t, tc, language } = useT();
+  const { t, tc } = useT();
   let title: ReactNode;
   let meta: ReactNode;
   if (item.kind === "followUp") {
-    title = item.row.title;
+    title = <Iso>{item.row.title}</Iso>;
     const when = item.row.status === "overdue"
       ? t("today.meta.overdueBy", { dur: item.overdueDays > 0 ? days(tc, item.overdueDays) : duration(tc, item.overdueMs) })
       : t("today.meta.dueToday");
-    meta = <Joined parts={[item.row.prospect_name, when]} />;
+    meta = <Joined parts={[<Iso>{item.row.prospect_name}</Iso>, when]} />;
   } else if (item.kind === "money") {
     const { row } = item;
     title = <>{t("today.invoice")} <Num>{row.number ?? "—"}</Num></>;
     meta = <Joined parts={[
-      row.client.name,
+      <Iso>{row.client.name}</Iso>,
       row.total_minor === null ? t("today.invoice.hidden") : <Num>{formatMinor(row.total_minor, row.currency)}</Num>,
       t("today.meta.overdueBy", { dur: days(tc, row.days_overdue) }),
     ]} />;
   } else if (item.kind === "alert") {
-    title = item.rows.length > 1 ? <>{item.rows[0]!.text} <Num className="font-normal text-t3">×{item.rows.length}</Num></> : item.rows[0]!.text;
+    title = item.rows.length > 1 ? <><Iso>{item.rows[0]!.text}</Iso> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : <Iso>{item.rows[0]!.text}</Iso>;
     meta = t("today.meta.opened", { dur: duration(tc, now.getTime() - openedMs(item.rows)) });
   } else {
-    title = t("today.onboarding.waiting", { client: isolate(item.row.client.name, language), step: isolate(item.row.current_step, language) });
+    title = <Msg text={t("today.onboarding.waiting")} values={{ client: <Iso>{item.row.client.name}</Iso>, step: <Iso>{item.row.current_step}</Iso> }} />;
     meta = <Joined parts={[
       t("today.meta.steps", { done: item.row.steps_done, total: item.row.steps_total }),
       t("today.meta.saved", { dur: duration(tc, now.getTime() - Date.parse(item.row.updated_at)) }),
@@ -337,7 +338,7 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
       statusLabel={t(STATUS_LABEL[item.status])}
       tag={t(TAG[item.kind])}
       title={title}
-      meta={error ? <span role="alert" className="text-danger">{error}</span> : meta}
+      meta={error ? <span role="alert" className="text-danger"><Iso>{error}</Iso></span> : meta}
       onOpen={() => onRun("open")}
       actions={actions.map((action) => {
         const label = action === "open" && item.kind === "onboarding" ? t("today.action.continue") : t(LABEL[action]);

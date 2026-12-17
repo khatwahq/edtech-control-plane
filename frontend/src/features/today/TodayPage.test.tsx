@@ -75,7 +75,10 @@ function open(today: Today | Response, me: Me = ME, extra?: Handler) {
 
 const todayReads = (fetch: Parameters<typeof requestsOf>[0]) => requestsOf(fetch).filter((line) => line === "GET /api/today/");
 const list = async () => within(await screen.findByRole("list", { name: "Things that need you" }));
-const rowOf = async (text: string) => within((await list()).getByText(text).closest<HTMLElement>("[role=listitem]")!);
+// a sentence with a value in it (a name in its own <bdi>) is several elements: match the innermost one whose text is all of it
+const exact = (text: string) => (_content: string, element: Element | null) =>
+  element !== null && element.textContent === text && !Array.from(element.children).some((child) => child.textContent === text);
+const rowOf = async (text: string) => within((await list()).getByText(exact(text)).closest<HTMLElement>("[role=listitem]")!);
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
@@ -103,7 +106,7 @@ describe("Today: the header and the figures", () => {
     expect(strip.getByText("Critical alerts").parentElement).toHaveTextContent("1");
     expect(strip.getByText("4 open")).toHaveClass("text-danger");
     expect(strip.getByText("In onboarding").parentElement).toHaveTextContent("1");
-    expect(strip.getByText("Latest: Client C")).toBeVisible();
+    expect(strip.getByText(exact("Latest: Client C"))).toBeVisible();
   });
 
   it("shows only the figures and rows the server sent: a seller sees follow-ups alone", async () => {
@@ -143,11 +146,11 @@ describe("Today: one prioritised list", () => {
     expect(call.getByText("11:00")).toBeVisible();
     expect(call.getByRole("img", { name: "Urgent" })).toBeVisible();
     expect(call.getByText("Follow-up")).toBeVisible();
-    expect(call.getByText("Sample Prospect 1 · 30 min overdue")).toBeVisible();
+    expect(call.getByText(exact("Sample Prospect 1 · 30 min overdue"))).toBeVisible();
     const old = await rowOf("Confirm the venue");
     expect(old.getByText("07/12")).toBeVisible();
-    expect(old.getByText("Sample Prospect 3 · 2 days overdue")).toBeVisible();
-    expect((await rowOf("Send the price list")).getByText("Sample Prospect 2 · Due today")).toBeVisible();
+    expect(old.getByText(exact("Sample Prospect 3 · 2 days overdue"))).toBeVisible();
+    expect((await rowOf("Send the price list")).getByText(exact("Sample Prospect 2 · Due today"))).toBeVisible();
     const alert = await rowOf("Server web-1 is down.");
     expect(alert.getByText("10:00")).toBeVisible(); // 08:00 UTC is 10:00 in Cairo
     expect(alert.getByText("Opened 1 h ago")).toBeVisible();
@@ -332,7 +335,7 @@ describe("Today: actions use the existing endpoints and reload the page", () => 
   it("clicking a row opens where it is handled", async () => {
     const user = userEvent.setup();
     const { router } = open(FULL);
-    await user.click(await screen.findByText("Client C is waiting on Brand"));
+    await user.click(await screen.findByText(exact("Client C is waiting on Brand")));
     await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding/o1"));
   });
 });
@@ -524,6 +527,21 @@ describe("Today: the keyboard", () => {
     });
   });
 
+  it("in Arabic an English alert title is its own isolated run laid out by its own letters, so its full stop stays at its end", async () => {
+    open(FULL, { ...ME, language: "ar" });
+    const rows = within(await screen.findByRole("list", { name: "الأمور التي بانتظارك" }));
+    const title = rows.getByText("Server web-1 is down.");
+    expect(title.tagName).toBe("BDI");
+    expect(title).toHaveAttribute("dir", "auto");
+    expect(title).not.toHaveClass("font-mono");
+    // the rail's copy, the greeting's name and a client's name are runs of their own as well
+    const railTitle = screen.getAllByText("Server web-1 is down.").find((element) => element !== title)!;
+    expect(railTitle.tagName).toBe("BDI");
+    expect(railTitle).toHaveAttribute("dir", "auto");
+    expect(screen.getByRole("heading", { level: 1 }).querySelector("bdi")).toHaveAttribute("dir", "auto");
+    expect(rows.getByText("Sample Prospect 1", { selector: "bdi" })).toHaveAttribute("dir", "auto");
+  });
+
   it("the rail says an alert group opened when its earliest alert did, as the list does, and isolates the client name", async () => {
     const group = [
       { ...ALERT, id: "g1", severity: "warning" as const, text: "Disk is filling up.", opened_at: "2026-12-09T08:00:00Z", version: 1 },
@@ -558,7 +576,7 @@ describe("Today: Arabic", () => {
     expect(screen.getByText("16 أمرًا")).toBeVisible();
     const rows = (await screen.findByRole("list", { name: "الأمور التي بانتظارك" })).querySelectorAll("[role=listitem]");
     expect(rows).toHaveLength(9);
-    expect(within(rows[2] as HTMLElement).getByText("Sample Prospect 1 · متأخرة منذ 30 دقيقة")).toBeVisible();
+    expect(within(rows[2] as HTMLElement).getByText(exact("Sample Prospect 1 · متأخرة منذ 30 دقيقة"))).toBeVisible();
     expect(within(rows[2] as HTMLElement).getByText("11:00").tagName).toBe("BDI");
     expect(screen.getByRole("button", { name: /^المتابعات/ })).toBeVisible();
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);

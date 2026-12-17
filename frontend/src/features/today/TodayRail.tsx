@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { Dot } from "@/components/ds/Dot";
+import { Iso } from "@/components/ds/Iso";
 import { Num } from "@/components/ds/Num";
 import { SegmentedProgress } from "@/components/ds/SegmentedProgress";
 import { RightRail } from "@/components/layout/RightRail";
@@ -33,7 +34,7 @@ export function TodayRail({ sections, items, now }: { sections: Today["sections"
               <Dot status={item.status} className="mt-1.5" />
               <div className="min-w-0">
                 <div className="text-section font-medium text-t1">
-                  <span className="[unicode-bidi:isolate]">{item.rows[0]!.text}</span>{item.rows.length > 1 ? <> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : null}
+                  <Iso>{item.rows[0]!.text}</Iso>{item.rows.length > 1 ? <> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : null}
                 </div>
                 <div className="mt-0.5 text-xs text-t3">{t("today.meta.opened", { dur: duration(tc, now.getTime() - openedMs(item.rows)) })}</div>
               </div>
@@ -47,8 +48,7 @@ export function TodayRail({ sections, items, now }: { sections: Today["sections"
           {onboardings.map((row) => (
             <Link key={row.id} to={`/onboarding/${encodeURIComponent(row.id)}`} className="block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <div className="flex justify-between gap-2 text-section">
-                {/* <bdi> isolates a Latin name inside Arabic text; font-sans because the global bdi rule is the mono face of numbers */}
-                <bdi className="min-w-0 truncate font-sans font-medium text-t1">{row.client.name}</bdi>
+                <span className="min-w-0 truncate font-medium text-t1"><Iso>{row.client.name}</Iso></span>
                 <Num className="text-xs text-t3">{row.steps_done}/{row.steps_total}</Num>
               </div>
               <SegmentedProgress className="mt-2" value={row.steps_done} total={row.steps_total} label={t("sheet.progressLabel", { done: row.steps_done, total: row.steps_total })} />
