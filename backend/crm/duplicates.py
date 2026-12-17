@@ -21,8 +21,8 @@ or a number edited in the database.
 - ``delete``: the chosen leads go to Deleted, restorable; if fewer than two remain the case closes as ``deleted`` and
   the remaining lead returns to the work lists.
 
-Lock order as ``crm.services``: the actor's row, the case row, the leads by ascending id, their follow-ups, the session,
-the audit events.
+Lock order as ``crm.services``: the actor's row (and, for a reassignment, the new owner's), the case row, the leads by
+ascending id, their follow-ups, the session, the audit events.
 """
 
 from __future__ import annotations
@@ -75,9 +75,14 @@ def scan(actor, *, request=None) -> dict:
             .order_by("created_at", "id")
         )
         groups: dict[str, dict] = defaultdict(dict)
-        for pk, created, phone, whatsapp in pool.values_list("pk", "created_at", "phone_digest", "whatsapp_digest"):
+        waiting_in: dict = {}  # lead -> the case it waits in: a lead waits in ONE case, whatever numbers it holds
+        for pk, created, phone, whatsapp, case_id in pool.values_list(
+            "pk", "created_at", "phone_digest", "whatsapp_digest", "duplicate_case_id"
+        ):
             for digest in {phone, whatsapp} - {""}:
                 groups[digest][pk] = created
+            if case_id is not None:
+                waiting_in[pk] = case_id
         opened = joined = 0
         decided: list[tuple[str, set]] = []  # (number, the leads of a case already decided)
         for digest, member in (
@@ -86,23 +91,30 @@ def scan(actor, *, request=None) -> dict:
             .values_list("phone_digest", "members")
         ):
             decided.append((digest, {member}))
-        for digest, members in groups.items():
+        # A lead that holds two numbers (phone and WhatsApp) can sit in two groups. It waits in the FIRST case that
+        # takes it (the groups go in a fixed order, and a lead already waiting somewhere keeps that case), so a second
+        # scan changes nothing: before, it moved from one case to the other on every scan.
+        for digest in sorted(groups):
+            members = groups[digest]
             if len(members) < 2:
                 continue
             ids = sorted(members, key=lambda pk: (members[pk], str(pk)))
             case = cases(actor).select_for_update(no_key=True).filter(phone_digest=digest, status="open").first()
             created = case is None
+            primary_id = ids[0] if case is None else case.primary_id
+            candidates = [pk for pk in ids if pk != primary_id and pk not in waiting_in]
             if case is None:
                 known = {pk for done, group in decided if constant_time_equals(done, digest) for pk in group}
-                if set(ids) <= known:
-                    continue  # decided before, nobody new
-                case = DuplicateCase.objects.create(phone_digest=digest, primary_id=ids[0])
+                if set(ids) <= known or not candidates:
+                    continue  # decided before, nobody new; or every other lead waits in another case already
+                case = DuplicateCase.objects.create(phone_digest=digest, primary_id=primary_id)
             rows = services._lock(ids)
-            waiting = [rows[pk] for pk in ids if pk != case.primary_id and rows[pk].duplicate_case_id != case.pk]
+            waiting = [rows[pk] for pk in candidates if rows[pk].duplicate_case_id is None]
             for prospect in waiting:
                 prospect.duplicate_case = case
                 prospect.version += 1
                 prospect.save(update_fields=["duplicate_case", "version", "updated_at"])
+                waiting_in[prospect.pk] = case.pk
             case.members.add(*ids)
             if waiting:
                 joined += len(waiting)
@@ -146,8 +158,11 @@ def resolve(
 ) -> DuplicateCase:
     if resolution not in RESOLUTIONS:
         raise ValidationError({"resolution": [f"One of {', '.join(RESOLUTIONS)}."]})
+    target = services._assignee(assignee_id) if resolution == "reassign" and assignee_id is not None else None
     with transaction.atomic(), audit.batch():
-        actor, permissions = rbac.lock_actor(actor)
+        # step 1 as every crm assignment: the new owner's account row is taken with the actor's, BEFORE the case and the
+        # leads (it used to be taken inside ``assign``, after them: the reverse of the global order)
+        actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])
         _require(permissions)
         case = cases(actor).select_for_update(no_key=True).filter(pk=case_id).first()
         if case is None:
