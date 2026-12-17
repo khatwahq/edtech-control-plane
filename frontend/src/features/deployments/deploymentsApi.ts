@@ -134,6 +134,11 @@ export const deploymentsApi = api.injectEndpoints({
       query: (deploymentId) => ({ url: `${deploymentPath(deploymentId)}cancel/`, method: "POST", body: {} }),
       ...write,
     }),
+    /** FINDING-10: an Owner runs a needs_human deployment's release again (the slug typed, step-up deploy.confirm). */
+    rerunDeployment: build.mutation<Deployment, { id: string; confirm: string }>({
+      query: ({ id: deploymentId, confirm }) => ({ url: `${deploymentPath(deploymentId)}rerun/`, method: "POST", body: { confirm } }),
+      ...write,
+    }),
     reconcileDeployment: build.mutation<Deployment, string>({
       query: (deploymentId) => ({ url: `${deploymentPath(deploymentId)}reconcile/`, method: "POST", body: {} }),
       ...write,
@@ -150,4 +155,5 @@ export const {
   useRunDeploymentMutation,
   useCancelDeploymentMutation,
   useReconcileDeploymentMutation,
+  useRerunDeploymentMutation,
 } = deploymentsApi;

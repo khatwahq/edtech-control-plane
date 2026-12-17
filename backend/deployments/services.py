@@ -24,6 +24,17 @@ stable over 3 reports after the run, never assumed (``reconciled``); ``unknown``
 run becomes ``needs_human`` with a critical alert. A human may also ask for a reconcile re-run (``reconcile``): a new
 deployment of kind ``reconcile`` that dry-runs first and runs only if that reports ``recover`` or ``unchanged``.
 
+**Run the deploy again** (FINDING-10, ``rerun``): a deployment left ``needs_human`` (exit 21 on a server with no agent:
+nothing reports a version, and a reconcile's dry-run finds nothing to finish, so it closes) may be run again by an
+Owner (the client's slug typed, step-up ``deploy.confirm``). It is a deployment of kind ``reconcile`` that skips the
+dry-run (``dry_run_result`` ``rerun``): queued at once, with the same release, through the same ssh-worker run
+(``remote.deploy_jobs.run``: the same ``deploy <tag>`` command and the same signed frame on stdin, a new pull password
+revoked in ``finally``). Its claim re-checks the Owner (still an Owner, the session live, the reconcile checks). A run
+that ended in a known state (``SUCCESS_STATES``) settles the original ``reconciled`` / ``rerun_<state>`` and verifies
+as usual; any other end leaves the original ``needs_human`` with the re-run's exit code and result, and the re-run
+row itself ends (``closed`` when it was unclear too), so only the original stays open. One active re-run or
+reconcile per original (the unique index): two clicks give one run.
+
 **The pull password** (decision 34): the ssh-worker records ``pull_access_revoked`` (True: revoke confirmed; False:
 not confirmed, a critical ``deploy.pull_password_not_revoked`` alert per deployment). A run that ends with no result
 (hard-killed: its ``finally`` never ran) is recorded False by the tick with the same alert, because nobody knows whether
@@ -97,6 +108,7 @@ from .models import DeployEvent, DeployJob, Deployment, DeploymentStep, FeatureD
 logger = logging.getLogger(__name__)
 
 PURPOSE_REQUEST, PURPOSE_CONFIRM, PURPOSE_RECONCILE = "deploy.request", "deploy.confirm", "deploy.reconcile"
+RERUN = "rerun"  # FINDING-10: the dry_run_result of a "Run the deploy again" row: it had no dry-run, on purpose
 PURPOSE_FIRST_GATED = "deploy.first_gated"  # GAP 11b: an Owner's first deploy of a fresh server with its features file
 CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirmation expires 30 min after the dry-run
 RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
@@ -403,6 +415,51 @@ def cancel(actor, deployment: Deployment, *, request=None) -> Deployment:
     return row
 
 
+def is_rerun(row: Deployment) -> bool:
+    """FINDING-10: a "Run the deploy again" row (a reconcile that never dry-ran, marked ``rerun``)."""
+    return row.kind == Deployment.Kind.RECONCILE and row.dry_run_at is None and row.dry_run_result in (RERUN,)
+
+
+@_audited("deployment.rerun_requested")
+def rerun(actor, deployment: Deployment, *, confirm_slug: str, request=None) -> Deployment:
+    """FINDING-10, "Run the deploy again": an Owner runs a ``needs_human`` deployment's release again on its server,
+    through the same deploy path (no dry-run: a reconcile's dry-run cannot tell anything after exit 21). The client's
+    slug typed, step-up ``deploy.confirm``. Returns the new row (``queued``)."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        if not rbac.is_owner(actor):
+            raise Forbidden("Only an Owner may run a deployment again.", "owner_required")
+        _require_readers(permissions)
+        _lock_client(deployment.client_id)
+        original = _lock(deployment.pk)
+        if original is None or original.state != S.NEEDS_HUMAN:
+            raise Conflict("Only a deployment that needs a person can be run again.", "wrong_state")
+        if (confirm_slug or "").strip() not in (original.client.slug,):
+            raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
+        prechecks.check_reconcile(permissions, original.client, original.server, original.release)
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), PURPOSE_CONFIRM)
+        now = timezone.now()
+        try:
+            with transaction.atomic():
+                row = Deployment.objects.create(  # guard: unscoped-ok: system write under the locks
+                    job=original.job, client=original.client, server=original.server, release=original.release,
+                    kind=Deployment.Kind.RECONCILE, reconciles=original, stage=original.stage,
+                    from_version=original.from_version, state=S.QUEUED, dry_run_result=RERUN,
+                    approval_rule=Deployment.ApprovalRule.NOT_REQUIRED, confirmed_by=actor, confirmed_at=now,
+                    requester_session=_session(request),
+                )  # fmt: skip
+        except IntegrityError:  # another re-run or reconcile of it is active: two clicks give one run
+            raise Conflict("A re-run or reconcile of this deployment is already active.", "reconcile_busy") from None
+        audit.record(
+            "deployment.rerun_requested", actor=actor, target_type="deployment", target_id=row.pk, request=request,
+            details=_details(row, reconciles_id=str(original.pk), previous_exit=original.exit_status,
+                             previous_result=original.result),
+        )  # fmt: skip
+        transaction.on_commit(lambda: _send(SSH_RUN, row.pk))
+    return row
+
+
 @_audited("deployment.reconcile_requested")
 def reconcile(actor, deployment: Deployment, *, request=None) -> Deployment:
     """A reconcile re-run of an ``unknown`` or ``needs_human`` deployment (WORKFLOWS.md §2.4): the same target, a
@@ -545,9 +602,14 @@ def _save(row: Deployment, fields: dict) -> None:
 
 
 def _requester_refusal(row: Deployment) -> str:
-    user = StaffUser.objects.filter(pk=row.job.requested_by_id).first()  # guard: unscoped-ok: re-read the requester
+    """The person who asked for the run, re-read: the one who confirmed it (the job's requester: ``confirm`` is theirs
+    only; FINDING-10: the Owner who ran it again)."""
+    asked_by = row.confirmed_by_id or row.job.requested_by_id
+    user = StaffUser.objects.filter(pk=asked_by).first()  # guard: unscoped-ok: re-read the requester
     if user is None or not user.is_active or user.activated_at is None:
         return "requester_inactive"
+    if is_rerun(row) and not rbac.is_owner(user):
+        return "requester_not_owner"
     if not user.has_totp:
         return "requester_not_enrolled"
     if not accounts.session_is_live(row.requester_session_id, user.pk):
@@ -650,6 +712,8 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
                 text = (f"Deployment of {row.release.tag} to server {_label(row)} did not deliver the client's rebuilt "
                         f"images: deploy.sh answered unchanged. {TOO_OLD}")  # fmt: skip
             alert = (FAILED, mapped.severity, text)
+        if is_rerun(row) and mapped.state in SUCCESS_STATES and row.reconciles.first_gated_file_id is not None:
+            alert = (delivery.FIRST_GATED_ALERT, Severity.CRITICAL, _rerun_gated_text(row))  # outranks a warning
         _event(
             row, "deployment.finished",
             {"state": mapped.state, "result": mapped.result, "exit_status": row.exit_status, "lost": row.lost,
@@ -666,7 +730,9 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
                     f"{_label(row)} could not be confirmed revoked. The sweep retries; check the registry.",
                 )
             _event(row, "deployment.pull_password_revoked", {"confirmed": revoked}, alert=alert)
-        if row.reconciles_id is not None:
+        if row.reconciles_id is not None and is_rerun(row):
+            _settle_rerun(row, mapped)
+        elif row.reconciles_id is not None:
             original = _lock(row.reconciles_id)
             if original is not None and original.state in (S.UNKNOWN, S.NEEDS_HUMAN):
                 _set(original, S.RECONCILED, result=f"rerun_{mapped.state}"[:32])
@@ -674,6 +740,31 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
             # in the run's own transaction: a worker that dies before the install leaves a queued delivery, which the
             # tick fails (never_started) with the critical alert; a run that did not deploy says so, once
             delivery.create_first_deploy(row, file, server)
+
+
+def _rerun_gated_text(row: Deployment) -> str:
+    """FINDING-10: the original was a first gated deploy (GAP 11b), whose features file installs only after its own
+    run ends ``deployed``; a re-run carries no file, so the gated modules stay OFF until the file is delivered."""
+    return (f"Release {row.release.tag} was run again on server {_label(row)} and deployed, but its first gated "
+            "deploy's features file was never installed: gated modules are OFF. Deliver the file from the client's "
+            "features file page.")  # fmt: skip
+
+
+def _settle_rerun(row: Deployment, mapped: exitmap.Mapped) -> None:
+    """FINDING-10, in ``record_run``'s transaction (the re-run row locked; the original locked here, after it): a known
+    end settles the original (``reconciled`` / ``rerun_<state>``; the re-run row verifies as usual). Any other end
+    leaves the original ``needs_human`` with the re-run's exit code and result; a re-run that is unclear itself is
+    ``closed`` (its alert was raised with its result), so the original is the one row a person follows."""
+    original = _lock(row.reconciles_id)
+    if original is None or original.state != S.NEEDS_HUMAN:
+        return  # settled meanwhile (the tick saw a stable reported version)
+    if mapped.state in SUCCESS_STATES:
+        _set(original, S.RECONCILED, result=f"rerun_{mapped.state}"[:32])
+        return
+    if not row.refusal:  # it ran: the original now says what the last attempt did (a refusal ran nothing)
+        _save(original, {"exit_status": row.exit_status, "lost": row.lost, "result": row.result})
+    if row.state in (S.UNKNOWN, S.NEEDS_HUMAN):
+        _set(row, S.CLOSED)
 
 
 def start_first_gated_delivery(deployment_id):
@@ -900,6 +991,8 @@ def tick(now=None) -> None:
                            "pull password may not have been revoked. The registry's sweep revokes it past its "
                            "deadline but cannot confirm it; check the registry. The next confirmed revoke for this "
                            "client resolves this alert.")  # fmt: skip
+                    if row.reconciles_id is not None and is_rerun(row):  # FINDING-10: the original stays the one
+                        _settle_rerun(row, exitmap.Mapped(S.UNKNOWN, "no_result", Severity.CRITICAL))
                 elif row.state == S.VERIFYING:
                     _verify(row, now)
                 else:

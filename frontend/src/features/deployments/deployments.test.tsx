@@ -85,6 +85,8 @@ async function openDeployDialog(user: ReturnType<typeof userEvent.setup>) {
 }
 
 const DEPLOYER = ["clients.view", "servers.view", "deploy.uat"] as const;
+const OWNER_ROLE = { roles: [{ id: "r0", name: "Owner", is_system: true }] };
+const NEEDS_HUMAN = deployment({ state: "needs_human", result: "rollback_failed", exit_status: 21, started_at: "2026-12-08T09:58:00Z", confirm_until: null });
 
 describe("Deploy on a client", () => {
   it("is hidden without a deploy permission: no tab, no menu entry, no deploy request, and the pages say no", async () => {
@@ -604,6 +606,72 @@ describe("The deployment page", () => {
     await user.click(within(stepUp).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/deployments/d2"));
     expect(proofs).toEqual([{ purpose: "deploy.reconcile", code: "123456" }]);
+  });
+
+  it("lets an Owner run a deploy that needs a person again: the slug typed, step-up deploy.confirm, then the new run (FINDING-10)", async () => {
+    const user = userEvent.setup();
+    const proofs: unknown[] = [];
+    const bodies: unknown[] = [];
+    let proven = false;
+    const owner = { ...meWith(...DEPLOYER), ...OWNER_ROLE };
+    const queued = deployment({ id: "d2", kind: "reconcile", reconciles: "d1", state: "queued", dry_run_result: "rerun", confirm_until: null, steps: [] });
+    const { router } = renderApp("/deployments/d1", owner, servePage(NEEDS_HUMAN, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") {
+        proofs.push(await request.json());
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/deployments/d1/rerun/") {
+        bodies.push(await request.clone().json());
+        if (!proven) return apiError(403, "step_up_required", { purpose: "deploy.confirm" });
+        return Response.json(queued, { status: 202 });
+      }
+      if (url.pathname === "/api/deployments/d2/") return Response.json(queued);
+      return undefined;
+    }).handler);
+    const card = await screen.findByRole("region", { name: "Run the deploy again" });
+    expect(card).toHaveTextContent("There is no dry-run first.");
+    const button = within(card).getByRole("button", { name: "Run the deploy again" });
+    expect(button).toBeDisabled();
+    await user.type(within(card).getByLabelText("Type client-a to run it again"), "client-b");
+    expect(button).toBeDisabled();
+    await user.clear(within(card).getByLabelText("Type client-a to run it again"));
+    await user.type(within(card).getByLabelText("Type client-a to run it again"), "client-a");
+    await user.click(button);
+    const stepUp = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    await user.type(within(stepUp).getByLabelText("Authenticator code"), "123456");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/deployments/d2"));
+    expect(proofs).toEqual([{ purpose: "deploy.confirm", code: "123456" }]);
+    expect(bodies.at(-1)).toEqual({ confirm: "client-a" });
+    expect(await screen.findByText("No dry-run: an Owner ran the deploy again after it needed a person.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("run again by an Owner");
+  });
+
+  it("offers Run the deploy again to Owners only, and only when the deployment needs a person", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(NEEDS_HUMAN).handler);
+    expect(await screen.findByRole("button", { name: "Reconcile" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Run the deploy again" })).toBeNull();
+  });
+
+  it.each(["unknown", "verified", "closed"])("an Owner sees no Run the deploy again on a %s deployment", async (state) => {
+    renderApp("/deployments/d1", { ...meWith(...DEPLOYER), ...OWNER_ROLE }, servePage(deployment({ state, confirm_until: null })).handler);
+    expect(await screen.findByRole("heading", { name: /v1\.2\.0 to server-one/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Run the deploy again" })).toBeNull();
+  });
+
+  it.each([
+    ["reconcile_busy", 409, "A reconcile or a re-run of this deployment is already active."],
+    ["owner_required", 403, "Only an Owner can run a deploy again."],
+    ["wrong_state", 409, "This deployment is no longer at that step. The page has been refreshed."],
+  ])("says why a re-run was refused (%s)", async (code, status, text) => {
+    const user = userEvent.setup();
+    renderApp("/deployments/d1", { ...meWith(...DEPLOYER), ...OWNER_ROLE }, servePage(NEEDS_HUMAN, (_request, url) =>
+      url.pathname === "/api/deployments/d1/rerun/" ? apiError(status, code) : undefined).handler);
+    const card = await screen.findByRole("region", { name: "Run the deploy again" });
+    await user.type(within(card).getByLabelText("Type client-a to run it again"), "client-a");
+    await user.click(within(card).getByRole("button", { name: "Run the deploy again" }));
+    expect(await within(card).findByText(text)).toBeInTheDocument();
   });
 
   it("a live client's deployment shows the closed live gate and no Confirm", async () => {

@@ -69,10 +69,11 @@ export const REFUSAL_TEXT: Record<string, string> = {
   wrong_state: "This deployment is no longer at that step. The page has been refreshed.",
   expired: "The dry-run is more than 30 minutes old. Request the deployment again.",
   confirmation_mismatch: "Type the client's slug exactly to confirm.",
-  reconcile_busy: "A reconcile of this deployment is already running.",
+  reconcile_busy: "A reconcile or a re-run of this deployment is already active.",
   not_found: "This deployment, client or release no longer exists.",
   // the ssh-worker's re-check before it connects (ARCHITECTURE.md §3)
   requester_inactive: "The requester's account is no longer active, so the run was not started.",
+  requester_not_owner: "The person who ran the deploy again is no longer an Owner, so the run was not started.",
   requester_not_enrolled: "The requester has no authenticator enrolled, so the run was not started.",
   requester_session_ended:
     "The requester's session ended before the run was picked up (signed out, or idle too long), so it was not started.",

@@ -619,6 +619,9 @@ _register("deployment.reconcile_requested", "Reconcile re-run of a lost or uncle
           "reconciles_id")  # fmt: skip
 _register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
           "result", "reported")  # fmt: skip
+# FINDING-10: an Owner runs a needs_human deployment's release again (no dry-run), the slug typed, step-up
+_register("deployment.rerun_requested", "Deployment that needs a person run again by an Owner (same release)", *_D,
+          "reconciles_id", "previous_exit", "previous_result")  # fmt: skip
 # GAP 11b (docs/design/first-gated-deploy.md): an Owner's first deploy of a fresh server with the client's features
 # file. Ids, the file's version and sha256 only: never the file's bytes, its signature or a token.
 _register(
