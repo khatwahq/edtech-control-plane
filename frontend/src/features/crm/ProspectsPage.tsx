@@ -76,11 +76,11 @@ function pillOf({ stage, assignee, next }: Values): string {
 
 function NextFollowUp({ prospect }: { prospect: Prospect }) {
   const next = prospect.next_follow_up;
-  if (!next) return <span className="text-gray-500">No next step</span>;
+  if (!next) return <span className="text-ui-ink-muted">No next step</span>;
   return (
     <div className="flex flex-col items-start gap-1">
       <FollowUpStatusPill status={next.status} />
-      <span className="text-xs text-gray-500"><RelativeDay value={next.due_on} />{next.due_time ? `, ${shortTime(next.due_time)}` : ""}</span>
+      <span className="text-xs text-ui-ink-muted"><RelativeDay value={next.due_on} />{next.due_time ? `, ${shortTime(next.due_time)}` : ""}</span>
     </div>
   );
 }
@@ -288,7 +288,7 @@ export function ProspectsPage() {
             </>
           )} />
         {lookup !== null && (
-          <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+          <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-ui-tint-primary px-3 py-2 text-sm text-ui-primary-ink">
             <Contact className="h-4 w-4" aria-hidden="true" />
             <span>{lookupState.isLoading ? "Looking up the exact phone number or email…" : "Exact match on a phone number or email, among the leads you may see."}</span>
             <Button variant="ghost" size="sm" className="ms-auto h-7 space-x-1" onClick={clearLookup}>

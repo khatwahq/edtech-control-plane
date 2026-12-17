@@ -30,7 +30,7 @@ import { LostDialog } from "./PipelineDialogs";
  */
 export function ViewToggle({ board, onChange }: { board: boolean; onChange: (board: boolean) => void }) {
   return (
-    <div role="group" aria-label="View" className="flex items-center gap-1 border rounded-lg p-1 bg-white">
+    <div role="group" aria-label="View" className="flex items-center gap-1 border border-ui-line rounded-lg p-1 bg-ui-card">
       <Button variant={board ? "ghost" : "default"} size="icon" className="h-8 w-8" aria-label="Table" aria-pressed={!board}
         onClick={() => onChange(false)}>
         <Table2 className="h-4 w-4" aria-hidden="true" />
@@ -45,12 +45,12 @@ export function ViewToggle({ board, onChange }: { board: boolean; onChange: (boa
 
 /** The Deal CRM's card edge (deal-card.tsx STATUS_COLORS), in the stage's tone. */
 const TONE_EDGE: Record<StageColor, string> = {
-  neutral: "border-l-gray-400",
-  info: "border-l-blue-500",
-  primary: "border-l-primary",
-  warning: "border-l-amber-500",
-  success: "border-l-green-500",
-  danger: "border-l-red-500",
+  neutral: "border-l-ui-line-strong",
+  info: "border-l-ui-primary",
+  primary: "border-l-ui-primary",
+  warning: "border-l-ui-warn",
+  success: "border-l-ui-good",
+  danger: "border-l-ui-bad",
 };
 
 /** A card moved on screen ahead of the server: shown in `to`, hidden from `from`, until the server agrees or refuses. */
@@ -263,7 +263,7 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
   return (
     <section ref={setNodeRef} aria-label={stage.name} data-board-column={stage.slug}
       className={cn(
-        "rounded-xl shadow-sm border border-gray-200 bg-gray-50 self-start shrink-0 transition-colors",
+        "rounded-2xl border border-ui-line bg-ui-card shadow-sm self-start shrink-0 transition-colors",
         collapsible && !shown ? "w-56" : "w-72",
         isOver && "ring-2 ring-primary/40 bg-primary/5",
         dragging && !dropTarget && "opacity-60",
@@ -271,10 +271,10 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
       <header className="flex items-center justify-between gap-2 px-3 py-3">
         <div className="flex items-center gap-2 min-w-0">
           <TonePill tone={stage.color}>{stage.name}</TonePill>
-          {count === undefined ? <Skeleton className="h-4 w-5" /> : <span className="text-sm font-medium text-gray-600" aria-label={`${count} ${count === 1 ? "lead" : "leads"}`}>{count}</span>}
+          {count === undefined ? <Skeleton className="h-4 w-5" /> : <span className="text-sm font-medium text-ui-ink-soft" aria-label={`${count} ${count === 1 ? "lead" : "leads"}`}>{count}</span>}
         </div>
         {collapsible && (
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-gray-600" aria-expanded={shown} aria-controls={listId}
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-ui-ink-soft" aria-expanded={shown} aria-controls={listId}
             aria-label={`${shown ? "Hide" : "Show"} ${stage.name}`} onClick={() => setShown(!shown)}>
             {shown ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
             {shown ? "Hide" : "Show"}
@@ -282,7 +282,7 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
         )}
       </header>
       {collapsible && (
-        <p className="px-3 -mt-1 pb-2 text-xs text-gray-500">
+        <p className="px-3 -mt-1 pb-2 text-xs text-ui-ink-muted">
           {stage.kind === "lost" ? "Read-only. Drop a card here to mark it lost." : "Read-only. Only a conversion moves a lead here."}
         </p>
       )}
@@ -296,9 +296,9 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
             : Array.from({ length: pages }, (_, index) => (
               <ColumnPage key={index + 1} stage={stage.slug} page={index + 1} filters={filters} moves={moves} edge={edge} draggable={draggable} />
             ))}
-          {count === 0 && <p className="py-4 text-center text-xs text-gray-500">No leads</p>}
+          {count === 0 && <p className="py-4 text-center text-xs text-ui-ink-muted">No leads</p>}
           {found === null && last.currentData?.next && (
-            <Button variant="ghost" className="w-full h-9 text-sm text-gray-600 hover:bg-gray-100 font-normal" disabled={last.isFetching}
+            <Button variant="ghost" className="w-full h-9 text-sm text-ui-ink-soft hover:bg-ui-sunken font-normal" disabled={last.isFetching}
               aria-label={`Show more in ${stage.name}`} onClick={() => setPages(pages + 1)}>
               Show more
             </Button>
@@ -319,7 +319,7 @@ function ColumnPage({ stage, page, filters, moves, edge, draggable }: {
   draggable: (prospect: Prospect) => boolean;
 }) {
   const { currentData, isError, error } = useGetProspectsQuery({ ...filters, stage, page });
-  if (isError) return <p role="alert" className="py-2 text-xs text-red-600">{crmErrorText(error)}</p>;
+  if (isError) return <p role="alert" className="py-2 text-xs text-ui-bad">{crmErrorText(error)}</p>;
   if (!currentData) return <><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" /></>;
   return (
     <>
@@ -340,7 +340,7 @@ function ProspectCard({ prospect, edge, draggable }: { prospect: Prospect; edge:
       <CardBody prospect={prospect} edge={edge} draggable={draggable}
         handle={draggable && (
           <Button variant="ghost" size="icon" ref={setActivatorNodeRef} {...attributes} aria-roledescription="draggable lead"
-            aria-label={`Move ${prospect.name}`} className="-m-1 h-6 w-6 shrink-0 text-gray-400 hover:text-gray-700 cursor-grab">
+            aria-label={`Move ${prospect.name}`} className="-m-1 h-6 w-6 shrink-0 text-ui-ink-muted hover:text-ui-ink-soft cursor-grab">
             <GripVertical className="h-4 w-4" aria-hidden="true" />
           </Button>
         )} />
@@ -365,18 +365,18 @@ function CardBody({ prospect, edge, draggable = false, lifted = false, handle }:
       <CardContent className="p-3">
         <div className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
-            <Link to={`/crm/leads/${prospect.id}`} className="font-semibold text-sm text-gray-900 hover:text-primary break-words min-w-0">
+            <Link to={`/crm/leads/${prospect.id}`} className="font-semibold text-sm text-ui-ink hover:text-primary break-words min-w-0">
               {prospect.name}
             </Link>
             {handle}
           </div>
-          {prospect.brand_name && <p className="text-xs text-gray-600 break-words">{prospect.brand_name}</p>}
-          <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-gray-100">
-            <span className="inline-flex items-center gap-1 text-xs text-gray-600 min-w-0">
-              <UserRound className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
+          {prospect.brand_name && <p className="text-xs text-ui-ink-soft break-words">{prospect.brand_name}</p>}
+          <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-ui-line">
+            <span className="inline-flex items-center gap-1 text-xs text-ui-ink-soft min-w-0">
+              <UserRound className="h-3.5 w-3.5 shrink-0 text-ui-ink-muted" aria-hidden="true" />
               <span className="truncate">{prospect.assignee_name ?? "Unassigned"}</span>
             </span>
-            {next ? <FollowUpStatusPill status={next.status} /> : <span className="text-xs text-gray-500 whitespace-nowrap">No next step</span>}
+            {next ? <FollowUpStatusPill status={next.status} /> : <span className="text-xs text-ui-ink-muted whitespace-nowrap">No next step</span>}
           </div>
         </div>
       </CardContent>

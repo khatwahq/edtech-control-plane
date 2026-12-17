@@ -72,12 +72,12 @@ const STAGE_COLORS: { value: StageColor; label: string }[] = [
 
 /** The Deal CRM's numbered square (StagesSettings: the badge's own colours), in the stage's tone. */
 const SQUARE: Record<StageColor, string> = {
-  neutral: "bg-gray-100 text-gray-700",
-  info: "bg-blue-50 text-blue-700",
-  primary: "bg-primary/10 text-primary",
-  warning: "bg-amber-50 text-amber-800",
-  success: "bg-green-50 text-green-700",
-  danger: "bg-red-50 text-red-700",
+  neutral: "bg-ui-sunken text-ui-ink-soft",
+  info: "bg-ui-tint-primary text-ui-primary-ink",
+  primary: "bg-ui-tint-primary text-ui-primary-ink",
+  warning: "bg-ui-warn-bg text-ui-warn",
+  success: "bg-ui-good-bg text-ui-good",
+  danger: "bg-ui-bad-bg text-ui-bad",
 };
 
 const isStage = (row: Row): row is Stage => "kind" in row;
@@ -101,12 +101,12 @@ export function PipelineSettingsPage() {
           <GitBranch className="w-6 h-6 text-primary" aria-hidden="true" />
         </div>
         <div>
-          <h1 className="text-2xl font-medium text-gray-800 dark:text-gray-100">Pipeline</h1>
-          <p className="text-gray-600 dark:text-gray-300">The stages leads move through, the reasons they are lost for and where they come from.</p>
+          <h1 className="text-2xl font-medium text-ui-ink">Pipeline</h1>
+          <p className="text-ui-ink-soft">The stages leads move through, the reasons they are lost for and where they come from.</p>
         </div>
       </div>
       {!canConfigure && (
-        <p role="note" className="flex items-center gap-2 rounded-lg border bg-gray-50 px-4 py-3 text-sm text-gray-600">
+        <p role="note" className="flex items-center gap-2 rounded-xl bg-ui-tint-primary px-4 py-3 text-sm text-ui-primary-ink">
           <Lock className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           Read only. Changing the pipeline needs the permission to configure it.
         </p>
@@ -142,14 +142,14 @@ function PipelineListPanel({ tab, rows, canConfigure }: { tab: Tab; rows: Row[];
       <div className="flex items-center justify-between gap-4">
         <div>
           <h2 id={headingId} className="text-lg font-semibold">{tab.label}</h2>
-          <p className="text-sm text-gray-500">{tab.description}{canConfigure && movable.length > 1 ? " Drag a row by its handle to change the order." : ""}</p>
+          <p className="text-sm text-ui-ink-muted">{tab.description}{canConfigure && movable.length > 1 ? " Drag a row by its handle to change the order." : ""}</p>
         </div>
         {canConfigure && <RowDialog tab={tab} />}
       </div>
       <SortableRows tab={tab} rows={movable} canConfigure={canConfigure} labelledBy={headingId} />
       {fixed.length > 0 && (
         <div className="space-y-4">
-          <h3 className="text-sm font-medium text-gray-500">System stages (always last)</h3>
+          <h3 className="text-sm font-medium text-ui-ink-muted">System stages (always last)</h3>
           <ul aria-label="System stages" className="space-y-4">
             {fixed.map((row, index) => <RowCard key={row.id} tab={tab} row={row} place={movable.length + index + 1} canConfigure={canConfigure} />)}
           </ul>
@@ -193,7 +193,7 @@ function SortableRows({ tab, rows, canConfigure, labelledBy }: { tab: Tab; rows:
     toast.success(`${tab.label} reordered.`);
   }
 
-  if (!rows.length) return <p className="py-8 text-center text-gray-500">No {tab.noun}s yet.</p>;
+  if (!rows.length) return <p className="py-8 text-center text-ui-ink-muted">No {tab.noun}s yet.</p>;
   const list = (
     <ul aria-labelledby={labelledBy} className="space-y-4">
       {shown.map((row, index) => <RowCard key={row.id} tab={tab} row={row} place={index + 1} canConfigure={canConfigure} sortable={canConfigure} />)}
@@ -219,14 +219,14 @@ function RowCard({ tab, row, place, canConfigure, sortable = false }: {
   return (
     <li ref={sortable ? drag.setNodeRef : undefined} style={style} data-pipeline-row={row.slug}
       className={cn(
-        "bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-5 border border-gray-100 dark:border-gray-700 hover:shadow-md transition-all duration-300",
+        "rounded-2xl border border-ui-line bg-ui-card shadow-sm p-4 sm:p-5 hover:shadow-md transition-all duration-300",
         drag.isDragging && "relative z-10 shadow-lg ring-2 ring-primary/30",
-        !row.is_active && "bg-gray-50/80",
+        !row.is_active && "bg-ui-sunken",
       )}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
           {sortable && (
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0 cursor-grab touch-none text-gray-400"
+            <Button type="button" variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0 cursor-grab touch-none text-ui-ink-muted"
               aria-label={`Move ${row.name}`} {...drag.attributes} {...drag.listeners}>
               <GripVertical className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -236,21 +236,21 @@ function RowCard({ tab, row, place, canConfigure, sortable = false }: {
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className={cn("text-base sm:text-lg font-semibold text-gray-800 dark:text-gray-200 break-words", !row.is_active && "text-gray-500")}>{row.name}</h3>
-              <span className="text-xs px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 font-mono">{row.slug}</span>
+              <h3 className={cn("text-base sm:text-lg font-semibold text-ui-ink break-words", !row.is_active && "text-ui-ink-muted")}>{row.name}</h3>
+              <span className="text-xs px-2 py-1 rounded-full bg-ui-sunken text-ui-ink-soft font-mono">{row.slug}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-2">
               {row.is_active
-                ? <span className="text-xs px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400">Active</span>
-                : <span className="text-xs px-2 py-1 rounded-full bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300">Inactive</span>}
+                ? <span className="text-xs px-2 py-1 rounded-full bg-ui-good-bg text-ui-good">Active</span>
+                : <span className="text-xs px-2 py-1 rounded-full bg-ui-sunken text-ui-ink-soft">Inactive</span>}
               {system && (
-                <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
+                <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-ui-tint-primary text-ui-primary-ink">
                   <Lock className="h-3 w-3" aria-hidden="true" />System
                 </span>
               )}
               {isStage(row) && <TonePill tone={row.color}>{STAGE_COLORS.find((item) => item.value === row.color)?.label ?? row.color}</TonePill>}
               {isReason(row) && row.requires_description && (
-                <span className="text-xs px-2 py-1 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">Needs a description</span>
+                <span className="text-xs px-2 py-1 rounded-full bg-ui-warn-bg text-ui-warn">Needs a description</span>
               )}
             </div>
           </div>
@@ -259,7 +259,7 @@ function RowCard({ tab, row, place, canConfigure, sortable = false }: {
           <div className="flex items-center gap-2">
             <RowDialog tab={tab} row={row} />
             {system ? (
-              <span className="text-xs text-gray-500">Never deactivated</span>
+              <span className="text-xs text-ui-ink-muted">Never deactivated</span>
             ) : (
               <ConfirmAction
                 trigger={row.is_active ? "Deactivate" : "Reactivate"}

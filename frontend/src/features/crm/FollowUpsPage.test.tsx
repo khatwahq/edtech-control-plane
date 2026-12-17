@@ -61,7 +61,7 @@ describe("My follow-ups: pills, counts and the list", () => {
     expect(row.getByText("Call")).toBeVisible();
     expect(row.getByText("7 Dec 2026, 14:00")).toBeVisible();
     expect(row.getByText("Overdue")).toBeVisible();
-    expect(screen.getByRole("listitem", { name: "Call back about the demo" })).toHaveClass("border-red-200");
+    expect(screen.getByRole("listitem", { name: "Call back about the demo" })).toHaveClass("border-ui-bad/30");
   });
 
   it("choosing a pill lists it and keeps it in the URL", async () => {

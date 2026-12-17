@@ -158,7 +158,7 @@ describe("Lead sheet: tabs", () => {
     expect(call).not.toHaveAttribute("data-system");
     const system = screen.getByText("New → Contacted.").closest("article")!;
     expect(system).toHaveAttribute("data-system", "true");
-    expect(system).toHaveClass("text-gray-500");
+    expect(system).toHaveClass("text-ui-ink-muted");
   });
 
   it("Follow-ups lists the open ones first, with Done, Reschedule and Cancel on open ones only", async () => {

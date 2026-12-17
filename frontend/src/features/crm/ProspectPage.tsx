@@ -43,12 +43,12 @@ import { ProspectEditor } from "./ProspectForm";
 /** The Deal CRM's notes block (DetailItem type "notes"). */
 function NotesBlock({ text }: { text: string }) {
   return (
-    <div className="mt-6 bg-gray-50 hover:bg-gray-100/80 transition-colors duration-200 rounded-xl p-6 shadow-sm w-full">
+    <div className="mt-6 bg-ui-sunken hover:bg-ui-sunken transition-colors duration-200 rounded-xl p-6 shadow-sm w-full">
       <div className="flex items-center space-x-2 mb-3">
-        <span className="p-2 bg-white rounded-lg shadow-sm"><NotebookPen className="h-4 w-4" aria-hidden="true" /></span>
-        <h3 className="font-medium text-gray-700">Notes</h3>
+        <span className="p-2 bg-ui-card rounded-lg shadow-sm"><NotebookPen className="h-4 w-4" aria-hidden="true" /></span>
+        <h3 className="font-medium text-ui-ink-soft">Notes</h3>
       </div>
-      <p className="pl-12 whitespace-pre-line break-words text-gray-600 leading-relaxed">{text || "—"}</p>
+      <p className="pl-12 whitespace-pre-line break-words text-ui-ink-soft leading-relaxed">{text || "—"}</p>
     </div>
   );
 }
@@ -65,7 +65,7 @@ function ContactValue({ prospectId, field, masked, canReveal }: {
   const [value, setValue] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => () => setValue(null), []);
-  if (!masked) return <span className="text-gray-500">Not set</span>;
+  if (!masked) return <span className="text-ui-ink-muted">Not set</span>;
 
   async function show() {
     setError(null);
@@ -90,7 +90,7 @@ function ContactValue({ prospectId, field, masked, canReveal }: {
           <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /><span>Hide</span>
         </Button>
       ))}
-      {error ? <span role="alert" className="basis-full text-sm font-normal text-red-600">{crmErrorText(error)}</span> : null}
+      {error ? <span role="alert" className="basis-full text-sm font-normal text-ui-bad">{crmErrorText(error)}</span> : null}
     </span>
   );
 }
@@ -131,31 +131,31 @@ function ActivityCard({ activity, stages }: { activity: Activity; stages: Stage[
   const Icon = KIND_ICON[activity.kind] ?? (person ? MessageSquare : History);
   return (
     <article data-system={!person || undefined}
-      className={cn("rounded-xl border p-3 sm:p-4", person ? "border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md" : "border-gray-100 bg-gray-50 text-gray-500")}>
+      className={cn("rounded-xl border p-3 sm:p-4", person ? "border-ui-line bg-ui-card shadow-sm transition-shadow hover:shadow-md" : "border-ui-line bg-ui-sunken text-ui-ink-muted")}>
       <header>
         <div className="flex items-center gap-3">
-          <div aria-hidden="true" className={cn("flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full", person ? "bg-primary/10 text-primary" : "bg-gray-100 text-gray-400")}>
+          <div aria-hidden="true" className={cn("flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full", person ? "bg-primary/10 text-primary" : "bg-ui-sunken text-ui-ink-muted")}>
             <Icon className="h-4 w-4" />
           </div>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <h4 className={cn("text-sm font-semibold", person ? "text-gray-900" : "text-gray-600")}>{textOf(ACTIVITY_KIND_TEXT, activity.kind)}</h4>
+            <h4 className={cn("text-sm font-semibold", person ? "text-ui-ink" : "text-ui-ink-soft")}>{textOf(ACTIVITY_KIND_TEXT, activity.kind)}</h4>
             {activity.outcome && <TonePill tone={GOOD.has(activity.outcome) ? "success" : "warning"}>{textOf(OUTCOME_TEXT, activity.outcome)}</TonePill>}
           </div>
         </div>
-        <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-gray-500 sm:mt-1 sm:ps-12">
+        <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ui-ink-muted sm:mt-1 sm:ps-12">
           <User className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="font-medium text-gray-700">{activity.author_name ?? "System"}</span>
+          <span className="font-medium text-ui-ink-soft">{activity.author_name ?? "System"}</span>
           <span aria-hidden="true">·</span>
           <time dateTime={activity.occurred_at}>{formatExact(activity.occurred_at)}</time>
         </p>
       </header>
       {!person && <p className="mt-2 text-sm sm:ps-12">{systemText(activity, stages)}</p>}
-      {person && activity.body && <p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-gray-800">{activity.body}</p>}
+      {person && activity.body && <p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-ui-ink">{activity.body}</p>}
       {activity.duration_minutes ? (
         <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="flex min-w-0 items-start gap-2.5 rounded-lg bg-gray-50 px-3 py-2.5">
-            <Timer className="mt-0.5 h-4 w-4 flex-shrink-0 text-gray-400" aria-hidden="true" />
-            <div><dt className="text-xs font-medium text-gray-500">Duration</dt><dd className="mt-0.5 text-sm font-medium text-gray-900">{activity.duration_minutes} min</dd></div>
+          <div className="flex min-w-0 items-start gap-2.5 rounded-lg bg-ui-sunken px-3 py-2.5">
+            <Timer className="mt-0.5 h-4 w-4 flex-shrink-0 text-ui-ink-muted" aria-hidden="true" />
+            <div><dt className="text-xs font-medium text-ui-ink-muted">Duration</dt><dd className="mt-0.5 text-sm font-medium text-ui-ink">{activity.duration_minutes} min</dd></div>
           </div>
         </dl>
       ) : null}
@@ -172,7 +172,7 @@ function TimelinePage({ prospectId, kind, page, stages, onMore }: {
   const rows = timeline.currentData?.results;
   if (!rows) return <Spinner />;
   if (page === 1 && !rows.length) {
-    return <div className="text-center py-12 text-gray-500">{kind === "note" ? "No notes yet." : "Nothing logged yet."}</div>;
+    return <div className="text-center py-12 text-ui-ink-muted">{kind === "note" ? "No notes yet." : "Nothing logged yet."}</div>;
   }
   return (
     <>
@@ -208,13 +208,13 @@ function FollowUpCard({ followUp, canManage }: { followUp: FollowUp; canManage: 
   }
 
   return (
-    <article className={cn("rounded-xl border bg-white p-3 shadow-sm sm:p-4", followUp.status === "overdue" ? "border-red-200" : "border-gray-200", !open && "opacity-80")}>
+    <article className={cn("rounded-xl border bg-ui-card p-3 shadow-sm sm:p-4", followUp.status === "overdue" ? "border-ui-bad/30" : "border-ui-line", !open && "opacity-80")}>
       <div className="flex flex-wrap items-center gap-3">
         <div aria-hidden="true" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
           <CalendarClock className="h-4 w-4" />
         </div>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <h4 className="text-sm font-semibold text-gray-900 break-words">{followUp.title}</h4>
+          <h4 className="text-sm font-semibold text-ui-ink break-words">{followUp.title}</h4>
           <FollowUpStatusPill status={followUp.status} />
         </div>
         {canManage && open && (
@@ -227,12 +227,12 @@ function FollowUpCard({ followUp, canManage }: { followUp: FollowUp; canManage: 
           </div>
         )}
       </div>
-      <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-gray-500 sm:mt-1 sm:ps-12">
+      <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ui-ink-muted sm:mt-1 sm:ps-12">
         <span>{textOf(FOLLOWUP_KIND_TEXT, followUp.kind)}</span>
         <span aria-hidden="true">·</span>
         <span>Due <RelativeDay value={followUp.due_on} />{followUp.due_time ? `, ${shortTime(followUp.due_time)}` : ""}</span>
         <span aria-hidden="true">·</span>
-        <span className="font-medium text-gray-700">{followUp.assignee_name}</span>
+        <span className="font-medium text-ui-ink-soft">{followUp.assignee_name}</span>
       </p>
       <FormError message={error ? (isStale(error) ? "Someone else changed this follow-up meanwhile. It has been reloaded: try again." : crmErrorText(error)) : null} />
     </article>
@@ -244,7 +244,7 @@ function FollowUps({ prospectId, canManage }: { prospectId: string; canManage: b
   if (followUps.isError) return <QueryError title="Could not load the follow-ups" error={followUps.error} retry={followUps.refetch} />;
   const rows = followUps.currentData?.results;
   if (!rows) return <Spinner />;
-  if (!rows.length) return <div className="text-center py-12 text-gray-500">No follow-ups. Set the next one when you log an activity.</div>;
+  if (!rows.length) return <div className="text-center py-12 text-ui-ink-muted">No follow-ups. Set the next one when you log an activity.</div>;
   // the server sends the open ones first, by due date, then the closed ones, newest first
   return <div className="space-y-3">{rows.map((row) => <FollowUpCard key={row.id} followUp={row} canManage={canManage} />)}</div>;
 }
@@ -264,7 +264,7 @@ function AddNote({ prospectId }: { prospectId: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="mb-4 grid gap-2 rounded-lg border bg-gray-50 p-4">
+    <form onSubmit={submit} className="mb-4 grid gap-2 rounded-lg border border-ui-line bg-ui-sunken p-4">
       <Field label="New note" hint="Plain text. A note is never edited: a correction is a new note.">
         <Textarea rows={3} maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} />
       </Field>
@@ -283,7 +283,7 @@ function Header({ prospect, stages }: { prospect: ProspectDetail; stages: Stage[
         </Avatar>
         <div className="text-left space-y-1">
           <h1 className="text-xl font-semibold break-words">{prospect.name}</h1>
-          {prospect.brand_name && <p className="text-lg text-gray-700 break-words">{prospect.brand_name}</p>}
+          {prospect.brand_name && <p className="text-lg text-ui-ink-soft break-words">{prospect.brand_name}</p>}
           <StageBadge slug={prospect.stage} stages={stages} />
         </div>
       </div>
@@ -362,12 +362,12 @@ export function ProspectPage() {
       )}
       <Header prospect={data} stages={stages} />
       {converted && (
-        <p role="note" className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-gray-800">
-          <ArrowRightLeft className="h-4 w-4 text-green-700" aria-hidden="true" />
+        <p role="note" className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-ui-good-bg p-3 text-sm text-ui-good">
+          <ArrowRightLeft className="h-4 w-4 text-ui-good" aria-hidden="true" />
           <span>Converted to <ConvertedTo prospect={data} />{data.converted_at ? ` on ${formatExact(data.converted_at)}` : ""}. Its stage is final.</span>
         </p>
       )}
-      <div className="bg-white w-full p-6 rounded-md">
+      <div className="bg-ui-card w-full p-6 rounded-md">
         <ul aria-label="Lead details" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
           <DetailItem icon={Tag} label="Stage"><StageBadge slug={data.stage} stages={stages} /></DetailItem>
           <DetailItem icon={User} label="Assignee">{data.assignee_name ?? "Unassigned"}</DetailItem>
@@ -387,18 +387,18 @@ export function ProspectPage() {
         <NotesBlock text={data.notes} />
       </div>
       <Tabs value={tab} onValueChange={setTab} className="mt-5">
-        <TabsList aria-label="Lead sections" className={TAB_LIST}>
+        <TabsList aria-label="Lead sections" className={cn(TAB_LIST, "h-auto flex-nowrap gap-x-5 space-x-0 overflow-x-auto border-b border-solid border-ui-line text-ui-ink-muted after:hidden")}>
           <TabsTrigger value="history" className={TAB}>History</TabsTrigger>
           <TabsTrigger value="follow-ups" className={TAB}>Follow-ups</TabsTrigger>
           <TabsTrigger value="notes" className={TAB}>Notes</TabsTrigger>
         </TabsList>
-        <TabsContent value="history" className="bg-white rounded-lg p-6">
+        <TabsContent value="history" className="bg-ui-card rounded-lg p-6">
           <Timeline prospectId={data.id} stages={stages} />
         </TabsContent>
-        <TabsContent value="follow-ups" className="bg-white rounded-lg p-6">
+        <TabsContent value="follow-ups" className="bg-ui-card rounded-lg p-6">
           <FollowUps prospectId={data.id} canManage={canWork} />
         </TabsContent>
-        <TabsContent value="notes" className="bg-white rounded-lg p-6">
+        <TabsContent value="notes" className="bg-ui-card rounded-lg p-6">
           {canWork && <AddNote prospectId={data.id} />}
           <Timeline prospectId={data.id} kind="note" stages={stages} />
         </TabsContent>

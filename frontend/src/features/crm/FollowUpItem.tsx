@@ -27,11 +27,11 @@ export function FollowUpItem({ followUp, canManage, showAssignee }: {
     <li
       aria-label={followUp.title}
       className={cn(
-        "group relative border p-6 rounded-xl transition-all duration-300",
-        "hover:shadow-lg hover:-translate-y-0.5",
-        "bg-white/80 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200",
-        followUp.status === "overdue" && "border-red-200 bg-red-50/80",
-        followUp.status === "done" && "border-green-400 bg-green-100",
+        "group relative p-6 transition-all duration-300",
+        "hover:shadow-md hover:-translate-y-0.5",
+        "rounded-2xl border border-ui-line bg-ui-card shadow-sm",
+        followUp.status === "overdue" && "border-ui-bad/30 bg-ui-bad-bg",
+        followUp.status === "done" && "border-ui-good/40 bg-ui-good-bg",
       )}
     >
       <div className="flex flex-col gap-3">
@@ -41,17 +41,17 @@ export function FollowUpItem({ followUp, canManage, showAssignee }: {
           <time dateTime={followUp.due_time ? `${followUp.due_on}T${shortTime(followUp.due_time)}` : followUp.due_on} className="text-sm font-medium">{due}</time>
         </div>
         <div className="pr-48">
-          <h2 className="text-xl font-semibold text-gray-800 mb-2 group-hover:text-primary transition-colors break-words">{followUp.title}</h2>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+          <h2 className="text-xl font-semibold text-ui-ink mb-2 group-hover:text-primary transition-colors break-words">{followUp.title}</h2>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-ui-ink-soft">
             <FollowUpStatusPill status={followUp.status} />
             <span>{textOf(FOLLOWUP_KIND_TEXT, followUp.kind)}</span>
-            {showAssignee && <><span aria-hidden="true">·</span><span className="font-medium text-gray-700">{followUp.assignee_name}</span></>}
+            {showAssignee && <><span aria-hidden="true">·</span><span className="font-medium text-ui-ink-soft">{followUp.assignee_name}</span></>}
           </div>
         </div>
       </div>
-      <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-4 pt-4 border-t border-ui-line flex flex-wrap items-center justify-between gap-3">
         <Link to={`/crm/leads/${encodeURIComponent(followUp.prospect)}`}
-          className="flex items-center space-x-3 text-gray-600 text-sm hover:text-primary transition-colors">
+          className="flex items-center space-x-3 text-ui-ink-soft text-sm hover:text-primary transition-colors">
           <CircleUser className="w-5 h-5" aria-hidden="true" />
           <span className="font-medium">{followUp.prospect_name}</span>
         </Link>

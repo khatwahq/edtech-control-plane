@@ -167,7 +167,7 @@ export function LogActivityDialog({ prospect, completes, open: shown, onOpenChan
                 </div>
               )}
               {draft.next && (
-                <fieldset className="grid gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <fieldset className="grid gap-2 rounded-lg border border-ui-line bg-ui-sunken p-3">
                   <legend className="sr-only">Next follow-up</legend>
                   <LabeledSelect label="Follow-up kind" value={draft.nextKind} onValueChange={set("nextKind")}
                     options={Object.entries(FOLLOWUP_KIND_TEXT).map(([value, label]) => ({ value, label }))} />
@@ -182,13 +182,13 @@ export function LogActivityDialog({ prospect, completes, open: shown, onOpenChan
                 </fieldset>
               )}
               {isStale(error) ? (
-                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-100 bg-red-50/60 px-3 py-2.5 text-sm text-red-700">
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-ui-bad-bg px-3 py-2.5 text-sm text-ui-bad">
                   <span>{crmErrorText(error)}</span>
                   <Button type="button" variant="outline" size="sm" onClick={() => { setError(null); dispatch(crmApi.util.invalidateTags(["Prospects"])); }}>Reload</Button>
                 </div>
               ) : <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />}
             </div>
-            <DialogFooter data-testid="log-activity-footer" className="shrink-0 border-t border-gray-100 pt-4">
+            <DialogFooter data-testid="log-activity-footer" className="shrink-0 border-t border-ui-line pt-4">
               <Button type="submit" disabled={state.isLoading || incomplete}>Log activity</Button>
             </DialogFooter>
           </form>

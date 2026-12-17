@@ -108,8 +108,8 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
               <DialogDescription>
                 {done.name} was created as a customer client in UAT. The lead stays converted and keeps its history.
               </DialogDescription>
-              <div role="status" className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-gray-800">
-                <CircleCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-green-600" aria-hidden="true" />
+              <div role="status" className="flex items-start gap-3 rounded-xl bg-ui-good-bg p-4 text-sm text-ui-good">
+                <CircleCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-ui-good" aria-hidden="true" />
                 <p>No contract was recorded: the price and terms belong to the client's finance page.</p>
               </div>
               <DialogFooter className="sm:justify-between gap-3">
@@ -149,8 +149,8 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
                       </p>
                     </div>
                   </div>
-                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
-                    <p className="font-medium text-gray-900">What stays on the lead</p>
+                  <div className="rounded-lg border border-ui-line bg-ui-sunken p-4 text-sm text-ui-ink-soft">
+                    <p className="font-medium text-ui-ink">What stays on the lead</p>
                     <p className="mt-1">
                       Its history, activities, follow-ups, notes, source and subject. Open follow-ups stay open. The client's page
                       shows them as Sales history.
