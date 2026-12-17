@@ -4,6 +4,8 @@ audited with field names only. Made-up numbers in ``XXX``."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from django.db import connection
 
@@ -18,6 +20,13 @@ pytestmark = pytest.mark.django_db
 URL = "/api/finance/settings/"
 PURPOSE = "finance.settings"
 BANDS = [{"from_students": 1, "rate_bp": 777}, {"from_students": 10_000, "rate_bp": None}]
+
+
+def _has_value(text: str, value: str) -> bool:
+    """The value as a whole token: a timestamp's microseconds or a random id may contain these digits by chance."""
+    return re.search(rf"(?<![0-9A-Za-z-]){re.escape(value)}(?![0-9A-Za-z-])", text) is not None
+
+
 DEFAULT = {"model": "student_band", "rate_bp": None, "minimum_minor": 12_345, "bands": BANDS, "currency": "XXX"}
 
 
@@ -78,7 +87,7 @@ def test_the_manager_changes_them_with_a_fresh_step_up_and_the_audit_names_field
             "student_count_source",
         ]
     }
-    assert not any(str(n) in str(event.details) for n in (12_345, 777, 10_000, "XXX", 21))
+    assert not any(_has_value(str(event.details), str(n)) for n in (12_345, 777, 10_000, "XXX", 21))
     again = manager.send("patch", URL, {"version": 2, "payment_terms_days": 7})
     assert again.status_code == 403 and again.json()["code"] == "step_up_required"  # the proof was used once
 
@@ -303,7 +312,7 @@ def test_without_business_metrics_the_default_numbers_are_left_out(manager, cloc
     for key in NUMBERS:
         assert f'"{key}"' not in text
     for value in ("12345", "777", "10000"):
-        assert value not in text
+        assert not _has_value(text, value)
 
 
 def test_with_business_metrics_the_default_numbers_are_there(manager, clock):

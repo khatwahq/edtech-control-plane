@@ -6,6 +6,7 @@ again by ``manage.py finance_verify_reports``."""
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, date, datetime
 
 import pytest
@@ -211,7 +212,10 @@ def test_no_amount_or_count_from_a_report_reaches_the_audit_log(client, clock, p
     assert finance_events.count() >= 4
     for event in finance_events:
         text = json.dumps(event.details)
-        assert not any(amount in text for amount in (*AMOUNTS, "4141")), event.action
+        # A whole number only: a random id (a UUID's hex, a token) may contain these digits by chance.
+        assert not any(
+            re.search(rf"(?<![0-9A-Za-z-]){amount}(?![0-9A-Za-z-])", text) for amount in (*AMOUNTS, "4141")
+        ), event.action
         assert not {"totals", "days", "paid_minor", "paid_count", "amount"} & set(event.details)
 
 
