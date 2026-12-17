@@ -26,6 +26,8 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/follow-ups/counts/`` (PR C5, the pills and the 7-day strip) | crm.view or crm.manage | | |
 | ``/api/crm/follow-ups/reminders/`` (PR C5, the sidebar badge and the toasts) | crm.view or crm.manage | | |
 | ``/api/crm/follow-ups/<id>/reminded/`` (PR C5, mine only) | | crm.view or crm.manage | |
+| ``/api/crm/activities/`` (PR C-B; deleted leads: ``crm.view_deleted``) | crm.view or crm.manage | | |
+| ``/api/crm/preferences/`` (PR C-B, my own sound switch) | crm.view or crm.manage | | crm.view or crm.manage (PUT) |
 | ``/api/crm/prospects/<id>/convert/`` (PR C6) | | crm.manage and clients.manage | |
 | ``/api/crm/prospects/by-client/<client id>/`` (PR C6, "Sales history") | crm.view or crm.manage | | |
 
@@ -39,7 +41,7 @@ duplicate check is recorded as refused. There is no DELETE: a prospect is lost, 
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.utils import timezone
@@ -51,7 +53,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import StaffUser
-from core.querysets import ALL
+from core.querysets import ALL, SELF
 from fleet.models import CLIENT_READERS
 from rbac import services as rbac
 
@@ -66,13 +68,16 @@ from .models import (
     LOST,
     OPEN_STATUSES,
     OVERDUE,
+    PEOPLE_KINDS,
     PROSPECT_READERS,
     TABS,
     UPCOMING,
     WON,
     ActivityKind,
+    CrmPreference,
     DuplicateCase,
     FollowUp,
+    Kind,
     LostReason,
     Prospect,
     ProspectActivity,
@@ -888,13 +893,15 @@ class FollowUpCountsView(APIView):
         return _no_store(Response(followup_counts(_assigned_rows(request), timezone.now())))
 
 
-REMIND_MAX = 5  # at most this many toasts from one poll
+REMIND_MAX = 50  # at most this many pop-up items from one poll: all of them in practice (PR C-B)
+BELL_MAX = 20  # at most this many due or overdue follow-ups in the bell
 
 
 class FollowUpRemindersView(APIView):
-    """The sidebar's poll (PR C5, §5.2), for the caller only: ``attention``, how many of MY follow-ups are due or
-    overdue (the badge), and ``to_remind``, my due ones whose toast no panel has shown yet (``reminded_at`` empty), at
-    most five, earliest first. The client marks each reminded (``reminded/``) before it shows a toast."""
+    """The header's poll (PR C5, §5.2; PR C-B), for the caller only: ``attention``, how many of MY follow-ups are due or
+    overdue (the badge), ``items``, the earliest of those (the bell's list, at most ``BELL_MAX``), ``to_remind``, my due
+    ones whose pop-up no panel has shown yet (``reminded_at`` empty), ALL of them (at most ``REMIND_MAX``), earliest
+    first, and ``play_sound``, my own switch. The client marks each reminded (``reminded/``) once it has shown it."""
 
     def get_permissions(self):
         return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
@@ -902,10 +909,95 @@ class FollowUpRemindersView(APIView):
     def get(self, request):
         now = timezone.now()
         mine = visible_followups(request.user).filter(assignee=request.user)
-        attention = mine.filter(status_filter(DUE, now) | status_filter(OVERDUE, now)).count()
+        needing = mine.filter(status_filter(DUE, now) | status_filter(OVERDUE, now))
+        attention = needing.count()
+        items = list(needing.order_by(*FollowUp._meta.ordering)[:BELL_MAX])
         due = mine.filter(status_filter(DUE, now), reminded_at__isnull=True).order_by(*FollowUp._meta.ordering)
         rows = list(due[:REMIND_MAX])
-        return _no_store(Response({"attention": attention, "to_remind": _followups(rows, request)}))
+        return _no_store(
+            Response(
+                {
+                    "attention": attention,
+                    "items": _followups(items, request),
+                    "to_remind": _followups(rows, request),
+                    "play_sound": plays_sound(request.user),
+                }
+            )
+        )
+
+
+def plays_sound(user) -> bool:
+    """My own switch "Play a sound for due follow-ups": ON until I turn it off (no row = the default)."""
+    row = CrmPreference.objects.for_user(user, SELF).first()
+    return True if row is None else row.play_sound
+
+
+class PreferencesView(APIView):
+    """My own CRM preferences (PR C-B): ``play_sound``. Read and written through ``for_user(user, SELF)`` only: nobody
+    reads or sets another person's. Not audited: it is a personal setting, not a security event."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        return _no_store(Response({"play_sound": plays_sound(request.user)}))
+
+    def put(self, request):
+        wanted = _valid(s.PreferencesSerializer, request)["play_sound"]
+        CrmPreference.objects.for_user(request.user, SELF).update_or_create(
+            user=request.user, defaults={"play_sound": wanted}
+        )
+        return _no_store(Response({"play_sound": wanted}))
+
+
+PERIODS = {"today": 0, "3d": 2, "week": 6, "month": 29, "any": None}  # calendar days back from today (Cairo)
+FEED_KINDS = (*PEOPLE_KINDS, "all")
+
+
+class ActivitiesFeedView(APIView):
+    """The Activities page (PR C-B; the Deal CRM's ``/activites/history/``): what people logged on leads, newest first,
+    50 to a page. ``?period=`` ``today`` (default), ``3d``, ``week``, ``month`` (calendar Cairo days back from today) or
+    ``any``; ``?user=`` ``all`` (default) or a person's id (who logged it); ``?lead_type=`` ``all``, ``fresh`` or
+    ``cold``; ``?kind=`` ``all`` (default: everything people log) or one kind. Rows the system wrote (stage moves,
+    assignments) are not in the feed. Scope: the caller's reader permission (``own``: the leads assigned to them,
+    ``all``: every lead), through ``for_user``; the activities of a DELETED lead only for a holder of
+    ``crm.view_deleted`` (at its own scope), as the Deleted list."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        params = request.query_params
+        rows = ProspectActivity.objects.for_user(request.user, reader_key(request.user))
+        if "crm.view_deleted" in rbac.effective_permissions(request.user):
+            deleted = deleted_leads(request.user).values("pk")
+            rows = rows.filter(Q(prospect__deleted_at__isnull=True) | Q(prospect__in=deleted))
+        else:
+            rows = rows.filter(prospect__deleted_at__isnull=True)
+        period = params.get("period", "today")
+        if period not in PERIODS:
+            raise ValidationError({"period": ["One of today, 3d, week, month, any."]})
+        if (days := PERIODS[period]) is not None:
+            first = timezone.localdate() - timedelta(days=days)
+            rows = rows.filter(occurred_at__gte=timezone.make_aware(datetime.combine(first, time.min)))
+        if (person := params.get("user", "all")) != "all":
+            try:
+                rows = rows.filter(author_id=s.serializers.UUIDField().to_internal_value(person))
+            except s.serializers.ValidationError:
+                raise ValidationError({"user": ["'all' or a staff user's id."]}) from None
+        if (lead_type := params.get("lead_type", "all")) != "all":
+            if lead_type not in Kind.values:
+                raise ValidationError({"lead_type": ["One of all, fresh, cold."]})
+            rows = rows.filter(prospect__kind=lead_type)
+        if (kind := params.get("kind", "all")) not in FEED_KINDS:
+            raise ValidationError({"kind": [f"One of {', '.join(FEED_KINDS)}."]})
+        rows = rows.filter(kind=kind) if kind != "all" else rows.filter(kind__in=PEOPLE_KINDS)
+        rows = rows.select_related("author", "assignee", "previous_assignee", "prospect").order_by(
+            "-occurred_at", "-created_at", "-id"
+        )
+        paginator = Pages()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        return _no_store(paginator.get_paginated_response(s.ActivityFeedSerializer(page, many=True).data))
 
 
 class FollowUpRemindedView(APIView):

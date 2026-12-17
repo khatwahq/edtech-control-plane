@@ -95,4 +95,24 @@ describe("Account page", () => {
     // Nothing else keeps them: the API cache dropped the answer as soon as the page copied it.
     expect(JSON.stringify(store.getState())).not.toContain(CODES[0]);
   });
+
+  it("holds the follow-up sound switch for a CRM reader (ON by default, saved on the server) and not for anyone else", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    renderApp("/account", { ...me, permissions: { "crm.view": "own" } }, async (request, url) => {
+      if (url.pathname === "/api/crm/preferences/" && request.method === "GET") return Response.json({ play_sound: true });
+      if (url.pathname === "/api/crm/preferences/" && request.method === "PUT") { saved.push(await request.json()); return Response.json({ play_sound: false }); }
+      return accountServer()(request, url);
+    });
+    const sound = await screen.findByRole("switch", { name: "Play a sound for due follow-ups" });
+    await waitFor(() => expect(sound).toBeChecked());
+    await user.click(sound);
+    await waitFor(() => expect(saved).toEqual([{ play_sound: false }]));
+  });
+
+  it("has no sound switch without a CRM reader permission", async () => {
+    renderApp("/account", me, accountServer());
+    await screen.findByRole("heading", { name: "My account and security" });
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
 });

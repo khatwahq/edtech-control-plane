@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Menu } from "lucide-react";
+import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 
 import { useLogoutMutation } from "@/features/auth/authApi";
@@ -10,11 +11,13 @@ import { UserMenu } from "./UserMenu";
 
 interface HeaderProps {
   me: Me;
+  /** The follow-ups bell, for those who may see follow-ups (PR C-B). */
+  bell?: ReactNode;
   onToggleSidebar: () => void;
   isSidebarOpen: boolean;
 }
 
-export function Header({ me, onToggleSidebar, isSidebarOpen }: HeaderProps) {
+export function Header({ me, bell, onToggleSidebar, isSidebarOpen }: HeaderProps) {
   const [logout, state] = useLogoutMutation();
   const navigate = useNavigate();
 
@@ -44,6 +47,7 @@ export function Header({ me, onToggleSidebar, isSidebarOpen }: HeaderProps) {
         <Menu aria-hidden="true" className="h-5 w-5 text-gray-500" />
       </Button>
       <div className="flex items-center space-x-2">
+        {bell}
         <UserMenu me={me} onLogout={signOut} signingOut={state.isLoading} />
       </div>
     </header>

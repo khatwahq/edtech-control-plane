@@ -215,12 +215,12 @@ def test_reminders_count_my_due_and_overdue_and_list_my_due_ones_not_yet_reminde
     assert set(data["to_remind"][0]) >= {"prospect_name", "due_on", "due_time", "status"}
 
 
-def test_reminders_list_at_most_five(sales):
+def test_reminders_list_all_the_due_ones_not_only_the_first_five(sales):
     prospect = make_prospect(sales.user)
     for _ in range(7):
         make_followup(prospect, due_on=timezone.localdate())
     data = sales.get("/api/crm/follow-ups/reminders/").json()
-    assert (data["attention"], len(data["to_remind"])) == (7, 5)
+    assert (data["attention"], len(data["to_remind"])) == (7, 7)
 
 
 # --- the reminded mark: once, across tabs and devices -----------------------------------------------------------------

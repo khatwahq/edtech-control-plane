@@ -14,6 +14,9 @@ import {
 } from "@/features/auth/authApi";
 import { RecoveryCodes } from "@/features/auth/RecoveryCodes";
 import { useMe } from "@/features/auth/useMe";
+import { hasPermission } from "@/features/auth/permissions";
+import { SoundSwitch } from "@/features/crm/ReminderBell";
+import { useGetCrmPreferencesQuery } from "@/features/crm/followUpsApi";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { formatExact } from "@/lib/datetime";
 
@@ -34,6 +37,8 @@ export function AccountPage() {
   const [regenerate, regenerateState] = useRegenerateRecoveryCodesMutation();
   const [testStepUp, testState] = useStepUpTestMutation();
   const [codes, setCodes] = useState<string[] | null>(null);
+  const sellsLeads = hasPermission(me, "crm.view") || hasPermission(me, "crm.manage");
+  const preferences = useGetCrmPreferencesQuery(undefined, { skip: !sellsLeads });
   const permissions = Object.entries(me.permissions ?? {})
     .filter(([, scope]) => scope === "all" || scope === "own")
     .sort(([a], [b]) => a.localeCompare(b));
@@ -94,6 +99,17 @@ export function AccountPage() {
           </span>
         </p>
       ) : null}
+
+      {sellsLeads && (
+        <section aria-labelledby="reminders-heading" className="space-y-3 rounded-lg border bg-white p-4">
+          <h2 id="reminders-heading" className="font-medium text-gray-900">Reminders</h2>
+          <p className="text-sm text-gray-600">
+            A short tone plays once when a follow-up of yours becomes due, after you have clicked or typed in the panel.
+            This is saved on your account, not in this browser.
+          </p>
+          <SoundSwitch checked={preferences.currentData?.play_sound} id="account-sound" />
+        </section>
+      )}
 
       <section className="space-y-3 rounded-lg border bg-white p-4">
         <h2 className="font-medium text-gray-900">Signed-in sessions</h2>

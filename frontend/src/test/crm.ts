@@ -85,7 +85,7 @@ export const FOLLOW_UP_COUNTS: FollowUpCounts = {
     .map((date, index) => ({ date, count: [2, 1, 0, 0, 3, 0, 0][index]!, today: index === 0 })),
 };
 
-export const NO_REMINDERS: FollowUpReminders = { attention: 0, to_remind: [] };
+export const NO_REMINDERS: FollowUpReminders = { attention: 0, items: [], to_remind: [], play_sound: true };
 
 export const PEOPLE = { results: [{ id: "u1", name: "Op Erator" }, { id: "u2", name: "Sample Seller" }] };
 
@@ -116,6 +116,7 @@ export function crmServer(override: (request: Request, url: URL) => Response | u
     }
     if (get && url.pathname === "/api/crm/prospects/p1/follow-ups/") return Response.json({ results: FOLLOW_UPS });
     if (get && url.pathname === "/api/crm/follow-ups/reminders/") return Response.json(NO_REMINDERS);
+    if (get && url.pathname === "/api/crm/preferences/") return Response.json({ play_sound: true });
     if (get && url.pathname === "/api/crm/follow-ups/counts/") return Response.json(FOLLOW_UP_COUNTS);
     if (get && url.pathname === "/api/crm/follow-ups/") {
       const rows = url.searchParams.get("tab") === "done" ? [FOLLOW_UPS[1]!] : [FOLLOW_UPS[0]!];

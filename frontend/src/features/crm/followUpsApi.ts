@@ -34,8 +34,12 @@ export interface FollowUpCounts {
 export interface FollowUpReminders {
   /** How many of MY follow-ups are due or overdue now: the sidebar's badge. */
   attention: number;
-  /** My due follow-ups whose toast no tab or device has shown yet (at most five). */
+  /** My due and overdue follow-ups, earliest first (at most 20): the bell's list. */
+  items: FollowUp[];
+  /** ALL my due follow-ups whose pop-up no tab or device has shown yet (PR C-B). */
   to_remind: FollowUp[];
+  /** My own switch "Play a sound for due follow-ups" (ON until I turn it off). */
+  play_sound: boolean;
 }
 
 /** Every polling option of the sidebar's poll: once a minute, and not while the tab is hidden or unfocused. */
@@ -68,6 +72,14 @@ export const followUpsApi = api.injectEndpoints({
       providesTags: ["Prospects"],
       extraOptions: { silent: true },
     }),
+    getCrmPreferences: build.query<{ play_sound: boolean }, void>({
+      query: () => "crm/preferences/",
+      providesTags: ["Prospects"],
+    }),
+    setCrmPreferences: build.mutation<{ play_sound: boolean }, { play_sound: boolean }>({
+      query: (body) => ({ url: "crm/preferences/", method: "PUT", body }),
+      invalidatesTags: ["Prospects"],
+    }),
     /** `show` is true for the first caller only, across tabs and devices: only then is the toast shown. */
     markReminded: build.mutation<{ show: boolean }, string>({
       query: (followUpId) => ({ url: `crm/follow-ups/${encodeURIComponent(followUpId)}/reminded/`, method: "POST", body: {} }),
@@ -78,4 +90,5 @@ export const followUpsApi = api.injectEndpoints({
 
 export const {
   useGetMyFollowUpsQuery, useGetFollowUpCountsQuery, useGetFollowUpRemindersQuery, useMarkRemindedMutation,
+  useGetCrmPreferencesQuery, useSetCrmPreferencesMutation,
 } = followUpsApi;

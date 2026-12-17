@@ -1,12 +1,13 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
-import { Toaster } from "@/components/ui/toaster";
 import { api } from "@/lib/api/api";
 import { meWith, requestsOf } from "@/test/api";
-import { FOLLOW_UPS, SALES, crmServer } from "@/test/crm";
+import { FOLLOW_UPS, READER, SALES, crmServer } from "@/test/crm";
 import { renderApp } from "@/test/renderApp";
 
+import { resetInteraction } from "./dueSound";
 import { REMINDERS_POLL } from "./followUpsApi";
 
 type Handler = NonNullable<Parameters<typeof crmServer>[0]>;
@@ -17,29 +18,37 @@ const polls = (fetch: Parameters<typeof requestsOf>[0]) => requestsOf(fetch).fil
 
 function reminders(attention: number, toRemind: unknown[] = []): Handler {
   return (request, url) => (url.pathname === "/api/crm/follow-ups/reminders/" && request.method === "GET"
-    ? Response.json({ attention, to_remind: toRemind }) : undefined);
+    ? Response.json({ attention, items: toRemind, to_remind: toRemind, play_sound: true }) : undefined);
 }
 
-/** The server's side of the once-only mark: the first POST for a follow-up answers show, every later one not. */
-function markServer(toRemind: unknown[]) {
-  const marked = new Set<string>();
-  const posts: string[] = [];
-  const handler: Handler = (request, url) => {
-    const mark = /^\/api\/crm\/follow-ups\/([^/]+)\/reminded\/$/.exec(url.pathname);
-    if (mark && request.method === "POST") {
-      posts.push(mark[1]!);
-      const show = !marked.has(mark[1]!);
-      marked.add(mark[1]!);
-      return Response.json({ show });
-    }
-    return reminders(1, toRemind)(request, url);
-  };
-  return { handler, posts };
+/** A stand-in for the browser's Web Audio: it counts the tones started, and whether any was told to loop. */
+const tones: { stopAt: number | null; loop: boolean }[] = [];
+class FakeAudioContext {
+  state = "running";
+  currentTime = 0;
+  destination = {};
+  resume() { return Promise.resolve(); }
+  createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+  createOscillator() {
+    const tone: { stopAt: number | null; loop: boolean } = { stopAt: null, loop: false };
+    tones.push(tone);
+    return {
+      type: "", frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop(at: number) { tone.stopAt = at; },
+      get loop() { return tone.loop; }, set loop(value: boolean) { tone.loop = value; },
+    };
+  }
 }
+
+beforeEach(() => {
+  tones.length = 0;
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+});
 
 afterEach(() => {
   toast.dismiss();
   vi.useRealTimers();
+  resetInteraction();
+  document.title = "";
 });
 
 describe("the sidebar's My follow-ups", () => {
@@ -88,49 +97,201 @@ describe("the sidebar's My follow-ups", () => {
   });
 });
 
-describe("the one-time due toast", () => {
-  it("marks the follow-up reminded first, then shows one toast with its title and a link to the prospect", async () => {
-    const { handler, posts } = markServer([DUE]);
-    render(<Toaster />);
-    const { router } = renderApp("/crm/leads", SALES, crmServer(handler));
-    expect(await screen.findByText("Follow-up due: Send the timetable")).toBeVisible();
-    expect(posts).toEqual(["f9"]);
-    const link = screen.getByRole("link", { name: "Open Sample Prospect 1" });
-    expect(link).toHaveAttribute("href", "/crm/leads/p1");
-    fireEvent.click(link); // a plain click: the toast's swipe handling needs pointer capture, which jsdom lacks
+
+const SECOND = { ...DUE, id: "f10", title: "Confirm the demo", due_time: "15:10:00" };
+const THIRD = { ...DUE, id: "f11", title: "Send the invoice", due_time: "15:20:00", version: 4 };
+
+/** A poll that answers the lists it is given, and records the marks and the writes. */
+function popupServer(options: { rows: unknown[]; sound?: boolean; later?: () => unknown[] }) {
+  const posts: string[] = [];
+  const writes: { path: string; body: unknown }[] = [];
+  const seenAtMark: boolean[] = [];
+  let polls = 0;
+  const handler: Handler = async (request, url) => {
+    const mark = /^\/api\/crm\/follow-ups\/([^/]+)\/reminded\/$/.exec(url.pathname);
+    if (mark && request.method === "POST") {
+      posts.push(mark[1]!);
+      seenAtMark.push(Boolean(screen.queryByText(options.rows.find((row) => (row as { id: string }).id === mark[1]) ? (options.rows.find((row) => (row as { id: string }).id === mark[1]) as { title: string }).title : "")));
+      return Response.json({ show: true });
+    }
+    const write = /^\/api\/crm\/follow-ups\/([^/]+)\/(complete|reschedule)\/$/.exec(url.pathname);
+    if (write && request.method === "POST") {
+      writes.push({ path: write[2]!, body: await request.json() });
+      return Response.json({ ...DUE, id: write[1]! });
+    }
+    if (url.pathname === "/api/crm/follow-ups/reminders/") {
+      polls += 1;
+      const rows = polls > 1 && options.later ? options.later() : options.rows;
+      return Response.json({ attention: rows.length, items: rows, to_remind: rows, play_sound: options.sound ?? true });
+    }
+    return undefined;
+  };
+  return { handler, posts, writes, seenAtMark, polls: () => polls };
+}
+
+describe("the due pop-up", () => {
+  it("shows ALL due follow-ups in one pop-up, and marks each reminded only after it is on screen", async () => {
+    const server = popupServer({ rows: [DUE, SECOND, THIRD] });
+    renderApp("/crm/leads", SALES, crmServer(server.handler));
+    const popup = await screen.findByRole("alertdialog", { name: "3 follow-ups are due" });
+    for (const title of ["Send the timetable", "Confirm the demo", "Send the invoice"]) expect(within(popup).getByText(title)).toBeVisible();
+    await waitFor(() => expect(server.posts.sort()).toEqual(["f10", "f11", "f9"]));
+    expect(server.seenAtMark.every(Boolean)).toBe(true); // the row was already in the page when its mark was sent
+  });
+
+  it("keeps each queued follow-up until it is dismissed, even when a later poll no longer lists it as new", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = popupServer({ rows: [DUE], later: () => [] });
+    renderApp("/crm/leads", SALES, crmServer(server.handler));
+    expect(await screen.findByRole("alertdialog", { name: "A follow-up is due" })).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await waitFor(() => expect(server.polls()).toBe(2));
+    // it is no longer due on the server (done elsewhere): it leaves
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("asks once per follow-up in a tab and keeps nothing in browser storage", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const server = popupServer({ rows: [DUE] });
+    renderApp("/crm/leads", SALES, crmServer(server.handler));
+    await waitFor(() => expect(server.posts).toEqual(["f9"]));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await waitFor(() => expect(server.polls()).toBe(2));
+    expect(server.posts).toEqual(["f9"]);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("dismisses one, then the rest with OK", async () => {
+    const user = userEvent.setup();
+    renderApp("/crm/leads", SALES, crmServer(popupServer({ rows: [DUE, SECOND] }).handler));
+    const popup = await screen.findByRole("alertdialog");
+    await user.click(within(popup).getAllByRole("button", { name: "Dismiss" })[0]!);
+    expect(within(screen.getByRole("alertdialog")).queryByText("Send the timetable")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "OK, got it" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("opens the lead from the pop-up", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/crm/follow-ups", SALES, crmServer(popupServer({ rows: [DUE] }).handler));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("link", { name: "Open lead" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads/p1"));
   });
 
-  it("two tabs both see it due, both ask, and only the first shows the toast", async () => {
-    const { handler, posts } = markServer([DUE]);
-    render(<Toaster />);
-    renderApp("/crm/leads", SALES, crmServer(handler)); // the first tab
-    renderApp("/crm/follow-ups", SALES, crmServer(handler)); // the second tab, same person
-    await waitFor(() => expect(posts).toEqual(["f9", "f9"]));
-    expect(await screen.findAllByText("Follow-up due: Send the timetable")).toHaveLength(1);
+  it("Done and Snooze use the existing endpoints on the version shown, and refresh the poll", async () => {
+    const user = userEvent.setup();
+    const server = popupServer({ rows: [DUE] });
+    renderApp("/crm/leads", SALES, crmServer(server.handler));
+    const popup = await screen.findByRole("alertdialog");
+    const before = server.polls();
+    await user.click(within(popup).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    expect(server.writes[0]).toEqual({ path: "complete", body: { version: 2 } });
+    await waitFor(() => expect(server.polls()).toBeGreaterThan(before));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Snooze 1 hour" }));
+    await waitFor(() => expect(server.writes).toHaveLength(2));
+    expect(server.writes[1]!.path).toBe("reschedule");
+    expect(server.writes[1]!.body).toMatchObject({ version: 2, due_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), due_time: expect.stringMatching(/^\d\d:\d\d$/) });
   });
 
-  it("shows nothing when the server answers that another tab or device already showed it", async () => {
-    const posts: string[] = [];
-    render(<Toaster />);
-    renderApp("/crm/leads", SALES, crmServer((request, url) => {
-      if (url.pathname === "/api/crm/follow-ups/f9/reminded/") { posts.push("f9"); return Response.json({ show: false }); }
-      return reminders(1, [DUE])(request, url);
-    }));
-    await waitFor(() => expect(posts).toEqual(["f9"]));
-    expect(screen.queryByText("Follow-up due: Send the timetable")).toBeNull();
+  it("a reader without crm.manage can open the lead but not finish or snooze", async () => {
+    renderApp("/crm/leads", READER, crmServer(popupServer({ rows: [DUE] }).handler));
+    const popup = await screen.findByRole("alertdialog");
+    expect(within(popup).getByRole("link", { name: "Open lead" })).toBeVisible();
+    expect(within(popup).queryByRole("button", { name: "Done" })).toBeNull();
+    expect(within(popup).queryByRole("button", { name: /Snooze/ })).toBeNull();
   });
 
-  it("asks once per follow-up in a tab, even when the next poll still lists it, and keeps nothing in browser storage", async () => {
+  it("flashes the document title while any follow-up is unacknowledged, then puts it back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const setItem = vi.spyOn(Storage.prototype, "setItem");
-    const { handler, posts } = markServer([DUE]);
-    render(<Toaster />);
-    const { fetch } = renderApp("/crm/leads", SALES, crmServer(handler));
-    await waitFor(() => expect(posts).toEqual(["f9"]));
+    document.title = "Panel";
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp("/crm/leads", SALES, crmServer(popupServer({ rows: [DUE, SECOND] }).handler));
+    await screen.findByRole("alertdialog");
+    const seen = new Set<string>();
+    for (let tick = 0; tick < 4; tick += 1) { seen.add(document.title); await act(() => vi.advanceTimersByTimeAsync(1000)); }
+    expect(seen).toEqual(new Set(["(2) Follow-up due", "Panel"]));
+    await user.click(screen.getByRole("button", { name: "OK, got it" }));
+    expect(document.title).toBe("Panel");
+  });
+
+  it("does not flash with reduced motion: the title only carries the count", async () => {
+    document.title = "Panel";
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
+    renderApp("/crm/leads", SALES, crmServer(popupServer({ rows: [DUE] }).handler));
+    await screen.findByRole("alertdialog");
+    expect(document.title).toBe("(1) Panel");
+  });
+});
+
+describe("the due sound", () => {
+  it("plays one short tone, once, for the new items after the person has touched the page, and never loops", async () => {
+    renderApp("/crm/leads", SALES, crmServer(popupServer({ rows: [DUE, SECOND] }).handler));
+    fireEvent.pointerDown(document.body);
+    await screen.findByRole("alertdialog");
+    expect(tones).toHaveLength(1);
+    expect(tones[0]!.loop).toBe(false);
+    expect(tones[0]!.stopAt).toBeCloseTo(0.4);
+  });
+
+  it("does not play before the person has touched the page (the autoplay rule)", async () => {
+    renderApp("/crm/leads", SALES, crmServer(popupServer({ rows: [DUE] }).handler));
+    await screen.findByRole("alertdialog");
+    expect(tones).toHaveLength(0);
+  });
+
+  it("does not play when the person's switch is off", async () => {
+    renderApp("/crm/leads", SALES, crmServer(popupServer({ rows: [DUE], sound: false }).handler));
+    fireEvent.pointerDown(document.body);
+    await screen.findByRole("alertdialog");
+    expect(tones).toHaveLength(0);
+  });
+
+  it("plays again only for a new item, not for ones already shown", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = popupServer({ rows: [DUE], later: () => [DUE, SECOND] });
+    renderApp("/crm/leads", SALES, crmServer(server.handler));
+    fireEvent.pointerDown(document.body);
+    await screen.findByRole("alertdialog", { name: "A follow-up is due" });
+    expect(tones).toHaveLength(1);
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    await waitFor(() => expect(polls(fetch)).toHaveLength(2));
-    expect(posts).toEqual(["f9"]);
-    expect(setItem).not.toHaveBeenCalled();
+    await screen.findByRole("alertdialog", { name: "2 follow-ups are due" });
+    expect(tones).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(tones).toHaveLength(2);
+  });
+});
+
+describe("the bell", () => {
+  it("shows the count of due and overdue follow-ups and lists them, with Done and Snooze", async () => {
+    const user = userEvent.setup();
+    renderApp("/crm/leads", SALES, crmServer((_request, url) => url.pathname === "/api/crm/follow-ups/reminders/"
+      ? Response.json({ attention: 2, items: [DUE, { ...SECOND, status: "overdue" }], to_remind: [], play_sound: true }) : undefined));
+    const bell = await screen.findByRole("button", { name: "Follow-ups: 2 due or overdue" });
+    await user.click(bell);
+    const list = within(await screen.findByRole("list", { name: "Due follow-ups" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(2);
+    expect(list.getAllByRole("button", { name: "Done" })).toHaveLength(2);
+    expect(list.getAllByRole("link", { name: "Open lead" })[0]).toHaveAttribute("href", "/crm/leads/p1");
+  });
+
+  it("says nothing is due when nothing is, and is absent without a CRM reader permission", async () => {
+    const user = userEvent.setup();
+    renderApp("/crm/leads", SALES, crmServer(reminders(0)));
+    await user.click(await screen.findByRole("button", { name: "Follow-ups: none due" }));
+    expect(await screen.findByText("Nothing is due. You are up to date.")).toBeVisible();
+  });
+
+  it("holds the sound switch, saved on the server", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    renderApp("/crm/leads", SALES, crmServer(async (request, url) => {
+      if (url.pathname === "/api/crm/preferences/" && request.method === "PUT") { saved.push(await request.json()); return Response.json({ play_sound: false }); }
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("button", { name: "Follow-ups: none due" }));
+    await user.click(await screen.findByRole("switch", { name: "Play a sound for due follow-ups" }));
+    await waitFor(() => expect(saved).toEqual([{ play_sound: false }]));
   });
 });

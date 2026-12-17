@@ -404,7 +404,12 @@ def test_a_deleted_leads_follow_ups_are_in_no_list_count_or_reminder(clock):
         assert reader.send("get", url).json()["results"] == [], url
     counts = reader.send("get", "/api/crm/follow-ups/counts/").json()
     assert set(counts["tabs"].values()) == {0}
-    assert reader.send("get", "/api/crm/follow-ups/reminders/").json() == {"attention": 0, "to_remind": []}
+    assert reader.send("get", "/api/crm/follow-ups/reminders/").json() == {
+        "attention": 0,
+        "items": [],
+        "to_remind": [],
+        "play_sound": True,
+    }
     assert reader.send("post", f"/api/crm/follow-ups/{due.pk}/reminded/").status_code == 404
     # the lead's own page, gated by crm.view_deleted, still shows them
     assert len(actor.send("get", f"/api/crm/prospects/{lead.pk}/follow-ups/").json()["results"]) == 1

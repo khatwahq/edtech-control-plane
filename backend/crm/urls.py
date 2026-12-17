@@ -58,6 +58,9 @@ urlpatterns = [
     path("crm/prospects/<uuid:pk>/activities/", views.ProspectActivitiesView.as_view(), name="crm-prospect-activities"),
     path("crm/prospects/<uuid:pk>/notes/", views.ProspectNotesView.as_view(), name="crm-prospect-notes"),
     path("crm/prospects/<uuid:pk>/follow-ups/", views.ProspectFollowUpsView.as_view(), name="crm-prospect-followups"),
+    # PR C-B: the Activities page and my own sound switch
+    path("crm/activities/", views.ActivitiesFeedView.as_view(), name="crm-activities"),
+    path("crm/preferences/", views.PreferencesView.as_view(), name="crm-preferences"),
     path("crm/follow-ups/", views.MyFollowUpsView.as_view(), name="crm-followups"),
     # PR C5: the pills and the 7-day strip, the sidebar badge and its toasts, and the once-only reminded mark
     path("crm/follow-ups/counts/", views.FollowUpCountsView.as_view(), name="crm-followups-counts"),
