@@ -5,7 +5,8 @@ import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
 
 import { routes } from "@/app/router";
-import { Sidebar } from "@/components/layout/Sidebar";
+import { SidebarContent } from "@/components/layout/Sidebar";
+import type { NavGroup } from "@/components/layout/navigation";
 import { api, type Me } from "@/lib/api/api";
 
 import { hasPermission } from "./permissions";
@@ -46,10 +47,10 @@ describe("protected layout", () => {
     const user = userEvent.setup();
     renderAt("/", 200, ME);
     await user.click(await screen.findByRole("button", { name: "User menu: Op Erator" }));
-    expect(await screen.findByText("Op Erator")).toBeInTheDocument();
+    expect(await screen.findByText("op@example.test")).toBeInTheDocument(); // the menu names the signed-in person
     await user.keyboard("{Escape}");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Welcome, Op Erator" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome, Op Erator" })).toBeInTheDocument();
   });
 
   it("shows an error state, not the login page, when the server fails", async () => {
@@ -138,17 +139,18 @@ describe("permissions", () => {
 
   it("the sidebar lists only permitted entries, by group, and hides a group with nothing to open", async () => {
     const { LayoutDashboard } = await import("lucide-react");
-    const groups = [
-      { label: "Operations", items: [{ label: "Servers", to: "/servers", icon: LayoutDashboard, permission: "servers.view" }] },
-      { label: "Business", items: [] },
-      { label: "Admin", items: [{ label: "Audit", to: "/audit", icon: LayoutDashboard, permission: "audit.view" }] },
+    const groups: NavGroup[] = [
+      { id: "operations", labelKey: "nav.group.operations", items: [{ labelKey: "nav.servers", to: "/servers", icon: LayoutDashboard, permission: "servers.view" }] },
+      { id: "business", labelKey: "nav.group.business", items: [] },
+      { id: "admin", labelKey: "nav.group.admin", items: [{ labelKey: "nav.audit", to: "/audit", icon: LayoutDashboard, permission: "audit.view" }] },
     ];
-    const router = createMemoryRouter([{ path: "*", element: <Sidebar me={ME} groups={groups} /> }]);
+    const store = configureStore({ reducer: { [api.reducerPath]: api.reducer }, middleware: (getDefault) => getDefault().concat(api.middleware) });
+    const router = createMemoryRouter([{ path: "*", element: <Provider store={store}><SidebarContent me={ME} groups={groups} onSearch={() => undefined} /></Provider> }]);
     render(<RouterProvider router={router} />);
     expect(screen.getByText("Overview")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Operations" })).toBeInTheDocument();
     expect(screen.getByText("Servers")).toBeInTheDocument();
-    expect(screen.queryByText("Audit")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit log")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Business" })).toBeNull();
   });
