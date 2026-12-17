@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
@@ -688,11 +688,10 @@ describe("Today: the fleet (the Servers block)", () => {
       [["ok", "down", "silent"], "سيرفرين محتاجين متابعة"],
       [["ok", "down", "silent", "down", "silent"], "4 سيرفرات محتاجة متابعة"],
     ] as [HealthState[], string][]) {
-      const view = open(FULL, { ...READER, language: "ar" }, withFleet(fleetOf(states)));
+      open(FULL, { ...READER, language: "ar" }, withFleet(fleetOf(states)));
       await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
       expect(await within(document.querySelector("dl")!).findByText(text)).toHaveClass("text-danger");
-      document.body.innerHTML = "";
-      void view;
+      cleanup();
     }
   });
 });

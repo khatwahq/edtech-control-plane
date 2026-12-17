@@ -1,4 +1,3 @@
-import type { Status } from "@/components/ds/Dot";
 import type { FleetStatus, HealthState } from "@/features/status/statusApi";
 
 /**
@@ -31,7 +30,7 @@ export function fleetFigures(fleet: FleetStatus): FleetFigures {
 }
 
 /** The dot of one server: its state as a status colour, and `grey` for a server that is not monitored. */
-export const DOT: Record<HealthState, Status | "grey"> = {
+export const DOT: Record<HealthState, "success" | "warning" | "danger" | "grey"> = {
   ok: "success", unknown: "grey", degraded: "warning", maintenance: "warning", down: "danger", silent: "danger",
 };
 
