@@ -40,6 +40,7 @@ import { ConflictPage } from "@/features/finance/ConflictPage";
 import { FleetStatusPage } from "@/features/status/FleetStatusPage";
 import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
+import { ReleaseLinkRedirect } from "@/features/releases/ReleaseLinkRedirect";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -76,6 +77,8 @@ export const routes: RouteObject[] = [
               { path: "fleet/status", element: <RequirePermission anyOf={serverReaders}><FleetStatusPage /></RequirePermission> },
               { path: "fleet/servers/:id/status", element: <RequirePermission anyOf={serverReaders}><ServerStatusPage /></RequirePermission> },
               { path: "releases", element: <RequirePermission anyOf={releaseReaders}><ReleasesPage /></RequirePermission> },
+              // a release's own path (a mirror alert's link, R2): the Releases page with its sheet open
+              { path: "releases/:releaseId", element: <ReleaseLinkRedirect /> },
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
               { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
               { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },

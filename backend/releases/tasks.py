@@ -10,8 +10,9 @@ from .exceptions import CoolingDown, NotFound, PollFailed
 
 @shared_task(ignore_result=True)
 def poll_releases() -> None:
-    """Beat, daily: the same poll as the command and the API, as ``system``. A failure is recorded in the poll state
-    (a fixed code); there is no retry until the next run."""
+    """Beat, hourly: the same poll as the command and the API, as ``system``; it queues the automatic mirror runs
+    (releases.auto_mirror). A failure is recorded in the poll state (a fixed code); there is no retry until the next
+    run."""
     with suppress(CoolingDown, PollFailed):
         services.poll(services.SYSTEM)
 
@@ -24,11 +25,13 @@ def poll_releases() -> None:
 def mirror_release(release_id: str) -> None:
     """The GHCR mirror of one release (releases.mirroring), on the default queue: the ``worker``, the one service with
     the GHCR credential and the registry's ``mirror`` password. The argument is the release id only; there is no
-    result. A refusal or a failure is recorded (audit, alert, the release's ``mirror_state``) and not retried here:
-    a holder of ``releases.manage`` asks again once the cause is fixed. The soft time limit (27 min) is such a
-    failure (``time_limit``); a run the hard one (30 min) kills is failed by :func:`mirror_sweep`."""
+    result. Queued by the poll (releases.auto_mirror) or by "Mirror now" (``request_mirror``); with the release key
+    pinned it mirrors a verified pair only (``signature_not_verified`` otherwise). A refusal or a failure is recorded
+    (audit, alert, the release's ``mirror_state`` and ``mirror_error``) and not retried here: a holder of
+    ``releases.manage`` asks again once the cause is fixed. The soft time limit (27 min) is such a failure
+    (``time_limit``); a run the hard one (30 min) kills is failed by :func:`mirror_sweep`."""
     with suppress(mirroring.Refused, mirror.MirrorError, NotFound):
-        mirroring.run(release_id, mirroring.SYSTEM)
+        mirroring.run(release_id, mirroring.SYSTEM, verified_only=True)
 
 
 @shared_task(ignore_result=True)

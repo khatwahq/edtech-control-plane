@@ -34,6 +34,13 @@ class ReleaseSerializer(StrictModelSerializer):
             "version",
             "mirror_state",
             "mirrored_at",
+            # R2: what the Releases page shows of a run while it is queued or under way, and how it ended (fixed codes)
+            "release_signature",
+            "mirror_queued_at",
+            "mirror_started_at",
+            "mirror_images_done",
+            "mirror_images_total",
+            "mirror_error",
         )
         read_only_fields = fields
 

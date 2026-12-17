@@ -10,8 +10,10 @@ A poll has three steps, and no transaction is open during the network call:
 3. **record** (one transaction): each tag in ascending order, inserted inside a savepoint; a unique-constraint
    conflict means another poll inserted it first, so the row is re-read and compared like an existing one. A tag
    whose commit differs from the first one seen is NEVER overwritten: ``integrity_alert`` is set (and audited once).
-   Then the poll-state row, then the audit event, last (lock order in DEVELOPMENT.md: release rows by ascending tag,
-   then the poll-state row, are step 2c).
+   Then the automatic mirror runs are decided on the rows still locked (releases.auto_mirror, owner request R2: a new
+   stable release, or clients the newest verified one lacks) and queued after the commit. Then the poll-state row,
+   then the alerts of releases not mirrored automatically, then the audit events, last (lock order in DEVELOPMENT.md:
+   release rows by ascending tag, then the poll-state row, are step 2c; alerts 2d).
 
 Audit details carry only ids, counts and field names: never a tag, a URL, error text or the token.
 """
@@ -125,17 +127,25 @@ def _insert(entry: github.Entry) -> Release | None:
 
 def record_releases(fetched: github.Fetched, actor, request=None, claimed_at=None) -> Outcome:
     """Step 3 of a poll: records what was fetched. Idempotent; safe against a concurrent poll."""
+    from . import auto_mirror, tasks  # here: both import the mirror's modules, which the poll itself never needs
+
     new = unchanged = alerts = 0
     moved: list = []
+    rows: list[Release] = []  # every row this poll holds locked (inserted, or re-read with its lock) but a moved tag
+    inserted_ids: set = set()
     with transaction.atomic():
         for entry in fetched.entries:  # ascending tag order (github.fetch sorts them): step 2c
-            if _insert(entry) is not None:
+            inserted = _insert(entry)
+            if inserted is not None:
                 new += 1
+                rows.append(inserted)
+                inserted_ids.add(inserted.pk)
                 continue
             # guard: unscoped-ok: the poll compares every recorded tag; the row lock keeps the compare-and-flag atomic
             row = Release.objects.select_for_update(no_key=True).get(tag=entry.tag)
             if row.commit_sha == entry.commit_sha:
                 unchanged += 1
+                rows.append(row)
                 continue
             alerts += 1  # the tag now points at another commit: keep the first sha, raise the alert
             if not row.integrity_alert:
@@ -143,6 +153,7 @@ def record_releases(fetched: github.Fetched, actor, request=None, claimed_at=Non
                 row.version += 1
                 row.save(update_fields=["integrity_alert", "version", "updated_at"])
                 moved.append(row.pk)
+        auto = auto_mirror.decide(rows, inserted_ids)
         _state_of(claimed_at).update(  # the single poll-state row, after the release rows (step 2c)
             last_success_at=timezone.now(),
             last_error_code=ReleasePollState.ErrorCode.NONE,
@@ -150,6 +161,8 @@ def record_releases(fetched: github.Fetched, actor, request=None, claimed_at=Non
             releases_seen=len(fetched.entries),
         )
         outcome = Outcome(new, unchanged, fetched.ignored, alerts)
+        for row in auto.skipped:  # no release key pinned: a warning per new stable release, once
+            auto_mirror.alert_skipped(row)
         # the audit events come last: no row is locked after the audit head (DEVELOPMENT.md, "Lock order")
         for pk in moved:
             audit.record(
@@ -160,6 +173,15 @@ def record_releases(fetched: github.Fetched, actor, request=None, claimed_at=Non
                 request=request,
                 details={"release_id": str(pk), "fields": ["commit_sha"]},
             )
+        for row in auto.queued:
+            audit.record(
+                "release.mirror_requested",
+                actor=SYSTEM,
+                target_type="release",
+                target_id=row.pk,
+                details={"release_id": str(row.pk), "tag": row.tag},
+            )
+            transaction.on_commit(lambda release_id=str(row.pk): tasks.mirror_release.delay(release_id))
         audit.record(
             "release.poll",
             actor=actor,
