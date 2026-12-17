@@ -11,7 +11,8 @@ from core.serializers import StrictModelSerializer
 from .eligibility import update_eligibility
 from .models import Client, ClientContact, MaintenanceWindow, Server, attention, business_source_missing
 from .validators import (
-    SUPPORT_WHATSAPP_MAX_LENGTH,
+    SUPPORT_WHATSAPP_PASTE_MAX_LENGTH,
+    normalise_support_whatsapp_url,
     validate_address,
     validate_client_slug,
     validate_domain,
@@ -260,9 +261,11 @@ class _ClientFields(ClosedSerializer):
     notes = serializers.CharField(max_length=1000, required=False, allow_blank=True)
     domain = serializers.CharField(max_length=253, required=False, allow_blank=True)
 
-    # Trimmed (DRF's default); empty or null means none and is stored as null. The error never repeats the value.
+    # Trimmed (DRF's default); empty or null means none and is stored as null. A paste is normalised first
+    # (``normalise_support_whatsapp_url``: WhatsApp's ``?mode=gi_t``, no scheme), so the paste may be longer than the
+    # column; only the canonical link is validated and stored. The error never repeats the value.
     support_whatsapp_url = serializers.CharField(
-        max_length=SUPPORT_WHATSAPP_MAX_LENGTH, required=False, allow_blank=True, allow_null=True
+        max_length=SUPPORT_WHATSAPP_PASTE_MAX_LENGTH, required=False, allow_blank=True, allow_null=True
     )
 
     def validate_domain(self, value):
@@ -271,6 +274,7 @@ class _ClientFields(ClosedSerializer):
         return value
 
     def validate_support_whatsapp_url(self, value):
+        value = normalise_support_whatsapp_url(value)
         if not value:
             return None
         _django(validate_support_whatsapp_url)(value)

@@ -9,6 +9,7 @@ import logging
 import pytest
 
 from audit.models import AuditEvent
+from core.security import constant_time_equals
 from fleet.models import Client
 from tests.rbac.conftest import sign_in
 
@@ -50,20 +51,16 @@ def test_a_link_is_set_trimmed_and_read_back(manager):
     "bad",
     [
         f"http://chat.whatsapp.com/{CODE}",  # not https
-        f"HTTPS://chat.whatsapp.com/{CODE}",  # the scheme exactly
         f"https://wa.me/{CODE}",  # another host
         f"https://chat.whatsapp.com.evil.com/{CODE}",
         f"https://evilchat.whatsapp.com/{CODE}",
         f"https://www.whatsapp.com/{CODE}",
-        f"https://CHAT.WHATSAPP.COM/{CODE}",  # the host exactly
         f"https://user@chat.whatsapp.com/{CODE}",  # userinfo
         f"https://user:pw@chat.whatsapp.com/{CODE}",
         f"https://chat.whatsapp.com:443/{CODE}",  # a port
-        f"https://chat.whatsapp.com/{CODE}?ref=x",  # a query
-        f"https://chat.whatsapp.com/{CODE}?",
-        f"https://chat.whatsapp.com/{CODE}#top",  # a fragment
-        f"https://chat.whatsapp.com/{CODE}/",  # extra path
-        f"https://chat.whatsapp.com/{CODE}/more",
+        f"https://chat.whatsapp.com/{CODE}/more",  # extra path
+        f"https://chat.whatsapp.com/{CODE}//",
+        f"https://chat.whatsapp.com/{CODE}/more?mode=gi_t",
         f"https://chat.whatsapp.com/invite/{CODE}",
         "https://chat.whatsapp.com/",  # no code
         "https://chat.whatsapp.com/Short0000",  # a code too short
@@ -75,8 +72,25 @@ def test_a_link_is_set_trimmed_and_read_back(manager):
         "https://chat.whatsapp.com/DemoInvite\x00Code000000",
         f"https://chat.whatsapp.com/{CODE}​",  # an invisible character
         "https://chat.whatsapp.com/" + "A" * 60,  # too long for the field
-        f"chat.whatsapp.com/{CODE}",  # no scheme
         f"javascript:alert(1)//chat.whatsapp.com/{CODE}",
+        f"javascript://chat.whatsapp.com/{CODE}",
+        f"//chat.whatsapp.com/{CODE}",  # scheme-relative
+        f"ftp://chat.whatsapp.com/{CODE}",
+        f"https:/chat.whatsapp.com/{CODE}",
+        f"https://chat.whatsapp.com.evil.com/{CODE}?mode=gi_t",  # a lookalike host, with the query WhatsApp adds
+        f"chat.whatsapp.com.evil.com/{CODE}",
+        f"evil.com/chat.whatsapp.com/{CODE}",
+        f"https://evil.com/?next=https://chat.whatsapp.com/{CODE}",
+        f"https://chat.whatsapp.com@evil.com/{CODE}",
+        f"https://evil.com@chat.whatsapp.com/{CODE}?mode=gi_t",  # userinfo, with the query
+        f"https://chat.whatsapp.com:8443/{CODE}?mode=gi_t",  # a port, with the query
+        f"https://chat.whatsapp.com/{CODE}?mode=gi\nt",  # a control character in the dropped part
+        f"https://chat.whatsapp.com/{CODE}?mode= gi_t",  # a space in the dropped part
+        f"https://chat.whatsapp.com/{CODE} extra",
+        f"https://chat.whatsapp.com/{CODE}?" + "x" * 200,  # longer than any paste
+        "https://chat.whatsapp.com/Short0000?mode=gi_t",  # the query is dropped, the code is still checked
+        f"https://chat.xn--whtsapp-c2a.com/{CODE}",  # a punycode lookalike
+        f"https://chat.whatsapp.com/{CODE[:-1]}é?mode=gi_t",
     ],
 )
 def test_every_other_link_is_refused_without_repeating_it(manager, bad, caplog):
@@ -91,6 +105,61 @@ def test_every_other_link_is_refused_without_repeating_it(manager, bad, caplog):
     assert link_of(client) == OTHER and version_of(client) == 1  # nothing changed
     assert CODE not in caplog.text and "OtherInviteCode" not in caplog.text
     assert "OtherInviteCode" not in stored_audit()
+
+
+@pytest.mark.parametrize(
+    "paste",
+    [
+        f"https://chat.whatsapp.com/{CODE}?mode=gi_t",  # what WhatsApp's "copy link" gives
+        f"  https://chat.whatsapp.com/{CODE}?mode=gi_t \n",
+        f"https://chat.whatsapp.com/{CODE}?mode=gi_t&utm_source=x",
+        f"https://chat.whatsapp.com/{CODE}?",
+        f"https://chat.whatsapp.com/{CODE}#top",
+        f"https://chat.whatsapp.com/{CODE}/",
+        f"https://chat.whatsapp.com/{CODE}/?mode=gi_t",
+        f"chat.whatsapp.com/{CODE}",  # no scheme
+        f"chat.whatsapp.com/{CODE}?mode=gi_t",
+        f"HTTPS://CHAT.WHATSAPP.COM/{CODE}",  # scheme and host in capitals (a phone's keyboard)
+        f"Https://Chat.WhatsApp.com/{CODE}?mode=gi_t",
+    ],
+)
+def test_a_pasted_invite_link_is_stored_in_its_canonical_form(manager, paste, caplog):
+    client = make_client()
+    with caplog.at_level(logging.DEBUG):
+        response = manager.send("patch", f"/api/clients/{client.pk}/", {"version": 1, "support_whatsapp_url": paste})
+    assert response.status_code == 200, (paste, response.content)
+    assert response.json()["support_whatsapp_url"] == LINK  # the code keeps its case; nothing else is kept
+    assert link_of(client) == LINK and version_of(client) == 2
+    assert [event.details for event in updates(client)] == [
+        {"fields": ["support_whatsapp_url"], "support_whatsapp": "set"}
+    ]
+    assert CODE not in stored_audit() and CODE not in caplog.text
+
+
+def test_a_paste_of_the_stored_link_is_no_change(manager):
+    client = make_client(support_whatsapp_url=LINK)
+    response = manager.send(
+        "patch", f"/api/clients/{client.pk}/", {"version": 1, "support_whatsapp_url": f"{LINK}?mode=gi_t"}
+    )
+    assert response.status_code == 200 and version_of(client) == 1 and updates(client) == []
+
+
+def test_the_normaliser_alone():
+    from fleet.validators import normalise_support_whatsapp_url as normalise
+
+    assert normalise(None) is None and normalise("") == "" and normalise("   ") == ""
+    assert constant_time_equals(LINK, normalise(f"chat.whatsapp.com/{CODE}?mode=gi_t"))
+    # anything it does not recognise comes back trimmed and unchanged, for the validator to refuse
+    for other in (f"https://wa.me/{CODE}", f"https://chat.whatsapp.com:443/{CODE}", "javascript:alert(1)"):
+        assert constant_time_equals(other, normalise(f" {other} "))
+
+
+def test_a_new_client_takes_a_pasted_link_cleaned(manager):
+    created = manager.send(
+        "post", "/api/clients/", {"name": "Client Q", "slug": "client-q", "support_whatsapp_url": f"{LINK}?mode=gi_t"}
+    )
+    assert created.status_code == 201, created.content
+    assert link_of(Client.objects.get(slug="client-q")) == LINK
 
 
 def test_a_new_client_takes_a_link_and_an_empty_one_is_none(manager):

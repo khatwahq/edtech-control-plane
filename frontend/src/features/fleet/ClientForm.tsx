@@ -14,16 +14,17 @@ import { staleCurrent } from "@/features/rbac/rbacApi";
 
 import { type ClientDetail, type ClientInput, useCreateClientMutation, useUpdateClientMutation } from "./fleetApi";
 import { KIND_LABELS, POLICY_LABELS, options } from "./labels";
-import { SUPPORT_LINK_HINT, SUPPORT_LINK_MAX, supportLinkError } from "./supportLink";
+import { SUPPORT_LINK_HINT, SUPPORT_LINK_MAX, normaliseSupportLink, supportLinkError, supportLinkSavedAs } from "./supportLink";
 import { type Draft, toPayload, useVersionedDraft, withoutKeys } from "./versionedDraft";
 
 const DATES = ["support_until", "contract_start", "contract_end"];
 const SUPPORT_LINK = "support_whatsapp_url";
 
-/** The support group link as sent: trimmed, and null when empty (none). Other fields unchanged. */
+/** The support group link as sent: cleaned as the server cleans it (normaliseSupportLink), and null when empty (none).
+ * Other fields unchanged. */
 function withSupportLink<T extends Record<string, unknown>>(payload: T): T {
   if (!(SUPPORT_LINK in payload)) return payload;
-  const value = String(payload[SUPPORT_LINK] ?? "").trim();
+  const value = normaliseSupportLink(String(payload[SUPPORT_LINK] ?? ""));
   return { ...payload, [SUPPORT_LINK]: value || null };
 }
 
@@ -53,6 +54,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
   const editable = withoutKeys(changes, ["slug"]); // the slug is set once, at creation
   const editing = base !== undefined;
   const linkError = supportLinkError(draft.support_whatsapp_url ?? "");
+  const savedAs = supportLinkSavedAs(draft.support_whatsapp_url ?? "");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -103,7 +105,17 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
           onChange={set("support_whatsapp_url")} placeholder="chat.whatsapp.com/…" />
       </Field>
       <FormError message={linkError} />
+      {savedAs && (
+        <p className="-mt-2 text-sm text-muted-foreground" aria-live="polite">
+          Saved as <span dir="ltr" className="break-all font-mono text-foreground">{savedAs}</span>
+        </p>
+      )}
       {fieldError("support_whatsapp_url")}
+      {!editing && (
+        <Field label="Stage" hint="Every new client starts in UAT (test data, no real students). Take it live later from the client's page, once the live gate's checks pass.">
+          <Input readOnly aria-readonly="true" value="UAT" className="bg-muted text-foreground" />
+        </Field>
+      )}
       <LabeledSelect label="Kind" value={draft.kind ?? ""} onValueChange={(value) => set("kind")({ target: { value } })}
           options={options(KIND_LABELS).map(([value, label]) => ({ value, label }))} />
       <LabeledSelect label="Support policy" hint="What happens after support ends (decision 17: stop by default)."

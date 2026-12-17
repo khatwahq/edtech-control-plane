@@ -72,6 +72,31 @@ SUPPORT_WHATSAPP = re.compile(r"\Ahttps://chat\.whatsapp\.com/[A-Za-z0-9]{20,24}
 SUPPORT_WHATSAPP_MAX_LENGTH = 64  # the column; a valid link is at most 50 characters
 
 
+# What a person may paste (the input field's limit): WhatsApp's "copy link" adds a query (``?mode=gi_t``), and a link
+# can be typed without its scheme. ``normalise_support_whatsapp_url`` turns such a paste into the canonical link above.
+SUPPORT_WHATSAPP_PASTE_MAX_LENGTH = 200
+# A paste of an invite link: an optional https scheme (any case), the host chat.whatsapp.com (any case: DNS ignores
+# it), the invite code (the code's own charset and length, case kept), at most one trailing "/", then optionally a
+# query or a fragment of printable ASCII, which is dropped. Nothing else: no other host or subdomain, no user, no port,
+# no other path, no http, no space or control character. Anchored with \A and \Z.
+_SUPPORT_WHATSAPP_PASTE = re.compile(
+    r"\A(?:https://)?chat\.whatsapp\.com/(?P<code>[A-Za-z0-9]{20,24})/?(?:[?#][\x21-\x7e]*)?\Z", re.IGNORECASE
+)
+
+
+def normalise_support_whatsapp_url(value: str | None) -> str | None:
+    """The canonical form of a pasted support WhatsApp group link: ``https://chat.whatsapp.com/<code>``, from a paste
+    with spaces around it, without its scheme, with the host or scheme in another case, with one trailing "/", or with
+    a query or fragment (WhatsApp's copy adds ``?mode=gi_t``), all of which are dropped. Anything else comes back
+    trimmed and unchanged, for ``validate_support_whatsapp_url`` to refuse. Empty or None stays as it is. The one
+    function the API's input uses before validating (the panel's form mirrors it for its "Saved as" preview)."""
+    if value is None:
+        return None
+    trimmed = value.strip()
+    found = _SUPPORT_WHATSAPP_PASTE.match(trimmed)
+    return f"https://chat.whatsapp.com/{found['code']}" if found else trimmed
+
+
 def validate_support_whatsapp_url(value: str) -> None:
     """A client's support WhatsApp group link (design/phase-3.md §3.6): scheme exactly https, host exactly
     chat.whatsapp.com, no user, port, query or fragment, and one invite code as the whole path. The message never

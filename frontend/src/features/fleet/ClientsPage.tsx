@@ -39,6 +39,7 @@ import { BulkArchive } from "./BulkArchive";
 import { ClientEditor } from "./ClientForm";
 import { Contacts } from "./Contacts";
 import { NoBusinessSource } from "./NoBusinessSource";
+import { StageSection } from "./GoLive";
 import { EligibilityBadge, PinSection } from "./ReleaseLinks";
 import { SelectableValue } from "./SelectableValue";
 import { ClientStatusBadge, SuspendActions, SuspensionNote } from "./Suspension";
@@ -321,10 +322,8 @@ function ClientSheet({
                 hidden={section !== "details"}
                 className="space-y-4"
               >
+                <StageSection client={client} canManage={canManage} />
                 <dl className="divide-y divide-border text-sm">
-                  <Detail label="Stage">
-                    {labelOf(STAGE_LABELS, client.stage)}
-                  </Detail>
                   <Detail label="Status">
                     <ClientStatusBadge client={client} />
                   </Detail>

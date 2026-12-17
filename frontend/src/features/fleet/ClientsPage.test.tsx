@@ -446,7 +446,7 @@ describe("Clients page: the support WhatsApp group link", () => {
     await user.click(panel.getByRole("button", { name: "Edit" }));
     const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
     const input = form.getByLabelText("Support WhatsApp group link");
-    expect(form.getByText(/^A chat\.whatsapp\.com\/… group invite link \(https\) only/)).toBeVisible();
+    expect(form.getByText(/^Paste the support group's WhatsApp invite link/)).toBeVisible();
     await user.type(input, "https://wa.me/DemoInviteCode0000000");
     expect(form.getByRole("alert")).toHaveTextContent("Only a WhatsApp group invite link");
     expect(input).toHaveAttribute("aria-invalid", "true");
@@ -456,6 +456,69 @@ describe("Clients page: the support WhatsApp group link", () => {
     expect(form.queryByRole("alert")).toBeNull();
     await user.click(form.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(sent).toEqual([{ version: 1, support_whatsapp_url: LINK }]));
+  });
+
+  it("a paste with WhatsApp's ?mode=gi_t is cleaned: the form shows what is saved and sends only that", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/c1/" && request.method === "PATCH") {
+        sent.push(await request.json());
+        return Response.json({ ...withLink, version: 2 });
+      }
+      return undefined;
+    }));
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Edit" }));
+    const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
+    const input = form.getByLabelText("Support WhatsApp group link");
+    await user.type(input, `  chat.whatsapp.com/DemoInviteCode0000000?mode=gi_t `);
+    expect(form.queryByRole("alert")).toBeNull();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(form.getByText("Saved as").closest("p")).toHaveTextContent(`Saved as ${LINK}`);
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 1, support_whatsapp_url: LINK }]));
+  });
+
+  it("an evil paste is still refused, with no Saved as line", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", MANAGE, serve());
+    const panel = await openClient(user);
+    await user.click(panel.getByRole("button", { name: "Edit" }));
+    const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
+    const input = form.getByLabelText("Support WhatsApp group link");
+    for (const evil of ["https://chat.whatsapp.com.evil.com/DemoInviteCode0000000?mode=gi_t", "https://chat.whatsapp.com:8443/DemoInviteCode0000000"]) {
+      await user.clear(input);
+      await user.type(input, evil);
+      expect(form.getByRole("alert")).toHaveTextContent("Only a WhatsApp group invite link");
+      expect(form.queryByText("Saved as")).toBeNull();
+      expect(form.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    }
+  });
+
+  it("the create form shows the stage as UAT, read only, and never sends it", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/clients", MANAGE, serve(async (request, url) => {
+      if (url.pathname === "/api/clients/" && request.method === "POST") {
+        sent.push(await request.json());
+        return Response.json({ ...CLIENT, id: "c2", name: "Client B", slug: "client-b" }, { status: 201 });
+      }
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("button", { name: "Create client" }));
+    const form = within(await screen.findByRole("dialog", { name: "Create client" }));
+    const stage = form.getByLabelText("Stage");
+    expect(stage).toHaveValue("UAT");
+    expect(stage).toHaveAttribute("readonly");
+    expect(form.getByText(/Every new client starts in UAT/)).toBeVisible();
+    await user.type(form.getByLabelText("Name"), "Client B");
+    await user.type(form.getByLabelText("Slug"), "client-b");
+    await user.type(form.getByLabelText("Support WhatsApp group link"), `${LINK}?mode=gi_t`);
+    await user.click(form.getByRole("button", { name: "Create client" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ name: "Client B", slug: "client-b", support_whatsapp_url: LINK });
+    expect(sent[0]).not.toHaveProperty("stage");
   });
 
   it("clearing sends null, and the server's refusal shows under the field", async () => {
