@@ -299,7 +299,7 @@ def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, apply
 @audit.refusals("finance.payment_reversed", target_type="payment")
 def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
     """Cancels a payment or a refund with a ``reversal`` row: the same amount, currency and method, dated the Cairo
-    day it is recorded. The reason stays on the row; the audit event says only which rows."""
+    day it is recorded. Ends any active allocations before inserting the reversal."""
     reason = _text(reason, NOTE_MAX)
     if not reason:
         raise Invalid("Give the reason for the reversal.", "reason_required")
@@ -311,6 +311,7 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
         if client_id is None:
             raise NotFound("This payment does not exist.", "not_found")
         client = _lock_client(client_id)
+        allocations.lock_payment_invoices(actor, payment_id)  # the invoices it touched, before the payment
         # guard: unscoped-ok: the payment named, locked after its client: a second reversal waits here, then sees this
         original = Payment.objects.select_for_update(no_key=True).get(pk=payment_id)
         if original.kind == Kind.REVERSAL:
@@ -318,7 +319,10 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
         # guard: unscoped-ok: whether the locked payment was reversed already
         if Payment.objects.filter(reverses=original).exists():
             raise Conflict("This payment has already been reversed.", "already_reversed")
+        rows = allocations.lock_active(actor, original)
+        allocations.require_no_newer(actor, rows, show_invoices=allocations._reader(permissions) is not None)
         _step_up(actor, request)
+        allocations.end_allocations(actor, rows)
         try:
             with transaction.atomic():
                 # guard: unscoped-ok: system write under the client and payment locks

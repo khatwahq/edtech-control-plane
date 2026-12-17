@@ -47,7 +47,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import Max, Sum
 from django.utils import timezone
 
 from audit import services as audit
@@ -96,6 +96,13 @@ class Result:
     @property
     def credit(self) -> int:
         return self.amount - sum(share.amount for share in self.shares)
+
+
+@dataclass(frozen=True)
+class UndoResult:
+    currency: str
+    credit: int
+    reopened: list[Invoice]
 
 
 def split(amount: int, owed: list[int]) -> list[int]:
@@ -216,19 +223,25 @@ def prepare(actor, permissions: dict, client, *, currency: str, amount: int, app
 
 
 def write(actor, payment: Payment, result: Result, *, how: str, request=None) -> Result:
-    """Inserts the allocations ``result`` planned (the invoices are locked by the caller), bumps each invoice's version,
+    """Inserts the planned allocations under the caller's client and invoice locks, bumps each invoice's version,
     resolves the overdue alerts of the invoices it settles and records ``finance.payment_applied``."""
     if result.outcome != APPLIED or not result.shares:
         return result
     now = timezone.now()
+    highest = (
+        PaymentAllocation.objects.for_user(actor, RECORD_PAYMENT)
+        .filter(payment__client_id=payment.client_id)
+        .aggregate(highest=Max("sequence", default=0))["highest"]
+    )
     try:
         with transaction.atomic():
-            for share in result.shares:
+            for sequence, share in enumerate(result.shares, start=highest + 1):
                 PaymentAllocation.objects.create(
                     payment=payment,
                     invoice=share.invoice,
                     amount_minor=share.amount,
                     left_minor=share.left,
+                    sequence=sequence,
                     applied_by=actor,
                     applied_at=now,
                 )
@@ -335,50 +348,75 @@ def apply(actor, payment_id, *, request=None) -> Result:
         return write(actor, payment, result, how="by_hand", request=request)
 
 
-def newer(user, reader: str, allocations: list[PaymentAllocation]) -> list[str]:
-    """The numbers of the invoices among ``allocations`` (one payment's, active) that a later payment, not reversed,
-    was applied to after them: what an Undo of that payment would pull out from under."""
-    if not allocations:
-        return []
-    payment_id = allocations[0].payment_id
-    since = {row.invoice_id: row.applied_at for row in allocations}
-    later = (
-        PaymentAllocation.objects.for_user(user, reader)
-        .filter(invoice_id__in=list(since), undone_at__isnull=True, payment__reversed_by__isnull=True)
-        .exclude(payment_id=payment_id)
-        .values_list("invoice_id", "applied_at", "invoice__number")
+def lock_payment_invoices(actor, payment_id) -> None:
+    """Locks, by ascending id, the invoices that the payment's active shares touch: before the payment itself, in the
+    fixed lock order. Read through the shares (scoped by finance.record_payment), so a record-only actor can lock them
+    too without ever reading an invoice."""
+    list(
+        PaymentAllocation.objects.for_user(actor, RECORD_PAYMENT)
+        .filter(payment_id=payment_id, undone_at__isnull=True)
+        .select_related("invoice")
+        .select_for_update(of=("invoice",))
+        .order_by("invoice_id")
     )
-    return sorted({number for invoice_id, at, number in later if at >= since[invoice_id]})
+
+
+def lock_active(actor, payment: Payment) -> list[PaymentAllocation]:
+    """Locks the active shares after the client, invoices and payment are locked."""
+    return list(
+        PaymentAllocation.objects.for_user(actor, RECORD_PAYMENT)
+        .filter(payment=payment, undone_at__isnull=True)
+        .select_related("invoice")
+        .select_for_update(of=("self",))
+        .order_by("sequence")
+    )
+
+
+def require_no_newer(actor, rows: list[PaymentAllocation], *, show_invoices: bool) -> None:
+    if not rows:
+        return
+    since = {row.invoice_id: row.sequence for row in rows}
+    later = (
+        PaymentAllocation.objects.for_user(actor, RECORD_PAYMENT)
+        .filter(invoice_id__in=since, undone_at__isnull=True, payment__reversed_by__isnull=True)
+        .values_list("invoice_id", "sequence", "invoice__number")
+    )
+    blocking = sorted({number for invoice_id, sequence, number in later if sequence > since[invoice_id]})
+    if not blocking:
+        return
+    if not show_invoices:
+        raise Conflict("A later payment must be undone first.", "newer_payment")
+    error = Conflict(
+        f"A later payment was applied to {', '.join(blocking)} after this one: undo that one first.",
+        "newer_payment",
+    )
+    error.extra = {"invoices": blocking}
+    raise error
+
+
+def end_allocations(actor, rows: list[PaymentAllocation]) -> None:
+    """Ends every active share of a locked payment and invalidates outstanding invoice sweep reads."""
+    now = timezone.now()
+    for row in rows:
+        row.undone_at = now
+        row.undone_by = actor
+        row.save()
+        row.invoice.version += 1
+        row.invoice.save()
 
 
 @audit.refusals("finance.payment_apply_undone", target_type="payment")
-def undo(actor, payment_id, *, request=None) -> list[PaymentAllocation]:
-    """Ends exactly this payment's active allocations (kept, marked undone; never deleted): the invoices owe again what
-    they owed before, and the money is the client's credit. Refused while a later payment rests on one of them."""
+def undo(actor, payment_id, *, request=None) -> UndoResult:
+    """Ends this payment's active allocations and captures which invoices reopened and the resulting credit."""
     with transaction.atomic(), audit.batch():
-        actor, permissions, reader, _, payment = _locked(actor, payment_id)
-        rows = list(
-            PaymentAllocation.objects.for_user(actor, reader)
-            .filter(payment=payment, undone_at__isnull=True)
-            .select_related("invoice")
-            .select_for_update(of=("self",))
-            .order_by("pk")
-        )
-        if not rows:
-            raise Conflict("This payment is not applied to any invoice.", "nothing_to_undo")
+        actor, permissions, reader, owing, payment = _locked(actor, payment_id)
         if _reversed(actor, payment):
             raise Conflict("This payment was reversed: it pays nothing already.", "payment_reversed")
-        blocking = newer(actor, reader, rows)
-        if blocking:
-            error = Conflict(
-                f"A later payment was applied to {', '.join(blocking)} after this one: undo that one first.",
-                "newer_payment",
-            )
-            error.extra = {"invoices": blocking}
-            raise error
+        rows = lock_active(actor, payment)
+        if not rows:
+            raise Conflict("This payment is not applied to any invoice.", "nothing_to_undo")
+        require_no_newer(actor, rows, show_invoices=True)
         invoice_ids = [row.invoice_id for row in rows]
-        locked = Invoice.objects.for_user(actor, reader).filter(pk__in=invoice_ids).select_for_update()
-        held = {row.pk: row for row in locked.order_by("pk")}
         if BUSINESS not in permissions and (
             InvoiceLine.objects.for_user(actor, reader)
             .filter(invoice_id__in=invoice_ids, kind=InvoiceLine.Kind.COMMISSION)
@@ -386,16 +424,14 @@ def undo(actor, payment_id, *, request=None) -> list[PaymentAllocation]:
         ):
             raise _hidden_refusal()
         payments._step_up(actor, request)
-        now = timezone.now()
-        for row in rows:
-            row.undone_at = now
-            row.undone_by = actor
-            row.save()
-        ordered = sorted(rows, key=lambda row: (row.applied_at, row.invoice.due_on, row.invoice.number))
-        for row in ordered:
-            invoice = held[row.invoice_id]
-            invoice.version += 1
-            invoice.save()
+        end_allocations(actor, rows)
+        already_open = {item.invoice.pk for item in owing}
+        affected = set(invoice_ids)
+        reopened = [
+            item.invoice
+            for item in open_invoices(actor, reader, permissions, payment.client_id, lock=False)
+            if item.invoice.pk in affected and item.invoice.pk not in already_open
+        ]
         audit.record(
             "finance.payment_apply_undone",
             actor=actor,
@@ -405,8 +441,8 @@ def undo(actor, payment_id, *, request=None) -> list[PaymentAllocation]:
             details={
                 "payment_id": str(payment.pk),
                 "client_id": str(payment.client_id),
-                "invoice_ids": [str(row.invoice_id) for row in ordered],
-                "invoice_numbers": [row.invoice.number for row in ordered],
+                "invoice_ids": [str(row.invoice_id) for row in rows],
+                "invoice_numbers": [row.invoice.number for row in rows],
             },
         )
-    return rows
+        return UndoResult(payment.currency, payment.amount_minor, reopened)

@@ -144,7 +144,11 @@ def test_finance_view_reads_payments_with_their_amounts_and_writes_nothing(clock
     data = listed.json()
     assert data["more"] is False and [row["id"] for row in data["results"]] == [payment["id"]]
     one = viewer.get(payment_path(payment["id"])).json()
-    assert one == {key: value for key, value in payment.items() if key != "result"}  # the answer adds what it did
+    # the viewer reads invoices, so it also sees where the payment went; the record-only recorder never does
+    assert "applied_to" not in payment and "credit_minor" not in payment
+    assert one["applied_to"] == [] and one["credit_minor"] == 250_000
+    shown = {key: value for key, value in one.items() if key not in ("applied_to", "credit_minor")}
+    assert shown == {key: value for key, value in payment.items() if key != "result"}  # the answer adds what it did
     assert one["amount_minor"] == 250_000 and one["currency"] == "XXX" and one["exponent"] == 2
     assert one["client"] == {"id": str(client.pk), "name": client.name, "slug": client.slug}
     assert one["reference"] == "TRX-1" and one["note"] == "First transfer" and one["reversed_by"] is None

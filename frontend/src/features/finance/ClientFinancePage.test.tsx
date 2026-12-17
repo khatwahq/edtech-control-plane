@@ -832,6 +832,23 @@ async function recordDefaults(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("Where a payment goes", () => {
+  it("renders record-only payments without per-invoice placeholders", async () => {
+    const payment = PAYMENT({ applied_to: undefined, credit_minor: undefined });
+    renderApp(PAYMENTS_PATH, meWith("finance.record_payment"), serve({ payments: [payment] }).handler);
+    const table = await screen.findByRole("table", { name: "Payments" });
+    expect(within(table).getByText("XXX 1,500.00")).toBeVisible();
+    expect(within(table).queryByText(/Applied to|an invoice|kept as credit/)).toBeNull();
+  });
+
+  it("clears the prefilled payment amount when switching to Refund", async () => {
+    const user = userEvent.setup();
+    renderApp(PAYMENTS_PATH, RECORD, serve({ invoices: [OPEN] }).handler);
+    const dialog = await recordDefaults(user);
+    expect(dialog.getByLabelText("Amount")).toHaveValue("1500.00");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Refund paid out");
+    expect(dialog.getByLabelText("Amount")).toHaveValue("");
+  });
+
   it("starts filled in: today, a payment, the last method, the oldest open invoice's currency and all it owes", async () => {
     const user = userEvent.setup();
     const { handler, state } = serve({ invoices: [LATER, OPEN, DRAFT], afterWrite: () => Response.json({ ...APPLIED_ROW, result: APPLIED }, { status: 201 }) });
@@ -857,7 +874,7 @@ describe("Where a payment goes", () => {
     const api = serve({ invoices: [LATER, OPEN], afterWrite: (url) => {
       if (url.pathname === UNDO_PATH) {
         api.state.payments = [KEPT_ROW, ...PAYMENTS];
-        return Response.json({ ...KEPT_ROW, result: { outcome: "undone", currency: "XXX", exponent: 2, credit_minor: 260_000, invoices: APPLIED.invoices.map(({ id, number }) => ({ id, number })) } });
+        return Response.json({ ...KEPT_ROW, result: { outcome: "undone", currency: "XXX", exponent: 2, credit_minor: 260_000, invoices: [{ id: "i-overdue", number: "INV-2026-0005" }] } });
       }
       api.state.payments = [APPLIED_ROW, ...PAYMENTS];
       return Response.json({ ...APPLIED_ROW, result: APPLIED }, { status: 201 });
@@ -876,7 +893,7 @@ describe("Where a payment goes", () => {
 
     await user.click(within(line).getByRole("button", { name: "Undo" }));
     await confirmStepUp(user, /Record a client's payment or refund/);
-    await waitFor(() => expect(line).toHaveTextContent("Undone: INV-2026-0005, INV-2026-0006 open again; XXX 2,600.00 is kept as credit."));
+    await waitFor(() => expect(line).toHaveTextContent("Undone. Reopened INV-2026-0005. XXX 2,600.00 is kept as credit."));
     expect(within(line).queryByRole("button", { name: "Undo" })).toBeNull();
     expect(api.state.writes.map((write) => write.path)).toEqual([RECORD_PATH, UNDO_PATH]);
     expect(await screen.findByText("XXX 2,600.00 kept as credit")).toBeVisible();

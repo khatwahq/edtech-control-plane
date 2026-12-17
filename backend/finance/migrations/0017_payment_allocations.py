@@ -6,6 +6,24 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def backfill_sequence(apps, schema_editor):
+    with schema_editor.connection.cursor() as cursor:
+        cursor.execute("""
+            WITH ordered AS (
+                SELECT a.id, ROW_NUMBER() OVER (
+                    PARTITION BY p.client_id ORDER BY a.applied_at, a.created_at, a.id
+                ) AS sequence
+                FROM finance_paymentallocation a
+                JOIN finance_payment p ON p.id = a.payment_id
+            )
+            UPDATE finance_paymentallocation a
+            SET sequence = ordered.sequence
+            FROM ordered
+            WHERE a.id = ordered.id
+        """)
+
+
+
 # PR F4b (decision 48): what a payment pays is its own append-only allocation rows (design/finance.md §1.3). In the
 # database too, whatever the client:
 #   INSERT  only an active allocation, above zero, of a payment of kind 'payment' that is not reversed, to an issued or
@@ -15,6 +33,7 @@ from django.db import migrations, models
 #           invoice row and then the payment row are locked first (the service's order), so two connections cannot both
 #           pass the sums.
 #   UPDATE  only the one move from applied to undone: undone_at and undone_by written together; nothing else changes.
+#           A later active allocation on the same invoice must be undone first.
 #   DELETE and TRUNCATE are refused.
 # Only DDL by the table owner (DROP/DISABLE TRIGGER: host-level access) gets past these.
 FORWARD = """
@@ -75,7 +94,15 @@ BEGIN
         AND NEW.id = OLD.id AND NEW.created_at = OLD.created_at AND NEW.payment_id = OLD.payment_id
         AND NEW.invoice_id = OLD.invoice_id AND NEW.amount_minor = OLD.amount_minor
         AND NEW.left_minor = OLD.left_minor AND NEW.applied_by_id = OLD.applied_by_id
-        AND NEW.applied_at = OLD.applied_at THEN
+        AND NEW.applied_at = OLD.applied_at AND NEW.sequence = OLD.sequence THEN
+        PERFORM 1 FROM finance_invoice WHERE id = OLD.invoice_id FOR UPDATE;
+        IF EXISTS (
+            SELECT 1 FROM finance_paymentallocation a
+            WHERE a.invoice_id = OLD.invoice_id AND a.sequence > OLD.sequence AND a.undone_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM finance_payment r WHERE r.reverses_id = a.payment_id)
+        ) THEN
+            RAISE EXCEPTION 'a later allocation on this invoice is still active' USING ERRCODE = 'check_violation';
+        END IF;
         RETURN NEW;
     END IF;
     RAISE EXCEPTION 'an allocation moves once, from applied to undone: % on % is refused',
@@ -93,7 +120,6 @@ CREATE TRIGGER finance_paymentallocation_no_truncate BEFORE TRUNCATE ON finance_
     FOR EACH STATEMENT EXECUTE FUNCTION finance_paymentallocation_refuse_change();
 """
 
-# Unapplying drops the protection with the table; it exists only so a development database can go back.
 BACKWARD = """
 DROP TRIGGER finance_paymentallocation_no_truncate ON finance_paymentallocation;
 DROP TRIGGER finance_paymentallocation_no_delete ON finance_paymentallocation;
@@ -129,10 +155,21 @@ class Migration(migrations.Migration):
                 ('undone_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to=settings.AUTH_USER_MODEL)),
             ],
             options={
-                'ordering': ['applied_at', 'id'],
+                'ordering': ['sequence', 'id'],
                 'indexes': [models.Index(fields=['invoice'], name='finance_allocation_invoice'), models.Index(fields=['payment'], name='finance_allocation_payment')],
                 'constraints': [models.CheckConstraint(condition=models.Q(('amount_minor__gt', 0)), name='finance_allocation_amount_positive'), models.CheckConstraint(condition=models.Q(('left_minor__gte', 0)), name='finance_allocation_left_not_negative'), models.UniqueConstraint(condition=models.Q(('undone_at__isnull', True)), fields=('payment', 'invoice'), name='finance_allocation_one_active'), models.CheckConstraint(condition=models.Q(models.Q(('undone_at__isnull', True), ('undone_by__isnull', True)), models.Q(('undone_at__isnull', False), ('undone_by__isnull', False)), _connector='OR'), name='finance_allocation_undo_shape')],
             },
+        ),
+        migrations.AddField(
+            model_name='paymentallocation',
+            name='sequence',
+            field=models.PositiveBigIntegerField(null=True),
+        ),
+        migrations.RunPython(backfill_sequence, reverse_code=migrations.RunPython.noop),
+        migrations.AlterField(
+            model_name='paymentallocation',
+            name='sequence',
+            field=models.PositiveBigIntegerField(),
         ),
         migrations.RunSQL(FORWARD, BACKWARD),
     ]

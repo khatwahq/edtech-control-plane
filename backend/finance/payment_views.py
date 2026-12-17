@@ -16,10 +16,8 @@ before it reads the request or looks anything up (a refused caller gets 403, aud
 What a payment pays (``finance.allocations``): recording a payment received applies it to the client's oldest open
 invoices in its currency, or asks first (409 ``apply_choice`` / ``currency_not_open``, answered with ``apply``). The
 answer of a record, an Apply or an Undo carries ``result``: what happened, for the one plain line the screen shows.
-Every payment carries ``applied_to`` (its active allocations: the invoice, its number, the amount and what the invoice
-still owed after it), ``credit_minor`` (what is left of a payment received, not reversed), ``can_undo`` and
-``can_apply``. An invoice's number is given only to a reader of invoices, and an amount on an invoice whose commission
-the reader may not see is null (its total would follow), as is the credit of that payment.
+Invoice readers see ``applied_to`` (the active allocations) and ``credit_minor`` (what is left of an unreversed
+payment). Allocation amounts and credit are null where they would reveal a commission the reader cannot see.
 """
 
 from __future__ import annotations
@@ -68,7 +66,7 @@ def _readable(user):
                 queryset=PaymentAllocation.objects.for_user(user, reader)
                 .filter(undone_at__isnull=True)
                 .select_related("invoice")
-                .order_by("applied_at", "invoice__due_on", "invoice__number"),
+                .order_by("sequence"),
                 to_attr="active_allocations",
             )
         )
@@ -107,17 +105,15 @@ def _seen(user, client_id) -> _Seen:
     active = (
         PaymentAllocation.objects.for_user(user, invoice_reader)
         .filter(invoice__client_id=client_id, undone_at__isnull=True, payment__reversed_by__isnull=True)
-        .values_list("payment_id", "invoice_id", "applied_at")
+        .values_list("payment_id", "invoice_id", "sequence")
     )
     by_invoice: dict = {}
-    for payment_id, invoice_id, at in active:
-        by_invoice.setdefault(invoice_id, []).append((payment_id, at))
-    blocked = {
-        payment_id
-        for rows in by_invoice.values()
-        for payment_id, at in rows
-        if any(other != payment_id and later >= at for other, later in rows)
-    }
+    for payment_id, invoice_id, sequence in active:
+        by_invoice.setdefault(invoice_id, []).append((payment_id, sequence))
+    blocked = set()
+    for rows in by_invoice.values():
+        latest = max(sequence for _, sequence in rows)
+        blocked.update(payment_id for payment_id, sequence in rows if sequence < latest)
     found = allocations.open_invoices(user, invoice_reader, permissions, client_id, lock=False)
     shut = {item.invoice.currency for item in found if item.hidden}
     currencies = {item.invoice.currency for item in found} - shut
@@ -129,11 +125,11 @@ def _applied(row: Payment, seen: _Seen) -> list[dict]:
         return []  # a reversed payment pays nothing
     shown = []
     for item in row.active_allocations:
-        visible = seen.sees_invoices and item.invoice_id not in seen.hidden
+        visible = item.invoice_id not in seen.hidden
         shown.append(
             {
                 "invoice": str(item.invoice_id),
-                "invoice_number": item.invoice.number if seen.sees_invoices else None,
+                "invoice_number": item.invoice.number,
                 "amount_minor": item.amount_minor if visible else None,
                 "left_minor": item.left_minor if visible else None,
                 "applied_at": item.applied_at,
@@ -143,12 +139,8 @@ def _applied(row: Payment, seen: _Seen) -> list[dict]:
 
 
 def _data(row: Payment, seen: _Seen) -> dict:
-    applied = _applied(row, seen)
-    received = row.kind == Payment.Kind.PAYMENT and _reversed_by(row) is None
-    credit = None
-    if received and all(item["amount_minor"] is not None for item in applied):
-        credit = row.amount_minor - sum(item["amount_minor"] for item in applied)
-    return {
+    reversed_by = _reversed_by(row)
+    answer = {
         "id": str(row.pk),
         "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
         "kind": row.kind,
@@ -160,17 +152,27 @@ def _data(row: Payment, seen: _Seen) -> dict:
         "reference": row.reference or None,
         "note": row.note,
         "reverses": str(row.reverses_id) if row.reverses_id else None,
-        "reversed_by": _reversed_by(row),
+        "reversed_by": reversed_by,
         "reason": row.reason,
         "duplicate_confirmed": row.duplicate_confirmed,
         "duplicate_reason": row.duplicate_reason or None,
         "recorded_by": str(row.recorded_by_id),
         "recorded_at": row.recorded_at,
-        "applied_to": applied,
-        "credit_minor": credit,
-        "can_undo": bool(applied) and seen.sees_invoices and row.pk not in seen.blocked,
-        "can_apply": received and not applied and row.currency in seen.open_currencies,
+        "can_undo": False,
+        "can_apply": False,
     }
+    if seen.sees_invoices:
+        applied = _applied(row, seen)
+        received = row.kind == Payment.Kind.PAYMENT and reversed_by is None
+        answer["applied_to"] = applied
+        answer["credit_minor"] = (
+            row.amount_minor - sum(item["amount_minor"] for item in applied)
+            if received and all(item["amount_minor"] is not None for item in applied)
+            else None
+        )
+        answer["can_undo"] = bool(applied) and row.pk not in seen.blocked
+        answer["can_apply"] = received and not applied and row.currency in seen.open_currencies
+    return answer
 
 
 def _one(user, pk) -> dict:
@@ -273,13 +275,13 @@ class PaymentUndoView(_PaymentView):
     def post(self, request, pk):
         allocations.may_undo(request.user, request=request._request)
         NoFieldsSerializer(data=request.data).is_valid(raise_exception=True)
-        rows = allocations.undo(request.user, pk, request=request._request)
+        result = allocations.undo(request.user, pk, request=request._request)
         answer = _one(request.user, pk)
         answer["result"] = {
             "outcome": "undone",
-            "invoices": [{"id": str(row.invoice_id), "number": row.invoice.number} for row in rows],
-            "credit_minor": answer["credit_minor"],
-            "currency": answer["currency"],
-            "exponent": answer["exponent"],
+            "invoices": [{"id": str(invoice.pk), "number": invoice.number} for invoice in result.reopened],
+            "credit_minor": result.credit,
+            "currency": result.currency,
+            "exponent": exponent(result.currency),
         }
         return Response(answer)

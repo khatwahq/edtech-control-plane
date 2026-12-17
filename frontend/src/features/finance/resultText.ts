@@ -23,7 +23,9 @@ export function resultText(t: Translate, result: ApplyResult): string {
       return `${parts.join(t("payments.result.join"))}.`;
     }
     case "undone":
-      return t("payments.result.undone", { list: result.invoices.map((invoice) => invoice.number).join(t("payments.list.separator")), amount: money(result.credit_minor) });
+      return result.invoices.length
+        ? t("payments.result.undone", { list: result.invoices.map((invoice) => invoice.number).join(t("payments.list.separator")), amount: money(result.credit_minor) })
+        : t("payments.result.undoneCredit", { amount: money(result.credit_minor) });
     case "no_open_invoice":
       return t("payments.result.noOpenInvoice", { amount: money(result.credit_minor) });
     case "kept":

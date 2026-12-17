@@ -88,8 +88,8 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
 function Applied({ row, actions }: { row: Payment; actions?: ReactNode }) {
   const { t } = useT();
   if (row.kind !== "payment" || row.reversed_by) return null;
-  const list = row.applied_to.map((item) => {
-    const number = item.invoice_number ?? t("payments.applied.anInvoice");
+  const list = (row.applied_to ?? []).map((item) => {
+    const number = item.invoice_number;
     if (item.amount_minor === null) return number;
     return item.left_minor === 0
       ? t("payments.applied.full", { number })
@@ -211,12 +211,12 @@ export function PaymentsTab({ clientId, canRecord, readsInvoices, currency }: { 
                   <TableCell className="max-w-40 whitespace-normal break-all">{row.reference ?? "—"}</TableCell>
                   {!narrow && amount}
                   <TableCell className="w-64 min-w-56 space-y-1.5 whitespace-normal">
-                    <Applied row={row} actions={canRecord && readsInvoices && (row.can_undo || row.can_apply) ? (
+                    {readsInvoices && <Applied row={row} actions={canRecord && (row.can_undo || row.can_apply) ? (
                       <div className="flex flex-wrap gap-1.5">
                         {row.can_undo && <UndoButton payment={row} shown={(answer) => setLast(answer.result ? { paymentId: answer.id, result: answer.result } : null)} />}
                         {row.can_apply && <ApplyButton payment={row} shown={(answer) => show(answer, "payments.toast.applied")} />}
                       </div>
-                    ) : undefined} />
+                    ) : undefined} />}
                     <Marks row={row} byId={byId} />
                   </TableCell>
                   {canRecord && (
@@ -440,7 +440,7 @@ function RecordForm({ clientId, defaults, done }: { clientId: string; defaults: 
     : undefined;
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
-      <LabeledSelect label={t("payments.form.kind")} value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })}
+      <LabeledSelect label={t("payments.form.kind")} value={draft.kind} onValueChange={(kind) => set(kind === "refund" ? { kind, amount: "" } : { kind: "payment" })}
         options={[{ value: "payment", label: t("payments.form.kindPayment") }, { value: "refund", label: t("payments.form.kindRefund") }]} />
       <LabeledSelect label={t("payments.form.method")} value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })}
         options={[{ value: "", label: t("payments.form.choose"), disabled: true }, ...METHODS.map((value) => ({ value, label: methodText(t, value) }))]} />

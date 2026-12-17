@@ -300,7 +300,7 @@ export type ApplyOutcome = "applied" | "no_open_invoice" | "kept" | "no_invoice_
 /** What a payment pays: an invoice, what it took (null: hidden from this reader) and what the invoice still owed after. */
 export interface AppliedTo {
   invoice: string;
-  invoice_number: string | null;
+  invoice_number: string;
   amount_minor: number | null;
   left_minor: number | null;
   applied_at: string;
@@ -336,9 +336,10 @@ export interface Payment {
   duplicate_reason: DuplicateReason | null;
   recorded_by: string;
   recorded_at: string;
-  applied_to: AppliedTo[];
-  /** What is left of a payment received, not reversed, as credit; null for the others or when hidden. */
-  credit_minor: number | null;
+  /** Allocation details are provided to invoice readers. */
+  applied_to?: AppliedTo[];
+  /** Remaining credit; null for other payment kinds, reversals and hidden commission. */
+  credit_minor?: number | null;
   can_undo: boolean;
   can_apply: boolean;
 }

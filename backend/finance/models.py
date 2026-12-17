@@ -1206,6 +1206,7 @@ class PaymentAllocation(BaseModel):
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="allocations")
     amount_minor = models.BigIntegerField()
     left_minor = models.BigIntegerField()
+    sequence = models.PositiveBigIntegerField()
     applied_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     applied_at = models.DateTimeField()
     undone_at = models.DateTimeField(null=True, blank=True)
@@ -1216,7 +1217,7 @@ class PaymentAllocation(BaseModel):
     objects = ScopedManager.from_queryset(PaymentAllocationQuerySet)()
 
     class Meta:
-        ordering = ["applied_at", "id"]
+        ordering = ["sequence", "id"]
         constraints = [
             models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_allocation_amount_positive"),
             models.CheckConstraint(condition=Q(left_minor__gte=0), name="finance_allocation_left_not_negative"),

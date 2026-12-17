@@ -362,7 +362,7 @@ def test_undo_ends_exactly_that_payments_allocations_and_keeps_them(boss, accoun
     assert response.status_code == 200, response.content
     data = response.json()
     assert data["result"]["outcome"] == "undone" and data["result"]["credit_minor"] == 1_000
-    assert [i["number"] for i in data["result"]["invoices"]] == [newer.number]
+    assert data["result"]["invoices"] == []  # January was already open
     assert data["applied_to"] == [] and data["credit_minor"] == 1_000 and data["can_apply"] is True
     assert active(third) == [] and len(rows_of(third)) == 1  # kept, marked undone
     (row,) = rows_of(third)
@@ -370,7 +370,9 @@ def test_undo_ends_exactly_that_payments_allocations_and_keeps_them(boss, accoun
     assert active(first) and active(second)  # nothing else moved
     assert read(accountant, newer)["outstanding_minor"] == BASE_FEE - 50_000
 
-    assert undo(accountant, clock, second).status_code == 200
+    response = undo(accountant, clock, second)
+    assert response.status_code == 200
+    assert response.json()["result"]["invoices"] == [{"id": str(older.pk), "number": older.number}]
     assert read(accountant, newer)["payment_status"] == "unpaid"
     december = read(accountant, older)
     assert (december["payment_status"], december["outstanding_minor"]) == ("partly_paid", BASE_FEE - 50_000)
@@ -388,6 +390,24 @@ def test_undo_is_refused_while_a_later_payment_rests_on_the_same_invoice(boss, a
     assert response.status_code == 409 and refusal(response) == "newer_payment"
     assert older.number in response.json()["message"] and response.json()["invoices"] == [older.number]
     assert active(first)
+    assert undo(accountant, clock, later).status_code == 200
+    assert undo(accountant, clock, first).status_code == 200
+    assert read(accountant, older)["payment_status"] == "unpaid"
+
+
+def test_equal_application_timestamps_still_require_undo_in_reverse_order(boss, accountant, clock, monkeypatch):
+    platform, older, _ = two_open(boss, clock)
+    frozen = timezone.now()
+    monkeypatch.setattr(allocations.timezone, "now", lambda: frozen)
+    first = paid(accountant, clock, platform.client, amount_minor=60_000)
+    later = paid(accountant, clock, platform.client, amount_minor=BASE_FEE - 60_000, method="cash")
+    (first_share,), (later_share,) = active(first), active(later)
+    assert first_share.applied_at == later_share.applied_at == frozen
+    assert first_share.sequence < later_share.sequence
+    assert accountant.get(payment_path(first["id"])).json()["can_undo"] is False
+    assert accountant.get(payment_path(later["id"])).json()["can_undo"] is True
+    response = undo(accountant, clock, first)
+    assert response.status_code == 409 and refusal(response) == "newer_payment"
     assert undo(accountant, clock, later).status_code == 200
     assert undo(accountant, clock, first).status_code == 200
     assert read(accountant, older)["payment_status"] == "unpaid"
@@ -456,7 +476,60 @@ def test_reversing_an_applied_payment_reopens_what_is_owed(boss, accountant, clo
     assert seen["applied_to"] == [] and seen["credit_minor"] is None and seen["can_undo"] is False
 
 
+def test_reversal_ends_allocations_in_reverse_order_and_bumps_invoice_version(boss, accountant, clock):
+    platform = contracted(boss, clock, commission=None, base_fee_minor=10_000)
+    invoice = issued(boss, clock, platform)
+    first = paid(accountant, clock, platform.client, amount_minor=6_000)
+    later = paid(accountant, clock, platform.client, amount_minor=4_000, method="cash")
+    version = fresh(invoice).version
+    assert read(accountant, invoice)["payment_status"] == "paid"
+
+    response = reverse(accountant, clock, first["id"])
+    assert response.status_code == 409 and refusal(response) == "newer_payment"
+    assert active(first) and fresh(invoice).version == version
+
+    assert reverse(accountant, clock, later["id"]).status_code == 201
+    state = read(accountant, invoice)
+    assert (state["payment_status"], state["paid_minor"], state["outstanding_minor"]) == (
+        "partly_paid",
+        6_000,
+        4_000,
+    )
+    assert fresh(invoice).version == version + 1
+    assert not active(later)
+
+    assert reverse(accountant, clock, first["id"]).status_code == 201
+    state = read(accountant, invoice)
+    assert (state["payment_status"], state["paid_minor"], state["outstanding_minor"]) == ("unpaid", 0, 10_000)
+    assert fresh(invoice).version == version + 2
+    assert not active(first)
+
+
+def test_record_only_reversal_conflict_hides_invoice_identity(boss, accountant, recorder_only, clock):
+    platform, invoice, _ = two_open(boss, clock)
+    first = paid(accountant, clock, platform.client, amount_minor=60_000)
+    later = paid(accountant, clock, platform.client, amount_minor=40_000, method="cash")
+    response = reverse(recorder_only, clock, first["id"])
+    assert response.status_code == 409 and refusal(response) == "newer_payment"
+    assert "invoices" not in response.json() and invoice.number not in response.json()["message"]
+    assert reverse(recorder_only, clock, later["id"]).status_code == 201
+    assert not active(later)
+
+
 # --- append-only, in the database too ---------------------------------------------------------------------------------
+
+
+def test_database_refuses_direct_undo_with_a_later_active_allocation(boss, accountant, clock):
+    platform, *_ = two_open(boss, clock)
+    first = paid(accountant, clock, platform.client, amount_minor=60_000)
+    paid(accountant, clock, platform.client, amount_minor=40_000, method="cash")
+    (earlier,) = active(first)
+    # The base manager bypasses the append-only queryset so this exercises the database trigger.
+    with pytest.raises(IntegrityError, match="later allocation"), transaction.atomic():
+        PaymentAllocation._base_manager.filter(pk=earlier.pk).update(
+            undone_at=timezone.now(), undone_by=accountant.user
+        )
+    assert active(first)
 
 
 def test_an_allocation_is_append_only_in_the_model_and_in_the_database(boss, accountant, clock):
@@ -503,6 +576,7 @@ def _insert(payment, invoice, user, amount: int, left: int) -> None:
             invoice=invoice,
             amount_minor=amount,
             left_minor=left,
+            sequence=1,
             applied_by=user,
             applied_at=timezone.now(),
         )
@@ -544,6 +618,7 @@ def test_the_database_refuses_every_allocation_the_rules_forbid(boss, accountant
             invoice=invoice,
             amount_minor=1,
             left_minor=BASE_FEE - 4_001,
+            sequence=1,
             applied_by=user,
             applied_at=timezone.now(),
             undone_at=timezone.now(),
@@ -755,14 +830,17 @@ def test_the_invoice_list_and_page_carry_no_sum_a_reader_may_not_see(boss, no_sa
     assert rows[0]["paid_minor"] is None and rows[0]["outstanding_minor"] is None
 
 
-def test_a_payment_reader_without_invoices_sees_no_invoice_number(boss, accountant, recorder_only, clock):
-    platform, older, _ = two_open(boss, clock)
-    answer = paid(accountant, clock, platform.client, amount_minor=5_000)
-    seen = recorder_only.get(payment_path(answer["id"])).json()
-    assert [(i["invoice"], i["invoice_number"], i["amount_minor"]) for i in seen["applied_to"]] == [
-        (str(older.pk), None, None)
-    ]
-    assert seen["can_undo"] is False and seen["credit_minor"] is None
+def test_a_payment_reader_without_invoices_sees_no_allocation_details(boss, accountant, recorder_only, clock):
+    platform, *_ = two_open(boss, clock)
+    applied = paid(accountant, clock, platform.client, amount_minor=5_000)
+    kept = paid(accountant, clock, platform.client, amount_minor=6_000, apply=False)
+    listed = recorder_only.get(client_payments(platform.client)).json()["results"]
+    for answer in (applied, kept):
+        detail = recorder_only.get(payment_path(answer["id"])).json()
+        listing = next(row for row in listed if row["id"] == answer["id"])
+        for seen in (detail, listing):
+            assert "applied_to" not in seen and "credit_minor" not in seen
+            assert seen["can_undo"] is False and seen["can_apply"] is False
 
 
 # --- the pure sums ----------------------------------------------------------------------------------------------------
