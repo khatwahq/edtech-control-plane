@@ -25,9 +25,11 @@ from rbac import services as rbac
 
 from . import brand_form, services
 from .exceptions import Invalid, NotFound, StaleVersion
-from .models import LIVE_STEPS, STEPS, Onboarding
+from .models import Onboarding
+from .services import steps_of as _steps
+from .services import summary_of as _summary
 
-KEY = "clients.onboard"
+KEY = services.KEY
 CONTENT_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -45,36 +47,6 @@ class HoldsOnboard(BasePermission):
 def _no_store(response):
     response["Cache-Control"] = "no-store"
     return response
-
-
-def _steps(row: Onboarding) -> list[dict]:
-    """done / current / next per step. Only Brand is live in W-1 (the others say "coming next"): it is done once its
-    step is finished, else it is the current one; every other step is next."""
-    out, current_set = [], False
-    for key, title, hint, link in STEPS:
-        live = key in LIVE_STEPS
-        done = live and bool(row.brand_done_at)
-        if done:
-            state = "done"
-        elif live and not current_set:
-            state, current_set = "current", True
-        else:
-            state = "next"
-        out.append({"key": key, "title": title, "hint": hint, "live": live, "state": state, "link": link})
-    return out
-
-
-def _summary(row: Onboarding) -> dict:
-    steps = _steps(row)
-    return {
-        "id": str(row.pk),
-        "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
-        "brand_done": bool(row.brand_done_at),
-        "steps_done": sum(1 for step in steps if step["state"] == "done"),
-        "steps_total": len(steps),
-        "updated_at": row.updated_at,
-        "created_at": row.created_at,
-    }
 
 
 def _detail(row: Onboarding) -> dict:

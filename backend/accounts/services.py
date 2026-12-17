@@ -52,6 +52,7 @@ STEP_UP_PURPOSES = {
     "features.manage": "create, edit, archive or restore a feature package, or choose a client's package",
     "features.sign": "ask the signer to sign a client's chosen features set (decision 36)",
     "features.hold_cancel": "cancel a held or waiting features signing request (Owner; decision 36)",
+    "features.suspend_approve": "approve a held suspension now, as a second Owner who did not ask for it (17 Dec)",
     "features.deliver": "deliver a client's signed features file to its servers over SSH (PR 3h)",
     "features.mac_rotation": "move a client from the owner's Mac key to the panel's key (Owner; GAP 7)",
     "clients.suspend": "suspend or un-suspend a client (PR 3i)",

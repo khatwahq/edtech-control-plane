@@ -10,7 +10,7 @@ const base: Me = { id: "u1", email: "op@example.test", name: "Op Erator", permis
 async function offeredPages() {
   const nav = within(await screen.findByRole("navigation", { name: "Main" }));
   const pages = nav.getAllByRole("link")
-    .filter((link) => link.textContent !== "Settings" && link.getAttribute("href") !== "/")
+    .filter((link) => link.textContent !== "Settings" && !["/", "/overview"].includes(link.getAttribute("href") ?? ""))
     .map((link) => link.getAttribute("href"));
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /^User menu/ }));
@@ -21,7 +21,7 @@ async function offeredPages() {
 
 describe("home page", () => {
   it("shows who is signed in and links only to pages they can open, without numbers they may not read", async () => {
-    renderApp("/", {
+    renderApp("/overview", {
       ...base,
       roles: [{ id: "r1", name: "Support" }],
       permissions: { "users.view": "own", "audit.view": "all" },
@@ -37,13 +37,13 @@ describe("home page", () => {
   });
 
   it("links a user without permissions only to their account", async () => {
-    renderApp("/", base);
+    renderApp("/overview", base);
     expect(await offeredPages()).toEqual(["/account"]);
     expect(screen.queryByRole("region", { name: "Key figures" })).toBeNull();
   });
 
   it("ignores inherited or unknown permission values", async () => {
-    renderApp("/", { ...base, permissions: { "audit.view": "everything" } as unknown as Me["permissions"] });
+    renderApp("/overview", { ...base, permissions: { "audit.view": "everything" } as unknown as Me["permissions"] });
     expect(within(await screen.findByRole("navigation", { name: "Main" })).queryByRole("link", { name: "Audit log" })).toBeNull();
   });
 });
@@ -52,7 +52,7 @@ describe("not found", () => {
   it("shows a 404 page inside the shell with a way back", async () => {
     renderApp("/no/such/page", base);
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Back to overview" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back to Today" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
 });

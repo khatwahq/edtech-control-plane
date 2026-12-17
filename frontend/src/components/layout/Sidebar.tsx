@@ -8,7 +8,7 @@ import type { Me } from "@/lib/api/api";
 import { useT } from "@/i18n";
 import { PRODUCT_LABEL } from "@/lib/brand";
 
-import { HOME_ITEM, NAV_GROUPS, type NavGroup, settingsPages, visibleNavGroups } from "./navigation";
+import { HOME_ITEM, NAV_GROUPS, OVERVIEW_ITEM, type NavGroup, settingsPages, visibleNavGroups } from "./navigation";
 import { searchShortcut } from "./searchShortcut";
 import { SidebarItem } from "./SideBarItem";
 import { UserMenu } from "./UserMenu";
@@ -47,6 +47,7 @@ export function SidebarContent({ me, groups = NAV_GROUPS, counts, onSearch, onNa
       <nav id="main-nav" aria-label={t("shell.navLabel")} className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
         <section className="flex flex-col gap-px">
           <SidebarItem item={HOME_ITEM} onNavigate={onNavigate} />
+          <SidebarItem item={OVERVIEW_ITEM} onNavigate={onNavigate} />
         </section>
         {visibleGroups.map((group) => (
           <section key={group.id} aria-labelledby={`nav-group-${group.id}`} className="flex flex-col gap-px">

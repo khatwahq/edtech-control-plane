@@ -35,7 +35,7 @@ export function ListRow({ time, status, statusLabel, tag, title, meta, actions, 
       onClick={onOpen ? () => { onActivate?.(); onOpen(); } : undefined}
       onMouseEnter={onActivate}
       className={cn(
-        "grid grid-cols-[64px_14px_minmax(0,1fr)_auto] items-center gap-x-3.5 rounded-lg px-4 py-[13px] transition-colors hover:bg-brand-soft",
+        "grid grid-cols-[64px_14px_minmax(0,1fr)_auto] items-center gap-x-3.5 max-sm:grid-cols-[44px_14px_minmax(0,1fr)] rounded-lg px-4 py-[13px] transition-colors hover:bg-brand-soft",
         selected && "bg-brand-soft",
         onOpen && "cursor-pointer",
         className,
@@ -46,11 +46,11 @@ export function ListRow({ time, status, statusLabel, tag, title, meta, actions, 
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           {tag ? <Tag>{tag}</Tag> : null}
-          <span className="truncate text-row font-medium text-t1">{title}</span>
+          <span dir="auto" className="text-row font-medium text-t1 sm:truncate">{title}</span>
         </div>
-        {meta ? <div className="mt-1 truncate text-meta text-t3">{meta}</div> : null}
+        {meta ? <div className="mt-1 text-meta text-t3 sm:truncate">{meta}</div> : null}
       </div>
-      <div className="flex items-center gap-1.5" onClick={(event) => event.stopPropagation()}>{actions}</div>
+      <div className="flex flex-wrap items-center gap-1.5 max-sm:col-start-3 max-sm:mt-2.5" onClick={(event) => event.stopPropagation()}>{actions}</div>
     </div>
   );
 }

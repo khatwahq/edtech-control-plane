@@ -84,7 +84,11 @@ hold_minutes="$(value_of FEATURES_HOLD_MINUTES || true)"
 if [ -n "$hold_minutes" ] && ! { [[ "$hold_minutes" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$hold_minutes" -ge 60 ] && [ "$hold_minutes" -le 1440 ]; }; then
     problem "FEATURES_HOLD_MINUTES must be a number of minutes from 60 to 1440 (empty = 60)"
 fi
-unset secret_key data_kek ssh_kek sign_kek hold_minutes
+suspend_hold_minutes="$(value_of FEATURES_SUSPEND_HOLD_MINUTES || true)"
+if [ -n "$suspend_hold_minutes" ] && ! { [[ "$suspend_hold_minutes" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$suspend_hold_minutes" -ge 15 ] && [ "$suspend_hold_minutes" -le 1440 ]; }; then
+    problem "FEATURES_SUSPEND_HOLD_MINUTES must be a number of minutes from 15 to 1440 (empty = 15)"
+fi
+unset secret_key data_kek ssh_kek sign_kek hold_minutes suspend_hold_minutes
 # The registry's `mirror` account (decision 34): the password (the worker's) and its bcrypt hash (the ssh-worker's),
 # made together by generate-secrets.sh or add-mirror-secret.sh. Whether the hash matches the password is not checked
 # here (no bcrypt tool is required); a mismatch shows as the mirror's `unauthorized` (deploy/RUNBOOK.md).

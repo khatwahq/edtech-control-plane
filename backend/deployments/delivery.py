@@ -18,10 +18,10 @@ the client's newest deliverable file, never on a server that mismatched that fil
 **Who delivers.** A person (``features.sign``, a client and a server reader, step-up ``features.deliver``: ``request``),
 and the default worker's tick (``tick``): a renewal the signer signed (``renewal``, then ``renewal_retry`` every hour
 until it is confirmed: a new delivery of the same bytes, which an equal version makes a no-op on the server), and a file
-signed after its signing hold (``hold_release``, once; a suspend or un-suspend file then ``suspension_retry`` every
-hour until it is confirmed, PR 3i). A lost session ends as ``unknown`` and is never retried
-automatically, except by those hourly retries. A panel rotation's paired file (``RotationFile``) is never delivered
-here (P-ROT Q7(b)).
+signed after its signing hold, or an un-suspend's file, which has no hold (owner, 17 Dec) (``hold_release``, once; a
+suspend or un-suspend file then ``suspension_retry`` every hour until it is confirmed, PR 3i). A lost session ends as
+``unknown`` and is never retried automatically, except by those hourly retries. A panel rotation's paired file
+(``RotationFile``) is never delivered here (P-ROT Q7(b)).
 
 **A Mac rotation** (GAP 7, design/signer.md §6.6): the paired file of a ``MacRotation`` goes only with its rotation,
 ``features rotate`` with the rotation's bytes and then the paired file's on one stdin (``remote.rotate_features``;
@@ -1283,12 +1283,14 @@ def _settle_from_reports(now) -> None:
 
 def _auto_files():
     """The files the tick delivers itself: the newest file of a client that is not archived, not confirmed, not
-    failed or superseded, not a rotation's paired file, and either a renewal or a file signed after its hold."""
+    failed or superseded, not a rotation's paired file, and either a renewal, a file signed after its hold, or an
+    un-suspend's file (signed at once, with no hold: owner, 17 Dec)."""
     # guard: unscoped-ok: system sweep over files waiting for their delivery
     files = FeatureFile.objects.filter(state__in=(F.SIGNED, F.DELIVERED)).exclude(client__status=Client.Status.ARCHIVED)
     files = files.filter(rotation_file__isnull=True).select_related("request")
     renewal = files.filter(request__kind=SigningRequest.Kind.RENEWAL)
-    held = files.filter(request__risky=True, request__hold_started_at__isnull=False).exclude(
+    held = files.filter(request__risky=True, request__hold_started_at__isnull=False)
+    held = (held | files.filter(request__kind=SigningRequest.Kind.UNSUSPEND)).exclude(
         request__kind__in=(SigningRequest.Kind.RENEWAL, SigningRequest.Kind.ROTATION)
     )
     return list(renewal[:200]) + list(held[:200])

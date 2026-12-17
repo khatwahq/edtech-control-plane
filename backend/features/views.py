@@ -12,6 +12,7 @@ roles, PR 3d's open decision); the client routes also need a client reader. Ever
 | ``/api/clients/<id>/package/`` | the package the client is meant to have (not delivered) | choose | |
 | ``/api/clients/<id>/package/reapply/`` | | move it to the package's current version | |
 | ``/api/clients/<id>/suspend/``, ``unsuspend/`` | | suspend or un-suspend (``clients.suspend``, step-up; PR 3i) | |
+| ``/api/clients/<id>/suspend/approve/`` | | a second Owner approves the held suspend now (step-up; 17 Dec) | |
 
 The suspension's state ("suspension pending" and the rest) is read from ``/api/clients/<id>/suspension/``
 (``deployments``: it needs what each server reports).
@@ -42,6 +43,7 @@ from .models import (
     SigningRequest,
 )
 from .serializers import (
+    ApproveSerializer,
     CancelSerializer,
     ChooseSerializer,
     FeatureFileSerializer,
@@ -506,3 +508,26 @@ class ClientSuspendView(_ClientSuspendView):
 class ClientUnsuspendView(_ClientSuspendView):
     def post(self, request, pk):
         return self._act(request, pk, suspension.unsuspend)
+
+
+class ClientSuspendApproveView(APIView):
+    """A second Owner approves the client's held suspend now (owner, 17 Dec; ``suspension.approve``): an Owner, a
+    client reader, never the one who asked, with a step-up (purpose ``features.suspend_approve``). The Owner rule and
+    the rest are the service's, under its locks, so a refusal is audited. The answer is the request; the signer signs
+    it at its next run, after it has checked the approval again."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*CLIENT_READERS)]
+
+    def post(self, request, pk):
+        data = _valid(ApproveSerializer, request)
+        reader = _client_reader(request.user) or CLIENT_READERS[0]
+        client = Client.objects.for_user(request.user, reader).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        row = suspension.approve(request.user, client, signing_request_id=data["request"],
+                                 reason=data.get("reason", ""), request=request._request)  # fmt: skip
+        return Response(
+            {"request": {"id": str(row.pk), "kind": row.kind, "state": row.state, "approved": True}},
+            status=status.HTTP_202_ACCEPTED,
+        )

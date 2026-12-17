@@ -594,7 +594,7 @@ value, the trusted proxies of every hop, and the tests that pin them (`tests/tes
   a raw JSON dump.
 - **Secrets shown once** (recovery codes): keep them in component state only. Call `reset()` on the mutation's request
   as soon as it settles, so the API cache does not keep them either; never browser storage.
-- **Navigation groups**: the sidebar has Overview, then the groups of `NAV_GROUPS`: **Operations** (Clients, Servers,
+- **Navigation groups**: the sidebar has Today (the page after sign-in) and Overview, then the groups of `NAV_GROUPS`: **Operations** (Clients, Servers,
   Releases), **Business** (no page yet) and **Admin** (Roles, Staff, Audit log). A group is shown only if the user may
   open at least one of its pages, so Business stays hidden until it has one. A new page goes into its group with the
   permissions that open it, and its route wraps it in `RequirePermission` with the same list (`clientReaders`,
