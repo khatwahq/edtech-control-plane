@@ -53,9 +53,19 @@ class ReferenceQuerySet(ScopedQuerySet):
     options endpoint with a reviewed ``unscoped-ok`` marker; no permission lists them through ``for_user``."""
 
 
+# PR C-A: the permissions of the lead lists' actions, each its own key and none a default of any role (the owner assigns
+# them). ``own`` where the action concerns one lead (the leads assigned to the holder), ``all`` only for the rest.
+LIST_PERMISSIONS = ("crm.archive", "crm.delete", "crm.restore", "crm.view_deleted", "crm.view_rotated")
+ALL_ONLY_PERMISSIONS = ("crm.purge", "crm.duplicates", "crm.rotation_settings")
+
+
 class ProspectQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(PROSPECT_READERS)
+    scope_permissions = frozenset((*PROSPECT_READERS, *LIST_PERMISSIONS, *ALL_ONLY_PERMISSIONS))
     owner_field = "assignee"
+
+    def live(self):
+        """The leads in the work lists (Deal CRM's ``active()``): not deleted, not archived, not a duplicate."""
+        return self.filter(deleted_at__isnull=True, archived_at__isnull=True, duplicate_case__isnull=True)
 
 
 class Color(models.TextChoices):
@@ -143,6 +153,13 @@ def _sealed(field: str) -> Q:
     return empty | present
 
 
+class Kind(models.TextChoices):
+    """Fresh or cold, a field like the Deal CRM's ``Lead.type``: set by the person, never computed."""
+
+    FRESH = "fresh"
+    COLD = "cold"
+
+
 class Prospect(BaseModel):
     name = models.CharField(max_length=200)
     brand_name = models.CharField(max_length=200, blank=True, default="")
@@ -190,6 +207,27 @@ class Prospect(BaseModel):
     # the newest occurred_at of an activity a person logged (§2.1): for the list's sort; null until the first one.
     # Written with each such activity, without raising the version (it is not an edit of the prospect).
     last_activity_at = models.DateTimeField(null=True, blank=True)
+    # PR C-A: the lead lists (docs/design/crm.md §12). Fresh or cold; archived and deleted (soft, restorable) with who
+    # and
+    # when; ``duplicate_case`` while the lead waits in an open duplicate case (read-only); ``assigned_at`` when it was
+    # last assigned (the rotation's clock); ``is_rotated`` after the rotation moved it, cleared by a manual assignment.
+    kind = models.CharField(max_length=5, choices=Kind.choices, default=Kind.FRESH)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    duplicate_case = models.ForeignKey(
+        "DuplicateCase", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    is_rotated = models.BooleanField(default=False)
+    # set, in the transaction of a permanent delete, on a lead that is already deleted: the one state in which the
+    # database lets its timeline go (migration 0009)
+    purge_started_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(ProspectQuerySet)()
@@ -197,6 +235,20 @@ class Prospect(BaseModel):
     class Meta:
         ordering = ["-created_at", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=Q(archived_at__isnull=True, archived_by__isnull=True)
+                | Q(archived_at__isnull=False, archived_by__isnull=False),
+                name="crm_prospect_archived_together",
+            ),
+            models.CheckConstraint(
+                condition=Q(deleted_at__isnull=True, deleted_by__isnull=True)
+                | Q(deleted_at__isnull=False, deleted_by__isnull=False),
+                name="crm_prospect_deleted_together",
+            ),
+            models.CheckConstraint(
+                condition=Q(purge_started_at__isnull=True) | Q(deleted_at__isnull=False),
+                name="crm_prospect_purge_only_deleted",
+            ),
             models.CheckConstraint(
                 condition=(Q(stage_id=LOST) & Q(lost_reason__isnull=False) & Q(lost_at__isnull=False))
                 | (~Q(stage_id=LOST) & Q(lost_reason__isnull=True) & Q(lost_at__isnull=True) & Q(lost_description="")),
@@ -240,7 +292,8 @@ class AppendOnlyError(Exception):
 
 
 class ActivityQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(PROSPECT_READERS)
+    # "crm.purge": the purge deletes a deleted lead's own timeline with it (``purge_of``), nothing else ever
+    scope_permissions = frozenset((*PROSPECT_READERS, "crm.purge"))
     owner_field = "prospect__assignee"
 
     def update(self, **kwargs):
@@ -257,6 +310,11 @@ class ActivityQuerySet(ScopedQuerySet):
 
     def _raw_delete(self, using):
         raise AppendOnlyError("prospect activities are never deleted")
+
+    def purge_of(self, prospect_id) -> int:
+        """The one way a timeline goes: with its lead's permanent delete (``crm.lists.purge``). The database lets the
+        rows go only while their lead is deleted and marked ``purge_started_at`` (migration 0009)."""
+        return models.QuerySet._raw_delete(self.filter(prospect_id=prospect_id), self.db)
 
 
 class ActivityKind(models.TextChoices):
@@ -356,7 +414,7 @@ class FollowUpQuerySet(ScopedQuerySet):
     narrows that to the follow-ups assigned to the user, so a follow-up is listed to its assignee only while they may
     see its prospect (§4.1)."""
 
-    scope_permissions = frozenset(PROSPECT_READERS)
+    scope_permissions = frozenset((*PROSPECT_READERS, "crm.purge"))
     owner_field = "prospect__assignee"
 
     def open(self):
@@ -530,3 +588,98 @@ def strip_days(now: datetime | None = None) -> list[date]:
     """The 7 Cairo days of the strip, today first."""
     today = timezone.localtime(now or timezone.now()).date()
     return [today + timedelta(days=offset) for offset in range(STRIP_DAYS)]
+
+
+# --- PR C-A: rotation, duplicates and the CRM's settings (docs/design/crm.md §12) ------------------------------------
+
+
+class RotationQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(("crm.view_rotated", "crm.rotation_settings", "crm.purge"))
+    owner_field = "prospect__assignee"
+
+
+class RotationEntry(BaseModel):
+    """One automatic move of a lead from one seller to the next: the history the rotation keeps (who had it, who got it,
+    when). Ids only. A manual assignment clears the lead's ``is_rotated`` flag but keeps these rows."""
+
+    prospect = models.ForeignKey(Prospect, on_delete=models.CASCADE, related_name="rotations")
+    from_assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    to_assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    objects = ScopedManager.from_queryset(RotationQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        indexes = [models.Index(fields=["prospect", "-created_at"], name="crm_rotation_by_prospect")]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class SettingsQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(("crm.rotation_settings",))
+
+
+class CrmSettings(BaseModel):
+    """The CRM's one settings row (made by migration 0008): the rotation switch (OFF by default) and its minutes."""
+
+    singleton = models.BooleanField(default=True, unique=True, editable=False)
+    rotation_enabled = models.BooleanField(default=False)
+    rotation_minutes = models.PositiveIntegerField(default=60)
+    version = models.PositiveIntegerField(default=1)
+    objects = ScopedManager.from_queryset(SettingsQuerySet)()
+
+    ROTATION_MIN, ROTATION_MAX = 5, 10080  # five minutes to a week
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(singleton=True), name="crm_settings_singleton"),
+            models.CheckConstraint(
+                condition=Q(rotation_minutes__gte=5) & Q(rotation_minutes__lte=10080),
+                name="crm_settings_rotation_minutes",
+            ),
+        ]
+
+
+class DuplicateQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(("crm.duplicates", "crm.purge"))
+
+
+class DuplicateCase(BaseModel):
+    """Leads sharing one phone number (E.164, through the keyed digest: crm.contacts), as the Deal CRM's
+    ``LeadDuplicate``. Open until a person decides: ``kept_separate``, ``merged``, ``reassigned`` or ``deleted``. A
+    case is never deleted; ``members`` keeps every lead it ever held, so a resolved group is not found again."""
+
+    class Status(models.TextChoices):
+        OPEN = "open"
+        KEPT_SEPARATE = "kept_separate"
+        MERGED = "merged"
+        REASSIGNED = "reassigned"
+        DELETED = "deleted"
+
+    phone_digest = models.CharField(max_length=80, db_index=True)
+    status = models.CharField(max_length=14, choices=Status.choices, default=Status.OPEN)
+    primary = models.ForeignKey(Prospect, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    members = models.ManyToManyField(Prospect, related_name="+")
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    objects = ScopedManager.from_queryset(DuplicateQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            # one open case per number, enforced by the database (as the Deal CRM's unique_open_duplicate_per_number)
+            models.UniqueConstraint(
+                fields=["phone_digest"], condition=Q(status="open"), name="crm_unique_open_duplicate_per_number"
+            ),
+            models.CheckConstraint(
+                condition=Q(status="open", resolved_at__isnull=True, resolved_by__isnull=True)
+                | (~Q(status="open") & Q(resolved_at__isnull=False) & Q(resolved_by__isnull=False)),
+                name="crm_duplicate_resolved_together",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)

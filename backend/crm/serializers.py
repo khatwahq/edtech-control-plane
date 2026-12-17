@@ -18,6 +18,7 @@ from .models import (
     PEOPLE_KINDS,
     Color,
     FollowUp,
+    Kind,
     LostReason,
     Prospect,
     ProspectActivity,
@@ -96,6 +97,18 @@ class ProspectSerializer(StrictModelSerializer):
     assignee = serializers.UUIDField(source="assignee_id", read_only=True, allow_null=True)
     assignee_name = serializers.SerializerMethodField()
     next_follow_up = serializers.SerializerMethodField()
+    in_duplicate_case = serializers.SerializerMethodField()
+    archived_by_name = serializers.SerializerMethodField()
+    deleted_by_name = serializers.SerializerMethodField()
+
+    def get_archived_by_name(self, obj) -> str | None:
+        return obj.archived_by.name if obj.archived_by_id else None
+
+    def get_deleted_by_name(self, obj) -> str | None:
+        return obj.deleted_by.name if obj.deleted_by_id else None
+
+    def get_in_duplicate_case(self, obj) -> bool:
+        return obj.duplicate_case_id is not None
 
     def get_assignee_name(self, obj) -> str | None:
         return obj.assignee.name if obj.assignee_id else None
@@ -110,6 +123,7 @@ class ProspectSerializer(StrictModelSerializer):
             "name",
             "brand_name",
             "subject",
+            "kind",
             "stage",
             "source",
             "assignee",
@@ -117,6 +131,12 @@ class ProspectSerializer(StrictModelSerializer):
             "lost_reason",
             "last_activity_at",
             "next_follow_up",
+            "archived_at",
+            "archived_by_name",
+            "deleted_at",
+            "deleted_by_name",
+            "in_duplicate_case",
+            "is_rotated",
             "version",
             "created_at",
             "updated_at",
@@ -287,6 +307,7 @@ class _ProspectFields(ClosedSerializer):
     name = serializers.CharField(max_length=200)
     brand_name = serializers.CharField(max_length=200, required=False, allow_blank=True)
     subject = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    kind = serializers.ChoiceField(choices=Kind.choices, required=False)
     notes = serializers.CharField(max_length=1000, required=False, allow_blank=True)
     source = serializers.SlugField(max_length=40, required=False, allow_null=True, allow_blank=True)
     phone = ContactField("phone")
@@ -495,4 +516,38 @@ class ConvertSerializer(ClosedSerializer):
     slug = serializers.CharField(max_length=63, validators=[_client_slug])
     name = serializers.CharField(max_length=200)
     copy_contact = StrictBoolean(required=False, default=True)
+    version = _version()
+
+
+# --- PR C-A: the lead lists' actions, duplicate cases and the rotation settings
+# -----------------------------------------
+
+
+class PurgeSerializer(ClosedSerializer):
+    items = BulkItemSerializer(many=True, allow_empty=False, max_length=BULK_MAX)
+    confirm = serializers.CharField(max_length=20)  # the typed word, compared by the service
+
+
+class BulkActionSerializer(ClosedSerializer):
+    items = BulkItemSerializer(many=True, allow_empty=False, max_length=BULK_MAX)
+
+
+class ResolveSerializer(ClosedSerializer):
+    resolution = serializers.ChoiceField(choices=["keep_separate", "merge", "reassign", "delete"])
+    version = _version()
+    primary_id = serializers.UUIDField(required=False)
+    lead_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=20)
+    assignee = serializers.UUIDField(required=False)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        needs = {"merge": "primary_id", "delete": "lead_ids", "reassign": "assignee"}.get(attrs["resolution"])
+        if needs and needs not in attrs:
+            raise serializers.ValidationError({needs: ["This decision needs it."]})
+        return attrs
+
+
+class RotationSettingsSerializer(ClosedSerializer):
+    rotation_enabled = StrictBoolean()
+    rotation_minutes = serializers.IntegerField(min_value=5, max_value=10080)
     version = _version()

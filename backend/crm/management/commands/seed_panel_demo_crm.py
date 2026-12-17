@@ -23,6 +23,7 @@ set through the service for today, then their due date is moved back (``due_on``
 """
 
 import argparse
+import uuid
 from datetime import time, timedelta
 
 from django.conf import settings
@@ -30,7 +31,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from accounts.models import StaffUser
-from crm import contacts, pipeline, services
+from crm import contacts, duplicates, lists, pipeline, rotation, services
 from crm.exceptions import Conflict
 from crm.models import FollowUp, Prospect, Source, Stage
 from fleet import services as fleet
@@ -48,6 +49,9 @@ SELLER_NAMES = ("Sample Seller A", "Sample Seller B")  # the seed's own (rbac's 
 LEADS = 18
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
 LOST = {17: ("price", ""), 18: ("other", "Made-up reason: the client paused every new project this year.")}
+ROTATED = (20, 21)  # PR C-A: untouched fresh leads the demo's rotation moves
+TWINS = (22, 23)  # PR C-A: two leads sharing one number: a duplicate case
+LOST_STAGE = "lost"
 CONVERTED = 19  # the lead converted into the seed's client below (PR C6)
 CONVERTED_CLIENT = ("sample-client-06", "Sample Client 06")
 
@@ -79,6 +83,7 @@ class Command(BaseCommand):
         for number in range(1, LEADS + 1):
             self._lead(number, stages, sources, assignees)
         self._converted(sources)
+        self._lists(sellers)
 
     def _pipeline(self) -> None:
         self.reason = None  # the seed's lost reason, when this run made it
@@ -112,6 +117,7 @@ class Command(BaseCommand):
             "phone": phone,
             "whatsapp": phone if number % 2 else "",
             "email": contacts.normalize("email", f"prospect{number:02d}@example.test"),
+            "kind": "cold" if number % 4 == 2 else "fresh",  # PR C-A: some leads are cold
         }
         try:
             prospect = services.create_prospect(
@@ -174,6 +180,78 @@ class Command(BaseCommand):
             if overdue:  # the one direct write here (module docstring)
                 # guard: unscoped-ok: the follow-up the seed has just set
                 FollowUp.objects.filter(pk=followup.pk).update(due_on=today - timedelta(days=1 + number % 4))
+
+    def _lead_named(self, number: int):
+        """The seed's own lead of this number, or None (a stranger's lead of that name is left alone)."""
+        found = self.context.mine(
+            Prospect, "lead", {"name": f"Sample Prospect {number:02d}"}, lambda row: row.notes == MARK
+        )
+        return found if isinstance(found, Prospect) else None
+
+    def _lists(self, sellers: list) -> None:
+        """PR C-A: a made-up lead in each sub-list. Archived and Deleted go through the lists' own services; Rotated
+        through the rotation's own sweep (two untouched fresh leads, swept as if two hours had passed, with the switch
+        turned on for that one run and back off); Duplicate through two leads that arrived before the duplicate rule
+        (made as a test makes one: sealed in place) and the duplicate scan. Nothing is ever purged."""
+        actor, request = self.context.actor, self.context.request
+        for number, action in ((14, lists.archive), (15, lists.archive), (16, lists.delete)):
+            lead = self._lead_named(number)
+            if (
+                lead is not None
+                and lead.archived_at is None
+                and lead.deleted_at is None
+                and lead.stage_id != LOST_STAGE
+            ):
+                action(actor, [(lead.pk, lead.version)], request=request)
+                self.context.count("archived or deleted leads")
+        self._rotated(sellers)
+        self._duplicates()
+
+    def _rotated(self, sellers: list) -> None:
+        actor, request = self.context.actor, self.context.request
+        if len(sellers) < 1 or any(self._lead_named(number) for number in ROTATED):
+            return
+        made = []
+        for number in ROTATED:
+            name = f"Sample Prospect {number:02d}"
+            data = {
+                "name": name,
+                "brand_name": f"Sample Brand {number:02d}",
+                "subject": SUBJECTS[number % len(SUBJECTS)],
+                "notes": MARK,
+                "kind": "fresh",
+            }
+            try:
+                made.append(services.create_prospect(actor, data=data, assignee_id=sellers[0].pk, request=request))
+            except Conflict:
+                return
+            self.context.count("leads")
+        settings = rotation.read_settings(actor)
+        was = (settings.rotation_enabled, settings.rotation_minutes)
+        settings = rotation.update_settings(actor, enabled=True, minutes=60, version=settings.version, request=request)
+        try:
+            moved = rotation.sweep(now=timezone.now() + timedelta(hours=2))
+        finally:
+            rotation.update_settings(actor, enabled=was[0], minutes=was[1], version=settings.version, request=request)
+        self.context.count("rotated leads", moved)
+
+    def _duplicates(self) -> None:
+        """Two leads sharing a number, as data from before the rule would be (the services refuse to make them)."""
+        actor, request = self.context.actor, self.context.request
+        if any(self._lead_named(number) for number in TWINS):
+            return
+        phone = contacts.normalize("phone", "+20 100 000 0399")
+        stage = services.first_open_stage()
+        for number in TWINS:
+            pk = uuid.uuid4()
+            Prospect.objects.create(
+                id=pk, name=f"Sample Prospect {number:02d}", brand_name=f"Sample Brand {number:02d}", notes=MARK,
+                subject=SUBJECTS[number % len(SUBJECTS)], stage=stage, assignee=actor, created_by=actor,
+                assigned_at=timezone.now(), **contacts.seal(pk, "phone", phone),
+            )  # fmt: skip
+            self.context.count("leads")
+        found = duplicates.scan(actor, request=request)
+        self.context.count("duplicate cases", found["cases"])
 
     def _converted(self, sources: list) -> None:
         """One lead converted into a client of the seed's own (module docstring)."""

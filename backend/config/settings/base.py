@@ -300,6 +300,8 @@ CELERY_BEAT_SCHEDULE = {
     },
     # the monitoring base (observability O1): the outside probe of every watched server, the end of expired
     # maintenance windows, and the daily prune of probe samples past 30 days.
+    # PR C-A: the lead rotation (OFF by default, a switch in the CRM settings): untouched fresh leads move on
+    "crm-rotate-untouched": {"task": "crm.tasks.rotate_untouched", "schedule": 60},
     "monitoring-probe-cycle": {"task": "monitoring.tasks.probe_cycle", "schedule": 60},
     "fleet-maintenance-expiry": {"task": "fleet.tasks.end_expired_maintenance", "schedule": 60},
     # O5 follow-up: a client with exactly one server in service and no business source gets it (also the backfill

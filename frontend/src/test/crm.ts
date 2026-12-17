@@ -27,7 +27,8 @@ export const OPTIONS: CrmOptions = {
 
 export const PROSPECT: Prospect = {
   id: "p1", name: "Sample Prospect 1", brand_name: "Sample Brand", subject: "Physics", stage: "new", source: "referral",
-  assignee: "u1", assignee_name: "Op Erator", lost_reason: null, last_activity_at: "2026-12-08T10:00:00Z",
+  assignee: "u1", assignee_name: "Op Erator", lost_reason: null, kind: "fresh", archived_at: null, archived_by_name: null,
+  deleted_at: null, deleted_by_name: null, in_duplicate_case: false, is_rotated: false, last_activity_at: "2026-12-08T10:00:00Z",
   next_follow_up: { due_on: "2026-12-07", due_time: null, status: "overdue" },
   version: 3, created_at: "2026-12-01T08:00:00Z", updated_at: "2026-12-08T10:00:00Z",
 };
@@ -44,6 +45,8 @@ export const DETAIL: ProspectDetail = {
   converted_at: null,
   contacts: { phone: MASKED, whatsapp: null, email: "s•••@example.test" },
 };
+
+export const LIST_COUNTS = { all: 6, fresh: 4, cold: 2, mine: 2, archived: 1, rotated: null, deleted: null, duplicate: null };
 
 export const COUNTS = { stages: { new: 4, contacted: 2, qualified: 0, converted: 1, lost: 3 }, open: 6, mine: 2, no_next_step: 1 };
 
@@ -104,6 +107,7 @@ export function crmServer(override: (request: Request, url: URL) => Response | u
     if (get && url.pathname === "/api/crm/options/") return Response.json(OPTIONS);
     if (get && url.pathname === "/api/crm/assignees/") return Response.json(PEOPLE);
     if (get && url.pathname === "/api/crm/prospects/counts/") return Response.json(COUNTS);
+    if (get && url.pathname === "/api/crm/prospects/lists/") return Response.json(LIST_COUNTS);
     if (get && url.pathname === "/api/crm/prospects/") return Response.json({ count: 1, next: null, previous: null, results: [PROSPECT] });
     if (get && url.pathname === "/api/crm/prospects/p1/") return Response.json(DETAIL);
     if (get && url.pathname === "/api/crm/prospects/p1/timeline/") {

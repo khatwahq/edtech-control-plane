@@ -3,7 +3,7 @@ import {
   NotebookPen, Phone, PhoneCall, Tag, Target, Timer, User, UserCog, Users, XCircle, type LucideIcon,
 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
 import { DETAIL_TAB as TAB, DETAIL_TAB_LIST as TAB_LIST, DetailItem } from "@/components/crm/DetailTabs";
@@ -33,6 +33,7 @@ import {
   useGetProspectQuery, useGetTimelineQuery, useReopenProspectMutation, useRevealContactMutation,
 } from "./crmApi";
 import { ConvertDialog } from "./ConvertDialog";
+import { ListActionButton } from "./LeadListActions";
 import { RescheduleDialog } from "./FollowUpActions";
 import { LogActivityDialog } from "./LogActivityDialog";
 import { initials, shortTime } from "./format";
@@ -315,6 +316,8 @@ export function ProspectPage() {
   const canManage = hasPermission(me, "crm.manage");
   const canAssign = hasPermission(me, "crm.assign", "all");
   const makesClients = hasPermission(me, "clients.manage");
+  const [canArchive, canDelete, canRestore, canPurge] = ["crm.archive", "crm.delete", "crm.restore", "crm.purge"].map((key) => hasPermission(me, key));
+  const navigate = useNavigate();
   const prospect = useGetProspectQuery(id);
   const options = useGetCrmOptionsQuery().currentData;
   const [reopen] = useReopenProspectMutation();
@@ -335,9 +338,16 @@ export function ProspectPage() {
 
   const lost = data.stage === "lost";
   const converted = data.stage === "converted";
-  const canWork = canManage && !lost; // a lost prospect: Reopen only
+  // an archived, deleted or duplicate lead is read-only (PR C-A, §12): the server refuses every write with its own 409
+  const archived = data.archived_at !== null;
+  const deleted = data.deleted_at !== null;
+  const frozen = archived || deleted || data.in_duplicate_case;
+  const canWork = canManage && !lost && !frozen; // a lost prospect: Reopen only
   const canConvert = canWork && makesClients; // ConvertDialog hides itself on a converted lead, once closed
-  const actions = canWork || (canAssign && !lost) || (canManage && lost);
+  const listActions = deleted
+    ? canRestore || canPurge
+    : (canArchive && !data.in_duplicate_case) || (canDelete && !converted && !data.in_duplicate_case);
+  const actions = canWork || (canAssign && !lost && !frozen) || (canManage && lost && !frozen) || listActions;
   const reason = options?.lost_reasons.find((item) => item.slug === data.lost_reason)?.name ?? data.lost_reason;
   const source = options?.sources.find((item) => item.slug === data.source)?.name ?? data.source;
   return (
@@ -349,18 +359,31 @@ export function ProspectPage() {
         <div role="toolbar" aria-label="Lead actions" className="flex w-full flex-wrap justify-end gap-2">
           {canWork && <LogActivityDialog prospect={data} />}
           {canWork && <ProspectEditor prospect={data} />}
-          {canAssign && !lost && <AssignDialog prospects={[data]} />}
+          {canAssign && !lost && !frozen && <AssignDialog prospects={[data]} />}
           {canConvert && <ConvertDialog prospect={data} />}
           {canWork && !converted && <LostDialog prospect={data} />}
-          {canManage && lost && (
+          {canManage && lost && !frozen && (
             <ConfirmAction trigger="Reopen" size="default" title={`Reopen ${data.name}?`} confirmLabel="Reopen"
               success="Lead reopened." version={data.version} describe={crmErrorText}
               description={<p>It goes back to the first open stage, and its lost reason is cleared.</p>}
               run={(version) => reopen({ id: data.id, version })} />
           )}
+          {canArchive && !deleted && !data.in_duplicate_case && <ListActionButton action={archived ? "unarchive" : "archive"} prospects={[data]} />}
+          {canDelete && !deleted && !converted && !data.in_duplicate_case && <ListActionButton action="delete" prospects={[data]} onDone={() => void navigate("/crm/leads")} />}
+          {canRestore && deleted && <ListActionButton action="restore" prospects={[data]} />}
+          {canPurge && deleted && <ListActionButton action="purge" prospects={[data]} onDone={() => void navigate("/crm/leads?list=deleted")} />}
         </div>
       )}
       <Header prospect={data} stages={stages} />
+      {frozen && (
+        <p role="note" className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-gray-800">
+          {deleted
+            ? `This lead was deleted${data.deleted_by_name ? ` by ${data.deleted_by_name}` : ""}. It is read-only until it is restored.`
+            : archived
+              ? `This lead is archived${data.archived_by_name ? ` by ${data.archived_by_name}` : ""}. It is read-only until it is unarchived.`
+              : "This lead is waiting in a duplicate case. It is read-only until the case is decided."}
+        </p>
+      )}
       {converted && (
         <p role="note" className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-gray-800">
           <ArrowRightLeft className="h-4 w-4 text-green-700" aria-hidden="true" />

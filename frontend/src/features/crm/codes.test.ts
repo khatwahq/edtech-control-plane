@@ -10,6 +10,8 @@ const SERVICES = readFrontendFile("../backend/crm/services.py");
 const EXCEPTIONS = readFrontendFile("../backend/crm/exceptions.py");
 const MODELS = readFrontendFile("../backend/crm/models.py");
 const PIPELINE = readFrontendFile("../backend/crm/pipeline.py");
+const LISTS = readFrontendFile("../backend/crm/lists.py");
+const DUPLICATES = readFrontendFile("../backend/crm/duplicates.py");
 const FLEET = readFrontendFile("../backend/fleet/services.py");
 
 /** The body of one top-level Python function (up to the next top-level definition or decorator). */
@@ -51,7 +53,12 @@ describe("CRM codes in plain words", () => {
   });
 
   it("covers every refusal of the CRM's services and exceptions", () => {
-    const codes = [...refusalCodes(SERVICES), ...refusalCodes(EXCEPTIONS), "stale_version", "version_required", "throttled"];
+    // PR C-A: the lead lists' actions and the duplicate cases refuse with their own codes too
+    const codes = [
+      ...refusalCodes(SERVICES), ...refusalCodes(EXCEPTIONS), ...refusalCodes(LISTS), ...refusalCodes(DUPLICATES),
+      "stale_version", "version_required", "throttled",
+    ];
+    expect(codes).toEqual(expect.arrayContaining(["prospect_deleted", "already_archived", "not_deleted", "case_closed"]));
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(CRM_REFUSAL_TEXT, code))).toEqual([]);
   });
 

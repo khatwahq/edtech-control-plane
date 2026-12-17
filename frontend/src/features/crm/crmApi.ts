@@ -12,6 +12,9 @@ export type StageKind = "open" | "won" | "lost";
 export type StageColor = "neutral" | "info" | "primary" | "warning" | "success" | "danger";
 export type FollowUpStatus = "upcoming" | "due" | "overdue" | "done" | "cancelled";
 export type ContactField = "phone" | "whatsapp" | "email";
+export type LeadKind = "fresh" | "cold";
+/** The sub-lists of the lead sidebar (PR C-A); "duplicate" is the cases' own page. */
+export type LeadList = "all" | "fresh" | "cold" | "mine" | "rotated" | "archived" | "deleted";
 
 /** A row of the pipeline's lists (PR C7 edits them by id, naming its version; the slug is the server's, fixed). */
 interface PipelineRow {
@@ -72,6 +75,15 @@ export interface Prospect {
   assignee: string | null;
   assignee_name: string | null;
   lost_reason: string | null;
+  /** Fresh or cold, a field like the Deal CRM's lead type (PR C-A). */
+  kind: LeadKind;
+  archived_at: string | null;
+  archived_by_name: string | null;
+  deleted_at: string | null;
+  deleted_by_name: string | null;
+  /** Waiting in an open duplicate case: read-only until the case is decided. */
+  in_duplicate_case: boolean;
+  is_rotated: boolean;
   last_activity_at: string | null;
   /** The earliest open follow-up's day, time and status; never its title. Null: "No next step". */
   next_follow_up: { due_on: string; due_time: string | null; status: FollowUpStatus } | null;
@@ -135,6 +147,30 @@ export interface Counts {
   no_next_step: number;
 }
 
+/** The sidebar's counts in one answer (PR C-A); a list the reader may not open is null. */
+export interface ListCounts {
+  all: number; fresh: number; cold: number; mine: number; archived: number;
+  rotated: number | null; deleted: number | null; duplicate: number | null;
+}
+
+export interface DuplicateLead {
+  id: string; name: string; brand_name: string; subject: string; stage: string; assignee_name: string | null;
+  created_at: string; is_primary: boolean;
+}
+
+export interface DuplicateCase {
+  id: string; status: string; version: number; created_at: string; resolved_at: string | null; primary_id: string | null;
+  leads: DuplicateLead[];
+}
+
+export type DuplicateDecision =
+  | { resolution: "keep_separate" } | { resolution: "merge"; primary_id: string }
+  | { resolution: "reassign"; assignee: string } | { resolution: "delete"; lead_ids: string[] };
+
+export interface RotationSettings { rotation_enabled: boolean; rotation_minutes: number; version: number }
+
+export type ListAction = "archive" | "unarchive" | "delete" | "restore" | "purge";
+
 export interface Assignee {
   id: string;
   name: string;
@@ -142,7 +178,7 @@ export interface Assignee {
 
 /** The list's filters as the URL keeps them (never a contact: those go through the POST lookup). */
 export type ProspectFilters = Partial<Record<
-  | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort"
+  | "list" | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort"
   | "created_from" | "created_to" | "activity_from" | "activity_to"
   // the counts only: "true" for the board's column headers, where the next follow-up status applies too (PR C4)
   | "board",
@@ -153,6 +189,7 @@ export interface ProspectInput {
   name?: string;
   brand_name?: string;
   subject?: string;
+  kind?: LeadKind;
   source?: string | null;
   notes?: string;
   phone?: string;
@@ -235,6 +272,31 @@ export const crmApi = api.injectEndpoints({
     getProspectCounts: build.query<Counts, ProspectFilters>({
       query: (filters) => query("crm/prospects/counts/", filters),
       providesTags: ["Prospects"],
+    }),
+    /** The sidebar's sub-list counts, one call (PR C-A). */
+    getProspectLists: build.query<ListCounts, void>({ query: () => "crm/prospects/lists/", providesTags: ["Prospects"] }),
+    /** Archive, unarchive, delete, restore or purge up to 50 named leads, all or nothing; each its own permission. */
+    listAction: build.mutation<Record<string, number>, { action: ListAction; items: { id: string; version: number }[]; confirm?: string }>({
+      query: ({ action, ...body }) => ({ url: `crm/prospects/${action}/`, method: "POST", body }),
+      ...write,
+    }),
+    getDuplicateCases: build.query<Page<DuplicateCase>, { status?: string; page?: number }>({
+      query: (filters) => query("crm/duplicates/", filters),
+      providesTags: ["Prospects"],
+    }),
+    scanDuplicates: build.mutation<{ cases: number; leads: number }, void>({
+      query: () => ({ url: "crm/duplicates/scan/", method: "POST", body: {} }),
+      ...write,
+    }),
+    resolveDuplicate: build.mutation<{ id: string; status: string }, { id: string; version: number } & DuplicateDecision>({
+      query: ({ id: caseId, ...body }) => ({ url: `crm/duplicates/${id(caseId)}/resolve/`, method: "POST", body }),
+      ...write,
+    }),
+    getRotation: build.query<RotationSettings, void>({ query: () => "crm/rotation/", providesTags: ["Rotation"] }),
+    setRotation: build.mutation<RotationSettings, RotationSettings>({
+      query: (body) => ({ url: "crm/rotation/", method: "PATCH", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (!error || error.code === "stale_version" ? ["Rotation" as const] : []),
     }),
     getProspect: build.query<ProspectDetail, string>({ query: prospectPath, providesTags: ["Prospects"] }),
     getTimeline: build.query<Page<Activity>, { prospectId: string; kind?: string; page?: number }>({
@@ -341,5 +403,6 @@ export const {
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
   useAssignProspectMutation, useBulkAssignMutation, useLogActivityMutation, useAddNoteMutation,
   useCompleteFollowUpMutation, useCancelFollowUpMutation, useRescheduleFollowUpMutation,
-  useConvertProspectMutation, useGetProspectByClientQuery,
+  useConvertProspectMutation, useGetProspectByClientQuery, useGetProspectListsQuery, useListActionMutation,
+  useGetDuplicateCasesQuery, useScanDuplicatesMutation, useResolveDuplicateMutation, useGetRotationQuery, useSetRotationMutation,
 } = crmApi;

@@ -84,7 +84,11 @@ def test_the_seeded_pipeline_is_the_notes_neutral_default():
 
 def test_the_five_permissions_and_their_scopes():
     keys = {entry["key"] for entry in permission_catalog.PERMISSIONS}
-    assert keys == {"crm.view", "crm.manage", "crm.assign", "crm.erase", "pipeline.configure"}
+    lists = {"crm.archive", "crm.delete", "crm.restore", "crm.view_deleted", "crm.view_rotated"}  # PR C-A
+    lists_all = {"crm.purge", "crm.duplicates", "crm.rotation_settings"}
+    assert keys == {"crm.view", "crm.manage", "crm.assign", "crm.erase", "pipeline.configure", *lists, *lists_all}
+    assert all(catalog.get(key).scopes == ("all", "own") for key in lists)
+    assert all(catalog.get(key).scopes == ("all",) for key in lists_all)
     assert catalog.get("crm.view").scopes == ("all", "own")
     assert catalog.get("crm.manage").scopes == ("all", "own")
     for key in ("crm.assign", "crm.erase", "pipeline.configure"):

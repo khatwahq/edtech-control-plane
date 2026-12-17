@@ -83,8 +83,9 @@ def test_no_crm_route_takes_a_contact_in_its_url():
 
     paths = [path for path, _ in _walk(get_resolver().url_patterns) if "crm/" in path]
     # C1: 10; C2: 8 (timeline, activities, notes, follow-ups and their actions); C3: 2; C5: 3 (counts, reminders,
-    # reminded); C7: 9 (add, edit and reorder for stages, lost reasons and sources); C6: 2 (convert, by client)
-    assert len(paths) == 34
+    # reminded); C7: 9 (add, edit and reorder for stages, lost reasons and sources); C6: 2 (convert, by client); C-A:
+    # 10 (lists counts, five actions, duplicates x3, rotation)
+    assert len(paths) == 44
     assert [path for path in paths if any(word in path for word in ("phone", "whatsapp", "email"))] == []
 
 
