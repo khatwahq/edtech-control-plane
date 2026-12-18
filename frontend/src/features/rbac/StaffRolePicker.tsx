@@ -42,10 +42,10 @@ export function StaffRolePicker({ roles, dangerousKeys, value, onChange, errors 
                   <TriangleAlert aria-hidden="true" size={14} /> Dangerous
                 </span>
               )}
-              <span className="flex flex-wrap gap-x-1 text-sm text-muted-foreground">
+              <span className="block break-words text-sm text-muted-foreground">
                 {description && <>
-                  <span id={`${id}-description`} className="min-w-0 break-words">{description}</span>
-                  <span aria-hidden="true">·</span>
+                  <span id={`${id}-description`}>{description}</span>
+                  <span aria-hidden="true"> · </span>
                 </>}
                 <span id={`${id}-count`} className="shrink-0 whitespace-nowrap">{count} {count === 1 ? "permission" : "permissions"}</span>
               </span>
