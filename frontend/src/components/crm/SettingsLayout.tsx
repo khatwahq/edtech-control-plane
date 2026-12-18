@@ -42,7 +42,7 @@ export function SettingsLayout() {
                           cn(
                             "flex flex-shrink-0 items-center gap-3 whitespace-nowrap px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ease-in-out",
                             isActive
-                              ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
+                              ? "bg-primary-strong text-primary-foreground shadow-md shadow-primary/25"
                               : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100",
                           )
                         }

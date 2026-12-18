@@ -130,7 +130,7 @@ export function LoginPage() {
         </Button>
       </form>
       <div className="flex justify-between text-sm">
-        <Link to="/forgot-password" className="text-sm font-medium text-primary hover:underline">
+        <Link to="/forgot-password" className="text-sm font-medium text-primary-text hover:underline">
           {t("auth.forgot")}
         </Link>
       </div>

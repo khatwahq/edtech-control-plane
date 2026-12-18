@@ -27,7 +27,7 @@ import {
 } from "../ui/dropdown-menu";
 
 /** The CRM's row checkbox (a native input styled by its forms plugin), checked in the Khatwa primary. */
-const ROW_CHECKBOX = "h-4 w-4 rounded border border-gray-300 bg-white shadow-none text-white data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
+const ROW_CHECKBOX = "h-4 w-4 rounded border border-gray-300 bg-white shadow-none text-white data-[state=checked]:border-primary data-[state=checked]:bg-primary-strong data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary-strong focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
 
 export type { ColumnDef } from "@tanstack/react-table";
 

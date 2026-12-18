@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-/** Progress as segments: 10 of 4 px with a 3 px gap, indigo when filled, the line colour when empty. */
+/** Progress as segments: 10 of 4 px with a 3 px gap, blue when filled, the line colour when empty. */
 export function SegmentedProgress({ value, total = 10, label, className }: { value: number; total?: number; label: string; className?: string }) {
   const filled = Math.max(0, Math.min(total, Math.round(value)));
   return (

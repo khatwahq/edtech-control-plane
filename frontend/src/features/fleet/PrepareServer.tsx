@@ -368,7 +368,7 @@ function Done({ view, run }: { view: PrepareView; run: PrepareRun }) {
         <Note icon={<ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />}>
           <p className="font-medium">Next: the first deploy, with the client&apos;s features file.</p>
           <p>
-            <Link to={firstDeployPath(client.id)} className="font-medium text-primary hover:underline">
+            <Link to={firstDeployPath(client.id)} className="font-medium text-primary-text hover:underline">
               Open {client.name}&apos;s deployments
             </Link>{" "}
             and choose <span className="font-medium">First deploy with features file</span>.

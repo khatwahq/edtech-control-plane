@@ -263,7 +263,7 @@ function Step({ done, current, children }: { done: boolean; current: boolean; ch
   return (
     <li className="flex items-start gap-3">
       {done ? <Check className="mt-0.5 h-4 w-4 text-green-600" aria-hidden="true" />
-        : current ? <Loader2 className="mt-0.5 h-4 w-4 animate-spin text-primary" aria-hidden="true" />
+        : current ? <Loader2 className="mt-0.5 h-4 w-4 animate-spin text-primary-text" aria-hidden="true" />
           : <CircleDot className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />}
       <span className={current ? "font-medium" : done ? "" : "text-muted-foreground"}>{children}</span>
     </li>
@@ -273,7 +273,7 @@ function Step({ done, current, children }: { done: boolean; current: boolean; ch
 function PrLink({ edit }: { edit: BrandEditSummary }) {
   if (!edit.pr) return null;
   return (
-    <a href={edit.pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+    <a href={edit.pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary-text hover:underline">
       Pull request #{edit.pr.number}<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
     </a>
   );
@@ -348,7 +348,7 @@ function OpenEdit({ id }: { id: string }) {
   if (edit.state === "reading") {
     return (
       <div role="status" className="flex items-center gap-3 rounded-lg border bg-white p-5 text-sm">
-        <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
+        <Loader2 className="h-5 w-5 animate-spin text-primary-text" aria-hidden="true" />
         Reading {edit.client.name}'s current brand from the platform. This takes a few seconds.
       </div>
     );

@@ -296,7 +296,7 @@ export function TodayPage() {
         <p className="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-4 py-2.5 text-section text-t3">
           <span className="flex gap-1"><Kbd>J</Kbd><Kbd>K</Kbd></span> {t("keys.move")} · <Kbd>Enter</Kbd> {t("keys.open")}
           {hidden > 0 ? <> · <span className="font-medium text-t1">{tc("today.more", hidden)}</span></> : null}
-          {seeAll.map((kind) => <span key={kind}> · <Link to={SEE_ALL[kind].to} className="text-primary hover:underline">{t(SEE_ALL[kind].label)}</Link></span>)}
+          {seeAll.map((kind) => <span key={kind}> · <Link to={SEE_ALL[kind].to} className="text-primary-text hover:underline">{t(SEE_ALL[kind].label)}</Link></span>)}
         </p>
       </section>
       <TodayRail sections={sections} items={all} now={now} fleet={fleet} figures={figures} />

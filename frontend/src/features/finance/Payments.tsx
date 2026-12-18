@@ -35,7 +35,7 @@ const KIND_BADGE: Record<PaymentKind, "success" | "orange" | "secondary"> = { pa
 const rowId = (id: string) => `payment-${id}`;
 
 function RowLink({ to, children }: { to: string; children: ReactNode }) {
-  return <a href={`#${rowId(to)}`} className="text-primary hover:underline">{children}</a>;
+  return <a href={`#${rowId(to)}`} className="text-primary-text hover:underline">{children}</a>;
 }
 
 /** What the API says about a row beyond its money: the confirmed duplicate and its reason, the reversal links. */

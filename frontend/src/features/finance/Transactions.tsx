@@ -133,7 +133,7 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
                   {amountText(entry)}
                 </TableCell>
                 <TableCell>
-                  <Link to={entry.to} className="whitespace-nowrap text-sm font-medium text-primary hover:underline">
+                  <Link to={entry.to} className="whitespace-nowrap text-sm font-medium text-primary-text hover:underline">
                     {entry.kind === "invoice" || entry.kind === "void" || entry.kind === "credit_note" ? "Open invoice" : "Open payment"}
                   </Link>
                 </TableCell>

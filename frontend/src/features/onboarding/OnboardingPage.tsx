@@ -16,7 +16,7 @@ const STATE_TEXT = { done: "Done", current: "Current", next: "Next" } as const;
 
 function StepIcon({ state }: { state: OnboardingStep["state"] }) {
   if (state === "done") return <Check className="h-4 w-4 text-green-600" aria-hidden="true" />;
-  if (state === "current") return <CircleDot className="h-4 w-4 text-primary" aria-hidden="true" />;
+  if (state === "current") return <CircleDot className="h-4 w-4 text-primary-text" aria-hidden="true" />;
   return <Circle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
 }
 

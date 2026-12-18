@@ -35,13 +35,13 @@ export function FollowUpItem({ followUp, canManage, showAssignee }: {
       )}
     >
       <div className="flex flex-col gap-3">
-        <div className="flex items-center gap-1.5 w-fit bg-primary/10 text-primary px-4 py-2 rounded-full absolute top-5 right-5">
+        <div className="flex items-center gap-1.5 w-fit bg-primary/10 text-primary-text px-4 py-2 rounded-full absolute top-5 right-5">
           <Calendar className="w-4 h-4" aria-hidden="true" />
           <span className="sr-only">Due</span>
           <time dateTime={followUp.due_time ? `${followUp.due_on}T${shortTime(followUp.due_time)}` : followUp.due_on} className="text-sm font-medium">{due}</time>
         </div>
         <div className="pr-48">
-          <h2 className="text-xl font-semibold text-gray-800 mb-2 group-hover:text-primary transition-colors break-words">{followUp.title}</h2>
+          <h2 className="text-xl font-semibold text-gray-800 mb-2 group-hover:text-primary-text transition-colors break-words">{followUp.title}</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
             <FollowUpStatusPill status={followUp.status} />
             <span>{textOf(FOLLOWUP_KIND_TEXT, followUp.kind)}</span>
@@ -51,7 +51,7 @@ export function FollowUpItem({ followUp, canManage, showAssignee }: {
       </div>
       <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
         <Link to={`/crm/leads/${encodeURIComponent(followUp.prospect)}`}
-          className="flex items-center space-x-3 text-gray-600 text-sm hover:text-primary transition-colors">
+          className="flex items-center space-x-3 text-gray-600 text-sm hover:text-primary-text transition-colors">
           <CircleUser className="w-5 h-5" aria-hidden="true" />
           <span className="font-medium">{followUp.prospect_name}</span>
         </Link>
