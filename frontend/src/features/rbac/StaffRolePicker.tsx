@@ -35,16 +35,16 @@ export function StaffRolePicker({ roles, dangerousKeys, value, onChange, errors 
               onChange={(event) =>
                 onChange(event.target.checked ? [...value, role.id] : value.filter((id) => id !== role.id))
               } />
-            <span className="min-w-0">
+            <span className="min-w-0 flex-1">
               <span id={`${id}-name`}>{role.name}</span>
               {dangerous && (
                 <span className="ms-2 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 text-xs text-amber-700">
                   <TriangleAlert aria-hidden="true" size={14} /> Dangerous
                 </span>
               )}
-              <span className="flex gap-1 text-sm text-muted-foreground">
+              <span className="flex flex-wrap gap-x-1 text-sm text-muted-foreground">
                 {description && <>
-                  <span id={`${id}-description`} className="truncate" title={description}>{description}</span>
+                  <span id={`${id}-description`} className="min-w-0 break-words">{description}</span>
                   <span aria-hidden="true">·</span>
                 </>}
                 <span id={`${id}-count`} className="shrink-0 whitespace-nowrap">{count} {count === 1 ? "permission" : "permissions"}</span>
