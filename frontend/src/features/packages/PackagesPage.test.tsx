@@ -58,7 +58,7 @@ describe("Feature packages page", () => {
     const row = await screen.findByRole("row", { name: /Courses only/ });
     expect(row).toHaveTextContent("Interactive questions");
     expect(row).toHaveTextContent("1 client(s)");
-    expect(screen.getByText(/Packages are records only/)).toHaveTextContent("nothing is signed or sent to its server yet");
+    expect(screen.getByText(/Packages are records\./)).toHaveTextContent("nothing reaches its servers until you sign and send the features file");
     // no export of any kind (decision 22)
     expect(screen.queryByRole("button", { name: /export|download|copy|print/i })).toBeNull();
   });

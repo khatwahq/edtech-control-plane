@@ -86,7 +86,7 @@ describe("A client's chosen package", () => {
     expect(await panel.findByRole("heading", { name: "Chosen package" })).toBeVisible();
     expect(panel.getByText("Not delivered")).toBeVisible();
     expect(panel.getByRole("note")).toHaveTextContent(
-      "Chosen package (not delivered yet: signing and delivery come in 3d/3h). This is what the client is meant to have; the client's server does not run it.",
+      "Chosen package, not delivered yet. This is what the client is meant to have; its servers run it only after the features file is signed and sent from the client's page.",
     );
     expect(panel.getByText("No package has been chosen for this client yet.")).toBeVisible();
     // nothing about an installed set, days left or a file version
