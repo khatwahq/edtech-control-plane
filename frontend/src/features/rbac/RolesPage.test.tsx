@@ -13,6 +13,7 @@ function renderRoles() {
   const detailReads: string[] = [];
   const role = { id: "owner", name: "Owner", description: "", is_system: true, holders: 1, permissions: [], version: 1 };
   const permission = { key: "users.view", label: "View staff", scopes: ["own", "all"], dangerous: false };
+  const manageRoles = { key: "roles.manage", label: "Create, edit and delete roles", scopes: ["all"], dangerous: true };
   const roles = [role, {
     ...role, id: "reader", name: "Reader", is_system: false, holders: 2,
     permissions: [{ key: "roles.manage", scope: "all", added_at: null, effective_at: "2099-01-01T00:00:00Z" }],
@@ -31,7 +32,7 @@ function renderRoles() {
       return Response.json({ code: "escalation", message: "scope error", fields: {} }, { status: 403 });
     }
     if (pathname.startsWith("/api/roles/") && pathname !== "/api/roles/") detailReads.push(pathname);
-    return Response.json(pathname === "/api/roles/" ? roles : [permission]);
+    return Response.json(pathname === "/api/roles/" ? roles : [permission, manageRoles]);
   }));
   const me = { id: "u1", email: "staff@example.test", name: "Staff", permissions: { "roles.manage": "all", "users.view": "own" } };
   const store = configureStore({
@@ -52,22 +53,36 @@ describe("RolesPage", () => {
     expect(owner.queryByRole("button", { name: /edit|delete/i })).toBeNull();
   });
 
+  it("uses sentence case for the role list and add form", async () => {
+    const user = userEvent.setup();
+    renderRoles();
+    expect(await screen.findByRole("columnheader", { name: "Role name" })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Permissions" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add role" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Add role" }));
+    expect(dialog.getByRole("textbox", { name: "Role name *" })).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Create role" })).toBeVisible();
+  });
+
   it("sends the version it opened; a stale save shows the role as it is now with the person's edit kept", async () => {
     const user = userEvent.setup();
     const { updates, detailReads } = renderRoles();
     const role = within(await screen.findByRole("row", { name: /Reader/ }));
     expect(role.getByText("Waiting")).toBeVisible();
+    expect(await role.findByText("Create, edit and delete roles")).toBeVisible();
+    expect(role.getByText("roles.manage")).toHaveClass("text-xs");
     expect(role.getByText(/Waiting until/)).toHaveTextContent("Waiting until 1 Jan 2099, 02:00");
     await user.click(role.getByRole("button", { name: "Edit" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Edit Role: Reader" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit role: Reader" }));
+    expect(dialog.getByRole("heading", { name: "Update permissions" })).toBeVisible();
     const viewStaff = await dialog.findByRole("switch", { name: /View staff/ });
     await user.click(viewStaff);
-    await user.click(dialog.getByRole("button", { name: "Update Role" }));
+    await user.click(dialog.getByRole("button", { name: "Update role" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile. It has been reloaded with your changes kept");
     expect(updates[0]).toEqual({ version: 1, permissions: { "roles.manage": "all", "users.view": "own" } });
     expect(viewStaff).toBeChecked(); // the person's edit is still on screen
     expect(detailReads).toEqual([]); // the 409 carried the current role: no second request
-    await user.click(dialog.getByRole("button", { name: "Update Role" }));
+    await user.click(dialog.getByRole("button", { name: "Update role" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("You can't grant a permission you don't hold at that scope.");
     // saved again on the new version, with the edit replayed on the role as it is now: the grant added meanwhile is kept
     expect(updates[1]).toEqual({ version: 2, permissions: { "roles.manage": "all", "sessions.revoke": "all", "users.view": "own" } });
