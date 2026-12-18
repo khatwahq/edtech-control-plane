@@ -13,11 +13,12 @@ function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
   const brand = Object.fromEntries(FIELD_NAMES.map((name) => [name, ""])) as Record<BrandField, string>;
   Object.assign(brand, { name_primary: "Example Co", color_primary: "#1f3a8a", color_accent: "#f2b01e", font_body: "Cairo", font_display: "Cairo", lang: "ar" });
   return {
-    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 0, steps_total: 10,
+    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 1, steps_total: 10,
     updated_at: "2026-12-16T10:00:00Z", created_at: "2026-12-16T09:00:00Z", version: 3,
-    steps: STEP_KEYS.map((key, index) => ({
+    steps: STEP_KEYS.map((key) => ({
       key, title: key === "brand" ? "Brand" : `Step ${key}`, hint: "A hint", live: key === "brand",
-      state: index < 4 ? "current" : "next", link: key === "contract" ? "/finance/contracts" : null,
+      state: key === "client" || (key === "brand" && over.brand_done) ? "done" : key === "brand" ? "current" : "next",
+      link: key === "contract" ? "/finance/contracts" : null,
     })),
     brand, problems: {}, labels: {},
     assets: { logo: { present: false, size: 0, suffix: "" }, iconmark: { present: false, size: 0, suffix: "" }, favicon: { present: false, size: 0, suffix: "" } },
@@ -48,22 +49,30 @@ describe("the onboarding wizard (W-1)", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/onboarding"))).toEqual([]);
   });
 
-  it("shows every step as done, current or next, with Brand live and the rest coming next", async () => {
+  it("shows the step states and opens Brand by default", async () => {
     const d = detail();
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
     const steps = within(await screen.findByRole("navigation", { name: "Onboarding steps" }));
     expect(steps.getAllByRole("listitem")).toHaveLength(10);
-    expect(steps.getAllByText("Coming next")).toHaveLength(9);
+    expect(within(steps.getByRole("button", { name: /Step client/ })).getByText("Done")).toBeInTheDocument();
+    expect(within(steps.getByRole("button", { name: /Brand/ })).getByText("Current")).toBeInTheDocument();
+    expect(within(steps.getByRole("button", { name: /Step contract/ })).getByText("Next")).toBeInTheDocument();
     expect(screen.getByRole("form", { name: "Brand" })).toBeInTheDocument();
   });
 
-  it("a step that is not live says so and links to today's screen", async () => {
+  it("links to the existing screen for a step outside the wizard and shows a hint when there is no link", async () => {
     const d = detail();
     const user = userEvent.setup();
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
     await user.click(await screen.findByRole("button", { name: /Step contract/ }));
-    expect(await screen.findByText(/not part of the wizard yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open that screen" })).toHaveAttribute("href", "/finance/contracts");
+    expect(screen.getByRole("link", { name: "Open Contracts" })).toHaveAttribute("href", "/finance/contracts");
+    expect(screen.queryByText("Coming next")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not part of the wizard yet/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Step domain/ }));
+    expect(screen.getByText("A hint")).toHaveClass("text-muted-foreground");
+    expect(screen.queryByRole("link", { name: /^Open/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Coming next")).not.toBeInTheDocument();
   });
 
   it("shows a problem next to its own field and no JSON or path anywhere", async () => {
@@ -98,7 +107,7 @@ describe("the onboarding wizard (W-1)", () => {
   });
 
   it("the finished step offers the download and shows the brand request switched off with its reason", async () => {
-    const d = detail({ brand_done: true, steps_done: 1 });
+    const d = detail({ brand_done: true, steps_done: 2 });
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
     expect(await screen.findByRole("link", { name: "Download the brand files" })).toHaveAttribute("href", "/api/onboarding/o1/brand.zip");
     const request = screen.getByRole("button", { name: "Create brand request" });
