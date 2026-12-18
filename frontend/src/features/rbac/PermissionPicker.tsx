@@ -81,7 +81,7 @@ function PermissionCard({ permission, value, onChange, actorPermissions, grant }
             ))}
           </fieldset>
         )}
-        {restricted && <p id={`${id}-restricted`} className="text-xs text-gray-600">You can only grant what you hold at this scope.</p>}
+        {restricted && <p id={`${id}-restricted`} className="text-xs text-gray-600">You can only grant permissions you have, with the same or more limited access.</p>}
         {waitingUntil && Date.parse(waitingUntil) > Date.now() && (
           <p className="text-xs text-amber-800">Waiting until <time dateTime={waitingUntil}>{formatExact(waitingUntil)}</time></p>
         )}

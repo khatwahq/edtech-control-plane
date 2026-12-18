@@ -252,8 +252,8 @@ function WhatHappens({ action, name, state }: { action: "suspend" | "unsuspend";
         </ul>
         <p className="text-muted-foreground">
           {state.support_link_set
-            ? "This client's support WhatsApp group link is set. Sending it to the platform for that banner is the platform's part (open question Q12): not built yet."
-            : "This client has no support WhatsApp group link set. Sending one to the platform for that banner is the platform's part (open question Q12): not built yet."}
+            ? "This client's support WhatsApp group link is set. The suspension banner does not show WhatsApp group links yet."
+            : "This client has no support WhatsApp group link set. The suspension banner does not show WhatsApp group links yet."}
         </p>
         <p className="text-muted-foreground">
           The platform&apos;s suspended mode is not on the servers yet, and no server can install a features file yet, so for now the client will show &ldquo;Suspension pending&rdquo;.
