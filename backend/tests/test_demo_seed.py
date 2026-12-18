@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import re
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
@@ -674,9 +675,8 @@ def test_the_revenue_dashboard_has_twelve_months_of_revenue_and_cost_and_rates_b
     rows = {row["client"]["name"]: row for row in body["clients"] if row["client"]}
     first, second = rows["Sample Client 01"], rows["Sample Client 02"]
     with_revenue = [cell for cell in first["months"] if cell["revenue"]]
-    # 10 of 12: the month of PR F7a's void demo invoice has no revenue (a void counts for nothing, and the history never
-    # fills a month that holds one of the seed's own invoices, in any state)
-    assert len(with_revenue) >= 10 and all(a["currency"] == "EGP" for c in with_revenue for a in c["revenue"])
+    # Nine months from issued history and one from the overdue invoice. The dashboard groups by issue date.
+    assert len(with_revenue) == 10 and all(a["currency"] == "EGP" for c in with_revenue for a in c["revenue"])
     assert all(cell["cost"] for cell in first["months"])
     last = last_closed_month()
     gap = f"{shift(last, 1 - FX_GAP):%Y-%m}"
@@ -701,6 +701,37 @@ def test_the_revenue_dashboard_has_twelve_months_of_revenue_and_cost_and_rates_b
     assert sorted(r.month for r in rates) == sorted(wanted) and len(wanted) == 11
     costs = ServerCostMonth.objects.all()  # guard: unscoped-ok: test
     assert costs.exists() and set(costs.values_list("server__notes", flat=True)) == {panel_demo.MARK}
+
+
+@pytest.mark.parametrize(
+    ("today", "gap"),
+    [
+        ("2026-01-01", "2025-08"),
+        ("2026-03-31", "2025-10"),
+        ("2026-07-01", "2026-02"),
+        ("2026-09-24", "2026-04"),
+        ("2026-12-17", "2026-07"),
+        ("2026-12-18", "2026-07"),
+    ],
+)
+def test_seeded_revenue_and_fx_gap_across_calendar_boundaries(settings, monkeypatch, today, gap):
+    from django.utils import timezone
+
+    from finance import revenue
+    from tests.accounts.conftest import make_user
+
+    now = datetime.fromisoformat(today).replace(hour=12, tzinfo=UTC)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    settings.DEBUG = True
+    owner, _ = make_user("owner@example.test", owner=True, with_totp=False)
+    run()
+
+    body = revenue.dashboard(owner)
+    first = next(row for row in body["clients"] if row["client"] and row["client"]["name"] == "Sample Client 01")
+    assert len(first["months"]) == 12 and all(cell["cost"] for cell in first["months"])
+    with_revenue = [cell for cell in first["months"] if cell["revenue"]]
+    assert len(with_revenue) == 10
+    assert [cell["month"] for cell in with_revenue if cell["margin"]["state"] == "no_rate"] == [gap]
 
 
 def test_a_month_with_someones_rate_keeps_it_and_is_reported(settings, clock):
