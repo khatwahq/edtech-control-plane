@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { PageHeader } from "@/components/crm/PageHeader";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +12,13 @@ import { BrandStep } from "./BrandStep";
 import { type OnboardingStep, useGetOnboardingQuery } from "./onboardingApi";
 
 const STATE_TEXT = { done: "Done", current: "Current", next: "Next" } as const;
+const SCREEN_LINK_LABELS: Partial<Record<string, string>> = {
+  "/clients": "Open Clients",
+  "/finance/contracts": "Open Contracts",
+  "/servers": "Open Servers",
+  "/packages": "Open Feature packages",
+  "/deployments": "Open Deployments",
+};
 
 function StepIcon({ state }: { state: OnboardingStep["state"] }) {
   if (state === "done") return <Check className="h-4 w-4 text-green-600" aria-hidden="true" />;
@@ -20,7 +26,7 @@ function StepIcon({ state }: { state: OnboardingStep["state"] }) {
   return <Circle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
 }
 
-/** The steps of the flow, in order, each done, current or next. Only the live steps can be opened here. */
+/** The steps of the flow, in order, each done, current or next. */
 function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: string; onOpen: (key: string) => void }) {
   return (
     <nav aria-label="Onboarding steps">
@@ -33,7 +39,7 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: stri
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{index + 1}. {step.title}</span>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  {step.live ? STATE_TEXT[step.state] : "Coming next"}
+                  {STATE_TEXT[step.state]}
                 </span>
               </span>
             </Button>
@@ -44,17 +50,14 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: stri
   );
 }
 
-function ComingNext({ step }: { step: OnboardingStep }) {
+function StepDetails({ step }: { step: OnboardingStep }) {
   return (
     <div className="rounded-lg border bg-white p-6">
-      <Badge variant="outline">Coming next</Badge>
-      <h3 className="mt-3 text-lg font-semibold">{step.title}</h3>
-      <p className="mt-1 text-sm text-muted-foreground">{step.hint}. This step is not part of the wizard yet.</p>
+      <p className="text-sm text-muted-foreground">{step.hint}</p>
       {step.link && (
-        <div className="mt-4">
-          <p className="mb-2 text-sm">Until then, you can do it on the screen that already exists.</p>
-          <Button asChild variant="outline"><Link to={step.link}>Open that screen</Link></Button>
-        </div>
+        <Button asChild variant="outline" className="mt-4">
+          <Link to={step.link}>{SCREEN_LINK_LABELS[step.link] ?? "Open"}</Link>
+        </Button>
       )}
     </div>
   );
@@ -85,7 +88,7 @@ export function OnboardingPage() {
           <div className="md:col-span-1"><StepList steps={detail.steps} open={open} onOpen={setChosen} /></div>
           <div className="min-w-0 md:col-span-3">
             <h2 className="mb-4 text-xl font-semibold">{step.title}</h2>
-            {step.key === "brand" ? <BrandStep key={detail.id} detail={detail} /> : <ComingNext step={step} />}
+            {step.key === "brand" ? <BrandStep key={detail.id} detail={detail} /> : <StepDetails step={step} />}
           </div>
         </div>
       )}

@@ -263,12 +263,11 @@ def export_zip(actor, onboarding: Onboarding, *, request=None) -> bytes:
 
 
 def steps_of(row: Onboarding) -> list[dict]:
-    """done / current / next per step. Only Brand is live in W-1 (the others say "coming next"): it is done once its
-    step is finished, else it is the current one; every other step is next."""
+    """Client is already done. Brand is the only live step, current until finished. The remaining steps are next."""
     out, current_set = [], False
     for key, title, hint, link in STEPS:
         live = key in LIVE_STEPS
-        done = live and bool(row.brand_done_at)
+        done = key == "client" or (live and bool(row.brand_done_at))
         if done:
             state = "done"
         elif live and not current_set:
