@@ -12,7 +12,10 @@ import { StaffPage } from "./StaffPage";
 const manager = { id: "manager", email: "manager@example.test", name: "Manager", permissions: { "users.manage": "all" } };
 const roles = [
   { id: "owner", name: "Owner", is_system: true, permissions: [] },
-  { id: "tutor", name: "Tutor", is_system: false, permissions: [] },
+  { id: "tutor", name: "Tutor", description: "View staff records.", is_system: false, permissions: [
+    { key: "users.view", scope: "all", added_at: null, effective_at: null },
+  ] },
+  { id: "observer", name: "Observer", description: "", is_system: false, permissions: [] },
 ];
 const ann = {
   id: "ann", name: "Ann", email: "ann@example.test", status: "invited", is_active: true,
@@ -95,13 +98,19 @@ describe("Staff", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Invite" }));
     const invite = within(await screen.findByRole("dialog"));
-    expect(await invite.findByRole("checkbox", { name: "Tutor" })).not.toBeChecked();
+    const inviteTutor = await invite.findByRole("checkbox", { name: "Tutor" });
+    expect(inviteTutor).not.toBeChecked();
+    expect(inviteTutor).toHaveAccessibleDescription("View staff records. 1 permission");
+    expect(invite.getByText("View staff records.")).toBeVisible();
+    expect(invite.getByText("1 permission")).toBeVisible();
+    expect(invite.getByRole("checkbox", { name: "Observer" })).toHaveAccessibleDescription("0 permissions");
     expect(invite.queryByRole("checkbox", { name: /owner/i })).not.toBeInTheDocument();
     await user.click(invite.getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: "Ann" }));
     const panel = within(await screen.findByRole("dialog"));
     const tutor = await panel.findByRole("checkbox", { name: "Tutor" });
     expect(tutor).toBeChecked();
+    expect(tutor).toHaveAccessibleDescription("View staff records. 1 permission");
     expect(panel.queryByRole("checkbox", { name: /owner/i })).not.toBeInTheDocument();
     await user.click(tutor);
     await user.click(panel.getByRole("button", { name: "Save roles" }));
