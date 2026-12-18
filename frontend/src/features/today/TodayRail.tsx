@@ -12,12 +12,14 @@ import { cn } from "@/lib/utils";
 import { DOT, type FleetFigures, stripOf } from "./fleet";
 import { type Item, openedMs } from "./model";
 import type { Today } from "./todayApi";
-import { duration } from "./text";
+import { duration, groupedAlertTitle } from "./text";
 
 const STATE_LABEL = {
   ok: "today.fleet.up", unknown: "today.fleet.unmonitored", down: "today.fleet.down",
   silent: "today.fleet.silent", degraded: "today.fleet.degraded", maintenance: "today.fleet.maintenance",
 } as const satisfies Record<HealthState, string>;
+
+const FLEET_TONE = { success: "text-positive", warning: "text-t2", danger: "text-danger", neutral: "text-t3" } as const;
 
 const SQUARE = { success: "bg-success", warning: "bg-warning", danger: "bg-danger", grey: "bg-line-panel" } as const;
 
@@ -40,9 +42,11 @@ export function TodayRail({ sections, items, now, fleet, figures }: {
         <section aria-labelledby="rail-fleet" className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between">
             <h2 id="rail-fleet" className="m-0 text-section font-semibold text-t1"><Link to="/servers" className="hover:underline">{t("today.rail.fleet")}</Link></h2>
-            <span className={cn("text-meta", figures.tone === "success" ? "text-positive" : figures.tone === "warning" ? "text-t2" : "text-danger")}>
-              <Msg text={tc("today.rail.fleetUp", figures.total)} values={{ ratio: <Num>{figures.up} / {figures.total}</Num> }} />
-            </span>
+            {figures.probed > 0 ? (
+              <span className={cn("text-meta", FLEET_TONE[figures.tone])}>
+                <Msg text={tc("today.rail.fleetUp", figures.total)} values={{ ratio: <Num>{figures.up} / {figures.total}</Num> }} />
+              </span>
+            ) : null}
           </div>
           <ul className="m-0 flex list-none flex-wrap gap-[5px] p-0">
             {stripOf(fleet).map((row) => (
@@ -67,7 +71,7 @@ export function TodayRail({ sections, items, now, fleet, figures }: {
               <Dot status={item.status} className="mt-1.5" />
               <div className="min-w-0">
                 <div className="text-section font-medium text-t1">
-                  <Iso>{item.rows[0]!.text}</Iso>{item.rows.length > 1 ? <> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : null}
+                  {groupedAlertTitle(tc, item.rows) ?? <Iso>{item.rows[0]!.text}</Iso>}
                 </div>
                 <div className="mt-0.5 text-xs text-t3">{t("today.meta.opened", { dur: duration(tc, now.getTime() - openedMs(item.rows)) })}</div>
               </div>
