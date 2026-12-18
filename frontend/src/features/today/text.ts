@@ -28,9 +28,10 @@ export function greetingKey(hour: number): "today.greeting.morning" | "today.gre
 
 /** Both alert lists use the same summary for a group. */
 export function groupedAlertTitle(tc: TranslateCount, rows: TodayAlert[]): string | undefined {
-  const kind = rows[0]?.kind;
-  if (rows.length < 2 || !kind) return undefined;
+  const first = rows[0];
+  const kind = first?.kind;
+  if (rows.length < 2 || !first || !kind) return undefined;
   return kind === "probe.no_target"
     ? tc("today.alert.notWatched", rows.length)
-    : tc("today.alert.group", rows.length, { kind });
+    : tc("today.alert.group", rows.length - 1, { text: first.text });
 }

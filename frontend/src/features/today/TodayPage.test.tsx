@@ -77,7 +77,7 @@ const NOT_WATCHED = {
     },
   },
 };
-const DISK_GROUP = "2 alerts · health.disk";
+const DISK_GROUP = "Disk is filling up. (and 1 more like it)";
 
 type Handler = Parameters<typeof renderApp>[2];
 
