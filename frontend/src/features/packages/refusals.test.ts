@@ -58,10 +58,19 @@ function backendMacMessages(): Record<string, string> {
 }
 
 describe("GAP 7: an uploaded Mac rotation's refusals", () => {
-  it("says exactly what the backend says, for every code", () => {
+  it("uses plain upload messages for technical errors and matches the backend for the other codes", () => {
     const backend = backendMacMessages();
     expect(Object.keys(backend)).toEqual(expect.arrayContaining(["bad_signature", "not_panel_key", "already_uploaded"]));
-    expect(MAC_ROTATION_TEXT).toEqual(backend);
+    expect(MAC_ROTATION_TEXT).toEqual({
+      ...backend,
+      too_large: "The file is larger than the 65,536-byte limit for a key rotation file.",
+      bad_json: "The file could not be read. Upload the original rotation.json from the Mac.",
+      bad_format: "This is not a supported key rotation file.",
+      bad_encoding: "The file's contents or signature are damaged.",
+      no_envelope_end: "The file was reformatted. Upload the original rotation.json from the Mac without changing it.",
+      no_mac_key: "Add the Mac's public key to the panel so it can verify this file.",
+      bad_payload: "The rotation file contains invalid information.",
+    });
   });
 
   it("covers every code the verifier refuses with", () => {

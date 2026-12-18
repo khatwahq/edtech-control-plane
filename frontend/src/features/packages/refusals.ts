@@ -3,16 +3,16 @@
  * MAC_ROTATION_MESSAGES: a test checks both say the same).
  */
 export const MAC_ROTATION_TEXT: Record<string, string> = {
-  too_large: "The file is larger than 65 536 bytes: it is not a rotation file.",
-  bad_json: "The file is not readable JSON: upload the rotation.json the Mac wrote, unchanged.",
-  bad_format: "This is not a key rotation file (edtech-features-rotation/1).",
+  too_large: "The file is larger than the 65,536-byte limit for a key rotation file.",
+  bad_json: "The file could not be read. Upload the original rotation.json from the Mac.",
+  bad_format: "This is not a supported key rotation file.",
   unsigned: "The file has no signature.",
-  bad_encoding: "The file's payload or signature is damaged.",
-  no_envelope_end: "The file was reformatted: upload the rotation.json the Mac wrote, byte for byte.",
-  no_mac_key: "The panel has no copy of the Mac's public key yet (features_key add-external).",
+  bad_encoding: "The file's contents or signature are damaged.",
+  no_envelope_end: "The file was reformatted. Upload the original rotation.json from the Mac without changing it.",
+  no_mac_key: "Add the Mac's public key to the panel so it can verify this file.",
   mac_key_retired: "The Mac key is recorded as destroyed: the panel accepts nothing it signs.",
   bad_signature: "The signature does not verify with the Mac's public key: this file was not signed by the Mac key, or it was changed.",
-  bad_payload: "The rotation's content is malformed.",
+  bad_payload: "The rotation file contains invalid information.",
   wrong_client: "This rotation was signed for another client.",
   stale_rotation: "The rotation names another old key than the Mac key that signed it.",
   bad_new_key: "The rotation's new key is malformed, or its fingerprint does not match it.",
@@ -86,8 +86,8 @@ export const REFUSAL_TEXT: Record<string, string> = {
   bad_times: "The rotation's times are out of order.",
   lifetime_too_long: "The rotation file would be valid for more than 7 days.",
   no_next_key: "There is no next key to rotate to.",
-  rotation_not_from_host: "This rotation was not asked for by the host command (or its next key changed). Nothing was signed; an alert was raised.",
-  rotation_request_too_old: "The rotation request is more than a day old. Ask again on the host.",
+  rotation_not_from_host: "The signer could not verify that the request came from the panel server, or the new key changed after the request. Nothing was signed. An alert was raised.",
+  rotation_request_too_old: "The key change request is more than a day old. Request it again on the panel server.",
   next_key_was_retired: "The next key was retired before, and a retired key is never trusted again.",
   nothing_to_rotate: "The client's server has no panel file yet, so there is nothing to rotate.",
   server_trusts_another_key: "The client's server still trusts another key (for example the owner's old key), so a rotation from the panel's key would be refused there.",
@@ -114,7 +114,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   set_missing_requirement: "The set asked for leaves out a feature another one needs.",
   set_core_missing: "The set asked for leaves out a core feature every package includes.",
   // the signer's key and its secret
-  sign_kek_missing: "The signer is not set up: its key-encryption secret is missing. An alert was raised.",
+  sign_kek_missing: "The signer is missing the secret it uses to protect signing keys. An alert was raised.",
   no_active_key: "The signer has no active signing key. An alert was raised.",
   key_does_not_decrypt: "The signing key could not be unlocked. An alert was raised.",
   // the key host commands (an Owner on the panel's server)
@@ -125,7 +125,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   bad_public_key: "That is not a valid public key.",
   key_known: "That public key is already known.",
   // the host commands of PR 3h (features_renew, features_key mac-retired)
-  unknown_client: "There is no client with that slug.",
+  unknown_client: "No client matches that identifier.",
   request_pending: "A request for this client is already waiting for the signer.",
   bad_fingerprint: "That is not a key fingerprint.",
   panel_key: "That fingerprint is one of the panel's own keys, not the old key.",
@@ -158,11 +158,11 @@ export const DELIVERY_TEXT: Record<string, string> = {
   installer_refused: "The server's installer refused the file.",
   mismatch: "The server reported another version or checksum than the file sent. An alert was raised.",
   lost: "The connection ended before the server answered. It is not retried automatically, except for a renewal.",
-  no_result: "The server gave no result line.",
-  result_disagrees: "The server's result line and its exit status disagree.",
-  worker_error: "The panel's SSH worker stopped during the delivery.",
+  no_result: "The server did not report a delivery result.",
+  result_disagrees: "The server's report did not match how the installation ended.",
+  worker_error: "The panel stopped before it finished delivering the file.",
   no_result_in_time: "No result came back within 10 minutes.",
-  never_started: "The delivery was never picked up by the panel's SSH worker. Nothing was sent.",
+  never_started: "The panel never started the delivery. Nothing was sent.",
   // the pre-checks (also checked again just before connecting)
   client_archived: "The client is archived.",
   server_not_of_client: "The server is not this client's.",
@@ -174,7 +174,7 @@ export const DELIVERY_TEXT: Record<string, string> = {
   server_busy: "Another deployment or delivery is running on this server.",
   file_not_current: "Only the client's newest signed file can be delivered, and not one that failed.",
   file_expired: "This file has expired, so the server would refuse it. A renewal signs a new one.",
-  rotation_pair_not_deliverable: "This file goes with a key rotation, and delivering a rotation is not built yet.",
+  rotation_pair_not_deliverable: "This file goes with a key rotation. The panel cannot deliver it yet.",
   nothing_to_deliver: "Every server of this client in service has confirmed this file already.",
   no_server: "This client has no server in service.",
   server_has_no_release:
@@ -185,7 +185,7 @@ export const DELIVERY_TEXT: Record<string, string> = {
   permission_denied: "The person who asked no longer holds the permission to deliver features files.",
   requester_session_ended: "The session the delivery was asked in has ended.",
   // the SSH channel
-  not_ssh_worker: "The delivery did not run in the panel's SSH worker.",
+  not_ssh_worker: "The panel's delivery service did not run this delivery.",
   server_not_found: "The server no longer exists.",
   address_not_public: "The server's address is not a public address.",
   no_key: "The server has no SSH key for the panel.",
@@ -202,13 +202,13 @@ export const DELIVERY_TEXT: Record<string, string> = {
   file_too_large: "The file is larger than the platform accepts.",
   // GAP 7: the move to the panel's key (features rotate)
   rotated: "The server now trusts the panel's key and installed the file.",
-  server_cannot_rotate: "This server cannot take a key move yet: its installer has no features rotate.",
+  server_cannot_rotate: "This server's installer does not support switching signing keys yet.",
   rotation_pair_needs_rotate: "This file goes with the move to the panel's key: it is sent only together with its rotation file.",
   rotation_not_deliverable: "This key move is not waiting for its delivery: it was confirmed, failed or cancelled.",
   rotation_expired: "The Mac-signed rotation has expired: sign a new one on the Mac and upload it.",
   file_not_the_pair: "The file is not the one that goes with this rotation.",
-  rotation_framing: "The rotation file was reformatted, so the server could not split it from its file. Nothing was sent.",
-  job_not_found: "The SSH worker could not find the job it was asked to run.",
+  rotation_framing: "The rotation file was reformatted, so the server could not separate it from the features file. Nothing was sent.",
+  job_not_found: "The panel could not find the requested delivery.",
   values_changed: "The panel's own values changed after the update was confirmed.",
 };
 

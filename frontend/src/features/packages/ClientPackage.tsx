@@ -26,8 +26,8 @@ import {
 
 /** The wording that keeps the chosen package from being read as the installed set. */
 export const NOT_DELIVERED =
-  "Chosen package (not delivered yet: signing and delivery come in 3d/3h). This is what the client is meant to have; " +
-  "the client's server does not run it.";
+  "Chosen package, not delivered yet. This is what the client is meant to have; " +
+  "its servers run it only after the features file is signed and sent from the client's page.";
 
 const CUSTOM = "__custom__";
 

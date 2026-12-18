@@ -433,7 +433,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
       cell: ({ row }) => {
         const file = row.original;
         if (!deliveries) return <span className="text-xs text-muted-foreground">—</span>;
-        if (file.rotation) return <span className="text-xs text-muted-foreground">A key rotation&apos;s file: not delivered from here.</span>;
+        if (file.rotation) return <span className="text-xs text-muted-foreground">This screen cannot deliver files for a key rotation.</span>;
         const servers = deliveries.servers;
         if (servers.length === 0) return <span className="text-xs text-muted-foreground">No server in service.</span>;
         const old = file.state === "superseded" || file.state === "failed";
@@ -481,8 +481,8 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
         <DialogContent className="sm:max-w-[560px]">
           <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
           <DialogDescription>
-            The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
-            the signature and the version itself, installs the file and answers with one result line. You will be asked
+            The panel sends the signed file over a secure connection to each server below that has not confirmed it.
+            Each server checks the signature and version, installs the file and reports the result. You will be asked
             for a fresh code from your authenticator app.
             {file.mac_rotation && " This file goes with the move to the panel's key: the Mac-signed rotation is sent with it."}
           </DialogDescription>
@@ -586,8 +586,8 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
       <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
         <p>
-          The panel&apos;s signer turns the chosen package into a signed features file, and the panel delivers it to the
-          client&apos;s servers over SSH. A file counts as confirmed only once every server in service has confirmed it.
+          The panel signs a features file for the chosen package and sends it to the client&apos;s servers over a secure
+          connection. A file counts as confirmed only once every server in service has confirmed it.
         </p>
       </div>
       {deliveries.error ? (

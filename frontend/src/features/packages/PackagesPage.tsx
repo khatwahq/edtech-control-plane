@@ -366,8 +366,8 @@ export function PackagesPage() {
       <div role="note" className="mt-4 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
         <p>
-          Packages are records only. Choosing a package for a client records what the client is meant to have; nothing is
-          signed or sent to its server yet (signing and delivery come in 3d/3h). Editing a package changes no client.
+          Packages are records. Choosing a package for a client records what the client is meant to have; nothing reaches
+          its servers until you sign and send the features file from the client&apos;s page. Editing a package changes no client.
         </p>
       </div>
       <div className="flex flex-col h-full">
