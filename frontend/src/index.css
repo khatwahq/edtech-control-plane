@@ -96,7 +96,7 @@
   /* the primary mixed with 15% black (5.66:1 under white text): fills with white text, the pressed state, the active pill's count */
   --color-primary-strong: #1164CB;
   /* blue as TEXT (links, the selected nav entry): the strong shade, 5.66:1 on white, 5.19:1 on Paper. Dark mode: the lighter blue. */
-  --color-primary-text: #1164CB;
+  --color-primary-text: #0B5FD0;
   --color-ink: #101217;
   --color-carbon: #101217;
   --color-brand-light: #95C1F8;
@@ -107,18 +107,36 @@
    */
   --color-canvas: #F4F5F7;
   --color-surface: #FFFFFF;
-  --color-soft: #F4F4F2;
+  --color-soft: #F0F1F4;
   --color-nav-active: #E8E8E5;
   --color-kbd-surface: #FAFAF9;
   --color-t1: #101217;
-  --color-t2: #3F3F46;
-  --color-t3: #71717A;
+  --color-t2: #3A3F4B;
+  --color-t3: #5C6370;
   --color-t4: #A1A1AA;
   /* t3 for text on the warm-grey canvas (the sidebar): #71717A is 4.35:1 there, this is 5.4:1 */
-  --color-t3-canvas: #63636B;
-  --color-line: #ECECEA;
-  --color-line-panel: #E6E6E3;
-  --color-danger: #DC2626;
+  --color-t3-canvas: #5C6370;
+  --color-line: #ECEEF2;
+  --color-line-panel: #E1E4EA;
+  --color-danger: #B42318;
+  /*
+   * Panel v2 status family (design export 22 Dec, Foundations): ONE red per mode, a tint for the badge fill and a text shade
+   * that reads on that tint. Never decoration: a status always carries a word or an icon.
+   */
+  --color-bad: #B42318;
+  /* the danger-confirm fill: the same red in both modes, so the white text keeps 6.5:1 */
+  --color-bad-fill: #B42318;
+  --color-bad-fill-foreground: #FFFFFF;
+  --color-bad-tint: #FCEBE9;
+  --color-ok-text: #126B33;
+  --color-ok-tint: #E7F5EC;
+  --color-warn-text: #9A5B06;
+  --color-warn-tint: #FCF2DF;
+  --color-blue-tint: #EBF3FE;
+  --color-blue-tint-edge: #C9DFFB;
+  --color-badge-edge: #E1E4EA;
+  /* the switch's off track */
+  --color-track: #E4E7EC;
   --color-warning: #D97706;
   --color-success: #16A34A;
   --color-neutral-dot: #A1A1AA;
@@ -186,6 +204,9 @@
   --radius-2xl: 14px;
   --default-ring-width: 3px;
   /* elevation is borders only; shadows are for floating things (toasts, menus, dialogs) */
+  --shadow-seg: 0 1px 2px rgb(16 18 23 / 0.08);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-field-focus: 0 0 0 3px var(--color-blue-tint);
   --shadow-float: 0 16px 40px rgb(16 18 23 / 0.12), 0 2px 6px rgb(16 18 23 / 0.05);
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   /* the CRM's sticky table column edge */
@@ -249,7 +270,7 @@
   --text-meta: 13px;
   --text-section: 14px;
   --text-nav: 13.5px;
-  --text-btn: 13px;
+  --text-btn: 12.5px;
   --text-chip: 12px;
   --text-lead: 16px;
   --text-lead--line-height: 1.7;
@@ -670,30 +691,42 @@ table {
   --input: 240 6.5% 24.3%;
   --color-primary: #3D8EF5;
   --color-primary-strong: #1164CB;
-  --color-primary-text: #3D8EF5;
+  --color-primary-text: #6BAEFF;
   --color-ink: #EDEDEF;
   --color-brand-light: #6AAAF8;
   --color-brand-soft: rgb(61 142 245 / 0.14);
-  --color-canvas: #0E0E10;
-  --color-surface: #151518;
-  --color-soft: #1C1C20;
+  --color-canvas: #0A0B0F;
+  --color-surface: #101217;
+  --color-soft: #191C23;
   --color-nav-active: #1F1F24;
   --color-kbd-surface: #1C1C20;
-  --color-t1: #EDEDEF;
-  --color-t2: #C4C4CC;
-  --color-t3: #9A9AA3;
+  --color-t1: #F4F5F7;
+  --color-t2: #C7CCD6;
+  --color-t3: #98A0AE;
   --color-t4: #6B6B74;
-  --color-t3-canvas: #9A9AA3;
+  --color-t3-canvas: #98A0AE;
   --color-positive: #4ADE80;
   --color-avatar: #1C3558;
   --color-avatar-foreground: #BFDBFE;
-  --color-line: #232328;
-  --color-line-panel: #232328;
+  --color-line: #1F232B;
+  --color-line-panel: #2A2E38;
   --color-danger: #F87171;
+  --color-bad: #F87171;
+  --color-bad-fill: #F87171;
+  --color-bad-fill-foreground: #101217;
+  --color-bad-tint: #2E1315;
+  --color-ok-text: #4ADE80;
+  --color-ok-tint: #10281A;
+  --color-warn-text: #FBBF24;
+  --color-warn-tint: #2C2208;
+  --color-blue-tint: #0F2542;
+  --color-blue-tint-edge: #1D4478;
+  --color-badge-edge: #2A2E38;
+  --color-track: #252936;
   --color-warning: #FBBF24;
   --color-success: #4ADE80;
   --color-neutral-dot: #6B6B74;
-  --color-action: #EDEDEF;
+  --color-action: #F4F5F7;
   --color-action-foreground: #101217;
   --color-action-hover: #FFFFFF;
   --color-tabs-surface: #1C1C20;

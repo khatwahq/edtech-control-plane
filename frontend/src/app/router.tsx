@@ -44,6 +44,7 @@ import { RolesPage } from "@/features/rbac/RolesPage";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
 import { DesignSheetPage } from "@/pages/DesignSheetPage";
+import { DesignV2Page } from "@/pages/DesignV2Page";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { TodayPage } from "@/features/today/TodayPage";
 import { OverviewPage } from "@/pages/OverviewPage";
@@ -71,6 +72,8 @@ export const routes: RouteObject[] = [
               { path: "account", element: <AccountPage /> },
               // the v3 building blocks on one page, for reviewing both languages and both themes (no data, no permission)
               { path: "design", element: <DesignSheetPage /> },
+              // the Panel v2 design boards, on their own page so they are not mixed with the v3 sheet
+              { path: "design/v2", element: <DesignV2Page /> },
               { path: "account/security", element: <Navigate to="/account" replace /> },
               // Operations
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
