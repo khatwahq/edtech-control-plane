@@ -62,6 +62,7 @@ STEP_UP_PURPOSES = {
     "deploy.request": "request a deployment of a release to a client's servers (PR 3f)",
     "deploy.confirm": "confirm a deployment after its dry-run, typing the client's slug (PR 3f)",
     "deploy.reconcile": "re-run a lost or unclear deployment (PR 3f)",
+    "deploy.approve": "approve another person's deployment to a live client (rule 11)",
     "deploy.first_gated": "deploy a fresh server for the first time with the client's features file (Owner; GAP 11b)",
     "deploy.provision": "prepare a new server: the platform's setup as root, then the panel's root key removed (GAP 4)",
     "servers.endpoints": "update the panel endpoints a server holds (registry host, report URLs) to the panel's own "

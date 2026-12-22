@@ -410,6 +410,12 @@ stage **becomes** `live`. Until the chosen option is merged in the platform repo
 is refused, and the control plane deploys to no client with `Client.stage = live`. It does not apply while a client is `uat`:
 the internal staging server, and the first client, which is a UAT client with demo data and no real students (phase 3).
 
+**As built (decision 55).** A live deploy passes only with the go-live record (`Client.went_live_at`), a release whose
+signed pair the panel verified (`release_not_signed`), the server's own `release_signature: verified` on the dry-run's
+preflight line (`server_release_unverified`) and rule 11 (`second_person` through
+`POST /api/deployments/<id>/approve/` with step-up `deploy.approve`, or an Owner alone with a reason:
+`single_holder`, `owner_bypass`, a critical alert). The `uat → live` transition below is not built, so nothing is live.
+
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
 deployment, and `uat → live` is the **only writer of `live`**. Nothing sets it back from `live`: a first deploy on a replacement
@@ -820,8 +826,8 @@ never registered in code (design/finance.md §7.1; as built §6.2p).
 with the scope `all` only (`own` waits for a meaning of "own" for deployments). Requesting needs the stage's
 permission, a client reader and a server reader, a written reason and a step-up (`deploy.request`); confirming needs
 the same person, the client's slug typed and a step-up (`deploy.confirm`); a reconcile re-run needs a step-up
-(`deploy.reconcile`). **Every deploy to a `live` client is refused** (`live_gate_closed`) until the image-integrity
-gate (P10, PR 3j); rule 11 and `deploy.approve` come with it, so today every approval rule is `not_required`. The
+(`deploy.reconcile`). A deploy to a `live` client follows decision 55 (§4.4, "As built"); it is refused
+(`live_gate_closed`) without the go-live record, which nothing writes yet. The
 ssh-worker re-checks the person, the permission, every pre-check and that the session the person confirmed and asked
 for the run in is still live (not revoked, within its absolute and idle timeouts; `requester_session_ended`) before
 it connects. The per-deploy registry pull password exists only in the ssh-worker task's memory: never a task argument

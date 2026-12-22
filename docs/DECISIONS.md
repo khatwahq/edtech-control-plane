@@ -285,6 +285,19 @@ own list; that number is given in brackets. References in the code and docs use 
     not a safe copy. Not the `vault` app (the panel's own secret fields under a KEK). Sealing a new server's env
     automatically at Prepare needs a platform server-side script and is not built.
     SECURITY_AND_PERMISSIONS.md §6.2zd.
+55. **Deploys to a live client** (first-live gate; SECURITY_AND_PERMISSIONS.md §4.4 and §6.1 rule 11; PHASES.md,
+    "Gate: first live client"). A live deploy needs all of: (a) the client's go-live record (`Client.went_live_at`), which
+    only the audited `uat → live` transition writes; that transition is **not built yet**, so today every live deploy is
+    still refused (`live_gate_closed`); (b) release proof twice: the panel verified the signed `release.json` with the
+    pinned key, and the server's own dry-run says `release_signature: verified` (option B, P10 with P5); (c) rule 11's
+    approval, checked at confirm, approve and again in the ssh-worker. Where the design left room, or where less code
+    could be made stricter: every client behaves as `auto` (no `single` mode, `clients.live_approval` unused);
+    `single_holder` is for an Owner only (so no non-Owner ever deploys to live alone, which is what the approver-removal
+    bar was for; its bar and notices are not built); the approver's own session must still be live when the run starts;
+    the approval names the dry-run's digest; a reconcile re-run needs the server's proof too (no new approval, as
+    designed). **Decision 39 stands:** no release has to be verified on an internal client first. The "UAT" of
+    `uat → live` is the client's own stage and sign-off, and the PHASES.md gate's refusal tests are a one-off acceptance
+    of the platform's deploy.sh, not a per-release staging step.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

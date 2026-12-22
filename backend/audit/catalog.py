@@ -625,6 +625,13 @@ _register(
     "recover", "unchanged", "changed_services",
 )  # fmt: skip
 _register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
+_register(
+    "deployment.second_approved",
+    "Live deployment approved by a second person (typed, step-up)",
+    *_D,
+    "approval_rule",
+    "dry_run_digest",
+)
 _register("deployment.run_requested", "Deployment run asked for", *_D)
 _register("deployment.cancelled", "Deployment cancelled before its run", *_D, "previous_state")
 _register("deployment.started", "Deployment run started on the server", *_D, "backup_unverified_no_agent")
