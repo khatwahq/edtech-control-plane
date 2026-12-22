@@ -2,7 +2,7 @@
 
 from celery import shared_task
 
-from . import invoices, monthly, server_costs
+from . import invoices, monthly, sales_reconciliation, server_costs
 
 
 @shared_task(ignore_result=True)
@@ -31,3 +31,10 @@ def sweep_overdue_invoices() -> None:
     """Beat, daily (Cairo): issued invoices whose due date has passed become overdue (design/finance.md §4.5), with
     the "invoice overdue" warning and, from the Settings' overdue days, the suspension proposal to Owners (§5; F6)."""
     invoices.sweep_overdue()
+
+
+@shared_task(ignore_result=True)
+def reconcile_sales() -> None:
+    """Beat, every 5 minutes: compares each month's current sales totals again, so a report that arrived before its
+    events is compared once they are here, or alerts after an hour. Idempotent; nothing is corrected."""
+    sales_reconciliation.evaluate_all()

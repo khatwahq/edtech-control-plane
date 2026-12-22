@@ -402,6 +402,7 @@ CELERY_BEAT_SCHEDULE = {
         "task": "finance.tasks.generate_invoice_drafts",
         "schedule": crontab(minute=0, hour=6, day_of_month=3),
     },
+    "finance-reconcile-sales": {"task": "finance.tasks.reconcile_sales", "schedule": 5 * 60},
     "finance-overdue-invoices": {
         "task": "finance.tasks.sweep_overdue_invoices",
         "schedule": crontab(minute=30, hour=6),

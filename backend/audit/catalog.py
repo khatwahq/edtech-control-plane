@@ -736,6 +736,10 @@ _register(
     "candidate_id", "seq", "event_id", "clash", "content_sha256", "kept_content_sha256",
 )  # fmt: skip
 _register(
+    "finance.sales_totals_conflict", "Second sales totals report with the same time and other content: not kept",
+    "client_id", "server_id", "period", "payload_sha256", "kept_payload_sha256",
+)  # fmt: skip
+_register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",
 )  # fmt: skip
