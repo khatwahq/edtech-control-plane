@@ -22,7 +22,7 @@ void Contact; void Users;
 type Entry = { icon: LucideIcon; label: string; count?: number; active?: boolean; hover?: boolean };
 
 /** The sidebar as the design draws it: 232 px on Paper, two groups, eight items, the user at the bottom. */
-function SidebarFrame({ height, tx, flat }: { height: number; tx: (en: string) => string; flat?: boolean }) {
+export function SidebarFrame({ height, tx, flat, noToday }: { height: number; tx: (en: string) => string; flat?: boolean; noToday?: boolean }) {
   const group = (label: string, items: Entry[]) => (
     <>
       <div className="px-2.5 pb-1.5 pt-[18px] text-[11.5px] font-medium text-t3">{tx(label)}</div>
@@ -35,9 +35,9 @@ function SidebarFrame({ height, tx, flat }: { height: number; tx: (en: string) =
       <div className="mb-2.5 flex h-[30px] items-center gap-2 rounded-md bg-track px-2.5 text-[13px] text-t3">
         <Search aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Search")}<span className="ms-auto"><Kbd>⌘K</Kbd></span>
       </div>
-      <SidebarRow icon={Sun} label={tx("Today")} active />
+      <SidebarRow icon={Sun} label={tx("Today")} active={!noToday} />
       <SidebarRow icon={Bell} label={tx("Inbox")} count={6} />
-      {group("Workspace", [{ icon: Users, label: "Clients", count: 11, hover: true }, { icon: Target, label: "Leads", count: 16 }, { icon: Landmark, label: "Finance" }])}
+      {group("Workspace", [{ icon: Users, label: "Clients", count: 11, hover: !noToday, active: noToday }, { icon: Target, label: "Leads", count: 16 }, { icon: Landmark, label: "Finance" }])}
       {group("Fleet", [{ icon: Server, label: "Servers", count: 8 }, { icon: Pencil, label: "Deployments" }])}
       <div className="flex-1" />
       <SidebarRow icon={SlidersHorizontal} label={tx("Settings")} />
