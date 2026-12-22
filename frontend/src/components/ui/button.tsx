@@ -16,12 +16,12 @@ const buttonVariants = cva(
       variant: {
         /* No look of its own: a control that draws itself (segmented option, select trigger) but is still the one Button element. */
         bare: "",
-        default: "bg-action text-action-foreground hover:brightness-[1.12]",
+        default: "bg-action text-action-foreground hover:brightness-[1.12] dark:hover:brightness-[0.92]",
         secondary: "border border-line-panel bg-surface text-t2 hover:bg-soft",
         ghost: "text-t2 hover:bg-soft",
         /* Danger: a red outline that fills only on hover. Danger-confirm is the ONLY red fill in the panel (the second step of a dangerous action). */
-        danger: "border border-bad-fill bg-surface text-bad hover:bg-bad-tint",
-        dangerConfirm: "bg-bad-fill text-white hover:brightness-[1.12]",
+        danger: "border border-bad bg-surface text-bad hover:bg-bad-tint",
+        dangerConfirm: "bg-bad-fill text-bad-fill-foreground hover:brightness-[1.12] dark:hover:brightness-[0.92]",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline: "border border-line bg-surface text-t2 hover:bg-soft hover:text-t1",
         link: "text-primary-text underline-offset-4 hover:underline",

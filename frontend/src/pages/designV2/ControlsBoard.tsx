@@ -10,6 +10,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import { UnderlineTab, UnderlineTabs, UnderlineTabsList } from "@/components/ui/underline-tabs";
+import { usePreferences } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 import { Board, BoardSection, Caption } from "./Board";
@@ -17,11 +18,12 @@ import { useBoardText } from "./useBoardText";
 
 type Variant = "default" | "secondary" | "ghost" | "danger" | "dangerConfirm";
 const FOCUS = "ring-2 ring-ring ring-offset-2 ring-offset-surface";
-const HOVER: Record<Variant, string> = { default: "brightness-[1.12]", secondary: "bg-soft", ghost: "bg-soft", danger: "bg-bad-tint", dangerConfirm: "brightness-[1.12]" };
+const HOVER: Record<Variant, string> = { default: "brightness-[1.12] dark:brightness-[0.92]", secondary: "bg-soft", ghost: "bg-soft", danger: "bg-bad-tint", dangerConfirm: "brightness-[1.12] dark:brightness-[0.92]" };
 
 /** The "Controls" board of the Panel v2 design system (DS-2), built from the real components. */
 export function ControlsBoard() {
   const tx = useBoardText();
+  const { theme: appTheme } = usePreferences();
   const [filter, setFilter] = useState("All");
   const [stage, setStage] = useState("UAT");
   const [theme, setTheme] = useState("Auto");
@@ -33,7 +35,7 @@ export function ControlsBoard() {
   const rows: [string, Variant, string][] = [["Primary", "default", "Add client"], ["Secondary", "secondary", "New lead"], ["Ghost", "ghost", "Cancel"], ["Danger", "danger", "Abandon run"], ["Danger, confirm", "dangerConfirm", "Abandon"]];
   const stageOptions: ChoiceOption[] = [{ value: "UAT", label: "UAT" }, { value: "Live", label: "Live", locked: true, lockedReason: tx("after first deploy") }];
   return (
-    <Board eyebrow={tx("KHATWA CONTROL · DESIGN SYSTEM · BRAND V1")} title={tx("Controls")} subtitle={tx("Buttons, fields, selects, segmented controls, tabs and badges.")} badge={tx("English · Light")}>
+    <Board eyebrow={tx("KHATWA CONTROL · DESIGN SYSTEM · BRAND V1")} title={tx("Controls")} subtitle={tx("Buttons, fields, selects, segmented controls, tabs and badges.")} badge={tx(appTheme === "dark" ? "English · Dark" : "English · Light")}>
       <BoardSection first title={tx("Buttons")} note={tx("One primary per screen, always Carbon. Blue is not a button colour: it marks focus and selection. Destructive confirm is the only red fill.")}>
         <div>
           <div className="grid grid-cols-[120px_minmax(0,1fr)] border-b border-line pb-2">
@@ -99,7 +101,7 @@ export function ControlsBoard() {
               ))}
             </div>
           </div>
-          <div className="pt-[26px]"><p className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("A value nobody can edit is shown as a badge, never as a greyed-out input. A greyed input looks broken; a badge looks like information.")}</p></div>
+          <div className="pt-[26px]"><p className="m-0 text-[12.5px] leading-[1.65] text-t3 ar:text-[13px]">{tx("A value nobody can edit is shown as a badge, never as a greyed-out input. A greyed input looks broken; a badge looks like information.")}</p></div>
         </div>
       </BoardSection>
 
@@ -110,7 +112,7 @@ export function ControlsBoard() {
           <div><Caption>{tx("Select, open")}</Caption>
             <FormField label={tx("Stage")}><SearchableSelect defaultOpen inline label={tx("Stage")} value={stage} onValueChange={setStage} options={stageOptions} placeholder="" /></FormField></div>
           <div><Caption>{tx("Rules")}</Caption>
-            <ul className="m-0 flex list-disc flex-col gap-1.5 ps-[18px] text-[12.5px] leading-[1.65] text-t2">
+            <ul className="m-0 flex list-disc flex-col gap-1.5 ps-[18px] text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
               <li>{tx("Selected item: check mark, not a fill.")}</li><li>{tx("A locked choice stays visible with a lock and a reason.")}</li><li>{tx("Type to search once there are 8+ items.")}</li>
             </ul></div>
         </div>

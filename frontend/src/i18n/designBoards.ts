@@ -6,6 +6,7 @@ export const BOARD_AR: Record<string, string> = {
  "Controls": "عناصر التحكم",
  "Buttons, fields, selects, segmented controls, tabs and badges.": "الأزرار والحقول والقوايم والاختيار السريع والتابات والبادجات.",
  "English · Light": "عربي · فاتح",
+ "English · Dark": "عربي · غامق",
  "Buttons": "الأزرار",
  "One primary per screen, always Carbon. Blue is not a button colour: it marks focus and selection. Destructive confirm is the only red fill.": "زرار أساسي واحد في الشاشة، دايمًا كاربون. الأزرق مش لون زرار: هو للتركيز والاختيار. الأحمر المليان للتأكيد الخطر بس.",
  "Rest": "عادي",

@@ -126,6 +126,7 @@
   --color-bad: #B42318;
   /* the danger-confirm fill: the same red in both modes, so the white text keeps 6.5:1 */
   --color-bad-fill: #B42318;
+  --color-bad-fill-foreground: #FFFFFF;
   --color-bad-tint: #FCEBE9;
   --color-ok-text: #126B33;
   --color-ok-tint: #E7F5EC;
@@ -711,6 +712,8 @@ table {
   --color-line-panel: #2A2E38;
   --color-danger: #F87171;
   --color-bad: #F87171;
+  --color-bad-fill: #F87171;
+  --color-bad-fill-foreground: #101217;
   --color-bad-tint: #2E1315;
   --color-ok-text: #4ADE80;
   --color-ok-tint: #10281A;
@@ -719,7 +722,7 @@ table {
   --color-blue-tint: #0F2542;
   --color-blue-tint-edge: #1D4478;
   --color-badge-edge: #2A2E38;
-  --color-track: #2A2E38;
+  --color-track: #252936;
   --color-warning: #FBBF24;
   --color-success: #4ADE80;
   --color-neutral-dot: #6B6B74;
