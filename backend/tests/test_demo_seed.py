@@ -186,6 +186,7 @@ def test_a_second_run_creates_nothing_new(seeded):
     before = counts()
     assert before["onboarding.onboarding"] == 1
     assert before["onboarding.onboardingasset"] == 2
+    assert before["finance.paymentallocation"] == 2
     out = run()
     assert counts() == before
     assert "nothing new" in out
@@ -504,6 +505,20 @@ def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
     reversal = next(row for row in payments if row["kind"] == "reversal")
     reversed_row = next(row for row in payments if row["id"] == reversal["reverses"])
     assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
+
+
+def test_the_client_finance_page_shows_a_payment_applied_oldest_first(seeded):
+    client = _params(seeded)["contract_client"]
+    payments = _get(seeded, f"finance/clients/{client}/payments/")["results"]
+    applied = next(row for row in payments if row["reference"] == "DEMO-SEED-PAY-APPLIED")
+    first, second = applied["applied_to"]
+    assert first["left_minor"] == 0 and second["left_minor"] > 0 and applied["credit_minor"] == 0
+    assert applied["can_undo"] is True
+    invoices = {row["id"]: row for row in _get(seeded, f"finance/invoices/?client={client}")["results"]}
+    assert invoices[first["invoice"]]["payment_status"] == "paid"
+    assert invoices[second["invoice"]]["payment_status"] == "partly_paid"
+    assert invoices[first["invoice"]]["due_on"] <= invoices[second["invoice"]]["due_on"]
+    assert any(row["credit_minor"] and row["can_apply"] for row in payments)  # an earlier payment kept as credit
 
 
 def test_the_client_finance_pages_read_only_tabs_have_rows(seeded):

@@ -179,6 +179,7 @@ export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"
  * (design/finance.md §7.1). The screen shows what the API gives and never computes a hidden value. Every write needs
  * finance.manage, a fresh step-up (finance.invoice, which the base query asks for) and the invoice's version.
  */
+export type PaymentState = "unpaid" | "partly_paid" | "paid" | "credited";
 export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
 export type LineKind = "base_fee" | "commission" | "adjustment";
 export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
@@ -202,6 +203,20 @@ export interface CreditNote {
   currency: string;
   reason: string;
   snapshot_sha256: string;
+}
+
+/** A payment applied to an invoice: what this invoice took of it (null when the invoice's total is hidden). */
+export interface InvoicePayment {
+  id: string;
+  payment: string;
+  received_on: string;
+  method: PaymentMethod;
+  reference: string | null;
+  amount_minor: number | null;
+  payment_amount_minor: number | null;
+  currency: string;
+  reversed: boolean;
+  applied_at: string;
 }
 
 export interface Invoice {
@@ -229,6 +244,10 @@ export interface Invoice {
   due_on: string | null;
   payment_terms_days: number | null;
   days_overdue: number;
+  payment_status: PaymentState | null;
+  paid_minor: number | null;
+  outstanding_minor: number | null;
+  payments: InvoicePayment[];
   snapshot_sha256: string | null;
   voided_at: string | null;
   void_reason: string | null;
@@ -268,13 +287,33 @@ export interface Recipient {
 }
 
 /**
- * Payments, refunds and reversals (PR F4; backend finance/payment_views.py). Read with finance.view or
- * finance.record_payment; recording or reversing needs finance.record_payment and a fresh step-up (finance.payment).
- * A payment carries no invoice link (F4): the screen shows none and allocates nothing.
+ * Payments, refunds and reversals (backend finance/payment_views.py). Read with finance.view or
+ * finance.record_payment; every write uses the finance.payment step-up. A payment received is applied to the client's
+ * oldest open invoices when it is recorded (finance/allocations.py); the answer's `result` says what happened, for the
+ * one line the screen shows, and Undo ends it.
  */
 export type PaymentKind = "payment" | "refund" | "reversal";
 export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
 export type DuplicateReason = "separate_payment" | "other";
+export type ApplyOutcome = "applied" | "no_open_invoice" | "kept" | "no_invoice_access" | "commission_hidden" | "undone";
+
+/** What a payment pays: an invoice, what it took (null: hidden from this reader) and what the invoice still owed after. */
+export interface AppliedTo {
+  invoice: string;
+  invoice_number: string;
+  amount_minor: number | null;
+  left_minor: number | null;
+  applied_at: string;
+}
+
+/** What recording, applying or undoing did. */
+export interface ApplyResult {
+  outcome: ApplyOutcome;
+  currency: string;
+  exponent: number;
+  invoices: { id: string; number: string; amount_minor?: number; left_minor?: number }[];
+  credit_minor: number | null;
+}
 
 export interface Payment {
   id: string;
@@ -297,7 +336,16 @@ export interface Payment {
   duplicate_reason: DuplicateReason | null;
   recorded_by: string;
   recorded_at: string;
+  /** Allocation details are provided to invoice readers. */
+  applied_to?: AppliedTo[];
+  /** Remaining credit; null for other payment kinds, reversals and hidden commission. */
+  credit_minor?: number | null;
+  can_undo: boolean;
+  can_apply: boolean;
 }
+
+/** A write's answer: the payment, and what was done with it (null for a refund). */
+export type PaymentAnswer = Payment & { result: ApplyResult | null };
 
 export interface PaymentInput {
   kind: "payment" | "refund";
@@ -309,15 +357,28 @@ export interface PaymentInput {
   note: string;
   confirm_duplicate?: true;
   duplicate_reason?: DuplicateReason;
+  /** The answer to the panel's question: apply to the oldest open invoices in its currency, or keep as credit. */
+  apply?: boolean;
 }
 
-const invoiceWrite = {
+const invoiceWrite = (changesPayableInvoices = false) => ({
   extraOptions: { silent: true },
-  // a stale version reloads the invoice too, so the next try names its new version
-  invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
-    error && error.code !== "stale_version" ? [] : ["Invoices", "Alerts"],
+  // A stale version reloads the invoice. Issuing, voiding or crediting also changes what a payment may be applied to.
+  invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts" | "Payments")[] => {
+    if (error && error.code !== "stale_version") return [];
+    return changesPayableInvoices ? ["Invoices", "Alerts", "Payments"] : ["Invoices", "Alerts"];
+  },
+});
+
+/** Applying or undoing changes what the invoices owe (and their overdue warnings): everything is read again. */
+const MOVES_MONEY: ("Payments" | "Invoices" | "Alerts")[] = ["Payments", "Invoices", "Alerts"];
+const RELOAD_ON = new Set(["newer_payment", "nothing_to_undo", "already_applied", "payment_reversed"]);
+const applyWrite = {
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined) => (error && !RELOAD_ON.has(error.code) ? [] : MOVES_MONEY),
 };
 
+const paymentPath = (id: string) => `finance/payments/${encodeURIComponent(id)}/`;
 const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
 
 export const invoiceApi = api.injectEndpoints({
@@ -334,20 +395,20 @@ export const invoiceApi = api.injectEndpoints({
     }),
     issueInvoice: build.mutation<Invoice, { id: string; version: number }>({
       query: ({ id, version }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body: { version } }),
-      ...invoiceWrite,
+      ...invoiceWrite(true),
     }),
     voidInvoice: build.mutation<Invoice, { id: string; version: number; reason_code: VoidReason; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}void/`, method: "POST", body }),
-      ...invoiceWrite,
+      ...invoiceWrite(true),
     }),
     creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}credit-notes/`, method: "POST", body }),
-      ...invoiceWrite,
+      ...invoiceWrite(true),
     }),
     /** A signed amount added to a draft (positive adds, negative takes off). */
     adjustInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}adjustments/`, method: "POST", body }),
-      ...invoiceWrite,
+      ...invoiceWrite(),
     }),
     /** PR F9: finance.manage and the client's contact permission (else 403 contacts_hidden). */
     getInvoiceRecipients: build.query<{ results: Recipient[] }, string>({
@@ -370,16 +431,24 @@ export const invoiceApi = api.injectEndpoints({
       providesTags: ["Payments"],
       extraOptions: { silent: true },
     }),
-    recordPayment: build.mutation<Payment, { clientId: string } & PaymentInput>({
+    recordPayment: build.mutation<PaymentAnswer, { clientId: string } & PaymentInput>({
       query: ({ clientId, ...body }) => ({ url: `finance/clients/${encodeURIComponent(clientId)}/payments/`, method: "POST", body }),
       extraOptions: { silent: true },
-      invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
+      invalidatesTags: (_result, error) => (error ? [] : MOVES_MONEY),
     }),
     reversePayment: build.mutation<Payment, { id: string; reason: string }>({
-      query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
+      query: ({ id, reason }) => ({ url: `${paymentPath(id)}reverse/`, method: "POST", body: { reason } }),
       extraOptions: { silent: true },
       // already reversed by someone else: the list is reloaded too, so it shows the reversal
-      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments"]),
+      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments", "Invoices", "Alerts"]),
+    }),
+    undoPayment: build.mutation<PaymentAnswer, string>({
+      query: (id) => ({ url: `${paymentPath(id)}undo/`, method: "POST", body: {} }),
+      ...applyWrite,
+    }),
+    applyPayment: build.mutation<PaymentAnswer, string>({
+      query: (id) => ({ url: `${paymentPath(id)}apply/`, method: "POST", body: {} }),
+      ...applyWrite,
     }),
   }),
 });
@@ -417,6 +486,7 @@ export const { useGetClientPlanQuery } = planApi;
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
   useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+  useUndoPaymentMutation, useApplyPaymentMutation,
 } = invoiceApi;
 
 /**

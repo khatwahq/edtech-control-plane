@@ -22,7 +22,8 @@ the session (step 3), the step-up, the writes and the audit event (last).
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch
+from django.db.models import BigIntegerField, F, OuterRef, Prefetch, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -41,9 +42,11 @@ from .models import (
     CommissionTerms,
     Contract,
     ContractVersion,
+    CreditNote,
     FinanceSettings,
     Invoice,
     InvoiceLine,
+    PaymentAllocation,
 )
 from .server_costs import cairo_today, exponent
 
@@ -424,6 +427,22 @@ def end_contract(actor, contract: Contract, *, ends_on, reason: str, version: in
 # --- reading: the "Today" page ---------------------------------------------------------------------------------------
 
 
+def _sum_of(queryset, column: str):
+    total = queryset.filter(invoice=OuterRef("pk")).order_by().values("invoice").annotate(total=Sum(column))
+    return Coalesce(Subquery(total.values("total")[:1]), Value(0), output_field=BigIntegerField())
+
+
+def _owing(user, key: str, rows):
+    """Only the invoices that still owe something: a paid one (its credit notes and the payments applied to it, not
+    reversed, cover its total) is not overdue any more, whatever its stored status until the next sweep."""
+    credited = _sum_of(CreditNote.objects.for_user(user, key), "amount_minor")
+    paid = _sum_of(
+        PaymentAllocation.objects.for_user(user, key).filter(undone_at__isnull=True, payment__reversed_by__isnull=True),
+        "amount_minor",
+    )
+    return rows.annotate(settled_minor=credited + paid).filter(total_minor__gt=F("settled_minor"))
+
+
 def today_overdue_invoices(user, held, limit: int) -> dict | None:
     """The "Today" page's finance section (``GET /api/today/``): the overdue invoices the caller may read, the longest
     overdue first; ``None`` without ``finance.view`` or ``finance.manage``. Read-only. A total that would reveal the
@@ -433,7 +452,8 @@ def today_overdue_invoices(user, held, limit: int) -> dict | None:
     if key is None:
         return None
     sales = "clients.business_metrics" in held
-    rows = Invoice.objects.for_user(user, key).filter(status=Invoice.Status.OVERDUE).order_by("due_on", "id")
+    rows = _owing(user, key, Invoice.objects.for_user(user, key).filter(status=Invoice.Status.OVERDUE))
+    rows = rows.order_by("due_on", "id")
     page = rows.select_related("client").prefetch_related(
         Prefetch(
             "lines",

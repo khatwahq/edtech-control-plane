@@ -271,6 +271,17 @@ own list; that number is given in brackets. References in the code and docs use 
     by the owner, never stored); the flow itself (`onboarding.brand_edits`) has no network code. Off unless
     `CLIENT_BRAND_EDIT` is set.
 
+48. **A payment is applied to the oldest open invoices** (decided by the owner, 2026-12-17; PR F4b). A payment
+    received is applied, when it is recorded, to the client's open invoices in its currency, oldest due first (then by
+    number), in whole minor units; each share is at most what its invoice still owes and the rest is kept as credit.
+    The panel asks only when it is not obvious: the client owes in several currencies, or in none that matches the
+    payment's (then it may only be kept as credit). One plain line says what happened, with Undo. Undo ends exactly
+    that payment's allocations (append-only rows, ended once, never deleted) and is refused while a later payment
+    applied to the same invoice depends on them. Paid state is computed, never stored; a paid invoice stops being
+    overdue and its warning resolves; a reversal of an applied payment reopens what is owed. Reuses
+    `finance.record_payment` and its step-up; no new permission. Credit left over is not applied by itself to
+    invoices issued later: a payment kept as credit is applied by hand (Apply).
+
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
 Staff users may hold any number of roles. Their permissions are the union of those roles, with `all` taking

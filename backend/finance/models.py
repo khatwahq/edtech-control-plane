@@ -24,7 +24,8 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, Sum
+from django.db.models.functions import Coalesce
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
@@ -708,9 +709,8 @@ class Payment(BaseModel):
     A row is reversed at most once (a unique constraint on ``reverses``, and its lock), and a reversal is never
     reversed (the service and an insert trigger).
 
-    Recorded against a client only: invoices come with PR F5, which adds the invoice link with its overpayment and
-    currency checks. One payment will pay one invoice (no allocation table; a decision F4 records for the owner).
-    No balance or credit is computed here (F5).
+    Recorded against a client only; what a payment pays is its append-only ``PaymentAllocation`` rows (PR F4b,
+    decision 48): applied automatically to the oldest open invoices when it is recorded, so this row never carries one.
 
     ``amount_minor``: an integer of minor units of ``currency``, above zero; the kind gives the direction."""
 
@@ -898,6 +898,19 @@ class InvoiceQuerySet(FinanceQuerySet):
     def _raw_delete(self, using):
         raise InvoiceChangeError("invoices are never deleted in bulk")
 
+    def with_paid(self):
+        """Each invoice with ``paid_minor``: the sum of its active allocations of payments that are not reversed
+        (computed, never stored; ``finance.settlement``). Not for a locking query: an aggregate cannot be locked."""
+        return self.annotate(
+            paid_minor=Coalesce(
+                Sum(
+                    "allocations__amount_minor",
+                    filter=Q(allocations__undone_at__isnull=True, allocations__payment__reversed_by__isnull=True),
+                ),
+                0,
+            )
+        )
+
 
 # What may change on an invoice once it is no longer a draft (design/finance.md §1.2): the status moves, the void's
 # own fields and the bookkeeping columns. Everything else is frozen (the model here, a database trigger below).
@@ -916,7 +929,8 @@ class Invoice(BaseModel):
     and ``issued``/``overdue → void`` (a person, with a reason; the number is kept). Never deleted once issued.
 
     At most one invoice that is not void per (client, month): a partial unique index. No tax line (§11.3). No
-    ``paid`` status yet: payments carry no invoice link (PR F4), so nothing can say an invoice is paid."""
+    stored ``paid`` status: whether an invoice is paid is computed from the payments applied to it
+    (``PaymentAllocation``, ``finance.settlement``), never written here."""
 
     class Status(models.TextChoices):
         DRAFT = "draft"
@@ -1141,6 +1155,120 @@ class CreditNote(BaseModel):
 
     def delete(self, *args, **kwargs):
         raise InvoiceChangeError("a credit note is never deleted")
+
+
+class PaymentAllocationChangeError(AppendOnlyError):
+    """An attempt to change or delete an allocation other than the one allowed move: undoing it, once."""
+
+
+class PaymentAllocationQuerySet(ScopedQuerySet):
+    """Read with the payment readers or ``finance.manage`` (an invoice's reader sees what paid it). Rows change only
+    through ``save()``: never a bulk update or delete."""
+
+    scope_permissions = frozenset((*PAYMENT_READERS, MANAGE))
+
+    def update(self, **kwargs):
+        raise PaymentAllocationChangeError("an allocation changes only by being undone, through the finance service")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise PaymentAllocationChangeError("an allocation changes only by being undone, through the finance service")
+
+    def update_or_create(self, *args, **kwargs):
+        raise PaymentAllocationChangeError("an allocation changes only by being undone, through the finance service")
+
+    def delete(self):
+        raise PaymentAllocationChangeError("an allocation is never deleted: undo it")
+
+    def _raw_delete(self, using):
+        raise PaymentAllocationChangeError("an allocation is never deleted: undo it")
+
+
+_ALLOCATION_UNDO = frozenset({"undone_at", "undone_by_id", "updated_at"})
+
+
+class PaymentAllocation(BaseModel):
+    """ "This much of this payment paid this invoice" (design/finance.md §1.3; PR F4b, decision 48). A payment received
+    is **applied automatically** to the client's oldest open invoices in its currency (by due date, then number) when
+    it is recorded: one payment may pay several invoices, one invoice may be paid by several payments, and what is left
+    of the payment is the client's credit (``finance.allocations``). The immutable ``Payment`` carries none of this.
+
+    An allocation is **append-only**: inserted once and moved once, from applied to undone (``undone_at`` and
+    ``undone_by`` written together, by Undo); never edited otherwise and never deleted (the model, its queryset and
+    database triggers, migration 0017). ``left_minor`` is what the invoice still owed right after this allocation (0:
+    paid in full by it), a fact of that moment that the insert trigger checks.
+
+    The database refuses an insert that is not a payment of the invoice's client, in the invoice's currency, for an
+    issued or overdue invoice, not reversed; that would take the invoice's allocations (active, of payments not
+    reversed) above its total minus its credit notes; or that would take the payment's allocations above the payment.
+    Whether an invoice is paid is **computed** from them (``finance.settlement``); it is never stored."""
+
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="allocations")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="allocations")
+    amount_minor = models.BigIntegerField()
+    left_minor = models.BigIntegerField()
+    sequence = models.PositiveBigIntegerField()
+    applied_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    applied_at = models.DateTimeField()
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    objects = ScopedManager.from_queryset(PaymentAllocationQuerySet)()
+
+    class Meta:
+        ordering = ["sequence", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_allocation_amount_positive"),
+            models.CheckConstraint(condition=Q(left_minor__gte=0), name="finance_allocation_left_not_negative"),
+            # one active allocation per payment and invoice: an undone one may be followed by a new one
+            models.UniqueConstraint(
+                fields=["payment", "invoice"],
+                condition=Q(undone_at__isnull=True),
+                name="finance_allocation_one_active",
+            ),
+            models.CheckConstraint(
+                condition=Q(undone_at__isnull=True, undone_by__isnull=True)
+                | Q(undone_at__isnull=False, undone_by__isnull=False),
+                name="finance_allocation_undo_shape",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["invoice"], name="finance_allocation_invoice"),
+            models.Index(fields=["payment"], name="finance_allocation_payment"),
+        ]
+
+    def __str__(self) -> str:
+        return f"allocation {self.pk}"
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            kwargs["force_insert"] = True
+        else:
+            stored = getattr(self, "_stored", None)
+            changed = (
+                {
+                    field.attname
+                    for field in self._meta.concrete_fields
+                    if field.attname in stored and getattr(self, field.attname) != stored[field.attname]
+                }
+                if stored is not None
+                else None
+            )
+            undoing = self.undone_at is not None and self.undone_by_id is not None
+            if changed is None or changed - _ALLOCATION_UNDO or stored.get("undone_at") is not None or not undoing:
+                raise PaymentAllocationChangeError("an allocation changes only by being undone, once")
+        super().save(*args, **kwargs)
+        self._stored = {f.attname: getattr(self, f.attname) for f in self._meta.concrete_fields}
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        row = super().from_db(db, field_names, values)
+        row._stored = dict(zip(field_names, values, strict=True))
+        return row
+
+    def delete(self, *args, **kwargs):
+        raise PaymentAllocationChangeError("an allocation is never deleted: undo it")
 
 
 class ProposalDismissal(BaseModel):

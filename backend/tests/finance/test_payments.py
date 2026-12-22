@@ -144,7 +144,11 @@ def test_finance_view_reads_payments_with_their_amounts_and_writes_nothing(clock
     data = listed.json()
     assert data["more"] is False and [row["id"] for row in data["results"]] == [payment["id"]]
     one = viewer.get(payment_path(payment["id"])).json()
-    assert one == payment
+    # the viewer reads invoices, so it also sees where the payment went; the record-only recorder never does
+    assert "applied_to" not in payment and "credit_minor" not in payment
+    assert one["applied_to"] == [] and one["credit_minor"] == 250_000
+    shown = {key: value for key, value in one.items() if key not in ("applied_to", "credit_minor")}
+    assert shown == {key: value for key, value in payment.items() if key != "result"}  # the answer adds what it did
     assert one["amount_minor"] == 250_000 and one["currency"] == "XXX" and one["exponent"] == 2
     assert one["client"] == {"id": str(client.pk), "name": client.name, "slug": client.slug}
     assert one["reference"] == "TRX-1" and one["note"] == "First transfer" and one["reversed_by"] is None
@@ -701,7 +705,10 @@ def test_the_model_refuses_every_change_and_delete(clock, recorder):
         "UPDATE finance_payment SET note = 'changed'",
         "UPDATE finance_payment SET reverses_id = NULL",
         "DELETE FROM finance_payment",
+        # a payment link (PR F4b) references payments: the plain TRUNCATE is refused by Postgres's own foreign key check
+        # before the trigger runs; CASCADE reaches the triggers. Both are refused.
         "TRUNCATE finance_payment",
+        "TRUNCATE finance_payment CASCADE",
     ],
 )
 def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, sql):
@@ -710,7 +717,11 @@ def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, 
     payment = paid(recorder, clock, make_client())
     reverse(recorder, clock, payment["id"])
     before = _snapshot()
-    with pytest.raises(DatabaseError, match="immutable"), transaction.atomic(), connection.cursor() as cursor:
+    with (
+        pytest.raises(DatabaseError, match=r"immutable|never deleted|foreign key"),
+        transaction.atomic(),
+        connection.cursor() as cursor,
+    ):
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
         cursor.execute(sql)
     assert _snapshot() == before

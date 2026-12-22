@@ -746,6 +746,16 @@ _register(
     "client_id", "kind", "reversed_kind", "method", "reason_given",
 )  # fmt: skip
 
+# what a payment pays (PR F4b, decision 48): ids, the invoices' numbers and flags; NEVER an amount (§7.3)
+_register(
+    "finance.payment_applied", "Payment applied to the oldest open invoices", "payment_id", "client_id", "how",
+    "invoice_ids", "invoice_numbers", "paid_in_full", "credit_left",
+)  # fmt: skip
+_register(
+    "finance.payment_apply_undone", "Payment's invoices undone (the allocations kept, ended)", "payment_id",
+    "client_id", "invoice_ids", "invoice_numbers",
+)  # fmt: skip
+
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
 # Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
 # adjustment's and a credit note's stay on their rows). The Settings change lists the changed field NAMES only.

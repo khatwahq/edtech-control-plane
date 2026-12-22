@@ -11,6 +11,7 @@ import { COUNT_SOURCE_TEXT, MODEL_TEXT, NEW_MODELS } from "./format";
 const SERVICES = readFrontendFile("../backend/finance/services.py");
 const SETTINGS = readFrontendFile("../backend/finance/finance_settings.py");
 const EXCEPTIONS = readFrontendFile("../backend/finance/exceptions.py");
+const ALLOCATIONS = readFrontendFile("../backend/finance/allocations.py");
 const MODELS = readFrontendFile("../backend/finance/models.py");
 
 function refusalCodes(text: string): string[] {
@@ -163,7 +164,7 @@ function pickedCodes(text: string): string[] {
 
 describe("invoice and payment refusals in plain words", () => {
   it("reads the backend's codes (the scan bites)", () => {
-    expect(refusalCodes(INVOICES)).toEqual(expect.arrayContaining(["credit_exceeds_total", "has_credit_notes", "business_numbers_hidden", "issuing_disabled"]));
+    expect(refusalCodes(INVOICES)).toEqual(expect.arrayContaining(["credit_exceeds_total", "has_credit_notes", "has_payments", "business_numbers_hidden", "issuing_disabled"]));
     expect(pickedCodes(INVOICES)).toEqual(["draft_exists", "already_issued"]);
     expect(refusalCodes(PAYMENTS)).toEqual(expect.arrayContaining(["duplicate_reference", "possible_duplicate", "already_reversed", "note_required"]));
   });
@@ -173,9 +174,12 @@ describe("invoice and payment refusals in plain words", () => {
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(INVOICE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
-  it("covers every refusal of the payment writes", () => {
-    const codes = [...refusalCodes(PAYMENTS), "step_up_required"];
+  it("covers every refusal of the payment writes, applying and undoing included", () => {
+    const applied = refusalCodes(ALLOCATIONS);
+    expect(applied).toEqual(expect.arrayContaining(["apply_choice", "currency_not_open", "newer_payment", "nothing_to_undo"]));
+    const codes = [...refusalCodes(PAYMENTS), ...applied, "step_up_required"];
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(PAYMENT_REFUSAL_TEXT, code))).toEqual([]);
+    expect(Object.values(PAYMENT_REFUSAL_TEXT).every((text) => !/finance\.|\(PR |decision \d/.test(text))).toBe(true);
   });
 
   it("writes each in words, never the code, and falls back to the server's words for a new code", () => {

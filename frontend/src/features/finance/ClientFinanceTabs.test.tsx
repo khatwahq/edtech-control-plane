@@ -38,7 +38,7 @@ const INVOICE = (patch: Partial<Invoice>): Invoice => ({
   status: "draft", currency: "XXX", exponent: 2, subtotal_minor: 150_000, total_minor: 150_000, commission: "none", commission_notes: [],
   report: null, newer_data: false, edited_at: null, built_at: "2026-11-03T04:00:00Z", issued_on: null, due_on: null,
   payment_terms_days: null, days_overdue: 0, snapshot_sha256: null, voided_at: null, void_reason: null, void_reason_code: null,
-  version: 1, credit_notes: [], lines: [], ...patch,
+  version: 1, credit_notes: [], lines: [], payment_status: null, paid_minor: null, outstanding_minor: null, payments: [], ...patch,
 });
 const INVOICES: Invoice[] = [
   INVOICE({ id: "i-draft" }),
@@ -55,7 +55,7 @@ const HIDDEN = (invoice: Invoice): Invoice => (invoice.commission === "shown"
 const PAYMENT = (patch: Partial<Payment>): Payment => ({
   id: "p", client: CLIENT, kind: "payment", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
   received_on: "2026-11-20", reference: "TRX-1", note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
-  duplicate_reason: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
+  duplicate_reason: null, applied_to: [], credit_minor: null, can_undo: false, can_apply: false, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
 });
 const PAYMENTS = [
   PAYMENT({ id: "p-rev", kind: "reversal", received_on: "2026-11-25", reverses: "p-1", reference: null }),
