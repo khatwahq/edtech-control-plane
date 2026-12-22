@@ -166,6 +166,9 @@ class UserSession(BaseModel):
     ip_change_pending = models.BooleanField(default=False)
     revoked_at = models.DateTimeField(null=True, blank=True)
     revoked_reason = models.CharField(max_length=32, blank=True, default="")
+    # The trusted device this session was signed in on (made by its TOTP step with the tick, or re-created from its
+    # cookie). Revoking the device ends this session too.
+    device = models.ForeignKey("TrustedDevice", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     objects = ScopedManager.from_queryset(UserSessionQuerySet)()
 
@@ -178,6 +181,48 @@ class UserSession(BaseModel):
             self.Stage.ENROLMENT: settings.ACCOUNTS["ENROLMENT_SECONDS"],
         }.get(self.stage, settings.ACCOUNTS["MFA_PENDING_SECONDS"])
         return self.created_at + timedelta(seconds=seconds)
+
+
+class TrustedDeviceQuerySet(ScopedQuerySet):
+    owner_field = "user"  # SELF only: another user's devices are revoked through accounts.services, never listed
+
+    def live(self):
+        return self.filter(revoked_at__isnull=True, expires_at__gt=timezone.now())
+
+
+class TrustedDevice(BaseModel):
+    """A browser the person chose to keep signed in on, after a password and a TOTP ("Keep me signed in on this device
+    for 30 days", decision 48). While it is live, its cookie re-creates a normal full session with no password and no
+    code (``accounts.services.resume_from_device``), until ``expires_at`` (TRUSTED_DEVICE_DAYS from the trust moment;
+    use never extends it). The cookie holds ``<user id>.<device id>.<secret>``; only a keyed digest of the secret is
+    stored. Dangerous actions still ask the code every time (step-up is unchanged)."""
+
+    user = models.ForeignKey(StaffUser, on_delete=models.CASCADE, related_name="+")
+    secret_hash = models.CharField(max_length=80)
+    label = models.CharField(max_length=80, blank=True, default="")  # coarse: browser and OS from the User-Agent
+    first_ip = models.GenericIPAddressField(null=True, blank=True)
+    last_used_at = models.DateTimeField(default=timezone.now)
+    last_ip = models.GenericIPAddressField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    # The person's role set when the device was trusted: any change since (StaffUser.roles_version) revokes it.
+    roles_version = models.PositiveIntegerField()
+    # The network (ip_prefix) where a code was last typed on this device: a session re-created from another network
+    # starts with the IP-change step-up pending, exactly as a live session that moved would.
+    ip_prefix = models.CharField(max_length=64, blank=True, default="")
+    # The browser family and system when it was trusted (as the label: "Chrome on macOS"). A re-creation from another
+    # family is refused and revokes the device (the session's own User-Agent binding, kept for the device).
+    ua_family = models.CharField(max_length=80, blank=True, default="")
+    # The new-sign-in notice for a re-created session: the Cairo day and the network of the last one sent. At most one
+    # a day per device, plus one a day for a network other than the device's own (ip_prefix).
+    notice_day = models.DateField(null=True, blank=True)
+    notice_prefix = models.CharField(max_length=64, blank=True, default="")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_reason = models.CharField(max_length=32, blank=True, default="")
+
+    objects = ScopedManager.from_queryset(TrustedDeviceQuerySet)()
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "revoked_at"])]
 
 
 class AccountLinkQuerySet(ScopedQuerySet):

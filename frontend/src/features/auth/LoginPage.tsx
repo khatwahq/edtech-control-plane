@@ -37,6 +37,7 @@ export function LoginPage() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const passwordId = useId();
+  const trustDeviceHelpId = useId();
   const [login, loginState] = useLoginMutation();
   const [verify, verifyState] = useVerifyTotpMutation();
   const [error, setError] = useState<string | null>(null);
@@ -63,9 +64,10 @@ export function LoginPage() {
 
   async function submitCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = String(new FormData(event.currentTarget).get("code")).trim();
+    const form = new FormData(event.currentTarget);
+    const value = String(form.get("code")).trim();
     setError(null);
-    const result = await verify(useRecovery ? { recovery_code: value } : { code: value });
+    const result = await verify(useRecovery ? { recovery_code: value } : { code: value, trust_device: form.has("trust_device") });
     if (!result.error) return proceed(result.data.next);
     if ((result.error as { status?: number }).status === 401) {
       setStep("password"); // the 5-minute sign-in window ended, or too many wrong codes
@@ -93,6 +95,17 @@ export function LoginPage() {
               maxLength={useRecovery ? 16 : 6}
             />
           </Field>
+          {!useRecovery && (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input type="checkbox" name="trust_device" className="accent-primary" aria-describedby={trustDeviceHelpId} />
+                {t("auth.totp.keepSignedIn")}
+              </label>
+              <p id={trustDeviceHelpId} className="text-xs text-muted-foreground">
+                {t("auth.totp.keepSignedInHelp")}
+              </p>
+            </div>
+          )}
           <FormError message={error} />
           <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={verifyState.isLoading}>
             {t("auth.totp.verify")}

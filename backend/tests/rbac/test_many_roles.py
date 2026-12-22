@@ -1,3 +1,4 @@
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from threading import Barrier, BrokenBarrierError
@@ -167,7 +168,14 @@ def test_concurrent_role_edits_revoke_on_last_loss(clock, monkeypatch):
     barrier = Barrier(2, timeout=2)
     holders = services._holders
 
+    first_reads = set()
+
     def check_serialized(role):
+        # update_role reads the holders twice: once before step 1 (to lock their account rows) and once under the
+        # role-edit lock. Only the second read is the protected section.
+        if threading.get_ident() not in first_reads:
+            first_reads.add(threading.get_ident())
+            return holders(role)
         # A second editor entering here before the first commits violates the lock contract.
         # Abort before either transaction changes a grant.
         try:
@@ -189,3 +197,25 @@ def test_concurrent_role_edits_revoke_on_last_loss(clock, monkeypatch):
     live.refresh_from_db()
     assert live.revoked_at and live.revoked_reason == "dangerous_permission_removed"
     assert not UserSession.objects.filter(user=holder.user, revoked_at__isnull=True).exists()
+
+
+def test_a_holder_assigned_after_the_holders_were_locked_refuses_the_edit(clock, monkeypatch):
+    """update_role locks the holders' account rows before the Role rows; a holder that appears between that read and
+    the role-edit lock has no locked row, so the edit is refused (409) rather than revoking under the wrong order."""
+    from rbac.exceptions import Conflict
+
+    actor, _ = make_user("owner@example.test", owner=True)
+    holder = sign_in(clock, "holder@example.test", {"users.manage": "all"})
+    real, calls = services._holders, []
+
+    def none_at_first(role):
+        calls.append(role)
+        return [] if len(calls) == 1 else real(role)
+
+    monkeypatch.setattr(services, "_holders", none_at_first)
+    with pytest.raises(Conflict) as refused:
+        services.update_role(
+            actor, holder.role, permissions={}, version=role_version(holder.role), request=as_request(actor)
+        )
+    assert refused.match("given this role meanwhile")
+    assert services.role_permissions(holder.role) == {"users.manage": "all"}
