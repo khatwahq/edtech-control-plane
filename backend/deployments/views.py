@@ -8,6 +8,7 @@ Owner's first deploy of a fresh server with its features file: ``first_gated_fil
 | ``/api/deployments/`` | the newest deployments the reader may see | |
 | ``/api/deployments/<id>/`` | one deployment with its parsed steps | |
 | ``/api/deployments/<id>/confirm/`` | | the requester confirms, typing the slug (step-up ``deploy.confirm``) |
+| ``/api/deployments/<id>/approve/`` | | a second person approves a live deploy (step-up ``deploy.approve``) |
 | ``/api/deployments/<id>/run/`` | | the requester queues the run |
 | ``/api/deployments/<id>/cancel/`` | | cancel before the run starts |
 | ``/api/deployments/<id>/reconcile/`` | | re-run a lost or unclear one (step-up ``deploy.reconcile``) |
@@ -41,6 +42,7 @@ from rbac import services as rbac
 from . import delivery, prechecks, services, suspension
 from .models import DEPLOY_READERS, FEATURES_READERS, DeployJob, Deployment, DeploymentStep, FeatureDelivery
 from .serializers import (
+    ApproveSerializer,
     ConfirmSerializer,
     DeliverySerializer,
     DeploymentSerializer,
@@ -81,7 +83,7 @@ def _deployments(user):
     return (
         Deployment.objects.for_user(user, _readers(user)[0])
         .filter(client__in=_clients(user).values("pk"))
-        .select_related("server", "release", "client", "job__requested_by")
+        .select_related("server", "release", "client", "job__requested_by", "approved_by")
     )
 
 
@@ -157,7 +159,20 @@ class DeploymentDetailView(_One):
 class ConfirmView(_One):
     def post(self, request, pk):
         data = _valid(ConfirmSerializer, request)
-        services.confirm(request.user, self._row(request, pk), confirm_slug=data["confirm"], request=request._request)
+        services.confirm(
+            request.user, self._row(request, pk), confirm_slug=data["confirm"], reason=data.get("reason", ""),
+            request=request._request,
+        )  # fmt: skip
+        return self._answer(request, pk)
+
+
+class ApproveView(_One):
+    def post(self, request, pk):
+        data = _valid(ApproveSerializer, request)
+        services.approve(
+            request.user, self._row(request, pk), confirm_slug=data["confirm"],
+            dry_run_digest=data["dry_run_digest"], request=request._request,
+        )  # fmt: skip
         return self._answer(request, pk)
 
 

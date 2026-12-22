@@ -287,6 +287,21 @@ own list; that number is given in brackets. References in the code and docs use 
     role, so this is assumed. Reads are every 15 minutes (a person may ask sooner, never within 5 minutes; a 429 pauses
     at least an hour): Contabo documents no rate limit. Contabo reports no live CPU, memory or disk use; the panel shows
     only what its own agent reports. Putting a setup key on a server needs a reinstall and is a later decision.
+50. **Cloudflare in front of client domains, from the panel** (owner, R25, 2026-12-22). A new outbound destination
+    (decision 18): `api.cloudflare.com` only, from `cloudflare.api`, in the default `worker` only, with a scoped API
+    token from the environment (`CLOUDFLARE_API_TOKEN`; permissions in `deploy/env.example`). The token is never stored,
+    logged, audited or returned. The import-linter contract and the guard test name the module. The panel adds or finds
+    the client's zone, shows its two nameservers, writes the DNS records of the four names, sets SSL Full (strict) and
+    one cache rule that keeps the API and signed-in pages out of the cache. **It never deletes** a zone, record or rule
+    (the client has no delete method). A record it did not create is changed only with a confirmation naming that
+    record as it is; where only a delete would help, a person does it. **Proxying fails closed** until the server is
+    known to take the visitor's address from `CF-Connecting-IP`, trusting only Cloudflare's ranges: a minimum release
+    (`CLOUDFLARE_MIN_RELEASE`), the version the server's agent reports, and an Owner's confirmation for that server,
+    because a deploy does not update host nginx. The panel's own host is never proxied and never gains `real_ip`
+    directives. Permission `clients.domain.manage` (dangerous, no role default); every write takes a step-up. The API
+    host is proxied only when asked: Cloudflare caps a request body at 100 MB on the Free and Pro plans and lecture
+    videos are uploaded through the API in one request. Off unless `CLOUDFLARE_ACCOUNT_ID` and
+    `CLOUDFLARE_PANEL_ADDRESSES` are set.
 51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
     backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
     (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
@@ -296,6 +311,27 @@ own list; that number is given in brackets. References in the code and docs use 
     not a safe copy. Not the `vault` app (the panel's own secret fields under a KEK). Sealing a new server's env
     automatically at Prepare needs a platform server-side script and is not built.
     SECURITY_AND_PERMISSIONS.md §6.2zd.
+52. **The panel manages the AI Speaking Reviewer through its admin API** (the owner's AI decisions of 2026-12-22,
+    through the Supervisor). The service is a separate product on its own server and keeps its own data; the panel keeps
+    only which client a tenant belongs to. One new outbound destination: the service's HTTPS address
+    (`AI_REVIEWER_BASE_URL`), reached only by `aireviewer.client` (decision 18; an import-linter contract and the
+    network guard), with no redirects and no retry. Only `web` holds `AI_REVIEWER_ADMIN_KEY`: a new client key is
+    shown once by the service, so `web` hands it to the person who asked in that one answer (`Cache-Control: no-store`)
+    and it is never stored, queued, logged or audited. Writes need `aireviewer.manage` or `aireviewer.keys` (both
+    dangerous) and a fresh step-up. Money is whole numbers with a currency. Off unless both values are set.
+55. **Deploys to a live client** (first-live gate; SECURITY_AND_PERMISSIONS.md §4.4 and §6.1 rule 11; PHASES.md,
+    "Gate: first live client"). A live deploy needs all of: (a) the client's go-live record (`Client.went_live_at`), which
+    only the audited `uat → live` transition writes; that transition is **not built yet**, so today every live deploy is
+    still refused (`live_gate_closed`); (b) release proof twice: the panel verified the signed `release.json` with the
+    pinned key, and the server's own dry-run says `release_signature: verified` (option B, P10 with P5); (c) rule 11's
+    approval, checked at confirm, approve and again in the ssh-worker. Where the design left room, or where less code
+    could be made stricter: every client behaves as `auto` (no `single` mode, `clients.live_approval` unused);
+    `single_holder` is for an Owner only (so no non-Owner ever deploys to live alone, which is what the approver-removal
+    bar was for; its bar and notices are not built); the approver's own session must still be live when the run starts;
+    the approval names the dry-run's digest; a reconcile re-run needs the server's proof too (no new approval, as
+    designed). **Decision 39 stands:** no release has to be verified on an internal client first. The "UAT" of
+    `uat → live` is the client's own stage and sign-off, and the PHASES.md gate's refusal tests are a one-off acceptance
+    of the platform's deploy.sh, not a per-release staging step.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

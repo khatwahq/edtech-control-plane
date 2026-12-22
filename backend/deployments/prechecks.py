@@ -6,7 +6,9 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | --- | --- |
 | ``client_archived``, ``client_suspended``, ``support_ended_policy_stop`` | may receive updates (decision 23) |
 | ``permission_denied`` (403) | ``deploy.uat``, or ``deploy.live`` for a live client |
-| ``live_gate_closed`` | every live deploy, until P10 and the gate (PHASES.md, "Gate: first live client") |
+| ``live_gate_closed`` | a live client that did not go live through the audited transition (``went_live_at``;
+PHASES.md, "Gate: first live client"; decision 55) |
+| ``release_not_signed`` | a live client, and the panel did not verify the release's signed ``release.json`` |
 | ``release_not_available`` | the release is withdrawn, alerted, a pre-release, or its tag is not ``vX.Y.Z`` |
 | ``release_not_mirrored`` | its images are not in the panel's registry (``mirror_state`` is not ``mirrored``) |
 | ``release_not_built_for_client`` | no mirrored backend, frontend or dashboard image of it for this client |
@@ -73,7 +75,7 @@ from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
 from fleet.models import DELIVERY_STATUSES, Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
-from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild
+from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild, SignatureState
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
@@ -85,7 +87,12 @@ BACKUP_FRESH = timedelta(hours=26)
 FEATURES_DAYS = 10
 
 _MESSAGES = {
-    "live_gate_closed": "Live clients cannot be deployed to until the image-integrity gate (P10) is in place.",
+    "live_gate_closed": "This client is marked live without the audited go-live record, so it cannot be deployed to.",
+    "release_not_signed": "A live client only receives a release whose signed release.json the panel verified.",
+    "server_release_unverified": "The server did not confirm that it checked the signed release: pin the release key "
+    "on it (edtech-ops setup) before deploying to a live client.",
+    "approver_required": "Another person with deploy.approve must approve this; only an Owner may deploy alone, when "
+    "nobody else is eligible or with a written reason.",
     "release_not_mirrored": "This release is not in the panel's registry yet: mirror it first.",
     "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
     "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
@@ -154,7 +161,7 @@ def check_person(permissions: dict, client: Client) -> None:
     key = permission_for(client)
     if key not in permissions:
         raise Forbidden(f"You need the {key} permission.", "permission_denied")
-    if key == LIVE:
+    if key == LIVE and client.went_live_at is None:
         refuse("live_gate_closed")
 
 
@@ -169,6 +176,8 @@ def _check_client(client: Client) -> None:
 def _check_release(client: Client, release: Release) -> None:
     if release.withdrawn or release.integrity_alert or release.prerelease or semver(release.tag) is None:
         refuse("release_not_available")
+    if client.stage == Client.Stage.LIVE and release.release_signature not in (SignatureState.VERIFIED,):
+        refuse("release_not_signed")
     if release.mirror_state != MirrorState.MIRRORED:
         refuse("release_not_mirrored")
     # guard: unscoped-ok: the release's mirrored images, read for the pre-check

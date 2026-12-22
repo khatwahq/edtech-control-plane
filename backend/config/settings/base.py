@@ -40,8 +40,10 @@ INSTALLED_APPS = [
     "deployments",
     "crm",
     "onboarding",
+    "aireviewer",
     "finance",
     "envbackup",
+    "cloudflare",
 ]
 
 MIDDLEWARE = [
@@ -119,6 +121,13 @@ ONBOARDING_BRAND_REQUEST = False
 CLIENT_BRAND_EDIT = env_bool("CLIENT_BRAND_EDIT", default=False)
 # How long a brand edit waits for the guard and the platform's checks before it stops and waits for a person.
 CLIENT_BRAND_EDIT_WAIT_MINUTES = env_int("CLIENT_BRAND_EDIT_WAIT_MINUTES", 60)
+# Cloudflare for client domains (decision 50; backend/cloudflare). OFF unless the account id and the panel host's own
+# public addresses are set. The API token (CLOUDFLARE_API_TOKEN) is read by cloudflare.api from the default worker's
+# environment only, never a Django setting.
+CLOUDFLARE_ACCOUNT_ID = env_str("CLOUDFLARE_ACCOUNT_ID", "")
+CLOUDFLARE_PANEL_ADDRESSES = env_list("CLOUDFLARE_PANEL_ADDRESSES")  # addresses or CIDR ranges of the panel's host
+# The first platform release whose nginx takes the visitor's address from CF-Connecting-IP; empty: proxying is refused.
+CLOUDFLARE_MIN_RELEASE = env_str("CLOUDFLARE_MIN_RELEASE", "")
 # design/signer.md §5: a risky features file (a removal, a rotation) waits this long, timed by the signer from its own
 # clock. 60 minutes unless set; never less than 60 in production (prod.py).
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
@@ -328,6 +337,9 @@ CELERY_BEAT_SCHEDULE = {
     "monitoring-provider-read": {"task": "monitoring.tasks.read_provider", "schedule": 60, "options": {"expires": 55}},
     # O2: the hourly and daily summaries of the agent's reports (the last hours are rebuilt, so late reports count)
     "monitoring-rollup": {"task": "monitoring.tasks.rollup", "schedule": crontab(minute=5)},
+    # Cloudflare (decision 50): poll zones waiting for their nameservers, re-send lost steps, end stuck ones. Does
+    # nothing while Cloudflare is not set up.
+    "cloudflare-tick": {"task": "cloudflare.tasks.tick", "schedule": 5 * 60, "options": {"expires": 240}},
     # phase 3 PR 3e: what the ssh-worker did (fleet.models.SshEvent) becomes audit events, the critical host-key alert
     # and the Owner notices here, in the default worker: the ssh-worker has no DATA_KEK, SMTP or Telegram.
     "fleet-chain-ssh-events": {"task": "fleet.tasks.chain_ssh_events", "schedule": 60},
