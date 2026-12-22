@@ -189,6 +189,10 @@ audit event**, whatever the result.
 | Sales events (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/sales/`; the agent's report token and source rule, then an Ed25519 signature by the server's trusted report key over `edtech-sales/1\n` + the payload; idempotent, gapless, append-only. Inbound only (SECURITY_AND_PERMISSIONS.md §6.2zf) |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
+**AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
+outbound call of a request: a new client key must not pass through a task). Only `aireviewer.client` has network code;
+the panel stores only the client-to-tenant link. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
+
 ## 6. Notifications
 
 `notifications.notify(event, severity, target)` is the only entry point.

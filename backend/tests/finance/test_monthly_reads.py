@@ -23,6 +23,7 @@ from notifications.models import Alert, Notification
 
 from .conftest import sign_in
 from .monthly_kit import Clock, Platform, add_contract, make_client
+from .noise import without_random_values
 
 pytestmark = pytest.mark.django_db
 REPORTS = "/api/finance/monthly-reports/"
@@ -70,7 +71,7 @@ def test_the_sales_and_mismatch_days_need_finance_view_and_business_metrics(clie
     (row,) = finance_only.get(REPORTS).json()["results"]
     assert row["check"] == "mismatch"  # the mark, without the days or the sales
     assert "mismatch_days" not in row and "totals" not in row
-    assert not any(amount in json.dumps(row) for amount in AMOUNTS)
+    assert not any(amount in without_random_values(json.dumps(row)) for amount in AMOUNTS)
 
     business_only = sign_in(clock, "business.only@example.test", {"clients.business_metrics": "all"})
     assert business_only.get(REPORTS).status_code == 403
