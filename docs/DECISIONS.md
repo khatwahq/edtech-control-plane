@@ -109,7 +109,8 @@ own list; that number is given in brackets. References in the code and docs use 
     reaches a client server only as `ssh edtech-ops@<server>`, with one Ed25519 key per server. The key runs only the
     platform's dispatcher (a forced command) and its fixed commands, `deploy vX.Y.Z [--dry-run]`, `features install`
     and `report-token install` (the last added by Moataz on 2026-12-06: it delivers and rotates the server's report
-    token on stdin, decision 33, design/observability.md §5.1); never a shell. Host keys are pinned. **A written
+    token on stdin, decision 33, design/observability.md §5.1); never a shell. **Also allowed, by the owner on
+    2026-12-22: `agent enable`** (turns monitoring on, design/monitoring-agent.md §3; not built yet). Host keys are pinned. **A written
     exception to decisions 17 and 20**: the
     panel holds the per-server SSH private keys (`ServerCredential`), encrypted in the vault with `SSH_KEK`, which
     only the ssh-worker holds; the credential guard gets one named exception for them. A pull agent was considered and

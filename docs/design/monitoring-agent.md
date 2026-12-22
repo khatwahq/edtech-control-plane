@@ -4,6 +4,18 @@ Status: **proposal**, 2026-12-22. Docs only. [observability.md](observability.md
 design of what is collected, the ingest, alerts and pages; this file covers only what is still missing to get the agent
 onto a client server with no shell step for the person onboarding.
 
+**Owner's answers (2026-12-22, relayed by the Supervisor)**, worked into the sections below:
+
+| | Question | Answer |
+| --- | --- | --- |
+| Q2 | add `agent enable` to decision 25's commands | **yes** |
+| Q3 | turn monitoring on as part of the approved first deploy, no second step-up | **yes**; after that fully automatic |
+| Q4 | one root run on each server that already exists | **yes**, once per server, then everything from the panel (§3.2, §9) |
+| Q5 | a verified first deploy moves the server to `ready` | **yes** |
+| Q6 | how root-installed files are updated (Supervisor's decision) | a signed "update ops files" verb, later; until then old copies stay compatible (§7) |
+
+Q1 (§2) is still open: it needs the real case.
+
 **Fact** = read in code (panel `main` at `cac0725`; platform `main` at `86d0bc4` and tag `v1.3.1`, cited as
 `platform:`). **Proposal** and **Question (Qn)** are marked. No real server was looked at.
 
@@ -67,17 +79,20 @@ It does what `ONBOARDING-FIRST-SERVER.md` §5 does by hand, idempotently and und
 It needs a running version, so it runs **after the first deploy**, not inside Prepare. Prepare only puts the pieces on
 the server.
 
-This adds a command to decision 25's list: **Q2 (owner).**
+This adds a command to decision 25's list: **decided yes (Q2)**, recorded in decision 25. It is not built yet (P4, C2).
 
 ### 3.1 New server
 
 1. **Prepare** installs the scripts (including `agent-enable.sh` and the units) and generates the stats secret.
-2. **First deploy.** As soon as the run succeeds, while it is `verifying`, the panel queues `agent enable` itself.
+2. **First deploy.** As soon as the run succeeds, while it is `verifying`, the panel queues `agent enable` itself. The
+   approval of that deploy covers it: no second step-up (Q3). The confirmation dialog says that monitoring is turned on.
 3. The agent's first report arrives within about a minute, inside the verify window; the deploy ends `verified`.
 4. The wizard's **Monitoring** step shows the checks of §3.3. Its only button is **Try again**.
 
-**Q3 (owner):** may the panel issue the token as part of an approved first deploy, without a second step-up? Today only
-an Owner with a fresh `servers.secrets` step-up can issue one.
+**Decided (Q3): yes.** From the approval on, nothing is manual. Today only an Owner with a fresh `servers.secrets`
+step-up can issue a token; C2 and C4 add one narrow system path: the ssh-worker mints it for the server of an approved
+first deployment, delivers it on stdin, and no person ever sees it. Whoever may approve that deploy therefore also
+causes a token to be issued, without holding `servers.secrets`; they cannot read it.
 
 ### 3.2 Existing server
 
@@ -87,12 +102,13 @@ ships `agent-enable.sh`, and the new dispatcher and sudoers on the server.
 The second one cannot be met without root **once**: a deploy does not replace `edtech-ops-setup.sh`'s files, and a
 hardened server refuses root login. So:
 
-- **Proposal:** a technical Owner runs the new release's `edtech-ops-setup.sh` once per already-existing server. It is a
-  one-time migration, not an onboarding step. After it, everything is a button.
+- **Decided (Q4): yes.** A technical Owner runs the new release's `edtech-ops-setup.sh` once per already-existing
+  server (the script and the runbook: §9). It is a one-time migration, not an onboarding step. After it, everything is
+  a button.
 - Where the panel's provisioning key can still be used (root login open, key added through the provider), the existing
   Prepare flow does it. Adding that key to a live server is itself manual: the provider API can set a key only at
   create or reinstall, and a live server is never reinstalled.
-- **Q4 (owner):** accept the one-time root run? There is no honest "no shell" path for a server that predates the verb.
+- There is no honest "no shell" path for a server that predates the verb.
 
 An existing server may also lack the stats secret. `agent enable` then generates it in `backend/.env.prod` and
 recreates the backend container (a short interruption); the confirmation dialog must say so.
@@ -110,9 +126,9 @@ recreates the backend container (a short interruption); the confirmation dialog 
 
 A report can arrive with whole sections null, so "a report arrived" alone is never shown as success.
 
-**Proposal for gap 1:** ingest accepts `provisioned` too (reports stored, rules run; the outside probe and the "silent"
-alert stay as they are, for `ready` and `maintenance`). A verified first deploy then moves the server to `ready`
-(**Q5**: or does a person keep doing that?).
+**Gap 1 (C1):** ingest accepts `provisioned` too (reports stored, rules run; the outside probe and the "silent" alert
+stay as they are, for `ready` and `maintenance`). A verified first deploy then moves the server to `ready` by itself
+(Q5, decided yes).
 
 ## 4. What the report contains
 
@@ -176,9 +192,15 @@ A server where the agent is turned on by hand with an older release must have it
 | New report fields | the panel ships the new schema version **first**, then the platform release |
 
 Upgrades: the agent upgrades with every deploy. The checker, its units, the agent compose file and the root installers
-are **copies** that a deploy does not replace. **Q6:** how do they get updated on a hardened server? Until a signed
-update verb exists, changes to them must stay compatible with old copies; re-running `agent enable` refreshes only what
-`edtech-ops-setup.sh` last installed.
+are **copies** that a deploy does not replace.
+
+**Decided (Q6, Supervisor):** a signed **"update ops files"** verb is built later (P6), so that no manual step ever
+repeats. It will need its own entry in decision 25. Until it exists, every change to a root-installed file stays
+compatible with the old copies; re-running `agent enable` refreshes only what `edtech-ops-setup.sh` last installed.
+
+**Order matters.** The new verb is itself installed by `edtech-ops-setup.sh`. A server that had its one root run (§9)
+with a release **without** P6 would need a second one to receive it. So either P6 ships in the same release as P3 and
+P4, before the root runs (recommended), or one more root run per server is accepted.
 
 ## 8. Work, one PR each
 
@@ -191,6 +213,7 @@ Platform, in order:
 | P3 | Ship the units and the agent compose file through the signed release (gap 4) |
 | P4 | `agent-enable.sh`, the dispatcher verb, sudoers pin, install by `edtech-ops-setup.sh`, container tests |
 | P5 | Backup status files from `backup.sh`, pre-deploy and off-site; nightly schedule installed at Prepare (gap 5). Independent of P1-P4 |
+| P6 | Signed "update ops files" verb (Q6). Later, but see §7: preferably in the release used for the root runs |
 
 Then a signed release (owner).
 
@@ -199,8 +222,77 @@ Panel:
 | # | PR | Needs |
 | --- | --- | --- |
 | C1 | Ingest accepts `provisioned`; first verified deploy and `ready` (gap 1, Q5) | nothing; do first |
-| C2 | Remote action `agent enable`: token minted in the ssh-worker, job row, audit, permission; rotation delivery over `report-token install` | P4, Q2 |
+| C2 | Remote action `agent enable`: token minted in the ssh-worker, job row, audit, permission; rotation delivery over `report-token install` | P4 |
 | C3 | Server page **Turn on monitoring** and the checks of §3.3 (UI: coordinate with the panel redesign) | C2 |
-| C4 | Queue it from the first deploy; wizard Monitoring step | C3, Q3 |
+| C4 | Queue it from the first deploy (no second step-up, Q3); wizard Monitoring step | C3 |
 
-Q2 to Q5 are the owner's. Q1 needs one read-only look at the real case.
+Q1 needs one read-only look at the real case.
+
+## 9. Runbook: the one root run on an existing server (Q4)
+
+Once per server that existed before the panel could prepare it. **Do not run it yet**: it needs a platform release with
+the parts marked below. One server at a time; keep your own second SSH session open until step 6 passes.
+
+| Mark | Meaning | Built today? |
+| --- | --- | --- |
+| [P3] | the checker's systemd units and `docker-compose.agent.yml` come in the signed release and `edtech-ops-setup.sh` installs them | no |
+| [P4] | `agent-enable.sh`, the `agent enable` verb, its sudoers pin, and `edtech-ops-setup.sh` installing them | no |
+| [P6] | the "update ops files" verb (§7: wait for it, or accept a second run later) | no |
+| [C2], [C3] | the panel's action and its button | no |
+
+Everything not marked exists today. Words: `<tag>` the release with [P3] and [P4]; `<app-dir>` the directory with the
+server's compose file; `<backup-dir>` the directory its nightly backup really writes to; `<panel-ip>` the panel's public
+address.
+
+1. **Panel.** The server's record has its address, client and SSH host-key fingerprint, the fingerprint read on the
+   server itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`). Status `provisioned` or later (C1 for reports
+   from `provisioned`).
+2. **Panel host.** Make the server's key; it prints the public line only:
+   `docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py ssh_key generate --server <label>`.
+3. **Your computer**, in a checkout of the platform repository, in a new empty directory `<dir>`: the release's files
+   and its signed manifest, plus the public line of step 2 saved as `<dir>/control-plane.pub`.
+   ```sh
+   git archive <tag> scripts/server docker-compose.agent.yml | tar -x -C <dir>   # compose file: pinned by [P3]
+   gh release download <tag> -p release.json -p release.json.sig -D <dir>
+   printf 'edtech-release namespaces="edtech-release-v1" %s\n' "$(cut -d' ' -f1,2 <dir>/scripts/server/release-signing.pub)" > <dir>/release_signers
+   ssh-keygen -lf <dir>/scripts/server/release-signing.pub
+   ```
+   The last line's fingerprint must equal the release key's fingerprint you keep in your password manager. If it
+   differs, stop. Copy `<dir>` to the server.
+4. **Server, as root**, in tmux. Save this as `<dir>/existing-server-setup.sh`:
+   ```bash
+   #!/usr/bin/env bash
+   # existing-server-setup.sh <tag> <app-dir> <backup-dir> <panel-ip>   (run from the copied folder, as root)
+   set -euo pipefail
+   [ $# -eq 4 ] && [ "$(id -u)" -eq 0 ] || { echo "usage (as root): $0 <tag> <app-dir> <backup-dir> <panel-ip>"; exit 2; }
+   cd "$(dirname "$0")"
+   signers=/etc/edtech/release_signers          # the key already pinned on the server wins
+   [ -f "$signers" ] || signers=$PWD/release_signers
+   ssh-keygen -Y verify -f "$signers" -I edtech-release -n edtech-release-v1 -s release.json.sig < release.json
+   TAG=$1 python3 -I - <<'PY'
+   import hashlib, json, os, pathlib, sys
+   manifest = json.load(open("release.json"))
+   if manifest.get("version") != os.environ["TAG"]:
+       sys.exit("release.json is for another version")
+   bad = [path for path, want in manifest["server_scripts"].items()
+          if not pathlib.Path(path).is_file() or hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest() != want]
+   sys.exit("files differ from the signed release: " + ", ".join(bad) if bad else 0)
+   PY
+   # server_scripts covers scripts/server/* (agent-enable.sh included once [P4] adds it). The systemd units and the
+   # agent compose file are NOT pinned by it today: [P3] must pin them and this check must cover them.
+   # Today this installs the dispatcher, deploy.sh and the installers. agent-enable.sh and the agent verb: [P4];
+   # units and compose file: [P3].
+   bash scripts/server/edtech-ops-setup.sh --pubkey control-plane.pub --app-dir "$2" --backup-dir "$3" --from "$4"
+   ```
+   Then `bash <dir>/existing-server-setup.sh <tag> <app-dir> <backup-dir> <panel-ip>`, and run the same line again.
+5. **You should see:** `Good "edtech-release-v1" signature for edtech-release ...`, then a last line
+   `{"step":"result","tool":"edtech-ops-setup","status":"ok",...}`; on the second run `"changed":0`. Note that it pins
+   the release key: from then on `deploy.sh` requires a signed release.
+6. **Check** that your own login still works from a second terminal. Then everything is in the panel:
+   deploy `<tag>` (a dry-run first, which also proves the new login), then **Turn on monitoring** [C2], [C3], [P4].
+
+**If step 4 fails** the last line has `"status":"failed"` and a `reason`; the script reverts its own sshd change. A
+`missing <tool>` or sshd `Include` refusal means the server lacks the baseline: stop and send the reason; do not edit
+files by hand. To undo, remove the user `edtech-ops`, `/etc/sudoers.d/60-edtech-ops` and
+`/etc/ssh/sshd_config.d/60-edtech-ops.conf`, then `sshd -t && systemctl reload ssh`, and destroy the key in the panel
+(`ssh_key destroy --server <label>`). A release key pinned by the run stays.
