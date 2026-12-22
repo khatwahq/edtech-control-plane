@@ -182,7 +182,7 @@ export function ActivityBusinessScreen({ tx }: { tx: Tx }) {
     </div>
   );
   return (
-    <HubScreen tx={tx} height={1357} tab="Activity">
+    <HubScreen tx={tx} height={1357} tab="Activity" actions={<></>}>
       <div className="flex flex-col gap-6">
         <ViewSwitch tx={tx} view="business" hint="How the client business is doing. Counts and totals only, never student names." />
         <div className="flex flex-col gap-[5px]">
