@@ -121,6 +121,8 @@ const EXEMPT: Record<string, string> = {
   "line-panel": "DS v3 panel, toast and field border, the design's border (#E1E4EA)",
   "badge-edge": "the neutral badge edge, decoration",
   "blue-tint-edge": "the UAT badge edge, decoration",
+  raised: "a lifted surface (popover, toast): an edge-and-shadow fill, never a text background of its own",
+  bar: "the neutral chart bar, a chart mark with its number written beside it",
   warning: "DS v3 status dot and square only; the words use another colour",
   success: "DS v3 status dot and square only; green text is `positive`",
   "neutral-dot": "DS v3 neutral status dot and square",

@@ -6,7 +6,7 @@ const COLOUR: Record<Status, string> = {
   danger: "bg-danger",
   warning: "bg-warning",
   success: "bg-success",
-  neutral: "bg-neutral-dot",
+  neutral: "bg-track",
 };
 
 export interface FleetServer {

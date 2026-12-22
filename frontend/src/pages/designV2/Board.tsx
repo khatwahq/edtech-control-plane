@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { useT } from "@/i18n";
+
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +38,18 @@ export function BoardSection({ title, note, first, children }: { title: string; 
 }
 
 /** A small caption above a sample (12 px, 500, muted, 10 px gap). */
+/** A mono number or hint: Geist Mono, tabular, always left to right. */
+export function Mono({ children, className }: { children: ReactNode; className?: string }) {
+  return <span dir="ltr" className={cn("inline-block whitespace-nowrap font-mono tabular-nums [unicode-bidi:isolate]", className)}>{children}</span>;
+}
+
+/** An amount of money: "EGP 12,000" in English; in Arabic the number stays mono and Latin, with the unit ج.م after it in the sans face. */
+export function Money({ amount, num, unit, className }: { amount: string; num: string; unit: string; className?: string }) {
+  const { language } = useT();
+  if (language !== "ar") return <Mono className={cn(num, className)}>{`EGP ${amount}`}</Mono>;
+  return <span className={cn("inline-flex items-baseline gap-[5px] whitespace-nowrap", className)}><Mono className={num}>{amount}</Mono><span className={unit}>ج.م</span></span>;
+}
+
 export function Caption({ children }: { children: ReactNode }) {
   return <div className="mb-2.5 text-[12px] font-medium text-t3">{children}</div>;
 }

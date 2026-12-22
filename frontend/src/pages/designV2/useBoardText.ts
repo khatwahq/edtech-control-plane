@@ -7,5 +7,5 @@ import { BOARD_AR } from "@/i18n/designBoards";
  */
 export function useBoardText() {
   const { language } = useT();
-  return (en: string) => (language === "ar" ? BOARD_AR[en] ?? en : en.replace(/ · (control|state)$/, ""));
+  return (en: string) => (language === "ar" ? BOARD_AR[en] ?? en : en.replace(/ · (control|state|rule|section)$/, ""));
 }

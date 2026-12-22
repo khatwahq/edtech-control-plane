@@ -137,6 +137,17 @@
   --color-badge-edge: #E1E4EA;
   /* the switch's off track */
   --color-track: #E4E7EC;
+  /* a neutral chart bar: the series that is not the point of the chart */
+  --color-bar: #C9CED8;
+  /* popovers, toasts and the selected segment: lifted one step above the panel in dark */
+  --color-raised: #FFFFFF;
+  /* the four brand colours as fixed swatches: they do not change with the theme (the Foundations board shows them as they are) */
+  --brand-carbon: #101217;
+  --brand-paper: #F4F5F7;
+  --brand-white: #FFFFFF;
+  --brand-blue: #1476EF;
+  /* the dim behind a dialog (not a --color-*: it is a veil, never a text or boundary colour) */
+  --scrim: rgb(16 18 23 / 0.42);
   --color-warning: #D97706;
   --color-success: #16A34A;
   --color-neutral-dot: #A1A1AA;
@@ -723,6 +734,9 @@ table {
   --color-blue-tint-edge: #1D4478;
   --color-badge-edge: #2A2E38;
   --color-track: #252936;
+  --color-bar: #3B4152;
+  --color-raised: #171A21;
+  --scrim: rgb(0 0 0 / 0.62);
   --color-warning: #FBBF24;
   --color-success: #4ADE80;
   --color-neutral-dot: #6B6B74;
