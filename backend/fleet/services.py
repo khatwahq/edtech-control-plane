@@ -1043,6 +1043,38 @@ def record_deployed(server_id, release_id) -> bool:
     return True
 
 
+def ready_after_verified_deploy(server_id, client_id, deployment_id) -> bool:
+    """``provisioned`` → ``ready``, as the system, after the deploy engine verified a deployment of ``client_id`` to the
+    server (decision 54). Nothing changes unless the server is still ``provisioned``, not archived, has an address and
+    still belongs to that client, and the client is not archived. True when it moved."""
+    with transaction.atomic():
+        clients, server = _lock_with_client(server_id)
+        client = clients.get(server.client_id)
+        if (
+            server.status != Server.Status.PROVISIONED
+            or server.archived_at is not None
+            or not server.address
+            or server.client_id != client_id
+            or client is None
+            or client.status == Client.Status.ARCHIVED
+        ):
+            return False
+        server.status = Server.Status.READY
+        server.version += 1
+        server.save(update_fields=["status", "version", "updated_at"])
+        sources = _settle_sources(clients)  # a server in service now: the business-source rule runs, as on a hand edit
+        _record(
+            "servers.ready_after_deploy",
+            None,
+            audit.SYSTEM,
+            target_type="server",
+            target_id=server.pk,
+            details={"deployment_id": str(deployment_id)},
+        )
+        _record_sources(None, sources)
+    return True
+
+
 # --- server cost (servers.costs) and maintenance (servers.manage) -----------------------------------------------------
 
 

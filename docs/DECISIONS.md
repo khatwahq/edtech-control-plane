@@ -329,6 +329,14 @@ own list; that number is given in brackets. References in the code and docs use 
     running commit. Only the worker may ever write requests (its own uid, 10871), never `web`. The second Owner's
     approval guards against mistakes and one stolen session, not against a compromised panel: the host cannot check
     it. design/panel-self-update.md.
+54. **A provisioned server reports, and a verified deploy makes it `ready`** (the owner's decision of 2026-12-22:
+    everything automatic). (a) The ingest accepts the live report of a `provisioned` server (before: `ready` and
+    `maintenance` only, so a freshly prepared server's first deploy could never be verified). Same token, source address
+    and limits; the monthly report and the business numbers still need a server in service. (b) The deploy engine moves
+    a `provisioned` server to `ready` when a deployment to it is `verified`; no person's action, audited as the system.
+    What follows from `ready` follows as after a hand edit: the outside probe and its alerts, maintenance, the monthly
+    report, and the business-source rule. Accepted: before `ready`, "verified" is the server's own word (token and
+    source address), with no outside probe. SECURITY_AND_PERMISSIONS.md §6.2g.
 55. **Deploys to a live client** (first-live gate; SECURITY_AND_PERMISSIONS.md §4.4 and §6.1 rule 11; PHASES.md,
     "Gate: first live client"). A live deploy needs all of: (a) the client's go-live record (`Client.went_live_at`), which
     only the audited `uat → live` transition writes; that transition is **not built yet**, so today every live deploy is
