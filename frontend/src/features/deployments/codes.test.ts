@@ -166,7 +166,7 @@ describe("the deploy screen's codes cover the backend's", () => {
 
 describe("describeCode", () => {
   it("writes every kind of code in plain words, and never hides an unknown one", () => {
-    expect(describeCode("live_gate_closed")).toMatch(/^Live clients cannot be deployed to yet/);
+    expect(describeCode("live_gate_closed")).toMatch(/^This client is marked live but has no go-live record/);
     expect(describeCode("rolled_back")).toMatch(/rolled back \(exit 20\)/);
     expect(describeCode("registry_login_not_ready")).toBe(
       "The registry refused before anything ran: the registry did not accept the new pull password in time.",
