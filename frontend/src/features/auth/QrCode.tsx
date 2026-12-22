@@ -10,7 +10,8 @@ export function QrCode({ rows, label }: { rows: string[]; label: string }) {
       role="img"
       aria-label={label}
       viewBox={`0 0 ${size} ${size}`}
-      className="mx-auto h-48 w-48 bg-white"
+      /* Literal white: `.dark .bg-white` repaints surfaces, and black modules on a dark surface cannot be scanned. */
+      className="mx-auto h-48 w-48 bg-[#fff]"
       shapeRendering="crispEdges"
     >
       <path d={path} fill="black" />
