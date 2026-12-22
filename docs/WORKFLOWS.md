@@ -110,7 +110,8 @@ dry-run that also runs the read-only gate.
 **Verify** (DATA_MODEL.md §2.3). After `succeeded`, `succeeded_with_warning` and `unchanged` the expected version is the target.
 After `rolled_back` it is the previous version. Detailed health every 30 s for 10 min must report `"status":"ok"` and the
 expected `"version"`. Then the state is `verified` (or `verified_rolled_back`); otherwise `degraded` + a warning alert. A first
-deploy that is `verified` moves the server to `ready`.
+deploy that is `verified` moves the server to `ready` (built as decision 54: any `verified` deployment of a server
+still `provisioned`; a `degraded` or rolled-back one does not).
 
 **Reconcile** (`unknown`: lost connection, worker died, missing result; or `needs_human`). No automatic retry. It does
 **not** depend on a dry-run returning exit 3. Whether a dry-run takes the lock is **unverified**: DEPLOY_SCRIPT.md says the lock

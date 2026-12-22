@@ -179,7 +179,8 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 - `Authorization: Bearer <key_id>.<secret>`; `key_id` is 12 random characters, `secret` 32 random bytes in base64url.
 - The panel looks the row up by `key_id`, compares `SHA-256(secret)` with `hmac.compare_digest`, and checks the row
-  is live and belongs to a server in `ready` or `maintenance`. The report's `server` field must match the row's
+  is live and belongs to a server in `provisioned`, `ready` or `maintenance` (`provisioned` since decision 54; the
+  monthly report still needs `ready` or `maintenance`). The report's `server` field must match the row's
   server, or the report is refused.
 - **Scope:** the token can only `POST` reports for its own server. It opens no session, reads nothing (the answer is
   `204` with no body, or an error code), and no other endpoint accepts it.

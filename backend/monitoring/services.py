@@ -47,7 +47,7 @@ from django.utils import timezone
 
 from audit import services as audit
 from deployments.models import Deployment
-from fleet.models import Server
+from fleet.models import IN_SERVICE, Server
 from fleet.services import maintenance_hours, open_window
 from notifications import services as alerts
 from notifications.models import RANK, Alert, Severity, Subject
@@ -110,6 +110,8 @@ SERVER_KINDS = (
     "clock.skew",
     *rules.KINDS,
 )
+# of those, the ones the probe cycle itself opens; the rest come from the agent's reports
+PROBE_KINDS = (DOWN, TLS_EXPIRY, TLS_NAMES, MAINTENANCE_EXCESS, SILENT, NO_TARGET)
 TARGET_ERRORS = {
     "no_client": "it has no client",
     "no_ip": "its address is not an IP address",
@@ -501,7 +503,11 @@ def _excess_alert(server: Server, now: datetime) -> None:
 
 def _sweep_others(probed_ids: set, now: datetime) -> None:
     """Servers the probe does not watch: renewal alerts for provisioned servers; every alert of this module closed
-    for a server that left (archived, decommissioned, back to an earlier status)."""
+    for a server that left (archived, decommissioned, back to an earlier status). A ``provisioned`` server with a live
+    report token is not one that left: the alerts and rule state its reports produced are kept (decision 54), or each
+    cycle would close what the next report opens again; only the probe's own alerts are closed."""
+    from . import tokens  # local, as in _sweep_tokens
+
     # guard: unscoped-ok: system sweep over servers outside the probe set
     others = Server.objects.select_related("client").exclude(pk__in=probed_ids)
     kinds = list(SERVER_KINDS)
@@ -527,9 +533,15 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
                     health.state, health.since = State.UNKNOWN, now
                 # The rule state goes with the alerts (PR #32 note 7): a server back after weeks starts every rule
                 # afresh, so its first report cannot open critical on a level it held before it left.
-                health.rules = {}
+                reporting = (
+                    current.status == Server.Status.PROVISIONED
+                    and current.archived_at is None
+                    and bool(tokens.live_tokens(current.pk))
+                )
+                if not reporting:
+                    health.rules = {}
                 health.save()
-                for kind in SERVER_KINDS:
+                for kind in PROBE_KINDS if reporting else SERVER_KINDS:
                     if kind != RENEWAL:
                         _clear(kind, current.pk)  # maintenance.excess and the report rules too (PR #30 note 4)
                 _renewal_alert(current, now, muted=False)
@@ -734,10 +746,12 @@ def _rollup_day(day) -> None:
 def report_sender(request, now: datetime, path: str):
     """The live report's steps 1 to 3 for another path of the agent's channel (the monthly report): the same token,
     checked before the body, the same limits on requests without a valid token (counted under ``path``) and the same
-    source-address rule with its critical alert. Returns ``(token, refusal)`` as ``ingest.sender`` does."""
+    source-address rule with its critical alert. Only a server ``ready`` or in ``maintenance`` may use these paths (the
+    live report also takes a ``provisioned`` one; a money report never does). Returns ``(token, refusal)`` as
+    ``ingest.sender`` does."""
     from . import ingest  # ingest imports this module: imported here, when the request comes
 
-    return ingest.sender(request, now, path)
+    return ingest.sender(request, now, path, IN_SERVICE)
 
 
 def report_body_problem(request, max_bytes: int):

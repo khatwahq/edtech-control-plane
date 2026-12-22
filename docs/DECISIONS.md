@@ -276,6 +276,14 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+54. **A provisioned server reports, and a verified deploy makes it `ready`** (the owner's decision of 2026-12-22:
+    everything automatic). (a) The ingest accepts the live report of a `provisioned` server (before: `ready` and
+    `maintenance` only, so a freshly prepared server's first deploy could never be verified). Same token, source address
+    and limits; the monthly report and the business numbers still need a server in service. (b) The deploy engine moves
+    a `provisioned` server to `ready` when a deployment to it is `verified`; no person's action, audited as the system.
+    What follows from `ready` follows as after a hand edit: the outside probe and its alerts, maintenance, the monthly
+    report, and the business-source rule. Accepted: before `ready`, "verified" is the server's own word (token and
+    source address), with no outside probe. SECURITY_AND_PERMISSIONS.md §6.2g.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

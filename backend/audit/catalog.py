@@ -301,6 +301,7 @@ _register(
 # release links (phase 2 PR 2d): ids only, never a tag or a URL
 _register("clients.pin_set", "Client pinned to a release", "release_id", "previous_release_id")
 _register("clients.pin_cleared", "Client's release pin cleared", "previous_release_id")
+_register("servers.ready_after_deploy", "Server moved to ready by a verified deployment", "deployment_id")
 _register("servers.installed_set", "Installed release recorded on a server", "release_id", "previous_release_id")
 _register("servers.installed_cleared", "Server's installed release cleared", "previous_release_id")
 

@@ -3,8 +3,8 @@
 ``POST https://hooks.<cp-domain>/hooks/report/``, in this order:
 
 1. **Authentication, before the body is read**: ``Authorization: Bearer <key_id>.<secret>``; the row by key id, the
-   SHA-256 of the secret compared in constant time; the token live and its server ``ready`` or in ``maintenance``.
-   Any failure answers ``401`` with no body.
+   SHA-256 of the secret compared in constant time; the token live and its server ``provisioned``, ``ready`` or in
+   ``maintenance`` (the monthly report: ``ready`` or ``maintenance`` only). Any failure answers ``401`` with no body.
 2. **Limits on requests without a valid token only** (PR #31 note 1): at most 600 such requests a minute on the path
    (``429 busy``), and failures counted per source address: 20 in 10 minutes block that address on this path for an
    hour (``429``); a report with a valid token is never blocked by that rule (PR #29 note 4). 100 failures in an
@@ -22,7 +22,8 @@
 7. **Storage**: the sample, the hour's route statistics, the reported backup runs, and, from the client's business
    source server only, the day's business numbers (``business.record``, O5; never in the sample or ``ServerHealth``).
    Live reports alone update ``ServerHealth`` (the last report time, the values the pages show) and the ingest alerts;
-   a late report never does.
+   a late report never does. A ``provisioned`` server's report is stored and the rules run, but its business numbers
+   are not kept, and no report ever changes a server's status (decision 54).
 
 The answer is ``204`` with no body, or an error status with ``{"code": ...}`` (``401`` has no body at all). Nothing of a
 request is logged or audited: the token is never written anywhere.
@@ -44,7 +45,7 @@ from django.utils import timezone
 from audit import services as audit
 from core.net import client_ip
 from core.security import constant_time_equals
-from fleet.models import Server
+from fleet.models import IN_SERVICE, Server
 from fleet.services import open_window
 from notifications import services as alerts
 from notifications.models import Severity, Subject
@@ -62,7 +63,7 @@ LATE_PER_MINUTE = 10
 LATE_MAX_AGE = 3600  # seconds
 SKEW_WARNING, SKEW_REFUSE, SKEW_REPORTS = 120, 600, 3
 REFUSED_ALERT, IGNORED_ALERT = 10, 5
-ACCEPTED = (Server.Status.READY, Server.Status.MAINTENANCE)
+ACCEPTED = tokens.IN_SERVICE  # provisioned too: the first deploy is verified from these reports (decision 54)
 
 AGENT_REFUSED, AGENT_IGNORED, AGENT_RESET = "agent.refused", "agent.ignored", "agent.reset"
 CLOCK_SKEW = "clock.skew"
@@ -111,11 +112,13 @@ def receive(request) -> Answer:
         return _accept(token.pk, server, report, now)
 
 
-def sender(request, now: datetime, path: str = "ingest") -> tuple[ReportToken | None, Answer | None]:
+def sender(
+    request, now: datetime, path: str = "ingest", accepted: tuple = ACCEPTED
+) -> tuple[ReportToken | None, Answer | None]:
     """Steps 1 to 3, shared by every path of the agent's channel (``path`` keeps each path's counters apart; the
     monthly report, design/finance.md §2.1, uses ``"monthly"``): the token before the body, the limits on requests
     without a valid one, and the source address. Returns the token (None when the request has no valid token of a
-    server in service) and the refusal, or None when the request may go on to its body."""
+    server in an ``accepted`` status) and the refusal, or None when the request may go on to its body."""
     ip = client_ip(request) or ""
     # A valid token is checked first and limited per server only (one live report per 50 s, in _accept): the total
     # limit and the per-address block apply only to requests without one (decided 2026-12-06, PR #31 note 1).
@@ -125,7 +128,7 @@ def sender(request, now: datetime, path: str = "ingest") -> tuple[ReportToken | 
             return None, Answer(429, "busy")
         return None, _failure(ip, now, path)
     server = token.server
-    if server.archived_at is not None or server.status not in ACCEPTED:
+    if server.archived_at is not None or server.status not in accepted:
         return None, Answer(401)  # a real token of a server out of service: not a guess, not counted
     if not _same_ip(ip, server.address):
         _wrong_source(server, now)
@@ -362,7 +365,9 @@ def _store(server: Server, report: dict, sampled_at: datetime, now: datetime) ->
                 "reported_at": now,
             },
         )
-    business.record(server, report, sampled_at)  # the business source's values only, last (its own row lock)
+    # Only a server in service counts: before ``ready`` it may hold test data, and these numbers feed invoices.
+    if server.status in IN_SERVICE:
+        business.record(server, report, sampled_at)  # the business source's values only, last (its own row lock)
 
 
 def _current(report: dict, now: datetime) -> dict:
