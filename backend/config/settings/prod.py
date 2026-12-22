@@ -100,6 +100,9 @@ if _contabo_held and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
 # task carries it). The ssh-worker and the signer refuse its credential above; the default worker here.
 if os.environ.get("AI_REVIEWER_ADMIN_KEY") and PANEL_SERVICE == "worker":
     raise ImproperlyConfigured("only web may have: AI_REVIEWER_ADMIN_KEY")
+# decision 50: the Cloudflare API token is the default worker's alone
+if os.environ.get("CLOUDFLARE_API_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
+    raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: CLOUDFLARE_API_TOKEN")
 if os.environ.get("REGISTRY_MIRROR_HTPASSWD_HASH") and not SSH_WORKER:
     raise ImproperlyConfigured("REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker (SSH_KEK set) only")
 if SSH_WORKER:

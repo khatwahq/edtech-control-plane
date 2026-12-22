@@ -530,6 +530,7 @@ APPS = {
     "onboarding",
     "envbackup",
     "aireviewer",
+    "cloudflare",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
@@ -979,6 +980,7 @@ NETWORK_MODULES_ALLOWED = frozenset(
         "releases/mirror.py",
         "monitoring/contabo.py",
         "aireviewer/client.py",
+        "cloudflare/api.py",
     }
 )
 # The outbound hosts of releases.mirror, exactly (decision 34, D6, with decision 18's GitHub API); a test keeps the
@@ -998,7 +1000,7 @@ _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "url
 
 _NETWORK_HOMES = (
     "releases.github, notifications.telegram, monitoring.probes, monitoring.contabo, remote.transport, "
-    "remote.zot, releases.mirror and aireviewer.client"
+    "remote.zot, releases.mirror, aireviewer.client and cloudflare.api"
 )
 
 

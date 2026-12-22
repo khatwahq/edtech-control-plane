@@ -802,6 +802,17 @@ _register(
     "number", "alert_id", "dismissal_id", "returns_on",
 )  # fmt: skip
 
+# --- a client's domain on Cloudflare (decision 50) -------------------------------------------------------------------
+
+_register("domain.requested", "Cloudflare step requested", "client_id", "domain", "step")
+_register("domain.zone_added", "Domain added to (or found on) Cloudflare", "client_id", "domain", "created")
+_register(
+    "domain.record_written", "DNS record written", "client_id", "domain", "record", "record_type", "proxied", "change"
+)
+_register("domain.ssl_strict", "SSL mode set to Full (strict)", "client_id", "domain")
+_register("domain.real_ip_confirmed", "Server's real-IP setup confirmed", "client_id", "domain", "server_id")
+_register("domain.failed", "Cloudflare step failed", "client_id", "domain", "step", "error")
+
 # --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
 # Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
 _register("onboarding.started", "Onboarding wizard started for a client", "client_id")
