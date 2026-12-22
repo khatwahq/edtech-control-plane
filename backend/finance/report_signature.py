@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 PREFIX = b"edtech-monthly/1\n"
 SALES_PREFIX = b"edtech-sales/1\n"  # the platform's sales events: the same key, its own domain separation
+SALES_TOTALS_PREFIX = b"edtech-sales-totals/1\n"  # its signed monthly totals (finance.sales_totals)
 PUBLIC_BYTES = 32
 SIGNATURE_BYTES = 64
 _B64URL = re.compile(r"^[A-Za-z0-9_-]*$")

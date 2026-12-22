@@ -150,7 +150,7 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 - Unauthenticated endpoints, the complete list (amended in phase 1 PR 2, owner-confirmed 2026-12-02): login (password
   step), TOTP verify (including a recovery code), TOTP enrolment (needs the enrolment session from the password step at
   first sign-in, or from an enrolment link), the CSRF cookie, the password-reset link (request and confirm), the
-  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), `/hooks/monthly/` (the same token and source rule, then an Ed25519 signature by the server's trusted report key; design/finance.md §2, PR F2), `/hooks/sales/` (as `/hooks/monthly/`; off by default, §6.2zf), the control plane's own health
+  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), `/hooks/monthly/` (the same token and source rule, then an Ed25519 signature by the server's trusted report key; design/finance.md §2, PR F2), `/hooks/sales/` (as `/hooks/monthly/`; off by default, §6.2zf), `/hooks/sales-totals/` (the same; §6.2zg), the control plane's own health
   (`{"status":"ok"}`). The registry has its own auth (§4.3). Each one is on the endpoint guard's allowlist with its
   reason (`backend/tests/guards/runtime_checks.py`); the guard also fails on any other route whose permissions are not
   the standard deny-by-default set. Links are single-use and short-lived, compared in constant time, rate-limited,
@@ -1769,6 +1769,22 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
 - **Audit** (never an amount): `finance.sales_key_refused`, `finance.sales_candidate_kept`. Accepted events are their
   own log.
 - Inbound only: no new outbound destination (decision 18).
+
+### 6.2zg Sales totals and reconciliation (`edtech-sales-totals/1`; `finance/sales_totals.py`, `sales_reconciliation.py`)
+
+| action | who | checks |
+|---|---|---|
+| send a month's totals (`POST https://<HOOKS_DOMAIN>/hooks/sales-totals/`) | the server's agent: its report token, from its registered address | as §6.2zf (the same switch, token, source, key and writing-server rule), with 30 requests per server an hour, ≤ 16 KB, Ed25519 over `edtech-sales-totals/1\n` + payload; strict schema (totals and counts, no order reference, no personal data); the current Cairo month or up to 13 back |
+| read the comparison (`GET /api/finance/sales-reconciliation/?client=`) | `sales.view`, through `for_user`; amounts also need `clients.business_metrics` | read only; no other method |
+
+- A report is an append-only snapshot (database triggers). The same bytes or an older `generated_at` change nothing; the
+  same `generated_at` with other bytes is `409 conflict`, a critical alert and an audit event, and the first stays.
+- Compared per currency: the panel's stored `paid` and `reversed` events with `seq <= through_seq` and `occurred_at` in
+  the Cairo month, against the report's. While the panel holds less than `through_seq` the month is pending (alert after
+  an hour, beat every 5 minutes). Alerts also when the platform's own checks of paid orders against events are above
+  zero, and when its oldest undelivered event is older than 15 minutes. Approved-order totals are shown, not alerted on
+  (a reversal in a later month makes them differ from the events). Nothing is corrected. No amount in an alert, an audit
+  event or a log line.
 
 ### 6.3 Default roles at first install (4)
 

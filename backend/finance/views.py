@@ -45,7 +45,7 @@ from rest_framework.views import APIView
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import conflicts, monthly, report_keys, sales, services
+from . import conflicts, monthly, report_keys, sales, sales_reconciliation, sales_totals, services
 from .exceptions import StaleVersion
 from .models import (
     KEY_READERS,
@@ -62,6 +62,7 @@ from .models import (
     ReportSigningKey,
     SalesEvent,
     SalesEventCandidate,
+    SalesTotalsReport,
     version_end,
 )
 from .serializers import (
@@ -621,6 +622,15 @@ def sales_events(request):
     return JsonResponse({"code": answer.code}, status=answer.status)
 
 
+@csrf_exempt  # no session, no cookie: the agent's report token is the only credential (edtech-sales-totals/1)
+@require_POST
+def sales_totals_report(request):
+    answer = sales_totals.receive(request)
+    if answer.status in (204, 401):
+        return HttpResponse(status=answer.status)
+    return JsonResponse({"code": answer.code}, status=answer.status)
+
+
 # --- the platform's signed sales events: read only (the receiver is finance.sales) ----------------------------------
 
 
@@ -680,5 +690,36 @@ class SalesEventListView(APIView):
                     {**_sales_data(row, amounts), "clash": row.clash, "kept_seq": row.kept.seq if row.kept else None}
                     for row in conflicts_.select_related("kept").order_by("-seq", "-received_at")[:50]
                 ],
+            }
+        )
+
+
+class SalesReconciliationView(APIView):
+    """``GET /api/finance/sales-reconciliation/?client=<id>[&period=YYYY-MM]``: per Cairo month and currency, the stored
+    events against the platform's signed totals and approved orders (``finance.sales_reconciliation``), newest month
+    first. Counts with ``sales.view``; amounts also need ``clients.business_metrics``. Read only."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _HoldsSalesView()]
+
+    def get(self, request):
+        client = _uuid_param(request, "client")
+        if client is None:
+            raise ValidationError({"client": ["Give a client id."]})
+        rows = SalesTotalsReport.objects.for_user(request.user, SALES_VIEW).filter(client_id=client)
+        period = request.query_params.get("period")
+        if period is not None:
+            start = sales_totals.period_start(period)
+            if start is None:
+                raise ValidationError({"period": ["Give a month as YYYY-MM."]})
+            rows = rows.filter(period=start)
+        amounts = BUSINESS in rbac.effective_permissions(request.user)
+        current = rows.order_by("-period", "-received_at", "-generated_at").distinct("period")[:14]
+        return Response(
+            {
+                "amounts": "shown" if amounts else "hidden",
+                "results": [sales_reconciliation.data(report, amounts) for report in current],
             }
         )
