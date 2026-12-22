@@ -337,12 +337,12 @@ def test_a_run_the_host_never_answers_needs_a_person(clock, first, second, folde
     assert inbox(folders) == {} and Alert.objects.get(kind=worker.FAILED).severity == "critical"
 
 
-@pytest.mark.parametrize("who", ["approver", "requester"])
+@pytest.mark.parametrize("who", ["approver", "requester", "requester_session"])
 def test_the_hand_over_reads_the_people_and_their_sessions_again(clock, first, second, folders, who):
     row = requested(first, clock, folders)
     approve(second, clock, row)
     gone = second if who == "approver" else first
-    if who == "approver":
+    if who != "requester":
         UserSession.objects.filter(user=gone.user).update(revoked_at=timezone.now())
     else:
         type(gone.user).objects.filter(pk=gone.user.pk).update(is_active=False)

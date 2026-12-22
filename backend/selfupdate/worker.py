@@ -88,19 +88,21 @@ def _finish_preview(pk, result: str, **fields) -> None:
 def _still_approved(row: UpdateRequest) -> bool:
     """Read again at the hand-over, like the ssh-worker's claim of a live deploy: the people are still Owners and the
     sessions they acted in are still live."""
-    people = [(row.requested_by, row.requester_session_id)]
+    if not accounts.session_is_live(row.requester_session_id, row.requested_by_id):
+        return False
+    people = [row.requested_by]
     if row.rule == UpdateRequest.Rule.SECOND_PERSON:
         if row.approved_by is None or row.approved_by_id == row.requested_by_id:
             return False
-        people.append((row.approved_by, row.approver_session_id))
+        people.append(row.approved_by)
         if not accounts.session_is_live(row.approver_session_id, row.approved_by_id):
             return False
     else:
-        if not row.alone_reason or not accounts.session_is_live(row.requester_session_id, row.requested_by_id):
+        if not row.alone_reason:
             return False
         if row.rule == UpdateRequest.Rule.SINGLE_HOLDER and services.another_owner(row.requested_by):
             return False  # someone can approve since: ask again
-    return all(services.can_approve(person) for person, _session in people)
+    return all(services.can_approve(person) for person in people)
 
 
 def _dispatch(pk) -> None:
