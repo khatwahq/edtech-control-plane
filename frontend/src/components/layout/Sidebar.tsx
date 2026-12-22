@@ -1,4 +1,5 @@
 import { Search, Settings } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -17,11 +18,13 @@ import { UserMenu } from "./UserMenu";
  * The sidebar: it has no fill (it sits on the app background), 232 px wide. The brand, the search pill, the entries by
  * group, then Settings and the signed-in user at the bottom. The same content fills the drawer on a narrow screen.
  */
-export function SidebarContent({ me, groups = NAV_GROUPS, counts, onSearch, onNavigate }: {
+export function SidebarContent({ me, groups = NAV_GROUPS, counts, extras, onSearch, onNavigate }: {
   me: Me;
   groups?: NavGroup[];
   /** A count beside an entry, by its path (My follow-ups: my due and overdue follow-ups). */
   counts?: Record<string, { value: number; label: string }>;
+  /** More under an entry, by its path (Leads: its sub-lists with their counts). */
+  extras?: Record<string, ReactNode>;
   onSearch: () => void;
   /** After a link is followed (closes the drawer). */
   onNavigate?: () => void;
@@ -52,7 +55,12 @@ export function SidebarContent({ me, groups = NAV_GROUPS, counts, onSearch, onNa
         {visibleGroups.map((group) => (
           <section key={group.id} aria-labelledby={`nav-group-${group.id}`} className="flex flex-col gap-px">
             <h2 id={`nav-group-${group.id}`} className="px-2.5 pb-1.5 pt-[18px] text-chip font-medium text-t3-canvas">{t(group.labelKey)}</h2>
-            {group.items.map((item) => <SidebarItem key={item.to} item={item} count={counts?.[item.to]} onNavigate={onNavigate} />)}
+            {group.items.map((item) => (
+              <Fragment key={item.to}>
+                <SidebarItem item={item} count={counts?.[item.to]} onNavigate={onNavigate} />
+                {extras?.[item.to]}
+              </Fragment>
+            ))}
           </section>
         ))}
         {firstSettingsPage ? (

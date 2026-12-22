@@ -525,3 +525,41 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
   - C8 waits for the lawyer's check (Q9) before it runs on real data.
   - The digest part of C5 waits for the channel decision.
 
+## 12. Lead lists, archive, delete, duplicates and rotation (PR C-A; owner answers of 16 Dec 13:43)
+
+The owner overrode §1's "skip" calls: the Deal CRM's sub-lists and actions are built, each action behind its own permission.
+
+**Sub-lists** (one counts call, `GET /api/crm/prospects/lists/`; the list is `GET /api/crm/prospects/?list=`): All, Fresh, Cold,
+Mine, Rotated, Archived, Duplicate, Deleted, as the Deal CRM defines them (CRM_PORT_MAP §1). All, Fresh, Cold, Mine and Rotated
+are the work lists: open leads that are not archived, deleted or waiting in a duplicate case. Fresh or cold is a plain field
+(`Prospect.kind`, default fresh, set on the form), not computed. Archived and Deleted show every stage. Duplicate is the
+cases' own page. A list the caller may not open has a `null` count and no sidebar entry.
+
+**Actions**, each its own catalog key with no default for any role (the owner assigns them; the system Owner role holds every
+key, as always): `crm.archive` (archive and unarchive), `crm.delete`, `crm.restore`, `crm.view_deleted`, `crm.view_rotated`
+(these five allow `own`: the leads assigned to the holder), `crm.purge`, `crm.duplicates`, `crm.rotation_settings` (`all`
+only). Single or bulk (at most 50, with each lead's `version`), all or nothing; the permission is checked before the body.
+
+- **Archive**: out of the work lists, still readable, read-only; its open follow-ups are cancelled (as a lost lead's are).
+- **Delete** is soft, into Deleted, restorable; a converted lead is never deleted. **Restore** brings it back as it was.
+- **Purge** deletes a deleted lead for good with its timeline, follow-ups and rotation history: the caller types `purge`, it is
+  audited (ids and counts). The activity trigger (migration 0009) lets a timeline go only for a deleted lead marked
+  `purge_started_at` in the same transaction. No job, rule or timer ever deletes data.
+- A deleted, archived or duplicate lead is read-only: 409 `prospect_deleted`, `prospect_archived`, `prospect_duplicate`.
+- Audit: `crm.prospect_archived`, `_unarchived`, `_deleted`, `_restored`, `_purged`, `crm.prospects_rotated`,
+  `crm.rotation_settings_changed`, `crm.duplicates_found`, `crm.duplicate_resolved`: ids, counts and flags, never a contact.
+
+**Duplicates** (`/api/crm/duplicates/`, `crm.duplicates`): leads sharing a phone number (E.164 through the keyed digest, phone or
+WhatsApp field) form one open case per number (a database constraint); the oldest lead is the primary, the others wait in the
+case, read-only. A scan opens them (the create and edit rules already refuse a contact another lead holds). Decisions: keep
+separate, merge (the chosen lead stays, the others go to Deleted, restorable: no hard delete), reassign (all to one person, with
+the `crm.assign` rules), delete (the chosen leads to Deleted). A decided group is not opened again unless a new lead joins it.
+
+**Rotation** (`/api/crm/rotation/`, `crm.rotation_settings`; OFF by default): the Deal CRM's rule. The team is every active staff
+user holding `crm.view` and `crm.manage` (a lead can only go to someone who may see it). A fresh, open lead assigned for longer
+than N minutes (5 to 10080) with no action logged by a person since moves to the next seller, round robin by account id,
+skipping those who already had it since its last manual assignment. History is kept (`RotationEntry`); the lead is marked
+rotated; a manual assignment clears the mark; the previous seller's open follow-ups move with it. Leads assigned before this
+feature have no `assigned_at` and are never rotated. It runs from beat every minute (`crm.tasks.rotate_untouched`), reading
+through the first Owner's scope so every query stays scoped.
+

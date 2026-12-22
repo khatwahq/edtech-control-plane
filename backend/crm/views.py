@@ -55,7 +55,7 @@ from core.querysets import ALL
 from fleet.models import CLIENT_READERS
 from rbac import services as rbac
 
-from . import pipeline, services
+from . import duplicates, lists, pipeline, rotation, services
 from . import serializers as s
 from .exceptions import StaleVersion
 from .models import (
@@ -71,6 +71,7 @@ from .models import (
     UPCOMING,
     WON,
     ActivityKind,
+    DuplicateCase,
     FollowUp,
     LostReason,
     Prospect,
@@ -93,6 +94,10 @@ SORTS = {
     "-name": (F("name").desc(),),
     "last_activity_at": (F("last_activity_at").asc(nulls_last=True),),
     "-last_activity_at": (F("last_activity_at").desc(nulls_last=True),),
+    "archived_at": (F("archived_at").asc(nulls_last=True),),
+    "-archived_at": (F("archived_at").desc(nulls_last=True),),
+    "deleted_at": (F("deleted_at").asc(nulls_last=True),),
+    "-deleted_at": (F("deleted_at").desc(nulls_last=True),),
     # the next open follow-up's due date and time (``with_next_followup``); a prospect with none sorts last
     "next_follow_up": (F("next_due_on").asc(nulls_last=True), F("next_due_time").asc(nulls_first=True)),
     "-next_follow_up": (F("next_due_on").desc(nulls_last=True), F("next_due_time").desc(nulls_last=True)),
@@ -124,8 +129,32 @@ def _valid(serializer_class, request, *, partial: bool = False) -> dict:
 
 
 def visible(user):
-    return Prospect.objects.for_user(user, reader_key(user)).select_related(
-        "assignee", "created_by", "converted_client"
+    """The leads the caller's CRM reader permission reaches, DELETED ones left out (they are seen only with
+    ``crm.view_deleted``, in the Deleted list: ``deleted_leads``). Archived and duplicate leads are in it
+    (read-only)."""
+    return (
+        Prospect.objects.for_user(user, reader_key(user))
+        .filter(deleted_at__isnull=True)
+        .select_related("assignee", "created_by", "converted_client", "archived_by", "deleted_by")
+    )
+
+
+def deleted_leads(user):
+    """The Deleted list: ``crm.view_deleted``, at its own scope."""
+    return (
+        Prospect.objects.for_user(user, "crm.view_deleted")
+        .filter(deleted_at__isnull=False)
+        .select_related("assignee", "created_by", "converted_client", "archived_by", "deleted_by")
+    )
+
+
+def rotated_leads(user):
+    """The Rotated list: ``crm.view_rotated``, at its own scope; open leads in the work lists the rotation moved."""
+    return (
+        Prospect.objects.for_user(user, "crm.view_rotated")
+        .live()
+        .filter(is_rotated=True)
+        .select_related("assignee", "created_by", "converted_client", "archived_by", "deleted_by")
     )
 
 
@@ -175,6 +204,8 @@ class _ProspectView(APIView):
 
     def _prospect(self, request, pk) -> Prospect:
         prospect = visible(request.user).filter(pk=pk).first()
+        if prospect is None and request.method in SAFE_METHODS:  # a deleted lead is readable with crm.view_deleted
+            prospect = deleted_leads(request.user).filter(pk=pk).first()
         if prospect is None:
             raise NotFound
         return prospect
@@ -246,6 +277,29 @@ def _date(name: str, value: str) -> date:
         raise ValidationError({name: ["A date, YYYY-MM-DD."]}) from None
 
 
+LISTS = ("all", "fresh", "cold", "mine", "rotated", "archived", "deleted")  # "duplicate" is the cases' own page
+
+
+def list_base(user, which: str):
+    """The leads of one sub-list (PR C-A, §12), as the Deal CRM defines them, adapted: All, Fresh, Cold and Mine are the
+    work lists (not archived, deleted or in a duplicate case); Rotated needs ``crm.view_rotated``, Deleted
+    ``crm.view_deleted``; Archived is every lead the caller's reader permission reaches that is archived."""
+    if which not in LISTS:
+        raise ValidationError({"list": [f"One of {', '.join(LISTS)}."]})
+    if which == "rotated":
+        if "crm.view_rotated" not in rbac.effective_permissions(user):
+            raise PermissionDenied
+        return rotated_leads(user)
+    if which == "deleted":
+        if "crm.view_deleted" not in rbac.effective_permissions(user):
+            raise PermissionDenied
+        return deleted_leads(user)
+    if which == "archived":
+        return visible(user).filter(archived_at__isnull=False)
+    base = visible(user).live()
+    return base.filter(assignee=user) if which == "mine" else base
+
+
 class ProspectListView(_ProspectView):
     @classmethod
     def narrow(cls, request, prospects):
@@ -269,15 +323,20 @@ class ProspectListView(_ProspectView):
 
     def get(self, request):
         params = request.query_params
-        prospects = self.narrow(request, visible(request.user))
+        which = params.get("list", "all")
+        prospects = self.narrow(request, list_base(request.user, which))
+        if which in ("fresh", "cold"):
+            prospects = prospects.filter(kind=which)
         if stage := params.get("stage"):
             prospects = prospects.filter(stage_id=stage)
+        elif which in ("archived", "deleted"):
+            pass  # these lists show every stage
         elif params.get("include_closed") != "true" and not params.get("lost_reason"):
             prospects = prospects.exclude(stage_id__in=[WON, LOST])  # §6: lost and converted have their own pills
         now = timezone.now()
         if wanted := params.get("next"):
             prospects = _next_status(prospects, wanted, now)
-        sort = params.get("sort", "-created_at")
+        sort = params.get("sort") or ("-deleted_at" if which == "deleted" else "-created_at")
         if sort not in SORTS:
             raise ValidationError({"sort": [f"One of {', '.join(SORTS)}."]})
         prospects = with_next_followup(prospects).order_by(*SORTS[sort], "id")
@@ -325,7 +384,7 @@ class ProspectCountsView(_ProspectView):
     drawer's next follow-up status applies to the counts too, as it does to each column's cards."""
 
     def get(self, request):
-        rows = ProspectListView.narrow(request, visible(request.user)).order_by()
+        rows = ProspectListView.narrow(request, visible(request.user).live()).order_by()
         if request.query_params.get("board") == "true" and (wanted := request.query_params.get("next")):
             rows = _next_status(rows, wanted, timezone.now())
         by_stage = dict(rows.values_list("stage_id").annotate(n=Count("id")).values_list("stage_id", "n"))
@@ -724,7 +783,7 @@ class ProspectFollowUpsView(_ProspectView):
 
     def get(self, request, pk):
         prospect = self._prospect(request, pk)
-        rows = visible_followups(request.user).filter(prospect=prospect)
+        rows = visible_followups(request.user, deleted=True).filter(prospect=prospect)
         closed = rows.exclude(done_at__isnull=True, cancelled_at__isnull=True).order_by("-updated_at", "-id")
         ordered = [*rows.open(), *closed]
         return _no_store(Response({"results": _followups(ordered, request)}))
@@ -906,3 +965,198 @@ class FollowUpRescheduleView(_FollowUpWrite):
                 request=request._request,
             ),
         )
+
+
+# --- PR C-A: sub-list counts, the lists' actions, duplicate cases, the rotation settings (§12)
+# ----------------------------
+
+
+def _can(user, key: str) -> bool:
+    return key in rbac.effective_permissions(user)
+
+
+class ProspectListsView(_ProspectView):
+    """The sidebar's counts in ONE call: All, Fresh, Cold, Mine, Rotated, Archived, Duplicate and Deleted, each the
+    size of
+    the list it opens (the open leads of the work lists; every stage for Archived and Deleted; the open cases for
+    Duplicate). A list the caller may not open is ``null``, so the sidebar leaves it out. Never a search or a filter."""
+
+    def get(self, request):
+        user = request.user
+        work = visible(user).live().order_by()
+        open_work = work.exclude(stage_id__in=[WON, LOST])
+        counts = open_work.aggregate(
+            all=Count("id"),
+            fresh=Count("id", filter=Q(kind="fresh")),
+            cold=Count("id", filter=Q(kind="cold")),
+            mine=Count("id", filter=Q(assignee=user)),
+        )
+        counts["archived"] = visible(user).filter(archived_at__isnull=False).order_by().count()
+        counts["rotated"] = (
+            rotated_leads(user).exclude(stage_id__in=[WON, LOST]).order_by().count()
+            if _can(user, "crm.view_rotated")
+            else None
+        )
+        counts["deleted"] = deleted_leads(user).order_by().count() if _can(user, "crm.view_deleted") else None
+        counts["duplicate"] = (
+            duplicates.cases(user).filter(status="open").count() if _can(user, "crm.duplicates") else None
+        )
+        return _no_store(Response(counts))
+
+
+class _ListAction(APIView):
+    """One action of the lead lists on up to 50 explicitly named leads, all or nothing. The permission is checked before
+    the body is read (403 first); a lead the caller's scope for it does not reach answers 404 for the whole request."""
+
+    permission_key = ""
+    serializer_class = s.BulkActionSerializer
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(self.permission_key)]
+
+    def items(self, request) -> tuple[dict, list[tuple]]:
+        data = _valid(self.serializer_class, request)
+        items = [(item["id"], item.get("version")) for item in data["items"]]
+        wanted = {pk for pk, _ in items}
+        if Prospect.objects.for_user(request.user, self.permission_key).filter(pk__in=wanted).count() != len(wanted):
+            raise NotFound
+        return data, items
+
+
+class ProspectArchiveView(_ListAction):
+    permission_key = "crm.archive"
+
+    def post(self, request):
+        _, items = self.items(request)
+        rows = lists.archive(request.user, items, request=request._request)
+        return _no_store(Response({"archived": len(rows)}))
+
+
+class ProspectUnarchiveView(_ListAction):
+    permission_key = "crm.archive"
+
+    def post(self, request):
+        _, items = self.items(request)
+        rows = lists.unarchive(request.user, items, request=request._request)
+        return _no_store(Response({"unarchived": len(rows)}))
+
+
+class ProspectDeleteView(_ListAction):
+    permission_key = "crm.delete"
+
+    def post(self, request):
+        _, items = self.items(request)
+        rows = lists.delete(request.user, items, request=request._request)
+        return _no_store(Response({"deleted": len(rows)}))
+
+
+class ProspectRestoreView(_ListAction):
+    permission_key = "crm.restore"
+
+    def post(self, request):
+        _, items = self.items(request)
+        rows = lists.restore(request.user, items, request=request._request)
+        return _no_store(Response({"restored": len(rows)}))
+
+
+class ProspectPurgeView(_ListAction):
+    permission_key = "crm.purge"
+    serializer_class = s.PurgeSerializer
+
+    def post(self, request):
+        data, items = self.items(request)
+        count = lists.purge(request.user, items, confirm=data["confirm"], request=request._request)
+        return _no_store(Response({"purged": count}))
+
+
+def _case_row(user, case: DuplicateCase) -> dict:
+    leads = duplicates.leads_of(user, case).select_related("assignee").order_by("created_at", "id")
+    return {
+        "id": str(case.pk),
+        "status": case.status,
+        "version": case.version,
+        "created_at": case.created_at,
+        "resolved_at": case.resolved_at,
+        "primary_id": str(case.primary_id) if case.primary_id else None,
+        "leads": [
+            {
+                "id": str(lead.pk),
+                "name": lead.name,
+                "brand_name": lead.brand_name,
+                "subject": lead.subject,
+                "stage": lead.stage_id,
+                "assignee_name": lead.assignee.name if lead.assignee_id else None,
+                "created_at": lead.created_at,
+                "is_primary": lead.pk == case.primary_id,
+            }
+            for lead in leads
+        ],
+    }
+
+
+class _DuplicatesView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny("crm.duplicates")]
+
+
+class DuplicateCasesView(_DuplicatesView):
+    """The duplicate cases (open by default; ``?status=`` another), each with its leads: name, brand, subject, stage and
+    assignee, never a contact."""
+
+    def get(self, request):
+        wanted = request.query_params.get("status", "open")
+        if wanted not in DuplicateCase.Status.values:
+            raise ValidationError({"status": [f"One of {', '.join(DuplicateCase.Status.values)}."]})
+        paginator = Pages()
+        page = paginator.paginate_queryset(duplicates.cases(request.user).filter(status=wanted), request, view=self)
+        return _no_store(paginator.get_paginated_response([_case_row(request.user, case) for case in page]))
+
+
+class DuplicateScanView(_DuplicatesView):
+    def post(self, request):
+        return _no_store(Response(duplicates.scan(request.user, request=request._request)))
+
+
+class DuplicateResolveView(_DuplicatesView):
+    def post(self, request, pk):
+        data = _valid(s.ResolveSerializer, request)
+        case = duplicates.resolve(
+            request.user,
+            pk,
+            resolution=data["resolution"],
+            version=data.get("version"),
+            primary_id=data.get("primary_id"),
+            lead_ids=data.get("lead_ids", ()),
+            assignee_id=data.get("assignee"),
+            request=request._request,
+        )
+        return _no_store(Response({"id": str(case.pk), "status": case.status}))
+
+
+class RotationSettingsView(APIView):
+    """The rotation's switch and minutes (``crm.rotation_settings``): OFF by default."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny("crm.rotation_settings")]
+
+    @staticmethod
+    def _body(row) -> dict:
+        return {
+            "rotation_enabled": row.rotation_enabled,
+            "rotation_minutes": row.rotation_minutes,
+            "version": row.version,
+        }
+
+    def get(self, request):
+        return _no_store(Response(self._body(rotation.read_settings(request.user))))
+
+    def patch(self, request):
+        data = _valid(s.RotationSettingsSerializer, request)
+        row = rotation.update_settings(
+            request.user,
+            enabled=data["rotation_enabled"],
+            minutes=data["rotation_minutes"],
+            version=data.get("version"),
+            request=request._request,
+        )
+        return _no_store(Response(self._body(row)))

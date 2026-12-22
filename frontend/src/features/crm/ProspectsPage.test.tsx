@@ -407,7 +407,7 @@ describe("Leads list: New lead", () => {
     expect(dialog.queryByRole("combobox", { name: "Assignee" })).toBeNull(); // no crm.assign: the creator
     await user.click(dialog.getByRole("button", { name: "Add lead" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/crm/leads/p1"));
-    expect(bodies).toEqual([{ name: "Sample Prospect 2", brand_name: "Sample Classes", phone: PHONE }]);
+    expect(bodies).toEqual([{ name: "Sample Prospect 2", brand_name: "Sample Classes", phone: PHONE, kind: "fresh" }]);
     expect(urlsOf(fetch)).not.toContain("1000000001");
   });
 

@@ -682,6 +682,17 @@ _register("crm.followup_cancelled", "Follow-up cancelled (automatic: the lead wa
 _register("crm.stage_saved", "Pipeline stage added or edited", "slug", "fields", "created")
 _register("crm.lost_reason_saved", "Lost reason added or edited", "slug", "fields", "created")
 _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "created")
+# PR C-A: the lead lists' actions (§12): ids, counts and flags only. ``bulk`` when more than one lead was named.
+_register("crm.prospect_archived", "Lead archived", "bulk", "followups_cancelled")
+_register("crm.prospect_unarchived", "Lead unarchived", "bulk")
+_register("crm.prospect_deleted", "Lead deleted (moved to Deleted, restorable)", "bulk", "followups_cancelled", "via")
+_register("crm.prospect_restored", "Deleted lead restored", "bulk")
+_register("crm.prospect_purged", "Deleted lead permanently deleted", "bulk", "activities", "followups")
+_register("crm.prospects_rotated", "Untouched fresh lead moved to the next seller (automatic)", "from_assignee_id",
+          "to_assignee_id")  # fmt: skip
+_register("crm.rotation_settings_changed", "Lead rotation switch or minutes changed", "enabled", "minutes")
+_register("crm.duplicates_found", "Duplicate cases opened by a scan", "cases", "leads")
+_register("crm.duplicate_resolved", "Duplicate case decided", "resolution", "leads", "primary_id")
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
 # (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).

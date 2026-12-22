@@ -11,7 +11,7 @@ export const CRM_REFUSAL_TEXT: Record<string, string> = {
   assign_exceeds_actor: "You can't give someone access to this lead that you don't have yourself.",
   assignee_cannot_see: "This person can't be given this lead: they can't see it (they need the permission to view leads).",
   duplicate_contact: "A lead with this phone number or email address already exists. Ask someone who can see every lead to find it.",
-  already_converted: "This lead is converted: its stage is final.",
+  already_converted: "This lead is converted: it is a client now, so its stage is final and it is never deleted.",
   prospect_lost: "This lead is lost. Reopen it first.",
   prospect_erased: "This lead's personal data was erased, so it can't be converted.",
   not_lost: "Only a lost lead can be reopened.",
@@ -21,6 +21,14 @@ export const CRM_REFUSAL_TEXT: Record<string, string> = {
   not_found: "This lead no longer exists, or it is no longer assigned to you. Reload the page.",
   stale_version: "Someone else changed this lead meanwhile, so nothing was saved. Reload to see their change, then try again.",
   version_required: "This page is out of date. Reload it and try again.",
+  prospect_deleted: "This lead is deleted, so it can't be changed. Restore it first.",
+  prospect_archived: "This lead is archived, so it can't be changed. Unarchive it first.",
+  prospect_duplicate: "This lead is waiting in a duplicate case, so it can't be changed. Decide the case first.",
+  already_archived: "This lead is already archived.",
+  not_archived: "This lead is not archived.",
+  already_deleted: "This lead is already deleted.",
+  not_deleted: "Only a deleted lead can be restored or deleted for good.",
+  case_closed: "This duplicate case has already been decided. Reload the page.",
   throttled: "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.",
 };
 

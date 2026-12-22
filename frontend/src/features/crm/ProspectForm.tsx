@@ -21,7 +21,7 @@ import {
 } from "./crmApi";
 
 const CONTACTS: ContactField[] = ["phone", "whatsapp", "email"];
-const TEXT = ["name", "brand_name", "subject", "notes", "source"] as const;
+const TEXT = ["name", "brand_name", "subject", "notes", "source", "kind"] as const;
 const ME = "__me__";
 
 function toDraft(prospect?: ProspectDetail): Draft {
@@ -30,6 +30,7 @@ function toDraft(prospect?: ProspectDetail): Draft {
     brand_name: prospect?.brand_name ?? "",
     subject: prospect?.subject ?? "",
     source: prospect?.source ?? "",
+    kind: prospect?.kind ?? "fresh",
     notes: prospect?.notes ?? "",
     // a contact is never sent to the form in clear: empty means "unchanged" on an edit
     phone: "",
@@ -104,6 +105,9 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
         <Input maxLength={100} value={draft.subject} onChange={set("subject")} />
       </Field>
       {fieldError("subject")}
+      <LabeledSelect label="Type" value={draft.kind ?? "fresh"} onValueChange={choose("kind")}
+        options={[{ value: "fresh", label: "Fresh: a new enquiry" }, { value: "cold", label: "Cold: found by us, no enquiry yet" }]} />
+      {fieldError("kind")}
       <LabeledSelect label="Source" value={draft.source ?? ""} onValueChange={choose("source")}
         options={[{ value: "", label: "No source" }, ...sources.map((source) => ({ value: source.slug, label: source.name }))]} />
       {fieldError("source")}

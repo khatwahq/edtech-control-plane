@@ -1,6 +1,6 @@
 import {
   Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, ClipboardList, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
-  PackageCheck, Rocket, ScrollText, Server, SlidersHorizontal, Sun, TrendingUp, Users, type LucideIcon,
+  PackageCheck, RefreshCw, Rocket, ScrollText, Server, SlidersHorizontal, Sun, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -52,6 +52,10 @@ export const packageManagers = ["features.manage"];
 export const crmReaders = ["crm.view", "crm.manage"];
 // the Pipeline settings (PR C7): those who may read the pipeline (crm OptionsView); only pipeline.configure edits it
 export const pipelineReaders = ["pipeline.configure", ...crmReaders, "crm.assign"];
+// the lead lists' own pages (PR C-A): the duplicate cases and the rotation's switch, each its own permission
+export const duplicateReaders = ["crm.duplicates"];
+export const rotationReaders = ["crm.rotation_settings"];
+export const ROTATION_PATH = "/crm/rotation";
 export const FOLLOW_UPS_PATH = "/crm/follow-ups";
 // finance (docs/design/finance.md §7.1): the readers its contracts and Settings answer (finance READERS); finance.manage
 // reads back what it writes. A contract's own terms need nothing more; no other permission opens these pages.
@@ -117,6 +121,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
       { labelKey: "nav.staff", to: "/staff", icon: Users, anyPermission: staffReaders },
       { labelKey: "nav.pipeline", to: "/pipeline", icon: GitBranch, anyPermission: pipelineReaders },
+      { labelKey: "nav.rotation", to: ROTATION_PATH, icon: RefreshCw, anyPermission: rotationReaders },
       { labelKey: "nav.audit", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
     ],
   },
@@ -147,7 +152,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", ROTATION_PATH, FINANCE_SETTINGS_PATH, FX_RATES_PATH];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
