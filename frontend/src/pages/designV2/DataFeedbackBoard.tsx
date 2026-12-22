@@ -9,22 +9,15 @@ import { Button } from "@/components/ui/button";
 import { FormField, TextControl } from "@/components/ui/form-field";
 import { PanelToast } from "@/components/ui/panel-toast";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { usePreferences, useT } from "@/i18n";
+import { usePreferences } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-import { Board, BoardSection, Caption, Mono } from "./Board";
+import { Board, BoardSection, Caption, Money, Mono } from "./Board";
 import { useBoardText } from "./useBoardText";
 
 const ROW_GRID = "grid grid-cols-[minmax(0,2.1fr)_90px_120px_90px_130px_minmax(0,1.6fr)_60px] gap-x-4";
 
 type Row = { initials: string; name: string; stage: "UAT" | "Live"; health: "success" | "danger" | "warning"; healthWord: string; version: string; balance: string; late?: boolean; next: string; selected?: boolean; focus?: boolean };
-
-/** An amount of money: "EGP 12,000" in English; in Arabic the number stays mono and Latin, with the unit ج.م after it in the sans face. */
-function Money({ amount, num, unit, className }: { amount: string; num: string; unit: string; className?: string }) {
-  const { language } = useT();
-  if (language !== "ar") return <Mono className={cn(num, className)}>{`EGP ${amount}`}</Mono>;
-  return <span className={cn("inline-flex items-baseline gap-[5px] whitespace-nowrap", className)}><Mono className={num}>{amount}</Mono><span className={unit}>ج.م</span></span>;
-}
 
 /** The "Data and feedback" board of the Panel v2 design system (DS-5): tables, charts, empty states, toasts and dialogs. */
 export function DataFeedbackBoard() {
