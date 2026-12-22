@@ -840,3 +840,40 @@ _register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stag
 
 # --- the provider, read only (decision 49): a person asked for a fresh read; no detail at all -------------------------
 _register("provider.refresh_requested", "Fresh read of the Contabo servers requested")
+# aireviewer (decision 52): each write is recorded as started, then done or failed. Never a key or its value: a client
+# key is named by the service's id of it (credential_ref). Targets are the panel's client.
+_register(
+    "aireviewer.tenant_linked",
+    "Client set up on the AI Speaking Reviewer",
+    "phase",
+    "remote_ref",
+    "adopted",
+    "pool_minutes",
+    "default_student_minutes",
+    "cycle_day",
+)
+_register(
+    "aireviewer.tenant_updated",
+    "AI Speaking Reviewer plan changed",
+    "phase",
+    "remote_ref",
+    "pool_minutes",
+    "default_student_minutes",
+    "cycle_day",
+    "status",
+    "previous_pool_ms",
+    "previous_student_ms",
+    "previous_cycle_day",
+    "previous_status",
+)
+_register("aireviewer.key_issued", "AI Speaking Reviewer credential issued", "phase", "remote_ref", "credential_ref")
+_register("aireviewer.key_revoked", "AI Speaking Reviewer credential revoked", "phase", "remote_ref", "credential_ref")
+_register(
+    "aireviewer.extra_decided",
+    "Extra speaking minutes approved or rejected",
+    "phase",
+    "remote_ref",
+    "request_ref",
+    "decision",
+    "duration_ms",
+)

@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "deployments",
     "crm",
     "onboarding",
+    "aireviewer",
     "finance",
     "envbackup",
 ]

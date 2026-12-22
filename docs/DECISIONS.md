@@ -296,6 +296,14 @@ own list; that number is given in brackets. References in the code and docs use 
     not a safe copy. Not the `vault` app (the panel's own secret fields under a KEK). Sealing a new server's env
     automatically at Prepare needs a platform server-side script and is not built.
     SECURITY_AND_PERMISSIONS.md §6.2zd.
+52. **The panel manages the AI Speaking Reviewer through its admin API** (the owner's AI decisions of 2026-12-22,
+    through the Supervisor). The service is a separate product on its own server and keeps its own data; the panel keeps
+    only which client a tenant belongs to. One new outbound destination: the service's HTTPS address
+    (`AI_REVIEWER_BASE_URL`), reached only by `aireviewer.client` (decision 18; an import-linter contract and the
+    network guard), with no redirects and no retry. Only `web` holds `AI_REVIEWER_ADMIN_KEY`: a new client key is
+    shown once by the service, so `web` hands it to the person who asked in that one answer (`Cache-Control: no-store`)
+    and it is never stored, queued, logged or audited. Writes need `aireviewer.manage` or `aireviewer.keys` (both
+    dangerous) and a fresh step-up. Money is whole numbers with a currency. Off unless both values are set.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

@@ -812,6 +812,10 @@ Added after review:
 | `portal_users.manage` | all, own | **yes** |
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
+| `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, approve or reject extra minutes; step-up `aireviewer.tenant` / `aireviewer.extra` on every write) | all | **yes** |
+| `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
+| `aireviewer.costs` (what a client's usage costs us; without it no cost field is returned) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).

@@ -152,6 +152,10 @@ def test_catalog_is_exactly_what_is_built():
         "finance.manage",
         "finance.record_payment",
         "finance.revenue",
+        "aireviewer.view",
+        "aireviewer.manage",
+        "aireviewer.keys",
+        "aireviewer.costs",
     }
 
 
@@ -470,8 +474,8 @@ def test_proof_credential_field_guard_catches_bad_example():
     assert s.scan_credential_fields(_read(FIX / "bad_credential_fields.py.txt"), FIX / "x.py", app="accounts") == []
 
 
-# 12. network code only in releases.github, notifications.telegram, monitoring.probes, remote.transport, remote.zot and
-# releases.mirror
+# 12. network code only in releases.github, notifications.telegram, monitoring.probes, remote.transport, remote.zot,
+# releases.mirror and aireviewer.client
 
 
 def test_no_module_but_the_listed_network_modules_imports_a_network_client():
@@ -489,6 +493,7 @@ def test_no_module_but_the_listed_network_modules_imports_a_network_client():
         "remote/zot.py",
         "releases/mirror.py",
         "monitoring/contabo.py",
+        "aireviewer/client.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
