@@ -16,6 +16,8 @@ import { PageHeader } from "@/components/crm/PageHeader";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
 
+import { DesignSheetV2 } from "./DesignSheetV2";
+
 const SERVERS: FleetServer[] = [
   ...Array.from({ length: 6 }, (_, index) => ({ id: `s${index}`, name: `server-${index + 1}`, status: "success" as Status })),
   { id: "s7", name: "server-7", status: "warning" },
@@ -106,6 +108,7 @@ export function DesignSheetPage() {
           })}>{t("sheet.toastShow")}</Button>
         </div>
       </Group>
+      <DesignSheetV2 />
     </div>
   );
 }

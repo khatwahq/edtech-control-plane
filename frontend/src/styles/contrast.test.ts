@@ -71,6 +71,15 @@ const PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
   ["gray-500", "white", "text", "helper text, timestamps, table sub-lines"],
   ["gray-500", "gray-50", "text", "helper text on the soft surface"],
   ["gray-600", "gray-50", "text", "descriptions on the soft surface"],
+  // Panel v2 status family (design export 22 Dec): badge text on its tint, the one red, and the blue tint.
+  ["ok-text", "ok-tint", "text", "healthy / live badge"],
+  ["warn-text", "warn-tint", "text", "attention badge"],
+  ["bad", "bad-tint", "text", "critical badge"],
+  ["primary-text", "blue-tint", "text", "UAT badge, selected row"],
+  ["bad", "surface", "text", "field error text, danger button"],
+  ["white", "bad", "text", "danger confirm: the only red fill"],
+  ["t3", "soft", "text", "muted text on the hover and track fill"],
+  ["t3", "canvas", "text", "muted text on Paper"],
   ["red-600", "white", "text", "errors and destructive links"],
   ["red-700", "red-50", "text", "form error"],
   ["green-700", "green-50", "text", "success notice"],
@@ -108,8 +117,10 @@ const EXEMPT: Record<string, string> = {
   red_card: "decorative CRM card colour",
   green_card: "decorative CRM card colour",
   "brand-light": "the Khatwa light accent: chart series, never text or a control edge",
-  line: "DS v3 dividers (#ECECEA)",
-  "line-panel": "DS v3 panel and toast border (#E6E6E3)",
+  line: "DS v3 dividers, the design's hair (#ECEEF2)",
+  "line-panel": "DS v3 panel, toast and field border, the design's border (#E1E4EA)",
+  "badge-edge": "the neutral badge edge, decoration",
+  "blue-tint-edge": "the UAT badge edge, decoration",
   warning: "DS v3 status dot and square only; the words use another colour",
   success: "DS v3 status dot and square only; green text is `positive`",
   "neutral-dot": "DS v3 neutral status dot and square",
@@ -215,7 +226,7 @@ describe("brand colour tokens", () => {
     // The Khatwa logo palette (DECISIONS.md), in place of the CRM's purple; everything else is the CRM's.
     expect(colours["primary"]).toBe("#1476ef"); // Electric Blue (brand-v1)
     expect(colours["primary-strong"]).toBe("#1164cb");
-    expect(colours["primary-text"]).toBe("#1164cb");
+    expect(colours["primary-text"]).toBe("#0b5fd0"); // accentText, 5.8:1 on white (design export 22 Dec)
     expect(colours["ink"]).toBe("#101217"); // Carbon
     expect(colours["carbon"]).toBe("#101217");
     expect(colours["foreground"]).toBe("#101217");
@@ -226,14 +237,14 @@ describe("brand colour tokens", () => {
     expect(colours["gray-500"]).toBe("#6b7280"); // the CRM's Tailwind 3 value, not Tailwind 4's OKLCH one
     expect(colours["primaryColor"]).toBe("#101217"); // the ink
     // Design System v3 (DS_V3_SPEC.md): the exact values
-    const spec = { canvas: "#f4f5f7", surface: "#ffffff", soft: "#f4f4f2", "nav-active": "#e8e8e5", "kbd-surface": "#fafaf9", t1: "#101217", t2: "#3f3f46", t3: "#71717a", t4: "#a1a1aa",
-      line: "#ececea", "line-panel": "#e6e6e3", danger: "#dc2626", warning: "#d97706", success: "#16a34a", "neutral-dot": "#a1a1aa", action: "#101217" }; // primary buttons stay Carbon
+    const spec = { canvas: "#f4f5f7", surface: "#ffffff", soft: "#f0f1f4", "nav-active": "#e8e8e5", "kbd-surface": "#fafaf9", t1: "#101217", t2: "#3a3f4b", t3: "#5c6370", t4: "#a1a1aa",
+      line: "#eceef2", "line-panel": "#e1e4ea", danger: "#b42318", bad: "#b42318", "bad-tint": "#fcebe9", "ok-text": "#126b33", "ok-tint": "#e7f5ec", "warn-text": "#9a5b06", "warn-tint": "#fcf2df", "blue-tint": "#ebf3fe", warning: "#d97706", success: "#16a34a", "neutral-dot": "#a1a1aa", action: "#101217" }; // primary buttons stay Carbon
     for (const [name, value] of Object.entries(spec)) expect(colours[name], name).toBe(value);
   });
 });
 
 describe("the dark theme (same names, dark values)", () => {
-  const dark = declaredColours(css, darkCss, "#151518");
+  const dark = declaredColours(css, darkCss, "#101217");
   const DARK_PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
     ["t1", "surface", "text", "titles"],
     ["t2", "surface", "text", "secondary text"],
@@ -268,13 +279,18 @@ describe("the dark theme (same names, dark values)", () => {
     ["green-700", "green-50", "text", "success notice"],
     ["amber-800", "amber-50", "text", "warning"],
     ["blue-700", "blue-50", "text", "info notice"],
+    ["ok-text", "ok-tint", "text", "healthy / live badge"],
+    ["warn-text", "warn-tint", "text", "attention badge"],
+    ["bad", "bad-tint", "text", "critical badge"],
+    ["primary-text", "blue-tint", "text", "UAT badge, selected row"],
+    ["bad", "surface", "text", "field error text, danger button"],
   ];
 
   it("keeps the spec's dark values", () => {
-    const spec = { canvas: "#0e0e10", surface: "#151518", line: "#232328", t1: "#ededef", t3: "#9a9aa3", action: "#ededef", "action-foreground": "#101217", primary: "#3d8ef5" };
+    const spec = { canvas: "#0a0b0f", surface: "#101217", line: "#1f232b", "line-panel": "#2a2e38", t1: "#f4f5f7", t2: "#c7ccd6", t3: "#98a0ae", action: "#f4f5f7", "action-foreground": "#101217", primary: "#3d8ef5", "primary-text": "#6baeff", bad: "#f87171", "bad-tint": "#2e1315", "ok-tint": "#10281a", "warn-tint": "#2c2208", "blue-tint": "#0f2542" };
     for (const [name, value] of Object.entries(spec)) expect(dark[name], name).toBe(value);
     // the selected tint is the blue at 14%, laid over the panel
-    expect(dark["brand-soft"]).toBe(composite(61, 142, 245, 0.14, "#151518"));
+    expect(dark["brand-soft"]).toBe(composite(61, 142, 245, 0.14, "#101217"));
   });
 
   it("redeclares only names the light theme has", () => {
