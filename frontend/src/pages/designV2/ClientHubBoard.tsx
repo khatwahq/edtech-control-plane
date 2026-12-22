@@ -158,7 +158,7 @@ export function PlatformScreen({ tx }: { tx: Tx }) {
   const hint = (en: string) => <span className="text-[12px] text-t3 ar:text-[12.5px]">{tx(en)}</span>;
   const dialog = (
     <div className="absolute inset-0 flex items-center justify-center bg-(--scrim) p-6">
-      <div role="dialog" aria-label={tx("Create server for Bluebird Tutors")} className="box-border flex w-[560px] max-w-full flex-col gap-4 rounded-[14px] border border-line-panel bg-surface p-[22px] shadow-float">
+      <div role="dialog" aria-label={tx("Create server for Bluebird Tutors")} className="box-border flex w-[560px] max-w-full flex-col gap-4 rounded-[14px] border border-line-panel bg-raised p-[22px] shadow-float">
         <div className="flex items-start gap-3">
           <div className="flex flex-1 flex-col gap-1.5">
             <h3 className="m-0 text-[16px] font-semibold leading-[1.45] tracking-[-0.015em] text-t1 ar:text-[17px] ar:tracking-normal">{tx("Create server for Bluebird Tutors")}</h3>
