@@ -87,6 +87,15 @@ if _mirror_held and not SSH_WORKER and not SIGNER and PANEL_SERVICE != "worker":
 # web, beat, migrate, the signer or the ssh-worker stops that service at start.
 if os.environ.get("BRAND_EDIT_GITHUB_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
     raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: BRAND_EDIT_GITHUB_TOKEN")
+# Contabo (decision 49; monitoring.contabo): the API user's four credentials are the default worker's only. web reads
+# the snapshot the worker writes, so a compose edit that hands a credential to any other service stops it at start.
+_contabo_held = [
+    name
+    for name in ("CONTABO_CLIENT_ID", "CONTABO_CLIENT_SECRET", "CONTABO_API_USER", "CONTABO_API_PASSWORD")
+    if os.environ.get(name)
+]
+if _contabo_held and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
+    raise ImproperlyConfigured(f"only the worker (PANEL_SERVICE=worker) may have: {', '.join(_contabo_held)}")
 # Decision 52: only web calls the AI Speaking Reviewer (a new client key passes straight to the person who asked, so no
 # task carries it). The ssh-worker and the signer refuse its credential above; the default worker here.
 if os.environ.get("AI_REVIEWER_ADMIN_KEY") and PANEL_SERVICE == "worker":

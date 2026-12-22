@@ -445,3 +445,55 @@ class AlertRule(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.rule} ({self.server_id or 'fleet'})"
+
+
+# --- the provider's snapshot (decision 49): what Contabo says of the tagged instances. Written by the worker only.
+
+
+class _ProviderScoped(ScopedQuerySet):
+    scope_permissions = frozenset({"servers.provider"})
+
+
+class ProviderInstance(models.Model):
+    """One instance carrying the configured tag, as the last successful read saw it. Its link to a panel server is
+    worked out on every read (monitoring.provider), never stored."""
+
+    instance_id = models.PositiveBigIntegerField(unique=True)
+    name = models.CharField(max_length=100, blank=True, default="")
+    display_name = models.CharField(max_length=255, blank=True, default="")
+    status = models.CharField(max_length=30)
+    region = models.CharField(max_length=100, blank=True, default="")
+    region_name = models.CharField(max_length=100, blank=True, default="")
+    data_center = models.CharField(max_length=100, blank=True, default="")
+    product_id = models.CharField(max_length=100, blank=True, default="")
+    product_name = models.CharField(max_length=100, blank=True, default="")
+    os_type = models.CharField(max_length=100, blank=True, default="")
+    vcpu = models.PositiveIntegerField(null=True, blank=True)
+    ram_mb = models.PositiveIntegerField(null=True, blank=True)
+    disk_mb = models.PositiveIntegerField(null=True, blank=True)
+    ipv4 = models.CharField(max_length=45, blank=True, default="")
+    ipv6 = models.CharField(max_length=45, blank=True, default="")
+    additional_ips = models.JSONField(default=list, blank=True)
+    created_date = models.CharField(max_length=40, blank=True, default="")  # as Contabo writes it
+    cancel_date = models.CharField(max_length=40, blank=True, default="")
+    fetched_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(_ProviderScoped)()
+
+    def __str__(self) -> str:
+        return str(self.instance_id)
+
+
+class ProviderSync(models.Model):
+    """The single row (pk 1) of the provider read's state. ``outcome`` is a fixed word, never an error's text."""
+
+    attempted_at = models.DateTimeField(null=True, blank=True)
+    succeeded_at = models.DateTimeField(null=True, blank=True)
+    requested_at = models.DateTimeField(null=True, blank=True)  # the last time a person asked for a refresh
+    not_before = models.DateTimeField(null=True, blank=True)  # the pause after a 429
+    outcome = models.CharField(max_length=20, blank=True, default="")
+
+    objects = ScopedManager.from_queryset(_ProviderScoped)()
+
+    def __str__(self) -> str:
+        return self.outcome or "never"

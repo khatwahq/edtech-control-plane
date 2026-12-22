@@ -30,25 +30,25 @@ addopts = "-ra --strict-markers --ds=config.settings.test"
 # run by tests/guards/test_static_guards.py::test_apps_use_each_other_only_through_services_and_models).
 # ---------------------------------------------------------------------------------------------------------------
 [tool.importlinter]
-root_packages = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+root_packages = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "core is the base layer: it imports no other app"
 type = "forbidden"
 source_modules = ["core"]
-forbidden_modules = ["accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+forbidden_modules = ["accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 
 [[tool.importlinter.contracts]]
 name = "vault depends on no business app"
 type = "forbidden"
 source_modules = ["vault"]
-forbidden_modules = ["accounts", "rbac", "audit", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+forbidden_modules = ["accounts", "rbac", "audit", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 
 [[tool.importlinter.contracts]]
 name = "apps never import the project package (settings come from django.conf)"
 type = "forbidden"
-source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 forbidden_modules = ["config"]
 
 [[tool.importlinter.contracts]]
@@ -105,6 +105,13 @@ forbidden_modules = ["remote", "deployments", "monitoring", "socket", "ssl", "ht
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "envbackup stores ciphertext only (R27, decision 51): no cryptography, no vault KEK, no network, SSH, remote or deployments"
+type = "forbidden"
+source_modules = ["envbackup"]
+forbidden_modules = ["cryptography", "vault", "remote", "deployments", "features", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "finance only proposes a suspension, never makes one (design/finance.md §5): it imports neither features (the signer and suspended mode) nor any code that reaches a server, and has no network client"
 type = "forbidden"
 source_modules = ["finance"]
@@ -120,7 +127,7 @@ forbidden_modules = ["features.suspension", "features.signer", "features.signing
 [[tool.importlinter.contracts]]
 name = "cryptography only in vault.services (AES-GCM), remote.keys (SSH keys), features.signer (the only module with the Ed25519 signing API for features files; decision 36), finance.report_signature (Ed25519 verification of the monthly report, never signing; design/finance.md §2.3) and releases.release_signature (SSHSIG verification of the signed release.json, never signing; P10)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 forbidden_modules = ["cryptography"]
 ignore_imports = [
     "vault.services -> cryptography",
@@ -131,6 +138,12 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Contabo is called by the worker only (decision 49): only monitoring.provider_sync (from monitoring.tasks) reaches monitoring.contabo, and nothing a request runs reaches either"
+type = "forbidden"
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "remote", "features", "deployments", "crm", "finance", "onboarding", "monitoring.views", "monitoring.urls", "monitoring.provider", "monitoring.services", "monitoring.models"]
+forbidden_modules = ["monitoring.contabo", "monitoring.provider_sync"]
+
+[[tool.importlinter.contracts]]
 name = "notifications and fleet never depend on monitoring (it watches them, not the reverse)"
 type = "forbidden"
 source_modules = ["fleet", "notifications", "releases"]
@@ -139,20 +152,20 @@ forbidden_modules = ["monitoring"]
 [[tool.importlinter.contracts]]
 name = "no process execution anywhere but skopeo in releases.mirror (decision 34), and SSH only in remote.transport (ARCHITECTURE.md §4, phase 3 PR 3e)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]
 ignore_imports = ["remote.transport -> asyncssh", "releases.mirror -> subprocess"]
 
 [[tool.importlinter.contracts]]
 name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap, install_features, rotate_features (GAP 7), the four prepare steps (GAP 4, 4b) and panel-endpoints show and set (GAP 15)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.registry", "remote.zot", "remote.tasks", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.registry", "remote.zot", "remote.tasks", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 forbidden_modules = ["remote.transport"]
 
 [[tool.importlinter.contracts]]
 name = "only remote.registry reaches the registry's login check (remote.zot; decision 34)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.services", "remote.transport", "remote.tasks", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.services", "remote.transport", "remote.tasks", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 forbidden_modules = ["remote.zot"]
 allow_indirect_imports = true
 
@@ -164,9 +177,9 @@ forbidden_modules = ["releases.mirror"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address) and aireviewer.client (the AI Speaking Reviewer's admin API; decision 52) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34)"
+name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address), monitoring.contabo (Contabo, read only; decision 49) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34); and aireviewer.client (the AI Speaking Reviewer's admin API; decision 52) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "aireviewer", "envbackup"]
 forbidden_modules = ["socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc"]
 ignore_imports = [
     "releases.github -> http",
@@ -176,6 +189,8 @@ ignore_imports = [
     "monitoring.probes -> http",
     "monitoring.probes -> ssl",
     "monitoring.probes -> socket",
+    "monitoring.contabo -> http",
+    "monitoring.contabo -> ssl",
     "remote.zot -> http",
     "releases.mirror -> http",
     "releases.mirror -> ssl",

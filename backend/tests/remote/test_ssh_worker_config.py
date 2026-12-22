@@ -296,3 +296,15 @@ def test_production_refuses_the_brand_edit_token_outside_the_worker():
     for result in (_prod(BRAND_EDIT_GITHUB_TOKEN=BRAND_TOKEN), _ssh_worker(BRAND_EDIT_GITHUB_TOKEN=BRAND_TOKEN)):
         assert result.returncode != 0
         assert "BRAND_EDIT_GITHUB_TOKEN" in result.stderr and BRAND_TOKEN not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "name", ["CONTABO_CLIENT_ID", "CONTABO_CLIENT_SECRET", "CONTABO_API_USER", "CONTABO_API_PASSWORD"]
+)
+def test_only_the_worker_may_hold_a_contabo_credential(name):
+    """Decision 49: web, beat and the ssh-worker are refused one; the message never carries the value."""
+    value = "fake-contabo-value"
+    assert _prod(PANEL_SERVICE="worker", **{name: value}).returncode == 0
+    for result in (_prod(**{name: value}), _ssh_worker(**{name: value})):
+        assert result.returncode != 0
+        assert name in result.stderr and value not in result.stderr
