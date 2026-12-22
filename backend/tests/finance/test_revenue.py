@@ -38,6 +38,8 @@ from finance.server_costs import last_closed_month
 from tests.fleet.conftest import make_client, make_server
 from tests.rbac.conftest import make_user, sign_in
 
+from .noise import without_random_values
+
 pytestmark = pytest.mark.django_db
 URL = "/api/finance/revenue/"
 REVENUE, BUSINESS, COSTS, SEE = "finance.revenue", "clients.business_metrics", "servers.costs", "servers.view"
@@ -215,7 +217,7 @@ def test_without_servers_costs_the_answer_has_no_cost_margin_or_provider_field(c
     body = response.json()
     assert keys_in(body) & COST_KEYS == set()
     assert body["columns"] == ["revenue"] and "cost" not in body["fleet"]
-    text = json.dumps(body)
+    text = without_random_values(json.dumps(body))
     assert "30000" not in text and "5000" not in text and "provider" not in text  # no cost anywhere, not even hidden
     assert [r["client"]["name"] for r in body["clients"]] == ["Client A"]  # no unassigned row: it is cost only
     assert money(cell(row_of(body, world), MID)["revenue"]) == {"XXX": 100_000}
@@ -259,7 +261,7 @@ def test_servers_costs_without_a_server_read_permission_shows_no_cost_margin_or_
     body = response.json()
     assert keys_in(body) & COST_KEYS == set()
     assert body["columns"] == ["revenue"] and "cost" not in body["fleet"] and "providers" not in body
-    text = json.dumps(body)
+    text = without_random_values(json.dumps(body))
     assert "30000" not in text and "5000" not in text and "provider" not in text
 
 

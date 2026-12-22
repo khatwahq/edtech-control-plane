@@ -31,6 +31,13 @@ class RequestSerializer(ClosedSerializer):
 
 class ConfirmSerializer(ClosedSerializer):
     confirm = serializers.CharField(max_length=63)  # the client's slug, typed
+    # a live client only: an Owner's reason to deploy without a second person (rule 11)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
+class ApproveSerializer(ClosedSerializer):
+    confirm = serializers.CharField(max_length=63)  # the client's slug, typed
+    dry_run_digest = serializers.CharField(max_length=64)  # the dry-run the approver saw
 
 
 class EmptySerializer(ClosedSerializer):
@@ -55,6 +62,7 @@ class DeploymentSerializer(StrictModelSerializer):
     requested_by = serializers.CharField(source="job.requested_by.email", read_only=True)
     reason = serializers.CharField(source="job.reason", read_only=True)
     confirm_until = serializers.SerializerMethodField()
+    approved_by = serializers.SerializerMethodField()
 
     class Meta:
         model = Deployment
@@ -64,9 +72,12 @@ class DeploymentSerializer(StrictModelSerializer):
             "approval_rule", "from_version", "expected_version", "dry_run_at", "dry_run_result", "confirm_until",
             "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
             "finished_at", "verify_until", "settled_at", "pull_access_revoked", "backup_unverified_no_agent",
-            "first_gated_file", "created_at",
+            "first_gated_file", "created_at", "approved_by", "approved_at", "dry_run_digest", "server_verified",
         ]  # fmt: skip
         read_only_fields = fields
+
+    def get_approved_by(self, row) -> str | None:
+        return None if row.approved_by_id is None else row.approved_by.email
 
     def get_confirm_until(self, row):
         waiting = row.state in (Deployment.State.AWAITING_CONFIRMATION, Deployment.State.APPROVED)

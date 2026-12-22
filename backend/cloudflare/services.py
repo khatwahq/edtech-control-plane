@@ -1,0 +1,372 @@
+"""The setup of a client's domain on Cloudflare (decision 50): the web side records what a person asked for and queues
+it; the default worker (the only process with the token) runs it (:func:`run`). Every step reads Cloudflare's state
+first and writes only the difference, so it can be run again after any failure.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+
+from celery.exceptions import SoftTimeLimitExceeded
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from accounts import services as accounts
+from audit import services as audit
+from core.querysets import ALL
+from fleet.models import Client
+from rbac import services as rbac
+
+from . import dns, gate
+from .api import ApiError, Cloudflare
+from .exceptions import Conflict, Invalid, NotFound
+from .models import DomainRecord, DomainSetup
+
+logger = logging.getLogger(__name__)
+
+PURPOSE = "clients.domain_manage"
+KEY = "clients.domain.manage"
+RUN_TASK = "cloudflare.tasks.run"
+STUCK = timedelta(minutes=10)
+# The task's limits (tasks.run), both below STUCK: a step is over before it may be declared stuck and asked for again.
+SOFT_LIMIT = timedelta(minutes=8)
+HARD_LIMIT = timedelta(minutes=9)
+ACTIVE = "active"
+A, S = DomainSetup.Action, DomainSetup.ActionState
+
+UPLOAD_WARNING = (
+    "Cloudflare limits one request body to 100 MB on the Free and Pro plans, and lecture videos are uploaded to the "
+    "API host in one request: proxy the API host only if every upload is smaller, or large uploads will fail."
+)
+
+
+class Stop(Exception):
+    """A step that cannot go on, with a fixed code."""
+
+    def __init__(self, code: str, numbers=()):
+        super().__init__(code)
+        self.code, self.numbers = code, list(numbers)
+
+
+def enabled() -> bool:
+    return bool(settings.CLOUDFLARE_ACCOUNT_ID and gate.panel_networks())
+
+
+def domain_of(client: Client) -> str:
+    domain = (client.domain or "").strip().lower().rstrip(".")
+    if not domain:
+        raise Invalid("Record the client's domain first.", "no_domain")
+    if any(host == domain or host.endswith("." + domain) for host in gate.panel_hosts()):
+        raise Invalid("The panel itself is served under this domain.", "panel_domain")
+    return domain
+
+
+def client_of(pk) -> Client:
+    # guard: unscoped-ok: the view has checked the permission (scope all)
+    client = Client.objects.filter(pk=pk).exclude(status=Client.Status.ARCHIVED).first()
+    if client is None:
+        raise NotFound("This client does not exist.", "not_found")
+    return client
+
+
+def setup_of(client: Client) -> DomainSetup | None:
+    # guard: unscoped-ok: the view has checked the permission (scope all)
+    return DomainSetup.objects.filter(client=client, domain=(client.domain or "").lower().rstrip(".")).first()
+
+
+def _details(row: DomainSetup, **more) -> dict:
+    return {"client_id": str(row.client_id), "domain": row.domain, **more}
+
+
+def _record(action: str, row: DomainSetup, actor, request=None, **details) -> None:
+    audit.record(
+        action, actor=actor, target_type="client_domain", target_id=row.pk, request=request,
+        details=_details(row, **details),
+    )  # fmt: skip
+
+
+def request_action(user, session, client: Client, action: str, params: dict, *, request=None) -> DomainSetup:
+    """Checks, takes the step-up (every write), records the request and queues it. ``check`` only reads. The actor and
+    the session are confirmed again under their locks (rbac.services, lock order)."""
+    if not enabled():
+        raise Conflict("Cloudflare is not set up on this panel.", "cloudflare_disabled")
+    domain = domain_of(client)
+    with transaction.atomic():
+        user, permissions = rbac.lock_actor(user)
+        if permissions.get(KEY) != ALL:
+            raise rbac.Forbidden("You do not have permission to do this.", "permission_denied")
+        # guard: unscoped-ok: the view has checked the permission (scope all)
+        row, _ = DomainSetup.objects.get_or_create(client=client, domain=domain)
+        # guard: unscoped-ok: the same row, locked
+        row = DomainSetup.objects.select_for_update().get(pk=row.pk)
+        if row.action_state in (S.QUEUED, S.RUNNING) and timezone.now() - row.action_at < STUCK:
+            raise Conflict("A step is still running: wait for it to finish.", "busy")
+        if action != A.ZONE and not row.zone_id:
+            raise Conflict("Add the domain to Cloudflare first.", "no_zone")
+        server = None
+        if action in (A.RECORDS, A.PROXY):
+            server = gate.server_of(client, params.get("server"))
+            if server is None or gate.address_of(server) is None:
+                raise Invalid(gate.MESSAGES["server_unknown"], "server_unknown")
+        if action == A.PROXY:
+            if row.zone_status != ACTIVE:
+                raise Conflict("The zone is not active yet: change the nameservers first.", "zone_not_active")
+            found = gate.blockers(row, server)
+            if found:
+                raise Conflict(gate.MESSAGES[found[0]], found[0])
+        rbac.require_session(user, request)
+        if action != A.CHECK:
+            accounts.require_step_up(session, PURPOSE)
+        row.action, row.action_state, row.action_at = action, S.QUEUED, timezone.now()
+        row.params, row.requested_by, row.error, row.error_numbers = params, user, "", []
+        row.save()
+        if action != A.CHECK:
+            _record("domain.requested", row, user, request, step=str(action))
+        pk = str(row.pk)
+        transaction.on_commit(lambda: _send(pk))
+    return row
+
+
+def _send(pk: str) -> None:
+    from celery import current_app
+
+    current_app.send_task(RUN_TASK, args=[pk])
+
+
+def confirm_real_ip(user, session, client: Client, server_id, label: str, *, request=None) -> DomainSetup:
+    """An Owner states that the server's host nginx has the platform's Cloudflare real-IP file, loaded."""
+    domain = domain_of(client)
+    server = gate.server_of(client, server_id)
+    if server is None or gate.address_of(server) is None:
+        raise Invalid(gate.MESSAGES["server_unknown"], "server_unknown")
+    if label != server.label:
+        raise Invalid("Type the server's label to confirm.", "label_mismatch")
+    with transaction.atomic():
+        user, _ = rbac.lock_actor(user)
+        if not rbac.is_owner(user):
+            raise rbac.Forbidden("Only an Owner can do this.", "owner_only")
+        # guard: unscoped-ok: the view has checked the Owner role
+        row, _ = DomainSetup.objects.get_or_create(client=client, domain=domain)
+        rbac.require_session(user, request)
+        accounts.require_step_up(session, PURPOSE)
+        row.real_ip_server, row.real_ip_address = server, server.address
+        row.real_ip_by, row.real_ip_at = user, timezone.now()
+        row.save()
+        _record("domain.real_ip_confirmed", row, user, request, server_id=str(server.pk))
+    return row
+
+
+# --- the worker's side ---------------------------------------------------------------------------------------------
+
+
+def run(pk, api_factory=Cloudflare) -> None:
+    """Claims one queued step and runs it. A second delivery of the same message finds nothing to claim."""
+    now = timezone.now()
+    # guard: unscoped-ok: the worker claims the one row its message names
+    if not DomainSetup.objects.filter(pk=pk, action_state=S.QUEUED).update(action_state=S.RUNNING, action_at=now):
+        return
+    # guard: unscoped-ok: the row just claimed
+    row = DomainSetup.objects.select_related("client", "requested_by").get(pk=pk)
+    steps = {A.ZONE: _zone, A.CHECK: _check, A.RECORDS: _records, A.PROXY: _proxy, A.UNPROXY: _unproxy}
+    try:
+        if domain_of(row.client) != row.domain:
+            raise Stop("domain_changed")
+        steps[row.action](row, api_factory())
+    except (Stop, ApiError) as exc:
+        _finish(row, S.FAILED, exc.code, exc.numbers)
+    except (Invalid, Conflict) as exc:
+        _finish(row, S.FAILED, exc.code)
+    except SoftTimeLimitExceeded:
+        _finish(row, S.FAILED, "timeout")
+    except Exception:
+        logger.exception("domain step %s failed", row.action)
+        _finish(row, S.FAILED, "worker_error")
+    else:
+        _finish(row, S.DONE, row.error)
+
+
+def _finish(row: DomainSetup, state: str, error: str, numbers=()) -> None:
+    row.action_state, row.action_at, row.error, row.error_numbers = state, timezone.now(), error, list(numbers)
+    row.save()
+    if state == S.FAILED:
+        _record("domain.failed", row, row.requested_by or "system", step=row.action, error=error)
+
+
+def _take_zone(row: DomainSetup, zone: dict) -> None:
+    row.zone_id, row.zone_status, row.name_servers = zone["id"], zone["status"], zone["name_servers"]
+    row.zone_checked_at = timezone.now()
+
+
+def _zone(row: DomainSetup, api) -> None:
+    account = settings.CLOUDFLARE_ACCOUNT_ID
+    zone = api.find_zone(row.domain, account)
+    if zone is None:
+        zone = api.create_zone(row.domain, account)
+        row.zone_created_by_panel = True
+        _take_zone(row, zone)
+        _record("domain.zone_added", row, row.requested_by, created=True)
+    else:
+        # found, not created: unless this row already says it was ours, it is treated as somebody else's
+        if row.zone_id != zone["id"]:
+            row.zone_created_by_panel = False
+            _record("domain.zone_added", row, row.requested_by, created=False)
+        _take_zone(row, zone)
+
+
+def _check(row: DomainSetup, api) -> None:
+    _take_zone(row, api.get_zone(row.zone_id))
+
+
+def _server(row: DomainSetup):
+    server = gate.server_of(row.client, row.params.get("server"))
+    if server is None or gate.address_of(server) is None:
+        raise Stop("server_unknown")
+    return server
+
+
+def _gate(row: DomainSetup, server) -> None:
+    found = gate.blockers(row, server)
+    if found:
+        raise Stop(found[0])
+
+
+def _plan(row: DomainSetup, api, address: str, proxy) -> list[dict]:
+    # guard: unscoped-ok: the panel's own rows of this setup
+    rows = DomainRecord.objects.filter(setup=row)
+    written = {r.record_id: (r.created_by_panel, r.type, r.content) for r in rows}
+    items = []
+    for name in dns.NAMES:
+        existing = api.records(row.zone_id, dns.fqdn(name, row.domain))
+        items.append(dns.plan_one(name, row.domain, address, existing, written, dns.marker(row.pk), proxy.get(name)))
+    return items
+
+
+def _write(row: DomainSetup, api, item: dict) -> None:
+    """One allowed item: create, or PATCH the one record there is. The panel's row is saved after the write."""
+    body = {"type": item["type"], "name": item["name"], "content": item["content"], "proxied": item["proxied"]}
+    created = item["action"] == dns.CREATE
+    if created:
+        record_id = api.create_record(row.zone_id, {**body, "ttl": 1, "comment": dns.marker(row.pk)})
+    else:
+        record_id = item["record"]
+        api.update_record(row.zone_id, record_id, body)
+    was_proxied = not created and item["current"][0]["proxied"]
+    # guard: unscoped-ok: the panel's own row of this record
+    record, _ = DomainRecord.objects.get_or_create(
+        setup=row, record_id=record_id, defaults={"name": item["name"], "created_by_panel": created or item["owned"]}
+    )
+    record.type, record.content, record.proxied = item["type"], item["content"], item["proxied"]
+    record.proxied_by_panel = item["proxied"] and (record.proxied_by_panel or not was_proxied)
+    record.save()
+    _record(
+        "domain.record_written", row, row.requested_by, record=item["name"], record_type=item["type"],
+        proxied=item["proxied"], change=item["action"],
+    )  # fmt: skip
+
+
+def _apply(row: DomainSetup, api, items: list[dict], confirmed: set[str]) -> None:
+    for item in items:
+        if item["action"] != dns.KEEP and dns.allowed(item, confirmed):
+            _write(row, api, item)
+
+
+def _records(row: DomainSetup, api) -> None:
+    """DNS only for new records; an existing record keeps its proxied state. Writes what is safe or confirmed and
+    reports the rest."""
+    server = _server(row)
+    confirmed = set(row.params.get("confirm") or [])
+    items = _plan(row, api, server.address, {})
+    if any(i["proxied"] and i["action"] != dns.KEEP and dns.allowed(i, confirmed) for i in items):
+        _gate(row, server)  # pointing a proxied record at a server is proxying it
+    row.plan = items
+    _apply(row, api, items, confirmed)
+    if not all(dns.allowed(item, confirmed) for item in items):
+        row.error = "needs_confirmation"
+
+
+def _cache_rule(row: DomainSetup, api) -> None:
+    """Our one rule, last in the list (the last matching cache rule wins). Other people's rules are not touched."""
+    rule = dns.cache_rule(row.pk, row.domain)
+    ruleset = api.cache_ruleset(row.zone_id)
+    if ruleset is None:
+        api.create_cache_ruleset(row.zone_id, rule)
+    else:
+        rules = ruleset["rules"]
+        ours = [r for r in rules if str(r.get("description", "")) == rule["description"]]
+        if not ours:
+            api.add_rule(row.zone_id, ruleset["id"], rule)
+        else:
+            current = ours[0]
+            if any(current.get(key) != value for key, value in rule.items()):
+                api.update_rule(row.zone_id, ruleset["id"], current.get("id"), rule)
+            if rules[-1] is not current:
+                api.update_rule(row.zone_id, ruleset["id"], current.get("id"), {"position": {"after": ""}})
+    row.has_cache_rule = True
+
+
+def _proxy(row: DomainSetup, api) -> None:
+    """All or nothing before any write: the gate, an active zone, every record allowed. Then SSL Full (strict), the
+    cache rule, and only then the proxying."""
+    server = _server(row)
+    _gate(row, server)
+    _check(row, api)
+    if row.zone_status != ACTIVE:
+        raise Stop("zone_not_active")
+    wanted = dict.fromkeys(dns.WEB, True)
+    if row.params.get("proxy_api"):
+        wanted["api"] = True
+    confirmed = set(row.params.get("confirm") or [])
+    row.plan = items = _plan(row, api, server.address, wanted)
+    if not all(dns.allowed(item, confirmed) for item in items):
+        raise Stop("needs_confirmation")
+    # an "api" record left proxied from before is proxying too, and the gate above covers it
+    if api.ssl_mode(row.zone_id) != "strict":
+        if not row.zone_created_by_panel and not row.params.get("confirm_zone_settings"):
+            raise Stop("needs_zone_confirmation")  # the SSL mode applies to every host of the zone
+        api.set_ssl_strict(row.zone_id)
+        _record("domain.ssl_strict", row, row.requested_by)
+    row.ssl_strict = True
+    _cache_rule(row, api)
+    _gate(row, server)
+    _apply(row, api, items, confirmed)
+
+
+def _unproxy(row: DomainSetup, api) -> None:
+    """The way back: DNS only again, for the records the panel itself proxied."""
+    # guard: unscoped-ok: the panel's own rows of this setup
+    for record in DomainRecord.objects.filter(setup=row, proxied_by_panel=True):
+        if any(r["id"] == record.record_id for r in api.records(row.zone_id, record.name)):
+            api.update_record(row.zone_id, record.record_id, {"proxied": False})
+            _record(
+                "domain.record_written", row, row.requested_by, record=record.name, record_type=record.type,
+                proxied=False, change="update",
+            )  # fmt: skip
+        record.proxied = record.proxied_by_panel = False
+        record.save()
+
+
+def tick(api_factory=Cloudflare) -> None:
+    """Every few minutes: re-send a lost message, end a stuck step, and poll the zones that wait for their
+    nameservers."""
+    if not enabled():
+        return
+    now = timezone.now()
+    # guard: unscoped-ok: the worker's own sweep
+    for row in DomainSetup.objects.filter(action_state=S.QUEUED, action_at__lt=now - timedelta(minutes=2))[:20]:
+        _send(str(row.pk))
+    # guard: unscoped-ok: the worker's own sweep
+    DomainSetup.objects.filter(action_state=S.RUNNING, action_at__lt=now - STUCK).update(
+        action_state=S.FAILED, error="timeout"
+    )
+    # guard: unscoped-ok: the worker's own sweep
+    waiting = DomainSetup.objects.exclude(zone_id="").exclude(zone_status=ACTIVE).order_by("zone_checked_at")[:20]
+    for row in waiting:
+        try:
+            zone = api_factory().get_zone(row.zone_id)
+        except ApiError as exc:
+            logger.warning("zone poll failed: %s", exc.code)
+            return
+        row.zone_status, row.name_servers, row.zone_checked_at = zone["status"], zone["name_servers"], now
+        row.save(update_fields=["zone_status", "name_servers", "zone_checked_at", "updated_at"])
