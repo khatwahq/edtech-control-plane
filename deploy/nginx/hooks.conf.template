@@ -1,5 +1,5 @@
 # Host nginx site for the panel's HOOKS host on a SHARED server: the agents' reports (POST /hooks/report/), the
-# monthly reports (POST /hooks/monthly/) and the sales events (POST /hooks/sales/) arrive here (deploy/RUNBOOK-shared-server.md, "The agents' report host").
+# monthly reports (POST /hooks/monthly/) and the sales events and totals (POST /hooks/sales/, /hooks/sales-totals/) arrive here (deploy/RUNBOOK-shared-server.md, "The agents' report host").
 # Not needed until the first server's agent is installed: until then nothing posts to it.
 #
 # A NEW file of its own, like panel.conf.template: rendered to /etc/nginx/sites-available/control-plane-hooks.conf and
@@ -84,6 +84,26 @@ server {
         limit_req_status 429;
 
         proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT}/hooks/sales/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_redirect off;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Panel-Proxy-Secret "${PANEL_PROXY_SECRET}";
+
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 10s;
+        proxy_read_timeout 35s;
+    }
+
+    location = /hooks/sales-totals/ {
+        limit_req zone=control_plane_hooks burst=20 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT}/hooks/sales-totals/;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_redirect off;

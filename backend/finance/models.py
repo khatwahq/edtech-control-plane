@@ -1357,3 +1357,47 @@ class SalesEventCandidate(_SalesRow):
 
     def __str__(self) -> str:
         return f"{self.client_id} #{self.seq} (conflict)"
+
+
+class SalesTotalsReport(BaseModel):
+    """One accepted ``edtech-sales-totals/1`` snapshot (``finance.sales_totals``): what the platform says one Cairo
+    month holds, as signed. History is append-only (the database refuses a change); the current snapshot of a (client,
+    period) is the one received last, as an older ``generated_at`` of the same server is never stored."""
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")  # the sender
+    signer = models.ForeignKey(ReportSigningKey, on_delete=models.PROTECT, related_name="+")
+    stream = models.CharField(max_length=64)
+    period = models.DateField()  # the month's first day
+    generated_at = models.DateTimeField()
+    through_seq = models.BigIntegerField()
+    outbox_since = models.DateTimeField(null=True, blank=True)
+    currencies = models.JSONField(default=list)  # per currency: exponent, events totals, approved-order totals
+    checks = models.JSONField(default=dict)  # counts only
+    payload = models.BinaryField(max_length=16 * 1024)
+    payload_sha256 = models.CharField(max_length=64)
+    signature = models.BinaryField(max_length=64)
+    received_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(SalesQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "period", "received_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["server", "period", "generated_at"], name="finance_sales_totals_once"),
+            models.CheckConstraint(condition=Q(period__day=1), name="finance_sales_totals_first_day"),
+            models.CheckConstraint(condition=Q(through_seq__gte=0), name="finance_sales_totals_seq"),
+        ]
+        indexes = [models.Index(fields=["client", "period", "received_at"], name="finance_sales_totals_current")]
+
+    def __str__(self) -> str:
+        return f"{self.client_id} {self.period:%Y-%m} through #{self.through_seq}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise AppendOnlyError("a sales totals report is never updated")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("a sales totals report is never deleted")
