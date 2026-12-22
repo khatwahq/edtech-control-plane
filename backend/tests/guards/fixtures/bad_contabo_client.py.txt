@@ -1,0 +1,13 @@
+import http.client
+
+from somewhere import OTHER_HOST, TOKEN_PATH, method, path
+
+connection = http.client.HTTPSConnection(API_HOST, 443)
+connection.request("POST", "/v1/compute/instances")
+connection.request("PUT", path)
+connection.request(method, path)
+other = http.client.HTTPSConnection(OTHER_HOST, 443)
+STOP = "/v1/compute/instances/1/actions/stop"
+SECRETS = "/v1/secrets"
+connection.request("GET", path)
+connection.request("POST", TOKEN_PATH)
