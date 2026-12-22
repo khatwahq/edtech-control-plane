@@ -45,10 +45,11 @@ In this order, before `update.sh` runs, so they hold even if a later `update.sh`
 4. `<to>` **contains HEAD**. "Not an ancestor of HEAD" is not enough: an old side commit passes that.
 5. For `run`: HEAD is `<from>`, the commit the Owners saw.
 6. The tracked tree is clean.
+7. The owner signed exactly `<to>` with the release key (panel-release-signing.md).
 
 Then `env -i` (only `PATH` and `LC_ALL`) and `update.sh --dry-run <to>`. Refusal codes in the result: `unsafe_checkout`,
-`fetch_failed`, `unknown_commit`, `not_on_main`, `older_than_current`, `stale_request`, `dirty_tree`, `preview_failed`,
-`not_supported` (every `run`, for now). A replayed id is ignored.
+`fetch_failed`, `unknown_commit`, `not_on_main`, `older_than_current`, `stale_request`, `dirty_tree`, `unsigned_release`,
+`preview_failed`, `not_supported` (every `run`, for now). A replayed id is ignored.
 
 ## 4. The result of a preview
 
