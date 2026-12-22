@@ -36,6 +36,9 @@ UNAUTHENTICATED_ALLOWLIST: dict[str, str] = {
     "/hooks/monthly/": "the signed monthly report (design/finance.md §2.1): the same per-server report token and "
     "source-address rule as /hooks/report/, then an Ed25519 signature by the server's trusted key; 204 or an error "
     "code, nothing read back",
+    "/hooks/sales/": "the platform's signed sales events (edtech-sales/1): the same per-server report token, "
+    "source-address rule and trusted Ed25519 key as /hooks/monthly/; off by default (410); answers only the last "
+    "accepted sequence number or an error code",
 }
 
 METHODS = ("get", "head", "options", "post", "put", "patch", "delete", "trace")

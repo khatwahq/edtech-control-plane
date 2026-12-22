@@ -137,6 +137,10 @@ FEATURES_SUSPEND_HOLD_MINUTES = env_int("FEATURES_SUSPEND_HOLD_MINUTES", 15)
 # finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
 # later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
 FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
+# The platform's signed sales events (/hooks/sales/, finance.sales): OFF by default (410 sales_disabled), as the
+# platform's sender is. Batches per server per hour (the sender sends about one every 10 s while it has events).
+SALES_RECEIVER_ENABLED = env_bool("SALES_RECEIVER_ENABLED", default=False)
+SALES_BATCHES_PER_HOUR = env_int("SALES_BATCHES_PER_HOUR", default=600)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.

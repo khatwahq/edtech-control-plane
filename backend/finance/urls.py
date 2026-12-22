@@ -10,6 +10,8 @@ urlpatterns = [
     path("finance/contracts/<uuid:pk>/end/", views.ContractEndView.as_view(), name="finance-contract-end"),
     # F2: read only; reports arrive on the hooks host (config/urls.py, /hooks/monthly/) and are never changed here
     path("finance/monthly-reports/", views.MonthlyReportListView.as_view(), name="finance-monthly-reports"),
+    # the platform's signed sales events (edtech-sales/1): read only, with sales.view; they arrive on /hooks/sales/
+    path("finance/sales-events/", views.SalesEventListView.as_view(), name="finance-sales-events"),
     path("finance/report-keys/", views.ReportKeyListView.as_view(), name="finance-report-keys"),
     path("finance/report-keys/<uuid:pk>/trust/", views.ReportKeyTrustView.as_view(), name="finance-report-key-trust"),
     path(
