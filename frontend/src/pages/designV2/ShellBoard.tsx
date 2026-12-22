@@ -88,9 +88,9 @@ export function ShellBoard() {
       </BoardSection>
 
       <BoardSection title={tx("How it fits together")} note={tx("The Today layout again, rebuilt from the new parts only: sidebar, panel, header, stat strip, row.")}>
-        <div dir="ltr" className="flex h-[560px] overflow-hidden rounded-[14px] border border-line bg-canvas">
+        <div className="flex h-[560px] overflow-hidden rounded-[14px] border border-line bg-canvas">
           <SidebarFrame height={560} tx={tx} flat />
-          <div className="m-2 ms-0 box-border flex min-w-0 flex-1 flex-col gap-[26px] rounded-[14px] border border-line-panel bg-surface px-11 py-9" dir={useDirOfBoard()}>
+          <div className="m-2 ms-0 box-border flex min-w-0 flex-1 flex-col gap-[26px] rounded-[14px] border border-line-panel bg-surface px-11 py-9">
             {todayHeader}
             <KpiStrip items={[
               { label: tx("Follow-ups due"), value: "5", subline: tx("2 overdue"), tone: "danger" },
@@ -99,7 +99,7 @@ export function ShellBoard() {
               { label: tx("Fleet"), value: "7 / 7", subline: tx("All responding"), tone: "success" },
             ]} />
             <div className="flex flex-col gap-0.5">
-              <ListRow selected time="11:16" status="danger" tag={tx("Follow-up")} title={tx("Call back about the offer")} actions={<Button>{tx("Call")}<Kbd className="bg-surface">C</Kbd></Button>} />
+              <ListRow selected time="11:16" status="danger" tag={tx("Follow-up")} title={tx("Call back about the offer")} actions={<><Button>{tx("Call")}</Button><Kbd>C</Kbd></>} />
               <ListRow time="08:02" status="danger" tag={tx("Alert")} title={tx("Nightly backup failed on demo-staging-1")} actions={<Button variant="secondary">{tx("Open")}</Button>} />
               <ListRow time="—" status="warning" tag={tx("Money")} title={tx("EGP 31,500 overdue more than 90 days")} actions={<Button variant="secondary">{tx("Send reminder")}</Button>} />
             </div>
@@ -110,8 +110,4 @@ export function ShellBoard() {
   );
 }
 
-function useDirOfBoard(): "ltr" | "rtl" {
-  const { language } = usePreferences();
-  return language === "ar" ? "rtl" : "ltr";
-}
 void (null as unknown as ReactNode);
