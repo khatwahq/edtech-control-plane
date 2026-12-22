@@ -2,7 +2,7 @@
 # Base images are pinned by digest (the tag in each reference is for people; docs/DEVELOPMENT.md, "Image digests").
 
 # node:24-alpine
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 USER node
 WORKDIR /home/node/app
 COPY --chown=node:node package.json package-lock.json .npmrc ./
