@@ -1,0 +1,13 @@
+# Starts cp-update.service when the panel's worker puts a request in the inbox (docs/design/panel-self-update.md).
+[Unit]
+Description=Control plane self-update: watch the request inbox
+
+[Path]
+PathExistsGlob=/var/lib/cp-update/inbox/*
+Unit=cp-update.service
+# A flood stops the watch (fail closed) until root runs: systemctl reset-failed cp-update.path cp-update.service
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=20
+
+[Install]
+WantedBy=paths.target

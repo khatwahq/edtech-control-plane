@@ -1,0 +1,224 @@
+"""A fake of the AI Speaking Reviewer's admin API, put where the panel opens its HTTPS connection: no test touches the
+network. Every credential is generated for the run; every name and number is invented."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import uuid
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from django.core.cache import cache
+
+from aireviewer import client as service
+from tests.fleet.conftest import make_client  # noqa: F401
+from tests.rbac.conftest import Actor, owner, sign_in  # noqa: F401
+
+clock = __import__("tests.accounts.conftest", fromlist=["clock"]).clock  # the shared fixture
+
+HOST = "speaking.example.test"
+NOW = "2026-03-02T10:00:00Z"
+API = "/api/ai-reviewer/"
+
+
+class FakeService:
+    def __init__(self, admin_key: str):
+        self.admin_key = admin_key
+        self.tenants: dict[str, dict] = {}
+        self.keys: dict[str, list[dict]] = {}
+        self.requests: dict[str, dict] = {}
+        self.issued: list[str] = []
+        self.calls: list[tuple[str, str, dict | None]] = []
+        self.fail: dict[tuple[str, str], object] = {}  # (method, path) -> an exception, or (status, body bytes)
+
+    def writes(self) -> list[tuple[str, str, dict | None]]:
+        return [call for call in self.calls if call[0] != "GET"]
+
+    def add_tenant(self, slug: str, **fields) -> dict:
+        row = {
+            "id": str(uuid.uuid4()),
+            "slug": slug,
+            "name": "Sample tenant",
+            "status": "active",
+            "cycle_day": 1,
+            "pool_ms": 6_000_000,
+            "default_student_ms": 120_000,
+            "created_at": NOW,
+            **fields,
+        }
+        self.tenants[row["id"]] = row
+        return row
+
+    def add_request(self, tenant: dict, **fields) -> dict:
+        row = {
+            "id": str(uuid.uuid4()),
+            "tenant_id": tenant["id"],
+            "ms": 60_000_000,
+            "status": "pending",
+            "note": "more please",
+            "cycle_start": None,
+            "created_at": NOW,
+            "decided_at": None,
+            **fields,
+        }
+        self.requests[row["id"]] = row
+        return row
+
+    def handle(self, method, url, body, headers) -> tuple[int, bytes]:
+        parts = urlsplit(url)
+        path = parts.path
+        self.calls.append((method, path, body))
+        forced = self.fail.get((method, path))
+        if isinstance(forced, Exception):
+            raise forced
+        if forced is not None:
+            return forced
+        if headers.get("X-Admin-Key") != self.admin_key:
+            return 401, b"{}"
+        status, data = self.route(method, path.strip("/").split("/")[1:], parse_qs(parts.query), body)
+        return status, json.dumps(data).encode()
+
+    def route(self, method, p, query, body):
+        if p == ["tenants"]:
+            if method == "GET":
+                return 200, list(self.tenants.values())
+            if any(t["slug"] == body["slug"] for t in self.tenants.values()):
+                return 409, {}
+            fields = {"name": body["name"], "cycle_day": body.get("cycle_day", 1)}
+            if "pool_minutes" in body:
+                fields["pool_ms"] = body["pool_minutes"] * 60_000
+            return 201, self.add_tenant(body["slug"], **fields)
+        if p[0] == "extra-requests":
+            if len(p) == 1:
+                wanted = query.get("status", [None])[0]
+                return 200, [r for r in self.requests.values() if wanted in (None, r["status"])]
+            row = self.requests.get(p[1])
+            if row is None:
+                return 404, {}
+            if row["status"] != "pending":
+                return 409, {}
+            row["status"] = {"approve": "approved", "reject": "rejected"}[p[2]]
+            row["decided_at"] = NOW
+            return 200, row
+        tenant = self.tenants.get(p[1])
+        if tenant is None:
+            return 404, {}
+        if len(p) == 2:
+            if method == "PATCH":
+                for name, value in body.items():
+                    if name.endswith("_minutes"):
+                        tenant[name.removesuffix("_minutes") + "_ms"] = value * 60_000
+                    else:
+                        tenant[name] = value
+            return 200, tenant
+        keys = self.keys.setdefault(tenant["id"], [])
+        if p[2] == "keys" and len(p) == 3:
+            if method == "GET":
+                return 200, keys
+            raw = "aisr_" + secrets.token_urlsafe(32)
+            self.issued.append(raw)
+            row = {
+                "id": str(uuid.uuid4()),
+                "label": body["label"],
+                "prefix": raw[:8],
+                "revoked_at": None,
+                "last_used_at": None,
+                "created_at": NOW,
+            }
+            keys.append(row)
+            return 201, {**row, "key": raw}
+        if p[2] == "keys":
+            row = next((k for k in keys if k["id"] == p[3]), None)
+            if row is None:
+                return 404, {}
+            row["revoked_at"] = row["revoked_at"] or NOW
+            return 200, row
+        if p[2] == "standing":
+            return 200, {
+                "cycle_start": "2026-03-01",
+                "tenant_limit_ms": tenant["pool_ms"],
+                "tenant_used_ms": 90_000,
+                "tenant_remaining_ms": tenant["pool_ms"] - 90_000,
+                "student_limit_ms": None,
+                "student_used_ms": None,
+                "student_remaining_ms": None,
+            }
+        return 200, {
+            "cycle_start": "2026-03-01",
+            "attempts": 3,
+            "billed_ms": 90_000,
+            "deepseek_tokens_cached": 0,
+            "deepseek_tokens_uncached": 0,
+            "deepseek_tokens_out": 0,
+            "cost_micro_usd": 4321,
+            "storage_bytes": 2048,
+        }
+
+
+class _Response:
+    def __init__(self, status: int, body: bytes):
+        self.status = status
+        self.body = body
+
+    def read(self, limit: int) -> bytes:
+        return self.body[:limit]
+
+
+@pytest.fixture
+def fake(monkeypatch) -> FakeService:
+    admin_key = secrets.token_urlsafe(32)
+    server = FakeService(admin_key)
+
+    class Connection:
+        def __init__(self, host, port, timeout, context):
+            assert (host, port) == (HOST, 443) and context.check_hostname
+
+        def request(self, method, url, body=None, headers=None):
+            self.answer = server.handle(method, url, json.loads(body) if body else None, headers)
+
+        def getresponse(self):
+            return _Response(*self.answer)
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv(service.URL_ENV, f"https://{HOST}")
+    monkeypatch.setenv(service.KEY_ENV, admin_key)
+    monkeypatch.setattr(service.http.client, "HTTPSConnection", Connection)
+    return server
+
+
+@pytest.fixture(autouse=True)
+def unthrottled_step_ups(monkeypatch):
+    original = Actor.step_up
+
+    def step_up(self, clock, purpose):
+        cache.clear()
+        original(self, clock, purpose)
+
+    monkeypatch.setattr(Actor, "step_up", step_up)
+
+
+ALL_KEYS = {f"aireviewer.{name}": "all" for name in ("view", "manage", "keys", "costs")}
+
+
+@pytest.fixture
+def operator(db, clock):
+    return sign_in(clock, "speaking.operator@example.test", ALL_KEYS)
+
+
+@pytest.fixture
+def viewer(db, clock):
+    return sign_in(clock, "speaking.viewer@example.test", {"aireviewer.view": "all"})
+
+
+def client_path(client, tail: str = "") -> str:
+    return f"{API}clients/{client.pk}/{tail}"
+
+
+def link(actor, clock, client, **body) -> dict:
+    actor.step_up(clock, "aireviewer.tenant")
+    response = actor.send("post", client_path(client), body)
+    assert response.status_code == 201, response.content
+    return response.json()

@@ -4,8 +4,10 @@
 + a written reason) runs the pre-checks (``deployments.prechecks``) and creates a ``DeployJob`` with one ``Deployment``
 per server, ``dry_running``; the ssh-worker's dry-run (``remote.deploy_jobs.dry_run``) moves each to
 ``awaiting_confirmation`` or ``dry_run_failed``. ``confirm`` (the requester only, step-up ``deploy.confirm``, the
-client's slug typed, within 30 minutes of the dry-run) re-runs the pre-checks and sets the approval rule: today only
-``not_required`` exists, because every live deploy is refused (``live_gate_closed``) and rule 11 comes with them.
+client's slug typed, within 30 minutes of the dry-run) re-runs the pre-checks and sets the approval rule
+(``deployments.approval``, rule 11): ``not_required``, or for a live client ``second_person`` (then ``approve`` by
+another person, step-up ``deploy.approve``, naming the dry-run's digest, in the same 30 minutes), ``single_holder`` or
+``owner_bypass`` (an Owner alone, with a written reason and a critical alert).
 ``run`` (the requester, within the same 30 minutes) queues the ssh-worker's run (``remote.deploy_jobs.run``). ``cancel``
 works until the run starts.
 
@@ -88,7 +90,7 @@ from notifications.models import Severity, Subject
 from rbac import services as rbac
 from releases.models import Release
 
-from . import delivery, exitmap, prechecks
+from . import approval, delivery, exitmap, prechecks
 from . import endpoints as endpoints  # GAP 15: the ssh-worker's way in, remote.endpoint_jobs
 from . import provisioning as prepare  # noqa: F401  (GAP 4: the ssh-worker's way in, remote.prepare_jobs)
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
@@ -97,6 +99,7 @@ from .models import DeployEvent, DeployJob, Deployment, DeploymentStep, FeatureD
 logger = logging.getLogger(__name__)
 
 PURPOSE_REQUEST, PURPOSE_CONFIRM, PURPOSE_RECONCILE = "deploy.request", "deploy.confirm", "deploy.reconcile"
+PURPOSE_APPROVE = "deploy.approve"
 PURPOSE_FIRST_GATED = "deploy.first_gated"  # GAP 11b: an Owner's first deploy of a fresh server with its features file
 CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirmation expires 30 min after the dry-run
 RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
@@ -117,6 +120,9 @@ TOO_OLD = (
 FAILED, VERIFY_FAILED, UNSETTLED, NOT_REVOKED = (
     "deploy.failed", "deploy.verify_failed", "deploy.unknown", "deploy.pull_password_not_revoked",
 )  # fmt: skip
+
+
+ALONE = "deploy.live_without_second_person"
 
 
 # --- helpers ---------------------------------------------------------------------------------------------------------
@@ -331,11 +337,30 @@ def _recheck(permissions: dict, row: Deployment, *, owner: bool = False) -> None
                         first_gated=row.first_gated_file, owner=owner)  # fmt: skip
 
 
+def _choose_rule(actor, row: Deployment, reason: str) -> str:
+    """Rule 11 at the confirmation. ``reason``: an Owner's written reason to deploy without a second person."""
+    if not approval.needs_approval(row):
+        return Deployment.ApprovalRule.NOT_REQUIRED
+    if not row.server_verified:
+        prechecks.refuse("server_release_unverified")
+    owner = rbac.is_owner(actor)
+    if reason and not owner:
+        raise Forbidden("Only an Owner may deploy without a second person.", "owner_required")
+    if approval.anyone_eligible(actor):
+        return Deployment.ApprovalRule.OWNER_BYPASS if reason else Deployment.ApprovalRule.SECOND_PERSON
+    if not owner:
+        prechecks.refuse("approver_required")
+    if not reason:
+        raise ValidationError({"reason": ["Nobody else can approve this. Give a reason to deploy alone."]})
+    return Deployment.ApprovalRule.SINGLE_HOLDER
+
+
 @_audited("deployment.approved")
-def confirm(actor, deployment: Deployment, *, confirm_slug: str, request=None) -> Deployment:
-    """The requester confirms after the dry-run by typing the client's slug, with a step-up. Approval rule
-    ``not_required`` (uat, internal and reconcile deploys; live deploys are refused before this)."""
-    with transaction.atomic():
+def confirm(actor, deployment: Deployment, *, confirm_slug: str, reason: str = "", request=None) -> Deployment:
+    """The requester confirms after the dry-run by typing the client's slug, with a step-up, and the approval rule is
+    set (rule 11). ``second_person`` then waits for ``approve``."""
+    reason = (reason or "").strip()
+    with transaction.atomic(), audit.batch():  # the alert of an Owner alone records after ours
         actor, permissions = rbac.lock_actor(actor)
         _lock_client(deployment.client_id)
         row = _lock(deployment.pk)
@@ -346,10 +371,12 @@ def confirm(actor, deployment: Deployment, *, confirm_slug: str, request=None) -
             raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
         _recheck(permissions, row, owner=rbac.is_owner(actor))
         _confirm_window(row)
+        rule = _choose_rule(actor, row, reason)
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE_CONFIRM)
-        _set(row, S.APPROVED, approval_rule=Deployment.ApprovalRule.NOT_REQUIRED, confirmed_by=actor,
-             confirmed_at=timezone.now(), requester_session=_session(request))  # fmt: skip
+        alone = rule in (Deployment.ApprovalRule.SINGLE_HOLDER, Deployment.ApprovalRule.OWNER_BYPASS)
+        _set(row, S.APPROVED, approval_rule=rule, confirmed_by=actor, confirmed_at=timezone.now(),
+             approval_reason=reason if alone else "", requester_session=_session(request))  # fmt: skip
         audit.record(
             "deployment.approved",
             actor=actor,
@@ -358,6 +385,51 @@ def confirm(actor, deployment: Deployment, *, confirm_slug: str, request=None) -
             request=request,
             details=_details(row, approval_rule=row.approval_rule),
         )
+        if alone:
+            _alert(ALONE, Severity.CRITICAL, row.pk, row.server_id,
+                   f"An Owner confirmed a deployment of {row.release.tag} to the live server {_label(row)} without a "
+                   f"second person ({rule}).")  # fmt: skip
+    return row
+
+
+@_audited("deployment.second_approved")
+def approve(actor, deployment: Deployment, *, confirm_slug: str, dry_run_digest: str, request=None) -> Deployment:
+    """The second person's approval of a live deployment (rule 11): ``deploy.approve``, not the requester and not
+    recently linked with them, the client's slug typed, step-up ``deploy.approve``. It names the dry-run's digest: the
+    approval is bound to the version and the plan the approver saw."""
+    with transaction.atomic():
+        # guard: unscoped-ok: the requester of the deployment the view found, to lock both accounts in id order
+        requester = StaffUser.objects.get(pk=deployment.job.requested_by_id)
+        if actor.pk == requester.pk:
+            raise Forbidden("You asked for this deployment. Another person must approve it.", "self_approval")
+        actor, permissions = rbac.lock_actor(actor, others=[requester.pk])
+        if approval.APPROVE not in permissions:
+            raise Forbidden("You need the deploy.approve permission.", "permission_denied")
+        _lock_client(deployment.client_id)
+        row = _lock(deployment.pk)
+        waiting = row is not None and row.state == S.APPROVED and row.approved_by_id is None
+        if not waiting or row.approval_rule != Deployment.ApprovalRule.SECOND_PERSON:
+            raise Conflict("This deployment is not waiting for a second approval.", "wrong_state")
+        requester.refresh_from_db()
+        if not approval.eligible(actor, requester):
+            raise Forbidden(
+                "You cannot approve this person's deployment: one of you invited the other, or they gave you the "
+                "approval permission, in the last 30 days.",
+                "approver_not_eligible",
+            )
+        if (confirm_slug or "").strip() not in (row.client.slug,):
+            raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
+        if not row.dry_run_digest or (dry_run_digest or "") not in (row.dry_run_digest,):
+            raise Conflict("The plan you approve is not this deployment's dry-run.", "dry_run_mismatch")
+        _recheck(rbac.effective_permissions(requester), row, owner=rbac.is_owner(requester))
+        _confirm_window(row)
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), PURPOSE_APPROVE)
+        _save(row, {"approved_by": actor, "approved_at": timezone.now(), "approver_session": _session(request)})
+        audit.record(
+            "deployment.second_approved", actor=actor, target_type="deployment", target_id=row.pk, request=request,
+            details=_details(row, approval_rule=row.approval_rule, dry_run_digest=row.dry_run_digest),
+        )  # fmt: skip
     return row
 
 
@@ -373,6 +445,9 @@ def run(actor, deployment: Deployment, *, request=None) -> Deployment:
         _requester_only(actor, row)
         _recheck(permissions, row, owner=rbac.is_owner(actor))
         _confirm_window(row)
+        refusal = approval.refusal(row, actor)
+        if refusal:
+            prechecks.refuse(refusal)
         rbac.require_session(actor, request)
         _set(row, S.QUEUED, requester_session=_session(request))
         audit.record(
@@ -507,6 +582,9 @@ def record_dry_run(deployment_id, outcome, *, refusal: str = "") -> None:
             state = row.state  # cancelled meanwhile: the result is recorded, nothing moves
         elif mapped is None or not mapped.ok:
             state = S.DRY_RUN_FAILED
+        elif row.client.stage == Client.Stage.LIVE and not parsed.server_verified:
+            # decision 55: a live server must say itself that it checked the signed release.json (P10)
+            state, result = S.DRY_RUN_FAILED, "server_release_unverified"
         elif row.kind == Deployment.Kind.RECONCILE:
             state = S.AWAITING_CONFIRMATION if (mapped.recover or mapped.unchanged) else S.CLOSED
         elif mapped.recover:
@@ -519,7 +597,12 @@ def record_dry_run(deployment_id, outcome, *, refusal: str = "") -> None:
             result = "rebuild_images_unchanged" if mapped.changed is not None else "deploy_script_too_old"
         else:
             state = S.AWAITING_CONFIRMATION
-        fields = {"dry_run_at": timezone.now(), "dry_run_digest": parsed.digest, "dry_run_result": result}
+        fields = {
+            "dry_run_at": timezone.now(),
+            "dry_run_digest": parsed.digest,
+            "dry_run_result": result,
+            "server_verified": parsed.server_verified,
+        }
         if state != row.state:
             _set(row, state, refusal=refusal, **fields)
         else:
@@ -576,8 +659,9 @@ def claim_run(deployment_id) -> Claim | None:
         # guard: unscoped-ok: per client, one run at a time (the client row is locked above)
         if not refusal and Deployment.objects.filter(client_id=client_id, state=S.RUNNING).exists():
             refusal = "client_busy"
-        if not refusal and row.approval_rule != Deployment.ApprovalRule.NOT_REQUIRED:
-            refusal = "approval_missing"
+        if not refusal:
+            # guard: unscoped-ok: re-reads the requester, for rule 11 (_requester_refusal found them usable)
+            refusal = approval.refusal(row, StaffUser.objects.get(pk=row.job.requested_by_id))
         if refusal:
             _set(row, S.FAILED_NOTHING_CHANGED, refusal=refusal, finished_at=timezone.now())
             _event(
