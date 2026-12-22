@@ -5,17 +5,21 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from celery.exceptions import SoftTimeLimitExceeded
 from django.test import Client as DjangoClient
 from django.utils import timezone
 
+from accounts.exceptions import SessionEnded
+from accounts.models import StaffUser, UserSession
 from audit.models import AuditEvent
-from cloudflare import dns, gate, services
+from cloudflare import dns, gate, services, tasks
 from cloudflare.models import DomainRecord, DomainSetup
 from core.security import constant_time_equals
 from fleet.models import Server
 from rbac import catalog
+from rbac.exceptions import Forbidden
 from tests.fleet.conftest import make_server
-from tests.rbac.conftest import sign_in
+from tests.rbac.conftest import as_request, sign_in
 
 from .conftest import ADDRESS, DOMAIN, report
 
@@ -106,6 +110,50 @@ def test_one_step_at_a_time(site):
     assert site.post("zone").status_code == 202
     response = site.post("zone")
     assert (response.status_code, response.json()["code"]) == (409, "busy")
+
+
+def test_the_task_ends_before_its_step_counts_as_stuck():
+    task = tasks.run
+    assert 0 < task.soft_time_limit < task.time_limit < services.STUCK.total_seconds()
+
+
+def test_the_soft_time_limit_is_a_recorded_failure(site, monkeypatch):
+    def slow(*args):
+        raise SoftTimeLimitExceeded
+
+    monkeypatch.setattr(site.cf, "find_zone", slow)
+    state = site.do("zone")
+    assert (state["step_state"], state["error"]) == ("failed", "timeout")
+
+
+@pytest.mark.parametrize("action", ["zone", "check"])
+def test_a_request_checks_the_actor_and_the_session_again_under_the_lock(site, action):
+    site.do("zone")
+    user = StaffUser.objects.get(email="manager@example.test")
+    request = as_request(user)
+    session = request.staff_session
+    sent = list(site.sent)
+
+    def ask():
+        services.request_action(user, session, site.client, action, {}, request=request)
+
+    UserSession.objects.filter(pk=session.pk).update(revoked_at=timezone.now())
+    with pytest.raises(SessionEnded):
+        ask()
+    StaffUser.objects.filter(pk=user.pk).update(is_active=False)
+    with pytest.raises(Forbidden) as refused:
+        ask()
+    assert refused.value.code in {"actor_inactive"}
+    assert site.sent == sent and DomainSetup.objects.get().action_state == "done"
+
+
+def test_a_request_without_the_permission_after_the_lock_is_refused(site):
+    user = sign_in(site.clock, "other@example.test", {"clients.view": "all"}).user
+    with pytest.raises(Forbidden):
+        services.request_action(user, None, site.client, "zone", {})
+    with pytest.raises(Forbidden):
+        services.confirm_real_ip(user, None, site.client, site.server.pk, site.server.label)
+    assert not DomainSetup.objects.exists()
 
 
 # --- records ---------------------------------------------------------------------------------------------------------

@@ -8,13 +8,16 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core.querysets import ALL
 from fleet.models import Client
+from rbac import services as rbac
 
 from . import dns, gate
 from .api import ApiError, Cloudflare
@@ -24,8 +27,12 @@ from .models import DomainRecord, DomainSetup
 logger = logging.getLogger(__name__)
 
 PURPOSE = "clients.domain_manage"
+KEY = "clients.domain.manage"
 RUN_TASK = "cloudflare.tasks.run"
 STUCK = timedelta(minutes=10)
+# The task's limits (tasks.run), both below STUCK: a step is over before it may be declared stuck and asked for again.
+SOFT_LIMIT = timedelta(minutes=8)
+HARD_LIMIT = timedelta(minutes=9)
 ACTIVE = "active"
 A, S = DomainSetup.Action, DomainSetup.ActionState
 
@@ -81,11 +88,15 @@ def _record(action: str, row: DomainSetup, actor, request=None, **details) -> No
 
 
 def request_action(user, session, client: Client, action: str, params: dict, *, request=None) -> DomainSetup:
-    """Checks, takes the step-up (every write), records the request and queues it. ``check`` only reads."""
+    """Checks, takes the step-up (every write), records the request and queues it. ``check`` only reads. The actor and
+    the session are confirmed again under their locks (rbac.services, lock order)."""
     if not enabled():
         raise Conflict("Cloudflare is not set up on this panel.", "cloudflare_disabled")
     domain = domain_of(client)
     with transaction.atomic():
+        user, permissions = rbac.lock_actor(user)
+        if permissions.get(KEY) != ALL:
+            raise rbac.Forbidden("You do not have permission to do this.", "permission_denied")
         # guard: unscoped-ok: the view has checked the permission (scope all)
         row, _ = DomainSetup.objects.get_or_create(client=client, domain=domain)
         # guard: unscoped-ok: the same row, locked
@@ -105,6 +116,7 @@ def request_action(user, session, client: Client, action: str, params: dict, *, 
             found = gate.blockers(row, server)
             if found:
                 raise Conflict(gate.MESSAGES[found[0]], found[0])
+        rbac.require_session(user, request)
         if action != A.CHECK:
             accounts.require_step_up(session, PURPOSE)
         row.action, row.action_state, row.action_at = action, S.QUEUED, timezone.now()
@@ -132,8 +144,12 @@ def confirm_real_ip(user, session, client: Client, server_id, label: str, *, req
     if label != server.label:
         raise Invalid("Type the server's label to confirm.", "label_mismatch")
     with transaction.atomic():
+        user, _ = rbac.lock_actor(user)
+        if not rbac.is_owner(user):
+            raise rbac.Forbidden("Only an Owner can do this.", "owner_only")
         # guard: unscoped-ok: the view has checked the Owner role
         row, _ = DomainSetup.objects.get_or_create(client=client, domain=domain)
+        rbac.require_session(user, request)
         accounts.require_step_up(session, PURPOSE)
         row.real_ip_server, row.real_ip_address = server, server.address
         row.real_ip_by, row.real_ip_at = user, timezone.now()
@@ -162,6 +178,8 @@ def run(pk, api_factory=Cloudflare) -> None:
         _finish(row, S.FAILED, exc.code, exc.numbers)
     except (Invalid, Conflict) as exc:
         _finish(row, S.FAILED, exc.code)
+    except SoftTimeLimitExceeded:
+        _finish(row, S.FAILED, "timeout")
     except Exception:
         logger.exception("domain step %s failed", row.action)
         _finish(row, S.FAILED, "worker_error")

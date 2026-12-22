@@ -5,7 +5,12 @@ from celery import shared_task
 from . import services
 
 
-@shared_task(name="cloudflare.tasks.run", ignore_result=True)
+@shared_task(
+    name="cloudflare.tasks.run",
+    ignore_result=True,
+    soft_time_limit=int(services.SOFT_LIMIT.total_seconds()),
+    time_limit=int(services.HARD_LIMIT.total_seconds()),
+)
 def run(pk: str) -> None:
     services.run(pk)
 

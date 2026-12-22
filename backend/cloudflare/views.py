@@ -28,7 +28,7 @@ from . import gate, services
 from .exceptions import Invalid, NotFound
 from .models import DomainRecord
 
-KEY = "clients.domain.manage"
+KEY = services.KEY
 ACTIONS = ("zone", "check", "records", "proxy", "unproxy")
 MAX_CONFIRM = 8
 
