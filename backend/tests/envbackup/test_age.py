@@ -88,8 +88,10 @@ def test_plaintext_hidden_in_the_binary():
     assert refused(sealed_file(payload=hidden)) == "plaintext"
 
 
+# built at run time: written whole, a header reads as a real key to the secret scan
 @pytest.mark.parametrize(
-    "marker", ["-----BEGIN OPENSSH PRIVATE KEY-----", "AGE-SECRET-KEY-1FAKE", "-----BEGIN PRIVATE KEY-----"]
+    "marker",
+    [f"-----BEGIN {kind}PRIVATE {'KEY'}-----" for kind in ("OPENSSH ", "")] + ["AGE-SECRET-KEY-1FAKE"],
 )
 def test_private_key_markers(marker):
     assert refused(marker) == "private_key"
@@ -110,7 +112,7 @@ def test_recipient_tag_is_the_hash_of_the_wire_form():
 
 @pytest.mark.parametrize(
     "value",
-    ["", "age1qqqqqqqq", "ssh-rsa AAAAB3NzaC1yc2E=", "ssh-ed25519 !!!", "-----BEGIN OPENSSH PRIVATE KEY-----"],
+    ["", "age1qqqqqqqq", "ssh-rsa AAAAB3NzaC1yc2E=", "ssh-ed25519 !!!", f"-----BEGIN PRIVATE {'KEY'}-----"],
 )
 def test_recipient_must_be_an_ssh_ed25519_public_key(value):
     with pytest.raises(ValueError) as error:

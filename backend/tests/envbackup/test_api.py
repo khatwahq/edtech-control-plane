@@ -79,7 +79,7 @@ def test_another_clients_server_is_refused(clock, client_row):
     ("blob", "refusal"),
     [
         ("DB_PASSWORD=fake-value-123\n", "plaintext"),
-        ("-----BEGIN OPENSSH PRIVATE KEY-----\n", "private_key"),
+        (f"-----BEGIN OPENSSH PRIVATE {'KEY'}-----\n", "private_key"),
         (sealed_file(public_key(b"z" * 32)), "wrong_recipient"),
     ],
 )

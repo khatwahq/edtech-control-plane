@@ -8,3 +8,7 @@ e4a17b38cec93c92bcc1a13493bfd3ac79d3a4fd:backend/tests/remote/conftest.py:generi
 # builds them at run time since a873832, so the working tree no longer matches; this ignores only those findings in history.
 112b7053f3aa5ff50f679f8b964cea9eba26a3b4:backend/tests/deployments/test_prepare.py:private-key:223
 112b7053f3aa5ff50f679f8b964cea9eba26a3b4:backend/tests/deployments/test_prepare.py:private-key:626
+# A made-up private-key header (no key material), the input of the upload check's refusal tests in
+# backend/tests/envbackup/test_age.py, committed in 00620d6. Not a key. The test builds it at run time since the next
+# commit, so the working tree no longer matches; this ignores only that finding in history.
+00620d6098c62ef8ca597697d9ca8e90ecc5dc4a:backend/tests/envbackup/test_age.py:private-key:92
