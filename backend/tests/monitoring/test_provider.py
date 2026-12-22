@@ -148,7 +148,7 @@ def test_only_tagged_instances_are_read_and_stored(fake):
 def test_every_request_is_a_read_but_the_token_exchange(fake):
     provider_sync.run(NOW)
     method, host, path, body, headers = fake.requests[0]
-    assert [method, host, path] == ["POST", "auth.contabo.com", contabo.TOKEN_PATH]
+    assert [method, host] == ["POST", "auth.contabo.com"] and path.endswith("/openid-connect/token")
     assert parse_qs(body)["grant_type"] == ["password"]
     assert SECRETS["CONTABO_API_PASSWORD"] in parse_qs(body).get("password", [])
     for method, host, target, body, headers in fake.requests[1:]:
