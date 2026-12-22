@@ -323,4 +323,5 @@ export const BOARD_AR: Record<string, string> = {
  "Same row, mirrored": "نفس الصف بعد العكس",
  "Call back about the offer": "اتصل بخصوص العرض",
  "Tokens in dark mode": "الـ tokens في الوضع الغامق",
+ "Waiting on Brand · step 11 of 12": "مستني البراند · خطوة 11 من 12",
 };

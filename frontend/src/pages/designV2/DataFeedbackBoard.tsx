@@ -23,8 +23,12 @@ type Row = { initials: string; name: string; stage: "UAT" | "Live"; health: "suc
 export function DataFeedbackBoard() {
   const tx = useBoardText();
   const { theme } = usePreferences();
+  // the board's sample data differs by theme: 10 of 11 steps in the light boards, 11 of 12 in the dark ones
+  const dark = theme === "dark";
+  const steps = dark ? 12 : 11;
+  const done = steps - 1;
   const rows: Row[] = [
-    { initials: "BT", name: "Bluebird Tutors", stage: "UAT", health: "success", healthWord: "Healthy", version: "v1.3.1", balance: "0", next: "Waiting on Brand · step 10 of 11" },
+    { initials: "BT", name: "Bluebird Tutors", stage: "UAT", health: "success", healthWord: "Healthy", version: "v1.3.1", balance: "0", next: dark ? "Waiting on Brand · step 11 of 12" : "Waiting on Brand · step 10 of 11" },
     { initials: "SC", name: "Sample Client 01", stage: "Live", health: "danger", healthWord: "Critical", version: "v1.3.1", balance: "31,500", late: true, next: "Send reminder · 7 invoices late", selected: true },
     { initials: "SC", name: "Sample Client 03", stage: "UAT", health: "warning", healthWord: "Attention", version: "v1.3.0", balance: "6,200", next: "Update to v1.3.1" },
     { initials: "SA", name: "Sample Academy 07", stage: "Live", health: "success", healthWord: "Healthy", version: "v1.3.1", balance: "0", next: "—", focus: true },
@@ -149,10 +153,10 @@ export function DataFeedbackBoard() {
             <div className="min-w-0">
               <Caption>{tx("Step progress")}</Caption>
               <div className="flex flex-col gap-4">
-                {([["Bluebird Tutors", 10], ["Sample Client 03", 1]] as const).map(([name, done]) => (
+                {([["Bluebird Tutors", done], ["Sample Client 03", 1]] as const).map(([name, count]) => (
                   <div key={name}>
-                    <div className="flex justify-between text-[13px]"><span className="font-medium text-t1">{name}</span><Mono className="text-[12px] text-t3">{done}/11</Mono></div>
-                    <SegmentedProgress className="mt-2" value={done} total={11} label={name} />
+                    <div className="flex justify-between text-[13px]"><span className="font-medium text-t1">{name}</span><Mono className="text-[12px] text-t3">{count}/{steps}</Mono></div>
+                    <SegmentedProgress className="mt-2" value={count} total={steps} label={name} />
                   </div>
                 ))}
               </div>
