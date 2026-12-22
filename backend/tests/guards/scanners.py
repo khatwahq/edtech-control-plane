@@ -528,6 +528,7 @@ APPS = {
     "crm",
     "finance",
     "onboarding",
+    "cloudflare",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
@@ -974,6 +975,7 @@ NETWORK_MODULES_ALLOWED = frozenset(
         "remote/transport.py",
         "remote/zot.py",
         "releases/mirror.py",
+        "cloudflare/api.py",
     }
 )
 # The outbound hosts of releases.mirror, exactly (decision 34, D6, with decision 18's GitHub API); a test keeps the

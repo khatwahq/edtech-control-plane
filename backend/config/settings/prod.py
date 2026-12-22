@@ -85,6 +85,9 @@ if _mirror_held and not SSH_WORKER and not SIGNER and PANEL_SERVICE != "worker":
 # web, beat, migrate, the signer or the ssh-worker stops that service at start.
 if os.environ.get("BRAND_EDIT_GITHUB_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
     raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: BRAND_EDIT_GITHUB_TOKEN")
+# decision 50: the Cloudflare API token is the default worker's alone
+if os.environ.get("CLOUDFLARE_API_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
+    raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: CLOUDFLARE_API_TOKEN")
 if os.environ.get("REGISTRY_MIRROR_HTPASSWD_HASH") and not SSH_WORKER:
     raise ImproperlyConfigured("REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker (SSH_KEK set) only")
 if SSH_WORKER:

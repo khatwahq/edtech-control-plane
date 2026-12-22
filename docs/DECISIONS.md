@@ -276,6 +276,21 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+50. **Cloudflare in front of client domains, from the panel** (owner, R25, 2026-12-22). A new outbound destination
+    (decision 18): `api.cloudflare.com` only, from `cloudflare.api`, in the default `worker` only, with a scoped API
+    token from the environment (`CLOUDFLARE_API_TOKEN`; permissions in `deploy/env.example`). The token is never stored,
+    logged, audited or returned. The import-linter contract and the guard test name the module. The panel adds or finds
+    the client's zone, shows its two nameservers, writes the DNS records of the four names, sets SSL Full (strict) and
+    one cache rule that keeps the API and signed-in pages out of the cache. **It never deletes** a zone, record or rule
+    (the client has no delete method). A record it did not create is changed only with a confirmation naming that
+    record as it is; where only a delete would help, a person does it. **Proxying fails closed** until the server is
+    known to take the visitor's address from `CF-Connecting-IP`, trusting only Cloudflare's ranges: a minimum release
+    (`CLOUDFLARE_MIN_RELEASE`), the version the server's agent reports, and an Owner's confirmation for that server,
+    because a deploy does not update host nginx. The panel's own host is never proxied and never gains `real_ip`
+    directives. Permission `clients.domain.manage` (dangerous, no role default); every write takes a step-up. The API
+    host is proxied only when asked: Cloudflare caps a request body at 100 MB on the Free and Pro plans and lecture
+    videos are uploaded through the API in one request. Off unless `CLOUDFLARE_ACCOUNT_ID` and
+    `CLOUDFLARE_PANEL_ADDRESSES` are set.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

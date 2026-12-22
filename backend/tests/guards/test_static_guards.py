@@ -122,6 +122,7 @@ def test_catalog_is_exactly_what_is_built():
         "clients.business_metrics",
         "clients.suspend",
         "clients.onboard",
+        "clients.domain.manage",
         "clients.brand.edit",
         "servers.view",
         "servers.manage",
@@ -483,6 +484,7 @@ def test_no_module_but_the_six_network_modules_imports_a_network_client():
         "remote/transport.py",
         "remote/zot.py",
         "releases/mirror.py",
+        "cloudflare/api.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
