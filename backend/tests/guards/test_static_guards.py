@@ -151,6 +151,7 @@ def test_catalog_is_exactly_what_is_built():
         "finance.manage",
         "finance.record_payment",
         "finance.revenue",
+        "sales.view",
     }
 
 

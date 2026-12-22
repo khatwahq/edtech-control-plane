@@ -150,7 +150,7 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 - Unauthenticated endpoints, the complete list (amended in phase 1 PR 2, owner-confirmed 2026-12-02): login (password
   step), TOTP verify (including a recovery code), TOTP enrolment (needs the enrolment session from the password step at
   first sign-in, or from an enrolment link), the CSRF cookie, the password-reset link (request and confirm), the
-  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), `/hooks/monthly/` (the same token and source rule, then an Ed25519 signature by the server's trusted report key; design/finance.md §2, PR F2), the control plane's own health
+  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), `/hooks/monthly/` (the same token and source rule, then an Ed25519 signature by the server's trusted report key; design/finance.md §2, PR F2), `/hooks/sales/` (as `/hooks/monthly/`; off by default, §6.2zf), the control plane's own health
   (`{"status":"ok"}`). The registry has its own auth (§4.3). Each one is on the endpoint guard's allowlist with its
   reason (`backend/tests/guards/runtime_checks.py`); the guard also fails on any other route whose permissions are not
   the standard deny-by-default set. Links are single-use and short-lived, compared in constant time, rate-limited,
@@ -1703,6 +1703,20 @@ drill is overdue at once. A daily task opens a warning alert per client and serv
 a person's statement: the panel cannot check them.
 
 The panel's database, and so its backups, hold these files: deploy/RUNBOOK.md, "Sealed env backups".
+
+### 6.2zf The platform's sales events (`edtech-sales/1`; `finance/sales.py`; intake, off by default)
+
+| action | who | checks |
+|---|---|---|
+| send a batch of sales events (`POST https://<HOOKS_DOMAIN>/hooks/sales/`) | the server's agent: its report token, from its registered address | the `SALES_RECEIVER_ENABLED` switch (off: 410 `sales_disabled`); token and source; `SALES_BATCHES_PER_HOUR` per server (429); JSON, a length, ≤ 32 KB; the envelope; `signed_by` a trusted report key of this server (the monthly report's key and trust rules); Ed25519 over `edtech-sales/1\n` + payload; the strict schema (≤ 50 events, no personal data field); the token's server and client |
+| read them (`GET /api/finance/sales-events/?client=`) | `sales.view` (held by no role at install), through `for_user`; amounts also need `clients.business_metrics` | read only; no other method |
+
+- Answer: `200 {"accepted_through": seq}`, the last contiguous sequence number held for the server, or `{"code": ...}`.
+  A resend changes nothing. Other content under a held `seq` or `event_id` is kept apart and raises a critical alert;
+  nothing at or after a gap is kept, with a warning alert. Both tables are append-only (database triggers).
+- **Audit** (never an amount): `finance.sales_key_refused`, `finance.sales_candidate_kept`. Accepted events are their
+  own log.
+- Inbound only: no new outbound destination (decision 18).
 
 ### 6.3 Default roles at first install (4)
 

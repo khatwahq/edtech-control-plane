@@ -26,4 +26,6 @@ urlpatterns = [
     path("hooks/report/", monitoring_views.report, name="hooks-report"),
     # the signed monthly report (design/finance.md §2.1): the same host, token and source rule, its own path
     path("hooks/monthly/", finance_views.monthly_report, name="hooks-monthly"),
+    # the platform's signed sales events (edtech-sales/1): the same host, token and source rule; off by default (410)
+    path("hooks/sales/", finance_views.sales_events, name="hooks-sales"),
 ]

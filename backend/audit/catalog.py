@@ -716,6 +716,13 @@ _register(
     "version", "chosen", "report_id", "kept_payload_sha256", "candidate_payload_sha256", "chosen_payload_sha256",
     "invoiced",
 )  # fmt: skip
+# the platform's signed sales events (edtech-sales/1): only a key refusal and a conflict; ids, a seq and hashes, NEVER
+# an amount. Ordinary accepted events are not audited: the sales table is their own append-only log.
+_register("finance.sales_key_refused", "Sales events refused: the signing key is not trusted", "server_id")
+_register(
+    "finance.sales_candidate_kept", "Conflicting sales event kept for a person to resolve", "client_id", "server_id",
+    "candidate_id", "seq", "event_id", "clash", "content_sha256", "kept_content_sha256",
+)  # fmt: skip
 _register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",
