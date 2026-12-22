@@ -287,6 +287,15 @@ own list; that number is given in brackets. References in the code and docs use 
     role, so this is assumed. Reads are every 15 minutes (a person may ask sooner, never within 5 minutes; a 429 pauses
     at least an hour): Contabo documents no rate limit. Contabo reports no live CPU, memory or disk use; the panel shows
     only what its own agent reports. Putting a setup key on a server needs a reinstall and is a later decision.
+51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
+    backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
+    (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
+    panel, which decrypts nothing: it holds only the PUBLIC key (`ENV_BACKUP_RECIPIENT`), to refuse a file that is not
+    labelled for it. No new outbound destination. **Condition: the panel's database must be copied off the panel host**
+    (decision 38 is still open): until then, losing the panel host loses every recovery copy with it, and the vault is
+    not a safe copy. Not the `vault` app (the panel's own secret fields under a KEK). Sealing a new server's env
+    automatically at Prepare needs a platform server-side script and is not built.
+    SECURITY_AND_PERMISSIONS.md §6.2zd.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
