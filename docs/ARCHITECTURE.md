@@ -54,6 +54,7 @@ so code review stays mandatory.
 | `deployments` | `DeployJob`, `Deployment`, `DeploymentStep`, `DeployEvent` (built in phase 3 PR 3f): pre-checks, the deploy state machine, exit-code map, verify and reconcile. Its ssh-side tasks are `remote.deploy_jobs` (the ssh-worker), which call it; it never imports `remote` (import-linter) | opening SSH; seeing the registry password |
 | `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
+| `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |

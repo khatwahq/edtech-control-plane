@@ -561,6 +561,24 @@ bucket. Then, as root on the server:
    and note the result in the deploy log. Nothing in the panel watches the off-site copy yet (docs/PHASES.md): read the
    log.
 
+### Sealed env backups (optional)
+
+The panel can keep each client's env backup as an `age` file sealed to the company recovery key (decision 51). It holds
+ciphertext only. **Never put the private key on this server or in the panel.**
+
+**It is not a safe copy until the database leaves this server.** The files live in the panel's database: without the
+off-site copy above (or the weekly copy by hand), losing this server loses them all. Keep another copy elsewhere until
+then. Losing the recovery private key makes every copy useless: more than one person must be able to reach it.
+
+1. In `deploy/.env` set `ENV_BACKUP_RECIPIENT="ssh-ed25519 AAAA..."` (the PUBLIC key, quoted), then
+   `docker compose -f deploy/compose.prod.yml up -d`.
+2. On the machine that has the env files, seal them as text: `tar -cz <files> | age -a -R recovery.pub > env.age.txt`,
+   and upload `env.age.txt` for the client. The sha256 the panel shows equals `sha256sum env.age.txt`.
+3. **Restore drill** (on your own computer, never here): download the copy, check its sha256, run
+   `age -d -i <recovery key file> <file> | tar -tz`, see the expected files listed, and record passed or failed.
+4. Without a working panel, after restoring a database dump: the files are the `armored` column of
+   `envbackup_sealedcopy` (the newest `number` per `client_id` and `server_id`).
+
 ## 17. After one week of working HTTPS: raise HSTS
 
 HSTS tells browsers to use HTTPS only for this domain. It starts at 300 seconds (5 minutes) so a TLS mistake in the first

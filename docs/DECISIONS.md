@@ -276,6 +276,15 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
+    backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
+    (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
+    panel, which decrypts nothing: it holds only the PUBLIC key (`ENV_BACKUP_RECIPIENT`), to refuse a file that is not
+    labelled for it. No new outbound destination. **Condition: the panel's database must be copied off the panel host**
+    (decision 38 is still open): until then, losing the panel host loses every recovery copy with it, and the vault is
+    not a safe copy. Not the `vault` app (the panel's own secret fields under a KEK). Sealing a new server's env
+    automatically at Prepare needs a platform server-side script and is not built.
+    SECURITY_AND_PERMISSIONS.md §6.2zd.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
