@@ -1,16 +1,19 @@
 import { cva, type VariantProps } from "class-variance-authority";
 
-import symbolUrl from "@/assets/brand/khatwa-k.svg";
-import { PRODUCT_LABEL } from "@/lib/brand";
+import symbolCarbon from "@/assets/brand/khatwa-k-carbon.svg";
+import symbolWhite from "@/assets/brand/khatwa-k-white.svg";
+import wordmarkCarbon from "@/assets/brand/khatwa-wordmark-carbon.svg";
+import wordmarkWhite from "@/assets/brand/khatwa-wordmark-white.svg";
+import { usePreferences, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 // Clear space around the whole mark is at least 25% of the symbol height (docs/BRAND.md): the padding is derived from
-// the same --brand-symbol variable that sizes the symbol, so the two can never drift apart.
-const markStyles = cva("inline-flex items-center gap-[calc(var(--brand-symbol)*0.3)] p-[calc(var(--brand-symbol)*0.25)]", {
+// the same --brand-symbol variable that sizes the mark, so the two can never drift apart.
+const markStyles = cva("inline-flex items-center p-[calc(var(--brand-symbol)*0.25)]", {
   variants: {
     size: {
-      sm: "[--brand-symbol:1.75rem]",
-      lg: "[--brand-symbol:2.5rem]",
+      sm: "[--brand-symbol:1.5rem]",
+      lg: "[--brand-symbol:2rem]",
     },
   },
   defaultVariants: { size: "sm" },
@@ -18,33 +21,37 @@ const markStyles = cva("inline-flex items-center gap-[calc(var(--brand-symbol)*0
 
 export interface BrandMarkProps extends VariantProps<typeof markStyles> {
   className?: string;
+  /** The sidebar's mark: the wordmark at 18 px, with no clear-space padding (the sidebar lays it out). */
   sidebar?: boolean;
+  /** false = the k symbol alone (a collapsed sidebar, a narrow header). The default is the full wordmark. */
   showLabel?: boolean;
-  /** On the primary-colour sign-in panel: the symbol on a white disc, the label in white (the CRM's Logo variant="light"). */
+  /** On the coloured sign-in panel: the white variants, whatever the theme. */
   light?: boolean;
 }
 
 /**
- * The K symbol and the product label. The text is the accessible name, so the symbol is decorative (empty alt).
- * The label comes from the single PRODUCT_LABEL constant.
+ * The brand mark is ONE swappable place: the wordmark (the K and "khatwa") and the k symbol alone each come as a Carbon
+ * file and a white file in `assets/brand/`, and every screen that shows the brand, the sidebar and the sign-in included,
+ * goes through this component. The variant is chosen by the theme (white in dark mode, or on a coloured panel), never by
+ * a CSS filter. The shell writes no brand colour.
+ *
+ * The wordmark has a localized name. The symbol alone is decorative (empty alt), so a link around it needs its own label.
  */
 export function BrandMark({ size, className, sidebar, showLabel = true, light }: BrandMarkProps) {
-  if (light) {
-    return (
-      <span className={cn("inline-flex items-center space-x-2", className)}>
-        <span className="rounded-full bg-white flex items-center justify-center w-12 h-12">
-          <img src={symbolUrl} alt="" aria-hidden="true" className="w-8 h-8" />
-        </span>
-        {showLabel && <span className="font-bold text-2xl text-white">{PRODUCT_LABEL}</span>}
-      </span>
-    );
+  const { theme } = usePreferences();
+  const { t } = useT();
+  const white = light || theme === "dark";
+  const symbol = showLabel ? null : (white ? symbolWhite : symbolCarbon);
+  if (sidebar) {
+    return symbol
+      ? <img src={symbol} alt="" aria-hidden="true" className={cn("size-5 shrink-0", className)} />
+      : <img src={white ? wordmarkWhite : wordmarkCarbon} alt={t("brand.wordmark")} className={cn("h-[18px] w-auto shrink-0", className)} />;
   }
   return (
-    <span className={cn(sidebar ? "inline-flex items-center" : markStyles({ size }), className)}>
-      <img src={symbolUrl} alt="" aria-hidden="true" className={sidebar ? "w-8" : "h-(--brand-symbol) w-(--brand-symbol) shrink-0"} />
-      {showLabel && <span className={sidebar ? "ml-2 text-xl font-bold text-primary" : " text-[length:calc(var(--brand-symbol)*0.6)] leading-none font-extrabold text-primary"}>
-        {PRODUCT_LABEL}
-      </span>}
+    <span className={cn(markStyles({ size }), className)}>
+      {symbol
+        ? <img src={symbol} alt="" aria-hidden="true" className="h-(--brand-symbol) w-auto shrink-0" />
+        : <img src={white ? wordmarkWhite : wordmarkCarbon} alt={t("brand.wordmark")} className="h-(--brand-symbol) w-auto shrink-0" />}
     </span>
   );
 }

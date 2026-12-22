@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cost_views, invoice_views, payment_views, views
+from . import cost_views, invoice_views, payment_views, revenue_views, views
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -35,6 +35,8 @@ urlpatterns = [
         payment_views.ClientPaymentsView.as_view(),
         name="finance-client-payments",
     ),
+    # the client's plan (PR F7b): read only, its commission numbers with clients.business_metrics only
+    path("finance/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="finance-client-plan"),
     path("finance/payments/<uuid:pk>/", payment_views.PaymentDetailView.as_view(), name="finance-payment"),
     path(
         "finance/payments/<uuid:pk>/reverse/",
@@ -62,10 +64,20 @@ urlpatterns = [
         invoice_views.InvoiceCreditView.as_view(),
         name="finance-invoice-credit-notes",
     ),
+    # delivery (PR F9): the email's body is the invoice; each send is recorded, never changed
+    path(
+        "finance/invoices/<uuid:pk>/recipients/",
+        invoice_views.InvoiceRecipientsView.as_view(),
+        name="finance-invoice-recipients",
+    ),
+    path("finance/invoices/<uuid:pk>/send/", invoice_views.InvoiceSendView.as_view(), name="finance-invoice-send"),
     # the suspension proposal (PR F6): only ever set aside by an Owner; nothing here suspends a client
     path(
         "finance/suspension-proposals/<uuid:pk>/dismiss/",
         invoice_views.ProposalDismissView.as_view(),
         name="finance-proposal-dismiss",
     ),
+    # the revenue dashboard (PR F8): read-only; the monthly exchange rates: append-only, a new rate replaces the old
+    path("finance/revenue/", revenue_views.RevenueView.as_view(), name="finance-revenue"),
+    path("finance/fx-rates/", revenue_views.FxRatesView.as_view(), name="finance-fx-rates"),
 ]

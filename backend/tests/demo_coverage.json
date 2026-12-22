@@ -6,16 +6,30 @@
     "contract_client": {"from": "finance/contracts/?client={client}", "field": "client.id"},
     "server": {"from": "servers/?search=demo-", "field": "id"},
     "status_server": {"from": "servers/?search=demo-bluebird-1", "field": "id"},
+    "prepare_server": {"from": "servers/?search=sample-srv-07", "field": "id"},
+    "endpoints_server": {"from": "servers/?search=sample-srv-03", "field": "id"},
     "deployment": {"from": "deployments/", "field": "id"},
-    "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"}
+    "onboarding": {"from": "onboarding/", "field": "id"},
+    "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"},
+    "converted_prospect": {"from": "crm/prospects/?stage=converted&search=Sample Prospect 19", "field": "id"},
+    "converted_client": {"from": "clients/?search=sample-client-06", "field": "id"},
+    "rotation_client": {"from": "clients/?search=sample-client-04", "field": "id"},
+    "rebuilt_release": {"from": "releases/?search=v1.9.0", "field": "id"}
   },
   "routes": {
     "/login": {"exempt": "signed out: the sign-in form"},
+    "/design": {"exempt": "static design-system sample sheet: sample data only, no API read"},
+    "/design/v2": {"exempt": "static Panel v2 design-system boards: sample data only, no API read"},
     "/enrol": {"exempt": "signed out: TOTP enrolment from a link"},
     "/forgot-password": {"exempt": "signed out: a form"},
     "/reset-password": {"exempt": "signed out: a form opened from a link"},
     "/": {
       "page": "/",
+      "note": "Today: one read, four sections. The owner has an overdue and a due-today follow-up, an open alert, an overdue invoice and an onboarding in progress",
+      "api": [{"path": "today/", "check": ["sections.follow_ups.results", "sections.alerts.results", "sections.invoices.results", "sections.onboardings.results"]}]
+    },
+    "/overview": {
+      "page": "/overview",
       "api": ["clients/?page_size=1", "servers/?page_size=1", "releases/?page_size=1", "audit/"]
     },
     "/account": {"page": "/account", "api": ["me/", "auth/sessions/"]},
@@ -29,14 +43,19 @@
         "contacts": {"page": "/clients?client={client}&tab=contacts", "api": [{"path": "clients/{client}/", "check": ["contacts"]}]},
         "releases": {"page": "/clients?client={client}&tab=releases", "api": ["releases/"]},
         "package": {"page": "/clients?client={client}&tab=package", "api": [{"path": "clients/{client}/package/", "check": ["chosen_package"]}, "features/packages/"]},
-        "features-file": {"exempt": "a features file is signed by the signer with SIGN_KEK, which a local demo does not hold; the tab shows the chosen set and an empty file list"},
-        "deployments": {"page": "/clients?client={client}&tab=deployments", "api": ["clients/{client}/deployments/"]}
+        "features-file": {"page": "/clients?client={rotation_client}&tab=features-file", "note": "GAP 7: a client part way through its move from the Mac key to the panel's key (the signer's SIGN_KEK is not in a local demo, so the seed writes the move, its paired file and a lost delivery, each made up)", "api": ["clients/{rotation_client}/features/mac-rotation/", "clients/{rotation_client}/features/requests/", "clients/{rotation_client}/features/files/", {"path": "clients/{rotation_client}/features/deliveries/", "check": ["results"]}]},
+        "deployments": {"page": "/clients?client={client}&tab=deployments", "api": ["clients/{client}/deployments/"]},
+        "sales-history": {"page": "/clients?client={converted_client}", "note": "the header's Sales history link (PR C6): the lead the client was converted from", "api": ["crm/prospects/by-client/{converted_client}/"]}
       }
     },
     "/servers": {
       "page": "/servers",
       "api": ["servers/"],
-      "tabs": {"details": {"page": "/servers?server={server}", "api": ["servers/{server}/"]}}
+      "tabs": {
+        "details": {"page": "/servers?server={server}", "api": ["servers/{server}/"]},
+        "prepare": {"page": "/servers?server={prepare_server}", "note": "the Owner's Prepare server dialog (GAP 4): a planned server with an address and no host key; the seed makes no SSH key (host command only), so the dialog opens on the key to add", "api": [{"path": "servers/{prepare_server}/prepare/", "check": ["server.address", "host_commands.provisioning_key"]}]},
+        "endpoints": {"page": "/servers?server={endpoints_server}", "note": "the Owner's Panel endpoints section (GAP 15): a server in service read once (made up) and found pointing at another panel", "api": [{"path": "servers/{endpoints_server}/endpoints/", "check": ["current.registry_host", "current.hooks_base_url", "latest.id"]}]}
+      }
     },
     "/fleet/status": {"page": "/fleet/status", "api": [{"path": "monitoring/fleet/", "check": ["results", "summary.servers"]}]},
     "/fleet/servers/:id/status": {
@@ -56,11 +75,12 @@
         "limits": {"page": "/fleet/servers/{status_server}/status?tab=limits", "api": [{"path": "servers/{status_server}/limits/", "check": ["results"]}]}
       }
     },
-    "/releases": {"page": "/releases", "api": ["releases/"]},
+    "/releases": {"page": "/releases", "api": ["releases/", "releases/{rebuilt_release}/rebuilds/"]},
     "/deployments": {"page": "/deployments", "api": ["deployments/"]},
     "/deployments/:id": {"page": "/deployments/{deployment}", "api": [{"path": "deployments/{deployment}/", "check": ["steps"]}]},
     "/alerts": {"page": "/alerts", "api": ["alerts/"]},
     "/business": {"page": "/business", "api": ["business/clients/"]},
+    "/clients/:clientId/brand": {"page": "/clients/{client}/brand", "note": "W-2: brand edits are off in the local demo (CLIENT_BRAND_EDIT unset), so the page shows the client and why editing is off; no edit row is seeded, since a seeded one would show a change that never went to the platform", "api": ["clients/{client}/", {"path": "brand-edits/?client={client}", "check": ["switch.reason"]}]},
     "/clients/:clientId/business": {
       "page": "/clients/{business_client}/business",
       "api": [{"path": "clients/{business_client}/business/", "check": ["days"]}],
@@ -76,7 +96,8 @@
       "tabs": {
         "history": {"page": "/crm/leads/{prospect}?tab=history", "api": ["crm/prospects/{prospect}/timeline/"]},
         "follow-ups": {"page": "/crm/leads/{prospect}?tab=follow-ups", "api": ["crm/prospects/{prospect}/follow-ups/"]},
-        "notes": {"page": "/crm/leads/{prospect}?tab=notes", "api": ["crm/prospects/{prospect}/timeline/?kind=note"]}
+        "notes": {"page": "/crm/leads/{prospect}?tab=notes", "api": ["crm/prospects/{prospect}/timeline/?kind=note"]},
+        "converted": {"page": "/crm/leads/{converted_prospect}", "note": "a converted lead (PR C6): Converted to its client, with the link", "api": [{"path": "crm/prospects/{converted_prospect}/", "check": ["converted_client", "converted_client_name", "converted_at"]}]}
       }
     },
     "/crm/follow-ups": {
@@ -90,6 +111,8 @@
     },
     "/crm": {"exempt": "redirects to /crm/leads (links from before the rename)"},
     "/crm/:id": {"exempt": "redirects to /crm/leads/:id (links from before the rename)"},
+    "/onboarding": {"page": "/onboarding", "api": ["onboarding/"]},
+    "/onboarding/:onboardingId": {"page": "/onboarding/{onboarding}", "api": ["onboarding/{onboarding}/"]},
     "/finance/conflicts/:id": {"exempt": "a conflict needs two monthly reports signed with a server's Ed25519 key, and no app module may import the signing API (import-linter, cryptography contract): not seeded until the owner decides"},
     "/packages": {"page": "/packages", "api": ["features/packages/", "features/catalog/"]},
     "/finance/contracts": {
@@ -101,7 +124,21 @@
         "ended": {"page": "/finance/contracts?state=ended", "api": ["finance/contracts/"]}
       }
     },
-    "/finance/contracts/:clientId": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
+    "/finance/contracts/:clientId": {
+      "page": "/finance/contracts/{contract_client}",
+      "note": "the client's finance page (PRs F7a, F7b); the tab is ?tab=, the Contract tab has none. Transactions merges the invoices, their credit notes and the payments the two reads give (no read of its own)",
+      "api": ["finance/contracts/?client={contract_client}"],
+      "tabs": {
+        "contract": {"page": "/finance/contracts/{contract_client}", "api": ["finance/contracts/?client={contract_client}"]},
+        "invoices": {"page": "/finance/contracts/{contract_client}?tab=invoices", "api": ["finance/invoices/?client={contract_client}"]},
+        "payments": {"page": "/finance/contracts/{contract_client}?tab=payments", "api": ["finance/clients/{contract_client}/payments/"]},
+        "plan": {"page": "/finance/contracts/{contract_client}?tab=plan", "api": [{"path": "finance/clients/{contract_client}/plan/", "check": ["results", "default_payment_terms_days"]}]},
+        "servers": {"page": "/finance/contracts/{contract_client}?tab=servers", "api": [{"path": "monitoring/fleet/?client={contract_client}", "check": ["results"]}]},
+        "releases": {"page": "/finance/contracts/{contract_client}?tab=releases", "api": [{"path": "monitoring/fleet/?client={contract_client}", "check": ["results"]}, "clients/{contract_client}/deployments/"]},
+        "transactions": {"page": "/finance/contracts/{contract_client}?tab=transactions", "api": ["finance/invoices/?client={contract_client}", "finance/clients/{contract_client}/payments/"]}
+      }
+    },
+    "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart until payments are linked to invoices (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {
@@ -113,7 +150,8 @@
         "sources": {"page": "/pipeline?tab=sources", "api": [{"path": "crm/options/", "check": ["sources"]}]}
       }
     },
-    "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: never changed by the seed, so only its defaults are checked", "sweep_allows": ["No default yet."], "api": [{"path": "finance/settings/", "check": ["payment_terms_days"]}]},
+    "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: the seed changes only the company name, and only while it is empty (PR F9); the rest are its defaults", "sweep_allows": ["No default yet."], "api": [{"path": "finance/settings/", "check": ["payment_terms_days", "company_name"]}]},
+    "/finance/rates": {"page": "/finance/rates", "api": ["finance/fx-rates/"]},
     "/audit": {"page": "/audit", "api": ["audit/"]},
     "*": {"exempt": "the not-found page"}
   }

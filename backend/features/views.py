@@ -12,6 +12,7 @@ roles, PR 3d's open decision); the client routes also need a client reader. Ever
 | ``/api/clients/<id>/package/`` | the package the client is meant to have (not delivered) | choose | |
 | ``/api/clients/<id>/package/reapply/`` | | move it to the package's current version | |
 | ``/api/clients/<id>/suspend/``, ``unsuspend/`` | | suspend or un-suspend (``clients.suspend``, step-up; PR 3i) | |
+| ``/api/clients/<id>/suspend/approve/`` | | a second Owner approves the held suspend now (step-up; 17 Dec) | |
 
 The suspension's state ("suspension pending" and the rest) is read from ``/api/clients/<id>/suspension/``
 (``deployments``: it needs what each server reports).
@@ -30,11 +31,25 @@ from rbac import services as rbac
 
 from . import catalog, services, signing, suspension
 from .exceptions import StaleVersion
-from .models import PERMISSION, READERS, SIGN, ChosenPackage, FeatureFile, Package, SignEvent, SigningRequest
+from .models import (
+    PERMISSION,
+    READERS,
+    SIGN,
+    ChosenPackage,
+    FeatureFile,
+    MacRotation,
+    Package,
+    SignEvent,
+    SigningRequest,
+)
 from .serializers import (
+    ApproveSerializer,
     CancelSerializer,
     ChooseSerializer,
     FeatureFileSerializer,
+    MacRotationCheckSerializer,
+    MacRotationRequestSerializer,
+    MacRotationSerializer,
     PackageCreateSerializer,
     PackageEditSerializer,
     PackageSerializer,
@@ -405,6 +420,53 @@ class RequestCancelView(_RequestView):
         return Response(_requests_data(request, row))
 
 
+# --- GAP 7: move a client from the Mac key to the panel's key (design/signer.md §6.6) ---------------------------------
+# | ``/api/clients/<id>/features/mac-rotation/check/`` | | verify an uploaded Mac rotation; nothing stored |
+# | ``/api/clients/<id>/features/mac-rotation/`` | the client's uploaded rotations | store it and ask the signer |
+# The writes: an Owner with ``features.sign`` and a client reader, checked before the upload is read (403 first); the
+# request takes a fresh step-up (purpose ``features.mac_rotation``). No route returns a rotation's bytes.
+
+
+class _Owner(BasePermission):
+    message = "Only an Owner can move a client to the panel's key."
+    code = "owner_required"
+
+    def has_permission(self, request, view):
+        return rbac.is_owner(request.user)
+
+
+class _MacRotationWrite(_ClientPackageView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(SIGN), _Holds(*CLIENT_READERS), _Owner()]
+
+
+class ClientMacRotationCheckView(_MacRotationWrite):
+    def post(self, request, pk):
+        client = self._client(request, pk)
+        data = _valid(MacRotationCheckSerializer, request)
+        return Response(signing.check_mac_rotation(request.user, client, rotation=data["rotation"], request=request))
+
+
+class ClientMacRotationView(_MacRotationWrite):
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [IsAuthenticated(), _Holds(*READERS), _Holds(*CLIENT_READERS)]
+        return super().get_permissions()
+
+    def get(self, request, pk):
+        client = self._client(request, pk)
+        rows = MacRotation.objects.for_user(request.user, _signer_reader(request.user)).filter(client=client)
+        return Response({"results": MacRotationSerializer(rows.select_related("uploaded_by")[:50], many=True).data})
+
+    def post(self, request, pk):
+        client = self._client(request, pk)
+        data = _valid(MacRotationRequestSerializer, request)
+        row = signing.request_mac_rotation(
+            request.user, client, rotation=data["rotation"], reason=data["reason"], request=request._request
+        )
+        return Response(MacRotationSerializer(row).data, status=status.HTTP_202_ACCEPTED)
+
+
 # --- suspension (design/phase-3.md §4; PR 3i) -------------------------------------------------------------------------
 
 
@@ -446,3 +508,26 @@ class ClientSuspendView(_ClientSuspendView):
 class ClientUnsuspendView(_ClientSuspendView):
     def post(self, request, pk):
         return self._act(request, pk, suspension.unsuspend)
+
+
+class ClientSuspendApproveView(APIView):
+    """A second Owner approves the client's held suspend now (owner, 17 Dec; ``suspension.approve``): an Owner, a
+    client reader, never the one who asked, with a step-up (purpose ``features.suspend_approve``). The Owner rule and
+    the rest are the service's, under its locks, so a refusal is audited. The answer is the request; the signer signs
+    it at its next run, after it has checked the approval again."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*CLIENT_READERS)]
+
+    def post(self, request, pk):
+        data = _valid(ApproveSerializer, request)
+        reader = _client_reader(request.user) or CLIENT_READERS[0]
+        client = Client.objects.for_user(request.user, reader).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        row = suspension.approve(request.user, client, signing_request_id=data["request"],
+                                 reason=data.get("reason", ""), request=request._request)  # fmt: skip
+        return Response(
+            {"request": {"id": str(row.pk), "kind": row.kind, "state": row.state, "approved": True}},
+            status=status.HTTP_202_ACCEPTED,
+        )

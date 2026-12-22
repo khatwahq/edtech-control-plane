@@ -3,9 +3,12 @@ contact: the list has none at all, the detail has each one masked (``contacts``)
 
 from __future__ import annotations
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
+from fleet import services as fleet_services
+from fleet.models import Client
 
 from . import contacts
 from .models import (
@@ -127,11 +130,27 @@ class ProspectDetailSerializer(ProspectSerializer):
 
     created_by = serializers.UUIDField(source="created_by_id", read_only=True)
     created_by_name = serializers.SerializerMethodField()
-    converted_client = serializers.UUIDField(source="converted_client_id", read_only=True, allow_null=True)
+    converted_client = serializers.SerializerMethodField()
+    converted_client_name = serializers.SerializerMethodField()
     contacts = serializers.SerializerMethodField()
 
     def get_created_by_name(self, obj) -> str:
         return obj.created_by.name
+
+    def _client(self, obj):
+        """The client a converted prospect became, only for a caller who may see clients (``sees_clients`` in the
+        context, PR C6): for anyone else the sheet says "converted" without naming or linking the client."""
+        if obj.converted_client_id is None or not self.context.get("sees_clients"):
+            return None
+        return obj.converted_client
+
+    def get_converted_client(self, obj) -> str | None:
+        client = self._client(obj)
+        return str(client.pk) if client is not None else None
+
+    def get_converted_client_name(self, obj) -> str | None:
+        client = self._client(obj)
+        return client.name if client is not None else None
 
     def get_contacts(self, obj) -> dict:
         return {field: contacts.mask(field, contacts.unseal(obj, field)) for field in CONTACT_FIELDS}
@@ -145,6 +164,7 @@ class ProspectDetailSerializer(ProspectSerializer):
             "created_by",
             "created_by_name",
             "converted_client",
+            "converted_client_name",
             "converted_at",
             "contacts",
         ]
@@ -450,3 +470,29 @@ class OrderSerializer(ClosedSerializer):
     """The full new order of a list, each row with its version."""
 
     items = OrderItemSerializer(many=True, allow_empty=False, max_length=PIPELINE_ORDER_MAX)
+
+
+# --- the conversion to a client (PR C6) -------------------------------------------------------------------------------
+
+
+def _client_slug(value: str) -> str:
+    """Fleet's own slug rules, read through fleet's model and services (crm imports no other fleet module): the slug
+    field's validators (lower-case letters, digits, single hyphens) and fleet's reserved registry account names. Fleet's
+    service checks them again, and a taken slug is its 409 ``slug_taken``."""
+    try:
+        Client._meta.get_field("slug").run_validators(value)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError(exc.messages) from None
+    if value in fleet_services.RESERVED_SLUGS:
+        raise serializers.ValidationError("This name is reserved for a service account.")
+    return value
+
+
+class ConvertSerializer(ClosedSerializer):
+    """The conversion (§3): the new client's slug (lower-case letters, digits and single hyphens, never a reserved
+    registry account name) and name, whether to copy the contact (default yes), and the prospect's version."""
+
+    slug = serializers.CharField(max_length=63, validators=[_client_slug])
+    name = serializers.CharField(max_length=200)
+    copy_contact = StrictBoolean(required=False, default=True)
+    version = _version()

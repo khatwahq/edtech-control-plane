@@ -10,17 +10,19 @@
 | ``/api/finance/invoices/<id>/issue/`` | | issue a draft (number, due date, snapshot) |
 | ``/api/finance/invoices/<id>/void/`` | | void an issued invoice (its number kept) |
 | ``/api/finance/invoices/<id>/credit-notes/`` | | issue a credit note |
+| ``/api/finance/invoices/<id>/recipients/`` | the client's contacts with an email, masked (PR F9) | |
+| ``/api/finance/invoices/<id>/send/`` | | email the invoice or a credit note of it (PR F9) |
 | ``/api/finance/suspension-proposals/<alert id>/dismiss/`` | | an Owner sets a suspension proposal aside (PR F6) |
 
 Reading needs ``finance.view`` (or ``finance.manage``), through ``for_user``: no other permission reads any of this.
 A commission line's amount and basis (the client's gross sales and student count), the totals that would reveal it,
 and the issued snapshot are the client's business numbers: shown only with ``clients.business_metrics`` as well
 (design/finance.md §7.1, decision 33 (3)); without it the answer says ``"commission": "hidden"``. Every write needs
-``finance.manage`` and a fresh step-up (``finance.invoice``; the Settings: ``finance.settings``), checked first, before
-the request is read or anything looked up (a refused caller gets 403, audited, never a 400 or a 404). Dismissing a
-suspension proposal is the Owner role's alone (``finance.overdue``): no permission is enough, and it needs no step-up
-(design/finance.md §5 asks for none; it moves no money). The proposal itself is read on the Alerts page
-(``/api/alerts/``, Owners only).
+``finance.manage`` and a fresh step-up (``finance.invoice``; the Settings: ``finance.settings``; a send:
+``finance.send``), checked first, before the request is read or anything looked up (a refused caller gets 403,
+audited, never a 400 or a 404). Dismissing a suspension proposal is the Owner role's alone (``finance.overdue``): no
+permission is enough, and it needs no step-up (design/finance.md §5 asks for none; it moves no money). The proposal
+itself is read on the Alerts page (``/api/alerts/``, Owners only).
 """
 
 from __future__ import annotations
@@ -35,20 +37,21 @@ from rest_framework.views import APIView
 from notifications.models import Alert
 from rbac import services as rbac
 
-from . import commission, finance_settings, invoices, overdue
+from . import commission, delivery, finance_settings, invoices, overdue
 from .exceptions import StaleVersion
-from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine
+from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine, InvoiceSend
 from .serializers import (
     AdjustSerializer,
     BuildDraftSerializer,
     CreditSerializer,
     DismissProposalSerializer,
     InvoiceVersionSerializer,
+    SendSerializer,
     SettingsInput,
     VoidSerializer,
 )
 from .server_costs import cairo_today, exponent, parse_month
-from .views import _is_uuid
+from .views import COMMISSION_NUMBERS, _is_uuid
 
 BUSINESS = "clients.business_metrics"
 PAGE = 200
@@ -81,12 +84,20 @@ def _valid(serializer_class, request) -> dict:
 # --- Settings ---------------------------------------------------------------------------------------------------------
 
 
-def _settings_data(row: FinanceSettings) -> dict:
+def _settings_data(row: FinanceSettings, sales: bool) -> dict:
+    """The Settings. The default commission terms' numbers, like a contract's, come only with
+    ``clients.business_metrics`` too (Supervisor, 16 Dec 00:05): without it they are left out (the model and the
+    currency stay) and ``commission`` says ``"hidden"``."""
+    terms = finance_settings.default_terms(row)
+    if terms is not None and not sales:
+        terms = {key: value for key, value in terms.items() if key not in COMMISSION_NUMBERS}
     return {
-        "commission_terms": finance_settings.default_terms(row),
+        "commission": "shown" if sales else "hidden",
+        "commission_terms": terms,
         "student_count_source": row.student_count_source,
         "payment_terms_days": row.payment_terms_days,
         "overdue_proposal_days": row.overdue_proposal_days,
+        "company_name": row.company_name or None,
         "version": row.version,
         "updated_at": row.updated_at,
     }
@@ -96,10 +107,15 @@ class SettingsView(_View):
     def get(self, request):
         finance_settings.current()  # made on first read
         row = FinanceSettings.objects.for_user(request.user, _reader(request.user)).get(singleton=True)
-        return Response(_settings_data(row))
+        return Response(_settings_data(row, BUSINESS in rbac.effective_permissions(request.user)))
 
     def patch(self, request):
         finance_settings.may_change(request.user, request=request._request)
+        sales = BUSINESS in rbac.effective_permissions(request.user)
+        if "commission_terms" in request.data and not sales:
+            # a writer who cannot read the numbers could blank or overwrite them unseen: they stay as they are.
+            # Before validation: a refusal is a 403, audited, never a 400 (even for malformed terms)
+            finance_settings.refuse_terms(request.user, request=request._request)
         data = _valid(SettingsInput, request)
         version = data.pop("version", None)
         if "commission_terms" in data and data["commission_terms"] is not None:
@@ -109,7 +125,7 @@ class SettingsView(_View):
         except StaleVersion as exc:
             exc.extra = {"version": finance_settings.current().version}
             raise
-        return Response(_settings_data(row))
+        return Response(_settings_data(row, sales))
 
 
 # --- invoices ---------------------------------------------------------------------------------------------------------
@@ -200,7 +216,10 @@ def _one(user, pk) -> dict:
     row = _readable(user).filter(pk=pk).first()
     if row is None:
         raise NotFound
-    return _invoice_data(row, BUSINESS in rbac.effective_permissions(user), detail=True)
+    data = _invoice_data(row, BUSINESS in rbac.effective_permissions(user), detail=True)
+    sends = InvoiceSend.objects.for_user(user, _reader(user)).filter(invoice=row).select_related("sent_by")
+    data["sends"] = [delivery.send_data(send) for send in sends.order_by("-sent_at", "-id")]  # PR F9: newest first
+    return data
 
 
 def _uuid_param(request, name: str):
@@ -323,6 +342,32 @@ class InvoiceCreditView(_InvoiceWrite):
             version=data.get("version"),
             request=request._request,
         )
+
+
+class InvoiceRecipientsView(_View):
+    """PR F9: the client's contacts that have an email address, each masked (``a•••@•••``), for the Send dialog."""
+
+    def get(self, request, pk):
+        return Response({"results": delivery.recipients(request.user, pk)})
+
+
+class InvoiceSendView(_View):
+    """PR F9: ``POST {contact, credit_note?}`` emails the issued invoice (or that credit note of it) to the contact.
+    ``finance.manage`` is checked first (403, audited), before the body is read; the step-up is ``finance.send``. The
+    answer (201) is the send's record: ``outcome`` ``sent``, or ``failed`` with a plain ``message`` when the mail
+    server refused it or could not be reached. No version: a send changes nothing on the invoice."""
+
+    def post(self, request, pk):
+        delivery.may_send(request.user, request=request._request)
+        data = _valid(SendSerializer, request)
+        row = delivery.send(
+            request.user,
+            pk,
+            contact_id=data["contact"],
+            credit_note_id=data.get("credit_note"),
+            request=request._request,
+        )
+        return Response(delivery.send_data(row), status=status.HTTP_201_CREATED)
 
 
 class ProposalDismissView(APIView):

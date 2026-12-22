@@ -1,7 +1,8 @@
 """ARCHITECTURE.md §4, "tests that prove there is no generic run-command path", extended in PR 3e:
 
-1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap`` and ``install_features`` (PR 3h), with model
-   ids and enums for parameters (and the deploy's registry password as bytes, for stdin);
+1. the surface of remote is exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features`` (PR 3h),
+   ``rotate_features`` (GAP 7), the four prepare steps (GAP 4, 4b) and the two panel-endpoints verbs (GAP 15), with
+   model ids and enums for parameters (and the deploy's registry password as bytes, for stdin);
 2. only ``remote.services`` reaches the SSH client, and ``asyncssh`` is imported only by ``remote.transport``;
 3. the argv corpus: hostile inputs either raise before any connection or build exactly the dispatcher's form.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 import uuid
 from pathlib import Path
 
@@ -80,10 +82,13 @@ HOSTILE_DOMAINS = [
 ]
 
 
-SURFACE = {"deploy", "dry_run", "bootstrap", "install_features"}
+SURFACE = {
+    "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
+    "prepare", "prepare_close", "endpoints_show", "endpoints_update",
+}  # fmt: skip
 
 
-def test_the_surface_is_exactly_deploy_dry_run_bootstrap_and_install_features():
+def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate_features_prepare_and_endpoints():
     public = {name for name, value in vars(remote).items() if callable(value) and not name.startswith("_")}
     own = {name for name in public if getattr(vars(remote)[name], "__module__", "") == remote.__name__}
     assert own - {"RemoteRefused"} == SURFACE
@@ -98,6 +103,13 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_and_install_features():
         (remote.dry_run, {"server_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.bootstrap, {"server_id": uuid.UUID, "mode": BootstrapMode}),
         (remote.install_features, {"server_id": uuid.UUID, "file_id": uuid.UUID}),
+        (remote.rotate_features, {"server_id": uuid.UUID, "rotation_id": uuid.UUID, "file_id": uuid.UUID}),
+        (remote.prepare_scan, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
+        (remote.prepare_baseline, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
+        (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (remote.endpoints_update, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -214,3 +226,215 @@ def test_features_stdin_accepts_up_to_the_platforms_limit():
 
 def test_the_features_command_never_reaches_the_deploy_dispatcher_pattern():
     assert not actions.DISPATCHER.fullmatch(actions.features_install_command())
+
+
+# --- GAP 7: features rotate ------------------------------------------------------------------------------------------
+
+ROTATION = b'{\n  "format": "edtech-features-rotation/1",\n  "payload": "p",\n  "signature": "s"\n}\n'
+PAIRED = b'{\n  "format": "edtech-features/1",\n  "payload": "q",\n  "signature": "t"\n}\n'
+
+
+def test_features_rotate_is_the_literal_with_no_argument():
+    """Platform FEATURES_INSTALL.md "Key rotation": the sudoers entry allows exactly ``rotate``; the root-only
+    ``--without-paired-file`` can never be built."""
+    assert actions.features_rotate_command() == "features rotate"
+    assert inspect.signature(actions.features_rotate_command).parameters == {}
+    assert not actions.DISPATCHER.fullmatch(actions.features_rotate_command())
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["features rotate ", "features rotate --without-paired-file", "features rotate x", "features  rotate",
+     "features rotate\n", "features rotate; id", "Features rotate", "features install", "rotate"],
+)  # fmt: skip
+def test_the_rotate_form_matches_the_literal_only(command):
+    assert not actions.FEATURES_ROTATE_FORM.fullmatch(command)
+
+
+def test_the_rotation_stdin_is_the_two_files_verbatim_with_no_separator():
+    stdin = actions.rotation_stdin(ROTATION, PAIRED)
+    assert stdin == ROTATION + PAIRED
+    # the installer's split: after the FIRST line that is exactly "}", both parts back byte for byte
+    lines = stdin.split(b"\n")
+    cut = sum(len(line) + 1 for line in lines[: lines.index(b"}") + 1])
+    assert (stdin[:cut], stdin[cut:]) == (ROTATION, PAIRED)
+
+
+@pytest.mark.parametrize(
+    "rotation",
+    [ROTATION[:-1], ROTATION.replace(b"\n}\n", b"}\n"), ROTATION.replace(b"\n}\n", b"\n}\r\n"),
+     b'{"format":"edtech-features-rotation/1"}\n', b"}\n" + ROTATION, ROTATION + b"\n", b""],
+)  # fmt: skip
+def test_a_rotation_without_the_installers_framing_is_never_sent(rotation):
+    with pytest.raises(actions.InvalidArgument):
+        actions.rotation_stdin(rotation, PAIRED)
+
+
+@pytest.mark.parametrize(
+    ("rotation", "paired"),
+    [(ROTATION, b""), (ROTATION, "text"), (None, PAIRED), (ROTATION, b"x" * (actions.FEATURES_STDIN_MAX + 1)),
+     (b" " * actions.FEATURES_STDIN_MAX + ROTATION, PAIRED)],
+)  # fmt: skip
+def test_each_part_is_a_bounded_byte_string(rotation, paired):
+    with pytest.raises(actions.InvalidArgument):
+        actions.rotation_stdin(rotation, paired)
+
+
+# --- GAP 4: the two root commands of "prepare a new server" -----------------------------------------------------------
+
+BLOB = "AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
+HOSTILE_FROM = [
+    "", " ", "192.0.2.4;id", "192.0.2.4 && id", "$(id)", "192.0.2.4/33", "198.51.100.1/8", "192.0.2.4\n", "example.com",
+    "192.0.2.4,", ",192.0.2.4", "192.0.2", "192.0.2.4 198.51.100.8", "192.0.2.4'", None, 1, "1" * 300,
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("slug", HOSTILE_SLUGS)
+def test_a_hostile_slug_never_reaches_the_prepare_command(slug):
+    with pytest.raises(actions.InvalidArgument):
+        actions.prepare_command(slug, "203.0.113.5")
+
+
+@pytest.mark.parametrize("value", HOSTILE_FROM)
+def test_a_hostile_from_never_reaches_the_prepare_command(value):
+    with pytest.raises(actions.InvalidArgument):
+        actions.prepare_command("client-a", value)
+
+
+def test_the_prepare_command_has_its_one_fixed_form():
+    command = actions.prepare_command("client-a", "203.0.113.5, 2001:db8::/32")
+    assert actions.PREPARE_FORM.fullmatch(command)
+    assert "--app-dir /opt/edtech/client-a --backup-dir /opt/edtech/client-a/backups" in command
+    assert "--from 203.0.113.5,2001:db8::/32 " in command
+    assert "sha256sum -c --quiet --strict SHA256SUMS" in command and "curl" not in command and "wget" not in command
+    assert command.startswith("set -eu; umask 077; exec 2>&1; ")
+    # another slug in the backup folder than in the app folder does not match the form
+    assert not actions.PREPARE_FORM.fullmatch(command.replace("/opt/edtech/client-a/backups", "/opt/edtech/x/backups"))
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["", "ssh-rsa " + BLOB, "ssh-ed25519 " + BLOB[:-1], "ssh-ed25519 " + BLOB + "'", "ssh-ed25519 '$(id)'",
+     "ssh-ed25519", "ssh-ed25519 " + BLOB.replace("A", "/", 30), None],
+)  # fmt: skip
+def test_the_close_command_takes_only_an_ed25519_public_key(line):
+    with pytest.raises(actions.InvalidArgument):
+        actions.prepare_close_command(line)
+
+
+def test_the_close_command_removes_exactly_the_panels_own_line():
+    command = actions.prepare_close_command(f"ssh-ed25519 {BLOB} cp-bootstrap-server-1")
+    assert actions.PREPARE_CLOSE_FORM.fullmatch(command)
+    assert f"grep -v -F -- '{BLOB}' " in command and "cp-bootstrap" not in command
+
+
+@pytest.mark.parametrize(
+    "name", ["", ".hidden", "a/b", "../x", "a..b", "edtech-ops.pub", "SHA256SUMS", "x" * 65, "a b"]
+)
+def test_a_script_name_is_a_plain_file_name(name):
+    with pytest.raises(actions.InvalidArgument):
+        actions.check_script_name(name)
+
+
+# --- GAP 15: panel-endpoints show and set (platform EDTECH_OPS.md "Panel endpoints", v1.3.0) -------------------------
+
+GOOD_REGISTRY = "registry.example.com/edtech"
+GOOD_HOOKS = "https://hooks.example.com"
+# The platform's own refusal corpus (scripts/server/tests/panel-endpoints.sh), with made-up names.
+HOSTILE_REGISTRIES = [
+    "",
+    "Registry.example.com/edtech",
+    "registry.example.com/../edtech",
+    "registry.example.com/./x",
+    "registry.example.com/x/..",
+    "registry.example.com:0/edtech",
+    "registry.example.com:70000",
+    "registry.example.com:01",
+    "-reg.example/edtech",
+    "reg-.example",
+    "reg..example",
+    "reg.example;id",
+    "reg.example$(id)",
+    'reg.example"x',
+    "reg.exampleA",
+    "reg.example/edtech/",
+    "reg.example/Edtech",
+    "reg.example/a b",
+    "reg.example\nX=1",
+    "reg.example\\x",
+    "https://reg.example",
+    "a" * 201,
+    "r\u0435g.example",
+    None,
+    5,
+    b"reg.example",
+]
+HOSTILE_HOOKS = [
+    "", "http://hooks.example.com", "https://hooks.example.com/", "https://hooks.example.com/hooks",
+    "https://user@hooks.example.com", "https://hooks.example.com?x=1", "https://hooks.example.com:99999",
+    "https://hooks.example.com:0", "https://hooks.example.com#x", "https://hooks.example.com\nEDTECH_REPORT_TOKEN=x",
+    "https://Hooks.example.com", "hooks.example.com", "https://hooks.example.com:443/x", "https://" + "a" * 200,
+    'https://hooks.example.com"', None,
+]  # fmt: skip
+
+
+def test_the_endpoints_commands_are_the_two_literals_with_no_argument():
+    assert actions.endpoints_show_command() == "panel-endpoints show"
+    assert actions.endpoints_update_command() == "panel-endpoints set"
+    for command in ("panel-endpoints", "panel-endpoints show x", "panel-endpoints  show", "panel-endpoints set; id",
+                    "panel-endpoints reset", " panel-endpoints show", "panel-endpoints show\n"):  # fmt: skip
+        assert not actions.ENDPOINTS_FORM.fullmatch(command)
+    assert not actions.DISPATCHER.fullmatch("panel-endpoints set")
+
+
+@pytest.mark.parametrize("value", HOSTILE_REGISTRIES)
+def test_a_hostile_registry_host_never_reaches_stdin(value):
+    with pytest.raises(actions.InvalidArgument):
+        actions.endpoints_stdin(value, GOOD_HOOKS)
+
+
+@pytest.mark.parametrize("value", HOSTILE_HOOKS)
+def test_a_hostile_hooks_url_never_reaches_stdin(value):
+    with pytest.raises(actions.InvalidArgument):
+        actions.endpoints_stdin(GOOD_REGISTRY, value)
+
+
+@pytest.mark.parametrize(
+    "registry",
+    ["registry.example.com", "registry.example.com:5000/edtech", "reh-panel-registry:5000/reh", "r.example/a/b.c_d-e",
+     "localhost:65535", "a" * 63 + ".example"],
+)  # fmt: skip
+def test_good_values_build_exactly_the_one_compact_line(registry):
+    line = actions.endpoints_stdin(registry, "https://hooks.example.com:8443")
+    assert line == json.dumps({"registry_host": registry, "hooks_base_url": "https://hooks.example.com:8443"},
+                              separators=(",", ":")).encode() + b"\n"  # fmt: skip
+    assert line.count(b"\n") == 1 and b" " not in line and len(line) <= actions.ENDPOINTS_STDIN_MAX
+    assert list(json.loads(line)) == ["registry_host", "hooks_base_url"]
+
+
+def test_the_line_never_exceeds_the_platforms_limit():
+    registry = "/".join(["r.example", *["a" * 60] * 3])[:200]
+    assert len(actions.endpoints_stdin(registry, GOOD_HOOKS)) <= 512
+
+
+# --- GAP 4b: the baseline's root command ------------------------------------------------------------------------------
+
+BASELINE_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-baseline.sh" --swap 4 </dev/null || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+)
+
+
+def test_the_baseline_command_is_one_literal_with_no_value_from_anyone():
+    """Platform #211: ``server-baseline.sh --swap 4`` (the time zone's default), no stdin; never ``--accept-dropins``
+    (the Owner reads that refusal) and never ``--no-reload``. The builder takes no parameter at all."""
+    assert inspect.signature(actions.prepare_baseline_command).parameters == {}
+    command = actions.prepare_baseline_command()
+    assert command == BASELINE_COMMAND and actions.PREPARE_BASELINE_FORM.fullmatch(command)
+    assert actions.BASELINE_SCRIPT == "server-baseline.sh" and actions.BASELINE_ARGV == "--swap 4"
+    assert f'bash "$d/{actions.BASELINE_SCRIPT}" {actions.BASELINE_ARGV} </dev/null ' in command
+    for flag in ("--accept-dropins", "--no-reload", "--timezone", "curl", "wget"):
+        assert flag not in command
+    for changed in (command + " --accept-dropins", command.replace("--swap 4", "--swap 8"), command + "\n"):
+        assert not actions.PREPARE_BASELINE_FORM.fullmatch(changed)

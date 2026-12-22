@@ -8,15 +8,18 @@
     ... features_key show
     ... features_key retire <fingerprint>
     ... features_key add-external -- <public key>   # the owner's old public key, verify-only (§6.4)
-    ... features_key mac-retired <fingerprint>   # record that the owner destroyed the Mac key (§6.4 step 4)
+    ... features_key mac-retired <fingerprint>   # the owner destroyed the Mac key (§6.4 step 4): the LAST step
 
 It prints public keys and fingerprints only. The private key is generated inside ``features.signer``, encrypted with
 SIGN_KEK at once and never printed, logged or written anywhere else. ``rotate`` writes rotation requests only: the
 signer holds each one for ``FEATURES_HOLD_MINUTES`` (every Owner told), then signs the rotation file with the active key
 and the paired features file with the next key. Delivering a rotation is not built (the platform has not agreed how
-two envelopes go on one stdin, P-ROT Q7(b)). ``mac-retired`` only records, in the audit trail, that the owner destroyed
-the Mac key: the panel never held it, and a fingerprint of one of the panel's own keys is refused. System checks are
-skipped: the signer has no DATA_KEK by design, which the vault check would report.
+two envelopes go on one stdin, P-ROT Q7(b)). ``mac-retired`` records, in the audit trail, that the owner destroyed the
+Mac key: the panel never held it, and a fingerprint of one of the panel's own keys is refused. GAP 7 (design/signer.md
+§6.6): it is refused while any client may still trust only the Mac key (every server of every client in service must
+have confirmed a panel-signed file, and no move to the panel's key may be under way); when it passes, the panel stops
+verifying anything with the stored Mac key and accepts no rotation it signed. System checks are skipped: the signer has
+no DATA_KEK by design, which the vault check would report.
 """
 
 from django.core.management.base import BaseCommand, CommandError
@@ -74,13 +77,20 @@ class Command(BaseCommand):
                 self.stdout.write("Copy SIGN_KEK offline (RUNBOOK step 10) before the first signing.")
             elif action == "mac-retired":
                 signer.record_mac_retired(self._value(value))
-                self.stdout.write(f"recorded: the Mac key {value.strip()} was destroyed (audit trail only)")
+                self.stdout.write(
+                    f"recorded: the Mac key {value.strip()} was destroyed. The panel verifies nothing with it any more."
+                )
             elif action == "retire":
                 row = signer.retire_key(self._value(value))
                 self.stdout.write(f"retired {row.fingerprint}: never used to sign again; still verifies old files")
             else:
                 row = signer.add_external_key(self._value(value))
                 self.stdout.write(f"external (verify-only) key {row.fingerprint} stored")
+        except signer.MacRetiredRefused as refusal:
+            raise CommandError(
+                "these clients may still trust only the Mac key: " + ", ".join(refusal.slugs) + ". Move each to the "
+                "panel's key (its Features file screen) and wait until every server confirms it. Nothing was recorded."
+            ) from None
         except signer.RotationRefused as refusal:
             message = MESSAGES.get(refusal.code, refusal.code)
             raise CommandError(f"client {refusal.slug}: {message}. No rotation request was created.") from None
@@ -96,8 +106,9 @@ class Command(BaseCommand):
         rows = signer.request_rotation(slug=None if every else client)
         for row in rows:
             self.stdout.write(f"rotation requested for {row.client.slug} (request {row.pk})")
+        minutes = signer.hold_minutes(signer.Kind.ROTATION)
         self.stdout.write(
-            f"{len(rows)} rotation request(s). Each is held {signer._hold_minutes()} min (every Owner is told), then "
+            f"{len(rows)} rotation request(s). Each is held {minutes} min (every Owner is told), then "
             "signed. Delivery and the switch of keys come with PR 3h."
         )
 

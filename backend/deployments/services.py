@@ -33,10 +33,34 @@ time). The registry's sweep revokes a stale password but cannot confirm it (it h
 nothing (PHASES.md). The outbox has no order between runs: a not-confirmed revoke chained after a later confirmed one
 has already settled its deployment (True) opens no alert (PR #60 review note 1).
 
+**The first gated deploy** (GAP 11b, docs/design/first-gated-deploy.md): an Owner may ship the client's signed features
+file with the first deploy of a fresh server (``request(..., first_gated_file_id=…, confirm_slug=…)``: one server, the
+client's slug typed, step-up ``deploy.first_gated`` in place of ``deploy.request``). The row keeps the file
+(``first_gated_file``, write-once) and every step re-checks the exception against it (``prechecks.check``'s
+``first_gated``): confirm, run and the ssh-worker's claim. The dry-run must say the server is fresh in its own words
+(``exitmap.fresh_dry_run``), else ``dry_run_failed`` / ``not_fresh``. ``record_run`` queues the ``first_deploy``
+delivery of that file in the run's own transaction when the result is ``deployed``, and the same ssh-worker job
+installs it at once (``deployments.delivery`` claims and records it; the busy rule lets that one delivery through). An
+install that never starts is still ended with the alert: by the job (``first_gated_install_failed``), by the delivery
+tick's queue limit (``never_started``), or by its safety net for a deploy with no delivery (``not_started``); a run
+with no result later found running the release opens the same alert. Its end is recorded as
+``deployment.first_gated_finished``; anything but a confirmation opens the critical
+``deployment.first_gated_features_failed`` ("deployed, gated modules OFF"): the deployment still verifies normally.
+
+**A rebuild to deliver** (GAP 8b; platform PR #205): an update to the version the server already runs, let through
+by ``prechecks.rebuild_due`` after an Owner accepted a client's rebuild (``prechecks.same_version_deploy``). Its dry-run
+must say images will change (exit 0 and a non-empty ``changed_services``), else ``dry_run_failed``:
+``rebuild_images_unchanged`` (``[]``) or ``deploy_script_too_old`` (no ``changed_services``: a deploy.sh without #205
+answers ``unchanged``). A real run's ``updated_images`` verifies like any run (the server reports the version) and is
+then the delivery of the new digests; its ``unchanged`` is NOT a delivery: ``failed_nothing_changed``
+(``rebuild_not_delivered``) with a warning saying so; ``rolled_back`` (20) restored the old images (verified as
+``verified_rolled_back``), and nothing retries it.
+
 **Muting**: from the run's start until 5 minutes after its result (``Deployment.mute_until``), the outside probe's down
 alert for that server is not opened (``monitoring.services``); resolving is never muted.
 
-Lock order: the actor, the client, the server rows, the deployment rows, the session, the step-up, the audit event.
+Lock order: the actor, the client, the features file (a first gated deploy), the server rows, the deployment rows, the
+session, the step-up, the audit event.
 """
 
 from __future__ import annotations
@@ -55,6 +79,7 @@ from rest_framework.exceptions import ValidationError
 from accounts import services as accounts
 from accounts.models import StaffUser
 from audit import services as audit
+from features.models import FeatureFile
 from fleet import services as fleet
 from fleet.models import CLIENT_READERS, SERVER_READERS, Client, Server
 from monitoring.models import ReportSample, ServerHealth
@@ -64,12 +89,15 @@ from rbac import services as rbac
 from releases.models import Release
 
 from . import delivery, exitmap, prechecks
+from . import endpoints as endpoints  # GAP 15: the ssh-worker's way in, remote.endpoint_jobs
+from . import provisioning as prepare  # noqa: F401  (GAP 4: the ssh-worker's way in, remote.prepare_jobs)
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
-from .models import DeployEvent, DeployJob, Deployment, DeploymentStep
+from .models import DeployEvent, DeployJob, Deployment, DeploymentStep, FeatureDelivery
 
 logger = logging.getLogger(__name__)
 
 PURPOSE_REQUEST, PURPOSE_CONFIRM, PURPOSE_RECONCILE = "deploy.request", "deploy.confirm", "deploy.reconcile"
+PURPOSE_FIRST_GATED = "deploy.first_gated"  # GAP 11b: an Owner's first deploy of a fresh server with its features file
 CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirmation expires 30 min after the dry-run
 RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
 MUTE_AFTER = timedelta(minutes=5)
@@ -81,6 +109,10 @@ SSH_DRY_RUN, SSH_RUN = "remote.deploy_jobs.dry_run", "remote.deploy_jobs.run"
 S = Deployment.State
 TERMINAL = frozenset(S.values) - set(Deployment.ACTIVE)
 SUCCESS_STATES = ("succeeded", "succeeded_with_warning", "unchanged", "rolled_back")
+TOO_OLD = (
+    "This server's deploy.sh is too old to pick up rebuilt images; re-run the v1.3.0 setup (or the server already "
+    "runs these images)."
+)
 FAILED, VERIFY_FAILED, UNSETTLED, NOT_REVOKED = (
     "deploy.failed", "deploy.verify_failed", "deploy.unknown", "deploy.pull_password_not_revoked",
 )  # fmt: skip
@@ -183,21 +215,48 @@ def _requester_only(actor, row: Deployment) -> None:
 # --- the requests (web) ----------------------------------------------------------------------------------------------
 
 
+def _first_gated_file(client: Client, file_id) -> FeatureFile:
+    """The file named for a first gated deploy, locked (lock order: after the client, before the servers). One of
+    another client, or none, is not shippable."""
+    # guard: unscoped-ok: the file named in the request, locked; the pre-checks decide whether it may ship
+    file = FeatureFile.objects.select_for_update(no_key=True, of=("self",)).filter(pk=file_id).first()
+    if file is None or file.client_id != client.pk:
+        prechecks.refuse("first_gated_file_not_shippable")
+    return file
+
+
 @_audited("deployment.requested")
-def request(actor, client: Client, *, release_id, server_ids, reason: str, request=None) -> DeployJob:
+def request(
+    actor, client: Client, *, release_id, server_ids, reason: str, first_gated_file_id=None, confirm_slug: str = "",
+    request=None,
+) -> DeployJob:  # fmt: skip
     """A new job for ``client``: every server in ``server_ids`` passes the pre-checks, then a dry-run is queued for
-    each. One active job per client (``client_busy``); one active deployment per server (``server_busy``)."""
+    each. One active job per client (``client_busy``); one active deployment per server (``server_busy``).
+
+    ``first_gated_file_id`` (GAP 11b): an Owner's first deploy of ONE fresh server with the client's signed features
+    file, the client's slug typed (``confirm_slug``) and step-up ``deploy.first_gated`` instead of ``deploy.request``.
+    A plain request refused ``features_file_not_confirmed`` answers ``first_gated_available`` (and, when true, what
+    the dialog shows: ``prechecks.first_gated_offer``)."""
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError({"reason": ["Give a reason."]})
     ids = list(dict.fromkeys(server_ids or []))
     if not ids or len(ids) != len(server_ids) or len(ids) > MAX_SERVERS:
         raise Invalid(f"Name 1 to {MAX_SERVERS} different servers.", "invalid_servers")
+    gated = first_gated_file_id is not None
+    if gated and len(ids) != 1:
+        raise Invalid("A first deploy with a features file names exactly one server.", "invalid_servers")
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         prechecks.check_person(permissions, client)
         _require_readers(permissions)
+        owner = rbac.is_owner(actor)
+        if gated and not owner:
+            raise Forbidden("Only an Owner may deploy a fresh server with its features file.", "owner_required")
         client = _lock_client(client.pk)
+        if gated and (confirm_slug or "").strip() not in (client.slug,):
+            raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
+        file = _first_gated_file(client, first_gated_file_id) if gated else None
         # guard: unscoped-ok: the release named in the request; the pre-checks decide whether it may be deployed
         release = Release.objects.filter(pk=release_id).first()
         if release is None:
@@ -206,9 +265,17 @@ def request(actor, client: Client, *, release_id, server_ids, reason: str, reque
         servers = list(Server.objects.select_for_update(no_key=True).filter(pk__in=ids).order_by("pk"))
         if len(servers) != len(ids):
             raise Invalid("No such server.", "unknown_server")
-        kinds = {server.pk: prechecks.check(permissions, client, server, release) for server in servers}
+        try:
+            kinds = {
+                server.pk: prechecks.check(permissions, client, server, release, first_gated=file, owner=owner)
+                for server in servers
+            }
+        except CheckRefused as exc:
+            if exc.code in ("features_file_not_confirmed",):
+                exc.extra = prechecks.first_gated_offer(client, servers, release, owner=owner)
+            raise
         rbac.require_session(actor, request)
-        accounts.require_step_up(_session(request), PURPOSE_REQUEST)
+        accounts.require_step_up(_session(request), PURPOSE_FIRST_GATED if gated else PURPOSE_REQUEST)
         try:
             with transaction.atomic():
                 job = DeployJob.objects.create(  # guard: unscoped-ok: system write under the locks
@@ -223,6 +290,8 @@ def request(actor, client: Client, *, release_id, server_ids, reason: str, reque
                         kind=kinds[server.pk],
                         stage=client.stage,
                         from_version=prechecks.known_version(server),
+                        backup_unverified_no_agent=prechecks.BACKUP_UNVERIFIED in prechecks.warnings(server),
+                        first_gated_file=file,
                     )
                     for server in servers
                 ]
@@ -237,6 +306,12 @@ def request(actor, client: Client, *, release_id, server_ids, reason: str, reque
                 request=request,
                 details=_details(row, kind=row.kind, stage=row.stage, reason_given=True),
             )
+            if file is not None:
+                audit.record(
+                    "deployment.first_gated_requested", actor=actor, target_type="deployment", target_id=row.pk,
+                    request=request, details=_details(row, file_id=str(file.pk), version=file.version,
+                                                      sha256=file.sha256),
+                )  # fmt: skip
         transaction.on_commit(lambda: [_send(SSH_DRY_RUN, row.pk) for row in rows])
     return job
 
@@ -246,12 +321,13 @@ def _confirm_window(row: Deployment) -> None:
         raise Conflict("The dry-run is more than 30 minutes old: request the deployment again.", "expired")
 
 
-def _recheck(permissions: dict, row: Deployment) -> None:
+def _recheck(permissions: dict, row: Deployment, *, owner: bool = False) -> None:
     client, server = row.client, row.server
     if row.kind == Deployment.Kind.RECONCILE:
         prechecks.check_reconcile(permissions, client, server, row.release)
     else:
-        prechecks.check(permissions, client, server, row.release, job=row.job, deployment=row)
+        prechecks.check(permissions, client, server, row.release, job=row.job, deployment=row,
+                        first_gated=row.first_gated_file, owner=owner)  # fmt: skip
 
 
 @_audited("deployment.approved")
@@ -267,7 +343,7 @@ def confirm(actor, deployment: Deployment, *, confirm_slug: str, request=None) -
         _requester_only(actor, row)
         if (confirm_slug or "").strip() not in (row.client.slug,):
             raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
-        _recheck(permissions, row)
+        _recheck(permissions, row, owner=rbac.is_owner(actor))
         _confirm_window(row)
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE_CONFIRM)
@@ -294,7 +370,7 @@ def run(actor, deployment: Deployment, *, request=None) -> Deployment:
         if row is None or row.state != S.APPROVED:
             raise Conflict("Confirm this deployment first.", "wrong_state")
         _requester_only(actor, row)
-        _recheck(permissions, row)
+        _recheck(permissions, row, owner=rbac.is_owner(actor))
         _confirm_window(row)
         rbac.require_session(actor, request)
         _set(row, S.QUEUED, requester_session=_session(request))
@@ -434,6 +510,12 @@ def record_dry_run(deployment_id, outcome, *, refusal: str = "") -> None:
             state = S.AWAITING_CONFIRMATION if (mapped.recover or mapped.unchanged) else S.CLOSED
         elif mapped.recover:
             state, result = S.DRY_RUN_FAILED, "unfinished_switch"  # an earlier switch is unfinished: reconcile it
+        elif row.first_gated_file_id is not None and not exitmap.fresh_dry_run(exit_status, lost, parsed):
+            state, result = S.DRY_RUN_FAILED, "not_fresh"  # GAP 11b: the server does not say it is fresh
+        elif prechecks.same_version_deploy(row) and not mapped.changed:
+            # GAP 8b: a rebuild to deliver goes on only when the server says its images will change
+            state = S.DRY_RUN_FAILED
+            result = "rebuild_images_unchanged" if mapped.changed is not None else "deploy_script_too_old"
         else:
             state = S.AWAITING_CONFIRMATION
         fields = {"dry_run_at": timezone.now(), "dry_run_digest": parsed.digest, "dry_run_result": result}
@@ -444,9 +526,16 @@ def record_dry_run(deployment_id, outcome, *, refusal: str = "") -> None:
         _event(
             row, "deployment.dry_run_finished",
             {"state": state, "result": result, "exit_status": exit_status, "lost": lost,
-             "recover": bool(mapped and mapped.recover), "unchanged": bool(mapped and mapped.unchanged)},
+             "recover": bool(mapped and mapped.recover), "unchanged": bool(mapped and mapped.unchanged),
+             "changed_services": list(mapped.changed) if mapped and mapped.changed is not None else None},
             outcome=audit.REFUSED if refusal else audit.SUCCESS,
         )  # fmt: skip
+
+
+def _changed(parsed: exitmap.Parsed) -> list[str] | None:
+    """GAP 8b: the services whose images a same-version run changed, from its result line (None: not said)."""
+    changed = (parsed.result or {}).get("changed")
+    return list(changed) if changed is not None else None
 
 
 def _save(row: Deployment, fields: dict) -> None:
@@ -464,7 +553,7 @@ def _requester_refusal(row: Deployment) -> str:
     if not accounts.session_is_live(row.requester_session_id, user.pk):
         return "requester_session_ended"
     try:
-        _recheck(rbac.effective_permissions(user), row)
+        _recheck(rbac.effective_permissions(user), row, owner=rbac.is_owner(user))
     except (CheckRefused, Forbidden) as exc:
         return exc.code
     return ""
@@ -498,8 +587,13 @@ def claim_run(deployment_id) -> Claim | None:
             )
             return None
         now = timezone.now()
-        _set(row, S.RUNNING, started_at=now, mute_until=now + RUN_LIMIT + MUTE_AFTER)
-        _event(row, "deployment.started", {})
+        # went ahead with the pre-checks' warning (GAP 9): a server without the agent, its backups unseen
+        unverified = row.kind != Deployment.Kind.RECONCILE and prechecks.BACKUP_UNVERIFIED in prechecks.warnings(
+            row.server
+        )
+        _set(row, S.RUNNING, started_at=now, mute_until=now + RUN_LIMIT + MUTE_AFTER,
+             backup_unverified_no_agent=unverified)  # fmt: skip
+        _event(row, "deployment.started", {"backup_unverified_no_agent": unverified})
         return Claim(row.pk, row.server_id, row.release_id, row.client.slug)
 
 
@@ -513,7 +607,19 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
         mapped = exitmap.Mapped(S.UNKNOWN, "worker_error", Severity.CRITICAL)
     else:
         mapped = exitmap.map_run(outcome.exit_status, outcome.lost, parsed)
+    # GAP 11b: a first gated deploy queues its features delivery in this same transaction, so the lock order starts
+    # with its client, file and server (they never change: read unlocked first)
+    # guard: unscoped-ok: the ids of the deployment the task names, read unlocked (they never change)
+    gated = Deployment.objects.filter(pk=deployment_id, first_gated_file__isnull=False).values_list(
+        "client_id", "first_gated_file_id", "server_id"
+    ).first()  # fmt: skip
     with transaction.atomic():
+        file = server = None
+        if gated is not None:
+            _lock_client(gated[0])
+            file = delivery.lock_file(gated[1])
+            # guard: unscoped-ok: the deployment's server, locked (after the file, before the deployment)
+            server = Server.objects.select_for_update(no_key=True).get(pk=gated[2])
         row = _lock(deployment_id)
         if row is None:
             return
@@ -524,6 +630,9 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
             return
         now = timezone.now()
         _steps(row, DeploymentStep.Phase.RUN, parsed)
+        rebuild_missed = prechecks.same_version_deploy(row) and mapped.state in ("unchanged",)
+        if rebuild_missed:  # GAP 8b: the rebuilt images were not picked up: never recorded as delivered
+            mapped = exitmap.Mapped(S.FAILED_NOTHING_CHANGED, "rebuild_not_delivered", Severity.WARNING)
         state = S.VERIFYING if mapped.state in SUCCESS_STATES else mapped.state
         expected = (
             (row.release.tag if mapped.state != "rolled_back" else mapped.running) if state == S.VERIFYING else ""
@@ -537,11 +646,14 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
         alert = None
         if mapped.severity in (Severity.WARNING, Severity.CRITICAL):
             text = f"Deployment of {row.release.tag} to server {_label(row)}: {mapped.state} ({mapped.result})."
+            if rebuild_missed:
+                text = (f"Deployment of {row.release.tag} to server {_label(row)} did not deliver the client's rebuilt "
+                        f"images: deploy.sh answered unchanged. {TOO_OLD}")  # fmt: skip
             alert = (FAILED, mapped.severity, text)
         _event(
             row, "deployment.finished",
             {"state": mapped.state, "result": mapped.result, "exit_status": row.exit_status, "lost": row.lost,
-             "running_version": mapped.running},
+             "running_version": mapped.running, "changed_services": _changed(parsed)},
             outcome=audit.REFUSED if refusal else audit.SUCCESS, alert=alert,
         )  # fmt: skip
         if revoked is not None:
@@ -558,6 +670,25 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
             original = _lock(row.reconciles_id)
             if original is not None and original.state in (S.UNKNOWN, S.NEEDS_HUMAN):
                 _set(original, S.RECONCILED, result=f"rerun_{mapped.state}"[:32])
+        if file is not None:
+            # in the run's own transaction: a worker that dies before the install leaves a queued delivery, which the
+            # tick fails (never_started) with the critical alert; a run that did not deploy says so, once
+            delivery.create_first_deploy(row, file, server)
+
+
+def start_first_gated_delivery(deployment_id):
+    """GAP 11b, in the ssh-worker right after ``record_run``: the id of the deployment's ``first_deploy`` delivery
+    while it is still queued (``record_run`` queued it with the result ``deployed``), for the same job to claim and
+    run at once; None for any other deployment. A read only."""
+    # guard: unscoped-ok: the queued delivery linked to the deployment the task names (a system read)
+    found = FeatureDelivery.objects.filter(deployment_id=deployment_id, state=FeatureDelivery.State.QUEUED)
+    return found.values_list("pk", flat=True).first()
+
+
+def first_gated_install_failed(deployment_id) -> None:
+    """GAP 11b: the ssh-worker could not start or finish the install of a first gated deploy's file in its job. Ended
+    now, with the critical alert (``deployments.delivery.abandon_first_deploy``)."""
+    delivery.abandon_first_deploy(deployment_id)
 
 
 def claim_delivery(delivery_id) -> delivery.Claim | None:
@@ -585,6 +716,8 @@ def _record_event(row: DeployEvent) -> None:
         audit.record("deployment.finished", **common)
     elif row.action in (DeployEvent.Action.PULL_REVOKED,):
         audit.record("deployment.pull_password_revoked", **common)
+    elif row.action in (DeployEvent.Action.FIRST_GATED_FINISHED,):
+        audit.record("deployment.first_gated_finished", **common)
     else:
         raise ValueError(f"unknown deploy event {row.action!r}")
 
@@ -693,6 +826,17 @@ def _verify(row: Deployment, now) -> None:
         _alert(VERIFY_FAILED, Severity.WARNING, row.pk, row.server_id, text)
 
 
+def _first_gated_unrecorded(row: Deployment) -> None:
+    """GAP 11b: a first gated deploy whose run had no result, found running its release afterwards: the release runs
+    but its features file was never installed (the run's job installs only after ``deployed``). The same critical
+    alert as a failed install."""
+    file = row.first_gated_file
+    text = (f"Release {row.release.tag} is running on server {_label(row)} after a run with no result, but its "
+            f"features file version {file.version} was never installed: gated modules are OFF. Deliver the file again "
+            "from the client's features file page.")  # fmt: skip
+    _alert(delivery.FIRST_GATED_ALERT, Severity.CRITICAL, row.pk, row.server_id, text)
+
+
 def _observe(row: Deployment, now) -> None:
     """Never assume success: an unknown or unclear deployment settles only from a stable reported version."""
     after = row.finished_at or row.started_at or row.created_at
@@ -700,6 +844,8 @@ def _observe(row: Deployment, now) -> None:
     if version and version in (row.release.tag, row.from_version):
         result = "succeeded_unrecorded" if version in (row.release.tag,) else "not_switched_or_rolled_back"
         _set(row, S.RECONCILED, result=result, running_version=version)
+        if result in ("succeeded_unrecorded",) and row.first_gated_file_id is not None:
+            _first_gated_unrecorded(row)
         audit.record(
             "deployment.reconciled", actor=audit.SYSTEM, target_type="deployment", target_id=row.pk,
             details=_details(row, state=S.RECONCILED, result=result, reported=version),

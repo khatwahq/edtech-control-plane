@@ -18,11 +18,14 @@ import { financeErrorText, isStale } from "./codes";
 import {
   type FinanceSettings, type SettingsChange, useGetFinanceSettingsQuery, useLazyGetFinanceSettingsQuery, useUpdateFinanceSettingsMutation,
 } from "./financeApi";
-import { COUNT_SOURCE_TEXT, CURRENCY_RE, parseWhole } from "./format";
+import { COUNT_SOURCE_TEXT, CURRENCY_RE, MODEL_TEXT, parseWhole } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
 
 const MAX_DAYS = 365; // backend finance/models.py MAX_DAYS_SETTING: a bound
+const COMPANY_NAME_MAX = 200; // backend finance/models.py COMPANY_NAME_MAX
+/** The name goes into an email's subject: one line, no control character (as the server checks). */
+const hasControl = (text: string) => [...text].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
 
 /** A section of the page, as the CRM's settings pages draw one (components/settings/LeadsSettings.tsx). */
 function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
@@ -39,7 +42,7 @@ function Value({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-2 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 text-foreground">{children}</dd>
+      <dd className="col-span-2 break-words text-foreground">{children}</dd>
     </div>
   );
 }
@@ -49,6 +52,7 @@ interface Draft {
   count: string;
   paymentDays: string;
   overdueDays: string;
+  company: string;
 }
 
 function toDraft(settings: FinanceSettings): Draft {
@@ -57,16 +61,18 @@ function toDraft(settings: FinanceSettings): Draft {
     count: settings.student_count_source ?? "",
     paymentDays: String(settings.payment_terms_days),
     overdueDays: String(settings.overdue_proposal_days),
+    company: settings.company_name ?? "",
   };
 }
 
-type Read = { change: Required<SettingsChange>; errors: Record<string, string> };
+type Read = { change: SettingsChange; errors: Record<string, string> };
 
 /** The draft as the API takes it, or the errors to show. An empty model is "no default terms" (null). */
-function readDraft(draft: Draft): Read {
+function readDraft(draft: Draft, hidden: boolean): Read {
   const errors: Record<string, string> = {};
   let terms: SettingsChange["commission_terms"] = null;
-  if (draft.terms.model) {
+  // hidden numbers are never sent: the form cannot see them, so it could only blank or overwrite them
+  if (!hidden && draft.terms.model) {
     const currency = draft.terms.currency.trim();
     if (currency && !CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
     const read = readTerms(draft.terms, currency);
@@ -81,21 +87,26 @@ function readDraft(draft: Draft): Read {
     }
     return value;
   };
+  const company = draft.company.trim();
+  if (company.length > COMPANY_NAME_MAX || hasControl(company)) {
+    errors.company = `Give the company's name on one line, at most ${COMPANY_NAME_MAX} characters.`;
+  }
   return {
     change: {
-      commission_terms: terms,
+      ...(hidden ? {} : { commission_terms: terms }),
       student_count_source: (draft.count || null) as FinanceSettings["student_count_source"],
       payment_terms_days: days(draft.paymentDays, "paymentDays"),
       overdue_proposal_days: days(draft.overdueDays, "overdueDays"),
+      company_name: company,
     },
     errors,
   };
 }
 
 /** Only what this person changed: each field compared as the API would store it. */
-function changedFields(opened: Draft, draft: Draft): SettingsChange {
-  const before = readDraft(opened).change;
-  const after = readDraft(draft).change;
+function changedFields(opened: Draft, draft: Draft, hidden: boolean): SettingsChange {
+  const before = readDraft(opened, hidden).change;
+  const after = readDraft(draft, hidden).change;
   return Object.fromEntries(
     (Object.keys(after) as (keyof SettingsChange)[])
       .filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]))
@@ -106,7 +117,9 @@ function changedFields(opened: Draft, draft: Draft): SettingsChange {
 /** This person's edits kept on top of the settings as they are now (after someone else's change). */
 function rebase(fresh: Draft, opened: Draft, draft: Draft): Draft {
   const pick = <K extends keyof Draft>(key: K) => (JSON.stringify(draft[key]) !== JSON.stringify(opened[key]) ? draft[key] : fresh[key]);
-  return { terms: pick("terms"), count: pick("count"), paymentDays: pick("paymentDays"), overdueDays: pick("overdueDays") };
+  return {
+    terms: pick("terms"), count: pick("count"), paymentDays: pick("paymentDays"), overdueDays: pick("overdueDays"), company: pick("company"),
+  };
 }
 
 /**
@@ -122,14 +135,15 @@ function SettingsForm({ settings, onDone }: { settings: FinanceSettings; onDone:
   const [shown, setShown] = useState<Record<string, string>>({});
   const [save, saving] = useUpdateFinanceSettingsMutation();
   const [reload] = useLazyGetFinanceSettingsQuery();
-  const changes = changedFields(opened, draft);
+  const hidden = settings.commission === "hidden";
+  const changes = changedFields(opened, draft, hidden);
   const fields = fieldErrors(error);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving.isLoading) return;
     setError(null);
-    const { errors } = readDraft(draft);
+    const { errors } = readDraft(draft, hidden);
     setShown(errors);
     if (Object.keys(errors).length || !Object.keys(changes).length) return;
     const result = await save({ version: base.version, ...changes });
@@ -155,8 +169,16 @@ function SettingsForm({ settings, onDone }: { settings: FinanceSettings; onDone:
     <form onSubmit={submit} className="grid gap-6">
       <fieldset className="grid gap-4">
         <legend className="mb-2 text-base font-medium">Default commission terms</legend>
-        <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} withCurrency emptyLabel="No default terms" />
-        <FormError message={fields.commission_terms?.join(" ")} />
+        {hidden ? (
+          <p className="text-sm text-muted-foreground">
+            The default terms are hidden: changing them needs clients.business_metrics too. Saving here leaves them as they are.
+          </p>
+        ) : (
+          <>
+            <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} withCurrency emptyLabel="No default terms" />
+            <FormError message={fields.commission_terms?.join(" ")} />
+          </>
+        )}
       </fieldset>
       <LabeledSelect label="Student count for bands" value={draft.count}
         hint="Which count picks a client's student band. Until it is chosen, a student-band contract gives no commission line."
@@ -170,6 +192,10 @@ function SettingsForm({ settings, onDone }: { settings: FinanceSettings; onDone:
         <Input inputMode="numeric" value={draft.overdueDays} onChange={(event) => set({ overdueDays: event.target.value })} />
       </Field>
       <FormError message={shown.overdueDays ?? fields.overdue_proposal_days?.join(" ")} />
+      <Field label="Company name" hint="Who an emailed invoice is from: its subject reads “Invoice <number> from <this name>”. Until it is set, no invoice is emailed.">
+        <Input maxLength={COMPANY_NAME_MAX} value={draft.company} onChange={(event) => set({ company: event.target.value })} />
+      </Field>
+      <FormError message={shown.company ?? fields.company_name?.join(" ")} />
       <FormError message={error && !Object.keys(fields).length ? financeErrorText(error) : null} />
       <DialogFooter>
         <Button type="submit" disabled={saving.isLoading || !Object.keys(changes).length}>Save changes</Button>
@@ -212,6 +238,7 @@ export function FinanceSettingsPage() {
   const canManage = hasPermission(me, "finance.manage");
   const { currentData: settings, error, refetch } = useGetFinanceSettingsQuery();
   const terms = settings?.commission_terms;
+  const hidden = settings?.commission === "hidden";
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -226,7 +253,12 @@ export function FinanceSettingsPage() {
         <>
           <Section title="Default commission terms"
             description="What a new contract version can copy when it is recorded. A version keeps its own copy: changing this never changes a signed version.">
-            {terms ? <TermsSummary terms={terms} currency={terms.currency} /> : (
+            {terms && hidden ? (
+              <dl className="divide-y divide-border text-sm">
+                <Value label="Model">{MODEL_TEXT[terms.model] ?? terms.model}</Value>
+                <Value label="Rates and amounts"><span className="text-muted-foreground">the default terms (hidden: needs clients.business_metrics)</span></Value>
+              </dl>
+            ) : terms ? <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} /> : (
               <p className="text-sm text-muted-foreground">
                 No default yet. A new contract version can still be given its own terms.
               </p>
@@ -249,6 +281,13 @@ export function FinanceSettingsPage() {
             <dl className="divide-y divide-border">
               <Value label="Payment terms">{`${settings.payment_terms_days} days`}</Value>
               <Value label="Suspension proposal">{`${settings.overdue_proposal_days} days overdue`}</Value>
+            </dl>
+          </Section>
+          <Section title="Invoice email" description="Who an emailed invoice is from. The email's body is the invoice as issued, sent to a client contact.">
+            <dl>
+              <Value label="Company name">
+                {settings.company_name ?? <span className="text-muted-foreground">Not set: no invoice is emailed until it is</span>}
+              </Value>
             </dl>
           </Section>
           <p className="text-xs text-muted-foreground">

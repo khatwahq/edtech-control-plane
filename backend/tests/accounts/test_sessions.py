@@ -120,7 +120,8 @@ def test_user_lists_and_revokes_own_sessions_only(signed_in, clock):
 
     listed = client.get("/api/auth/sessions/").json()
     assert len(listed) == 2 and sum(item["current"] for item in listed) == 1
-    assert set(listed[0]) == {"id", "created_at", "last_seen_at", "ip", "current"}  # no hash, no UA hash, no key
+    # no hash, no UA hash, no key
+    assert set(listed[0]) == {"id", "created_at", "last_seen_at", "ip", "current", "trusted_device"}
 
     foreign = _session(other_client).pk
     assert post(client, f"/api/auth/sessions/{foreign}/revoke/").status_code == 404

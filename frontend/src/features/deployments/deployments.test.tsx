@@ -40,7 +40,9 @@ function deployment(fields: Partial<Deployment> = {}): Deployment {
     from_version: "v1.0.0", expected_version: "", dry_run_at: "2026-12-08T09:55:00Z", dry_run_result: "dry_run_ok",
     confirm_until: "2026-12-08T10:25:00Z", confirmed_at: null, exit_status: null, lost: false, result: "",
     running_version: "", refusal: "", started_at: null, finished_at: null, verify_until: null, settled_at: null,
-    pull_access_revoked: null, created_at: "2026-12-08T09:54:00Z", steps: DRY_STEPS, ...fields,
+    pull_access_revoked: null, backup_unverified_no_agent: false, first_gated_file: null, created_at: "2026-12-08T09:54:00Z",
+    steps: DRY_STEPS,
+    ...fields,
   };
 }
 
@@ -50,6 +52,7 @@ const ELIGIBLE: ClientDeployments = {
     { id: "r2", tag: "v1.2.0", published_at: "2026-12-07T10:00:00Z" },
     { id: "r1", tag: "v1.1.0", published_at: null },
   ],
+  server_warnings: {},
 };
 
 type Handler = (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>;
@@ -125,7 +128,7 @@ describe("Deploy on a client", () => {
 
   it("says so when no release may go to the client", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, undefined, { results: [], eligible_releases: [] }));
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, undefined, { results: [], eligible_releases: [], server_warnings: {} }));
     const dialog = await openDeployDialog(user);
     expect(dialog.getByText(/No release can go to this client now/)).toBeInTheDocument();
     expect(dialog.getByText(/No release can go to this client now/).textContent).not.toMatch(/staging/);  // decision 39
@@ -198,6 +201,116 @@ describe("Deploy on a client", () => {
     await user.type(dialog.getByRole("textbox", { name: "Reason" }), "monthly update");
     await user.click(dialog.getByRole("button", { name: "Request deployment" }));
     expect(await dialog.findByText("The server has no successful nightly backup in the last 26 hours.")).toBeInTheDocument();
+  });
+
+  it("offers an Owner's first deploy with the features file when the API says so, with the slug and a fresh code", async () => {
+    const user = userEvent.setup();
+    const bodies: Record<string, unknown>[] = [];
+    const proofs: unknown[] = [];
+    let proven = false;
+    let plain = 0;
+    const offer = {
+      file: "f1", version: 1800000000, sha256_prefix: "0123456789ab", modules: ["lecture_chapters"],
+      expires_at: "2027-01-14T10:00:00Z", server: "s1", server_label: "server-one", release: "r2", tag: "v1.2.0",
+    };
+    const { router } = renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") {
+        proofs.push(await request.json());
+        proven = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/clients/c1/deployments/" && request.method === "POST") {
+        const body = await request.json() as Record<string, unknown>;
+        if (!body.first_gated_file) plain += 1;
+        if (!body.first_gated_file) return apiError(409, "features_file_not_confirmed", { first_gated_available: true, first_gated: offer });
+        if (!proven) return apiError(403, "step_up_required", { purpose: "deploy.first_gated" });
+        bodies.push(body);
+        return Response.json({ id: "j1", deployments: [deployment({ kind: "first", state: "dry_running", steps: undefined })] }, { status: 202 });
+      }
+      if (url.pathname === "/api/deployments/d1/") return Response.json(deployment({ kind: "first", state: "dry_running", steps: [] }));
+      return undefined;
+    }));
+    const dialog = await openDeployDialog(user);
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Release" }), /^v1\.2\.0/);
+    await user.click(await dialog.findByRole("checkbox", { name: /server-one/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "first deploy");
+    await user.click(dialog.getByRole("button", { name: "Request deployment" }));
+    expect(await dialog.findByText(/the client has no confirmed features file/)).toBeInTheDocument();
+    await user.click(await dialog.findByRole("button", { name: "First deploy with features file" }));
+    const gated = within(await screen.findByRole("dialog", { name: "First deploy with features file" }));
+    expect(gated.getByText("This server has never run a release. Gated modules stay OFF until the file is installed, " +
+      "right after the deploy.")).toBeInTheDocument();
+    expect(gated.getByText(/Version 1800000000/)).toHaveTextContent("Version 1800000000 · sha256 0123456789ab…");
+    expect(gated.getByText("14 Jan 2027")).toBeInTheDocument();
+    const submit = gated.getByRole("button", { name: "Request first deploy" });
+    expect(submit).toBeDisabled();
+    await user.type(gated.getByRole("textbox", { name: "Type client-a to confirm" }), "client-b");
+    expect(submit).toBeDisabled();
+    await user.clear(gated.getByRole("textbox", { name: "Type client-a to confirm" }));
+    await user.type(gated.getByRole("textbox", { name: "Type client-a to confirm" }), "client-a");
+    await user.click(submit);
+    const stepUp = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    expect(stepUp).toHaveTextContent("Deploy a fresh server for the first time with its features file");
+    // the dialog's submit never reaches the deploy form around it: no second plain request, the slug still typed
+    expect(plain).toBe(1);
+    expect(gated.getByRole("textbox", { name: "Type client-a to confirm", hidden: true })).toHaveValue("client-a");
+    await user.type(within(stepUp).getByLabelText("Authenticator code"), "123456");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/deployments/d1"));
+    expect(proofs).toEqual([{ purpose: "deploy.first_gated", code: "123456" }]);
+    expect(bodies).toEqual([{ release: "r2", servers: ["s1"], reason: "first deploy", first_gated_file: "f1", confirm: "client-a" }]);
+  });
+
+  it("does not offer the first deploy with the features file when the API does not", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, (request, url) => {
+      if (url.pathname === "/api/clients/c1/deployments/" && request.method === "POST") {
+        return apiError(409, "features_file_not_confirmed", { first_gated_available: false });
+      }
+      return undefined;
+    }));
+    const dialog = await openDeployDialog(user);
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Release" }), /^v1\.2\.0/);
+    await user.click(await dialog.findByRole("checkbox", { name: /server-one/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "first deploy");
+    await user.click(dialog.getByRole("button", { name: "Request deployment" }));
+    expect(await dialog.findByText(/the client has no confirmed features file/)).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "First deploy with features file" })).toBeNull();
+  });
+
+  it("warns on a server without the monitoring agent, and the request still goes ahead", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const warned = { ...ELIGIBLE, server_warnings: { s1: ["backup_unverified_no_agent"] } };
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") return new Response(null, { status: 204 });
+      if (url.pathname === "/api/clients/c1/deployments/" && request.method === "POST") {
+        bodies.push(await request.json());
+        return Response.json({ id: "j1", deployments: [deployment({ state: "dry_running", steps: undefined })] }, { status: 202 });
+      }
+      if (url.pathname === "/api/deployments/d1/") return Response.json(deployment({ state: "dry_running", steps: [] }));
+      return undefined;
+    }, warned));
+    const dialog = await openDeployDialog(user);
+    const text = "This server has no monitoring agent yet, so the panel cannot see its nightly backups. deploy.sh takes " +
+      "its own backup before it changes anything.";
+    const server = await dialog.findByRole("checkbox", { name: /server-one/ });
+    expect(dialog.getByRole("note")).toHaveTextContent(text);
+    expect(server).toHaveAccessibleDescription(text);
+    await chooseOption(user, dialog.getByRole("combobox", { name: /Release/ }), /^v1\.2\.0/);
+    await user.click(server);
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "first deploy");
+    await user.click(dialog.getByRole("button", { name: "Request deployment" }));
+    await waitFor(() => expect(bodies).toEqual([{ release: "r2", servers: ["s1"], reason: "first deploy" }]));
+  });
+
+  it("shows no warning on a server whose agent reports", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT));
+    const dialog = await openDeployDialog(user);
+    const server = await dialog.findByRole("checkbox", { name: /server-one/ });
+    expect(dialog.queryByRole("note")).toBeNull();
+    expect(server).not.toHaveAccessibleDescription();
   });
 
   it("a live client: the live gate is closed, said plainly, and there is no form", async () => {
@@ -305,6 +418,62 @@ describe("The deployment page", () => {
     expect(checks.getByText("First deploy: the server runs no version yet.")).toBeInTheDocument();
     expect(checks.getAllByText(": passed").length).toBe(7);
     expect(checks.getAllByText(": skipped").length).toBe(2);
+  });
+
+  it("an update that went ahead without the monitoring agent shows the backup line as a warning, not a pass", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", backup_unverified_no_agent: true })).handler);
+    const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
+    const line = checks.getByText("The server is up and has a fresh nightly backup").closest("li")!;
+    expect(line).toHaveTextContent(": warning");
+    expect(line).not.toHaveTextContent(": passed");
+    expect(line).toHaveTextContent(/^.*Not verified: no monitoring agent\. This server has no monitoring agent yet/);
+    expect(checks.getAllByText(": passed").length).toBe(8);
+    expect(checks.getAllByText(": warning").length).toBe(1);
+  });
+
+  it("says how many warnings the passed checks carry, pluralised", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", backup_unverified_no_agent: true })).handler);
+    const card = within((await screen.findByRole("list", { name: "Pre-checks" })).parentElement!);
+    expect(card.getByText(/^Every check passed \(1 warning\) when this deployment was requested\./)).toBeInTheDocument();
+  });
+
+  it("says only that every check passed when there is no warning", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
+    const card = within((await screen.findByRole("list", { name: "Pre-checks" })).parentElement!);
+    expect(card.getByText(/^Every check passed when this deployment was requested\./)).toBeInTheDocument();
+    expect(card.queryByText(/warning/)).toBeNull();
+  });
+
+  it("a passed dry-run reads as success, never as a refusal", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", dry_run_result: "dry_run_ok" })).handler);
+    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
+    const result = card.getByText("The dry-run passed: deploy.sh's plan is below.").closest("p")!;
+    expect(result).toHaveAttribute("data-dry-run", "passed");
+    expect(result).toHaveClass("text-green-800");
+    expect(card.queryByText(/Refused or stopped/)).toBeNull();
+  });
+
+  it("a failed dry-run reads as a stop", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "dry_run_failed", dry_run_result: "preflight", confirm_until: null })).handler);
+    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
+    const result = card.getByText("deploy.sh's preflight failed (exit 4). Nothing changed.").closest("p")!;
+    expect(result).toHaveAttribute("data-dry-run", "stopped");
+    expect(result).toHaveClass("text-red-700");
+  });
+
+  it("an update with the agent passes the backup line", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
+    const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
+    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": passed");
+    expect(checks.queryByText(": warning")).toBeNull();
+  });
+
+  it("a reconcile skips the backup line, flagged or not", async () => {
+    const row = deployment({ state: "closed", kind: "reconcile", reconciles: "d0", confirm_until: null, backup_unverified_no_agent: true });
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(row).handler);
+    const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
+    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": skipped");
+    expect(checks.queryByText(": warning")).toBeNull();
   });
 
   it("names no staging check, and still explains a past deployment refused by the retired staging code", async () => {

@@ -18,6 +18,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import { Skeleton } from "../ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { NumberedPagination } from "./NumberedPagination";
+import { STICKY_END, STICKY_HEAD } from "./stickyColumn";
 
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -26,7 +27,7 @@ import {
 } from "../ui/dropdown-menu";
 
 /** The CRM's row checkbox (a native input styled by its forms plugin), checked in the Khatwa primary. */
-const ROW_CHECKBOX = "h-4 w-4 rounded border border-gray-300 bg-white shadow-none text-white data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
+const ROW_CHECKBOX = "h-4 w-4 rounded border border-gray-300 bg-white shadow-none text-white data-[state=checked]:border-primary data-[state=checked]:bg-primary-strong data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary-strong focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
 
 export type { ColumnDef } from "@tanstack/react-table";
 
@@ -42,6 +43,8 @@ declare module "@tanstack/react-table" {
     hideable?: boolean;
     className?: string;
     hiddenBelow?: number;
+    /** Fixed at the end edge, opaque, with an edge shadow (the leads list's Actions column); it is not dragged. */
+    stickyEnd?: boolean;
   }
 }
 
@@ -207,7 +210,8 @@ export function CrmDataTable<T>({
   const leaves = table.getVisibleLeafColumns();
   const stickyColumn = leaves[0]?.id === "select" ? leaves[1]?.id : undefined;
   // As in the CRM: the selection column and the sticky column stay put; every other column can be dragged.
-  const movable = leaves.map((column) => column.id).filter((id) => id !== "select" && id !== stickyColumn);
+  const movable = leaves.filter((column) => column.id !== "select" && column.id !== stickyColumn && !column.columnDef.meta?.stickyEnd)
+    .map((column) => column.id);
 
   function onDragEnd({ active, over }: DragEndEvent) {
     setDragging(null);
@@ -238,9 +242,11 @@ export function CrmDataTable<T>({
                     <SortableContext items={movable} strategy={horizontalListSortingStrategy}>
                       {table.getHeaderGroups().map((group) => (
                         <TableRow key={group.id}>
-                          {group.headers.map((header) => header.column.id === "select" || header.column.id === stickyColumn ? (
+                          {group.headers.map((header) => header.column.id === "select" || header.column.id === stickyColumn
+                            || header.column.columnDef.meta?.stickyEnd ? (
                             <TableHead key={header.id} scope="col" aria-sort={ariaSort(header as Header<unknown, unknown>)}
-                              className={header.column.id === "select" ? "sticky left-0 z-20 bg-gray-50 shadow-sticky"
+                              className={header.column.columnDef.meta?.stickyEnd ? cn(STICKY_END, STICKY_HEAD)
+                                : header.column.id === "select" ? "sticky left-0 z-20 bg-gray-50 shadow-sticky"
                                 : "sticky left-[41px] z-10 bg-gray-50 shadow-sticky"}>
                               <HeaderContent header={header} />
                             </TableHead>
@@ -254,7 +260,8 @@ export function CrmDataTable<T>({
                   {table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => (
                     <TableRow key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}>
                       {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id} className={cn(cell.column.id === "select"
+                        <TableCell key={cell.id} className={cn(cell.column.columnDef.meta?.stickyEnd ? STICKY_END
+                          : cell.column.id === "select"
                           ? "sticky left-0 z-10 bg-white shadow-sticky"
                           : cell.column.id === stickyColumn ? "sticky left-[41px] z-10 bg-white shadow-sticky" : undefined,
                         cell.column.columnDef.meta?.className)}>

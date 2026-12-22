@@ -92,7 +92,7 @@ export function ContractsPage() {
       header: "Client",
       cell: ({ row: { original } }) => (
         <div className="flex w-40 flex-col text-left font-medium">
-          <Link className="text-primary hover:underline" to={clientContractsPath(original.contract.client.id)}>{original.contract.client.name}</Link>
+          <Link className="text-primary-text hover:underline" to={clientContractsPath(original.contract.client.id)}>{original.contract.client.name}</Link>
           <p className="text-sm text-gray-500">{original.contract.client.slug}</p>
         </div>
       ),

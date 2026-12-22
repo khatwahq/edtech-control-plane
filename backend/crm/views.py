@@ -26,6 +26,8 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/follow-ups/counts/`` (PR C5, the pills and the 7-day strip) | crm.view or crm.manage | | |
 | ``/api/crm/follow-ups/reminders/`` (PR C5, the sidebar badge and the toasts) | crm.view or crm.manage | | |
 | ``/api/crm/follow-ups/<id>/reminded/`` (PR C5, mine only) | | crm.view or crm.manage | |
+| ``/api/crm/prospects/<id>/convert/`` (PR C6) | | crm.manage and clients.manage | |
+| ``/api/crm/prospects/by-client/<client id>/`` (PR C6, "Sales history") | crm.view or crm.manage | | |
 
 Activities and follow-ups follow their prospect: found through ``for_user`` under the same reader permission, so one
 of a prospect the caller may not see answers 404. No answer about them carries a contact.
@@ -50,6 +52,7 @@ from rest_framework.views import APIView
 
 from accounts.models import StaffUser
 from core.querysets import ALL
+from fleet.models import CLIENT_READERS
 from rbac import services as rbac
 
 from . import pipeline, services
@@ -78,6 +81,7 @@ from .models import (
     strip_days,
     tab_filter,
 )
+from .services import reader_key, visible_followups
 from .throttles import ContactThrottle
 
 SEARCH_MAX = 100
@@ -119,15 +123,33 @@ def _valid(serializer_class, request, *, partial: bool = False) -> dict:
     return dict(serializer.validated_data)
 
 
-def reader_key(user) -> str:
-    """The CRM reader permission with the widest scope the user holds (``crm.view`` or ``crm.manage``): a prospect is
-    visible to whoever may view or manage it."""
-    held = rbac.effective_permissions(user)
-    return max(PROSPECT_READERS, key=lambda key: {ALL: 2}.get(held.get(key), 1 if key in held else 0))
-
-
 def visible(user):
-    return Prospect.objects.for_user(user, reader_key(user)).select_related("assignee", "created_by")
+    return Prospect.objects.for_user(user, reader_key(user)).select_related(
+        "assignee", "created_by", "converted_client"
+    )
+
+
+def sees_clients(user) -> bool:
+    """Whether the user may see clients (``clients.view`` or ``clients.manage``; clients have no 'own' scope): only
+    then does a converted prospect name and link its client (PR C6)."""
+    held = rbac.effective_permissions(user)
+    return any(key in held for key in CLIENT_READERS)
+
+
+def detail(request, prospect: Prospect) -> dict:
+    return s.ProspectDetailSerializer(prospect, context={"sees_clients": sees_clients(request.user)}).data
+
+
+class HoldsAll(BasePermission):
+    """Narrows ``IsAuthenticated``: the user holds every one of ``keys`` now, at any scope (the service decides the
+    scope again under the actor's row lock)."""
+
+    def __init__(self, *keys: str):
+        self.keys = keys
+
+    def has_permission(self, request, view):
+        held = rbac.effective_permissions(request.user)
+        return all(key in held for key in self.keys)
 
 
 def _throttle(request, view) -> None:
@@ -158,7 +180,7 @@ class _ProspectView(APIView):
         return prospect
 
     def _detail(self, request, pk) -> dict:
-        return s.ProspectDetailSerializer(self._prospect(request, pk)).data
+        return detail(request, self._prospect(request, pk))
 
     def _write(self, request, pk, call):
         prospect = self._prospect(request, pk)
@@ -469,6 +491,49 @@ class ProspectRevealView(_ProspectView):
         return _no_store(Response({"field": data["field"], "value": value}))
 
 
+class ProspectConvertView(_ProspectView):
+    """Converts an open prospect into a new customer client (PR C6, §3): ``slug``, ``name``, ``copy_contact``
+    (default true) and the prospect's ``version``. Needs ``crm.manage`` (covering the prospect, decided under the lock)
+    AND ``clients.manage``: without either, 403 before the body is read. 201 with the prospect as it is now and the new
+    client's id. Refusals: 409 ``stale_version`` (with the prospect as it is now), ``already_converted`` (with the
+    client's id for a caller who may see clients), ``prospect_lost``, ``prospect_erased``, and fleet's ``slug_taken``
+    (nothing written)."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAll("crm.manage", "clients.manage")]
+
+    def post(self, request, pk):
+        data = _valid(s.ConvertSerializer, request)
+        prospect = self._prospect(request, pk)
+        try:
+            prospect, client = services.convert(
+                request.user,
+                prospect,
+                slug=data["slug"],
+                name=data["name"],
+                copy_contact=data["copy_contact"],
+                version=data.get("version"),
+                request=request._request,
+            )
+        except StaleVersion as exc:
+            current = self._detail(request, pk)
+            exc.extra = {"version": current["version"], "current": current}
+            raise
+        body = {"prospect": self._detail(request, pk), "client": str(client.pk)}
+        return _no_store(Response(body, status=status.HTTP_201_CREATED))
+
+
+class ProspectByClientView(_ProspectView):
+    """ "Sales history" on a client's page (PR C6, §2.5): the prospect converted into this client, when the caller may
+    see it (``for_user``); 404 otherwise, the same as when there is none. fleet stays unaware of crm."""
+
+    def get(self, request, client_id):
+        prospect = visible(request.user).filter(converted_client_id=client_id).first()
+        if prospect is None:
+            raise NotFound
+        return _no_store(Response(detail(request, prospect)))
+
+
 class OptionsView(APIView):
     """The pipeline's reference data for pickers and pills: stages, lost reasons and sources (inactive ones included,
     flagged, so a prospect still on one shows its name), each with its id and version. Also the Pipeline settings'
@@ -564,11 +629,6 @@ class PipelineOrderView(_PipelineView):
 
 
 # --- activities and follow-ups (PR C2) --------------------------------------------------------------------------------
-
-
-def visible_followups(user):
-    """Follow-ups of the prospects the caller may see (``own``: assigned to them), whoever their own assignee is."""
-    return FollowUp.objects.for_user(user, reader_key(user)).select_related("prospect", "assignee")
 
 
 def _followups(rows, request) -> list:

@@ -32,7 +32,9 @@ from fleet.models import COST_HISTORY_READERS, Client, Server
 
 VIEW = "finance.view"
 MANAGE = "finance.manage"
+REVENUE = "finance.revenue"  # the revenue dashboard (PR F8): reads invoice totals, credit notes and rates, nothing else
 READERS = (VIEW, MANAGE)  # finance.manage reads back what it writes
+REVENUE_READERS = frozenset((*READERS, REVENUE))
 CURRENCY = r"^[A-Z]{3}$"  # ISO 4217, upper case
 MAX_BASIS_POINTS = 10_000  # a bound (100 %), never a rate: there is no default rate (design/finance.md §3.3)
 MAX_TIERS = 10
@@ -275,9 +277,12 @@ class KeyQuerySet(ScopedQuerySet):
 class ReportSigningKey(BaseModel):
     """A server's Ed25519 **public** key for its monthly reports (design/finance.md §2.3). The private half exists only
     on the client server. Stored ``pending`` when the server first presents it; only a person (an Owner or a holder of
-    ``servers.secrets``, with a fresh step-up, comparing the fingerprint) makes it ``trusted``, never the first sight.
-    Trusting a rotation candidate retires the server's trusted key, which stays here so its old reports can be checked
-    again. ``revoked`` (a suspected leak) is final: the reports it signed are marked, never deleted."""
+    ``servers.secrets``, with a fresh step-up, comparing the fingerprint) makes it ``trusted``, never the first sight
+    of an unknown key. The one exception (owner, 16 Dec 14:12, GAP 4c): a first key whose fingerprint equals the one
+    the panel's own "Prepare server" read from the setup's result line over pinned SSH (``ReportKeyPin``) is trusted
+    by the system on first sight, ``trusted_from_prepare`` naming that prepare. Trusting a rotation candidate retires
+    the server's trusted key, which stays here so its old reports can be checked again. ``revoked`` (a suspected leak)
+    is final: the reports it signed are marked, never deleted."""
 
     class State(models.TextChoices):
         PENDING = "pending"
@@ -294,6 +299,9 @@ class ReportSigningKey(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     trusted_at = models.DateTimeField(null=True, blank=True)
+    # GAP 4c: the ``deployments.ServerPrepare`` whose pinned result line named this key (an id, not a foreign key:
+    # finance never imports deployments). Set only by the system's trust on first sight; ``trusted_by`` stays empty.
+    trusted_from_prepare = models.UUIDField(null=True, blank=True)
     retired_at = models.DateTimeField(null=True, blank=True)
     revoked_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -314,12 +322,49 @@ class ReportSigningKey(BaseModel):
             models.CheckConstraint(
                 condition=Q(state__in=["pending", "trusted", "retired", "revoked"]), name="finance_report_key_state"
             ),
-            # trusted only by a person, at a known time: never on first sight
+            # trusted at a known time by a person, or by the system from the server's own prepare (GAP 4c), never both
             models.CheckConstraint(
-                condition=Q(state="pending", trusted_at__isnull=True)
+                condition=Q(state="pending", trusted_at__isnull=True, trusted_from_prepare__isnull=True)
                 | Q(state="revoked")
-                | Q(state__in=["trusted", "retired"], trusted_at__isnull=False, trusted_by__isnull=False),
-                name="finance_report_key_trusted_by_a_person",
+                | Q(
+                    state__in=["trusted", "retired"],
+                    trusted_at__isnull=False,
+                    trusted_by__isnull=False,
+                    trusted_from_prepare__isnull=True,
+                )
+                | Q(
+                    state__in=["trusted", "retired"],
+                    trusted_at__isnull=False,
+                    trusted_by__isnull=True,
+                    trusted_from_prepare__isnull=False,
+                ),
+                name="finance_report_key_trusted_by_person_or_prepare",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.fingerprint
+
+
+class ReportKeyPin(BaseModel):
+    """The report key a server's own setup made, as the panel's "Prepare server" read it (GAP 4c; owner 16 Dec 14:12,
+    the installer route): the ``report_key_fingerprint`` of the setup's result line, read over the pinned root SSH
+    session, recorded when that prepare ended ``ok``. One row per server: a later prepare that ends ``ok`` with a
+    fingerprint replaces it (the setup never regenerates an existing key). Public: a fingerprint and ids only. Read by
+    the monthly ingest (``finance.monthly._present``) to trust that key on first sight; written only by
+    ``finance.report_keys.pin_from_prepare``."""
+
+    server = models.OneToOneField("fleet.Server", on_delete=models.PROTECT, related_name="+")
+    fingerprint = models.CharField(max_length=71)
+    prepare_id = models.UUIDField()  # the deployments.ServerPrepare that read it (an id: finance never imports it)
+    pinned_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(KeyQuerySet)()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(fingerprint__regex=FINGERPRINT), name="finance_report_key_pin_fingerprint"
             ),
         ]
 
@@ -554,11 +599,41 @@ class ServerCostMonth(BaseModel):
         return f"{self.server_id} {self.month:%Y-%m} {self.currency}"
 
 
+class FxRateChangeError(AppendOnlyError):
+    """An attempt to change or delete an exchange rate: a change is a new row (the newest wins)."""
+
+
+class FxRateQuerySet(ScopedQuerySet):
+    """Read with ``finance.view`` or ``finance.manage`` (the rates screen), or ``finance.revenue`` (the dashboard's
+    converted margin). Never changed or deleted in bulk."""
+
+    scope_permissions = REVENUE_READERS
+
+    def update(self, **kwargs):
+        raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+
+    def delete(self):
+        raise FxRateChangeError("an exchange rate is never deleted: enter a new one")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+
+    def update_or_create(self, *args, **kwargs):
+        raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+
+    def _raw_delete(self, using):
+        raise FxRateChangeError("an exchange rate is never deleted: enter a new one")
+
+
 class FxRate(BaseModel):
-    """A monthly exchange rate, entered by hand (design/finance.md §1.7, §6.3). **The table only, and empty**: no API,
-    no screen and no code writes it. Rates are entered by hand later, and only if the owner's answer to FQ4 asks for a
-    converted margin; the panel never calls a rate API (decision 18). A change will be a new row (the newest
-    ``created_at`` wins), every change audited, by the PR that builds the entry."""
+    """A monthly exchange rate, entered by hand (design/finance.md §1.7, §6.3; PR F8: ``finance.fx``): ``rate`` is how
+    many ``to_currency`` one ``from_currency`` buys in ``month``. The panel never calls a rate API (decision 18).
+
+    **Append-only** (the model, its queryset and database triggers, migration 0014): a change is a new row for the
+    same (month, from, to), and the newest ``created_at`` wins; nothing is updated or deleted, so the history stays.
+    Entered with ``finance.manage`` and a fresh step-up (``finance.fx``), audited ``finance.fx_rate_set`` with the
+    month and the currencies only, never the rate. Used only in that direction (``finance.revenue``): a rate from B to
+    A is never inverted to convert A into B."""
 
     month = models.DateField()  # the month's first day
     from_currency = models.CharField(max_length=3)
@@ -567,7 +642,7 @@ class FxRate(BaseModel):
     entered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     source_note = models.CharField(max_length=100, blank=True, default="")
 
-    objects = ScopedManager.from_queryset(FinanceQuerySet)()
+    objects = ScopedManager.from_queryset(FxRateQuerySet)()
 
     class Meta:
         ordering = ["month", "from_currency", "to_currency", "created_at"]
@@ -580,6 +655,18 @@ class FxRate(BaseModel):
                 condition=~Q(from_currency=models.F("to_currency")), name="finance_fx_two_currencies"
             ),
         ]
+
+    def __str__(self) -> str:
+        return f"{self.month:%Y-%m} {self.from_currency}->{self.to_currency}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise FxRateChangeError("an exchange rate is never changed: enter a new one")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise FxRateChangeError("an exchange rate is never deleted: enter a new one")
 
 
 # --- payments (design/finance.md §1.3, §9.3; PR F4) ------------------------------------------------------------------
@@ -711,6 +798,7 @@ PAYMENT_TERMS_DAYS = 14  # the owner's number (design/finance.md §11.2, FQ7): d
 OVERDUE_PROPOSAL_DAYS = 30  # the owner's number (§11.2, FQ7): days overdue before a suspension proposal (F6)
 MAX_DAYS_SETTING = 365
 REASON_MAX = 500
+COMPANY_NAME_MAX = 200
 
 
 class FinanceSettings(BaseModel):
@@ -740,6 +828,9 @@ class FinanceSettings(BaseModel):
         max_length=14, choices=CountSource.choices, null=True, blank=True
     )
     payment_terms_days = models.PositiveSmallIntegerField(default=PAYMENT_TERMS_DAYS)
+    # the seller's name an emailed invoice carries (PR F9, design/finance.md §4.4): empty until the Owner sets it, and
+    # no invoice is emailed meanwhile
+    company_name = models.CharField(max_length=COMPANY_NAME_MAX, blank=True, default="")
     overdue_proposal_days = models.PositiveSmallIntegerField(default=OVERDUE_PROPOSAL_DAYS)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -787,7 +878,10 @@ class InvoiceChangeError(AppendOnlyError):
 
 
 class InvoiceQuerySet(FinanceQuerySet):
-    """Rows change only through ``save()`` (which checks the stored status): never a bulk update or delete."""
+    """Rows change only through ``save()`` (which checks the stored status): never a bulk update or delete. Also read
+    with ``finance.revenue`` by the revenue dashboard (PR F8: totals by month, never a row)."""
+
+    scope_permissions = REVENUE_READERS
 
     def update(self, **kwargs):
         raise InvoiceChangeError("invoices change only through the finance service")
@@ -1005,6 +1099,12 @@ class InvoiceLine(BaseModel):
         ]
 
 
+class CreditNoteQuerySet(AppendOnlyQuerySet):
+    """As every append-only finance table, and also read with ``finance.revenue`` (the dashboard's totals)."""
+
+    scope_permissions = REVENUE_READERS
+
+
 class CreditNote(BaseModel):
     """The only way to reduce an issued invoice (design/finance.md §1.2): its own gapless series (``CN-<year>-0001``),
     issued at once with a reason (kept here, never audited) and a salted snapshot whose SHA-256 is audited. The sum of
@@ -1020,7 +1120,7 @@ class CreditNote(BaseModel):
     snapshot_sha256 = models.CharField(max_length=64)
     issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
 
-    objects = ScopedManager.from_queryset(AppendOnlyQuerySet)()
+    objects = ScopedManager.from_queryset(CreditNoteQuerySet)()
 
     class Meta:
         ordering = ["invoice_id", "issued_on", "number"]
@@ -1073,6 +1173,67 @@ class ProposalDismissal(BaseModel):
 
     def delete(self, *args, **kwargs):
         raise InvoiceChangeError("a dismissal is never deleted")
+
+
+class InvoiceSend(BaseModel):
+    """One email of an issued invoice or of one of its credit notes to a contact of the client (design/finance.md
+    §4.4, PR F9): who sent it, when, to which contact (its id only: the address is personal data, decision 20, and is
+    never kept here, in the audit log or in a log line) and how it went. Every send is one row, a resend too.
+
+    The row is written **before** the email goes out, as ``sending``, and moves once to ``sent`` or ``failed`` (the
+    mail server refused it or could not be reached) after the attempt: a crash in between leaves a visible ``sending``
+    row, never an email with no record. Nothing else ever changes and nothing is deleted (the model and a database
+    trigger)."""
+
+    class Outcome(models.TextChoices):
+        SENDING = "sending"
+        SENT = "sent"
+        FAILED = "failed"
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="sends")
+    credit_note = models.ForeignKey(  # null: the invoice itself was sent
+        CreditNote, on_delete=models.PROTECT, null=True, blank=True, related_name="sends"
+    )
+    contact_id = models.UUIDField()  # the fleet.ClientContact chosen; kept if the contact is removed later
+    sent_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    sent_at = models.DateTimeField()  # when the attempt began (the row is written just before the email goes out)
+    outcome = models.CharField(max_length=7, choices=Outcome.choices)
+
+    objects = ScopedManager.from_queryset(InvoiceQuerySet)()
+
+    class Meta:
+        ordering = ["invoice_id", "sent_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(outcome__in=["sending", "sent", "failed"]), name="finance_invoice_send_outcome"
+            ),
+        ]
+        indexes = [models.Index(fields=["invoice", "sent_at"], name="finance_send_invoice")]
+
+    def __str__(self) -> str:
+        return f"{self.invoice_id} {self.sent_at:%Y-%m-%d %H:%M} {self.outcome}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise InvoiceChangeError("a send's record changes only once, from sending to its outcome (settle)")
+        if self.outcome != self.Outcome.SENDING:
+            raise InvoiceChangeError("a send is recorded as sending before the email goes out")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def settle(self, outcome: str) -> None:
+        """The one change a record takes: ``sending`` to ``sent`` or ``failed``, inside the caller's transaction."""
+        if outcome not in (self.Outcome.SENT, self.Outcome.FAILED):
+            raise InvoiceChangeError(f"a send ends as sent or failed, not {outcome!r}")
+        # guard: unscoped-ok: locks this one record, already in the caller's hands
+        stored = type(self).objects.select_for_update().filter(pk=self.pk).values_list("outcome", flat=True).first()
+        if stored != self.Outcome.SENDING:
+            raise InvoiceChangeError("this send's outcome is already recorded")
+        self.outcome = outcome
+        super().save(update_fields=["outcome", "updated_at"])
+
+    def delete(self, *args, **kwargs):
+        raise InvoiceChangeError("a sent invoice's record is never deleted")
 
 
 class DocumentCounter(models.Model):

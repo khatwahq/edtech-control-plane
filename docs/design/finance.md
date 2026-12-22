@@ -213,6 +213,16 @@ key per server and reuses everything else of the agent's channel.
   with a fresh step-up, comparing the fingerprint with the one the platform's installer printed on the server. Once
   trusted, the next resend is accepted. **Never trust on first sight**: a token thief cannot pin a key without that
   person.
+- **From the panel's own prepare (GAP 4c; owner 16 Dec 14:12, the installer route).** The platform's setup makes the
+  key once and prints `"report_key_fingerprint": "sha256:<64 hex>"` (`""` when it stopped before the key step; absent
+  on older setups; anything else is ignored as absent, with a logged code) on its result line. "Prepare server" reads
+  that line over the pinned root SSH session and, when the prepare ends `ok`, pins the fingerprint for the server
+  (`ReportKeyPin`). The server's first key is then trusted **by the system** on first sight, only when: its
+  fingerprint equals that pin, the server has no trusted key (a rotation candidate always waits for a person), no
+  server has that fingerprint revoked, and the request's signature verifies. Audited `finance.report_key_trusted`
+  (actor system, reason `prepare_pinned`, the prepare id, the fingerprint); the Server sheet says "trusted from Prepare
+  server". Any other key (a server not prepared by the panel, a mismatch, an older setup) stays `pending` for a person
+  as above.
 - **Rotation and loss.** A new key is presented the same way (the `public` field is accepted while a trusted key
   exists, only as a rotation candidate: reports signed by it are refused until a person trusts it) and stays `pending`; trusting it retires the old one
   (old reports stay verifiable with the retired key). A suspected leak: `revoked`; reports signed with it are marked,
@@ -381,8 +391,32 @@ Decision 22 forbids the panel building a PDF or a file, and print used as an exp
 4. **Staff send it by hand** from their own mail, reading the panel's page. Nothing in the panel changes.
 
 **Recommendation: 1 now, 2 when the Teacher Panel exists; 3 only if the accountant requires a file.** Each sent
-email is recorded (`finance.invoice_sent`: invoice number, contact id; never the address in the audit, as client
+email is recorded (`finance.invoice_send_started`, then `finance.invoice_sent`: invoice number, contact id; never the address in the audit, as client
 contacts are personal data, decision 20).
+
+**The rules the code fixes (PR F9, option 1):**
+
+- **who receives it:** there is no billing flag. The sender picks one of the client's contacts that has an email
+  address (`fleet.ClientContact`), shown masked as the panel masks contacts; reading them needs the client's contact
+  permission (`clients.view` or `clients.manage`), else 403 `contacts_hidden`. A client with no such contact cannot
+  be sent to ("Add a contact with an email to this client first.");
+- **who sends it:** `finance.manage` and a fresh step-up `finance.send`; an invoice with a commission line also needs
+  `clients.business_metrics`, as issuing or crediting it does. Only an issued or overdue invoice (a draft:
+  `not_issued`; a void one: `invoice_void`), or one of its credit notes, sent the same way;
+- **the email:** rendered from the issued snapshot only (§4.3), never from live rows: plain text and HTML, inline
+  styles, no image, no tracking pixel, no link. Subject "Invoice <number> from <company name>" (a credit note: "Credit
+  note <number> from ..."), never an amount. The company name is a finance Setting, empty until the owner sets it;
+  nothing is sent meanwhile (`company_name_missing`). The Settings hold no payment instructions yet: the body says
+  "Please pay by <due date>, quoting <number>";
+- **the record:** every send, a resend too, is one `InvoiceSend` row (the invoice, the credit note or none, the
+  contact's id, who, when, the outcome). It is written **before** the email goes out, as `sending`, in the transaction
+  that spends the step-up (audited `finance.invoice_send_started`), and moves once to `sent` or `failed` after the
+  attempt (audited `finance.invoice_sent` with the result); nothing else ever changes (model and trigger). A crash in
+  between leaves a `sending` row, never an email with no record: shown "Sending…", and after 5 minutes "Not
+  confirmed" with a sentence to check the mailbox. A mail server that refused it or could not be reached gives
+  `failed` and a plain sentence, with no address in the log. A failed send has spent its step-up: trying again asks
+  for a fresh code;
+- **dates** in the email are in words ("30 Nov 2026"), never ISO, the lines' spans included.
 
 ### 4.5 Due date and the overdue rule (FQ7)
 
@@ -413,13 +447,27 @@ month; paid and outstanding shown apart), **server cost** (`ServerCostMonth` of 
 (revenue − cost, when both are in one currency). Fleet totals per currency, cost per provider. Inventory servers (no
 client) appear as their own "unassigned" row, so the fleet's cost is complete.
 
+**The rules the code fixes (PR F8, the Supervisor's answers of 10 Dec):**
+
+- an invoice counts in the month of its `issued_on`, while it is `issued` or `overdue`; a **void** invoice is left out;
+- a **credit note reduces the month it was issued in** (`CreditNote.issued_on`), not its invoice's month, as FQ3's
+  refunds reduce the month they are made in; a void invoice's credit notes are left out with it. A month can be
+  negative;
+- payments, refunds and reversals never change revenue (they are cash, not invoicing);
+- **paid and outstanding are not shown apart yet**: payments carry no invoice link (F4), so nothing can say which
+  invoice is paid. The page says "Paid / outstanding: not available until payments are linked to invoices." The
+  split waits for the owner's allocation decision; no client-level cash or balance rule is invented meanwhile.
+
 ### 6.2 Who may see it
 
 - The page and its API need **`finance.revenue`** (§7) **and** `clients.business_metrics` (decision 33: revenue per
   client is a business number). Without either: `403`, and no nav item.
-- The cost and margin columns need **`servers.costs`** as well (O1's rule: cost is read only with it). Without it the
-  answer **carries no cost and no margin field** at all (not hidden in the browser): margin minus revenue would give
-  the cost.
+- The cost and margin columns (and the per-provider and fleet cost) need **`servers.costs`** as well (O1's rule: cost
+  is read only with it) **and the cost API's own rule** (`finance/server_costs.py` `cost_scope`, the one check both
+  use): `servers.costs` reads the cost of the servers its holder can see with a server read permission, and
+  `servers.costs` alone reads none. Without either the answer **carries no cost, margin or provider field** at all
+  (not hidden in the browser): margin minus revenue would give the cost. The costs added are those of the servers
+  `cost_scope` gives, no other.
 - **A blocker:** any answer or page that shows these numbers without the permissions above. Tests read every finance
   answer as a user lacking each permission in turn.
 
@@ -429,6 +477,19 @@ Revenue is likely in the clients' currency and server cost in the provider's (de
 API (decision 18). Recommendation: show each currency apart, and compute a converted margin only from a **monthly rate
 entered by hand** (`FxRate`, §1.7, `finance.manage`, audited); a month without a rate shows "no rate" instead of a
 margin.
+
+**The rules the code fixes (PR F8):**
+
+- the margin is in the client's **revenue currency**; a month with revenue in two currencies has none ("several
+  currencies"); a month with cost only (the unassigned row) has it in the cost's currency;
+- a cost in another currency is converted with the month's **newest** rate **from the cost's currency to the revenue
+  currency**, in that exact direction only: a rate entered the other way round is never inverted. No such rate: the
+  month shows "no rate" (naming the currency) instead of a margin;
+- the converted cost is summed exactly and **rounded once per client and month**, `ROUND_HALF_UP` to the revenue
+  currency's minor unit (§9.5); margin = revenue − that cost, both integers;
+- a rate is entered with `finance.manage` and a fresh step-up (`finance.fx`), names the rate it replaces (428/409),
+  and is **append-only** (a change is a new row; the newest wins). The audit event `finance.fx_rate_set` carries the
+  ids, the month and the currencies, never the rate.
 
 ### 6.4 Nothing leaves the page
 
@@ -444,15 +505,18 @@ They replace catalog v0's planned `contracts.*`, `subscriptions.*` and `payments
 
 | Permission | Scopes | Dangerous | What |
 | --- | --- | --- | --- |
-| `finance.view` | all | no | a client's contract, invoices, credit notes and payments. **The commission line's base (the client's gross sales of the month), the commission amount and the invoice total that reveals it, and the reconciliation's mismatch days are shown only with `clients.business_metrics` as well** (decision 33 (3): order amounts are business numbers); without it the invoice shows the base fee and the other lines, and "commission: hidden" |
+| `finance.view` | all | no | a client's contract, invoices, credit notes and payments. **The commission line's base (the client's gross sales of the month), the commission amount and the invoice total that reveals it, and the reconciliation's mismatch days are shown only with `clients.business_metrics` as well** (decision 33 (3): order amounts are business numbers); without it the invoice shows the base fee and the other lines, and "commission: hidden". **So are the commission terms' numbers** (rates, bands, tiers, minimum and cap; Supervisor, 15 Dec 21:55): with the base fee and a payment's amount, which `finance.view` reads, they let a reader work back to the client's sales. Without the permission the contracts read and the client's plan leave them out and show the model with "commission: hidden". **The Settings' default terms are hidden the same way** (Supervisor, 16 Dec 00:05), and a writer without the permission may not change them (403): copying the default into a new version still works, server-side |
 | `finance.manage` | all | **yes** | contract versions and commission terms, drafts, issue, void, credit notes, adjustments, exchange rates; sending an invoice |
 | `finance.record_payment` | all | no | record a payment or a reversal |
 | `finance.revenue` | all | no | the revenue dashboard (with `clients.business_metrics`; cost and margin also need `servers.costs`) |
 
-- The **Transactions tab** (the monthly report's days and methods) needs `finance.view` **and**
-  `clients.business_metrics`: it is the client's sales in detail.
+- The **Transactions tab** is the client's invoices, credit notes, voids, payments, refunds and reversals in one dated
+  list, read from the invoice and payment reads with their own rules (Supervisor, 15 Dec 21:25; PR F7b). It replaces
+  this note's earlier "the monthly report's days and methods": those stay unshown on the client page.
 - The client page's **Servers** and **Releases** tabs use the existing readers (`servers.view`, `releases.view`): the
-  finance page grants nothing new there, and a tab is absent without its permission (decision 21).
+  finance page grants nothing new there, and a tab is absent without its permission (decision 21). Releases shows
+  `releases.view` holders what each server runs (`GET /api/clients/<id>/running/`: each server's label and release
+  only); its deploy history needs the deployments' readers.
 - **Trusting a report key** (§2.3) needs `servers.secrets` (dangerous, step-up), like report tokens.
 - **Default roles (FQ8).** Recommendation: Owner only at install; a "Finance" role created by the owner later (it is in
   PHASES.md's Later list) with `finance.view`, `finance.record_payment` and `clients.business_metrics`. Admin's "all
@@ -473,7 +537,7 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 `finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
 `finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
 `finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.payment_recorded` (payment id, invoice number or null, method),
-`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
+`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
 `payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
 `retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
 `fleet.server_cost_changed` (server id). Refusals of money writes are recorded as refused.
@@ -501,7 +565,7 @@ the owner approves before and after screenshots.
 | F4 | **Payments**: record, reversal, duplicate checks (§9.3), allocation decision | no | yes | F1 |
 | F5 | **Settings and invoices** (re-scoped by §11): `FinanceSettings` (the default commission terms, payment terms 14, overdue-proposal days 30), the per-client choice of terms, the commission calculators (flat, minimum-or-percent, percent, the student-band share), draft generation, adjustments, credit notes, void, gapless counters, issuing, snapshot and its hash, `finance_verify_invoices`, overdue sweep; **the Settings screen** (finance defaults) and the permission grant check | **yes** (Settings) | yes (FQ14 only decides the band model's student count; until then that model gives no line) | F1, F2, F4 |
 | F6 | **Overdue alerts and the suspension proposal**, the recipient permission on alert kinds, dismissal | no | yes: N days from Settings (default 30, §11.2) | F5, 3a |
-| F7 | **The client's finance page**: tabs Contract, Plan, Servers, Releases, Transactions, Invoices, Payments; record-payment and issue dialogs with step-up | **yes** | yes | F1–F5 |
+| F7 | **The client's finance page**: tabs Contract, Plan, Servers, Releases, Transactions, Invoices, Payments; record-payment and issue dialogs with step-up. Transactions = the invoice and payment lists in one dated list (Supervisor, 15 Dec 21:25) | **yes** | yes | F1–F5 |
 | F8 | **Revenue dashboard** | **yes** | yes: the converted margin from a monthly rate entered by hand (FQ4 (1), §11.4) | F3, F5 |
 | F9 | **Invoice delivery**: an email whose body is the invoice (§11, FQ6 (1)) | yes (a screenshot of the email) | yes | F5 |
 

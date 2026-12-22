@@ -7,13 +7,17 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
+  useDevicesQuery,
   useRegenerateRecoveryCodesMutation,
+  useRevokeAllDevicesMutation,
+  useRevokeDeviceMutation,
   useRevokeSessionMutation,
   useSessionsQuery,
   useStepUpTestMutation,
 } from "@/features/auth/authApi";
 import { RecoveryCodes } from "@/features/auth/RecoveryCodes";
 import { useMe } from "@/features/auth/useMe";
+import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { formatExact } from "@/lib/datetime";
 
@@ -29,8 +33,14 @@ function when(value: string): string {
  */
 export function AccountPage() {
   const me = useMe();
+  const { t } = useT();
   const sessions = useSessionsQuery();
   const [revoke] = useRevokeSessionMutation();
+  const devices = useDevicesQuery();
+  const [revokeDevice, revokeDeviceState] = useRevokeDeviceMutation();
+  const [revokeAllDevices, revokeAllDevicesState] = useRevokeAllDevicesMutation();
+  const revokingDevices = revokeDeviceState.isLoading || revokeAllDevicesState.isLoading || devices.isFetching;
+  const deviceError = revokeDeviceState.error ?? revokeAllDevicesState.error;
   const [regenerate, regenerateState] = useRegenerateRecoveryCodesMutation();
   const [testStepUp, testState] = useStepUpTestMutation();
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -111,11 +121,12 @@ export function AccountPage() {
             <li key={session.id} className="flex flex-col gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="font-medium text-gray-900">
-                  {session.ip ?? "unknown address"} {session.current ? <span className="text-primary">(this browser)</span> : null}
+                  {session.ip ?? "unknown address"} {session.current ? <span className="text-primary-text">(this browser)</span> : null}
                 </div>
                 <div className="text-sm text-gray-600">
                   Signed in {when(session.created_at)} · last seen {when(session.last_seen_at)}
                 </div>
+                {session.trusted_device ? <div className="text-xs text-gray-500">{t("account.devices.sessionNote")}</div> : null}
               </div>
               {session.current ? null : (
                 <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" onClick={() => void revoke(session.id)}>
@@ -125,6 +136,58 @@ export function AccountPage() {
             </li>
           ))}
         </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="trusted-devices-heading" className="space-y-3 rounded-lg border bg-white p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="trusted-devices-heading" className="font-medium text-gray-900">{t("account.devices.title")}</h2>
+          {devices.data?.length ? (
+            <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" disabled={revokingDevices}
+              onClick={() => {
+                revokeDeviceState.reset();
+                void revokeAllDevices();
+              }}>
+              {t("account.devices.revokeAll")}
+            </Button>
+          ) : null}
+        </div>
+        <p className="text-sm text-gray-600">{t("account.devices.intro")}</p>
+        <ul className="list-disc space-y-1 ps-5 text-xs text-gray-500">
+          <li>{t("account.devices.noteRisky")}</li>
+          <li>{t("account.devices.noteSignOut")}</li>
+        </ul>
+        {deviceError && <p role="alert" className="text-sm text-red-600">{describeApiError(deviceError)}</p>}
+        {devices.isError ? (
+          <EmptyState icon={ServerCrash} title={t("account.devices.loadError")} description={describeApiError(devices.error)}
+            action={<Button variant="outline" onClick={() => void devices.refetch()}>{t("account.devices.retry")}</Button>} />
+        ) : !devices.data ? (
+          <TableSkeleton label={t("account.devices.loading")} rows={2} />
+        ) : !devices.data.length ? (
+          <EmptyState icon={MonitorSmartphone} title={t("account.devices.empty")} />
+        ) : (
+          <ul aria-label={t("account.devices.listLabel")} className="space-y-3">
+            {devices.data.map((device) => (
+              <li key={device.id} className="flex flex-col gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 font-medium text-gray-900">
+                    {device.label}
+                    {device.current ? <Badge variant="secondary">{t("account.devices.thisDevice")}</Badge> : null}
+                  </div>
+                  <div className="text-sm text-gray-600">
+                    {t("account.devices.usage", { lastUsed: when(device.last_used_at), expires: when(device.expires_at) })}
+                  </div>
+                </div>
+                <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" disabled={revokingDevices}
+                  onClick={() => {
+                    revokeAllDevicesState.reset();
+                    void revokeDevice(device.id);
+                  }}>
+                  {t("account.devices.revoke")}
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

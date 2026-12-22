@@ -65,12 +65,11 @@ describe("Clients page: gating", () => {
     expect(screen.queryByRole("button", { name: "Create client" })).toBeNull();
   });
 
-  it("has the large page banner with the building image", async () => {
+  it("has the v3 page header: a 34 px title and no banner picture", async () => {
     renderApp("/clients", VIEW, serve());
-    const banner = (await screen.findByRole("heading", { name: "Clients", level: 2 })).closest("section");
-    expect(banner).not.toHaveAttribute("data-variant");
-    expect(banner).toHaveClass("h-32");
-    expect(banner!.querySelector("img")).not.toBeNull();
+    const title = await screen.findByRole("heading", { name: "Clients", level: 2 });
+    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
+    expect(title.closest("header")!.querySelector("img")).toBeNull();
   });
 
   it("a client's own path (an alert's link) opens the Clients page with its sheet", async () => {
@@ -87,19 +86,41 @@ describe("Clients page: gating", () => {
   });
 });
 
-describe("Clients page: the client's contracts link", () => {
+describe("Clients page: the client's finance link", () => {
   it.each([
     [["clients.view"], false],
+    [["clients.view", "clients.business_metrics"], false],
     [["clients.view", "finance.view"], true],
-  ])("links the client's contracts page only for a finance reader (%j)", async (keys, shown) => {
+    [["clients.view", "finance.manage"], true],
+    [["clients.view", "finance.record_payment"], true],
+  ])("links the client's finance page only for a finance reader (%j)", async (keys, shown) => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/clients", meWith(...keys), serve());
     const panel = await openClient(user);
     await panel.findByRole("tab", { name: "Details" });
-    const link = panel.queryByRole("link", { name: "Contracts" });
+    const link = panel.queryByRole("link", { name: "Finance" });
     expect(Boolean(link)).toBe(shown);
     if (link) expect(link).toHaveAttribute("href", "/finance/contracts/c1");
     expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
+  });
+});
+
+describe("Clients page: the contract line", () => {
+  const NO_CONTRACT = { ...CLIENT, contract_start: null, contract_end: null };
+  const noContract = serve((request, url) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json(NO_CONTRACT) : undefined));
+
+  it.each([
+    [["clients.view"], false],
+    [["clients.view", "finance.view"], true],
+  ])("with no contract dates: one dash, and Record the contract only for a finance reader (%j)", async (keys, shown) => {
+    const user = userEvent.setup();
+    renderApp("/clients", meWith(...keys), noContract);
+    const panel = await openClient(user);
+    const line = (await panel.findByText("Contract")).parentElement!;
+    expect(line.textContent).toBe(shown ? "Contract—Record the contract" : "Contract—");
+    const link = panel.queryByRole("link", { name: "Record the contract" });
+    expect(Boolean(link)).toBe(shown);
+    if (link) expect(link).toHaveAttribute("href", "/finance/contracts/c1");
   });
 });
 
@@ -394,6 +415,8 @@ describe("Clients page: the support WhatsApp group link", () => {
     expect(value).toHaveClass("select-all", "font-mono");
     expect(value.closest("a")).toBeNull();
     expect(panel.getByText("Support WhatsApp group link").tagName).toBe("DT");
+    // the row's edit counter is no business of the reader (it is sent on save, never shown)
+    expect(panel.queryByText("Version")).toBeNull();
     expect(document.querySelector('a[href*="whatsapp"]')).toBeNull();
     expect(panel.queryByText("Not set")).toBeNull();
   });

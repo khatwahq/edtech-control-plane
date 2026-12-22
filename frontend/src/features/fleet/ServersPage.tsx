@@ -40,14 +40,21 @@ import {
 import { SelectableValue } from "./SelectableValue";
 import { HostHold } from "./HostHold";
 import { HostKeyDialog } from "./HostKeyDialog";
-import { hostAccess } from "./hostRules";
+import { hostAccess, isOwner } from "./hostRules";
 import { HostWarning } from "./HostWarning";
 import { SERVER_STATUS_LABELS, labelOf, options } from "./labels";
 import { InstalledSection } from "./ReleaseLinks";
 import { ServerEditor } from "./ServerForm";
 import { BusinessSource } from "./BusinessSource";
 import { ReportTokens } from "./ReportTokens";
+import { ReportKeys } from "./ReportKeys";
+import { REPORT_KEY_READERS } from "./reportKeysApi";
 import { CostEditor, EndMaintenance, StartMaintenance } from "./ServerOps";
+import { PanelEndpoints } from "./PanelEndpoints";
+import { PrepareServer } from "./PrepareServer";
+
+/** Servers that may hold panel endpoints (deployments.prechecks.IN_SERVICE). */
+const IN_SERVICE = ["provisioned", "ready", "maintenance"];
 
 const FILTERS = [
   "search",
@@ -218,6 +225,7 @@ function ServerSheet({
   const canManage = hasPermission(me, "servers.manage");
   const seesCosts = hasPermission(me, "servers.costs");
   const holdsSecrets = hasPermission(me, "servers.secrets");
+  const readsReportKeys = isOwner(me) || REPORT_KEY_READERS.some((code) => hasPermission(me, code));
   const { currentData: server, error, refetch } = useGetServerQuery(id);
   const [archive] = useArchiveServerMutation();
   const client = server?.client ? clients?.get(server.client) : undefined;
@@ -352,13 +360,34 @@ function ServerSheet({
                 </p>
               )}
             </section>
+            {isOwner(me) && open && (server.status === "planned" || server.status === "provisioned") && (
+              <section aria-labelledby="prepare-heading" className="space-y-2 border-t border-border pt-4">
+                <h3 id="prepare-heading" className="text-base font-semibold text-gray-900">Prepare the server</h3>
+                <p className="text-xs text-gray-500">
+                  Owners only. Runs the platform&apos;s setup on a new server as root, once: the deploy user and its key,
+                  the folders and the deploy tools. Then the panel removes its own root key.
+                </p>
+                <PrepareServer server={server} />
+              </section>
+            )}
+            {isOwner(me) && open && server.client && !server.archived_at && IN_SERVICE.includes(server.status) && (
+              <section aria-labelledby="endpoints-heading" className="space-y-2 border-t border-border pt-4">
+                <h3 id="endpoints-heading" className="text-base font-semibold text-gray-900">Panel endpoints</h3>
+                <p className="text-xs text-gray-500">
+                  Owners only. Where this server pulls its images from and where its reporting agent reports to. After
+                  the panel moves, point every server at it from here.
+                </p>
+                <PanelEndpoints serverId={server.id} />
+              </section>
+            )}
             <InstalledSection server={server} canManage={canManage} />
             <ReportTokens server={server} canChange={holdsSecrets} />
+            {readsReportKeys && <ReportKeys serverId={server.id} />}
             <section aria-labelledby="status-link-heading" className="space-y-2 border-t border-border pt-4">
               <h3 id="status-link-heading" className="text-base font-semibold text-gray-900">System status</h3>
               <p className="text-xs text-gray-500">Live values, history, slowest routes, backups and the alert limits.</p>
               <Link to={`/fleet/servers/${encodeURIComponent(server.id)}/status`}
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+                className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
                 Open the system status<ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </section>

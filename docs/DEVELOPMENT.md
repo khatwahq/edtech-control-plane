@@ -103,15 +103,27 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
 - It writes only rows it created. Each one has a reserved name or key (`Sample …`, `sample-srv-…`,
   `demo-seed-staff…@example.test`, `DEMO-SEED-…`) and a mark the seed sets itself (a note, or its audit tag). Any
   other row with the same name is left alone and listed in the command's output. It never changes the finance
-  Settings, the invoice counter or the release poll's state.
+  Settings, the invoice and credit note counters or the release poll's state.
 - It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
   finished deployments, roles and five staff users, leads, follow-ups, the pipeline, contracts, payments and
   invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
-  overdue past the proposal days (the suspension proposal, for Owners only). The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  overdue past the proposal days (the suspension proposal, for Owners only). The first client's finance page has
+  every kind on its Invoices and Payments tabs: also an issued invoice with a credit note (its own reserved number,
+  never the panel's counter), a void one, a refund, and a reversed payment with its reversal. Sample Client 03 (uat) gets a release to
+  offer (v1.9.0, its images rows written by the seed) and its server `sample-srv-03` in service with no agent, so its
+  deploy dialog shows the "no monitoring agent" warning. Sample Client 04's Features file tab shows a move from the
+  Mac key to the panel's key part way through (GAP 7): a made-up rotation with a FAKE signature, its paired file and a
+  delivery whose answer was lost, written directly (no signer key in a local demo). For the revenue dashboard (PR F8) it adds
+  12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and a made-up exchange rate
+  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". Payments carry no invoice link yet, so the daily overdue sweep will later mark
+  those past-due history invoices overdue and raise their alerts, as it would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
-  not seeded (a monthly-report conflict, a signed features file, a suspended client, a converted lead).
+  not seeded (a monthly-report conflict, a features file signed by the signer, a suspended client). One lead, `Sample Prospect 19`,
+  is converted through the conversion service into the seed's client `sample-client-06` (PR C6).
+- The onboarding part starts a wizard for Sample Client 03 and finishes its Brand step with a logo and favicon.
+  The draft's legal name, `Sample Brand Demo LLC`, is its ownership mark.
 - For a look at the Alerts page as someone other than the Owner: `demo-seed-staff3@example.test` (role
   `Sample Finance`, with `finance.view`) and `demo-seed-staff4@example.test` (`Sample Support`, without it) are
   invited, not activated. Open their invitation link from the backend's console mail and set them up yourself.
@@ -448,7 +460,7 @@ step by ascending id, so two transactions never wait on each other in a cycle:
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
-4. **Credential rows**, by table and by ascending id inside each: `AccountLink`, then `RecoveryCode`, then `LoginLock`.
+4. **Credential rows**, by table and by ascending id inside each: `AccountLink`, then `RecoveryCode`, then `LoginLock`, then `TrustedDevice` (always taken under the account row; a device's sessions are taken before it).
 5. **The audit chain head**, LAST: `audit.services.record()` locks the one `AuditChainHead` row (`FOR NO KEY UPDATE`)
    to append an event. After it, the transaction may read and insert, and record more events, but any other row lock
    or row change (`SELECT ... FOR ...`, `UPDATE`, `DELETE`) raises `LockOrderViolation`: a database execute wrapper
@@ -475,10 +487,10 @@ autocommit updates that lock one row and wait for nothing while holding it, so t
 | invite | actor account (+ the inserted row) → Role → actor session → the new account's link |
 | set_roles | actor + target accounts → target's UserRole → Role → actor + target sessions |
 | create_role, delete_role | actor account → (delete: Role) → actor session |
-| update_role | actor account → Owner Role, Role, RolePermission → actor + holders' sessions |
+| update_role | actor + holders' accounts → Owner Role, Role, RolePermission → actor + holders' sessions → (a dangerous key lost: holders' trusted devices) |
 | reset_totp, cancel_dangerous_wait | actor + target accounts → actor + target sessions → link, codes, address locks |
 | verify_mfa (code or recovery code) | account → its session → recovery code / address lock |
-| confirm_enrolment | account → UserRole (activation) → every session of the account → recovery codes, address locks |
+| confirm_enrolment | account → UserRole (activation) → every session of the account → recovery codes, address locks, trusted devices |
 | reset_password, accept_invitation, redeem link, sign-in | account → (reset: sessions) → link → address locks |
 | regenerate recovery codes, start enrolment, reset email | account → (its session) → codes / link |
 | recover_owner, create_owner (host) | account → (create: Owner rows) → sessions → links, codes |
@@ -582,7 +594,7 @@ value, the trusted proxies of every hop, and the tests that pin them (`tests/tes
   a raw JSON dump.
 - **Secrets shown once** (recovery codes): keep them in component state only. Call `reset()` on the mutation's request
   as soon as it settles, so the API cache does not keep them either; never browser storage.
-- **Navigation groups**: the sidebar has Overview, then the groups of `NAV_GROUPS`: **Operations** (Clients, Servers,
+- **Navigation groups**: the sidebar has Today (the page after sign-in) and Overview, then the groups of `NAV_GROUPS`: **Operations** (Clients, Servers,
   Releases), **Business** (no page yet) and **Admin** (Roles, Staff, Audit log). A group is shown only if the user may
   open at least one of its pages, so Business stays hidden until it has one. A new page goes into its group with the
   permissions that open it, and its route wraps it in `RequirePermission` with the same list (`clientReaders`,

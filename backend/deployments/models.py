@@ -6,6 +6,9 @@
   re-run aside, which has its own index).
 - ``DeploymentStep``: one JSON step line, parsed: the step name, its status, exit code and duration. **Never** its
   output text, and never a raw line.
+- ``Deployment.first_gated_file`` (GAP 11b, docs/design/first-gated-deploy.md): the client's signed features file a
+  first deploy of a fresh server ships, installed right after the deploy in the same ssh-worker job (an Owner, step-up
+  ``deploy.first_gated``). Set only on a ``first`` deployment (a check constraint) and write-once (a database trigger).
 - ``DeployEvent``: the ssh-worker's outbox (like ``fleet.SshEvent``): it has no ``DATA_KEK``, SMTP or Telegram, so it
   writes a row here and the default worker turns it into the audit event and the alert.
 
@@ -119,10 +122,18 @@ class Deployment(BaseModel):
     # null: no pull password was made; true: revoked and confirmed; false: not confirmed (a critical alert). A run
     # with no result (hard-killed: ``finally`` skipped) is false too: whether a password was made is not known.
     pull_access_revoked = models.BooleanField(null=True, blank=True)
+    # the pre-checks' warning (GAP 9): a server without the monitoring agent, its backups unseen; set at the request,
+    # refreshed when the ssh-worker claims the run (its ``deployment.started`` event records the same)
+    backup_unverified_no_agent = models.BooleanField(default=False)
     # the requester's session that confirmed it, then the one that asked for the run: the ssh-worker's claim needs it
     # still live (not revoked, within its absolute and idle timeouts), else ``requester_session_ended``
     requester_session = models.ForeignKey(
         "accounts.UserSession", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # GAP 11b: the features file a first gated deploy ships (installed right after ``deployed``); kind ``first`` only,
+    # set when the row is created and never changed (the trigger of migration 0006)
+    first_gated_file = models.ForeignKey(
+        "features.FeatureFile", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     version = models.PositiveIntegerField(default=1)
 
@@ -163,6 +174,10 @@ class Deployment(BaseModel):
             models.CheckConstraint(
                 condition=Q(kind="reconcile", reconciles__isnull=False) | (~Q(kind="reconcile") & Q(reconciles=None)),
                 name="deployments_reconcile_names_its_original",
+            ),
+            models.CheckConstraint(
+                condition=Q(first_gated_file__isnull=True) | Q(kind="first"),
+                name="deployments_first_gated_only_first",
             ),
         ]
 
@@ -206,6 +221,7 @@ class DeployEvent(BaseModel):
         STARTED = "deployment.started"
         FINISHED = "deployment.finished"
         PULL_REVOKED = "deployment.pull_password_revoked"
+        FIRST_GATED_FINISHED = "deployment.first_gated_finished"  # GAP 11b: the install after a first gated deploy
 
     action = models.CharField(max_length=40, choices=Action.choices)
     deployment = models.ForeignKey(Deployment, on_delete=models.PROTECT, related_name="+")
@@ -242,14 +258,21 @@ class FeatureDelivery(BaseModel):
     file on stdin (``remote.install_features``), like a deployment's run. ``trigger`` says who asked: a person
     (``manual``, ``features.sign`` and a step-up), the renewal (``renewal``, and ``renewal_retry`` every hour until it
     is confirmed) or the end of a signing hold (``hold_release``; for a suspend or un-suspend file, then
-    ``suspension_retry`` every hour until it is confirmed, PR 3i). Only the installer's one result line is kept, parsed
-    (``result``, ``reported_*``): never its raw output, never the file (``FeatureFile.content`` keeps it).
+    ``suspension_retry`` every hour until it is confirmed, PR 3i), or a first gated deploy (``first_deploy``, GAP 11b:
+    the ssh-worker installs the deployment's ``first_gated_file`` right after ``deployed``, linked by ``deployment``).
+    Only the installer's one result line is kept, parsed (``result``, ``reported_*``): never its raw output, never the
+    file (``FeatureFile.content`` keeps it).
 
     ``queued`` → ``running`` → ``confirmed`` (installed or unchanged with the expected version and sha256, or the
     server's report of that version after a lost session), ``refused`` (nothing installed: a pre-check, the channel, the
     dispatcher's 126 or the installer's refusal), ``unknown`` (the session was lost: never retried, except by the
     renewal's hourly retry, a new delivery of the same bytes) or ``failed`` (a result that is not the expected one, or
-    a delivery that never started)."""
+    a delivery that never started).
+
+    GAP 7: a delivery with ``mac_rotation`` sends that Mac-signed rotation and ``file`` (its paired file, signed by the
+    active key) on one stdin with ``features rotate`` (``remote.rotate_features``), never ``features install``. It is
+    confirmed only when the installer says ``rotated`` or ``unchanged`` for exactly those two byte strings and names the
+    rotation's new key (``reported_fingerprint``)."""
 
     class Trigger(models.TextChoices):
         MANUAL = "manual"
@@ -257,6 +280,7 @@ class FeatureDelivery(BaseModel):
         RENEWAL_RETRY = "renewal_retry"
         HOLD_RELEASE = "hold_release"
         SUSPENSION_RETRY = "suspension_retry"  # PR 3i: a suspend or un-suspend file, again every hour until confirmed
+        FIRST_DEPLOY = "first_deploy"  # GAP 11b: right after a first gated deploy, in the same ssh-worker job
 
     class State(models.TextChoices):
         QUEUED = "queued"
@@ -270,6 +294,12 @@ class FeatureDelivery(BaseModel):
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
     trigger = models.CharField(max_length=16, choices=Trigger.choices)
+    # GAP 11b: the first gated deployment this delivery installs the file of (trigger ``first_deploy`` only)
+    deployment = models.ForeignKey(Deployment, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    # GAP 7: the Mac rotation this delivery sends with ``file`` (its paired file) by ``features rotate``, one stdin
+    mac_rotation = models.ForeignKey(
+        "features.MacRotation", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
@@ -283,6 +313,7 @@ class FeatureDelivery(BaseModel):
     reported_status = models.CharField(max_length=10, blank=True)  # installed, unchanged or refused
     reported_version = models.BigIntegerField(null=True, blank=True)
     reported_sha256 = models.CharField(max_length=64, blank=True)
+    reported_fingerprint = models.CharField(max_length=71, blank=True)  # GAP 7: the new key the installer now trusts
     exit_status = models.IntegerField(null=True, blank=True)
     lost = models.BooleanField(default=False)
     confirmed_via = models.CharField(max_length=10, blank=True)  # "installer" or "report"
@@ -300,7 +331,21 @@ class FeatureDelivery(BaseModel):
                 fields=["server"],
                 condition=Q(state__in=["queued", "running"]),
                 name="deployments_one_active_delivery_per_server",
-            )
+            ),
+            models.CheckConstraint(
+                condition=(Q(trigger="first_deploy") & Q(deployment__isnull=False))
+                | (~Q(trigger="first_deploy") & Q(deployment__isnull=True)),
+                name="deployments_first_deploy_names_its_deployment",
+            ),
+            models.UniqueConstraint(
+                fields=["deployment"],
+                condition=Q(deployment__isnull=False),
+                name="deployments_one_first_deploy_delivery",
+            ),
+            models.CheckConstraint(
+                condition=Q(mac_rotation__isnull=True) | Q(trigger__in=["manual", "hold_release"]),
+                name="deployments_mac_rotation_manual_or_hold_release",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -317,6 +362,7 @@ class DeliveryEvent(BaseModel):
         MISMATCH = "features.file_mismatch"
         RENEWED = "features.file_renewed"
         RENEWAL_FAILED = "features.renewal_failed"
+        MAC_ROTATION_CONFIRMED = "features.mac_rotation_confirmed"  # GAP 7: every server of the client confirmed
 
     action = models.CharField(max_length=40, choices=Action.choices)
     delivery = models.ForeignKey(FeatureDelivery, on_delete=models.PROTECT, related_name="+")
@@ -338,3 +384,208 @@ class DeliveryEvent(BaseModel):
 
     def __str__(self) -> str:
         return self.action
+
+
+# --- GAP 4: prepare a new server (docs/design/prepare-server.md) ------------------------------------------------------
+
+
+class ServerPrepare(BaseModel):
+    """One attempt to prepare a server: the platform's ``edtech-ops-setup.sh`` from a verified release, run as root
+    with the server's one-time provisioning key (``ssh_bootstrap``), then that key's line removed (Owner only;
+    step-up ``deploy.provision``; docs/design/prepare-server.md §3).
+
+    ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``baseline`` (GAP 4b) → ``running`` →
+    ``closing`` → ``ok``, or ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a
+    fixed code). At most one active row per server. Kept: the setup's parsed result line (``result_*``;
+    ``result_reason`` is display text only, never decided on) and ``log``, the session's output scrubbed and bounded
+    (no key blob or PEM block); the baseline's the same way (``baseline``: its typed summary, ``baseline_log``). Shown
+    to Owners only. Never stdin, a private key or a password."""
+
+    class State(models.TextChoices):
+        REQUESTED = "requested"  # the host-key scan is queued
+        HOST_KEY_SHOWN = "host_key_shown"  # the Owner compares the presented fingerprint with the provider's console
+        CONFIRMED = "confirmed"  # pinned (and its 1-hour hold, if the pin was new); the Owner runs it
+        FETCHING = "fetching"  # the default worker fetches and checks the scripts
+        BASELINE = "baseline"  # the ssh-worker runs the platform's server-baseline.sh as root (GAP 4b)
+        RUNNING = "running"  # the ssh-worker runs the setup as root
+        CLOSING = "closing"  # setup ok; the panel removes its root key line and checks root refuses it
+        KEY_LEFT = "key_left"  # setup ok, but root still accepts the panel's key: no first deploy offered
+        OK = "ok"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    release = models.ForeignKey(Release, on_delete=models.PROTECT, related_name="+")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    state = models.CharField(max_length=16, choices=State.choices, default=State.REQUESTED, db_index=True)
+    failure_code = models.CharField(max_length=48, blank=True)
+    presented_fingerprint = models.CharField(max_length=50, blank=True)  # public: what the server presented
+    confirmed_fingerprint = models.CharField(max_length=50, blank=True)  # the pin the Owner confirmed
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    started_at = models.DateTimeField(null=True, blank=True)
+    deadline = models.DateTimeField(null=True, blank=True)  # the tick fails a step still in progress after it
+    claimed_at = models.DateTimeField(null=True, blank=True)  # a worker took the current step: a repeat does nothing
+    finished_at = models.DateTimeField(null=True, blank=True)
+    exit_status = models.IntegerField(null=True, blank=True)
+    lost = models.BooleanField(default=False)
+    result_status = models.CharField(max_length=8, blank=True)  # "ok" or "failed", from the result line
+    result_exit_code = models.IntegerField(null=True, blank=True)
+    result_changed = models.IntegerField(null=True, blank=True)
+    result_floor = models.CharField(max_length=10, blank=True)
+    result_release_pin = models.CharField(max_length=12, blank=True)
+    result_reason = models.CharField(max_length=300, blank=True)  # free text from the server: shown, never parsed
+    # GAP 4c: the server's report-signing key's public fingerprint as the setup's result line named it ("sha256:<64
+    # hex>"; the field names say fingerprint: nothing secret is kept here), kept
+    # only when the setup ended ok; and what the line said about it: "recorded", "empty" (setup stopped before the key
+    # step), "absent" (an older setup) or "invalid" (anything else: ignored as absent). A prepare that ends ``ok``
+    # pins it for the monthly ingest (finance.report_keys.pin_from_prepare).
+    result_report_fingerprint = models.CharField(max_length=71, blank=True)
+    result_report_fingerprint_code = models.CharField(max_length=8, blank=True)
+    log = models.TextField(blank=True)  # scrubbed, bounded (deployments.provisioning.scrub); Owners only
+    root_line_removed = models.BooleanField(default=False)
+    # GAP 4b: the baseline's session exit status, its result line's typed summary (deployments.provisioning.
+    # parse_baseline: status, exit_code, changed, the installed packages' count, docker, compose, swap, ssh_include,
+    # timezone, and reason as scrubbed display text) and its scrubbed, bounded output. Owners only.
+    baseline_exit_status = models.IntegerField(null=True, blank=True)
+    baseline = models.JSONField(default=dict, blank=True)
+    baseline_log = models.TextField(blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    ACTIVE = (
+        State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.BASELINE, State.RUNNING,
+        State.CLOSING, State.KEY_LEFT,
+    )  # fmt: skip
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"],
+                condition=Q(
+                    state__in=[
+                        "requested",
+                        "host_key_shown",
+                        "confirmed",
+                        "fetching",
+                        "baseline",
+                        "running",
+                        "closing",
+                        "key_left",
+                    ]
+                ),
+                name="deployments_one_active_prepare_per_server",
+            ),
+            models.CheckConstraint(
+                condition=Q(state="failed") | Q(failure_code=""), name="deployments_prepare_code_only_failed"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"prepare {self.pk}: {self.state}"
+
+
+class ServerPrepareFile(BaseModel):
+    """One server script of a prepare, as the default worker fetched it from the release's commit and checked it
+    against the signed ``server_scripts`` (``releases.server_scripts``). The ssh-worker checks it again before sending
+    it. A script is public code of the platform: no secret."""
+
+    prepare = models.ForeignKey(ServerPrepare, on_delete=models.PROTECT, related_name="files")
+    name = models.CharField(max_length=64)
+    sha256 = models.CharField(max_length=64)
+    content = models.BinaryField(editable=False)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["prepare", "name"]
+        constraints = [models.UniqueConstraint(fields=["prepare", "name"], name="deployments_prepare_file_unique")]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+# --- GAP 15: the panel endpoints a server holds (deployments.endpoints) -----------------------------------------------
+
+
+class EndpointsJob(BaseModel):
+    """One look at (``show``) or one update of (``set``) the values a client server holds that point at the panel:
+    ``REGISTRY_HOST`` and the agent's report and monthly URLs, over the edtech-ops forced command
+    (``panel-endpoints show|set``, platform v1.3.0). Owner only; ``set`` with step-up ``servers.endpoints`` and always
+    the panel's OWN configured values (``registry_host``, ``hooks_base_url``: what was confirmed, and what the
+    ssh-worker checks again before sending), never typed text. A batch ("all servers of this client", "all servers")
+    is one row per server, sharing ``batch``.
+
+    ``queued`` → ``running`` → ``done`` or ``failed`` (``failure_code``: a fixed code, deployments.endpoints
+    FAILURE_CODES). At most one active row per server. ``result_*``: the server's result line, kept only when it parsed
+    as a clean ok / unchanged / updated (``result_known``; never on a mismatch, an unexpected result or a failure); its
+    values are the ones in force on the server after the run, "" for its ``null``. ``result_backup`` is informational,
+    never decided on."""
+
+    class Action(models.TextChoices):
+        SHOW = "show"
+        SET = "set"
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"  # the ssh-worker claimed it
+        DONE = "done"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=4, choices=Action.choices)
+    batch = models.UUIDField(null=True, blank=True)  # the rows of one batch request share it
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    registry_host = models.CharField(max_length=200, blank=True)  # set: the panel's own value, as confirmed
+    hooks_base_url = models.CharField(max_length=200, blank=True)  # set: the panel's own value, as confirmed
+    state = models.CharField(max_length=8, choices=State.choices, default=State.QUEUED, db_index=True)
+    failure_code = models.CharField(max_length=48, blank=True)
+    deadline = models.DateTimeField(null=True, blank=True)  # the tick fails a job still active after it
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    exit_status = models.IntegerField(null=True, blank=True)
+    lost = models.BooleanField(default=False)
+    result_known = models.BooleanField(default=False)
+    result_status = models.CharField(max_length=10, blank=True)
+    result_exit_code = models.IntegerField(null=True, blank=True)
+    result_registry_host = models.CharField(max_length=200, blank=True)
+    result_hooks_base_url = models.CharField(max_length=200, blank=True)
+    result_report_url = models.CharField(max_length=220, blank=True)
+    result_monthly_url = models.CharField(max_length=220, blank=True)
+    result_retagged = models.IntegerField(null=True, blank=True)
+    result_untagged = models.IntegerField(null=True, blank=True)
+    result_agent = models.CharField(max_length=16, blank=True)
+    result_backup = models.CharField(max_length=200, blank=True)  # informational only
+    version = models.PositiveIntegerField(default=1)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"],
+                condition=Q(state__in=["queued", "running"]),
+                name="deployments_one_active_endpoints_job_per_server",
+            ),
+            models.CheckConstraint(
+                condition=Q(state="failed") | Q(failure_code=""), name="deployments_endpoints_code_only_failed"
+            ),
+            models.CheckConstraint(
+                condition=Q(action="set") | Q(registry_host="", hooks_base_url=""),
+                name="deployments_endpoints_values_only_set",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"panel endpoints {self.action} {self.pk}: {self.state}"

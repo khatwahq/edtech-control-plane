@@ -18,7 +18,7 @@ const VERSION = (patch: Partial<ContractVersion>): ContractVersion => ({
 });
 const A: Contract = {
   id: "k1", client: { id: "c1", name: "Demo Client A", slug: "demo-a" }, number: "A-001", ends_on: null, end_reason: "",
-  ended_at: null, version: 2, created_at: "2019-12-20T10:00:00Z",
+  ended_at: null, version: 2, created_at: "2019-12-20T10:00:00Z", commission: "shown",
   versions: [
     VERSION({ id: "v1", version: 1, starts_on: "2020-01-01", ends_on: "2020-06-30", commission_terms: TERMS({ rate_bp: 500, has_rate: true }) }),
     VERSION({
@@ -37,8 +37,8 @@ const C: Contract = {
   versions: [VERSION({ id: "v4", starts_on: "2049-01-01" })],
 };
 const SETTINGS: FinanceSettings = {
-  commission_terms: { model: "hybrid", rate_bp: 400, minimum_minor: 50_000, bands: null, currency: null },
-  student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, version: 1, updated_at: "2026-12-08T10:00:00Z",
+  commission: "shown", commission_terms: { model: "hybrid", rate_bp: 400, minimum_minor: 50_000, bands: null, currency: null },
+  student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, company_name: null, version: 1, updated_at: "2026-12-08T10:00:00Z",
 };
 
 interface Options {
@@ -127,7 +127,7 @@ describe("Contracts", () => {
 
   it("a client's page lists its contracts, their versions and the terms in force; finance.view records nothing", async () => {
     const { fetch } = renderApp("/finance/contracts/c1", meWith("finance.view"), serve().handler);
-    expect(await screen.findByRole("heading", { name: "Demo Client A: contracts" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Demo Client A: finance" })).toBeVisible();
     const versions = within(screen.getByRole("table", { name: "Versions of contract A-001" }));
     const rows = versions.getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -210,6 +210,19 @@ describe("Contracts", () => {
       commission_terms: { model: "flat", rate_bp: null, minimum_minor: 250_000, bands: null, base: "paid_orders", currency: "XXX" },
     });
     expect(bodies[0]).not.toHaveProperty("commission_from_settings");
+  });
+
+  it("without clients.business_metrics the default to copy shows the model and says the rest is hidden", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({ settings: { ...SETTINGS, commission: "hidden", commission_terms: { model: "hybrid", currency: null } } });
+    renderApp("/finance/contracts/c1", meWith("finance.manage"), handler);
+    await user.click(await screen.findByRole("button", { name: "New version" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New version of contract A-001" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "Copy the default from the finance settings");
+    const preview = within(await dialog.findByRole("group", { name: "The default terms to copy" }));
+    expect(preview.getByText("the default terms (hidden: needs clients.business_metrics)")).toBeVisible();
+    expect(preview.getByText("Minimum or percent")).toBeVisible();
+    expect(preview.queryByText("Not set")).toBeNull();
   });
 
   it("asks for every required choice before anything is sent", async () => {
@@ -321,7 +334,7 @@ describe("Contracts", () => {
     const { handler, bodies } = serve({ write: () => Response.json(A, { status: 201 }) });
     renderApp("/finance/contracts/c9", meWith("finance.manage", "clients.view"), handler);
     expect(await screen.findByText("No contract yet")).toBeVisible();
-    expect(await screen.findByRole("heading", { name: "Demo Client D: contracts" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Demo Client D: finance" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "New contract" }));
     const dialog = within(await screen.findByRole("dialog", { name: "New contract for Demo Client D" }));
     expect(dialog.queryByRole("combobox", { name: "Client" })).toBeNull();

@@ -1,10 +1,11 @@
 import { readFrontendFile } from "@/test/files";
 
-import { REFUSAL_TEXT, refusalText } from "./refusals";
+import { MAC_ROTATION_TEXT, REFUSAL_TEXT, macRotationText, refusalText } from "./refusals";
 
 /** The signer's refusal codes, read from the backend (CI checks out the whole repository; npm test runs in frontend/). */
 const SIGNER = readFrontendFile("../backend/features/signer.py");
 const SERVICES = readFrontendFile("../backend/features/services.py");
+const SIGNING = readFrontendFile("../backend/features/signing.py");
 
 function literalCodes(): string[] {
   return [...SIGNER.matchAll(/\bRefusal\(\s*"([a-z0-9_]+)"/g)].map((match) => match[1]!);
@@ -41,5 +42,37 @@ describe("refusal codes in plain words", () => {
   it("shows an unknown code as itself", () => {
     expect(refusalText("something_new")).toBe("something_new");
     expect(refusalText("constructor")).toBe("constructor");
+  });
+});
+
+/** backend features/signing.py MAC_ROTATION_MESSAGES: code -> sentence (Python string literals, joined). */
+function backendMacMessages(): Record<string, string> {
+  const start = SIGNING.indexOf("MAC_ROTATION_MESSAGES = {");
+  const end = SIGNING.indexOf("\n}\n", start);
+  expect(start).toBeGreaterThan(-1);
+  const out: Record<string, string> = {};
+  for (const match of SIGNING.slice(start, end).matchAll(/^ {4}"([a-z_]+)": ("[^"]*"(?:\s*\n {4}"[^"]*")*),$/gm)) {
+    out[match[1]!] = [...match[2]!.matchAll(/"([^"]*)"/g)].map((part) => part[1]).join("");
+  }
+  return out;
+}
+
+describe("GAP 7: an uploaded Mac rotation's refusals", () => {
+  it("says exactly what the backend says, for every code", () => {
+    const backend = backendMacMessages();
+    expect(Object.keys(backend)).toEqual(expect.arrayContaining(["bad_signature", "not_panel_key", "already_uploaded"]));
+    expect(MAC_ROTATION_TEXT).toEqual(backend);
+  });
+
+  it("covers every code the verifier refuses with", () => {
+    const verifier = SIGNER.slice(SIGNER.indexOf("MAC_ROTATION_REFUSALS = ("), SIGNER.indexOf("\n)\n", SIGNER.indexOf("MAC_ROTATION_REFUSALS")));
+    const codes = [...verifier.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]!);
+    expect(codes.length).toBeGreaterThan(15);
+    expect(codes.filter((code) => !Object.hasOwn(MAC_ROTATION_TEXT, code))).toEqual([]);
+  });
+
+  it("shows an unknown code as itself", () => {
+    expect(macRotationText("not_panel_key")).toContain("not the panel's active signing key");
+    expect(macRotationText("something_new")).toBe("something_new");
   });
 });

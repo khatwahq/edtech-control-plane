@@ -4,10 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n";
 import { setStepUpHandler } from "@/lib/api/stepUp";
 
-import { authErrorMessage } from "./authErrors";
-import { STEP_UP_LABELS, useStepUpMutation } from "./authApi";
+import { useAuthError } from "./authErrors";
+import { STEP_UP_LABELS, sentence, useStepUpMutation } from "./authApi";
 
 interface Pending {
   purpose: string;
@@ -20,6 +21,8 @@ interface Pending {
  * and the base query retries the request once.
  */
 export function StepUpDialog() {
+  const { t } = useT();
+  const authErrorMessage = useAuthError();
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const [stepUp, state] = useStepUpMutation();
@@ -58,22 +61,21 @@ export function StepUpDialog() {
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => (open ? undefined : close(false))}>
       <DialogContent>
-        <DialogTitle>Confirm it is you</DialogTitle>
+        <DialogTitle>{t("auth.stepUp.title")}</DialogTitle>
         <DialogDescription>
-          {(pending && STEP_UP_LABELS[pending.purpose]) ?? "This action needs a fresh code."} Enter the code from your
-          authenticator app.
+          {sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
         </DialogDescription>
         <form className="mt-4 space-y-4" onSubmit={submit}>
-          <Field label="Authenticator code">
+          <Field label={t("auth.totp.codeLabel")}>
             <Input name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
           </Field>
           <FormError message={error} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => close(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={state.isLoading}>
-              Confirm
+              {t("common.confirm")}
             </Button>
           </div>
         </form>

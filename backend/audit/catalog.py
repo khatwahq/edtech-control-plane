@@ -71,8 +71,11 @@ def actions() -> list[Action]:
 # ``auth.session_revoked``'s ``reason`` is a fixed code set by the code (logout, idle_timeout, totp_reset, ...).
 
 # --- sign-in and sessions (accounts) ----------------------------------------------------------------------------------
-_register("auth.signed_in", "Signed in (password and second factor)", "via")
+_register("auth.signed_in", "Signed in (password and second factor, or a trusted device)", "via", "device_id")
 _register("auth.signed_out", "Signed out")
+_register("auth.device_trusted", "A device was trusted after a password and a code", "device_id", "label", "days")
+_register("auth.device_revoked", "A trusted device was revoked", "device_id", "reason")
+_register("auth.devices_revoked", "Every trusted device of an account was revoked", "reason", "count")
 _register("auth.session_revoked", "Session(s) ended by the system or another action", "reason", "count")
 _register("auth.session_ip_changed", "The session's network changed (a step-up is asked before the next write)")
 _register("auth.lockout", "Sign-in locked for an address after repeated failures", "failures", "locked_seconds")
@@ -92,6 +95,7 @@ _register("users.invitation_resent", "Invitation sent again", "invitations_close
 _register("users.invitation_cancelled", "Invitation cancelled", "revoked_count", "invitations_closed")
 _register("users.deactivated", "Staff user deactivated", "revoked_count", "invitations_closed", "dangerous_held")
 _register("users.reinvited", "Deactivated staff user invited again", "roles", "dangerous")
+_register("users.preferences_changed", "Own language or theme changed", "language", "theme")
 _register("users.activated", "Invited staff user activated", "dangerous", "dangerous_effective_at")
 _register("users.totp_reset", "Authenticator reset by an Owner", "reason_given", "dangerous_suspended_until")
 _register(
@@ -217,7 +221,7 @@ _register(
 _register("server.ssh_key_destroyed", "Server SSH key destroyed", "credential_id", "kind", "fingerprint", "reason")
 _register(
     "remote.command_run",
-    "Fixed command run on a server over SSH (deploy, dry-run or features install)",
+    "Fixed command run on a server over SSH (deploy, dry-run, features install or panel-endpoints show/set)",
     "command",
     "version",
     "exit_status",
@@ -233,6 +237,40 @@ _register(
     "duration_ms",
     "bootstrap_closed",
 )
+# GAP 4, "prepare a new server" (docs/design/prepare-server.md): ids, the tag, fixed codes and the result line's typed
+# fields only; never the session's output, the result line's free text, a key, stdin or an address.
+_PREP = ("prepare_id", "tag")
+_register("server.prepare_requested", "Prepare a new server requested (Owner, label typed, step-up)", *_PREP)
+_register(
+    "server.prepare_host_key_confirmed", "Host key of a server being prepared confirmed and pinned (Owner)", *_PREP,
+    "fingerprint",
+)  # fmt: skip
+_register("server.prepare_started", "Setup of a server being prepared asked for (Owner, label typed, step-up)", *_PREP)
+_register("server.prepare_key_removal_requested", "Removal of the panel's root key asked for again (Owner)", *_PREP)
+_register("server.prepare_cancelled", "Prepare of a server cancelled before its setup ran (Owner)", *_PREP)
+_register(
+    "remote.prepare_run",
+    "Prepare step run on a server over SSH (host-key scan, or as root: baseline, setup, key removal)",
+    "prepare_id", "step", "exit_status", "lost", "duration_ms",
+)  # fmt: skip
+_register(
+    "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
+    "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
+    "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
+)  # fmt: skip
+_register(
+    "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
+)
+# GAP 15, panel endpoints (deployments.endpoints): ids, fixed codes and the result line's typed fields only; never a
+# value the server sent back, its backup path, stdin or an address.
+_register(
+    "server.endpoints_requested", "Panel endpoints of a server looked at or updated (Owner; an update: step-up)",
+    "job_id", "action", "batch_id", "scope",
+)  # fmt: skip
+_register(
+    "server.endpoints_finished", "Panel endpoints job finished (a failed update opens an alert)", "job_id", "action",
+    "batch_id", "state", "failure", "result_status", "result_exit", "retagged", "untagged", "agent",
+)  # fmt: skip
 _register("servers.cost_updated", "Server cost edited", "fields")
 _register("servers.maintenance_started", "Server put in maintenance", "window_id", "planned_end", "owner_reentry")
 # the business source (observability O5): ids only; ``automatic`` when a server edit set or cleared it
@@ -296,7 +334,9 @@ _register(
 
 # --- the features signer (decision 36, design/signer.md §4): web records the request and the cancel; the worker chains
 # the signer's own events (features.SignEvent). Ids, versions, key lists, fingerprints and the file's sha256; never a
-# signature, a private key, a whole file or a reason's text.
+# signature, a private key, a whole file or a reason's text. ``features.file_signed``'s ``support_whatsapp`` is what
+# became of the client's support link ("included", "not_set" or "omitted_invalid"), and ``support_whatsapp_changed``
+# whether that differs from the client's previous signed file (true or false); never the link (a join credential).
 _register(
     "features.sign_requested",
     "Signing of a client's features set requested",
@@ -322,8 +362,30 @@ _register(
     "fingerprint",
     "sha256",
     "risky",
+    "support_whatsapp",
+    "support_whatsapp_changed",
+    "approver_id",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
+# A suspend's early approval (owner, 17 Dec; design/signer.md §5): a second Owner, never the requester, with a step-up
+# (purpose features.suspend_approve). Web records it; the signer verifies it again before it signs early, and records
+# one that does not verify (dropped; the hold runs on). Ids and the hold's start; never the approver's note.
+_register(
+    "features.suspend_approved",
+    "Held suspension approved now by a second Owner",
+    "request_id",
+    "kind",
+    "requester_id",
+    "approver_id",
+    "hold_started_at",
+    "reason_given",
+)
+_register(
+    "features.hold_approval_refused",
+    "Early approval of a held suspension dropped by the signer (did not verify)",
+    "request_id",
+    "kind",
+)
 _register(
     "features.hold_started",
     "Risky features file held before signing (every Owner told)",
@@ -332,6 +394,13 @@ _register(
     "features",
     "removed",
     "hold_minutes",
+)
+# the support link changed while a file was held: every Owner told; the hold keeps its end. Never the link.
+_register(
+    "features.hold_link_changed",
+    "Support link changed in a held features file (every Owner told)",
+    "request_id",
+    "kind",
 )
 _register("features.client_hold_set", "Client put on features hold (host)", "reason")
 _register("features.key_generated", "Features signing key generated (host)", "fingerprint", "state")
@@ -371,16 +440,18 @@ _register(
 # features delivery (PR 3h; design/phase-3.md §3.6, §3.7): ids, versions, the file's sha256, the installer's parsed
 # result (status, version, reason code); never the file, stdin or the installer's raw output.
 _DLV = ("delivery_id", "file_id", "server_id", "version")
-_register("features.delivery_requested", "Features file delivery requested", *_DLV, "trigger")
+# GAP 7: a delivery of a Mac rotation's pair (``features rotate``) also names the rotation and the new key the
+# installer reported trusting (a fingerprint).
+_register("features.delivery_requested", "Features file delivery requested", *_DLV, "trigger", "rotation_id")
 _register(
     "features.file_delivered", "Features file sent to a server (features install), with the installer's result", *_DLV,
     "sha256", "trigger", "state", "result", "installer_reason", "reported_status", "reported_version", "exit_status",
-    "lost",
+    "lost", "rotation_id", "reported_fingerprint",
 )  # fmt: skip
-_register("features.file_confirmed", "Features file confirmed by a server", *_DLV, "via", "file_state")
+_register("features.file_confirmed", "Features file confirmed by a server", *_DLV, "via", "file_state", "rotation_id")
 _register(
     "features.file_mismatch", "Features file not confirmed: the server reported another file (critical)", *_DLV,
-    "sha256", "reported_version", "reported_sha256",
+    "sha256", "reported_version", "reported_sha256", "rotation_id", "reported_fingerprint",
 )  # fmt: skip
 _register("features.file_renewed", "Features file renewed and confirmed (system)", *_DLV, "expires_at")
 _register(
@@ -392,6 +463,42 @@ _register(
     "features.renewal_requested", "Features renewal asked for from the host (features_renew)", "request_id", "via"
 )
 _register("features.mac_key_retired", "The owner's old (Mac) features key recorded as destroyed (host)", "fingerprint")
+# GAP 7 (design/signer.md §6.6): an Owner uploads a Mac-signed rotation; every server of the client confirms it.
+_register(
+    "features.mac_rotation_checked",
+    "Owner checked a Mac-signed key rotation before asking for the move (nothing stored)",
+    "sha256",
+    "old_fingerprint",
+    "new_fingerprint",
+)
+_register(
+    "features.mac_rotation_requested",
+    "Owner uploaded a Mac-signed key rotation to move a client to the panel's key",
+    "request_id",
+    "rotation_id",
+    "old_fingerprint",
+    "new_fingerprint",
+    "sha256",
+    "expires_at",
+    "features",
+    "reason_given",
+)
+_register(
+    "features.mac_rotation_confirmed",
+    "Every server of the client confirmed the move to the panel's key",
+    "rotation_id",
+    "file_id",
+    "new_fingerprint",
+    "servers",
+)
+_register(
+    "features.mac_rotation_failed",
+    "Move to the panel's key failed: refused on every server, or expired before every server confirmed it",
+    "rotation_id",
+    "file_id",
+    "cause",
+    "servers_confirmed",
+)
 
 # --- releases: read from GitHub by polling, record only (decision 18) -----------------------------------------------
 # Only ids, counts and field names: never a tag, a URL, error text or the token.
@@ -414,6 +521,71 @@ _register(
     "copied",
     "present",
     "skipped_clients",
+    "verification",
+)
+# P10: a re-published release.json the mirror accepted (the platform's build-client changed ONE client, and the new
+# pair verified with the pinned release key), and a new signature of the same release.json. Hashes and digests only.
+_register(
+    "releases.release_json_changed",
+    "A re-published release.json accepted: one client added or replaced (signed with the release key)",
+    "release_id",
+    "tag",
+    "old_sha256",
+    "new_sha256",
+    "slug",
+    "change",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.release_json_resigned",
+    "The same release.json with a new signature that verified with the release key",
+    "release_id",
+    "tag",
+    "change",
+    "old_sig_sha256",
+    "new_sig_sha256",
+)
+# GAP 8b: a client's images rebuilt under the same version, mirrored under a derived tag and accepted by an Owner.
+# Hashes, digests, the slug and the tags only; never the pair itself.
+_register(
+    "releases.client_rebuild_mirrored",
+    "A client's rebuilt images mirrored under a derived tag, pending an Owner's acceptance",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+    "old_sha256",
+    "new_sha256",
+    "repositories",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.client_rebuild_accepted",
+    "A client's rebuild accepted by an Owner: deploys send its release.json and pull the new digests",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
+    "old_sha256",
+    "new_sha256",
+    "old_digests",
+    "new_digests",
+)
+_register(
+    "releases.client_rebuild_superseded",
+    "A pending client rebuild superseded (a newer rebuild, or GitHub no longer serves its release.json)",
+    "release_id",
+    "tag",
+    "slug",
+    "rebuild_id",
+    "number",
+    "derived_tag",
 )
 _register(
     "release.mirror_refused",
@@ -450,15 +622,15 @@ _register(
 )  # fmt: skip
 _register(
     "deployment.dry_run_finished", "Deployment dry-run finished", *_D, "state", "result", "exit_status", "lost",
-    "recover", "unchanged",
+    "recover", "unchanged", "changed_services",
 )  # fmt: skip
 _register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
 _register("deployment.run_requested", "Deployment run asked for", *_D)
 _register("deployment.cancelled", "Deployment cancelled before its run", *_D, "previous_state")
-_register("deployment.started", "Deployment run started on the server", *_D)
+_register("deployment.started", "Deployment run started on the server", *_D, "backup_unverified_no_agent")
 _register(
     "deployment.finished", "Deployment run finished (or ended without a run)", *_D, "state", "result", "exit_status",
-    "lost", "running_version",
+    "lost", "running_version", "changed_services",
 )  # fmt: skip
 _register(
     "deployment.pull_password_revoked", "Per-deploy registry pull password revoked (never the password)", *_D,
@@ -470,6 +642,16 @@ _register("deployment.reconcile_requested", "Reconcile re-run of a lost or uncle
           "reconciles_id")  # fmt: skip
 _register("deployment.reconciled", "Lost or unclear deployment settled from the reported version", *_D, "state",
           "result", "reported")  # fmt: skip
+# GAP 11b (docs/design/first-gated-deploy.md): an Owner's first deploy of a fresh server with the client's features
+# file. Ids, the file's version and sha256 only: never the file's bytes, its signature or a token.
+_register(
+    "deployment.first_gated_requested", "First deploy of a fresh server with its features file requested (Owner)", *_D,
+    "file_id", "version", "sha256",
+)  # fmt: skip
+_register(
+    "deployment.first_gated_finished", "Features file install after a first gated deploy finished", *_D, "file_id",
+    "version", "sha256", "delivery_id", "state", "result", "file_state",
+)  # fmt: skip
 
 # --- crm: prospects (phase 4 PR C1; docs/design/crm.md §4.3) --------------------------------------------------------
 # Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.
@@ -486,6 +668,9 @@ _register("crm.stage_changed", "Lead moved to another stage", "from_stage", "to_
 _register("crm.prospect_lost", "Lead marked lost", "reason", "from_stage", "description_given")
 _register("crm.prospect_reopened", "Lost lead reopened", "to_stage")
 _register("crm.contact_revealed", "Lead contact shown in clear (the field only)", "field")
+# PR C6: the conversion to a client (§3). The client's id, whether the contact was copied and the stage it left; the
+# client's own events (``clients.created``, ``clients.contact_added``) are recorded by fleet in the same transaction.
+_register("crm.prospect_converted", "Lead converted to a client", "client_id", "contact_copied", "from_stage")
 # PR C2: activities and follow-ups (§2.3, §2.4). Ids, kinds and flags only: never an activity's text or a follow-up's
 # title. The target is the prospect.
 _register("crm.activity_logged", "Activity or note logged on a lead", "activity_id", "kind")
@@ -536,8 +721,9 @@ _register(
     "fingerprint", "rotation",
 )  # fmt: skip
 _register(
-    "finance.report_key_trusted", "Monthly report key trusted by a person", "server_id", "fingerprint",
-    "retired_fingerprints",
+    "finance.report_key_trusted",
+    "Monthly report key trusted (by a person, or by the system from the server's own prepare)", "server_id",
+    "fingerprint", "retired_fingerprints", "reason", "prepare_id",
 )  # fmt: skip
 _register("finance.report_key_retired", "Monthly report key retired", "server_id", "fingerprint")
 _register(
@@ -587,6 +773,24 @@ _register(
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
 
+# --- finance: invoice delivery by email (design/finance.md §4.4, §7.3; PR F9) -----------------------------------------
+# The number and the contact's id: NEVER the address (a client contact is personal data, decision 20), never an amount.
+# Recorded as two events, as a deployment is: the record written before the email goes out, then how it went.
+_F9 = ("send_id", "invoice_id", "client_id", "number", "credit_note_number", "contact_id")
+_register("finance.invoice_send_started", "Invoice or credit note email started (recorded before it goes out)", *_F9)
+_register("finance.invoice_sent", "Invoice or credit note emailed to a client contact (or failed)", *_F9, "result")
+# --- finance: the monthly exchange rates (design/finance.md §1.7, §6.3, §7.3; PR F8) ---------------------------------
+
+_register(
+    "finance.fx_rate_set",
+    "Exchange rate entered for a month (never the rate)",
+    "fx_rate_id",
+    "replaced_id",
+    "month",
+    "from_currency",
+    "to_currency",
+)
+
 # --- finance: the suspension proposal (design/finance.md §5, §7.3; PR F6) ---------------------------------------------
 # Ids, the number and day counts: NEVER an amount, and never the dismissal's reason (free text, kept on its row).
 _register(
@@ -597,3 +801,32 @@ _register(
     "finance.suspension_proposal_dismissed", "Suspension proposal dismissed by an Owner", "invoice_id", "client_id",
     "number", "alert_id", "dismissal_id", "returns_on",
 )  # fmt: skip
+
+# --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
+# Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
+_register("onboarding.started", "Onboarding wizard started for a client", "client_id")
+_register("onboarding.brand_saved", "Brand step saved", "step", "fields", "problem_fields")
+_register("onboarding.brand_completed", "Brand step finished", "step")
+_register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
+_register("onboarding.asset_removed", "Logo or icon removed", "step", "role")
+_register("onboarding.brand_downloaded", "Brand files downloaded", "step")
+
+# --- a client's brand edit (W-2) ------------------------------------------------------------------------------------
+# Ids, field NAMES, picture roles, git shas, the branch, the PR number and the guard's status line: never a brand
+# value, a name, a colour or a file's bytes.
+_register("brand_edit.requested", "Brand edit asked for a client", "client_id")
+_register("brand_edit.base_read", "Client's current brand read from the platform", "base", "roles")
+_register("brand_edit.saved", "Brand edit saved", "fields", "problem_fields")
+_register("brand_edit.asset_uploaded", "Replacement logo or icon uploaded", "role", "suffix", "size")
+_register("brand_edit.asset_reverted", "Replacement logo or icon dropped", "role")
+_register("brand_edit.previewed", "Brand edit's before and after shown", "fields", "roles", "files")
+_register("brand_edit.confirmed", "Brand edit confirmed (step-up)", "fields", "files")
+_register("brand_edit.cancelled", "Brand edit cancelled")
+_register("brand_edit.pushed", "Brand edit pushed to the platform (one commit)", "branch", "commit", "base", "files")
+_register("brand_edit.pr_opened", "Brand edit's pull request opened", "pr")
+_register("brand_edit.status_seen", "Platform guard's status seen", "pr", "head", "state", "description", "creator")
+_register(
+    "brand_edit.rebuilt", "Brand edit rebuilt on the platform's new main", "old_pr", "pr", "branch", "commit", "base"
+)
+_register("brand_edit.merged", "Brand edit merged", "pr", "merge", "head", "by_person")
+_register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr", "branch", "error", "closed")

@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "features",
     "deployments",
     "crm",
+    "onboarding",
     "finance",
 ]
 
@@ -107,9 +108,22 @@ SSH_KEK = env_str("SSH_KEK", "")
 # signer service gets it (deploy/compose.prod.yml); everywhere else it is empty, prod.py refuses it outside the signer,
 # and features.signer (the one module that reads it) refuses to sign or generate without it.
 SIGN_KEK = env_str("SIGN_KEK", "")
-# design/signer.md §5: a risky features file (a removal, a suspend or un-suspend, a rotation) waits this long, timed by
-# the signer from its own clock. 60 minutes unless set; never less than 60 in production (prod.py).
+# The onboarding wizard's "Create brand request" (opens the platform's pull request): OFF, and no setting turns it on in
+# W-1. It needs a GitHub token only the owner can make (INBOX_CP, QUESTIONS); nothing here reads or stores one.
+ONBOARDING_BRAND_REQUEST = False
+# W-2, editing an EXISTING client's brand (owner 16 Dec 17:11): the panel's bot pushes one commit to the platform
+# repository, opens the pull request and merges it once the platform's guard (client-onboard-guard, platform #220)
+# has passed it. OFF unless set: it needs the bot's GitHub token, which only the owner creates and holds
+# (BRAND_EDIT_GITHUB_TOKEN, read by releases.github at call time, never stored). While off, nothing reaches GitHub.
+CLIENT_BRAND_EDIT = env_bool("CLIENT_BRAND_EDIT", default=False)
+# How long a brand edit waits for the guard and the platform's checks before it stops and waits for a person.
+CLIENT_BRAND_EDIT_WAIT_MINUTES = env_int("CLIENT_BRAND_EDIT_WAIT_MINUTES", 60)
+# design/signer.md §5: a risky features file (a removal, a rotation) waits this long, timed by the signer from its own
+# clock. 60 minutes unless set; never less than 60 in production (prod.py).
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
+# design/signer.md §5 (owner, 17 Dec): a SUSPEND waits this long instead, and a second Owner (never the requester) may
+# approve it sooner. An un-suspend is not held. 15 minutes unless set; production accepts 15 to 1440 (prod.py).
+FEATURES_SUSPEND_HOLD_MINUTES = env_int("FEATURES_SUSPEND_HOLD_MINUTES", 15)
 # finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
 # later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
 FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
@@ -118,6 +132,17 @@ FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
 # Never set in production (prod.py refuses it).
 REMOTE_ALLOW_PRIVATE_ADDRESSES = False
+# GAP 4 (docs/design/prepare-server.md): the panel's own address (or network), as edtech-ops-setup.sh --from writes it
+# into the server's edtech-ops key line (from="..."): one or more IP addresses or CIDR networks, comma-separated. Empty:
+# every "prepare a new server" is refused (not_configured). Read by web (the request) and the ssh-worker (the command).
+REMOTE_PREPARE_FROM = env_str("REMOTE_PREPARE_FROM", "")
+# GAP 15 (deployments.endpoints): the panel's OWN values that a client server must hold, sent by "Update panel
+# endpoints" (never typed in the UI): the registry host servers pull from (their REGISTRY_HOST,
+# <registry domain>/edtech) and the base URL their agent reports to (https://<hooks domain>).
+# deploy/compose.prod.yml derives both from REGISTRY_DOMAIN and HOOKS_DOMAIN. Empty: every update is refused
+# (not_configured). Read by web and the ssh-worker.
+PANEL_REGISTRY_HOST = env_str("PANEL_REGISTRY_HOST", "")
+PANEL_HOOKS_BASE_URL = env_str("PANEL_HOOKS_BASE_URL", "")
 
 # The image registry (decision 34; design/registry.md; remote.registry). Set for the ssh-worker only, by
 # deploy/compose.prod.yml; empty everywhere else, and then every registry call is refused:
@@ -136,6 +161,9 @@ ACCOUNTS = {
     "MFA_PENDING_SECONDS": 5 * 60,
     "ENROLMENT_SECONDS": 15 * 60,
     "STEP_UP_SECONDS": 5 * 60,
+    # "Keep me signed in on this device": the device re-creates a normal session with no password and no code for at
+    # most this many days from the moment it was trusted; use never extends it (1-30; decision 48, the owner: 30).
+    "TRUSTED_DEVICE_DAYS": env_int("TRUSTED_DEVICE_DAYS", 30),
     "LINK_SECONDS": 30 * 60,
     "MFA_MAX_FAILURES_PER_SESSION": 5,
     "LINK_MAX_ATTEMPTS": 5,  # credential checks one link allows, from any network; 5 failures burn it
@@ -148,6 +176,8 @@ ACCOUNTS = {
 }
 if not 24 <= ACCOUNTS["TOTP_RESET_WAIT_HOURS"] <= 72:
     raise ImproperlyConfigured("TOTP_RESET_WAIT_HOURS must be between 24 and 72")
+if not 1 <= ACCOUNTS["TRUSTED_DEVICE_DAYS"] <= 30:
+    raise ImproperlyConfigured("TRUSTED_DEVICE_DAYS must be between 1 and 30")
 
 # Roles and grants (SECURITY_AND_PERMISSIONS.md §6.1 rule 6): a dangerous grant takes effect this long after it is made.
 RBAC = {"GRANT_DELAY_HOURS": 24}
@@ -184,6 +214,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # __Host- cookies: Secure, Path=/, no Domain. The session cookie is HttpOnly. The CSRF cookie is read by the SPA,
 # which sends it back as X-CSRFToken, so it is not HttpOnly (Django's documented double-submit pattern).
 SESSION_COOKIE_NAME = "__Host-cp_session"
+TRUSTED_DEVICE_COOKIE_NAME = "__Host-cp_device"  # the trusted-device secret: Secure, HttpOnly, SameSite=Strict, Path=/
 SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Strict"
@@ -305,6 +336,14 @@ CELERY_BEAT_SCHEDULE = {
     # the deploy engine (PR 3f), on the default worker: the ssh-worker's deploy events become audit events and alerts;
     # unconfirmed deployments expire; finished runs are verified against the reported version; unknown ones observed.
     "deployments-tick": {"task": "deployments.tasks.tick", "schedule": 60},
+    # W-2, a client's brand edit (onboarding.brand_edits): reads the client's brand from the platform, pushes the
+    # confirmed edit, follows the guard and merges. Does nothing while CLIENT_BRAND_EDIT is off (no GitHub call).
+    "releases-brand-edit-tick": {"task": "releases.tasks.brand_edit_tick", "schedule": 60, "options": {"expires": 55}},
+    # GAP 4, prepare a new server (docs/design/prepare-server.md): a step past its deadline ends (timeout, or key_left
+    # for the key removal); a prepare whose root key was left is followed until the key is gone.
+    "deployments-prepare-tick": {"task": "deployments.tasks.prepare_tick", "schedule": 60},
+    # GAP 15, panel endpoints (deployments.endpoints): a show or set job past its deadline ends (timeout).
+    "deployments-endpoints-tick": {"task": "deployments.tasks.endpoints_tick", "schedule": 60},
     # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
@@ -338,13 +377,15 @@ CELERY_TASK_ROUTES = {
     "remote.tasks.*": {"queue": SSH_QUEUE},
     "remote.deploy_jobs.*": {"queue": SSH_QUEUE},  # the deploy engine's dry-run and run (PR 3f)
     "remote.feature_jobs.*": {"queue": SSH_QUEUE},  # features delivery: features install (PR 3h)
+    "remote.prepare_jobs.*": {"queue": SSH_QUEUE},  # GAP 4: prepare a new server (scan, setup as root, key removal)
+    "remote.endpoint_jobs.*": {"queue": SSH_QUEUE},  # GAP 15: panel-endpoints show and set
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},
 }
 # The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
 # client), so Celery imports them here; web sends them by name.
-CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs"]
+CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs", "remote.prepare_jobs", "remote.endpoint_jobs"]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 

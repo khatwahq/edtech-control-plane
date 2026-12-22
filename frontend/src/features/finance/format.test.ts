@@ -1,4 +1,4 @@
-import { amountText, exponent, formatMinor, formatRate, parseAmount, parseRate, rateText, termsLine } from "./format";
+import { amountText, exponent, decimalMinor, formatAxis, formatMinor, formatRate, parseAmount, parseRate, rateText, termsLine } from "./format";
 
 describe("finance numbers", () => {
   it("writes minor units in the currency's decimals, never through a float", () => {
@@ -39,5 +39,24 @@ describe("finance numbers", () => {
     expect(termsLine(null, "XXX")).toBe("No commission terms");
     expect(termsLine({ model: "hybrid", rate_bp: null, minimum_minor: 5000, bands: null }, "XXX")).toBe("Minimum or percent · rate not set · minimum per month XXX 50.00");
     expect(termsLine({ model: "student_band", rate_bp: 100, minimum_minor: null, bands: [{}] }, "XXX")).toBe("Student bands · 1 band");
+  });
+
+  it("labels a chart axis without an all-zero fraction, and keeps any other", () => {
+    expect(formatAxis(1_800_000, "EGP")).toBe("EGP 18,000");
+    expect(formatAxis(0, "EGP")).toBe("EGP 0");
+    expect(formatAxis(250, "EUR")).toBe("EUR 2.50");
+    expect(formatAxis(1_234, "JPY")).toBe("JPY 1,234");
+    expect(formatAxis(-500_000, "XXX")).toBe("XXX -5,000");
+    expect(formatAxis(1_000, "KWD")).toBe("KWD 1");
+  });
+
+  it("turns an API decimal string into whole minor units without a float", () => {
+    expect(decimalMinor("21.00", "EUR")).toBe(2_100);
+    expect(decimalMinor("1075.1", "USD")).toBe(107_510);
+    expect(decimalMinor("540.00", "JPY")).toBe(540);
+    expect(decimalMinor("0.125", "KWD")).toBe(125);
+    expect(decimalMinor("1.005", "EUR")).toBeNull();
+    expect(decimalMinor("-3.00", "EUR")).toBeNull();
+    expect(decimalMinor("abc", "EUR")).toBeNull();
   });
 });

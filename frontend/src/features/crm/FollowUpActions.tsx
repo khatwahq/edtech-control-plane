@@ -19,7 +19,7 @@ import { shortTime } from "./format";
 import { LogActivityDialog } from "./LogActivityDialog";
 
 /** Reschedule a follow-up: a new day and an optional time (Cairo), on the version shown. */
-export function RescheduleDialog({ followUp }: { followUp: FollowUp }) {
+export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" | "version" | "title" | "due_on" | "due_time"> }) {
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState(followUp.due_on);
   const [time, setTime] = useState(shortTime(followUp.due_time));

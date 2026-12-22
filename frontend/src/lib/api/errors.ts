@@ -13,6 +13,39 @@ export interface ApiError {
   current?: unknown;
   /** Only on `429 throttled` from a cooldown (release polling): seconds until the next attempt is accepted. */
   retry_after?: number;
+  /** Only on the CRM's `409 already_converted`, to a caller who may see clients: the client it became (PR C6). */
+  client_id?: string;
+  /** Only on finance's `409 duplicate_reference` / `possible_duplicate`: the ids of the earlier rows that match. */
+  payments?: string[];
+  /**
+   * Only on a deploy request's `409 features_file_not_confirmed` (GAP 11b): whether an Owner may ship the client's
+   * signed features file with the first deploy of this fresh server, and, when true, what the dialog shows.
+   */
+  first_gated_available?: boolean;
+  first_gated?: FirstGatedOffer;
+}
+
+/** What the "First deploy with features file" dialog shows (backend deployments.prechecks.first_gated_offer). */
+export interface FirstGatedOffer {
+  file: string;
+  version: number;
+  sha256_prefix: string;
+  modules: string[];
+  expires_at: string;
+  server: string;
+  server_label: string;
+  release: string;
+  tag: string;
+}
+
+function isOffer(value: unknown): value is FirstGatedOffer {
+  if (typeof value !== "object" || value === null) return false;
+  const offer = value as Record<string, unknown>;
+  return (
+    ["file", "sha256_prefix", "expires_at", "server", "server_label", "release", "tag"].every((key) => typeof offer[key] === "string") &&
+    typeof offer.version === "number" &&
+    Array.isArray(offer.modules) && offer.modules.every((key) => typeof key === "string")
+  );
 }
 
 function isApiErrorBody(value: unknown): value is ApiError {
@@ -24,7 +57,10 @@ function isApiErrorBody(value: unknown): value is ApiError {
 export function toApiError(error: FetchBaseQueryError): ApiError {
   if (typeof error.status === "number") {
     if (isApiErrorBody(error.data)) {
-      const { code, message, fields, purpose, version, current, retry_after: retryAfter } = error.data;
+      const {
+        code, message, fields, purpose, version, current, retry_after: retryAfter, client_id: clientId, payments,
+        first_gated_available: firstGatedAvailable, first_gated: firstGated,
+      } = error.data;
       return {
         status: error.status,
         code,
@@ -33,6 +69,10 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
         ...(typeof purpose === "string" ? { purpose } : {}),
         ...(typeof version === "number" && typeof current === "object" && current !== null ? { version, current } : {}),
         ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0 ? { retry_after: retryAfter } : {}),
+        ...(typeof clientId === "string" && clientId ? { client_id: clientId } : {}),
+        ...(Array.isArray(payments) && payments.every((id) => typeof id === "string") ? { payments } : {}),
+        ...(typeof firstGatedAvailable === "boolean" ? { first_gated_available: firstGatedAvailable && isOffer(firstGated) } : {}),
+        ...(firstGatedAvailable === true && isOffer(firstGated) ? { first_gated: firstGated } : {}),
       };
     }
     return { status: error.status, code: "http_error", message: "The server returned an unexpected response.", fields: {} };

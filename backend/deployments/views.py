@@ -2,7 +2,9 @@
 
 | Route | GET | POST |
 | --- | --- | --- |
-| ``/api/clients/<id>/deployments/`` | the client's jobs, newest first | request a job (step-up ``deploy.request``) |
+| ``/api/clients/<id>/deployments/`` | the client's jobs, newest first | request a job (step-up ``deploy.request``; an
+Owner's first deploy of a fresh server with its features file: ``first_gated_file`` and ``confirm``, step-up
+``deploy.first_gated``) |
 | ``/api/deployments/`` | the newest deployments the reader may see | |
 | ``/api/deployments/<id>/`` | one deployment with its parsed steps | |
 | ``/api/deployments/<id>/confirm/`` | | the requester confirms, typing the slug (step-up ``deploy.confirm``) |
@@ -15,10 +17,12 @@
 
 Reading needs ``deploy.uat`` or ``deploy.live`` and a client reader; rows are scoped with ``for_user`` and limited to
 the clients the reader may see. The client's GET also lists the releases it may receive (``eligible_releases``:
-``prechecks.eligible_releases``), for the deploy screen's picker. The features delivery routes need
-``features.manage`` or ``features.sign`` (to read) and ``features.sign`` (to deliver), with a client reader. Nothing
-here returns deploy.sh's output, a features file's bytes or the installer's output. The suspension route needs a client
-reader only: the status badge and the suspend dialog read it (the actions are ``features``' suspend and unsuspend)."""
+``prechecks.eligible_releases``), for the deploy screen's picker, and the pre-checks' warnings of its servers in service
+(``server_warnings``: server id to codes, ``prechecks.server_warnings``), for the deploy dialog. The features delivery
+routes need ``features.manage`` or ``features.sign`` (to read) and ``features.sign`` (to deliver), with a client reader.
+Nothing here returns deploy.sh's output, a features file's bytes or the installer's output. The suspension route
+needs a client reader only: the status badge and the suspend dialog read it (the actions are ``features``' suspend and
+unsuspend)."""
 
 from __future__ import annotations
 
@@ -28,8 +32,9 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.security import constant_time_equals
 from features import services as features_services
-from features.models import FeatureFile, SigningRequest
+from features.models import FeatureFile, SigningRequest, hold_minutes
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
@@ -107,13 +112,17 @@ class ClientJobsView(_View):
         jobs = DeployJob.objects.for_user(request.user, _readers(request.user)[0]).filter(client=client)
         jobs = list(jobs.select_related("release", "requested_by")[:50])
         releases = EligibleReleaseSerializer(prechecks.eligible_releases(client), many=True).data
-        return Response({"results": _job_data(request.user, jobs), "eligible_releases": releases})
+        warnings = prechecks.server_warnings(client)
+        return Response(
+            {"results": _job_data(request.user, jobs), "eligible_releases": releases, "server_warnings": warnings}
+        )
 
     def post(self, request, pk):
         data = _valid(RequestSerializer, request)
         client = self._client(request, pk)
         job = services.request(
             request.user, client, release_id=data["release"], server_ids=data["servers"], reason=data["reason"],
+            first_gated_file_id=data.get("first_gated_file"), confirm_slug=data.get("confirm", ""),
             request=request._request,
         )  # fmt: skip
         return Response(_job_data(request.user, [job])[0], status=status.HTTP_202_ACCEPTED)
@@ -216,11 +225,12 @@ class ClientDeliveriesView(_FeaturesView):
         files = FeatureFile.objects.for_user(request.user, _features_reader(request.user)).filter(client=client)
         confirmed = files.filter(state=FeatureFile.State.CONFIRMED).order_by("-version").first()
         servers = delivery.in_service(client.pk).order_by("label")  # labels only, of a client the reader may see
+        stranded = delivery.on_mac_key(client.pk)  # GAP 7: still on the Mac key after a partly confirmed move
         return Response(
             {
                 "servers": [
                     {"id": str(server.pk), "label": server.label, "status": server.status,
-                     "reported": _reported(server.pk)}
+                     "reported": _reported(server.pk), "on_mac_key": server.pk in stranded}
                     for server in servers
                 ],
                 "confirmed": None
@@ -286,6 +296,11 @@ class ClientSuspensionView(APIView):
                     "refusal": row.refusal,
                     "created_at": row.created_at,
                     "hold_ends_at": suspension.hold_ends_at(row),
+                    # for the held suspend's buttons: whether this person asked for it (never who did), and whether a
+                    # second Owner approved this hold (the signer then signs it at its next run, after checking again)
+                    "requested_by_me": row.requested_by_id is not None and row.requested_by_id == request.user.pk,
+                    "approved": row.approved_by_id is not None
+                    and constant_time_equals(row.approved_hold_seal, row.hold_seal),
                 },
                 "file": None if file is None else {"version": file.version, "state": file.state},
                 "confirmed_version": state.confirmed_version,
@@ -296,5 +311,7 @@ class ClientSuspensionView(APIView):
                 "waiting": row is not None and row.state in undecided,
                 "has_set": features_services.current_features(client) is not None,
                 "support_link_set": bool(client.support_whatsapp_url),
+                # how long a suspend is held (FEATURES_SUSPEND_HOLD_MINUTES), for the suspend dialog's words
+                "suspend_hold_minutes": hold_minutes(SigningRequest.Kind.SUSPEND),
             }
         )

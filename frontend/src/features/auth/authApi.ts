@@ -16,6 +16,17 @@ export interface StaffSession {
   last_seen_at: string;
   ip: string | null;
   current: boolean;
+  /** Signed in on a trusted device: signing it out forgets that device too. */
+  trusted_device: boolean;
+}
+
+export interface Device {
+  id: string;
+  label: string;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
+  current: boolean;
 }
 
 /** Auth forms show their own errors and a 401 there is an answer, not a sign-out. */
@@ -28,7 +39,7 @@ export const authApi = api.injectEndpoints({
       query: (body) => ({ url: "auth/login/", method: "POST", body }),
       extraOptions: FORM,
     }),
-    verifyTotp: build.mutation<{ next: NextStage }, { code: string } | { recovery_code: string }>({
+    verifyTotp: build.mutation<{ next: NextStage }, { code: string; trust_device?: boolean } | { recovery_code: string }>({
       query: (body) => ({ url: "auth/totp/verify/", method: "POST", body }),
       extraOptions: FORM,
     }),
@@ -73,7 +84,22 @@ export const authApi = api.injectEndpoints({
     sessions: build.query<StaffSession[], void>({ query: () => "auth/sessions/", providesTags: ["Sessions"] }),
     revokeSession: build.mutation<void, string>({
       query: (id) => ({ url: `auth/sessions/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
-      invalidatesTags: ["Sessions"],
+      invalidatesTags: ["Sessions", "Devices"], // a session on a trusted device forgets that device too
+    }),
+    devices: build.query<Device[], void>({
+      query: () => "auth/devices/",
+      providesTags: ["Devices"],
+      extraOptions: { silent: true },
+    }),
+    revokeDevice: build.mutation<void, string>({
+      query: (id) => ({ url: `auth/devices/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
+      invalidatesTags: ["Devices", "Sessions"], // a revoked device's sessions end too
+      extraOptions: { silent: true },
+    }),
+    revokeAllDevices: build.mutation<void, void>({
+      query: () => ({ url: "auth/devices/revoke-all/", method: "POST", body: {} }),
+      invalidatesTags: ["Devices", "Sessions"],
+      extraOptions: { silent: true },
     }),
   }),
 });
@@ -94,11 +120,20 @@ export const {
   useRegenerateRecoveryCodesMutation,
   useSessionsQuery,
   useRevokeSessionMutation,
+  useDevicesQuery,
+  useRevokeDeviceMutation,
+  useRevokeAllDevicesMutation,
 } = authApi;
+
+/** A purpose label is a phrase ("Sign a features file"): end it with a full stop before the next sentence. */
+export function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
 
 /** Labels for the step-up purposes the server knows (accounts.services.STEP_UP_PURPOSES). */
 export const STEP_UP_LABELS: Record<string, string> = {
   "step_up.test": "Test the confirmation step",
+  "clients.brand_edit": "Send this brand change to the platform",
   "recovery_codes.regenerate": "Replace your recovery codes",
   "users.reset_totp": "Reset another user's authenticator",
   "rbac.dangerous_grant": "Grant a dangerous permission",
@@ -111,12 +146,22 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "features.manage": "Change a feature package, or the package a client is meant to have",
   "features.sign": "Sign a features file",
   "features.hold_cancel": "Cancel a held features file",
+  "features.suspend_approve": "Approve a held suspension now",
   "deploy.request": "Request a deployment of a release to a client's servers",
   "deploy.confirm": "Confirm a deployment after its dry-run",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",
+  "deploy.first_gated": "Deploy a fresh server for the first time with its features file",
+  "deploy.provision": "Prepare a new server: run the platform's baseline and setup as root, then remove the panel's root key",
+  "servers.endpoints": "Point servers at this panel: update their registry host and report addresses",
   "features.deliver": "Deliver a features file to a client's servers",
+  "features.mac_rotation": "Move a client from the Mac key to the panel's key",
   "finance.contract": "Record a client's contract, a new contract version or its end",
   "finance.settings": "Change the finance settings",
+  "finance.invoice": "Issue, void or adjust an invoice, or issue a credit note",
+  "finance.payment": "Record a client's payment or refund, or reverse one",
   "finance.report_resolve": "Choose the right one of two conflicting monthly reports",
+  "finance.fx": "Enter a month's exchange rate",
+  "finance.send": "Email an invoice or a credit note to a client contact",
+  "releases.accept_rebuild": "Accept a client's rebuilt images for a release",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };

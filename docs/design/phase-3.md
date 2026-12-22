@@ -69,7 +69,7 @@ off for that client.** Renewal, its alerts and the deploy guard are therefore cr
   - `features install` (new, §3.6), the signed file on stdin.
 - **No shell, no pty, no forwarding, no generic command**, on either side: the panel's `remote` module exposes only
   `{deploy, dry_run, bootstrap, install_features}`, with the argv-corpus tests of ARCHITECTURE.md §4 extended to the
-  new function.
+  new function (GAP 7 added the fifth, `rotate_features`: `features rotate`, design/signer.md §6.6).
 - **The one exception is the existing bootstrap key** (`ssh_bootstrap`, ARCHITECTURE.md §4, WORKFLOWS.md §4): a
   one-time root key per server that runs only the fixed `bootstrap.sh` command, destroyed at the end of the bootstrap
   or 24 h after it is issued. Decision 25 does not change it.
@@ -137,8 +137,10 @@ Checked against the platform's verifier (`backend/core/feature_file.py`); the pa
   note 15): `{"format": "edtech-features/1", "payload": "<base64url of the payload bytes>", "signature": "<base64url of
   Ed25519(\"edtech-features/1\\n\" + payload bytes)>"}`.
 - Payload: UTF-8 JSON `{"client": "<slug>", "version": <int ≥ 1>, "issued_at": <Unix s>, "expires_at": <Unix s>,
-  "enabled": [<catalog keys>]}`. The signature covers the prefix plus the **exact payload bytes**, and is checked
-  before any payload field is read.
+  "enabled": [<catalog keys>]}`, plus the optional top-level `"support_whatsapp_url": "<https://chat.whatsapp.com/...>"`
+  when the client has a valid support link at signing time (agreed with the platform, 2026-12-09; the field is
+  OMITTED otherwise, so a file without one is byte-for-byte the five-field form, and the format is not bumped). The
+  signature covers the prefix plus the **exact payload bytes**, and is checked before any payload field is read.
 - The server refuses (every feature OFF): another client's slug; `version < 1`; `expires_at <= issued_at`; expired;
   `issued_at` more than 300 s in the future; a `version` lower than the highest it ever accepted (in its database); a
   bad signature or envelope. It accepts an **equal** version, so the panel never re-signs an existing version. It
@@ -335,7 +337,9 @@ A **package** is a named set of catalog keys (decision 30), for example "Courses
   (2) also serves the installed file's envelope, for a hold release (§3.5). Until (2) exists, (1) alone confirms
   a delivery, and `/api/features/` is checked for the key list; renewals from the panel (PR 3h) need (2).
 - **Server-side check, both ways**: `features_status --warn-days 10` on the server reports the same, for a human.
-- **The support group link** (`Client.support_whatsapp_url`, stored only until then) is delivered to the client's platform with the lock epic (3h), so the staff dashboard's alert can show "contact Khatwa Support" (the platform's part: OPEN_QUESTIONS.md Q12).
+- **The support group link** (`Client.support_whatsapp_url`) travels in the signed features file (§3.1,
+  `support_whatsapp_url`), so the staff dashboard's alert can show "contact Khatwa Support" (the platform's part:
+  OPEN_QUESTIONS.md Q12, built on platform main).
 
 ### 3.7 Audit events
 
@@ -376,8 +380,14 @@ everything), controlled per client from the panel.
    until it succeeds. Break-glass (a new BREAK_GLASS.md section with PR 3h): find why renewal fails (the signer, the
    SSH channel, or the installer refusing), fix it, and run the renewal at once with an Owner host command
    (`features_renew <client>`). The guard is never bypassed: a valid file comes first, then the deploy.
-6. **A new server gets its file before the platform first starts** (decision 30(c)): the order is bootstrap,
-   `features install`, then the first deploy; the guard in 5 refuses a first deploy without it.
+6. **A new server gets its file right after its first deploy** (decision 30(c), replaced by platform QUESTIONS #162 Q1
+   option (c) and the panel's [first-gated-deploy.md](first-gated-deploy.md), GAP 11b): the order is bootstrap, the
+   first deploy, then `features install`. The installer verifies inside the deployed image (with no
+   `current_version` it refuses `no_verifier_image`, exit 40), and deploy.sh's features gate passes on a first
+   install (nothing runs, so nothing is lost). For a release that gates modules, an Owner ships the client's signed
+   file with the first deploy of a fresh server ("First deploy with features file", step-up `deploy.first_gated`):
+   the ssh-worker installs it in the same job, right after `deployed`. Until then gated modules are OFF; on a fresh
+   server there is no data and no user yet.
 7. **Roll-out order**: the release that gates all modules must not reach a server without a valid file. So the guard
    (5) ships in a release before it, and every server gets a valid file with its current package (signed by the panel's
    `signer`, delivered by PR 3h, [signer.md](signer.md) §10) before that release is deployed.
@@ -388,7 +398,11 @@ everything), controlled per client from the panel.
 
 A suspension is a new signed file whose `enabled` list is the client's current package **plus `suspended_mode`**;
 un-suspending signs a new, higher version without it, so the client gets back exactly its package. It needs
-`clients.suspend`, a written reason and a step-up; all Owners are notified and a Telegram alert is sent.
+`clients.suspend`, a written reason and a step-up; all Owners are notified and a Telegram alert is sent. **Owner,
+17 Dec:** a suspend waits in the signer's hold for 15 minutes (`FEATURES_SUSPEND_HOLD_MINUTES`); during it any Owner may
+cancel it and a **second, different Owner** may approve it now (step-up `features.suspend_approve`, audited), after which
+the signer re-checks that approval and signs at once (design/signer.md §5). An **un-suspend is immediate**: no hold, the
+signer's same re-checks, then the delivery.
 `fleet.Client.status` becomes `suspended` in the same transaction as the signing request; no deploys to a suspended
 client (DATA_MODEL.md, `client_suspended`).
 
@@ -438,13 +452,19 @@ server is outside this design's protection, as everywhere else.
 
 ### 4.4 Timing, failure and audit
 
+- **Timing (owner, 17 Dec):** a suspend is signed after its 15-minute hold, or as soon as a second Owner's approval
+  verifies; an un-suspend is signed at once and the delivery tick sends it like a file released from a hold. The
+  "one at a time" rule still applies to both: a new suspend or un-suspend waits until the signer has decided the last
+  one, which for an un-suspend is its next run (seconds). The client's pending alert says which of the two it waits for.
 - If delivery fails, the client shows **"suspension pending"** with an alert, and the panel retries. It reports a
   suspension as done only on the installer's `installed` result and, once §3.6 (2) exists, the server reporting
   `suspended: true`.
 - Audit: `client.suspended` / `client.unsuspended` (reason, file version, actor), plus §3.7's file events. As built:
   the reason's text is never audited (`reason_given`; the text stays on the signing request and in the Owners'
   notice), and the file version, known only after the signer's hold, is in `features.file_signed` (same request id)
-  and in `client.suspension_confirmed` (request, kind, file version) when every server installed it.
+  and in `client.suspension_confirmed` (request, kind, file version) when every server installed it. A second Owner's
+  early approval is `features.suspend_approved` (approver, requester, request, the hold's start, `reason_given`), and
+  `features.file_signed` then names the approver; one the signer refuses is `features.hold_approval_refused`.
 
 ## 5. One-click deploy of a tagged release (C1)
 

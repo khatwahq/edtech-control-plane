@@ -239,6 +239,9 @@ class Server(BaseModel):
 
 
 IN_SERVICE = ("ready", "maintenance")  # Server.Status values of a server in service: one in maintenance still reports
+# the statuses a features file is delivered to and a deploy may target (``deployments.prechecks.IN_SERVICE``), shared
+# with the signer (GAP 7: which servers of a partly moved client are still on the Mac key)
+DELIVERY_STATUSES = ("provisioned", "ready", "maintenance")
 
 
 def in_service_server_ids(client_id, limit: int = 2) -> list:
@@ -470,6 +473,14 @@ class SshEvent(BaseModel):
         SSH_KEY_DESTROYED = "server.ssh_key_destroyed"
         COMMAND_RUN = "remote.command_run"
         BOOTSTRAP_RUN = "remote.bootstrap_run"
+        # GAP 4, "prepare a new server" (docs/design/prepare-server.md): each SSH session, the job's end (the warning
+        # alert ``server.prepare_failed`` when it failed) and the root key left on the server (a critical alert)
+        PREPARE_RUN = "remote.prepare_run"
+        PREPARE_FINISHED = "server.prepare_finished"
+        PREPARE_KEY_LEFT = "server.prepare_key_left"
+        # GAP 15, panel endpoints (deployments.endpoints): a show or set job's end (a failed set: the warning alert
+        # ``server.endpoints_failed``; a later set that ends done resolves it). Each session: ``remote.command_run``.
+        ENDPOINTS_FINISHED = "server.endpoints_finished"
 
     class Actor(models.TextChoices):
         HOST = "host"  # the Owner's host command (ssh_key)

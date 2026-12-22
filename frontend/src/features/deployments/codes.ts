@@ -6,6 +6,16 @@ import type { Severity } from "@/components/ui/severity";
  * backend/remote/, and fails when a code there has no sentence here.
  */
 
+/**
+ * The pre-checks' warnings (backend deployments.prechecks WARNINGS): a deployment with one goes ahead, and the deploy
+ * dialog shows it on the server it concerns (the client's deployments answer, `server_warnings`).
+ */
+export const WARNING_TEXT: Record<string, string> = {
+  backup_unverified_no_agent:
+    "This server has no monitoring agent yet, so the panel cannot see its nightly backups. deploy.sh takes its own " +
+    "backup before it changes anything.",
+};
+
 /** Why a deployment was refused or stopped before anything ran on the server (or why a request was not accepted). */
 export const REFUSAL_TEXT: Record<string, string> = {
   // the client (decision 23)
@@ -37,12 +47,22 @@ export const REFUSAL_TEXT: Record<string, string> = {
   unknown_server: "That server does not exist.",
   invalid_servers: "Choose 1 to 10 different servers.",
   version_unknown: "The panel does not know which version this ready server runs. Record its installed release first.",
-  same_version: "The server already runs this release.",
+  same_version: "The server already runs this release (and has no accepted client rebuild of it to receive).",
   downgrade: "The server runs a newer release. Deploying an older one is not allowed (deploy.sh has no downgrade guard yet).",
   server_down: "The outside probe says the server is down.",
   backup_stale: "The server has no successful nightly backup in the last 26 hours.",
   features_file_not_confirmed:
     "This release gates modules, and the client has no confirmed features file with 10 or more days left.",
+  // the first deploy of a fresh server with the client's features file (GAP 11b)
+  owner_required: "Only an Owner may deploy a fresh server with its features file.",
+  first_gated_not_needed: "This release gates no module, so its first deploy needs no features file. Request a plain deployment.",
+  not_fresh:
+    "This server is not fresh: it runs, ran or was sent a release or a features file, or its dry-run did not say it " +
+    "is fresh. A first deploy with a features file is only for a server that has never run a release. Use the " +
+    "normal deploy; the features file is then delivered as usual.",
+  first_gated_file_not_shippable:
+    "The client has no features file that can ship with a first deploy: its newest file must be signed by the " +
+    "active key, not failed, superseded or a key rotation's, not a suspension, with 10 or more days left.",
   client_busy: "Another deployment of this client is already in progress.",
   server_busy: "Another deployment on this server is already in progress.",
   // the confirmation and the run
@@ -69,12 +89,15 @@ export const REFUSAL_TEXT: Record<string, string> = {
   release_not_found: "The release no longer exists.",
   release_not_deployable: "The release can no longer be deployed.",
   invalid_version: "The release's tag is not a plain vX.Y.Z version.",
+  release_json_mismatch: "The release's stored release.json does not match its recorded checksum, so it was not sent. Nothing ran.",
   invalid_slug: "The client's slug is not valid for the server command.",
   invalid_domain: "The client's domain is not valid for the server command.",
   invalid_command: "The server command was not valid.",
   invalid_mode: "The server command was not valid.",
   invalid_password: "The registry password could not be passed to the server.",
   key_unreadable: "The server's SSH key could not be read.",
+  job_not_found: "The SSH worker could not find the job it was asked to run.",
+  values_changed: "The panel's own values changed after the update was confirmed.",
   bad_key: "The server's SSH key could not be used.",
   auth_refused: "The server refused the SSH key.",
   timeout: "The server did not answer in time.",
@@ -105,6 +128,31 @@ export const RESULT_TEXT: Record<string, ResultInfo> = {
   dry_run_ok: { text: "The dry-run passed: deploy.sh's plan is below.", severity: null },
   deployed: { text: "deploy.sh deployed the release.", severity: "info" },
   unchanged: { text: "The release was already running. deploy.sh verified it; nothing was switched.", severity: "info" },
+  updated_images: {
+    text: "The same version runs with the client's rebuilt website and dashboard images: deploy.sh pulled and started them.",
+    severity: "info",
+  },
+  // a same-version deploy of an accepted client rebuild (GAP 8b)
+  rebuild_images_unchanged: {
+    text: "The dry-run says no image would change: the server already runs the rebuilt website and dashboard images.",
+    severity: "warning",
+  },
+  deploy_script_too_old: {
+    text:
+      "The dry-run did not say which images would change. This server's deploy.sh is too old to pick up rebuilt " +
+      "images; re-run the v1.3.0 setup (or the server already runs these images).",
+    severity: "warning",
+  },
+  rebuild_not_delivered: {
+    text:
+      "deploy.sh answered unchanged, so the rebuilt images were not delivered. This server's deploy.sh is too old to " +
+      "pick up rebuilt images; re-run the v1.3.0 setup (or the server already runs these images).",
+    severity: "warning",
+  },
+  same_version_check: {
+    text: "The signed release names another backend image than the one running (exit 11). Nothing changed; tell the developer.",
+    severity: "warning",
+  },
   lock_busy: { text: "Another run held the server's deploy lock (exit 3). Nothing changed.", severity: "warning" },
   bad_arguments: { text: "deploy.sh refused its arguments (exit 2, a panel bug). Nothing changed.", severity: "warning" },
   preflight: { text: "deploy.sh's preflight failed (exit 4). Nothing changed.", severity: "warning" },
@@ -228,7 +276,7 @@ export const QUIET_REFUSALS = new Set([
   "release_not_available", "release_not_mirrored", "release_not_built_for_client", "release_not_staging_verified",
   "above_pin", "server_not_of_client", "server_archived", "server_state", "host_key_not_pinned", "host_hold",
   "no_ssh_key", "version_unknown", "same_version", "downgrade", "server_down", "backup_stale",
-  "features_file_not_confirmed", "server_busy",
+  "features_file_not_confirmed", "server_busy", "owner_required", "first_gated_not_needed", "not_fresh", "first_gated_file_not_shippable",
 ]);
 
 /** Before the run starts: the only states Cancel works in. */
@@ -260,6 +308,8 @@ export const STEP_LABELS: Record<string, string> = {
   rollback_verify: "Verify the rollback",
   prune: "Prune old images",
   registry_logout: "Registry logout",
+  same_version_check: "Check the backend is unchanged",
+  update_images: "Start the rebuilt images",
   other: "Other step",
 };
 

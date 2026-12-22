@@ -419,8 +419,9 @@ def _keys(permissions: dict[str, str]) -> list[str]:
 
 
 def _revoke_if_lost(users: Iterable[StaffUser], before: dict, request) -> list[StaffUser]:
-    """Revokes every session of each user who held a dangerous permission (at a scope) before and no longer holds it
-    effective now (SECURITY §5.1: removal of a dangerous permission)."""
+    """Revokes every session and every trusted device of each user who held a dangerous permission (at a scope) before
+    and no longer holds it effective now (SECURITY §5.1: removal of a dangerous permission). The caller holds each
+    user's account row (lock order step 1), so the device revocation takes no new account lock."""
     revoked = []
     for user in users:
         now_held = effective_permissions(user)
@@ -431,6 +432,7 @@ def _revoke_if_lost(users: Iterable[StaffUser], before: dict, request) -> list[S
         ]
         if lost:
             accounts.revoke_all(user, "dangerous_permission_removed", request)
+            accounts.revoke_devices(user, "dangerous_permission_removed", request)
             revoked.append(user)
     return revoked
 
@@ -521,7 +523,10 @@ def update_role(
     wanted = _clean_permissions(permissions) if permissions is not None else None
     try:
         with transaction.atomic(), audit.batch():  # the events are appended last (the head lock is the last lock)
-            actor, _ = lock_actor(actor)  # step 1: the actor's row, active
+            # Step 1: the actor's row AND every holder's (a removal may revoke their sessions and trusted devices, which
+            # takes their account rows: taken here, before the Role rows, never after them).
+            holder_ids = {user.pk for user in _holders(role)}
+            actor, _ = lock_actor(actor, others=holder_ids)
             # Different roles can supply the same key to the same holder. Serialize role edits so two removals
             # cannot each see the other's uncommitted grant and both skip revocation (step 2).
             # guard: unscoped-ok: the permanent system role coordinates edits across overlapping roles
@@ -557,6 +562,8 @@ def update_role(
                 )
             dangerous_added = sorted(k for k in added if catalog.get(k).dangerous)
             holders = _holders(role)
+            if {user.pk for user in holders} - holder_ids:  # assigned while this edit waited: its row is not locked
+                raise Conflict("Someone was given this role meanwhile. Reload and try again.", "holders_changed")
             before = {user.pk: permissions_of(user, now=now) for user in holders}
             # A holder gains a key only if no other role of theirs already gives it at that scope (rule 6, net gain):
             # only those keys wait 24 h and are announced.

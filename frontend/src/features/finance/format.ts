@@ -33,6 +33,11 @@ export function formatMinor(minor: number | null | undefined, currency: string |
   return `${currency ?? ""} ${minor < 0 ? "-" : ""}${grouped(whole)}${fraction}`.trim();
 }
 
+/** A chart axis label: ``formatMinor`` without an all-zero fraction ("EGP 18,000", but "EUR 2.50"). */
+export function formatAxis(minor: number, currency: string): string {
+  return formatMinor(minor, currency).replace(/\.0+$/, "");
+}
+
 /** An amount typed in the currency's main unit ("1500", "1500.5", "1,500.50"), as whole minor units. */
 export function parseAmount(text: string, currency: string): { minor: number | null; error?: string } {
   const value = text.trim().replace(/,/g, "");
@@ -47,6 +52,20 @@ export function parseAmount(text: string, currency: string): { minor: number | n
   const minor = Number(`${match[1]}${fraction.padEnd(places, "0")}`);
   if (!Number.isSafeInteger(minor) || minor > MAX_MINOR) return { minor: null, error: "This amount is too large." };
   return { minor };
+}
+
+/**
+ * A decimal amount as an API string ("21.00", the fleet's monthly cost) in whole minor units, by string steps only
+ * (never a float); trailing zeros past the currency's places are dropped. Null when the text is not such an amount.
+ */
+export function decimalMinor(text: string, currency: string): number | null {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text.trim());
+  if (!match) return null;
+  const places = exponent(currency);
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  if (fraction.length > places) return null;
+  const minor = Number(`${match[1]}${fraction.padEnd(places, "0")}`);
+  return Number.isSafeInteger(minor) ? minor : null;
 }
 
 /** The text an amount field starts with for a stored amount ("" when not set). */

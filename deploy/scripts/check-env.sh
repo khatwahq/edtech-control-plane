@@ -84,7 +84,11 @@ hold_minutes="$(value_of FEATURES_HOLD_MINUTES || true)"
 if [ -n "$hold_minutes" ] && ! { [[ "$hold_minutes" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$hold_minutes" -ge 60 ] && [ "$hold_minutes" -le 1440 ]; }; then
     problem "FEATURES_HOLD_MINUTES must be a number of minutes from 60 to 1440 (empty = 60)"
 fi
-unset secret_key data_kek ssh_kek sign_kek hold_minutes
+suspend_hold_minutes="$(value_of FEATURES_SUSPEND_HOLD_MINUTES || true)"
+if [ -n "$suspend_hold_minutes" ] && ! { [[ "$suspend_hold_minutes" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$suspend_hold_minutes" -ge 15 ] && [ "$suspend_hold_minutes" -le 1440 ]; }; then
+    problem "FEATURES_SUSPEND_HOLD_MINUTES must be a number of minutes from 15 to 1440 (empty = 15)"
+fi
+unset secret_key data_kek ssh_kek sign_kek hold_minutes suspend_hold_minutes
 # The registry's `mirror` account (decision 34): the password (the worker's) and its bcrypt hash (the ssh-worker's),
 # made together by generate-secrets.sh or add-mirror-secret.sh. Whether the hash matches the password is not checked
 # here (no bcrypt tool is required); a mismatch shows as the mirror's `unauthorized` (deploy/RUNBOOK.md).
@@ -194,6 +198,19 @@ if [ -z "$repo" ]; then
 elif ! [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
     problem "RELEASES_GITHUB_REPO must be owner/name"
 fi
+
+# The release key (P10; optional, PUBLIC: not a secret): the one allowed_signers line a server pins at
+# /etc/edtech/release_signers, so the mirror verifies release.json.sig before storing it. Written in single quotes
+# (the line holds double quotes). Empty: the mirror stores a signature unverified and refuses a re-published
+# release.json (deploy/RUNBOOK.md, "The GHCR mirror").
+signers="$(value_of RELEASE_SIGNERS || true)"
+signers_re='^edtech-release namespaces="edtech-release-v1" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$'
+if [ -z "$signers" ]; then
+    echo "NOTE: RELEASE_SIGNERS is empty: the mirror stores release signatures unverified and refuses a re-published release.json."
+elif ! [[ "$signers" =~ $signers_re ]]; then
+    problem "RELEASE_SIGNERS must be one line, in single quotes: 'edtech-release namespaces=\"edtech-release-v1\" ssh-ed25519 <base64>' (the platform's scripts/server/release-signing.pub as an allowed_signers line)"
+fi
+unset signers signers_re
 
 panel_mode="$(value_of PANEL_MODE || true)"
 case "$panel_mode" in

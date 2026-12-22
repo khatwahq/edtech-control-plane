@@ -7,7 +7,7 @@ import { renderApp } from "@/test/renderApp";
 import type { FinanceSettings } from "./financeApi";
 
 const EMPTY: FinanceSettings = {
-  commission_terms: null, student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, version: 1,
+  commission: "shown", commission_terms: null, student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, company_name: null, version: 1,
   updated_at: "2026-12-08T10:00:00Z",
 };
 // made-up numbers, in the test currency XXX
@@ -66,7 +66,7 @@ describe("Finance settings", () => {
     expect(finance.getByRole("link", { name: "Finance settings" })).toHaveAttribute("aria-current", "page");
     // the Settings area holds it, as it holds Roles and Staff; a finance-only person's Settings opens it
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/finance/settings");
-    expect(within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["Finance settings"]);
+    expect(within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["Finance settings", "Exchange rates"]);
 
     expect(await screen.findByText("No default yet. A new contract version can still be given its own terms.")).toBeVisible();
     const page = screen.getByRole("heading", { name: "Finance settings", level: 1 }).closest("section")!;
@@ -88,6 +88,35 @@ describe("Finance settings", () => {
     expect(screen.getByText("Active students (30 days)")).toBeVisible();
     expect(screen.getByText("XXX")).toBeVisible();
     expect(screen.getByText("Rate for a negotiated band").nextSibling).toHaveTextContent("Not set");
+  });
+
+  it("without clients.business_metrics the default terms show the model and say the rest is hidden", async () => {
+    // the API leaves the numbers out and says so
+    const hidden: FinanceSettings = { ...BANDED, commission: "hidden", commission_terms: { model: "student_band", currency: "XXX" } };
+    renderApp("/finance/settings", meWith("finance.view"), serve(hidden).handler);
+    expect(await screen.findByText("the default terms (hidden: needs clients.business_metrics)")).toBeVisible();
+    const page = screen.getByRole("heading", { name: "Finance settings", level: 1 }).closest("section")!;
+    expect(within(page).getByText("Student bands", { selector: "dd" })).toBeVisible();
+    expect(within(page).queryByRole("table", { name: "Student bands" })).toBeNull();
+    expect(page).not.toHaveTextContent("%");
+    expect(page).not.toHaveTextContent("Rate for a negotiated band");
+  });
+
+  it("a writer without clients.business_metrics edits the rest and never sends the hidden terms", async () => {
+    const user = userEvent.setup();
+    const hidden: FinanceSettings = { ...BANDED, commission: "hidden", commission_terms: { model: "student_band", currency: "XXX" } };
+    const { handler, bodies } = serve(hidden);
+    renderApp("/finance/settings", meWith("finance.manage"), handler);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit finance settings" }));
+    expect(dialog.getByText(/The default terms are hidden: changing them needs clients.business_metrics too/)).toBeVisible();
+    expect(dialog.queryByRole("combobox", { name: "Commission model" })).toBeNull();
+    expect(dialog.getByRole("button", { name: "Save changes" })).toBeDisabled(); // nothing changed: the hidden terms are no change
+    await user.clear(dialog.getByLabelText("Payment terms (days)"));
+    await user.type(dialog.getByLabelText("Payment terms (days)"), "20");
+    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(bodies).toEqual([{ version: 1, payment_terms_days: 20 }]));
   });
 
   it("finance.manage saves only what changed, on the version opened, after a fresh code", async () => {
@@ -113,6 +142,20 @@ describe("Finance settings", () => {
       payment_terms_days: 20,
     }]);
     expect(requestsOf(fetch).join("\n")).not.toContain("135790");
+  });
+
+  it("the company name an emailed invoice names: shown as not set, then set alone, trimmed (PR F9)", async () => {
+    const user = userEvent.setup();
+    const { handler, bodies } = serve(EMPTY);
+    renderApp("/finance/settings", meWith("finance.manage"), handler);
+    expect(await screen.findByText("Not set: no invoice is emailed until it is")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit finance settings" }));
+    expect(dialog.getByLabelText("Company name")).toHaveValue("");
+    await user.type(dialog.getByLabelText("Company name"), "  Sample Seller  ");
+    await user.click(dialog.getByRole("button", { name: "Save changes" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(bodies).toEqual([{ version: 1, company_name: "Sample Seller" }]));
   });
 
   it("edits the bands: a band without a rate is negotiated, and an empty default clears it", async () => {

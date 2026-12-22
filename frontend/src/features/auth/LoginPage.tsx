@@ -5,12 +5,13 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n";
 import { api } from "@/lib/api/api";
 import { safeNext } from "@/lib/safeNext";
 import { useAppDispatch } from "@/app/hooks";
 
 import { AuthCard } from "./AuthCard";
-import { authErrorMessage } from "./authErrors";
+import { useAuthError } from "./authErrors";
 import { useCsrfQuery, useLoginMutation, useVerifyTotpMutation, type NextStage } from "./authApi";
 
 /**
@@ -18,6 +19,8 @@ import { useCsrfQuery, useLoginMutation, useVerifyTotpMutation, type NextStage }
  * failure the same way. Before the first enrolment, or after a recovery code, it sends the user to enrol.
  */
 export function LoginPage() {
+  const { t } = useT();
+  const authErrorMessage = useAuthError();
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
   const navigate = useNavigate();
@@ -34,6 +37,7 @@ export function LoginPage() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const passwordId = useId();
+  const trustDeviceHelpId = useId();
   const [login, loginState] = useLoginMutation();
   const [verify, verifyState] = useVerifyTotpMutation();
   const [error, setError] = useState<string | null>(null);
@@ -60,13 +64,14 @@ export function LoginPage() {
 
   async function submitCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = String(new FormData(event.currentTarget).get("code")).trim();
+    const form = new FormData(event.currentTarget);
+    const value = String(form.get("code")).trim();
     setError(null);
-    const result = await verify(useRecovery ? { recovery_code: value } : { code: value });
+    const result = await verify(useRecovery ? { recovery_code: value } : { code: value, trust_device: form.has("trust_device") });
     if (!result.error) return proceed(result.data.next);
     if ((result.error as { status?: number }).status === 401) {
       setStep("password"); // the 5-minute sign-in window ended, or too many wrong codes
-      setError("Your sign-in expired. Enter your password again.");
+      setError(t("auth.totp.expired"));
     } else {
       setError(authErrorMessage(result.error));
     }
@@ -75,12 +80,12 @@ export function LoginPage() {
   if (step === "totp") {
     return (
       <AuthCard
-        title="Two-step verification"
-        description={useRecovery ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
+        title={t("auth.totp.title")}
+        description={useRecovery ? t("auth.totp.descriptionRecovery") : t("auth.totp.descriptionCode")}
       >
         {/* keys: React must never reuse the email input's DOM node (and its value) for the code field */}
         <form key={useRecovery ? "recovery" : "totp"} className="space-y-4" onSubmit={submitCode}>
-          <Field colon={false} label={useRecovery ? "Recovery code" : "Authenticator code"}>
+          <Field colon={false} label={useRecovery ? t("auth.totp.recoveryLabel") : t("auth.totp.codeLabel")}>
             <Input
               name="code"
               required
@@ -90,31 +95,42 @@ export function LoginPage() {
               maxLength={useRecovery ? 16 : 6}
             />
           </Field>
+          {!useRecovery && (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input type="checkbox" name="trust_device" className="accent-primary" aria-describedby={trustDeviceHelpId} />
+                {t("auth.totp.keepSignedIn")}
+              </label>
+              <p id={trustDeviceHelpId} className="text-xs text-muted-foreground">
+                {t("auth.totp.keepSignedInHelp")}
+              </p>
+            </div>
+          )}
           <FormError message={error} />
           <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={verifyState.isLoading}>
-            Verify
+            {t("auth.totp.verify")}
           </Button>
         </form>
         <Button type="button" variant="link" className="h-auto p-0 text-sm font-medium" onClick={() => setUseRecovery(!useRecovery)}>
-          {useRecovery ? "Use the authenticator app instead" : "Lost your authenticator? Use a recovery code"}
+          {useRecovery ? t("auth.totp.useApp") : t("auth.totp.useRecovery")}
         </Button>
       </AuthCard>
     );
   }
 
   return (
-    <AuthCard title="Sign in" description="Sign in to your account to continue">
+    <AuthCard title={t("auth.signIn.title")} description={t("auth.signIn.description")}>
       <form key="password" className="space-y-4" onSubmit={submitPassword}>
-        <Field colon={false} label="Email">
-          <Input name="email" type="email" required autoFocus autoComplete="username" placeholder="Enter your email" />
+        <Field colon={false} label={t("auth.email")}>
+          <Input name="email" type="email" required autoFocus autoComplete="username" placeholder={t("auth.emailPlaceholder")} />
         </Field>
         <div className="space-y-1.5">
-          <Field colon={false} label="Password" htmlFor={passwordId}>
+          <Field colon={false} label={t("auth.password")} htmlFor={passwordId}>
             <span className="relative block w-full">
               <Input id={passwordId} name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password"
-                placeholder="Enter your password" className="h-12 pr-10" />
-              <Button type="button" variant="ghost" size="icon" aria-label={showPassword ? "Hide the password" : "Show the password"} aria-pressed={showPassword}
-                className="absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
+                placeholder={t("auth.passwordPlaceholder")} className="h-12 pe-10" />
+              <Button type="button" variant="ghost" size="icon" aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")} aria-pressed={showPassword}
+                className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
                 onClick={() => setShowPassword(!showPassword)}>
                 {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
               </Button>
@@ -123,16 +139,16 @@ export function LoginPage() {
         </div>
         <FormError message={error} />
         <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={loginState.isLoading}>
-          Continue
+          {t("common.continue")}
         </Button>
       </form>
       <div className="flex justify-between text-sm">
-        <Link to="/forgot-password" className="text-sm font-medium text-primary hover:underline">
-          Forgot your password?
+        <Link to="/forgot-password" className="text-sm font-medium text-primary-text hover:underline">
+          {t("auth.forgot")}
         </Link>
       </div>
       <p className="text-xs text-gray-500" data-testid="next-path">
-        After sign-in you will return to <code>{next}</code>.
+        {t("auth.returnTo")} <code>{next}</code>.
       </p>
     </AuthCard>
   );

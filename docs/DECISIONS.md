@@ -260,6 +260,22 @@ own list; that number is given in brackets. References in the code and docs use 
     CRM contacts, a production client server, or a features file signed for a client. After the move to the panel's own
     server, rotating DATA_KEK and SSH_KEK, replacing the panel's SSH key on every server it reached (BREAK_GLASS.md §4,
     §5) and a new SIGN_KEK stay recommended.
+47. **The panel writes to the platform repository for a client's brand edit, and only that** (owner, 2026-12-16 17:11,
+    through the Supervisor; W-2). An edit of an EXISTING client's brand is pushed by the panel's bot as ONE commit on a
+    new branch `panel/brand-<slug>-<n>` of the platform repository (never a fork, never a force push), opened as a pull
+    request and merged by the panel only when the platform's guard `client-onboard-guard/head` (platform #220) passed
+    it, posted by `github-actions[bot]`, for this PR, on a base equal to main's tip read right before the merge, with
+    every other check green; merged with the head sha the status is on, squash or merge commit, never rebase. Anything
+    else leaves the PR open for a person. This widens decision 18 (record only) for this one flow: the GitHub client
+    is still `releases.github` (the one GitHub module), with its own token (`BRAND_EDIT_GITHUB_TOKEN`, created and held
+    by the owner, never stored); the flow itself (`onboarding.brand_edits`) has no network code. Off unless
+    `CLIENT_BRAND_EDIT` is set.
+48. **Trusted devices: "Keep me signed in on this device for 30 days"** (the owner's decision, 2026-12-17, via the
+    Supervisor). On a device the person chose to trust after a password and a code, a valid device cookie re-creates a
+    normal session with no password and no code, for up to 30 days from the trust moment (not extended by use). There is
+    NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
+    one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
+    are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

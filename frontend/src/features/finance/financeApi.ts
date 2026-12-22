@@ -31,6 +31,12 @@ export interface CommissionTerms {
   has_rate: boolean;
 }
 
+/** A commission term's numbers: the API sends them only to a holder of clients.business_metrics too (15 Dec 21:55). */
+export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor";
+
+/** Commission terms as a reader gets them: the numbers are absent without clients.business_metrics. */
+export type VisibleTerms = Omit<CommissionTerms, CommissionNumbers> & Partial<Pick<CommissionTerms, CommissionNumbers>>;
+
 export interface ContractVersion {
   id: string;
   version: number;
@@ -45,7 +51,8 @@ export interface ContractVersion {
   payment_terms_days: number | null;
   signed_on: string | null;
   created_at: string;
-  commission_terms: CommissionTerms | null;
+  /** Without clients.business_metrics the API leaves out the numbers (CommissionNumbers): the contract says "hidden". */
+  commission_terms: VisibleTerms | null;
 }
 
 export interface Contract {
@@ -57,30 +64,39 @@ export interface Contract {
   ended_at: string | null;
   version: number;
   created_at: string;
+  /** "hidden": the reader lacks clients.business_metrics, and the versions' terms carry no rate, band, minimum or cap. */
+  commission: "shown" | "hidden";
   versions: ContractVersion[];
 }
 
 /** The Settings' default commission terms: a model and any of its numbers (what is not set stays null). */
 export interface DefaultTerms {
   model: Exclude<CommissionModel, "tiered">;
-  rate_bp: number | null;
-  minimum_minor: number | null;
-  bands: Band[] | null;
+  /** The numbers are absent without clients.business_metrics (the Settings say `commission: "hidden"`). */
+  rate_bp?: number | null;
+  minimum_minor?: number | null;
+  bands?: Band[] | null;
   currency: string | null;
 }
 
 export type CountSource = "active_30d" | "students_total";
 
 export interface FinanceSettings {
+  /** "hidden": the reader lacks clients.business_metrics, so the default terms carry the model and currency only. */
+  commission: "shown" | "hidden";
   commission_terms: DefaultTerms | null;
   student_count_source: CountSource | null;
   payment_terms_days: number;
   overdue_proposal_days: number;
+  /** The seller an emailed invoice names (PR F9); null until set, and nothing is emailed meanwhile. */
+  company_name: string | null;
   version: number;
   updated_at: string;
 }
 
-export type SettingsChange = Partial<Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days">>;
+export type SettingsChange = Partial<
+  Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days" | "company_name">
+>;
 
 /** The commission terms a new version is given: the body (custom), or none. */
 export interface TermsInput {
@@ -144,10 +160,264 @@ export const {
   useLazyGetFinanceSettingsQuery, useUpdateFinanceSettingsMutation,
 } = financeApi;
 
-/** A client's contracts page (Finance > Contracts > the client). */
+/** A client's finance page (Finance > Contracts > the client): its Contract tab. */
 export function clientContractsPath(clientId: string): string {
   return `/finance/contracts/${encodeURIComponent(clientId)}`;
 }
+
+export type FinanceTab = "contract" | "plan" | "servers" | "releases" | "transactions" | "invoices" | "payments";
+
+/** A client's finance page on one of its tabs (the tab lives in the address, never in browser storage). */
+export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"): string {
+  return tab === "contract" ? clientContractsPath(clientId) : `${clientContractsPath(clientId)}?tab=${tab}`;
+}
+
+/**
+ * Invoices and credit notes (PR F5a; backend finance/invoice_views.py). Read with finance.view or finance.manage. A
+ * commission line's amount and basis, the totals that would reveal it, the credit notes' amounts and the issued
+ * snapshot come only with clients.business_metrics too: without it they are null and `commission` says "hidden"
+ * (design/finance.md §7.1). The screen shows what the API gives and never computes a hidden value. Every write needs
+ * finance.manage, a fresh step-up (finance.invoice, which the base query asks for) and the invoice's version.
+ */
+export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
+export type LineKind = "base_fee" | "commission" | "adjustment";
+export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
+
+export interface InvoiceLine {
+  position: number;
+  kind: LineKind;
+  description: string;
+  /** null: a commission line read without clients.business_metrics. */
+  amount_minor: number | null;
+  basis: Record<string, unknown> | null;
+  adjustment: string | null;
+}
+
+export interface CreditNote {
+  id: string;
+  number: string;
+  issued_on: string;
+  /** null when the invoice's totals are hidden (a full credit note equals the total, which reveals the commission). */
+  amount_minor: number | null;
+  currency: string;
+  reason: string;
+  snapshot_sha256: string;
+}
+
+export interface Invoice {
+  id: string;
+  client: { id: string; name: string; slug: string };
+  contract_version: string;
+  period: string;
+  period_start: string;
+  period_end: string;
+  /** null while a draft: a number is given at issue. */
+  number: string | null;
+  status: InvoiceStatus;
+  currency: string;
+  exponent: number;
+  subtotal_minor: number | null;
+  total_minor: number | null;
+  /** "none": no commission line; "shown"; "hidden": the reader lacks clients.business_metrics. */
+  commission: "none" | "shown" | "hidden";
+  commission_notes: { code: string; text: string }[];
+  report: { id: string; version: number } | null;
+  newer_data: boolean;
+  edited_at: string | null;
+  built_at: string | null;
+  issued_on: string | null;
+  due_on: string | null;
+  payment_terms_days: number | null;
+  days_overdue: number;
+  snapshot_sha256: string | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  void_reason_code: VoidReason | null;
+  version: number;
+  lines: InvoiceLine[];
+  credit_notes: CreditNote[];
+  /** Only on one invoice's answer: the issued content as issued (canonical JSON text); null without business metrics. */
+  snapshot?: string | null;
+  /** Only on one invoice's answer: each email of it or of a credit note of it (PR F9), newest first. */
+  sends?: InvoiceSend[];
+}
+
+/**
+ * One email of an invoice or of one of its credit notes (PR F9; backend finance/delivery.py): a record, never changed.
+ * It names the contact by id only: the address is never sent back (decision 20). `sending`: written before the email
+ * goes out and not settled yet; with a `message` (after a few minutes), cut short, so the result is unknown. `failed`:
+ * the mail server refused it or could not be reached, and `message` says so in plain words.
+ */
+export interface InvoiceSend {
+  id: string;
+  /** null: the invoice itself was sent. */
+  credit_note: string | null;
+  contact: string;
+  sent_by: string | null;
+  sent_at: string;
+  outcome: "sending" | "sent" | "failed";
+  message: string | null;
+}
+
+/** A contact of the invoice's client that has an email address, masked as the panel masks contacts (`a•••@•••`). */
+export interface Recipient {
+  id: string;
+  name: string;
+  role_label: string;
+  email: string;
+}
+
+/**
+ * Payments, refunds and reversals (PR F4; backend finance/payment_views.py). Read with finance.view or
+ * finance.record_payment; recording or reversing needs finance.record_payment and a fresh step-up (finance.payment).
+ * A payment carries no invoice link (F4): the screen shows none and allocates nothing.
+ */
+export type PaymentKind = "payment" | "refund" | "reversal";
+export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
+export type DuplicateReason = "separate_payment" | "other";
+
+export interface Payment {
+  id: string;
+  client: { id: string; name: string; slug: string };
+  kind: PaymentKind;
+  method: PaymentMethod;
+  amount_minor: number;
+  currency: string;
+  exponent: number;
+  received_on: string;
+  reference: string | null;
+  note: string;
+  /** A reversal: the row it cancels. */
+  reverses: string | null;
+  /** A reversed row: its reversal. */
+  reversed_by: string | null;
+  /** A reversal's reason. */
+  reason: string;
+  duplicate_confirmed: boolean;
+  duplicate_reason: DuplicateReason | null;
+  recorded_by: string;
+  recorded_at: string;
+}
+
+export interface PaymentInput {
+  kind: "payment" | "refund";
+  method: PaymentMethod;
+  amount_minor: number;
+  currency: string;
+  received_on: string;
+  reference: string | null;
+  note: string;
+  confirm_duplicate?: true;
+  duplicate_reason?: DuplicateReason;
+}
+
+const invoiceWrite = {
+  extraOptions: { silent: true },
+  // a stale version reloads the invoice too, so the next try names its new version
+  invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
+    error && error.code !== "stale_version" ? [] : ["Invoices", "Alerts"],
+};
+
+const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
+
+export const invoiceApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getInvoices: build.query<{ results: Invoice[]; more: boolean }, { client: string }>({
+      query: ({ client }) => ({ url: "finance/invoices/", params: { client } }),
+      providesTags: ["Invoices"],
+      extraOptions: { silent: true },
+    }),
+    getInvoice: build.query<Invoice, string>({
+      query: (id) => invoicePath(id),
+      providesTags: ["Invoices"],
+      extraOptions: { silent: true },
+    }),
+    issueInvoice: build.mutation<Invoice, { id: string; version: number }>({
+      query: ({ id, version }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body: { version } }),
+      ...invoiceWrite,
+    }),
+    voidInvoice: build.mutation<Invoice, { id: string; version: number; reason_code: VoidReason; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}void/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}credit-notes/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    /** A signed amount added to a draft (positive adds, negative takes off). */
+    adjustInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}adjustments/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    /** PR F9: finance.manage and the client's contact permission (else 403 contacts_hidden). */
+    getInvoiceRecipients: build.query<{ results: Recipient[] }, string>({
+      query: (id) => `${invoicePath(id)}recipients/`,
+      providesTags: ["Invoices"],
+      extraOptions: { silent: true },
+    }),
+    /**
+     * PR F9: emails the invoice (or that credit note of it) to the contact; finance.manage and a fresh step-up
+     * (finance.send), which the base query asks for. No version: a send changes nothing on the invoice. A 201 whose
+     * outcome is `failed` is still a record, so the invoice is reloaded either way.
+     */
+    sendInvoice: build.mutation<InvoiceSend, { id: string; contact: string; credit_note: string | null }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}send/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["Invoices"]),
+    }),
+    getClientPayments: build.query<{ results: Payment[]; more: boolean }, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/payments/`,
+      providesTags: ["Payments"],
+      extraOptions: { silent: true },
+    }),
+    recordPayment: build.mutation<Payment, { clientId: string } & PaymentInput>({
+      query: ({ clientId, ...body }) => ({ url: `finance/clients/${encodeURIComponent(clientId)}/payments/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
+    }),
+    reversePayment: build.mutation<Payment, { id: string; reason: string }>({
+      query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
+      extraOptions: { silent: true },
+      // already reversed by someone else: the list is reloaded too, so it shows the reversal
+      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments"]),
+    }),
+  }),
+});
+
+/**
+ * One contract version on the Plan tab (PR F7b; backend finance/views.py ClientPlanView): read with finance.view or
+ * finance.manage. Without clients.business_metrics the answer leaves the commission numbers out (the keys are
+ * absent, never null) and says `commission: "hidden"`: the screen then says so and shows the model only.
+ */
+export interface PlanVersion extends ContractVersion {
+  contract: { id: string; number: string; ends_on: string | null };
+  in_force: boolean;
+}
+
+export interface ClientPlan {
+  commission: "shown" | "hidden";
+  /** The Settings' payment terms, which a version without its own takes. */
+  default_payment_terms_days: number;
+  /** The one in force first, then the newest first. */
+  results: PlanVersion[];
+}
+
+export const planApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getClientPlan: build.query<ClientPlan, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/plan/`,
+      providesTags: ["Contracts"],
+      extraOptions: { silent: true },
+    }),
+  }),
+});
+
+export const { useGetClientPlanQuery } = planApi;
+
+export const {
+  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
+  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+} = invoiceApi;
 
 /**
  * Conflicting monthly reports (FQ12, decision 44; backend finance/conflicts.py). Read with `finance.view`; the totals
@@ -215,3 +485,98 @@ export const conflictApi = api.injectEndpoints({
 });
 
 export const { useGetConflictQuery, useResolveConflictMutation } = conflictApi;
+
+/**
+ * The revenue dashboard (design/finance.md §6; backend finance/revenue.py). Read with `finance.revenue` AND
+ * `clients.business_metrics`. The cost, the margin and the per-provider cost come only with `servers.costs` as well:
+ * without it the answer has no such field at all (`columns` is `["revenue"]`), so the page never hides a number it
+ * was given. Amounts are integers of minor units per currency; two currencies are never added.
+ */
+export interface Amount {
+  currency: string;
+  amount_minor: number;
+  exponent: number;
+}
+
+/** A month's margin: in the client's revenue currency, converted with the month's rate entered by hand when needed. */
+export type Margin =
+  | { state: "ok"; currency: string; amount_minor: number; cost_minor: number; converted: boolean }
+  | { state: "no_rate"; currency: string; missing: string[] }
+  | { state: "several_currencies" };
+
+export interface RevenueCell {
+  month: string;
+  revenue: Amount[];
+  cost?: Amount[];
+  margin?: Margin | null;
+}
+
+export interface RevenueRow {
+  /** null: the unassigned row (inventory servers' cost; only with servers.costs). */
+  client: { id: string; name: string } | null;
+  months: RevenueCell[];
+  revenue_total: Amount[];
+  cost_total?: Amount[];
+}
+
+export interface MonthAmounts {
+  month: string;
+  amounts: Amount[];
+}
+
+export interface Revenue {
+  months: string[];
+  columns: ("revenue" | "cost" | "margin")[];
+  /** Always false until payments are linked to invoices: paid and outstanding are not shown apart. */
+  payments_linked: boolean;
+  clients: RevenueRow[];
+  fleet: { revenue: MonthAmounts[]; cost?: MonthAmounts[] };
+  providers?: { provider: string; months: MonthAmounts[]; total: Amount[] }[];
+}
+
+/** A month's exchange rate (backend finance/fx.py): how many `to_currency` one `from_currency` buys, a decimal string. */
+export interface FxRate {
+  id: string;
+  month: string;
+  from_currency: string;
+  to_currency: string;
+  rate: string;
+  source_note: string;
+  entered_by: { id: string; name: string };
+  entered_at: string;
+  /** The newest rate of its month and pair: the one the dashboard uses. */
+  current: boolean;
+}
+
+export interface FxRateInput {
+  month: string;
+  from_currency: string;
+  to_currency: string;
+  rate: string;
+  source_note: string;
+  /** The id of the current rate of the month and pair this one replaces; null when there is none. */
+  replaces: string | null;
+}
+
+export const revenueApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getRevenue: build.query<Revenue, void>({
+      query: () => "finance/revenue/",
+      providesTags: ["FxRates"],
+      extraOptions: { silent: true },
+    }),
+    getFxRates: build.query<{ results: FxRate[]; more: boolean }, void>({
+      query: () => "finance/fx-rates/",
+      providesTags: ["FxRates"],
+      extraOptions: { silent: true },
+    }),
+    /** finance.manage, with a fresh step-up (finance.fx) the base query asks for on its 403. */
+    createFxRate: build.mutation<FxRate, FxRateInput>({
+      query: (body) => ({ url: "finance/fx-rates/", method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error: ApiError | undefined) => (error && error.code !== "stale_version" ? [] : ["FxRates"]),
+    }),
+  }),
+});
+
+export const { useGetRevenueQuery, useGetFxRatesQuery, useCreateFxRateMutation } = revenueApi;

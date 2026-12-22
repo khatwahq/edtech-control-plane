@@ -151,7 +151,7 @@ def test_set_password_writes_a_bcrypt_hash_and_returns_the_password_once_zot_acc
     make_client(slug="client-a")
     password = registry.set_password("client-a")
     assert isinstance(password, bytes) and len(password) == 43
-    assert services._stdin_password(password) in (password + b"\n",)  # what remote.services.deploy accepts on stdin
+    assert services._token(password) in (password,)  # what remote.services.deploy accepts as the frame's token line
     digest = registry._read_htpasswd(zot_dir)["client-a"]
     assert digest.startswith("$2b$06$") and bcrypt.checkpw(password, digest.encode())
     assert password.decode() not in (zot_dir / "htpasswd").read_text()
@@ -376,6 +376,52 @@ def test_retention_keeps_every_pinned_and_running_tag_before_the_last_five(fake_
         "deleteUntagged": True,
         "keepTags": [base],
     }  # fmt: skip  (last: Zot takes the first policy that matches a repository)
+
+
+def _rebuild(release, client, number, state, **fields):
+    """A rebuild row as the mirror records it (GAP 8b); its pair is made-up bytes (nothing here reads it)."""
+    from django.utils import timezone
+
+    from releases.models import ReleaseRebuild, rebuild_tag
+
+    digest = "sha256:" + f"{number:064x}"
+    extra = {
+        "accepted": {"accepted_by": None, "accepted_at": timezone.now()},
+        "superseded": {"superseded_at": timezone.now()},
+    }
+    row = ReleaseRebuild(
+        release=release, client=client, slug=client.slug, number=number, tag=rebuild_tag(release.tag, number),
+        old_frontend_digest=digest, old_dashboard_digest=digest, new_frontend_digest=digest,
+        new_dashboard_digest=digest, base_sha256="a" * 64, release_json_sha256=f"{number:064x}",
+        release_json=b"{}", release_json_sig=b"sig", state=state, **{**extra.get(state, {}), **fields},
+    )  # fmt: skip
+    return row
+
+
+@pytest.mark.django_db
+def test_retention_keeps_the_derived_tags_of_pending_and_accepted_rebuilds_in_the_clients_own_repositories(
+    fake_zot, zot_dir
+):
+    from tests.accounts.conftest import make_user
+
+    who = make_user("owner-retention@example.test", owner=True)[0]
+    pinned = make_release("v1.2.3")
+    client = make_client(slug="client-a", pinned_release=pinned)
+    other = make_release("v1.1.0")  # not needed by the client: its rebuilds are not kept by name
+    _rebuild(pinned, client, 1, "accepted", accepted_by=who).save()
+    _rebuild(pinned, client, 2, "superseded").save()
+    _rebuild(pinned, client, 3, "pending").save()
+    _rebuild(other, client, 1, "pending").save()
+    registry.sync_access()
+    policies = _generated(zot_dir)["storage"]["retention"]["policies"]
+    by_repo = {policy["repositories"][0]: policy for policy in policies}
+    base = {"mostRecentlyPushedCount": 5}
+    for repo in ("edtech/edtech-frontend-client-a", "edtech/edtech-dashboard-client-a"):
+        assert by_repo[repo]["keepTags"] == [
+            {"patterns": [r"^v1\.2\.3$", r"^v1\.2\.3\-r1$", r"^v1\.2\.3\-r3$"]},
+            base,
+        ], repo
+    assert by_repo["edtech/edtech-backend"]["keepTags"] == [{"patterns": [r"^v1\.2\.3$"]}, base]
 
 
 def test_render_never_allows_default_or_anonymous_access():

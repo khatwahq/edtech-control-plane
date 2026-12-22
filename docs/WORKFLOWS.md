@@ -12,7 +12,7 @@ this design needs are numbered **P1…P10** in §14; this repository changes not
 | --- | --- | --- |
 | 1 | webhook: `X-Hub-Signature-256` valid (constant time), delivery id not seen | 401, audit `webhook.rejected`; no job |
 | 2 | tag `^v\d+\.\d+\.\d+$`; GitHub release exists, not draft, not pre-release | `not_deployable` |
-| 3 | asset `release.json` ≤ 5 MB, valid JSON, `schema == 1`, `version == tag`, `stable == true`, `git_sha` 40 hex | `not_deployable` |
+| 3 | asset `release.json` ≤ 1 MiB (deploy.sh's bound; its `release.json.sig` ≤ 16 KiB), valid JSON, `schema == 1`, `version == tag`, `stable == true`, `git_sha` 40 hex | `not_deployable` |
 | 4 | CI green: implied by 3 (the platform publishes only after the whole `release.yml` passed, platform:RELEASES.md "Stable release"); also check the tag commit's check runs | `not_deployable` |
 | 5 | backend digest and ref present; per client in `images.clients`: frontend + dashboard digests | that client is not deployable for this release |
 | 6 | `skipped_clients` recorded with their reason | not deployable for them until `build-client` + re-sync |
@@ -43,7 +43,23 @@ A user with `deploy.uat` (client `stage = uat`, or a first deploy of a client th
 | server files | releases in (current, target] with `has_server_file_changes` need `ServerFileSet` updated (§6) | the bootstrap installed the target's files |
 | concurrency | no non-terminal or `unknown` deployment on the server. **Exception**: a reconcile re-run (§2.4) is allowed while the deployment it reconciles is `unknown`/`reconciling`/`needs_human`, and is the only other active one | same |
 | server health | `health_state ≠ down`, detailed probe < 10 min old, version = `current_version` | not applicable (nothing runs); the bootstrap verification (§4 step 7) passed < 7 days ago |
-| backup | an ok nightly signal ≤ 26 h old (§9). Not required in the first 26 h after `ready_at`: deploy.sh's own pre-deploy backup covers that window | not applicable: no data yet; deploy.sh still makes its pre-deploy backup |
+| backup | an ok nightly signal ≤ 26 h old (§9). Not required in the first 26 h after `ready_at`: deploy.sh's own pre-deploy backup covers that window. A server **without the agent** (no health row, or the agent never reported) has no backup the panel can see: not refused, but warned (`backup_unverified_no_agent`, in the deploy dialog), the deployment keeps it (its page shows the backup line as a warning, not a pass) and the run's `deployment.started` event records it. A server with the agent and no fresh backup is refused | not applicable: no data yet; deploy.sh still makes its pre-deploy backup. A server without the agent shows the same warning |
+
+**Features file** (design/phase-3.md §3.8 item 5): a release that gates modules needs the client's newest confirmed
+file with 10 or more days left (`features_file_not_confirmed`). **The first gated deploy of a fresh server**
+([design/first-gated-deploy.md](design/first-gated-deploy.md), GAP 11b): only a server that runs a release can
+confirm a file, so an Owner may ship the client's signed file with the first deploy of a fresh server (one server,
+the client's slug typed, step-up `deploy.first_gated`). That row is then replaced by: `owner_required`;
+`first_gated_not_needed` (the release gates no module: a plain first deploy does); `not_fresh`
+(the server is `provisioned` with no installed release, its agent's last report has no `release` key at all, none of
+its deployments ever ran and no delivery to it ever reached the installer; and its dry-run's result line says
+`dry_run: true`, `exit_code: 0` and `fresh: true`, strict booleans, or the dry-run ends `not_fresh`); and
+`first_gated_file_not_shippable` (the client's newest file, signed or delivered, signed by the active key, not a
+rotation's pair, no `suspended_mode`, 10 or more days left). The deploy dialog offers it only when the refusal says
+`first_gated_available`. Right after the run ends `deployed`, the ssh-worker installs the file in the same job
+(`features install`, a `first_deploy` delivery); an install that does not confirm is a critical alert ("deployed,
+gated modules OFF") and the deployment still verifies normally. A delivery to a server with no release is refused
+before SSH (`server_has_no_release`).
 
 A reconcile re-run (§2.4) runs the permission, release and support-policy rows again (a release withdrawn, under an
 integrity alert, no longer mirrored for the client or now above the pin is refused) and the server's own checks

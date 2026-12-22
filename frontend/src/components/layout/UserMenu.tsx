@@ -1,12 +1,16 @@
-import { Button } from "@/components/ui/button";
 import { LogOut, ShieldCheck } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
+import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useLogoutMutation } from "@/features/auth/authApi";
+import { usePreferences, useT, type Language, type Theme } from "@/i18n";
 import type { Me } from "@/lib/api/api";
+import { announceSignedOut } from "@/lib/api/signOutBroadcast";
 
 function initials(me: Me): string {
   const source = (me.name || me.email || "?").trim();
@@ -16,41 +20,70 @@ function initials(me: Me): string {
   return (last ? `${first.charAt(0)}${last.charAt(0)}` : first.slice(0, 2)).toUpperCase();
 }
 
-export function UserMenu({ me, onLogout, signingOut }: { me: Me; onLogout: () => void; signingOut: boolean }) {
+const AUTO = "auto";
+
+/**
+ * The avatar and name at the bottom of the sidebar, and the menu they open: the account page, the language, the theme and
+ * sign out. The language and the theme are the user's own settings, kept on the server and applied at once.
+ */
+export function UserMenu({ me }: { me: Me }) {
+  const { t } = useT();
+  const { preferences, setLanguage, setTheme } = usePreferences();
+  const [logout, state] = useLogoutMutation();
+  const navigate = useNavigate();
+
+  async function signOut() {
+    await logout(); // the server destroys the session record; whatever it answers, nothing is kept here
+    announceSignedOut(); // the other tabs of the panel leave their pages and empty their caches too
+    // The login page empties the API cache when it mounts, once these pages are gone: emptying it here, while they are
+    // still mounted, would make them fetch their data (client contacts included) again.
+    navigate("/login", { replace: true });
+  }
+
+  const name = me.name || me.email;
   return (
-    <div className="relative">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" className="h-auto p-0 rounded-full" aria-label={`User menu: ${me.name || me.email}`}>
-            <Avatar className="rounded-full">
-              <AvatarFallback>{initials(me)}</AvatarFallback>
-            </Avatar>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={8} className="w-[260px] min-w-[260px] rounded-lg bg-white p-0 py-1 shadow-xl">
-          <DropdownMenuLabel className="px-4 py-3 font-normal">
-            <span className="block text-sm font-medium text-primary capitalize">{me.name || me.email}</span>
-            <span className="block truncate text-sm text-gray-500">{me.email}</span>
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator className="mx-0" />
-          <DropdownMenuItem asChild className="cursor-pointer rounded-none px-4 py-2 hover:bg-brand-soft focus:bg-brand-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-            <Link to="/account">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                My account and security
-              </div>
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator className="mx-0" />
-          <DropdownMenuItem disabled={signingOut} onSelect={onLogout}
-            className="cursor-pointer rounded-none bg-brand-soft px-4 py-2 text-red-600 focus:bg-red-50 focus:text-red-600 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-            <div className="flex items-center gap-2">
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              Sign out
-            </div>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" aria-label={t("userMenu.open", { name })}
+          className="h-auto w-full justify-start gap-2.5 px-2.5 py-2 text-start font-normal hover:bg-soft">
+          <Avatar className="size-6 rounded-full">
+            <AvatarFallback className="rounded-full bg-avatar text-[11px] font-semibold text-avatar-foreground">{initials(me)}</AvatarFallback>
+          </Avatar>
+          <bdi className="truncate font-sans text-nav font-medium text-t2">{name}</bdi>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-[260px] min-w-[260px] rounded-xl border-line-panel bg-surface p-1 shadow-float">
+        <DropdownMenuLabel className="px-3 py-2.5 font-normal">
+          <bdi className="block truncate font-sans text-nav font-medium text-t1">{name}</bdi>
+          <bdi className="block truncate font-sans text-meta text-t3">{me.email}</bdi>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator className="bg-line" />
+        <DropdownMenuItem asChild className="cursor-pointer rounded-md px-3 py-2 text-nav">
+          <Link to="/account">
+            <ShieldCheck className="size-4" aria-hidden="true" />
+            {t("userMenu.account")}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator className="bg-line" />
+        <DropdownMenuLabel className="px-3 pb-1 pt-2 text-chip font-medium text-t3">{t("userMenu.language")}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={preferences.language ?? AUTO} onValueChange={(value) => setLanguage(value === AUTO ? null : (value as Language))}>
+          <DropdownMenuRadioItem value="en" className="rounded-md text-nav">{t("language.en")}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="ar" className="rounded-md text-nav">{t("language.ar")}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value={AUTO} className="rounded-md text-nav">{t("userMenu.followBrowser")}</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator className="bg-line" />
+        <DropdownMenuLabel className="px-3 pb-1 pt-2 text-chip font-medium text-t3">{t("userMenu.theme")}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={preferences.theme ?? AUTO} onValueChange={(value) => setTheme(value === AUTO ? null : (value as Theme))}>
+          <DropdownMenuRadioItem value="light" className="rounded-md text-nav">{t("theme.light")}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="dark" className="rounded-md text-nav">{t("theme.dark")}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value={AUTO} className="rounded-md text-nav">{t("userMenu.followSystem")}</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator className="bg-line" />
+        <DropdownMenuItem disabled={state.isLoading} onSelect={() => void signOut()} className="cursor-pointer rounded-md px-3 py-2 text-nav text-danger focus:bg-soft focus:text-danger">
+          <LogOut className="size-4" aria-hidden="true" />
+          {t("userMenu.signOut")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

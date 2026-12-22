@@ -21,12 +21,17 @@ from features.models import ChosenPackage, FeatureFile, SigningRequest
 from fleet.models import Client
 from notifications.models import Alert
 
-from .conftest import add_key, dry, events, make_client, ready_server, sign_in
+from .conftest import add_key, dry, events, make_client, make_release, ready_server, sign_in
 from .test_delivery import result_line, run
 
 A, B = "interactive_questions", "lecture_chapters"
 PERMS = {"clients.suspend": "all", "clients.view": "all"}
 D = FeatureDelivery.State
+
+
+def running_server(**fields):
+    """A ready server that runs a release: a delivery needs one (``server_has_no_release``, GAP 11b)."""
+    return ready_server(**{"installed_release": make_release(), "installed_recorded_at": timezone.now(), **fields})
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +51,7 @@ def key(db, settings):
 def place(db, request, key):
     request.getfixturevalue("ssh_kek")
     client = make_client(slug="client-a", domain="client-a.example.com")
-    server = ready_server(client=client)
+    server = running_server(client=client)
     add_key(server)
     return client, server
 
@@ -72,16 +77,18 @@ def act(actor, clock, client, action="suspend", version=None):
 
 
 def after_hold(monkeypatch, req) -> FeatureFile:
-    """The signer holds every suspend and un-suspend (design/signer.md §5); its own clock moves past the hour."""
-    assert signer.sign(req.pk) == "held"
-    real = timezone.now
+    """The signer holds a suspend for its 15 minutes (design/signer.md §5; owner, 17 Dec): its own clock moves past
+    them. An un-suspend is not held: it is signed at once."""
+    if req.kind != "unsuspend":
+        assert signer.sign(req.pk) == "held"
+        real = timezone.now
 
-    class Later:
-        @staticmethod
-        def now():
-            return real() + timedelta(minutes=61)
+        class Later:
+            @staticmethod
+            def now():
+                return real() + timedelta(minutes=16)
 
-    monkeypatch.setattr(signer, "timezone", Later)
+        monkeypatch.setattr(signer, "timezone", Later)
     assert signer.sign(req.pk) == "signed"
     monkeypatch.setattr(signer, "timezone", timezone)
     return FeatureFile.objects.get(request=req)  # guard: unscoped-ok: test

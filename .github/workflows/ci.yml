@@ -52,10 +52,13 @@ jobs:
     # !cancelled(): a FAILED `changes` job leaves the output empty, and then these jobs run (a skip would count as a pass)
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # the suite (~4,300 tests) now takes 13-14 min; 15 cancelled runs at random (16 Dec)
+    timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        # Docker Hub's image, same digest, through Google's public pull-through cache: a service is pulled before any
+        # step, with the runner's Docker Hub login, which fails intermittently (429 / "incorrect username or password").
+        image: mirror.gcr.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
         env:
           POSTGRES_DB: control_plane
           POSTGRES_USER: control_plane
@@ -107,7 +110,9 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        # Docker Hub's image, same digest, through Google's public pull-through cache: a service is pulled before any
+        # step, with the runner's Docker Hub login, which fails intermittently (429 / "incorrect username or password").
+        image: mirror.gcr.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
         env:
           POSTGRES_DB: control_plane
           POSTGRES_USER: control_plane
@@ -159,6 +164,14 @@ jobs:
       - run: npm run build
       - name: SPA headers and build output (CSP, no inline script, sonner style hash)
         run: node scripts/verify-spa.mjs
+      - name: Docker Hub through mirror.gcr.io (daemon registry mirror; pinned digests, so the same images)
+        run: |
+          f=/etc/docker/daemon.json
+          sudo sh -c "[ -s $f ] || echo '{}' > $f"
+          sudo jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' "$f" | sudo tee "$f.new" > /dev/null
+          sudo mv "$f.new" "$f"
+          sudo systemctl restart docker
+          docker info --format 'registry mirrors: {{.RegistryConfig.Mirrors}}'
       - name: SPA image (non-root build, unprivileged nginx) serves the headers
         run: |
           docker build -t control-plane-spa:ci .
@@ -178,6 +191,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Docker Hub through mirror.gcr.io (daemon registry mirror; pinned digests, so the same images)
+        run: |
+          f=/etc/docker/daemon.json
+          sudo sh -c "[ -s $f ] || echo '{}' > $f"
+          sudo jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' "$f" | sudo tee "$f.new" > /dev/null
+          sudo mv "$f.new" "$f"
+          sudo systemctl restart docker
+          docker info --format 'registry mirrors: {{.RegistryConfig.Mirrors}}'
       - name: The proxy-mode edge refuses every request without the hop secret and strips it (real edge image)
         run: deploy/smoke/smoke-edge-proxy.sh
 

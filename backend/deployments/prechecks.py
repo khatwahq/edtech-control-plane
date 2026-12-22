@@ -14,16 +14,48 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | ``server_not_of_client``, ``server_archived``, ``server_state`` | the server is the client's, in service |
 | ``host_key_not_pinned``, ``host_hold``, ``no_ssh_key`` | the channel can be used (decision 25, §2.1) |
 | ``version_unknown`` | a ``ready`` server with no known version (record what it runs first) |
-| ``same_version``, ``downgrade`` | not older than or equal to what runs (deploy.sh has no downgrade guard: P5) |
+| ``same_version``, ``downgrade`` | not older than or equal to what runs (deploy.sh has no downgrade guard: P5); the one
+same-version deploy let through is a rebuild to deliver (``rebuild_due``, below) |
 | ``server_down`` | an update while the outside probe says the server is down |
-| ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent reported for less than 26 h) |
+| ``backup_stale`` | an update with no ok nightly backup in 26 h (unless the agent is new, or absent: warned, below) |
 | ``features_file_not_confirmed`` | the release gates modules and the client has no confirmed file with 10+ days left |
-| ``client_busy``, ``server_busy`` | another active job for the client, or deployment or delivery on the server |
+| ``owner_required`` (403) | a first gated deploy (``first_gated``) is asked for by someone who is not an Owner |
+| ``first_gated_not_needed`` | a first gated deploy of a release that gates no module: a plain first deploy does |
+| ``not_fresh`` | a first gated deploy to a server that is not fresh (``fresh_server``), or not of kind ``first`` |
+| ``first_gated_file_not_shippable`` | its file is not the client's shippable file (``shippable_file``) |
+| ``client_busy``, ``server_busy`` | another active client job; a deployment, delivery, prepare or panel-endpoints job
+of the server (GAP 15) |
 
 No staging gate (decision 39, amending decision 3): a customer client is deployed to directly, with no verified
 deployment of the release on an internal client first. Testing on an internal client is our own practice.
 
+**Warnings** (``warnings``, ``server_warnings``) let a deployment go ahead and are shown before it is requested:
+``backup_unverified_no_agent``, a server without the monitoring agent (no ``ServerHealth`` row, or one with no
+``first_report_at``: the agent never reported, so no ``BackupRun`` can exist). An update to it is not refused
+``backup_stale`` (a first deploy never checks the probe or the backup). For both kinds the deploy dialog shows the
+warning and the run's ``deployment.started`` event records it (``backup_unverified_no_agent``); deploy.sh takes its own
+backup before it changes anything. An update to a server with the agent and no fresh backup is still refused, and an
+update to a down server too. A reconcile never checks the backup (below) and carries no warning.
+
 A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks only.
+
+**The first gated deploy** (GAP 11b, docs/design/first-gated-deploy.md §3-§5). A release that gates modules needs a
+confirmed features file, and only a server running a release can confirm one. So an Owner may ship the client's
+signed file with the **first** deploy of a **fresh** server (``first_gated``): the features row is then replaced by
+``owner_required``, ``first_gated_not_needed``, ``not_fresh`` and ``first_gated_file_not_shippable``. Never for an
+``update`` or a ``reconcile``.
+Fresh (``fresh_server``, fail closed): the server is ``provisioned`` with no installed release; its agent's last report
+has no ``release`` key at all (a version, junk or a ``features`` block all count); none of its deployments ever reached
+``running`` and none of its deliveries ever reached the installer. The fourth signal is the server's own: the
+dry-run's result line (``exitmap.fresh_dry_run``), checked by the engine when the dry-run ends.
+
+**A rebuild to deliver** (GAP 8b; platform PR #205, its DEPLOY_SCRIPT.md "Same version, new signed images"). After an
+Owner accepts a client's rebuild, the release's pair names the new frontend and dashboard digests, and a server that
+already runs that version takes them only from a deploy of the same version. So ``same_version`` lets it through when
+``rebuild_due``: the client has an accepted rebuild of the release newer than the start of the server's last deploy of
+it that delivered images (``deployed`` or ``updated_images``, then ``verified`` or ``degraded``). The engine then needs
+the dry-run to say images will change (a non-empty ``changed_services``) and records a real run's ``unchanged`` as not
+delivered (``deployments.services``).
 
 Not checkable yet, so not checked here (deploy.sh checks them itself): the migration gate (no ``ReleaseMigration``
 rows: deploy.sh's gate is the line, exit 13) and the server files (no ``ServerFileSet``: P3/P4).
@@ -33,20 +65,22 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from features import services as features
+from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
-from fleet.models import Client, Server, ServerCredential
+from fleet.models import DELIVERY_STATUSES, Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
-from releases.models import MirrorState, Release, ReleaseImage
+from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
-from .models import DeployJob, Deployment, FeatureDelivery
+from .models import DeployJob, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
 
 UAT, LIVE = "deploy.uat", "deploy.live"
-IN_SERVICE = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
+IN_SERVICE = DELIVERY_STATUSES  # provisioned, ready, maintenance (fleet.models: one set, shared with the signer)
 BACKUP_FRESH = timedelta(hours=26)
 FEATURES_DAYS = 10
 
@@ -56,12 +90,34 @@ _MESSAGES = {
     "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
     "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
     "10 or more days left.",
+    "first_gated_not_needed": "This release gates no module, so its first deploy needs no features file: request a "
+    "plain deployment.",
+    "not_fresh": "This server is not fresh: it runs, ran or was sent a release or a features file. A first deploy with "
+    "a features file is only for a server that has never run a release. Use the normal deploy; the features file is "
+    "then delivered as usual.",
+    "first_gated_file_not_shippable": "The client has no features file that can ship with a first deploy: its newest "
+    "file must be signed by the active key, not failed, superseded or a key rotation's, not a suspension, with 10 or "
+    "more days left.",
     # features delivery (PR 3h, deployments.delivery)
     "nothing_to_deliver": "Every server of this client in service has confirmed this file already.",
     "file_not_current": "Only the client's newest signed file can be delivered, and not one that failed.",
     "rotation_pair_not_deliverable": "This file goes with a key rotation, and delivering a rotation is not built yet.",
+    # GAP 7: a Mac rotation's paired file goes only with its rotation, by features rotate
+    "rotation_pair_needs_rotate": "This file goes with the move to the panel's key: it is sent only together with its "
+    "rotation file.",
+    "rotation_not_deliverable": "This key move is not waiting for its delivery: it was confirmed, failed or cancelled.",
+    "rotation_expired": "The Mac-signed rotation has expired: sign a new one on the Mac and upload it.",
     "no_server": "This client has no server in service to deliver to.",
+    "server_has_no_release": "This server has never run a release, so its installer cannot verify a features file. "
+    "Its first deploy ships the file (an Owner's first deploy with features file).",
 }
+
+# A warning lets the deployment go ahead; the deploy dialog shows its text (frontend deployments/codes.ts WARNING_TEXT)
+WARNINGS = {
+    "backup_unverified_no_agent": "This server has no monitoring agent yet, so the panel cannot see its nightly "
+    "backups. deploy.sh takes its own backup before it changes anything.",
+}
+BACKUP_UNVERIFIED = "backup_unverified_no_agent"
 
 
 def refuse(code: str):
@@ -81,8 +137,10 @@ def permission_for(client: Client) -> str:
 def reported_version(server_id) -> str:
     # guard: unscoped-ok: a system read of the server's last report, for the pre-checks and verify
     current = ServerHealth.objects.filter(server_id=server_id).values_list("current", flat=True).first() or {}
-    version = ((current.get("detail") or {}).get("release") or {}).get("version")
-    return version if semver(version) else ""
+    detail = current.get("detail") if isinstance(current, dict) else None
+    release = detail.get("release") if isinstance(detail, dict) else None
+    version = release.get("version") if isinstance(release, dict) else None
+    return version if isinstance(version, str) and semver(version) else ""
 
 
 def known_version(server: Server) -> str:
@@ -142,13 +200,39 @@ def check_channel(client: Client, server: Server) -> None:
     _check_server(client, server)
 
 
+def _has_agent(health: ServerHealth | None) -> bool:
+    """The agent has reported at least once: only its reports set ``first_report_at`` and write ``BackupRun`` rows
+    (monitoring.ingest). A health row the outside probe made alone has none."""
+    return health is not None and health.first_report_at is not None
+
+
+def warnings(server: Server) -> list[str]:
+    """The warnings of a new deployment (kind ``first`` or ``update``) to ``server``: codes of ``WARNINGS``."""
+    # guard: unscoped-ok: the server's health row, read for the pre-check's warning
+    return [] if _has_agent(ServerHealth.objects.filter(server=server).first()) else [BACKUP_UNVERIFIED]
+
+
+def server_warnings(client: Client) -> dict[str, list[str]]:
+    """``warnings`` of each of ``client``'s servers in service, by server id (only those with one), for the deploy
+    dialog. Read only."""
+    # guard: unscoped-ok: the servers of a client the reader may see, for the deploy dialog's warnings
+    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=IN_SERVICE)
+    ids = list(servers.values_list("pk", flat=True))
+    # guard: unscoped-ok: the health rows of those servers whose agent has reported
+    reporting = set(ServerHealth.objects.filter(server_id__in=ids, first_report_at__isnull=False)
+                    .values_list("server_id", flat=True))  # fmt: skip
+    return {str(pk): [BACKUP_UNVERIFIED] for pk in ids if pk not in reporting}
+
+
 def _check_health_and_backup(server: Server) -> None:
     # guard: unscoped-ok: the server's health row, read for the pre-check
     health = ServerHealth.objects.filter(server=server).first()
     if health is not None and health.down:
         refuse("server_down")
+    if not _has_agent(health):
+        return  # no agent, so no backup can be seen: warned (``warnings``), not refused (deploy.sh backs up first)
     now = timezone.now()
-    if health is not None and health.first_report_at and now - health.first_report_at < BACKUP_FRESH:
+    if now - health.first_report_at < BACKUP_FRESH:
         return  # the agent is new: deploy.sh's own pre-deploy backup covers the first 26 h (WORKFLOWS.md §2.2)
     # guard: unscoped-ok: the server's newest ok nightly backup, read for the pre-check
     nightly = BackupRun.objects.filter(
@@ -156,6 +240,115 @@ def _check_health_and_backup(server: Server) -> None:
     )
     if not nightly.exists():
         refuse("backup_stale")
+
+
+# --- the first gated deploy (GAP 11b) ---------------------------------------------------------------------------------
+
+# a deployment in one of these states ran deploy.sh for real (``started_at`` is set too: either one counts)
+_RAN = (
+    Deployment.State.RUNNING, Deployment.State.VERIFYING, Deployment.State.UNKNOWN, Deployment.State.NEEDS_HUMAN,
+    Deployment.State.BLOCKED_BY_MIGRATION_GATE, Deployment.State.FAILED_AFTER_MIGRATE, Deployment.State.VERIFIED,
+    Deployment.State.VERIFIED_ROLLED_BACK, Deployment.State.DEGRADED, Deployment.State.RECONCILED,
+)  # fmt: skip
+
+
+def _reports_no_release(server_id) -> bool:
+    """The agent's last report has no ``release`` key at all. Not ``reported_version``: it drops a malformed version
+    to "", which would read as "nothing runs". A report that is not the expected shape is not "no release" (fail
+    closed)."""
+    # guard: unscoped-ok: a system read of the server's last report, for the freshness check
+    current = ServerHealth.objects.filter(server_id=server_id).values_list("current", flat=True).first()
+    if current in (None, {}):
+        return True
+    if not isinstance(current, dict):
+        return False
+    detail = current.get("detail")
+    if detail in (None, {}):
+        return True
+    return isinstance(detail, dict) and "release" not in detail
+
+
+def fresh_server(server: Server) -> bool:
+    """True only when every panel signal says ``server`` never ran a release (docs/design/first-gated-deploy.md §3
+    (1-3)); any doubt is False. The server's own word (§3 (4)) is the dry-run's result line, checked by the engine."""
+    if server.status != Server.Status.PROVISIONED or server.installed_release_id is not None:
+        return False
+    if not _reports_no_release(server.pk):
+        return False
+    # guard: unscoped-ok: whether any deployment of this server ever ran deploy.sh (a system read)
+    ran = Deployment.objects.filter(server=server).filter(Q(started_at__isnull=False) | Q(state__in=_RAN))
+    if ran.exists():
+        return False
+    # guard: unscoped-ok: whether any delivery to this server ever reached (or may have reached) the installer
+    reached = FeatureDelivery.objects.filter(server=server).filter(
+        Q(state__in=(FeatureDelivery.State.CONFIRMED, FeatureDelivery.State.UNKNOWN, FeatureDelivery.State.RUNNING))
+        | Q(result__in=("installer_refused", "mismatch"))
+    )
+    return not reached.exists()
+
+
+def shippable_file(client: Client) -> FeatureFile | None:
+    """The file a first gated deploy may ship (§4 step 1): the client's newest ``FeatureFile``, ``signed`` or
+    ``delivered``, not a rotation's paired file (nor a Mac rotation's, GAP 7), without ``suspended_mode``, signed by
+    the active key, with 10 or more days left. None otherwise. Read only."""
+    # guard: unscoped-ok: a system read of the client's newest file, for the first gated deploy's pre-check
+    newest = FeatureFile.objects.filter(client_id=client.pk).order_by("-version").first()
+    if newest is None or newest.state not in (FeatureFile.State.SIGNED, FeatureFile.State.DELIVERED):
+        return None
+    # guard: unscoped-ok: whether the file is a rotation's paired file (never shipped)
+    if RotationFile.objects.filter(paired_file_id=newest.pk).exists():
+        return None
+    # guard: unscoped-ok: GAP 7: a Mac rotation's paired file goes only with its rotation (features rotate)
+    if MacRotation.objects.filter(request_id=newest.request_id).exists():
+        return None
+    if "suspended_mode" in (newest.enabled or []):
+        return None
+    # guard: unscoped-ok: the active signing key's public fingerprint (a system read)
+    active = SigningKey.objects.filter(state=SigningKey.State.ACTIVE).values_list("fingerprint", flat=True).first()
+    if active is None or newest.signer_fingerprint not in (active,):
+        return None
+    if newest.expires_at - timezone.now() < timedelta(days=FEATURES_DAYS):
+        return None
+    return newest
+
+
+def _check_first_gated(client: Client, server: Server, release: Release, kind: str, file: FeatureFile, *,
+                       owner: bool) -> None:  # fmt: skip
+    if not owner:
+        raise Forbidden("Only an Owner may deploy a fresh server with its features file.", "owner_required")
+    if not features.gating_keys(release.tag):  # the exception only narrows what a gated release needs
+        refuse("first_gated_not_needed")
+    if kind != Deployment.Kind.FIRST or not fresh_server(server):
+        refuse("not_fresh")
+    shippable = shippable_file(client)
+    if shippable is None or file.client_id != client.pk or shippable.pk != file.pk:
+        refuse("first_gated_file_not_shippable")
+
+
+def first_gated_offer(client: Client, servers: list[Server], release: Release, *, owner: bool) -> dict:
+    """What the deploy dialog may offer after ``features_file_not_confirmed`` (§4 step 1): an Owner, one fresh server
+    of kind ``first``, and the client's shippable file. Ids, the version, a sha256 prefix, the modules and the expiry:
+    never the file's bytes or its signature. Read only."""
+    if not owner or len(servers) != 1 or not features.gating_keys(release.tag):
+        return {"first_gated_available": False}
+    (server,) = servers
+    file = shippable_file(client)
+    if known_version(server) or not fresh_server(server) or file is None:
+        return {"first_gated_available": False}
+    return {
+        "first_gated_available": True,
+        "first_gated": {
+            "file": str(file.pk),
+            "version": file.version,
+            "sha256_prefix": file.sha256[:12],
+            "modules": [key for key in file.enabled if isinstance(key, str)],
+            "expires_at": file.expires_at.isoformat(),
+            "server": str(server.pk),
+            "server_label": server.label,
+            "release": str(release.pk),
+            "tag": release.tag,
+        },
+    }
 
 
 def _check_busy(client: Client, server: Server, *, job=None, deployment=None) -> None:
@@ -171,13 +364,31 @@ def _check_busy(client: Client, server: Server, *, job=None, deployment=None) ->
     if active.exists():
         refuse("server_busy")
     # guard: unscoped-ok: a features delivery running or queued on the server (PR 3h): one job per server
-    if FeatureDelivery.objects.filter(server=server, state__in=FeatureDelivery.ACTIVE).exists():
+    deliveries = FeatureDelivery.objects.filter(server=server, state__in=FeatureDelivery.ACTIVE)
+    if deployment is not None:  # GAP 11b: the one delivery a first gated deploy installs is its own
+        deliveries = deliveries.exclude(deployment_id=deployment.pk)
+    if deliveries.exists():
+        refuse("server_busy")
+    # guard: unscoped-ok: a prepare of the server under way (GAP 4; key_left too: root still accepts the panel key)
+    if ServerPrepare.objects.filter(server=server, state__in=ServerPrepare.ACTIVE).exists():
+        refuse("server_busy")
+    if endpoints_busy(server):
         refuse("server_busy")
 
 
-def check(permissions: dict, client: Client, server: Server, release: Release, *, job=None, deployment=None) -> str:
+def endpoints_busy(server: Server) -> bool:
+    """GAP 15: a panel-endpoints job of the server is queued or running (one job per server, both ways)."""
+    # guard: unscoped-ok: a system read for the one-job-per-server rule
+    return EndpointsJob.objects.filter(server=server, state__in=EndpointsJob.ACTIVE).exists()
+
+
+def check(
+    permissions: dict, client: Client, server: Server, release: Release, *, job=None, deployment=None,
+    first_gated: FeatureFile | None = None, owner: bool = False,
+) -> str:  # fmt: skip
     """Every pre-check of an update or a first deploy, in the order of the table above; returns the kind
-    (``first`` or ``update``). ``job`` and ``deployment`` are the caller's own rows, which do not count as busy."""
+    (``first`` or ``update``). ``job`` and ``deployment`` are the caller's own rows, which do not count as busy.
+    ``first_gated``: the file a first gated deploy ships (GAP 11b); ``owner``: whether the person is an Owner."""
     _check_client(client)
     check_person(permissions, client)
     _check_release(client, release)
@@ -188,16 +399,44 @@ def check(permissions: dict, client: Client, server: Server, release: Release, *
             refuse("version_unknown")
         kind = Deployment.Kind.FIRST
     else:
-        if semver(release.tag) == semver(current):
+        if semver(release.tag) == semver(current) and not rebuild_due(client, server, release):
             refuse("same_version")
         if semver(release.tag) < semver(current):
             refuse("downgrade")
         kind = Deployment.Kind.UPDATE
         _check_health_and_backup(server)
-    if features.gating_keys(release.tag) and not features.confirmed_file_ok(client.pk, min_days=FEATURES_DAYS):
+    if first_gated is not None:
+        _check_first_gated(client, server, release, kind, first_gated, owner=owner)
+    elif features.gating_keys(release.tag) and not features.confirmed_file_ok(client.pk, min_days=FEATURES_DAYS):
         refuse("features_file_not_confirmed")
     _check_busy(client, server, job=job, deployment=deployment)
     return kind
+
+
+# a run that delivered the release's images: deploy.sh's result, then the panel's verification
+_DELIVERED_RESULTS = ("deployed", "updated_images")
+_DELIVERED_STATES = (Deployment.State.VERIFIED, Deployment.State.DEGRADED)
+
+
+def rebuild_due(client: Client, server: Server, release: Release) -> bool:
+    """GAP 8b: the client has an accepted rebuild of ``release`` that the server has not been deployed since: no run
+    of that release to the server that delivered images (``_DELIVERED_RESULTS``, then ``_DELIVERED_STATES``) started
+    after the acceptance. The server is then expected to run the release's old images. Read only."""
+    # guard: unscoped-ok: a system read of the client's accepted rebuilds of the release, for the version rule
+    accepted = ReleaseRebuild.objects.filter(release=release, client=client, state=ReleaseRebuild.State.ACCEPTED)
+    last = accepted.order_by("-accepted_at").values_list("accepted_at", flat=True).first()
+    if last is None:
+        return False
+    # guard: unscoped-ok: a system read of the server's deployments of the release, for the version rule
+    delivered = Deployment.objects.filter(
+        server=server, release=release, result__in=_DELIVERED_RESULTS, state__in=_DELIVERED_STATES, started_at__gt=last
+    )
+    return not delivered.exists()
+
+
+def same_version_deploy(row: Deployment) -> bool:
+    """A deployment let through by ``rebuild_due``: an update to the version the server already ran when asked."""
+    return row.kind == Deployment.Kind.UPDATE and bool(row.from_version) and row.from_version in (row.release.tag,)
 
 
 def eligible_releases(client: Client, limit: int = 50) -> list[Release]:

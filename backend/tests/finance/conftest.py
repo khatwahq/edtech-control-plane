@@ -65,7 +65,8 @@ def unthrottled_step_ups(monkeypatch):
 
 @pytest.fixture
 def manager(db, clock):
-    return sign_in(clock, "finance.manager@example.test", {"finance.manage": "all"})
+    # with clients.business_metrics: the terms' numbers it writes are read back only with it (Supervisor, 15 Dec 21:55)
+    return sign_in(clock, "finance.manager@example.test", {"finance.manage": "all", "clients.business_metrics": "all"})
 
 
 @pytest.fixture

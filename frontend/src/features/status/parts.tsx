@@ -125,7 +125,7 @@ export function Section({ icon: Icon, title, subtitle, badge, action, children, 
     <section aria-labelledby={id} className={cn("rounded-xl border border-border bg-white shadow-sm", className)}>
       <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="rounded-lg bg-brand-soft p-2 text-primary"><Icon aria-hidden="true" className="h-5 w-5" /></div>
+          <div className="rounded-lg bg-brand-soft p-2 text-primary-text"><Icon aria-hidden="true" className="h-5 w-5" /></div>
           <div className="min-w-0">
             <h2 id={id} className="text-base font-semibold text-gray-900">{title}</h2>
             {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}

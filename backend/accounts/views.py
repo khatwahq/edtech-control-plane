@@ -22,7 +22,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import InvalidCredentials, InvalidLink
-from .models import StaffUser, UserSession
+from .models import StaffUser, TrustedDevice, UserSession
 from .permissions import EnrolmentSession, IsOwner, MfaPendingSession, step_up
 from .throttles import (
     LinkIPThrottle,
@@ -77,6 +77,7 @@ class TotpVerifyView(APIView):
             request._request,
             code=data.get("code", ""),
             recovery_code=data.get("recovery_code", ""),
+            trust_this_device=data["trust_device"],
         )
         if next_stage is None:
             raise InvalidCredentials
@@ -164,6 +165,12 @@ class MeView(APIView):
     def get(self, request):
         return Response(s.MeSerializer(request.user).data)
 
+    def patch(self, request):
+        """The user's own display preferences (language, theme); no one else's row, whatever the body names."""
+        data = _valid(s.PreferencesSerializer, request)
+        services.set_preferences(request.user, data, request._request)
+        return Response(s.MeSerializer(request.user).data)
+
 
 class LogoutView(APIView):
     allowed_during_ip_change = True
@@ -191,10 +198,72 @@ class SessionRevokeView(APIView):
         if session is None:
             raise NotFound
         services.revoke(session, "revoked_by_user", request._request)
+        device = services.device_of(session, request.user)
+        if device is not None:  # a session signed in on a trusted device: signing it out forgets the device too
+            _signed_out_here(request, {device.pk})
+            services.revoke_device(device, "session_revoked", request._request)
         current_session = request.auth  # the UserSession of this request (StaffSessionAuthentication)
         if session.pk == current_session.pk:
             services.logout(request._request)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DeviceListView(APIView):
+    """The signed-in person's trusted devices (live ones), newest use first."""
+
+    def get(self, request):
+        devices = TrustedDevice.objects.for_user(request.user, SELF).live().order_by("-last_used_at")
+        context = {"current_device": services.current_device(request.user, request._request)}
+        return Response(s.TrustedDeviceSerializer(devices, many=True, context=context).data)
+
+
+def _signed_out_here(request, device_ids) -> None:
+    """Revoking a device ends its sessions: when this browser is that device, or this session was signed in on it, the
+    browser is signed out here too (both cookies cleared)."""
+    current = services.current_device(request.user, request._request)
+    if current is not None and current.pk in device_ids:
+        request._request.new_device_cookie = ""
+    if request.auth is not None and request.auth.device_id in device_ids:
+        request._request.new_session_cookie = ""
+
+
+class DeviceRevokeView(APIView):
+    """Revokes one of the person's trusted devices; every session signed in on it ends."""
+
+    def post(self, request, pk):
+        device = TrustedDevice.objects.for_user(request.user, SELF).live().filter(pk=pk).first()
+        if device is None:
+            raise NotFound
+        _signed_out_here(request, {device.pk})
+        services.revoke_device(device, "revoked_by_user", request._request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DeviceRevokeAllView(APIView):
+    """Revokes every trusted device of the person; every session signed in on one of them ends."""
+
+    def post(self, request):
+        ids = set(
+            TrustedDevice.objects.for_user(request.user, SELF)
+            .filter(revoked_at__isnull=True)
+            .values_list("pk", flat=True)
+        )
+        _signed_out_here(request, ids)
+        request._request.new_device_cookie = ""  # this browser keeps no device cookie after "revoke all"
+        services.revoke_devices(request.user, "revoked_by_user", request._request, actor=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class UserDevicesRevokeView(APIView):
+    """A person who manages users (``users.manage``) revokes every trusted device of another user."""
+
+    def post(self, request, pk):
+        target = StaffUser.objects.for_user(request.user, "users.manage").filter(pk=pk).first()
+        if target is None:
+            raise NotFound
+        rbac.check_can_act_on(request.user, target)
+        count = services.revoke_devices(target, "revoked_by_admin", request._request, actor=request.user)
+        return Response({"revoked": count})
 
 
 class StepUpView(APIView):

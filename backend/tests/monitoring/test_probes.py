@@ -155,3 +155,11 @@ def test_a_peer_that_trickles_bytes_is_cut_at_the_total_deadline(net, monkeypatc
     assert time.monotonic() - started < 2
     assert (result.ok, result.error) == (False, "timeout")
     assert net.connections[0]["shutdown"] is True
+
+
+@pytest.mark.parametrize(("kind", "host"), [(probes.SITE, DOMAIN), (probes.DASHBOARD, f"dashboard.{DOMAIN}")])
+def test_a_big_page_is_up_and_only_the_cap_is_read(net, kind, host):
+    """Rehearsal BUG-6: Captain's real home page is 4,920 bytes; a 200 page of any size is up (the API stays capped)."""
+    net.healthy()
+    net.answers[host] = http(200, b"<html>" + b"x" * 50_000 + b"</html>")
+    assert probes.probe(IP, DOMAIN, kind).ok

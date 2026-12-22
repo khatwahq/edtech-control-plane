@@ -7,6 +7,7 @@ import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/crm/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -136,7 +137,7 @@ function UseVersionDialog({ conflict, column, close }: { conflict: Conflict; col
         <div className="px-6 py-4 space-y-4">
           <div className="bg-gradient-to-r from-primary/5 to-primary/10 rounded-xl p-4 border border-primary/20">
             <div className="flex items-center gap-2 mb-3">
-              <CheckCircle className="h-5 w-5 text-primary" aria-hidden="true" />
+              <CheckCircle className="h-5 w-5 text-primary-text" aria-hidden="true" />
               <h4 className="text-sm font-semibold text-gray-900">What happens</h4>
             </div>
             <ul className="list-disc ps-6 space-y-1 text-sm text-gray-700">
@@ -218,25 +219,19 @@ export function ConflictPage() {
 
   return (
     <section className="container my-5 min-w-0">
-      <Link to="/alerts" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline mb-4">
+      <Link to="/alerts" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline mb-4">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />Alerts
       </Link>
 
-      <div className="relative bg-gradient-to-r from-primary to-primary/10 rounded-[20px] h-32 flex justify-start items-center p-10 overflow-hidden">
-        <div>
-          <h1 className="text-3xl font-medium text-white">Resolve conflict</h1>
-          <p className="text-white/70 text-sm mt-1">
-            {data.client.name} — {formatMonth(data.period)} — version {data.report_version}
-          </p>
-        </div>
-      </div>
+      <PageHeader level={1} title="Resolve conflict"
+        subtitle={`${data.client.name} — ${formatMonth(data.period)} — version ${data.report_version}`} />
 
       <Card className="mt-6">
         <CardContent className="p-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-2">
-                <FileWarning className="h-5 w-5 text-primary" aria-hidden="true" />
+                <FileWarning className="h-5 w-5 text-primary-text" aria-hidden="true" />
                 <span className="font-semibold text-xl">Monthly report, version {data.report_version}</span>
               </div>
               <StatusBadge open={open} />
@@ -267,7 +262,7 @@ export function ConflictPage() {
       </Card>
 
       <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Stat icon={Users} tone="bg-primary/10 text-primary" label="Reports compared">{columns.length}</Stat>
+        <Stat icon={Users} tone="bg-primary/10 text-primary-text" label="Reports compared">{columns.length}</Stat>
         <Stat icon={Crown} tone="bg-green-100 text-green-600" label={open ? "Kept report" : "Counts now"}>#{short(counting.side.payload_sha256)}</Stat>
         <Stat icon={Hash} tone="bg-amber-100 text-amber-600" label="Differing fields">{differing}</Stat>
       </div>
@@ -305,7 +300,7 @@ export function ConflictPage() {
                   {open && canResolve && (column.kept || column.side.state === "open") && (
                     <Button type="button" variant="secondary" onClick={() => setPicked(column)} disabled={outdated && !column.kept}
                       aria-label={`Use this version: ${column.title}`}
-                      className="w-full hover:bg-primary hover:text-white">
+                      className="w-full hover:bg-primary-strong hover:text-white">
                       Use this version
                     </Button>
                   )}

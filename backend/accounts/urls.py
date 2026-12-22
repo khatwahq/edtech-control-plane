@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import today, views
 
 urlpatterns = [
     # anonymous, each on the endpoint guard's allowlist with its reason
@@ -14,9 +14,14 @@ urlpatterns = [
     path("auth/enrolment-link/", views.EnrolmentLinkView.as_view(), name="auth-enrolment-link"),
     # a full session
     path("me/", views.MeView.as_view(), name="me"),
+    path("today/", today.TodayView.as_view(), name="today"),
     path("auth/logout/", views.LogoutView.as_view(), name="auth-logout"),
     path("auth/sessions/", views.SessionListView.as_view(), name="auth-sessions"),
     path("auth/sessions/<uuid:pk>/revoke/", views.SessionRevokeView.as_view(), name="auth-session-revoke"),
+    path("auth/devices/", views.DeviceListView.as_view(), name="auth-devices"),
+    path("auth/devices/revoke-all/", views.DeviceRevokeAllView.as_view(), name="auth-devices-revoke-all"),
+    path("auth/devices/<uuid:pk>/revoke/", views.DeviceRevokeView.as_view(), name="auth-device-revoke"),
+    path("users/<uuid:pk>/revoke-devices/", views.UserDevicesRevokeView.as_view(), name="user-revoke-devices"),
     path("auth/step-up/", views.StepUpView.as_view(), name="auth-step-up"),
     path("auth/step-up/test/", views.StepUpTestView.as_view(), name="auth-step-up-test"),
     path("auth/recovery-codes/", views.RecoveryCodesView.as_view(), name="auth-recovery-codes"),

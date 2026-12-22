@@ -322,19 +322,51 @@ These rules stop T5. They do not stop T6: a compromised worker holds the mirror 
   when it starts and on every sync (`remote.registry.sync_access`), so after a rebuild or a restore the mirror logs in
   again without anyone typing a password. A hash is not the password: the ssh-worker gains no push right from it (it
   could already replace the line, above).
-- **The rules, as enforced.** (1) Only the tag is read from the `Release` row; the release and its `release.json`
-  asset are fetched from `api.github.com` with the read-only token, the download follows one redirect, to
-  `release-assets.githubusercontent.com` only, without the token. The file's sha256 is recorded on the first successful
-  mirror (`Release.release_json_sha256`; nothing earlier stores it) and a later different file is refused. (2) Every
+- **The rules, as enforced.** (1) Only the tag is read from the `Release` row; the release, its `release.json` asset
+  and its `release.json.sig` (P10; none for an unsigned release) are fetched from ONE asset listing on
+  `api.github.com` with the read-only token, each download following one redirect, to
+  `release-assets.githubusercontent.com` only, without the token, at most 1 MiB and 16 KiB (deploy.sh's bounds) and
+  exactly the listing's size. The pair is stored byte for byte with the file's sha256 (`Release.release_json`,
+  `release_json_sig`, `release_json_sha256`), written by the mirror job only, and sent to deploy.sh on stdin
+  (`remote.services`). With the release key pinned (`RELEASE_SIGNERS`, worker env, public), the signature must
+  verify (SSHSIG, `edtech-release-v1`, `releases.release_signature`) before anything is stored; a pair that does not
+  is fetched once more (the platform uploads release.json, then the .sig), then the run fails
+  (`release_signature_mismatch`, warning; a `.sig` gone from a release that had one fails the same way); on the 3rd
+  consecutive failing run of the same release, the critical integrity alert `release_signature_persistently_invalid`
+  (only a run whose pair verified resets the count). Without the key the pair is stored `signature_unverified`. A later
+  different file is refused, except the platform's build-client change agreed with the platform: the new pair
+  verifies with the pinned key, and compared as parsed JSON exactly one client was added or replaced, everything else
+  equal and `skipped_clients` only losing that client. An added client, or a replaced one the panel never mirrored for
+  that release, is stored at once (audited `releases.release_json_changed`; a replaced one also opens a warning). A
+  replaced client the panel DID mirror is a **rebuild** (GAP 8b): the version tag stays immutable; the client's recorded
+  images must sit under their tag (only checked, never copied: absent `rebuild_base_missing`, another digest
+  `tag_exists`, a record that is not the stored pair's `rebuild_base_unrecorded`, all critical); its new images are
+  copied under the derived tag `<version>-r<N>` after every other image (N past any `-r<N>` Zot already holds with
+  other images, an orphan of a run that died before recording its row, never overwritten; one holding these very
+  images is reused); the release keeps its pair and image rows (so
+  every deploy still sends the old pair and servers keep the old digests), and the new verified pair is kept on a
+  pending `ReleaseRebuild` (audited `releases.client_rebuild_mirrored`, a warning to the Owners
+  `release.client_rebuild_pending`). A newer file supersedes it (`releases.client_rebuild_superseded`). **An Owner
+  accepts it** (`POST /api/releases/<id>/rebuilds/<rebuild>/accept/`, step-up `releases.accept_rebuild`, with its
+  `version`; audited `releases.client_rebuild_accepted`; never automatic): refused when superseded or accepted, when the
+  release's pair is no longer the one it replaced (`release_changed`), when its pair does not verify now with the
+  pinned key or is no longer that one-client change (`not_verified`), during a mirror run or an active deploy job of
+  that client for the release. Accepting makes it the release's pair and that client's `ReleaseImage` digests: deploys
+  then send the new pair, which differs from the old one only in that client's entry, and its servers pull the new
+  digests (kept under the derived tag, which the registry's retention keeps by name). The same file with a new signature is accepted only if
+  it verifies (`releases.release_json_resigned`). (2) Every
   `ref` must be `ghcr.io/<owner of RELEASES_GITHUB_REPO>/<repo>@sha256:<64 hex>` with the entry's `digest` equal to
   it, and `<repo>` must be `edtech-backend` or the frontend or dashboard of the client it is listed under; a client of
   `release.json` that is not one of the panel's clients (archived, unknown or a reserved name) is not copied at all. (3)
   `skopeo copy --all --preserve-digests` by digest to `edtech/<repo>:<tag>` on `http://zot:5000`; a tag that exists
-  with the same digest is left alone, with another digest refused; after a copy the digest is read back (sha256 of the
+  with the same digest is left alone, with another digest refused (critical; a client's images after an accepted
+  rebuild are expected under its derived tag); after a copy the digest is read back (sha256 of the
   manifest's bytes) and compared. skopeo runs with the panel's signature policy (sources from `ghcr.io` only; the
   digest is the integrity check here, the signature is P10's) and the panel's `registries.conf` (no mirror or alias).
 - **Refusals and alerts.** A rule's refusal (`foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`,
-  `release_json_changed`, an invalid or other-version `release.json`) opens a **critical** alert and records
+  `release_json_changed`, `release_signature_changed`, `rebuild_base_missing`, `rebuild_base_unrecorded`,
+  `rebuild_tag_invalid` (a rebuild of a release whose tag is not `vX.Y.Z`), an invalid or other-version `release.json`)
+  opens a **critical** alert and records
   `release.mirror_refused` (`integrity: true`); a failure (network, configuration, a copy Zot refused) a **warning**
   alert, the same event with `integrity: false`, and no automatic retry. Success records `release.mirrored` with the
   tag, repositories and digests, and `ReleaseImage` rows. No detail, log line, task argument or result carries a
@@ -445,6 +477,61 @@ Implemented in phase 1 PR 2 (amended, owner-confirmed 2026-12-02):
 - **Enrolment** sessions live 15 min. The seed being enrolled is stored encrypted on the session and moves to the user
   only on confirmation, so an abandoned enrolment never replaces a working authenticator. Confirmation issues new
   recovery codes and revokes every other session.
+
+### 5.1a Step-up is unchanged: no grace window (owner decision, 2026-12-17)
+
+Every dangerous action in `accounts.services.STEP_UP_PURPOSES` asks a fresh code every time, as before: one proof, one
+purpose, used once, valid 5 minutes. There is no grace window, and a trusted device (§5.1b) changes nothing here.
+
+### 5.1b Trusted devices: "Keep me signed in on this device for 30 days" (decision 48)
+
+After a password and a TOTP the person may tick "Keep me signed in on this device for 30 days". The server stores a
+`TrustedDevice` (user, random id, a keyed digest of a high-entropy secret, never the secret; created, last used, expires,
+a coarse label (browser and system from the User-Agent), the first and last IP, the person's `roles_version` when it was
+trusted, its browser family (browser and system, as the label), the network where a code was last typed on it, and the
+day and network of its last new-sign-in notice). The browser keeps
+`<user id>.<device id>.<secret>` in the `__Host-cp_device` cookie: Secure, HttpOnly, SameSite=Strict, Path=/, no Domain,
+`Max-Age` = `TRUSTED_DEVICE_DAYS`. No browser storage holds it.
+
+**The exact rule.** When a request to `/api/` has no live session (the browser was closed, or the session idled out or
+reached its 12 h), the middleware calls `resume_from_device`. A fresh **normal** full session (idle 30 min, absolute
+12 h, as any other) is made with no password and no code only if ALL hold, checked inside one transaction on the account
+row and the device row as they are now, both locked: the account is active and enrolled (no enrolment link pending); the
+cookie names a device of THAT account and its secret matches (constant time, `vault.verify_digest`); the device is not
+revoked and is within `TRUSTED_DEVICE_DAYS` (30) of the moment it was trusted (use never extends it); the person's role
+set (`roles_version`) is the one it was trusted with, otherwise the device is revoked (`roles_changed`); the browser
+family of the request is the one it was trusted from (the session's User-Agent binding, kept for the device), otherwise
+the device is revoked (`ua_changed`); and the address is not locked out (refused, but the cookie is kept). Anything else
+fails closed: no session, and the cookie is cleared.
+- **Throttle.** An address with 10 failed re-creations in a minute is refused before any account row is locked (the
+  cookie is kept); a cookie whose secret does not match counts as a sign-in failure of that account (the lockout).
+Signing in by hand still asks the password and the code.
+
+- **Every re-creation** is audited (`auth.signed_in`, `via: trusted_device`, with the device id) and sends the
+  new-sign-in notice at most once a day (Africa/Cairo) per device, plus once a day for a network other than the
+  device's own; the notice says it was a trusted device and how to
+  revoke it.
+- **Network.** A re-created session on another network (IPv4 /24, IPv6 /48) than the one where a code was last typed on
+  the device starts with the `session.ip_changed` step-up pending: reads continue, the first write asks the code. A
+  successful step-up on a device's session records its network on the device. A live session that moves network is
+  handled exactly as before.
+- **Step-up** is untouched: every dangerous action asks the code every time (§5.1a).
+- **Sign out** signs this session out AND forgets this device (the row revoked with `logout`, the cookie cleared).
+- **Revoking.** My account lists the live devices (last use, expiry) with Revoke and Revoke all; a person with
+  `users.manage` (and rule 9) revokes every device of another user: `POST /api/users/<id>/revoke-devices/`. A password
+  change, a TOTP reset, a new TOTP enrolment, a deactivation, a re-invitation, the use of a recovery code and the
+  removal of a dangerous permission (by a role edit or a role change; `dangerous_permission_removed`) revoke ALL of the
+  user's devices. **Revoking a device ends every session signed in on it** (`UserSession.device`), at once, and
+  signing out a session that was signed in on a device (Sessions list) forgets that device too (`session_revoked`).
+- At most 10 live devices per user; trusting an 11th retires the one used least recently (reason `limit`).
+- **Audit** (no secret, no cookie): `auth.device_trusted`, `auth.device_revoked`, `auth.devices_revoked`,
+  `auth.session_revoked` (`device_revoked`), `auth.signed_in` (`via: trusted_device`).
+- **Lock order.** The account row first (every revocation takes it, and the re-creation holds it, so they are
+  serialized: a revocation that commits first refuses the re-creation, and one that comes during it waits and then ends
+  the session it made), then the device's sessions, then the `TrustedDevice` rows, the last credential table.
+- **Threat accepted by the owner.** Someone with the person's unlocked browser profile has up to 30 days of normal
+  access until the device is revoked. Mitigations: revoke from any other session, the admin revoke, the step-up on every
+  dangerous action, the network step-up, the role-change revocation and the new-sign-in notice.
 
 ### 5.2 Recovery codes
 
@@ -698,10 +785,12 @@ Added after review:
 | `finance.view` (a client's contract, plan and commission terms, and its payments (F4); invoices later; never its sales without `clients.business_metrics`) | all | |
 | `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |
 | `finance.record_payment` (record a payment or a refund, or reverse one; reads payments back) | all | |
-| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; reserved until F8) | all | |
+| `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
+| `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
+| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
@@ -772,7 +861,7 @@ PR 2b registers two keys in `releases/permission_catalog.py`, scope `all`, not d
 
 | Permission | Allows |
 | --- | --- |
-| `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`) |
+| `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`), and a release's client rebuilds (`GET /api/releases/<id>/rebuilds/`, GAP 8b; accepting one is an Owner's, §4.3) |
 | `releases.manage` | also start a poll now (`POST /api/releases/poll/`, at most once per 60 s across every caller), withdraw and restore a release (with its `version`); since the mirror PR, ask the worker to mirror a release's images into the registry (`POST /api/releases/<id>/mirror/`, 202; §4.3) |
 
 The design's `releases.sync` is `releases.manage` here, and `releases.withdraw` (dangerous in the design, because a
@@ -985,8 +1074,17 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
 
 - **Audit:** `clients.created` / `clients.updated` list the field name and add `support_whatsapp: "set"` or
   `"cleared"`. The link itself is never in the audit log, a log line, an error message or a Celery argument.
-- **Nothing sends it anywhere yet**: no task, no server, no call to WhatsApp. The panel shows it as selectable text,
-  never as a link it would open, and the CSP is unchanged.
+- **It goes to the client's servers only inside the signed features file**: the signer adds it as the top-level
+  payload field `support_whatsapp_url` when it is set and passes the same rule at signing time, and omits the field
+  otherwise (never `""` or null); a stored value that fails the rule is left out, and `features.file_signed` records
+  `support_whatsapp: "omitted_invalid"` (else `"included"` or `"not_set"`) and `support_whatsapp_changed` (whether
+  that differs from the client's previous signed file: presence, then equality), never the link. A link edited
+  during a hold never restarts it or moves its end (an editor must not be able to postpone an Owner's suspension):
+  every Owner gets a notice, `features.hold_link_changed` ("support link changed", never the link), and the file is
+  signed at the original end with the link as it is then. Its own MAC under SIGN_KEK
+  (`SigningRequest.hold_link_seal`) decides when to tell; any other change restarts the hold as before. The Features file screen
+  says only "Support link: included" or "not included". No task argument carries it and nothing calls WhatsApp. The
+  panel shows it as selectable text, never as a link it would open, and the CSP is unchanged.
 
 ### 6.2l As built in phase 3 PR 3d-2 (the features signer, backend; decision 36)
 
@@ -994,12 +1092,13 @@ delivered with the lock epic (3h) so the client's staff dashboard can show "cont
 only**, **dangerous** (the 24 h grant wait, decision 32 B; losing it ends the holder's sessions), separate from
 `features.manage`, so one person can prepare packages and another sign them. Owners hold it through the system role.
 Two step-up purposes: **`features.sign`** (each signing request) and **`features.hold_cancel`** (an Owner cancelling a
-request). No screen in that PR: the sign action, the held requests and cancel came with the screens PR (§6.2m).
+request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner approving a held suspend now). No screen in that PR: the sign action, the held requests and cancel came with the screens PR (§6.2m).
 
 | Action | Who | Server checks |
 | --- | --- | --- |
 | ask for a signing (`POST /api/clients/<id>/features/sign/`) | `features.sign` **and** a client reader, + step-up `features.sign` | the client's chosen package exists and its version is named (428 `version_required`, 409 `stale_version`, 409 `no_chosen_package`); a written reason; not an archived client (409); the set still valid against the catalog (400). Writes a `SigningRequest` with the step-up's time and session, queues `features.sign(<id>)` on the `sign` queue (the id only), answers 202 |
-| cancel a request that waits or is held (`POST /api/features/requests/<id>/cancel/`) | **Owner** + step-up `features.hold_cancel` | not decided yet (409 `not_cancellable`); takes the client's lock first, as the signer does, so a cancel and a signing never cross |
+| cancel a request that waits or is held (`POST /api/features/requests/<id>/cancel/`) | **Owner** + step-up `features.hold_cancel` | not decided yet (409 `not_cancellable`); takes the client's lock first, as the signer does, so a cancel and a signing never cross. A cancelled suspend or un-suspend is told to every Owner (in-app, email and Telegram: the client, who cancelled, when; never a reason; owner, 17 Dec 12:29) |
+| approve a held suspend now (`POST /api/clients/<id>/suspend/approve/`, body `{request, reason?}`; owner, 17 Dec) | **Owner** with `clients.suspend` and a client reader, **not the requester**, + step-up `features.suspend_approve` | 403 `owner_required`, `self_approval` (ids, never emails); 409 `not_approvable` unless the named request is the client's suspend in its hold, 409 `already_approved` once per hold. Takes the client's lock first (as the signer and a cancel do). Records the approver, the time, the step-up's time and a copy of the hold's seal on the request; audits `features.suspend_approved`; tells every Owner; queues the signer. **The signer re-checks it all** (design/signer.md §5) before signing early |
 | read requests and files (`GET /api/clients/<id>/features/requests/`, `…/files/`, `/api/features/requests/<id>/`) | `features.manage` or `features.sign`, **and** a client reader | never a file's bytes (decision 22) |
 | generate, show, retire a key; add the owner's old public key verify-only (`features_key`) | Owner host command, in the `signer` container | never an API. Prints public keys and fingerprints only |
 | put clients on hold (`features_hold --all` after a restore, or one slug) | Owner host command | no release yet (it needs 3h's health read) |
@@ -1013,12 +1112,19 @@ request). No screen in that PR: the sign action, the held requests and cancel ca
   renewals; the envelope is at most 65 536 bytes. Refusal codes are stable (`requester_lacks_permission`,
   `step_up_not_fresh`, `file_pending`, `suspended_mode_mismatch`, …).
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
-  rotation. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest
+  rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
+  suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest
   confirmed file, verified again (an `external` verify-only key covers files signed by the owner's old key), else none.
   The hold is `FEATURES_HOLD_MINUTES` (60; production refuses less than 60) from `hold_started_at`, which only the
   signer writes, with a MAC under a key derived from `SIGN_KEK` (`hold_seal`): `web` has no `SIGN_KEK`, so a hold
-  start it writes is not accepted and the hold starts again. No early release. A re-check that fails after the hold
-  refuses.
+  start it writes is not accepted and the hold starts again. No early release, except a suspend's: a second Owner's
+  approval (above), which the signer accepts only after re-checking, under its locks, that the request is a suspend in
+  the exact hold it sealed (the approval names that seal; a new hold clears it), that the approver is an active,
+  enrolled Owner holding `clients.suspend` and not the requester, that the approval came within `STEP_UP_SECONDS` of
+  the approver's step-up during this hold, and that the append-only audit log holds that step-up (`auth.step_up`,
+  purpose `features.suspend_approve`) and the approval (`features.suspend_approved`, this request, this hold's start).
+  An approval that fails is dropped with `features.hold_approval_refused` (critical alert) and the hold runs to its
+  end. A re-check that fails after the hold refuses.
 - **The key** (`features.SigningKey`): Ed25519, born in the signer (`features_key generate`), the 32-byte private key
   encrypted with AES-256-GCM under `SIGN_KEK` (12-byte nonce; AAD `features_signingkey|<row id>|features-signing-key`).
   States `active` (the only one used to sign), `next`, `retired`, `revoked`, `external` (verify-only, no private part).
@@ -1030,8 +1136,9 @@ request). No screen in that PR: the sign action, the held requests and cancel ca
   A leak test checks that the private key and `SIGN_KEK` appear in no output, log, audit entry, outbox row, Celery
   argument or result, exception or database column other than the encrypted one.
 - **Audit** (the signer writes `features.SignEvent` rows; `worker` chains them, as for `fleet.SshEvent`):
-  `features.sign_requested` and `features.sign_cancelled` (web), `features.file_signed`, `features.sign_refused` (with
-  the refusal code), `features.hold_started`, `features.client_hold_set`, `features.key_generated`,
+  `features.sign_requested`, `features.sign_cancelled` and `features.suspend_approved` (web), `features.file_signed`
+  (with `approver_id` when a suspend was signed early on an approval), `features.sign_refused` (with the refusal code),
+  `features.hold_approval_refused`, `features.hold_started`, `features.client_hold_set`, `features.key_generated`,
   `features.key_retired`, `features.key_external_added`. Ids, versions, key lists, fingerprints and the file's sha256;
   never a signature, a private key, a whole file or a reason's text. The hold notice (the critical alert
   `features.hold`, and the Owners' in-app notice and email) names the client, the change, the requester and the reason.
@@ -1071,8 +1178,10 @@ no route returns a file's bytes (decision 22). The UI only hides; the server dec
 | "Sign features file" | shown to holders of `features.sign` only, for a client not archived | §6.2l's sign route, step-up `features.sign` |
 | read the chosen set to sign (`GET /api/clients/<id>/features/sign/`) | `features.sign` **and** a client reader | the same answer as the Package tab's (the chosen set with its package, version and features, and also the reason it was chosen and `chosen_at`), so a holder of `features.sign` without `features.manage` sees what it signs and the version the request names. `ChosenPackage` may now be listed with `features.sign` (only here and in the sign route's 409 answer, which before this gave such a holder version 0) |
 | "Cancel" on a held request | shown to Owners only, after a confirm dialog | §6.2l's cancel route, step-up `features.hold_cancel` |
+| "Approve now" on a held suspend (the client's pending note; owner, 17 Dec) | shown to Owners who did not ask for it; the requester is told "Another Owner must approve it". A fresh code first, then a confirm | §6.2l's approve route, step-up `features.suspend_approve`; the client's suspension read says only `requested_by_me` and `approved`, never who asked |
 
-Two read-only fields on a request: `hold_ends_at` (while held: `hold_started_at` + `FEATURES_HOLD_MINUTES`) and
+Read-only fields on a request: `hold_ends_at` (while held: `hold_started_at` + its kind's length, 15 minutes for a
+suspend, else `FEATURES_HOLD_MINUTES`), `approved_by` and `approved_at` (a suspend's standing early approval) and
 `removed` (what the hold removes, as the signer told the Owners in its `features.hold_started` event). A file adds
 `package_name`. Never the hold's seal or the step-up session.
 
@@ -1138,7 +1247,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 | add a version (`POST …/<id>/versions/`) | `finance.manage` + step-up | the contract's version (428 `version_required`, 409 `stale_version`); a start strictly after the newest version's (409 `version_overlap`); not an ended contract (409 `contract_ended`) |
 | end a contract (`POST …/<id>/end/`) | `finance.manage` + step-up | the contract's version; a reason; once (409 `already_ended`); on or after the newest version's start (400 `ends_before_version`) |
 
-- `finance.record_payment` and `finance.revenue` are registered and **reserved** (F4, F8): no code uses them yet.
+- `finance.record_payment` and `finance.revenue` were registered here and reserved; F4 and F8 use them.
 - `finance.manage` is **dangerous**: a grant waits 24 h, losing it ends the holder's sessions, and every write needs a
   fresh step-up (single use, spent only on a write that would happen). A refusal (403) is audited as refused.
 - **Append-only.** Versions and commission terms are never updated or deleted (model, queryset and database triggers);
@@ -1180,7 +1289,8 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **Audit** (never an amount or a count from a report): `finance.monthly_report_accepted` (client, server, report id,
   period, version, the version it supersedes, `payload_sha256`, check, late), `finance.monthly_report_refused` (server,
   period, the refusal code), `finance.report_key_presented` (server, fingerprint, rotation),
-  `finance.report_key_trusted` (server, fingerprint, the retired fingerprints), `finance.report_key_retired`,
+  `finance.report_key_trusted` (server, fingerprint, the retired fingerprints; GAP 4c: actor system, reason
+  `prepare_pinned` and the prepare id when the server's own "Prepare server" pinned the key), `finance.report_key_retired`,
   `finance.report_key_revoked` (server, fingerprint, the number of reports marked).
 - **F1's write views** check `finance.manage` before reading the request or looking a contract up: a caller without
   it gets 403 (audited as refused), never a 400 or a 404 that would say whether a contract exists.
@@ -1200,7 +1310,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 - **No float** in the cost history or in `finance` (guard tests); one rounding per month row, `ROUND_HALF_UP`.
 - **Audit**: the cost endpoint keeps `servers.cost_updated` (field names only); the computation records
   `finance.cost_months_computed` (the month and the number of rows, never an amount).
-- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4).
+- `FxRate` exists as an empty table only: no route, no screen, no code writes it (FQ4). PR F8 (§6.2za) builds the entry.
 
 ### 6.2d Clients and servers linked to releases (phase 2 PR 2d)
 
@@ -1272,6 +1382,21 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   a detail name the audit catalog refuses). Never deleted; the system stages `converted` and `lost` renamed and
   recoloured only (409 `system_stage`); one active open stage and one active lost reason always remain; every edit and
   the reorder name versions (428, 409 `stale_version`); the server makes every slug; the colour is a closed list.
+
+- **The conversion to a client** (PR C6, design/crm.md §3): `POST /api/crm/prospects/<id>/convert/` needs
+  `crm.manage` at a scope covering the prospect AND `clients.manage` (403 without either, before the body is read,
+  and again on the locked actor row). No step-up (CQ6: the typed slug is the confirmation); no undo (CQ5). One
+  transaction in the lock order (actor, prospect, then fleet's `Client` through `fleet.services.create_client` and
+  `add_contact`, so every fleet rule, its audit events and the registry sync apply as for a client made by hand),
+  inside `audit.batch()`. The prospect's version (428, 409 `stale_version`), then 409 `already_converted` (with the
+  client's id only for a caller holding a client reader permission), `prospect_erased`, `prospect_lost` (recorded as
+  refused); fleet's 409 `slug_taken` writes nothing. Twice is refused by the row lock and the version, and by the
+  database (the unique `converted_client`; the check: client, time and person set exactly on `converted`). Audited as
+  `crm.prospect_converted` (`client_id`, `contact_copied`, `from_stage`). The copied contact is plain, as every
+  `ClientContact` is today (§2.6 of the note). A converted prospect names and links its client (`converted_client`,
+  `converted_client_name` on the sheet) only to a caller who may see clients. `GET
+  /api/crm/prospects/by-client/<client id>/` ("Sales history", CRM readers) answers the prospect through `for_user`,
+  404 when there is none or it is not the caller's to see.
 
 ### 6.2t As built in phase 4 PR C2 (crm: activities, notes, follow-ups, backend only)
 
@@ -1474,6 +1599,82 @@ table `finance_proposaldismissal` (finance migration 0013).
   import-linter contract forbids any import chain, direct or indirect, from `finance` to `features.suspension`,
   `features.signer` and the features code that drives them (tested against the real import graph). An Owner who
   agrees uses the client's Suspend action (PR 3i) with `clients.suspend`, a reason and a step-up.
+
+### 6.2za As built in PR F8 (finance: the revenue dashboard and the monthly exchange rates; design/finance.md §6, §1.7)
+
+No new env key. `finance.revenue` is no longer reserved. New step-up purpose `finance.fx`; finance migration 0014 makes
+`finance_fxrate` append-only (triggers on UPDATE, DELETE, TRUNCATE).
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| the revenue dashboard (`GET /api/finance/revenue/`) | `finance.revenue` **and** `clients.business_metrics` (403 without either, before anything is read) | the cost, margin and per-provider values, and the unassigned row, only with `servers.costs` too **and** the cost API's rule (`cost_scope`: `servers.costs` alone, with no server read permission, reads no server's cost): without them the answer has **no such field** (not hidden in the browser; margin minus revenue would give the cost) and no cost or rate is read |
+| list the rates (`GET /api/finance/fx-rates/`, `?month=YYYY-MM`) | `finance.view` or `finance.manage`, through `for_user` | — |
+| enter a month's rate (`POST /api/finance/fx-rates/`) | `finance.manage` + step-up `finance.fx` | checked first (403, audited); closed input; the rate a decimal **string** (a JSON number is a 400), above zero, at most 10 significant digits and 10 decimals (400 `invalid_rate`); a month up to the current one (400 `month_in_future`); two different ISO codes (400 `same_currency`, `invalid_currency`); the rate it replaces (428 `version_required` without `replaces`, 409 `stale_version` when another rate is newest) |
+
+- **Read-only numbers.** Revenue is issued invoices minus credit notes, each by the month it was issued; void invoices
+  and their credit notes are left out; payments never change it. Sums run in the database on integer minor units.
+- **Append-only rates.** A change is a new row; the newest of a (month, from, to) wins; the model, its queryset and the
+  triggers refuse an update or a delete.
+- **Audit**: `finance.fx_rate_set` (the rate's id, the id it replaced, the month and the two currencies; **never the
+  rate**). Reading the dashboard is not audited.
+- **Nothing leaves the page** (decision 22): no export, copy or print; the charts are drawn in the page.
+
+### 6.2zb As built in GAP 11b (the first gated deploy of a fresh server; design/first-gated-deploy.md)
+
+A release that gates modules needs a confirmed features file, and only a server that runs a release can confirm one.
+So the **first** deploy of a **fresh** server may ship the client's signed file, which the ssh-worker installs right
+after the deploy, in the same job. No new permission. One new step-up purpose: **`deploy.first_gated`**.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| "First deploy with features file" (`POST /api/clients/<id>/deployments/` with `first_gated_file` and `confirm`) | **an Owner only** (`owner_required` otherwise), with the client's deploy permission and a client and server reader, one server, the client's slug typed, + step-up `deploy.first_gated` (in place of `deploy.request`) | every pre-check of a first deploy, the features row replaced by: the release gates a module (`first_gated_not_needed` otherwise); the server is fresh (provisioned, no installed release, no `release` key at all in its agent's last report, no deployment of it ever ran, no delivery to it ever reached the installer; `not_fresh`) and the file is the client's shippable one (its newest, `signed` or `delivered`, not a rotation's pair, no `suspended_mode`, signed by the active key, 10 or more days left; `first_gated_file_not_shippable`). Checked again at confirm, at run and in the ssh-worker's claim, against the same file id (the deployment keeps it: write-once, a database trigger; only on a `first` deployment, a check constraint) |
+| the dry-run | the ssh-worker | the server's own word: a result line with `dry_run: true`, `exit_code: 0` and `fresh: true`, strict JSON values (Platform PR 197). A missing or non-boolean `fresh` is not fresh: `dry_run_failed` / `not_fresh`. `previous` is never a signal |
+| the install | the ssh-worker, right after the run ended `deployed` | one `first_deploy` delivery of the stored file, linked to the deployment; it is the one delivery the busy rule and the "no release" rule let through. No second person's action: the Owner's step-up covered both |
+
+- **No delivery to a server with no release.** A person's delivery and the tick's are refused before SSH
+  (`server_has_no_release`): the platform's installer verifies inside the running image, so it would refuse the file
+  and could fail the very file the first gated deploy must ship.
+- **Audit**: `deployment.first_gated_requested` (the job, server, tag, file id, version and sha256) and
+  `deployment.first_gated_finished` (the same, the delivery id, its state and result, the file's state). Never a
+  token, the file's bytes or its signature.
+- **Alert** (critical, Telegram): `deployment.first_gated_features_failed` when the install did not confirm (refused,
+  lost, a mismatch): "deployed, gated modules OFF". The deployment still verifies normally; the Owner delivers the file
+  again (`features.deliver`), which works now that the server runs a release.
+- A `live` client is still refused `live_gate_closed`: the fresh client deploys while `uat`.
+
+### 6.2zc As built in GAP 8b (a client's rebuild under the same version, accepted by an Owner)
+
+The platform's build-client may re-publish a release's `release.json` with ONE client's frontend and dashboard digests
+changed (INBOX_CP "Platform → CP 00:58"; agreed "CP → Platform 01:05"). The mirror keeps the version tag immutable and
+copies the new images under `<version>-r<N>` (§4.3); the client's servers keep the old digests until an Owner accepts.
+No new permission. One new step-up purpose: **`releases.accept_rebuild`**. Migration `releases 0005`: `ReleaseRebuild`.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list a release's client rebuilds (`GET /api/releases/<id>/rebuilds/`) | `releases.view` or `releases.manage` | through `for_user`; the slug, derived tag, old and new digests and state, never the pair |
+| accept a pending rebuild (`POST /api/releases/<id>/rebuilds/<rebuild>/accept/`, with `version`) | **an Owner only** (`owner_required`), + step-up `releases.accept_rebuild` | under the client's, the release's and the rebuild's locks: the version (`stale_version`); not `superseded` or `already_accepted`; the release not withdrawn or alerted; no mirror run under way (`mirror_running`); the release's pair still the one it replaced (`release_changed`); its pair verifies NOW with the pinned key and is still that one-client change (`not_verified`); no active deploy job of the client for the release (`deploy_in_progress`). Every refusal is audited |
+
+- **What a deploy sends.** One stored pair per release (`Release.release_json`), the one `remote.services` frames: the
+  old pair until acceptance, the rebuild's verified pair after. The two differ only in the rebuilt client's entry, so
+  every other client's deploys pull the same digests either way. The pending pair waits on the `ReleaseRebuild` row.
+- **Delivery to servers already on the version** (platform PR #205, DEPLOY_SCRIPT.md "Same version, new signed
+  images"): accept, then deploy vX to its servers again. The `same_version` pre-check lets it through only while the
+  client has an accepted rebuild newer than the start of the server's last deploy of vX that delivered images
+  (`deployed` or `updated_images`, then verified or degraded). Its dry-run must end 0 with a non-empty
+  `changed_services`, else `dry_run_failed`: `rebuild_images_unchanged` (`[]`) or `deploy_script_too_old` (none). A run's
+  `updated_images` verifies like any deploy and is the delivery; `unchanged` is `rebuild_not_delivered` (a warning:
+  "this server's deploy.sh is too old to pick up rebuilt images; re-run the v1.3.0 setup"); exit 11 at
+  `same_version_check` changed nothing; `rolled_back` (20) restored the old images and is never retried.
+- **Audit**: `releases.client_rebuild_mirrored`, `releases.client_rebuild_accepted` (the slug, N, the derived tag, the
+  old and new sha256 and digests), `releases.client_rebuild_superseded`. Never the pair's bytes.
+- **Alert** (warning, Owners only, never Telegram): `release.client_rebuild_pending`, "Client <slug>'s images were
+  rebuilt: accept, then deploy vX to its servers again", resolved by the acceptance or when superseded.
+- **One more client changed on top of a pending rebuild** (one client changed against the pending rebuild's file):
+  refused as `rebuild_pending_blocks`, a WARNING (`release.mirror_refused`, cause `rebuild_pending_blocks`), never the
+  integrity refusal. The release stays `mirrored` with its pair, so every client's deploys of it go on; the newer file
+  is not mirrored until an Owner accepts the pending rebuild (or the platform supersedes it), and the next run then
+  mirrors it as usual and resolves the warning. Two clients changed with no pending rebuild stay critical (#101's
+  rule). *Built pending the Supervisor's confirmation.*
 
 ### 6.3 Default roles at first install (4)
 

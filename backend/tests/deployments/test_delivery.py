@@ -23,12 +23,17 @@ from rbac.models import RolePermission
 from remote import feature_jobs, transport
 from tests.rbac import conftest as rbac_conftest
 
-from .conftest import add_key, events, make_client, ready_server, sign_in
+from .conftest import add_key, events, make_client, make_release, ready_server, sign_in
 
 commit_per_request = rbac_conftest.commit_per_request  # a fixture: on_commit callbacks run at each request's end
 PERMS = {"features.sign": "all", "clients.view": "all", "servers.view": "all"}
 CONTENT = b'{\n  "format": "edtech-features/1",\n  "payload": "test-only-payload",\n  "signature": "test-only"\n}\n'
 D = FeatureDelivery.State
+
+
+def running_server(**fields):
+    """A ready server that runs a release: a delivery needs one (``server_has_no_release``, GAP 11b)."""
+    return ready_server(**{"installed_release": make_release(), "installed_recorded_at": timezone.now(), **fields})
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +48,7 @@ def queued(monkeypatch):
 def place(db, request):
     request.getfixturevalue("ssh_kek")
     client = make_client(slug="client-a", domain="client-a.example.com")
-    server = ready_server(client=client)
+    server = running_server(client=client)
     add_key(server)
     return client, server
 
@@ -224,7 +229,7 @@ def test_the_pre_checks_refuse_before_anything_is_created(place, person, clock, 
 
 def test_a_server_without_a_key_is_refused(person, clock, fake, db, ssh_kek):
     client = make_client(slug="client-b", domain="client-b.example.com")
-    ready_server(client=client)  # no key added
+    running_server(client=client)  # no key added
     response = deliver(person, clock, make_file(client))
     assert response.status_code == 409 and response.json()["code"] == "no_ssh_key"
 
@@ -536,7 +541,9 @@ def test_the_deliveries_answer(place, person, clock, fake):
     file = make_file(client)
     answer = person.get(f"/api/clients/{client.pk}/features/deliveries/").json()
     assert answer["confirmed"]["days_left"] == 12 and answer["results"] == []
-    assert answer["servers"] == [{"id": str(server.pk), "label": server.label, "status": "ready", "reported": None}]
+    assert answer["servers"] == [
+        {"id": str(server.pk), "label": server.label, "status": "ready", "reported": None, "on_mac_key": False}
+    ]
     run(fake, _queued(place, person, clock, file), [], exit_status=126)
     report(server, version=1_700_000_000, state="valid", expires_at="2099-01-01T00:00:00Z")
     answer = person.get(f"/api/clients/{client.pk}/features/deliveries/").json()
@@ -683,7 +690,7 @@ def test_every_path_locks_the_client_then_the_file_then_the_delivery(place, fake
 
 def _two_servers(place):
     client, first = place
-    second = ready_server(client=client, label="second-server")
+    second = running_server(client=client, label="second-server")
     add_key(second)
     return client, first, second
 

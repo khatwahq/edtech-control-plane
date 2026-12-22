@@ -1,9 +1,15 @@
-"""``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap`` and ``install_features``
-(ARCHITECTURE.md §4, design/phase-3.md §2, §3.6). Runs only in the ssh-worker, the one process with ``SSH_KEK``;
-anywhere else every call is refused before it reads a key.
+"""``remote``: the panel's whole SSH surface, exactly ``deploy``, ``dry_run``, ``bootstrap``, ``install_features``,
+``rotate_features`` (GAP 7), the four steps of "prepare a new server", ``prepare_scan``, ``prepare_baseline``
+(GAP 4b), ``prepare`` and ``prepare_close`` (GAP 4, docs/design/prepare-server.md), and the two panel-endpoints verbs,
+``endpoints_show`` and ``endpoints_update`` (GAP 15, deployments.endpoints) (ARCHITECTURE.md §4, design/phase-3.md §2,
+§3.6). Runs only in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is refused before it
+reads a key.
 
 Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
-else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin). No
+else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin;
+``rotate_features`` reads a ``MacRotation`` row's bytes and its paired file's, and sends both on one stdin).
+``deploy`` and ``dry_run`` send deploy.sh's P10 frame (:func:`_frame`): the token line, then the ``release.json`` and
+its signature that the mirror stored on the ``Release`` row, length-prefixed; never logged. No
 function takes a command, a host or a version string: the version is the ``Release`` row's tag, the address
 and the host-key pin are read from the ``Server`` row **at connect time** (review note 14), and the command is built
 by ``remote.actions`` from an enum and checked values, then checked again against the dispatcher's own pattern.
@@ -35,26 +41,44 @@ as ``lost`` (the deploy engine maps it to ``unknown`` and the reconcile flow, WO
 
 from __future__ import annotations
 
+import hashlib
+import io
 import ipaddress
 import logging
+import tarfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
-from features.models import FeatureFile
+from deployments.models import EndpointsJob, ServerPrepareFile
+from features.models import FeatureFile, MacRotation
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
-from releases.models import Release
+from releases import services as releases
+from releases.models import MAX_RELEASE_JSON, Release
+from releases.models import MAX_RELEASE_SIG as MAX_SIG
 from vault import services as vault
 
 from . import actions, transport
 from .actions import BootstrapMode, RemoteAction
 
-__all__ = ["bootstrap", "deploy", "dry_run", "install_features"]
+__all__ = [
+    "bootstrap",
+    "deploy",
+    "dry_run",
+    "endpoints_show",
+    "endpoints_update",
+    "install_features",
+    "prepare",
+    "prepare_baseline",
+    "prepare_close",
+    "prepare_scan",
+    "rotate_features",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +88,14 @@ TIMEOUTS = {
     RemoteAction.DRY_RUN: 5 * 60,
     RemoteAction.BOOTSTRAP: 25 * 60,
     RemoteAction.INSTALL_FEATURES: 2 * 60,
+    RemoteAction.FEATURES_ROTATE: 3 * 60,  # the installer reads stdin for up to 120 s, then verifies in a container
+    RemoteAction.PREPARE_SCAN: 30,
+    RemoteAction.PREPARE_BASELINE: 20 * 60,  # apt on a fresh VPS: the platform asks for at least 15 minutes
+    RemoteAction.PREPARE: 15 * 60,
+    RemoteAction.PREPARE_CLOSE: 2 * 60,
+    # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
+    RemoteAction.ENDPOINTS_SHOW: 60,
+    RemoteAction.ENDPOINTS_UPDATE: 5 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -168,29 +200,62 @@ def _target(server_id, action: str, kind: str, *, states, mode: str | None = Non
     return target
 
 
-def _release_version(release_id) -> str:
+@dataclass(frozen=True)
+class _Release:
+    version: str
+    release_json: bytes | None = field(default=None, repr=False)
+    signature: bytes | None = field(default=None, repr=False)
+
+
+def _release(release_id) -> _Release:
+    """The release's tag (checked) and the ``release.json`` pair the mirror stored for it (P10), re-read here."""
+    fields = ("tag", "withdrawn", "integrity_alert", "release_json", "release_json_sig", "release_json_sha256")
     # guard: unscoped-ok: the ssh-worker re-reads the release it was asked to deploy (a system action)
-    release = Release.objects.filter(pk=release_id).first()
+    release = Release.objects.filter(pk=release_id).values(*fields).first()
     if release is None:
         raise RemoteRefused("release_not_found")
-    if release.withdrawn or release.integrity_alert:
+    if release["withdrawn"] or release["integrity_alert"]:
         raise RemoteRefused("release_not_deployable")
     try:
-        return actions.check_version(release.tag)
+        version = actions.check_version(release["tag"])
     except actions.InvalidArgument:
         raise RemoteRefused("invalid_version") from None
+    body = None if release["release_json"] is None else bytes(release["release_json"])
+    signature = None if release["release_json_sig"] is None else bytes(release["release_json_sig"])
+    if signature is None:
+        return _Release(version)  # an unsigned release (or none stored yet): the token line only, as before P10
+    if body is None or hashlib.sha256(body).hexdigest() not in (release["release_json_sha256"],):
+        raise RemoteRefused("release_json_mismatch")  # the row was written outside the mirror: never sent
+    return _Release(version, body, signature)
 
 
-def _stdin_password(password) -> bytes:
-    """The per-deploy registry password: printable ASCII, no space or newline, 16 to 256 bytes; sent with one newline
-    on stdin (deploy.sh reads one line) and kept nowhere."""
+def _token(password) -> bytes:
+    """The per-deploy registry password: printable ASCII, no space or newline, 16 to 256 bytes; it is the frame's
+    token line and is kept nowhere."""
     if (
         not isinstance(password, bytes)
         or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX
         or not all(0x21 <= byte <= 0x7E for byte in password)
     ):
         raise RemoteRefused("invalid_password")
-    return password + b"\n"
+    return password
+
+
+def _frame(token: bytes, release_json: bytes | None, signature: bytes | None) -> bytes:
+    """deploy.sh's stdin, byte for byte (platform docs/DEPLOY_SCRIPT.md "Stdin"; P10):
+
+    ``<token>\\n<L>\\n<release.json><S>\\n<release.json.sig>``, L and S the byte lengths in decimal ASCII, then stdin is
+    closed (the transport does). Nothing else: no blank line before the token, no ``\\r``, no separator after either
+    part (release.json's own final newline is one of its L bytes). Without a signature it is the token line alone,
+    as before P10. ``token`` may be empty (a dry-run: its token line is never used). Never logged."""
+    if b"\n" in token or b"\r" in token:
+        raise RemoteRefused("invalid_password")
+    if signature is None:
+        return token + b"\n"
+    if release_json is None or not 0 < len(release_json) <= MAX_RELEASE_JSON or not 0 < len(signature) <= MAX_SIG:
+        raise RemoteRefused("release_json_mismatch")
+    length, size = str(len(release_json)).encode("ascii"), str(len(signature)).encode("ascii")
+    return b"".join((token, b"\n", length, b"\n", release_json, size, b"\n", signature))
 
 
 # --- one connection --------------------------------------------------------------------------------------------------
@@ -238,19 +303,21 @@ def _record_command(server_id, action: str, version: str, *, outcome=audit.SUCCE
         fleet.ssh_event("remote.command_run", actor=audit.SYSTEM, server_id=server_id, outcome=outcome, details=details)
 
 
-def _dispatch(server_id, release_id, action: str, stdin: bytes | None, password=None) -> transport.Outcome:
+def _dispatch(server_id, release_id, action: str, password=None) -> transport.Outcome:
     version = ""
     try:
         _require_ssh_worker()
-        if action == RemoteAction.DEPLOY:
-            stdin = _stdin_password(password)
-        version = _release_version(release_id)
+        token = _token(password) if action == RemoteAction.DEPLOY else b""
+        release = _release(release_id)
+        version = release.version
+        if action == RemoteAction.DRY_RUN and release.signature is None:
+            stdin = b""  # nothing to verify: stdin closed at once, as before P10
+        else:
+            stdin = _frame(token, release.release_json, release.signature)
         builder = actions.deploy_command if action == RemoteAction.DEPLOY else actions.dry_run_command
         command = builder(version)
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
-        result = _connect_and_run(
-            target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin or b""
-        )
+        result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
     except RemoteRefused as exc:
         _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
         raise
@@ -260,18 +327,21 @@ def _dispatch(server_id, release_id, action: str, stdin: bytes | None, password=
     return result
 
 
-# --- the surface: exactly these four -------------------------------------------------------------------------------
+# --- the surface: exactly these ten ---------------------------------------------------------------------------------
 
 
 def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
-    """``ssh edtech-ops@<server> deploy <release tag>``, the registry password on stdin, then stdin closed."""
-    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, None, registry_password)
+    """``ssh edtech-ops@<server> deploy <release tag>``; on stdin the frame (:func:`_frame`): the registry password as
+    the token line, then the release's stored ``release.json`` and signature (none for an unsigned release), then
+    stdin closed."""
+    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, registry_password)
 
 
 def dry_run(server_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
-    """``ssh edtech-ops@<server> deploy <release tag> --dry-run``, stdin closed. After an exit 0 with a server's new
-    (rotated) key, the key it replaced is destroyed."""
-    return _dispatch(server_id, release_id, RemoteAction.DRY_RUN, b"")
+    """``ssh edtech-ops@<server> deploy <release tag> --dry-run``; on stdin the same frame with an EMPTY token line (a
+    dry-run never pulls), so a server with the release key pinned verifies it; stdin closed at once for an unsigned
+    release. After an exit 0 with a server's new (rotated) key, the key it replaced is destroyed."""
+    return _dispatch(server_id, release_id, RemoteAction.DRY_RUN)
 
 
 def _features_file(file_id, server_client_id) -> tuple[bytes, str]:
@@ -301,6 +371,49 @@ def install_features(server_id: uuid.UUID, file_id: uuid.UUID) -> transport.Outc
         # guard: unscoped-ok: the server's client, to check the file belongs to it
         client_id = Server.objects.filter(pk=server_id).values_list("client_id", flat=True).first()
         stdin, version = _features_file(file_id, client_id)
+        result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
+    except RemoteRefused as exc:
+        _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, version, result=result)
+    return result
+
+
+def _rotation_pair(rotation_id, file_id, server_client_id) -> tuple[bytes, str]:
+    """GAP 7: the stdin of ``features rotate`` (``actions.rotation_stdin``) and the paired file's version: the Mac
+    rotation's bytes and its paired file's, both of the server's own client, the file being that rotation's pair."""
+    # guard: unscoped-ok: the ssh-worker re-reads the rotation it was asked to deliver (a system action)
+    rotation = MacRotation.objects.filter(pk=rotation_id).values("client_id", "request_id", "content").first()
+    # guard: unscoped-ok: the ssh-worker re-reads the paired file it was asked to deliver (a system action)
+    row = FeatureFile.objects.filter(pk=file_id).values("client_id", "request_id", "content", "version").first()
+    if rotation is None or row is None:
+        raise RemoteRefused("file_not_found")
+    owners = {rotation["client_id"], row["client_id"]}
+    if server_client_id is None or owners != {server_client_id}:
+        raise RemoteRefused("file_not_for_server")
+    if rotation["request_id"] != row["request_id"]:
+        raise RemoteRefused("file_not_the_pair")
+    try:
+        return actions.rotation_stdin(bytes(rotation["content"]), bytes(row["content"])), str(row["version"])
+    except actions.InvalidArgument as exc:
+        if exc.what == "rotation framing":
+            raise RemoteRefused("rotation_framing") from None
+        raise RemoteRefused("file_too_large") from None
+
+
+def rotate_features(server_id: uuid.UUID, rotation_id: uuid.UUID, file_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> features rotate`` (GAP 7; platform FEATURES_INSTALL.md "Key rotation"): on stdin the
+    Mac-signed rotation file and then its paired features file, verbatim, then stdin closed. The command is the literal:
+    no argument. Both must be the server's own client's, the file the rotation's pair. The same channel checks as every
+    call; one ``remote.command_run`` event (never stdin or output)."""
+    action, version = RemoteAction.FEATURES_ROTATE, ""
+    try:
+        _require_ssh_worker()
+        command = actions.features_rotate_command()
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        # guard: unscoped-ok: the server's client, to check the rotation and the file belong to it
+        client_id = Server.objects.filter(pk=server_id).values_list("client_id", flat=True).first()
+        stdin, version = _rotation_pair(rotation_id, file_id, client_id)
         result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
     except RemoteRefused as exc:
         _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
@@ -397,3 +510,232 @@ def _destroy_if_refused(target: _Target) -> bool:
         logger.warning("bootstrap key of server %s still accepted after the step; kept", target.server_id)
         return False
     return fleet.destroy_ssh_key(target.credential.pk, reason="bootstrap_done")
+
+
+# --- GAP 4: prepare a new server (docs/design/prepare-server.md) ------------------------------------------------------
+
+PREPARE_STATES = (Server.Status.PLANNED, Server.Status.PROVISIONED)
+
+
+def _prepare_event(server_id, prepare_id, step: str, *, result=None, refusal: str = "", root: bool = False) -> None:
+    """``remote.prepare_run``: one per session (or refusal). Every root session is told to all Owners."""
+    details = {"prepare_id": str(prepare_id), "step": step}
+    if result is not None:
+        details.update(exit_status=result.exit_status, lost=result.lost, duration_ms=result.duration_ms)
+    if refusal:
+        details["refusal"] = refusal
+    owners = None
+    if root:
+        status = f"refused ({refusal})" if refusal else (
+            "lost (no exit status)" if result is None or result.lost else f"exit {result.exit_status}"
+        )  # fmt: skip
+        owners = (
+            f"Server prepare: root step '{step}' {status}",
+            f"The panel used a server's one-time provisioning key as root for the prepare step '{step}': {status}. "
+            "Every use of that key is told to all Owners.",
+        )
+    with transaction.atomic():
+        fleet.ssh_event(
+            "remote.prepare_run", actor=audit.SYSTEM, server_id=server_id,
+            outcome=audit.REFUSED if refusal else audit.SUCCESS, details=details, owners=owners,
+        )  # fmt: skip
+
+
+def prepare_scan(server_id: uuid.UUID, prepare_id: uuid.UUID) -> str:
+    """The SHA256 fingerprint of the Ed25519 host key the server presents now: nothing is pinned for this one look, no
+    login is tried and nothing runs (``transport.scan_host_key``). The caller compares it with the pin and shows it to
+    the Owner. ``RemoteRefused`` when the server is not one that may be prepared or presented no key."""
+    step = RemoteAction.PREPARE_SCAN
+    try:
+        _require_ssh_worker()
+        with transaction.atomic():
+            # guard: unscoped-ok: the ssh-worker re-reads the server it was asked to reach (a system action)
+            server = Server.objects.filter(pk=server_id).first()
+            if server is None:
+                raise RemoteRefused("server_not_found")
+            if server.archived_at is not None or server.status not in PREPARE_STATES:
+                raise RemoteRefused("server_state")
+            if not server.address or not _public(server.address):
+                raise RemoteRefused("address_not_public")
+            address = server.address
+        try:
+            presented = transport.scan_host_key(address=address, port=SSH_PORT)
+        except transport.ConnectFailed as exc:
+            raise RemoteRefused(exc.reason) from None
+    except RemoteRefused as exc:
+        _prepare_event(server_id, prepare_id, step, refusal=exc.code)
+        raise
+    _prepare_event(server_id, prepare_id, step)
+    return presented
+
+
+def _prepare_files(prepare_id, release_id) -> dict[str, bytes]:
+    """The stored scripts, checked again here against the release's stored, verified release.json."""
+    # guard: unscoped-ok: the ssh-worker re-reads the release of the prepare it was asked to run (a system action)
+    release = Release.objects.filter(pk=release_id).first()
+    if release is None:
+        raise RemoteRefused("release_not_deployable")
+    try:
+        listing = releases.listed_server_scripts(release)
+        # guard: unscoped-ok: the files of the prepare it was asked to run
+        rows = ServerPrepareFile.objects.filter(prepare_id=prepare_id).values_list("name", "content")
+        files = {name: bytes(content) for name, content in rows}
+        releases.check_server_scripts(listing, files)
+    except releases.ScriptsRefused as exc:
+        raise RemoteRefused(exc.code) from None
+    return files
+
+
+def _tar(files: dict[str, bytes], pubkey: str) -> bytes:
+    """The stdin of the prepare command: a plain tar (no compression, fixed owner, mode and time) of the scripts, the
+    edtech-ops public key line and the panel's ``SHA256SUMS`` of all of them (checked on the server too)."""
+    members = dict(files)
+    members[actions.PREPARE_PUBKEY] = (pubkey.strip() + "\n").encode("ascii")
+    sums = "".join(f"{hashlib.sha256(members[name]).hexdigest()}  {name}\n" for name in sorted(members))
+    members[actions.PREPARE_SUMS] = sums.encode("ascii")
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name in sorted(members):
+            info = tarfile.TarInfo(actions.check_script_name(name) if name not in actions.RESERVED_NAMES else name)
+            info.size, info.mode, info.mtime, info.uid, info.gid = len(members[name]), 0o600, 0, 0, 0
+            info.uname = info.gname = "root"
+            archive.addfile(info, io.BytesIO(members[name]))
+    return buffer.getvalue()
+
+
+def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.Outcome:
+    """One root session of a prepare with the server's one-time provisioning key and the tar of the release's checked
+    scripts on stdin: ``step`` picks the one fixed command (the baseline's literal, or the setup's with the checked slug
+    and ``--from``). Refused before any connection when anything is out of place: the server, its pin and hold, the key
+    (and its 24 h), the edtech-ops key to install, ``REMOTE_PREPARE_FROM``, the release and every file's sha256."""
+    try:
+        _require_ssh_worker()
+        files = _prepare_files(prepare_id, release_id)
+        target = _target(
+            server_id, step, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES, mode=BootstrapMode.RUN
+        )
+        ops_key = fleet.active_ssh_key(server_id, ServerCredential.Kind.SSH_EDTECH_OPS)
+        if ops_key is None:
+            raise RemoteRefused("no_key")
+        try:
+            if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
+                command = actions.prepare_baseline_command()
+            else:
+                command = actions.prepare_command(target.slug, str(getattr(settings, "REMOTE_PREPARE_FROM", "") or ""))
+            stdin = actions.check_prepare_stdin(_tar(files, ops_key.public_key))
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=stdin)
+    except RemoteRefused as exc:
+        _prepare_event(server_id, prepare_id, step, refusal=exc.code, root=True)
+        raise
+    _prepare_event(server_id, prepare_id, step, result=result, root=True)
+    return result
+
+
+def prepare_baseline(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """GAP 4b, before the setup: ``ssh root@<server> <the baseline command>`` (``actions.prepare_baseline_command``:
+    ``server-baseline.sh --swap 4``, no value from anyone) with the tar of the checked scripts on stdin. The baseline's
+    output comes back, its JSON result line last (platform EDTECH_OPS.md "Baseline before setup")."""
+    return _prepare_session(RemoteAction.PREPARE_BASELINE, server_id, prepare_id, release_id)
+
+
+def prepare(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """``ssh root@<server> <the prepare command>`` with the server's one-time provisioning key, the tar of the release's
+    checked scripts on stdin (``actions.prepare_command``): the setup's output comes back, its JSON result line last."""
+    return _prepare_session(RemoteAction.PREPARE, server_id, prepare_id, release_id)
+
+
+def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:
+    """The last step: as root with the provisioning key itself, remove every line holding that key from root's
+    ``authorized_keys`` (``actions.prepare_close_command``), then check that root now REFUSES the key, and only then
+    destroy it ("close first, destroy second", WORKFLOWS.md §4). True when the key was refused and destroyed. A login
+    already refused (the Owner removed the line by hand) counts as removed."""
+    step = RemoteAction.PREPARE_CLOSE
+    result = None
+    try:
+        _require_ssh_worker()
+        target = _target(
+            server_id, step, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES, mode=BootstrapMode.CLOSE
+        )
+        try:
+            command = actions.prepare_close_command(target.credential.public_key)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what}") from None
+        try:
+            result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=b"")
+        except RemoteRefused as exc:
+            if exc.code not in ("auth_refused",):
+                raise
+    except RemoteRefused as exc:
+        _prepare_event(server_id, prepare_id, step, refusal=exc.code, root=True)
+        return False
+    _prepare_event(server_id, prepare_id, step, result=result, root=True)
+    if result is not None and result.exit_status != 0:
+        return False
+    return _destroy_if_refused(target)
+
+
+# --- GAP 15: the panel endpoints a server holds (deployments.endpoints) ------------------------------------------
+
+
+def _panel_endpoints() -> tuple[str, str]:
+    """The panel's own values (``fleet.endpoints.configured``), checked by the platform's rules: never a value typed by
+    a person. ``RemoteRefused`` (``not_configured``, ``invalid_registry_host``, ``invalid_hooks_base_url``)
+    otherwise."""
+    code = fleet.endpoint_rules.problem()
+    if code:
+        raise RemoteRefused(code)
+    return fleet.endpoint_rules.configured()
+
+
+def _endpoints(server_id, action: str, command: str, stdin: bytes) -> transport.Outcome:
+    target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+    return _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
+
+
+def endpoints_show(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> panel-endpoints show``, stdin closed at once: the server prints its current values as
+    its result line and changes nothing. ``job_id`` names the panel's record of the look (checked to be this
+    server's)."""
+    action = RemoteAction.ENDPOINTS_SHOW
+    try:
+        _require_ssh_worker()
+        _endpoints_job(job_id, server_id, EndpointsJob.Action.SHOW)
+        result = _endpoints(server_id, action, actions.endpoints_show_command(), b"")
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result
+
+
+def _endpoints_job(job_id, server_id, kind: str) -> EndpointsJob:
+    # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
+    row = EndpointsJob.objects.filter(pk=job_id).first()
+    if row is None or row.server_id != server_id or row.action != kind:
+        raise RemoteRefused("job_not_found")
+    return row
+
+
+def endpoints_update(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> panel-endpoints set`` with ONE line on stdin (``actions.endpoints_stdin``): the panel's
+    own registry host and hooks base URL, read from its settings here and checked again, and refused
+    (``values_changed``) unless they are still exactly the ones the Owner confirmed on the job."""
+    action = RemoteAction.ENDPOINTS_UPDATE
+    try:
+        _require_ssh_worker()
+        row = _endpoints_job(job_id, server_id, EndpointsJob.Action.SET)
+        registry, hooks = _panel_endpoints()
+        if (row.registry_host, row.hooks_base_url) != (registry, hooks):
+            raise RemoteRefused("values_changed")
+        try:
+            stdin = actions.endpoints_stdin(registry, hooks)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _endpoints(server_id, action, actions.endpoints_update_command(), stdin)
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result

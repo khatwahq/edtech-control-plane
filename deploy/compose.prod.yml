@@ -54,6 +54,13 @@ x-backend-env: &backend_env
   EMAIL_USE_TLS: ${EMAIL_USE_TLS:-}
   DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
   RELEASES_GITHUB_REPO: ${RELEASES_GITHUB_REPO:-}
+  # GAP 4 (docs/design/prepare-server.md): the panel's address for the from= of a prepared server's edtech-ops key;
+  # empty: "prepare a new server" is refused. The ssh-worker gets it too (below).
+  REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
+  # GAP 15 (backend/deployments/endpoints.py): the panel's own values a client server must hold, derived from the
+  # registry and hooks names (never typed in the UI). The ssh-worker gets them too (below).
+  PANEL_REGISTRY_HOST: ${REGISTRY_DOMAIN:?set REGISTRY_DOMAIN in deploy/.env}/edtech
+  PANEL_HOOKS_BASE_URL: https://${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
   RELEASES_GITHUB_TOKEN: ${RELEASES_GITHUB_TOKEN:-}
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
   TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
@@ -61,10 +68,15 @@ x-backend-env: &backend_env
   API_THROTTLE_USER: ${API_THROTTLE_USER:-}
   CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
   GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
-  # design/signer.md §5: the hold of a risky features file (shown by web; timed by the signer, which has its own copy)
+  # design/signer.md §5: the hold of a risky features file, and the shorter hold of a suspend (shown by web; timed by
+  # the signer, which has its own copy)
   FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+  FEATURES_SUSPEND_HOLD_MINUTES: ${FEATURES_SUSPEND_HOLD_MINUTES:-}
   # design/finance.md §11.3 (PR F5a): issuing invoices is on unless this is false (only if the accountant asks)
   FINANCE_ISSUING_ENABLED: ${FINANCE_ISSUING_ENABLED:-}
+  # W-2: editing an existing client's brand (the panel pushes and merges on the platform repository). Off unless true;
+  # web shows the switch, the worker's bot (below) does the work.
+  CLIENT_BRAND_EDIT: ${CLIENT_BRAND_EDIT:-}
 
 x-backend: &backend
   <<: *hardening
@@ -143,6 +155,10 @@ services:
 
   backend:
     <<: *backend
+    environment:
+      <<: *backend_env
+      # P10: an Owner's "accept a rebuilt release" verifies release.json.sig here, in the backend (rehearsal BUG-7)
+      RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh
@@ -189,9 +205,14 @@ services:
       # which works for public packages only.
       GHCR_USERNAME: ${GHCR_USERNAME:-}
       GHCR_TOKEN: ${GHCR_TOKEN:-}
+      # P10: the release key (public) the mirror verifies release.json.sig with (releases.release_signature)
+      RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
       # The registry's `mirror` account (read + create on edtech/**, no update or delete). The ssh-worker gets only its
       # bcrypt hash, below.
       REGISTRY_MIRROR_PASSWORD: ${REGISTRY_MIRROR_PASSWORD:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-mirror-secret.sh}
+      # W-2: the brand-edit bot's fine-grained token for the platform repository (the owner's; empty: no brand edit
+      # reaches GitHub). Production settings refuse it in any other service.
+      BRAND_EDIT_GITHUB_TOKEN: ${BRAND_EDIT_GITHUB_TOKEN:-}
     command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO", "--concurrency=2",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     # egress: the GitHub API, SMTP and Telegram as before, and now the mirror's hosts (ghcr.io,
@@ -228,6 +249,11 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-}
       SSH_KEK: ${SSH_KEK:?run deploy/scripts/generate-secrets.sh first}
+      # GAP 4: the from= written into a prepared server's edtech-ops key line (not a secret)
+      REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
+      # GAP 15: the panel's own values, checked again just before "panel-endpoints set" sends them (not secrets)
+      PANEL_REGISTRY_HOST: ${REGISTRY_DOMAIN:?set REGISTRY_DOMAIN in deploy/.env}/edtech
+      PANEL_HOOKS_BASE_URL: https://${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
       # The image registry (decision 34; backend/remote/registry.py): the one writer of Zot's htpasswd and generated
       # config.json, on the zot-auth volume; Zot's internal address for the login check; the base config from git.
       REGISTRY_INTERNAL_URL: http://zot:5000
@@ -276,6 +302,7 @@ services:
       PANEL_SERVICE: signer
       SIGN_KEK: ${SIGN_KEK:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-sign-secret.sh}
       FEATURES_HOLD_MINUTES: ${FEATURES_HOLD_MINUTES:-}
+      FEATURES_SUSPEND_HOLD_MINUTES: ${FEATURES_SUSPEND_HOLD_MINUTES:-}
     command: ["celery", "-A", "config", "worker", "-Q", "sign", "-n", "sign@%h", "--loglevel=INFO", "--concurrency=1",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     networks: [data]
@@ -313,7 +340,9 @@ services:
       ssh-worker:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/usr/bin/zot", "healthcheck", "/etc/zot/auth/config.json"]
+      # The image names its binary by architecture (zot-linux-amd64 | zot-linux-arm64); production is x86_64. There is
+      # no /usr/bin/zot (rehearsal BUG-4: the old path left zot unhealthy and update.sh exit 10).
+      test: ["CMD", "/usr/local/bin/zot-linux-${ZOT_ARCH:-amd64}", "healthcheck", "/etc/zot/auth/config.json"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -121,6 +121,8 @@ def test_catalog_is_exactly_what_is_built():
         "clients.manage",
         "clients.business_metrics",
         "clients.suspend",
+        "clients.onboard",
+        "clients.brand.edit",
         "servers.view",
         "servers.manage",
         "monitoring.limits",
@@ -594,7 +596,7 @@ def probe(address, domain):
 
 # 14. the features signer (decision 36): SIGN_KEK is read in exactly one module, and the Ed25519 API for features files
 # is imported by features.signer only (remote.keys has it for the SSH keys, finance.report_signature to verify the
-# monthly report)
+# monthly report, releases.release_signature to verify the signed release.json)
 
 
 def _settings_module(path) -> bool:
@@ -627,6 +629,12 @@ def test_finance_verifies_monthly_reports_and_never_holds_a_private_key():
     assert "Ed25519PublicKey" in source and "PrivateKey" not in source and ".sign(" not in source
     for path in s.finance_python_files():
         assert "Ed25519PrivateKey" not in _read(path), path
+
+
+def test_the_release_signature_module_only_verifies():
+    """P10: the panel verifies the signed release.json; the release key's private half is never in the panel."""
+    source = _read(s.BACKEND_ROOT / "releases" / "release_signature.py")
+    assert "Ed25519PublicKey" in source and "PrivateKey" not in source and ".sign(" not in source
 
 
 def test_proof_sign_kek_and_ed25519_guards_catch_bad_examples():

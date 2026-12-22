@@ -1,7 +1,28 @@
 # Brand and design system (control plane UI)
 
-The control plane uses the Deal CRM design system with the Khatwa logo palette (DECISIONS.md, entry 24). Light mode
-only; no dark mode and no RTL mode yet.
+The control plane uses the Deal CRM design system with the Khatwa brand (DECISIONS.md, entry 24; brand-v1 below
+replaced the first palette). Light and dark themes; Arabic (RTL) and English.
+
+## Brand v1 (Electric Blue)
+
+Monochrome first; **Electric Blue #1476EF is the only accent**. Carbon #101217 is the ink and the primary button, Paper
+#F4F5F7 the page background, Surface #FFFFFF the panel. Fonts are Geist and Alexandria; Arabic is never letter-spaced.
+
+- **Logo.** The wordmark (the K and "khatwa") in the expanded sidebar and on the sign-in panel; the k symbol alone for a
+  collapsed sidebar, a narrow header, the favicon (`frontend/public/favicon.svg`, the blue app icon) and the PWA icons
+  (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `manifest.webmanifest`). Every in-app use goes through
+  `components/brand/BrandMark.tsx`, the one place. Carbon files in light, white files in dark mode and on a coloured
+  panel, chosen by the theme (never a CSS filter). The files are in `frontend/src/assets/brand/`.
+- **Blue is text only where it passes AA.** The raw blue is 4.31:1 on white and 3.95:1 on Paper, so it is a non-text
+  colour: focus ring, progress, dots, chart series, borders. Blue text (links, the selected nav entry, icons beside text)
+  uses `primary-text` (#1164CB: 5.66:1 on white, 5.19:1 on Paper). A fill that carries white text uses
+  `primary-strong` (the same #1164CB). `contrast.test.ts` fails on a `text-primary` class in shipped code.
+- **Primary buttons stay Carbon** (`action`).
+- **Mail.** `core/email.py`: Carbon text and buttons, Paper behind the card, a white k on a blue tile for staff mail (a
+  mail carries no image, so the tile is text). A document issued for a client is monochrome: the tile is Carbon and no
+  Khatwa blue is used.
+- The tagline ("Always a step ahead." / "دايمًا سابق بخطوة") is for marketing. The panel shows no tagline beyond the
+  existing welcome text.
 
 ## Style match with the Deal CRM
 
@@ -28,11 +49,16 @@ Declared once in `frontend/src/index.css` (`@theme static`, so the charts can re
 
 | Token | Value | Usage |
 | --- | --- | --- |
-| `primary` (also `ring`, `chart-1`) | #4F46E5 | Buttons, active tab pill, active sidebar item, links, focus ring, text selection, primary badges, checkbox and radio accent, chart series 1 |
-| `primary-strong` | #433BC3 | Hover and pressed state of primary buttons and badges, active pill count (derived from primary) |
-| `ink` (also `foreground`, `primaryColor`) | #111827 | Dark text and headings |
-| `brand-light` (also `chart-2`) | #A5B4FC | Secondary chart series, gradient middle, soft tags. **Decorative only, never text** (1.99:1 on white) |
-| `brand-soft` (also `accent`) | #F5F5FF | Soft background, light surfaces, active sidebar item and menu hover |
+| `primary` (also `ring`, `chart-1`) | #1476EF (dark #3D8EF5) | Non-text blue: focus ring, progress segments, dots, checkbox and radio accent, chart series 1. **Never text** (4.31:1 on white) |
+| `primary-strong` | #1164CB | The primary mixed with 15% black: fills under white text (default badge, selected tab and day, text selection), pressed state, active pill count |
+| `primary-text` | #1164CB (dark #3D8EF5) | Blue as text: links, the selected nav entry, icons beside text |
+| `ink` (also `foreground`, `primaryColor`, `t1`) | #101217 (Carbon) | Dark text and headings |
+| `carbon` | #101217 | The sign-in panel; the same in both themes |
+| `action` | #101217 | The primary button (inverted in dark) |
+| `canvas` | #F4F5F7 (Paper) | The page background |
+| `brand-light` (also `chart-2`) | #95C1F8 | Secondary chart series, soft tags. **Decorative only, never text** |
+| `brand-soft` (also `accent`) | #F1F7FE | Selected row and active sidebar tint, menu hover |
+| `avatar` / `avatar-foreground` | #D6E6FC / #0A3D80 | Avatar initials (8.32:1) |
 
 Page banner: `bg-gradient-to-r from-primary via-brand-light to-brand-soft`, the CRM's direction, size and radius.
 Like the CRM's, it has a picture set into its bottom right corner: a campus where the CRM shows a city skyline.
@@ -58,7 +84,7 @@ own fill and the badge reads the same on a dark surface (dark mode is a later PR
 | `severity-warning-foreground` | `ink` | warning badge text | (above) |
 | `severity-warning-edge` | #B45309 | warning badge and dot edge, so the amber fill (2.15:1 on white) has a visible boundary | on white 5.02:1 |
 
-"Ink" (#111827) stands in for a dark surface in `styles/contrast.test.ts`. Healthy, stale and muted badges keep the
+"Ink" (#101217) stands in for a dark surface in `styles/contrast.test.ts`. Healthy, stale and muted badges keep the
 CRM's soft notice colours.
 
 ## Contrast
@@ -69,12 +95,17 @@ used for text or a control boundary. Main results with the Khatwa palette:
 
 | Use | Pair | Ratio |
 | --- | --- | --- |
-| links, selected text, focus ring | `primary` on white | 6.29:1 |
-| active sidebar item | `primary` on `brand-soft` | 5.80:1 |
-| primary button | `primary-foreground` on `primary` | 6.02:1 |
-| primary button, hover | `primary-foreground` on `primary-strong` | 7.59:1 |
-| headings and body | `ink` on white | 17.74:1 |
-| text on the soft surface | `ink` on `brand-soft` | 16.38:1 |
+| links | `primary-text` on white | 5.66:1 |
+| links on Paper | `primary-text` on `canvas` | 5.19:1 |
+| active sidebar item | `primary-text` on `brand-soft` | 5.25:1 |
+| focus ring, progress, dots (non-text, 3:1) | `primary` on white / on Paper | 4.31:1 / 3.95:1 |
+| blue fills under white text | `primary-foreground` on `primary-strong` | 5.33:1 (white: 5.66:1) |
+| primary button | `action-foreground` on `action` | 18.73:1 |
+| sign-in panel | white on `carbon` | 18.73:1 |
+| headings and body | `ink` on white / on Paper | 18.73:1 / 17.17:1 |
+| text on the soft surface | `ink` on `brand-soft` | 17.37:1 |
+| dark theme: links, focus ring | `primary-text` / `primary` on the panel #151518 | 5.54:1 |
+| dark theme: links on the page, soft fill, selected nav | on #0E0E10 / #1C1C20 / #1F1F24 | 5.86:1 / 5.17:1 / 4.99:1 |
 
 ### Remaining CRM pins (accepted by Moataz)
 
@@ -86,5 +117,5 @@ orange activity-card pin was removed earlier, when it passed (4.70:1) with the C
 | --- | --- | --- | --- |
 | C1 | `muted-foreground` on `muted` (CRM muted text) | 4.35:1 | 4.5 |
 | C2 | white on `destructive`, and on the destructive badge's hover (CRM red) | 3.61:1, 2.87:1 | 4.5 |
-| C3 | `input` border on white (CRM input border; the focus border is `primary`, 6.29:1) | 1.26:1 | 3 |
+| C3 | `input` border on white (CRM input border; the focus border is `primary`, 4.31:1) | 1.26:1 | 3 |
 | C4 | emerald-600 on emerald-50 (CRM activity card, audit success label) | 3.58:1 | 4.5 |

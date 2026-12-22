@@ -11,6 +11,8 @@ from __future__ import annotations
 import io
 import json
 import re
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
 
@@ -29,17 +31,34 @@ MAP = json.loads((Path(__file__).parent / "demo_coverage.json").read_text())
 ROUTER = scanners.FRONTEND_SRC / "app" / "router.tsx"
 # Rows a run always adds, by design: its audit events, its own (revoked) session, the alerts' messages.
 GROWING = {"audit.auditevent", "audit.auditchainhead", "accounts.usersession", "notifications.notification"}
+# The demo servers' rolling monitoring window, cleared and drawn again each run up to "now" minus each server's silent
+# minutes: how many rows it holds depends on the minute of the hour (or the day) the run happens at (a run at :13 and
+# the next at :15 differ by one hour for a server silent 14 minutes). Their row counts are left out of "nothing new";
+# unique constraints rule out duplicates in the summaries, and DUPLICATES below counts them in the raw samples, which
+# have none.
+ROLLING = {
+    "monitoring.metrichour",
+    "monitoring.metricday",
+    "monitoring.routestathour",
+    "monitoring.reportsample",
+    "monitoring.probesample",
+}
+DUPLICATES = {"monitoring.reportsample": ("server", "sampled_at"), "monitoring.probesample": ("server", "at")}
 FORBIDDEN = re.compile(
     r"academy|school|institut|college|universit|tamleha|mally|madrasa|akadem|captain|saeed|sa3id", re.I
 )
 
 
 def counts() -> dict:
-    return {
+    found = {
         model._meta.label_lower: model._base_manager.count()  # guard: unscoped-ok: test
         for model in apps.get_models()
-        if model._meta.label_lower not in GROWING
+        if model._meta.label_lower not in GROWING | ROLLING
     }
+    for label, fields in DUPLICATES.items():  # a re-run that stopped clearing the samples would add a second copy
+        rows = apps.get_model(label)._base_manager  # guard: unscoped-ok: test
+        found[f"{label} duplicates"] = rows.count() - rows.values_list(*fields).distinct().count()
+    return found
 
 
 def run(command: str = "seed_panel_demo", **options) -> str:
@@ -151,11 +170,81 @@ def seeded(settings, clock):
     return owner
 
 
+def test_one_marked_client_has_a_made_up_support_link_and_the_others_none(seeded):
+    from fleet.models import Client
+    from fleet.validators import validate_support_whatsapp_url
+
+    links = dict(
+        Client.objects.filter(notes=panel_demo.MARK).values_list("slug", "support_whatsapp_url")
+    )  # guard: unscoped-ok: test
+    assert {slug for slug, link in links.items() if link} == {panel_demo.client_slug(panel_demo.SUPPORT_LINK_CLIENT)}
+    validate_support_whatsapp_url(panel_demo.SUPPORT_LINK)  # a valid link, so the signer includes it
+    assert panel_demo.SUPPORT_LINK.startswith("https://chat.whatsapp.com/Sample")  # made up, and says so
+
+
 def test_a_second_run_creates_nothing_new(seeded):
     before = counts()
+    assert before["onboarding.onboarding"] == 1
+    assert before["onboarding.onboardingasset"] == 2
     out = run()
     assert counts() == before
     assert "nothing new" in out
+
+
+def test_the_seed_finishes_the_onboarding_brand(seeded):
+    from onboarding import brand_rules, services
+    from onboarding.management.commands.seed_panel_demo_onboarding import CLIENT_SLUG, MARK
+    from onboarding.models import AssetRole, Onboarding, OnboardingAsset
+
+    row = Onboarding.objects.get()  # guard: unscoped-ok: test
+    assert row.client.slug == CLIENT_SLUG and row.created_by == seeded.user
+    assert row.brand["legal_name"] == MARK
+    assert row.brand_done_at is not None
+    summary = _get(seeded, "onboarding/")["results"]
+    assert len(summary) == 1 and summary[0]["brand_done"] is True
+    # guard: unscoped-ok: test
+    assets = dict(OnboardingAsset.objects.filter(onboarding=row).values_list("role", "suffix"))
+    assert assets == {AssetRole.LOGO: ".png", AssetRole.FAVICON: ".svg"}
+    brand, files = services.brand_files(row)
+    checker = brand_rules.Checker(json.loads(brand_rules.SCHEMA_PATH.read_text(encoding="utf-8")))
+    assert checker.errors(checker.root, brand) == []
+    assert FORBIDDEN.search(json.dumps([row.brand, brand, *files])) is None
+    assert all(FORBIDDEN.search(data.decode("latin-1")) is None for data in files.values())
+
+
+def test_a_reopened_demo_brand_stays_reopened(seeded):
+    from onboarding.models import Onboarding, OnboardingAsset
+
+    row = Onboarding.objects.get()  # guard: unscoped-ok: test
+    response = seeded.send(
+        "put", f"/api/onboarding/{row.pk}/brand/", {"version": row.version, "values": {"name_accent": "Preview"}}
+    )
+    assert response.status_code == 200 and response.json()["brand_done"] is False
+    assets = list(OnboardingAsset.objects.filter(onboarding=row))  # guard: unscoped-ok: test
+    before = snapshot([row, *assets])
+    out = run()
+    assert "nothing new" in out and f"onboarding ({row.client.slug})" not in out
+    assert snapshot([row, *assets]) == before
+
+
+def test_a_strangers_onboarding_on_a_seed_client_is_kept_and_reported(settings, clock):
+    from onboarding.management.commands.seed_panel_demo_onboarding import CLIENT_SLUG
+    from onboarding.models import Onboarding, OnboardingAsset
+    from tests.fleet.conftest import make_client
+
+    settings.DEBUG = True
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    client = make_client(
+        name="Sample Client 03", slug=CLIENT_SLUG, domain=f"{CLIENT_SLUG}.example.test", notes=panel_demo.MARK
+    )
+    # guard: unscoped-ok: test setup
+    row = Onboarding.objects.create(client=client, created_by=owner.user, brand={"name_primary": "Separate Draft"})
+    before = snapshot([row])
+    out = run()
+    assert f"onboarding ({CLIENT_SLUG})" in out
+    assert snapshot([row]) == before
+    assert Onboarding.objects.count() == 1  # guard: unscoped-ok: test
+    assert not OnboardingAsset.objects.exists()  # guard: unscoped-ok: test
 
 
 def test_rows_it_did_not_make_stay_byte_unchanged_after_two_runs(settings, clock):
@@ -210,7 +299,9 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
 
     from finance.models import Invoice, Payment
 
-    ours = list(Invoice.objects.filter(number__startswith="DEMO-SEED-").order_by("number"))  # guard: unscoped-ok
+    # the two overdue ones (the issued and the void one of PR F7a are another month each)
+    overdue = ("DEMO-SEED-0001", "DEMO-SEED-0002")
+    ours = list(Invoice.objects.filter(number__in=overdue).order_by("number"))  # guard: unscoped-ok
     assert len(ours) == 2
     now = timezone.now()
     # the seed's two are set aside (void, as a person voids one), so the month is free for someone else's invoice
@@ -252,6 +343,68 @@ def test_invoices_and_payments_it_did_not_make_stay_byte_unchanged(seeded):
     for invoice in ours:
         assert f"invoice ({invoice.client.name}, {invoice.period:%Y-%m})" in out
     assert "payment (DEMO-SEED-PAY-0002)" in out
+
+
+def test_a_person_voiding_the_seed_invoices_leaves_the_next_run_with_nothing_to_do(seeded, clock):
+    """Every invoice the seed numbered, voided by a person: the next run neither builds the month again nor reuses the
+    number (Invoice.number is unique), and leaves the void rows as they are."""
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from finance.models import Invoice
+
+    numbered = ("DEMO-SEED-0001", "DEMO-SEED-0002", "DEMO-SEED-0003", "DEMO-SEED-0005")
+    for number in ("DEMO-SEED-0001", "DEMO-SEED-0002", "DEMO-SEED-0005"):  # through the service, as a person does
+        invoice = Invoice.objects.get(number=number)  # guard: unscoped-ok: test
+        cache.clear()  # the step-up throttle is tested in tests/accounts
+        seeded.step_up(clock, "finance.invoice")
+        body = {"version": invoice.version, "reason": "Sent to the wrong address", "reason_code": "issued_in_error"}
+        response = seeded.send("post", f"/api/finance/invoices/{invoice.pk}/void/", body)
+        assert response.status_code == 200, (number, response.content)
+    # DEMO-SEED-0003 holds the seed's credit note, so the service refuses to void it: set aside as the void it would be
+    credited = Invoice.objects.get(number="DEMO-SEED-0003")  # guard: unscoped-ok: test
+    credited.status, credited.voided_at, credited.void_reason = "void", timezone.now(), "test"
+    credited.save()
+    voided = list(Invoice.objects.filter(number__in=numbered).order_by("number"))  # guard: unscoped-ok: test
+    assert [invoice.status for invoice in voided] == ["void"] * 4
+    before, rows = counts(), snapshot(voided)
+    out = run() + run()  # no IntegrityError on a reused number
+    assert snapshot(voided) == rows
+    assert counts() == before
+    assert "nothing new" in out
+
+
+def test_seeded_stable_releases_carry_a_made_up_release_json_and_a_marked_fake_signature(seeded):
+    """P10: the seed's own stable releases get a pair (the mirror job writes it for real ones), marked as made up, the
+    signature a fake that verifies nothing, stored ``signature_unverified``; a second run leaves it as it is."""
+    import hashlib
+
+    from releases import release_signature
+    from releases.models import Release
+    from tests.releases.signing import TestKey
+
+    ours = Release.objects.filter(html_url__startswith=panel_demo.RELEASE_URL)  # guard: unscoped-ok: test
+    stable = [row for row in ours if not row.prerelease]
+    assert stable and all(row.release_json is not None for row in stable)
+    assert all(row.release_json is None for row in ours if row.prerelease)
+    for row in stable:
+        body, sig = bytes(row.release_json), bytes(row.release_json_sig)
+        data = json.loads(body)
+        assert data["version"] == row.tag and data["stable"] is True and data["demo_seed"] == panel_demo.MARK
+        # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+        assert row.release_json_sha256 == hashlib.sha256(body).hexdigest()
+        # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
+        assert row.release_signature == "signature_unverified" and b"FAKE" in base64_body(sig)
+        assert not release_signature.verify(TestKey().public, body, sig)
+    before = snapshot(stable)
+    run()
+    assert snapshot(stable) == before
+
+
+def base64_body(armored: bytes) -> bytes:
+    import base64
+
+    return base64.b64decode(b"".join(armored.splitlines()[1:-1]))
 
 
 def test_the_seed_session_is_revoked_and_staff_cannot_sign_in(seeded):
@@ -333,9 +486,109 @@ def test_every_tab_of_the_contracts_page_has_a_contract(seeded):
     assert any(len(row["versions"]) > 1 for row in in_force)
 
 
+def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
+    """PR F7a: the first client's Invoices tab has a draft, an issued, an overdue and a void invoice and a credit note;
+    its Payments tab a payment, a refund, a reversal (of a reversed payment) and a confirmed duplicate."""
+    params = _params(seeded)
+    client = params["contract_client"]
+    rows = _get(seeded, f"finance/invoices/?client={client}")["results"]
+    assert {row["status"] for row in rows} == {"draft", "issued", "overdue", "void"}
+    issued = [row for row in rows if row["status"] == "issued"]
+    assert issued and issued[0]["days_overdue"] == 0 and issued[0]["due_on"] >= issued[0]["issued_on"]
+    assert [note["number"] for row in rows for note in row["credit_notes"]] == ["DEMO-SEED-CN-0001"]
+    void = next(row for row in rows if row["status"] == "void")
+    assert void["number"] == "DEMO-SEED-0004" and void["void_reason_code"] == "issued_in_error"
+    payments = _get(seeded, f"finance/clients/{client}/payments/")["results"]
+    assert {row["kind"] for row in payments} == {"payment", "refund", "reversal"}
+    assert any(row["duplicate_confirmed"] and row["duplicate_reason"] == "separate_payment" for row in payments)
+    reversal = next(row for row in payments if row["kind"] == "reversal")
+    reversed_row = next(row for row in payments if row["id"] == reversal["reverses"])
+    assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
+
+
+def test_the_client_finance_pages_read_only_tabs_have_rows(seeded):
+    """PR F7b: the first client's Plan tab has its two versions, the one in force first with its commission terms; its
+    Servers and Releases tabs a server with the release recorded as running on it and a monthly cost; and its deploy
+    history the seed's deployments."""
+    params = _params(seeded)
+    client = params["contract_client"]
+    plan = _get(seeded, f"finance/clients/{client}/plan/")
+    assert plan["commission"] == "shown" and len(plan["results"]) == 2
+    assert plan["results"][0]["in_force"] and plan["results"][0]["commission_terms"]
+    servers = _get(seeded, f"monitoring/fleet/?client={client}")["results"]
+    assert servers and all(row["version"] for row in servers)
+    assert all(row["monthly_cost"] for row in servers)
+    assert _get(seeded, f"clients/{client}/deployments/")["results"]
+
+
+def test_an_invoice_with_a_commission_line_shows_hidden_without_business_metrics(seeded, clock):
+    """The fourth client's issued invoice carries a commission line (flat terms): its total and line are shown to the
+    Owner, and hidden (``"commission": "hidden"``) from a ``finance.view`` holder without
+    ``clients.business_metrics``."""
+    from finance.models import Invoice
+
+    invoice = Invoice.objects.get(number="DEMO-SEED-0005")  # guard: unscoped-ok: test
+    assert invoice.status == Invoice.Status.ISSUED
+    shown = _get(seeded, f"finance/invoices/{invoice.pk}/")
+    assert shown["commission"] == "shown" and shown["total_minor"] and shown["snapshot"]
+    reader = sign_in(clock, "finance.only@example.test", {"finance.view": "all"})
+    hidden = _get(reader, f"finance/invoices/{invoice.pk}/")
+    assert hidden["commission"] == "hidden" and hidden["total_minor"] is None and hidden["snapshot"] is None
+    assert [line["amount_minor"] for line in hidden["lines"] if line["kind"] == "commission"] == [None]
+
+
+def test_the_seed_credit_note_and_void_go_through_the_audit_and_stay_once(seeded):
+    """The void went through ``invoices.void`` and the reversal through ``payments.reverse`` (their audit events); the
+    credit note is the seed's reserved number, never the panel's counter; a second run adds none of them again."""
+    from audit.models import AuditEvent
+    from finance.models import CreditNote, DocumentCounter, Payment
+
+    events = AuditEvent.objects.filter(outcome="success")  # guard: unscoped-ok: test
+    assert events.filter(action="finance.invoice_voided").count() == 1
+    assert events.filter(action="finance.payment_reversed").count() == 1
+    assert not DocumentCounter.objects.exists()  # guard: unscoped-ok: test (no counter row is the seed's)
+    run()
+    assert CreditNote.objects.count() == 1  # guard: unscoped-ok: test
+    assert Payment.objects.filter(kind="reversal").count() == 1  # guard: unscoped-ok: test
+
+
 def test_the_owner_has_follow_ups_overdue_due_today_and_upcoming(seeded):
     tabs = _get(seeded, "crm/follow-ups/counts/")["tabs"]
     assert all(tabs[name] for name in ("overdue", "today", "upcoming")), tabs
+
+
+def test_a_uat_client_has_a_server_without_the_agent_and_a_release_to_offer(seeded):
+    """The deploy dialog's warning (GAP 9) shows in the demo: Sample Client 03 (uat) has a release it may receive and a
+    server in service that the agent never reported from."""
+    client = _get(seeded, "clients/?search=sample-client-03")["results"][0]
+    body = _get(seeded, f"clients/{client['id']}/deployments/")
+    server = _get(seeded, "servers/?search=sample-srv-03")["results"][0]
+    assert [row["tag"] for row in body["eligible_releases"]] == ["v1.9.0"]
+    assert body["server_warnings"] == {server["id"]: ["backup_unverified_no_agent"]}
+    assert server["status"] == "provisioned"
+
+
+def test_the_release_mirrored_for_a_uat_client_has_one_pending_rebuild_that_never_verifies(seeded):
+    """GAP 8b: the release page shows a client's pending rebuild and the Owner's Accept action. The seeded pair is
+    made up and marked, its signature the seed's FAKE one: accepting it is refused (``not_verified``)."""
+    from releases.models import ReleaseRebuild
+
+    release = _get(seeded, "releases/?search=v1.9.0")["results"][0]
+    (row,) = _get(seeded, f"releases/{release['id']}/rebuilds/")
+    assert (row["state"], row["tag"], row["slug"]) == ("pending", "v1.9.0-r1", "sample-client-03")
+    rebuild = ReleaseRebuild.objects.get(pk=row["id"])  # guard: unscoped-ok: test
+    assert panel_demo.MARK.encode() in bytes(rebuild.release_json)
+    assert b"FAKE" in base64_body(bytes(rebuild.release_json_sig))
+    response = seeded.send("post", f"/api/releases/{release['id']}/rebuilds/{row['id']}/accept/", {"version": 1})
+    assert response.status_code == 409 and response.json()["code"] == "not_verified"
+
+
+def test_the_seeded_dry_runs_carry_the_engine_own_codes(seeded):
+    """A passed dry-run is ``dry_run_ok`` and a failed one an exit-map code: never a code the page would show as a
+    refusal of its own (``Refused or stopped: ok``)."""
+    rows = _get(seeded, "deployments/")["results"]
+    results = {row["dry_run_result"] for row in rows}
+    assert results == {"dry_run_ok", "preflight"}  # preflight: deploy.sh's exit 4 (deployments.exitmap)
 
 
 # --- the map follows the router --------------------------------------------------------------------------------------
@@ -365,6 +618,146 @@ def test_overdue_invoices_raise_the_warning_for_finance_and_the_proposal_for_own
     # the seed's roles carry the same split, for the people the main session signs in for the shots
     roles = {role.name: set(role.grants.values_list("permission", flat=True)) for role in Role.objects.all()}
     assert "finance.view" in roles["Sample Finance"] and "finance.view" not in roles["Sample Support"]
+
+
+def test_the_seed_records_one_send_of_its_own_issued_invoice_and_sends_no_email(seeded):
+    """PR F9: the invoice overdue a day carries one recorded send to its client's seed contact; no email left."""
+    from django.core import mail
+
+    from finance.models import InvoiceSend
+
+    (row,) = InvoiceSend.objects.all()  # guard: unscoped-ok: test
+    assert row.invoice.number == "DEMO-SEED-0001" and row.outcome == "sent" and row.credit_note_id is None
+    assert row.invoice.client.contacts.filter(pk=row.contact_id, name="Sample Contact 02").exists()
+    assert mail.outbox == []
+    detail = _get(seeded, f"finance/invoices/{row.invoice_id}/")
+    assert [item["id"] for item in detail["sends"]] == [str(row.pk)]
+
+
+def test_the_seed_names_the_seller_only_while_the_settings_have_no_name(seeded):
+    """PR F9: the seed's own made-up company name, through the service (audited, with a step-up), set once."""
+    from audit.models import AuditEvent
+    from finance import finance_settings
+    from finance.management.commands.seed_panel_demo_finance import COMPANY
+
+    assert COMPANY == "Khatwa (demo)" and finance_settings.current().company_name == COMPANY
+    assert _get(seeded, "finance/settings/")["company_name"] == COMPANY
+    changed = AuditEvent.objects.filter(action="finance.settings_changed")  # guard: unscoped-ok: test
+    assert [event.details for event in changed] == [{"fields": ["company_name"]}]
+    run()
+    assert changed.count() == 1
+
+
+def test_a_company_name_someone_set_is_kept_and_reported(settings, clock):
+    from finance import finance_settings
+
+    settings.DEBUG = True
+    sign_in(clock, "owner@example.test", owner=True)
+    row = finance_settings.current()
+    row.company_name = "Made-up Seller"
+    row.save()
+    out = run()
+    assert "finance settings (company name)" in out
+    assert finance_settings.current().company_name == "Made-up Seller"
+
+
+def test_the_revenue_dashboard_has_twelve_months_of_revenue_and_cost_and_rates_but_one(seeded):
+    """PR F8: issued history for the seed's clients, each seed server's cost per month, and a made-up rate (EUR to
+    EGP) for each of the 12 closed months but one (``FX_GAP`` back): there the margin says "no rate", elsewhere it is
+    converted. Only the seed's own rows."""
+    from finance.management.commands.seed_panel_demo_finance import FX_GAP, FX_MARK
+    from finance.models import FxRate, Invoice, ServerCostMonth
+    from finance.revenue import shift
+    from finance.server_costs import last_closed_month
+
+    body = _get(seeded, "finance/revenue/")
+    assert len(body["months"]) == 12 and body["columns"] == ["revenue", "cost", "margin"]
+    rows = {row["client"]["name"]: row for row in body["clients"] if row["client"]}
+    first, second = rows["Sample Client 01"], rows["Sample Client 02"]
+    with_revenue = [cell for cell in first["months"] if cell["revenue"]]
+    # Nine months from issued history and one from the overdue invoice. The dashboard groups by issue date.
+    assert len(with_revenue) == 10 and all(a["currency"] == "EGP" for c in with_revenue for a in c["revenue"])
+    assert all(cell["cost"] for cell in first["months"])
+    last = last_closed_month()
+    gap = f"{shift(last, 1 - FX_GAP):%Y-%m}"
+    # revenue in EGP and cost in EUR: converted with the month's rate, but "no rate" in the gap month
+    assert any(cell["month"] == gap for cell in with_revenue)
+    for cell in with_revenue:
+        if cell["month"] == gap:
+            assert cell["margin"] == {"state": "no_rate", "currency": "EGP", "missing": ["EUR"]}
+        else:
+            assert cell["margin"]["state"] == "ok" and cell["margin"]["converted"] is True, cell
+    (latest,) = [cell for cell in second["months"] if cell["month"] == f"{last:%Y-%m}"]
+    assert latest["revenue"] and latest["margin"]["state"] == "ok" and latest["margin"]["converted"] is True
+    assert any(row["client"] is None for row in body["clients"])  # the unassigned server's cost
+    assert body["providers"] and body["payments_linked"] is False
+    history = Invoice.objects.filter(number__startswith="DEMO-SEED-H")  # guard: unscoped-ok: test
+    assert history.count() >= 20 and set(history.values_list("status", flat=True)) == {"issued"}
+    rates = FxRate.objects.all()  # guard: unscoped-ok: test
+    assert {(r.from_currency, r.to_currency, r.source_note, r.rate) for r in rates} == {
+        ("EUR", "EGP", FX_MARK, Decimal(50))
+    }
+    wanted = {shift(last, -back) for back in range(12) if back != FX_GAP - 1}
+    assert sorted(r.month for r in rates) == sorted(wanted) and len(wanted) == 11
+    costs = ServerCostMonth.objects.all()  # guard: unscoped-ok: test
+    assert costs.exists() and set(costs.values_list("server__notes", flat=True)) == {panel_demo.MARK}
+
+
+@pytest.mark.parametrize(
+    ("today", "gap"),
+    [
+        ("2026-01-01", "2025-08"),
+        ("2026-03-31", "2025-10"),
+        ("2026-07-01", "2026-02"),
+        ("2026-09-24", "2026-04"),
+        ("2026-12-17", "2026-07"),
+        ("2026-12-18", "2026-07"),
+    ],
+)
+def test_seeded_revenue_and_fx_gap_across_calendar_boundaries(settings, monkeypatch, today, gap):
+    from django.utils import timezone
+
+    from finance import revenue
+    from tests.accounts.conftest import make_user
+
+    now = datetime.fromisoformat(today).replace(hour=12, tzinfo=UTC)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    settings.DEBUG = True
+    owner, _ = make_user("owner@example.test", owner=True, with_totp=False)
+    run()
+
+    body = revenue.dashboard(owner)
+    first = next(row for row in body["clients"] if row["client"] and row["client"]["name"] == "Sample Client 01")
+    assert len(first["months"]) == 12 and all(cell["cost"] for cell in first["months"])
+    with_revenue = [cell for cell in first["months"] if cell["revenue"]]
+    assert len(with_revenue) == 10
+    assert [cell["month"] for cell in with_revenue if cell["margin"]["state"] == "no_rate"] == [gap]
+
+
+def test_a_month_with_someones_rate_keeps_it_and_is_reported(settings, clock):
+    """Someone's rate for the demo's pair is never replaced (rates are append-only and not the seed's): the month
+    keeps it, the run says so, and every other month gets the seed's rate once."""
+    from finance.management.commands.seed_panel_demo_finance import FX_GAP, FX_MARK
+    from finance.models import FxRate
+    from finance.revenue import shift
+    from finance.server_costs import last_closed_month
+
+    settings.DEBUG = True
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    month = shift(last_closed_month(), -3)
+    theirs = FxRate.objects.create(
+        month=month, from_currency="EUR", to_currency="EGP", rate=Decimal("49.5"), source_note="Made-up sheet",
+        entered_by=owner.user,
+    )  # fmt: skip
+    out = run()
+    assert f"exchange rate ({month:%Y-%m}, EUR)" in out
+    in_month = FxRate.objects.filter(month=month)  # guard: unscoped-ok: test
+    assert list(in_month.values_list("pk", "rate")) == [(theirs.pk, Decimal("49.5"))]
+    ours = FxRate.objects.filter(source_note=FX_MARK)  # guard: unscoped-ok: test
+    assert ours.count() == 10 and month not in set(ours.values_list("month", flat=True))
+    assert shift(last_closed_month(), 1 - FX_GAP) not in set(ours.values_list("month", flat=True))
+    run()
+    assert FxRate.objects.count() == 11  # guard: unscoped-ok: test
 
 
 def router_paths(source: str) -> set[str]:

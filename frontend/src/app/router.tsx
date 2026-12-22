@@ -1,8 +1,9 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, businessReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers, pipelineReaders,
-  releaseReaders,
+  alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
+  pipelineReaders,
+  releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -24,11 +25,16 @@ import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
-import { ClientContractsPage } from "@/features/finance/ClientContractsPage";
+import { ClientFinancePage } from "@/features/finance/ClientFinancePage";
 import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
+import { FxRatesPage } from "@/features/finance/FxRatesPage";
+import { RevenuePage } from "@/features/finance/RevenuePage";
 import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
+import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
+import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
+import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
 import { ConflictPage } from "@/features/finance/ConflictPage";
@@ -37,7 +43,10 @@ import { ServerStatusPage } from "@/features/status/ServerStatusPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
+import { DesignSheetPage } from "@/pages/DesignSheetPage";
+import { DesignV2Page } from "@/pages/DesignV2Page";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { TodayPage } from "@/features/today/TodayPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { RouteErrorPage } from "@/pages/RouteErrorPage";
 
@@ -57,13 +66,24 @@ export const routes: RouteObject[] = [
             // Inside the shell: a page that throws shows the error page there, the sidebar and header stay.
             errorElement: <RouteErrorPage />,
             children: [
-              { index: true, element: <OverviewPage /> },
+              // the page after sign-in: the staff's daily work; the Overview stays one click away
+              { index: true, element: <TodayPage /> },
+              { path: "overview", element: <OverviewPage /> },
               { path: "account", element: <AccountPage /> },
+              // the v3 building blocks on one page, for reviewing both languages and both themes (no data, no permission)
+              { path: "design", element: <DesignSheetPage /> },
+              // the Panel v2 design boards, on their own page so they are not mixed with the v3 sheet
+              { path: "design/v2", element: <DesignV2Page /> },
               { path: "account/security", element: <Navigate to="/account" replace /> },
               // Operations
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
               // a client's own path (an alert's link, PR F6): the Clients page with its sheet open
               { path: "clients/:clientId", element: <ClientLinkRedirect /> },
+              // a client's brand edit (W-2): clients.brand.edit, as the API asks
+              { path: "clients/:clientId/brand", element: <RequirePermission anyOf={brandEditors}><BrandEditPage /></RequirePermission> },
+              // the onboarding wizard (W-1): clients.onboard, as the API asks
+              { path: "onboarding", element: <RequirePermission anyOf={onboardReaders}><OnboardingListPage /></RequirePermission> },
+              { path: "onboarding/:onboardingId", element: <RequirePermission anyOf={onboardReaders}><OnboardingPage /></RequirePermission> },
               { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
               { path: "fleet/status", element: <RequirePermission anyOf={serverReaders}><FleetStatusPage /></RequirePermission> },
               { path: "fleet/servers/:id/status", element: <RequirePermission anyOf={serverReaders}><ServerStatusPage /></RequirePermission> },
@@ -90,10 +110,14 @@ export const routes: RouteObject[] = [
               },
               // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
               { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              // a client's finance page (F7a: Contract, Invoices, Payments; ?tab=), kept at F5b's address so its links
+              // still land: a reader of any tab (finance.record_payment reads Payments alone)
               {
                 path: "finance/contracts/:clientId",
-                element: <RequirePermission anyOf={financeReaders}><ClientContractsPage /></RequirePermission>,
+                element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinancePage /></RequirePermission>,
               },
+              // the revenue dashboard (PR F8): finance.revenue AND clients.business_metrics, as the API asks
+              { path: "finance/revenue", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
               // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
@@ -103,6 +127,7 @@ export const routes: RouteObject[] = [
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
+                  { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },
               // The audit log is its own page, in the look of the CRM's Activity page

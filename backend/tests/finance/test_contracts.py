@@ -52,7 +52,7 @@ def test_the_four_permissions_have_the_scopes_and_flags_of_the_note():
     assert view.scopes == ("all",) and not view.dangerous and not view.reserved
     assert manage.scopes == ("all",) and manage.dangerous and not manage.reserved
     assert payment.scopes == ("all",) and not payment.dangerous and not payment.reserved  # in use since F4
-    assert revenue.scopes == ("all",) and not revenue.dangerous and "F8" in revenue.reserved
+    assert revenue.scopes == ("all",) and not revenue.dangerous and not revenue.reserved  # in use since F8
     assert PURPOSE in STEP_UP_PURPOSES
 
 
@@ -330,7 +330,11 @@ def test_a_new_version_closes_the_previous_one_and_names_the_contract_version(ma
     assert (second["version"], second["starts_on"], second["ends_on"]) == (2, "2026-06-01", None)
     assert second["plan"] == "Larger" and second["commission_terms"] is None  # no terms: no commission
     assert first["commission_terms"]["rate_bp"] == 777  # unchanged
-    assert viewer.get(contract_path(contract["id"])).json()["versions"] == data["versions"]
+    # the viewer reads the same versions; without clients.business_metrics their terms carry no numbers (21:55)
+    seen = viewer.get(contract_path(contract["id"])).json()["versions"]
+    assert [{**v, "commission_terms": None} for v in seen] == [
+        {**v, "commission_terms": None} for v in data["versions"]
+    ]
 
     stale = add_version(manager, clock, contract, starts_on="2026-09-01")  # names version 1
     assert stale.status_code == 409 and stale.json()["code"] == "stale_version" and stale.json()["version"] == 2
@@ -422,7 +426,9 @@ def test_a_clients_contracts_never_overlap_and_its_dates_follow_the_newest(manag
 
 # --- the business-numbers rule (decision 33, design/finance.md §7.1): F1 shows no sales figure ------------------------
 
-CONTRACT_FIELDS = {"id", "client", "number", "ends_on", "end_reason", "ended_at", "version", "created_at", "versions"}
+CONTRACT_FIELDS = {
+    "id", "client", "number", "ends_on", "end_reason", "ended_at", "version", "created_at", "commission", "versions",
+}  # fmt: skip
 VERSION_FIELDS = {
     "id",
     "version",
@@ -449,11 +455,37 @@ def test_answers_carry_contract_terms_only_never_a_sales_figure(manager, clock):
         clock, "finance.business@example.test", {"finance.view": "all", "clients.business_metrics": "all"}
     )
     answers = [actor.get(CONTRACTS).json()["results"] for actor in (plain, business)]
-    assert answers[0] == answers[1]  # business metrics add nothing here: F1 holds no sales
-    (contract,) = answers[0]
-    assert set(contract) == CONTRACT_FIELDS and set(contract["client"]) == {"id", "name", "slug"}
-    (version,) = contract["versions"]
-    assert set(version) == VERSION_FIELDS and set(version["commission_terms"]) == TERMS_FIELDS
+    for (contract,) in answers:
+        assert set(contract) == CONTRACT_FIELDS and set(contract["client"]) == {"id", "name", "slug"}
+        (version,) = contract["versions"]
+        assert set(version) == VERSION_FIELDS
+    assert answers[1][0]["commission"] == "shown"
+    assert set(answers[1][0]["versions"][0]["commission_terms"]) == TERMS_FIELDS
+
+
+NUMBERS = {"rate_bp", "tiers", "bands", "minimum_minor", "cap_minor"}
+
+
+@pytest.mark.parametrize(
+    "perms",
+    [
+        {"finance.view": "all"},  # lacking clients.business_metrics
+        {"finance.manage": "all"},
+        {"finance.view": "all", "finance.manage": "all", "servers.costs": "all", "clients.manage": "all"},
+    ],
+)
+def test_without_business_metrics_the_contracts_read_leaves_out_the_commission_numbers(manager, clock, perms):
+    """Supervisor, 15 Dec 21:55: a rate with the base fee and a payment's amount lets a reader work back to the client's
+    sales, so the terms' numbers come only with clients.business_metrics too, on the list and on one contract."""
+    client = make_client()
+    made = create(manager, clock, client, commission=terms(cap_minor=200_000))
+    reader = sign_in(clock, "finance.nobiz@example.test", perms)
+    for body in (reader.get(CONTRACTS).json()["results"][0], reader.get(contract_path(made["id"])).json()):
+        assert body["commission"] == "hidden"
+        assert set(body["versions"][0]["commission_terms"]) == TERMS_FIELDS - NUMBERS
+        assert body["versions"][0]["commission_terms"]["model"] == "hybrid"
+    text = reader.get(CONTRACTS).content.decode()
+    assert not any(f'"{key}"' in text for key in NUMBERS)
 
 
 # --- F1 review: the permission is checked before the request is read or a contract looked up (PR F2) -----------------

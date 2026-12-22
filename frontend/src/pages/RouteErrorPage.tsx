@@ -24,7 +24,7 @@ export function RouteErrorPage() {
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Button asChild>
-              <Link to="/"><Home className="w-4 h-4 mr-2" aria-hidden="true" />Back to overview</Link>
+              <Link to="/"><Home className="w-4 h-4 mr-2" aria-hidden="true" />Back to Today</Link>
             </Button>
             <Button variant="outline" onClick={() => window.location.reload()}>
               <RotateCw className="w-4 h-4 mr-2" aria-hidden="true" />Reload

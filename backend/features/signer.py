@@ -17,8 +17,16 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
-   (``web`` cannot write a hold that the signer accepts); there is no early release;
-4. signs with the one ``active`` key: version ``max(last + 1, now)``, ``issued_at`` now, ``expires_at`` + 30 days;
+   (``web`` cannot write a hold that the signer accepts): ``FEATURES_HOLD_MINUTES`` (60) for a removal or a rotation,
+   ``FEATURES_SUSPEND_HOLD_MINUTES`` (15) for a suspend (``models.hold_minutes``). An un-suspend is not held (owner,
+   17 Dec): it is signed at once, after the same re-checks. The one early release is a suspend's: a second Owner's
+   approval, which the signer verifies again under its locks and binds to this exact hold (``_approver``); every
+   other held kind always runs its full time;
+4. signs with the one ``active`` key: version ``max(last + 1, now)``, ``issued_at`` now, ``expires_at`` + 30 days,
+   and the client's support WhatsApp link as it is now, when it is set and valid (``support_link_of``; omitted
+   otherwise, so a file without one is byte-for-byte the five-field form). Every features file takes the link as it
+   is when it is signed, a renewal and a rotation's paired file too: the one field besides version, issued_at and
+   expires_at that they may change;
 5. writes the ``FeatureFile`` and a ``SignEvent`` in one transaction (the default worker chains it into the audit log).
 
 A ``rotation`` request (P-ROT, design/signer.md §6.1, §6.2; created by the host command ``features_key rotate``) is
@@ -41,7 +49,7 @@ import logging
 import os
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 from cryptography.exceptions import InvalidSignature
@@ -50,20 +58,33 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
 from accounts.models import StaffUser, UserSession
 from audit import services as audit
-from fleet.models import Client
+from core.security import constant_time_equals
+from fleet.models import DELIVERY_STATUSES, SUPPORT_WHATSAPP_MAX_LENGTH, Client, Server, validate_support_whatsapp_url
 from rbac import services as rbac
 from vault import services as vault
 
 from . import catalog
 from .exceptions import Invalid
-from .models import SIGN, SUSPEND, FeatureFile, FeaturesHold, RotationFile, SignEvent, SigningKey, SigningRequest
+from .models import (
+    APPROVE_PURPOSE,
+    SIGN,
+    SUSPEND,
+    FeatureFile,
+    FeaturesHold,
+    MacRotation,
+    RotationFile,
+    SignEvent,
+    SigningKey,
+    SigningRequest,
+    hold_minutes,
+)
 
 logger = logging.getLogger("features.signer")
 
@@ -73,6 +94,11 @@ SIGNING_PREFIX = b"edtech-features/1\n"
 MAX_FILE_BYTES = 64 * 1024
 MAX_INT = 2**63 - 1
 LIFETIME = timedelta(days=30)
+# The optional top-level payload field the platform reads after the signature (INBOX_CP "Platform -> CP 21:40", 2):
+# the client's support WhatsApp group link. No link: the field is OMITTED (never "" or null). The value rule is the
+# panel's fleet/validators.py SUPPORT_WHATSAPP and its length cap, the same rule the platform reads it with.
+SUPPORT_LINK_FIELD = "support_whatsapp_url"
+LINK_INCLUDED, LINK_NOT_SET, LINK_OMITTED_INVALID = "included", "not_set", "omitted_invalid"
 # --- P-ROT: the rotation file (agreed with the platform, Supervisor 16:40; P-ROT.md §4.1) ----------------------------
 ROTATION_FORMAT = "edtech-features-rotation/1"
 ROTATION_PREFIX = b"edtech-features-rotation/1\n"  # its own domain: a features signature never verifies as a rotation
@@ -84,7 +110,7 @@ KEY_PURPOSE = "features-signing-key"  # with the row id, the associated data of 
 _NONCE_BYTES = 12
 _B64URL = re.compile(r"^[A-Za-z0-9_-]*={0,2}$")
 Kind, State = SigningRequest.Kind, SigningRequest.State
-PERSON_KINDS = (Kind.SIGN, Kind.SUSPEND, Kind.UNSUSPEND)
+PERSON_KINDS = (Kind.SIGN, Kind.SUSPEND, Kind.UNSUSPEND, Kind.MAC_ROTATION)
 HOLD_ALERT = "features.hold"
 REFUSAL_ALERT = "features.sign_refused"
 
@@ -126,9 +152,14 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
     against. ``web`` has no SIGN_KEK, so it can neither forge a start (T5) nor keep a valid seal while it rewrites the
     request (another client, kind or set) or revives an old one against a changed base: any difference fails the check
     and the signer starts the hold again from its own clock, with a new notice. A rotation's seal also covers the old
-    and the new key's fingerprints, so a different next key (or active key) after the hold starts it again."""
+    and the new key's fingerprints, so a different next key (or active key) after the hold starts it again. The
+    client's support link is NOT covered: a change to it alone never restarts a hold or moves its end (someone who may
+    edit a client must not be able to postpone an Owner's suspension). It has its own seal, ``_hold_link_seal``, which
+    only decides whether the Owners are told that it changed."""
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-seal").derive(_kek())
     rotation = [the_plan.old_fingerprint, the_plan.new_fingerprint] if req.kind in (Kind.ROTATION,) else []
+    if req.kind in (Kind.MAC_ROTATION,):  # GAP 7: the uploaded rotation's bytes and both keys
+        rotation = [the_plan.old_fingerprint, the_plan.new_fingerprint, the_plan.rotation_sha256]
     message = json.dumps(
         [
             "features-hold-seal/2",
@@ -216,26 +247,69 @@ def _valid_payload(data: dict, client_slug: str) -> bool:
 VERIFY_STATES = (SigningKey.State.ACTIVE, SigningKey.State.NEXT, SigningKey.State.RETIRED, SigningKey.State.EXTERNAL)
 
 
+def _verifying_keys():
+    """The keys a signature may verify with: active, next, retired and external, never revoked, and never an external
+    (Mac) key once ``features_key mac-retired`` recorded its destruction (GAP 7: after it the panel trusts nothing the
+    Mac key signed)."""
+    # guard: unscoped-ok: the signer's own key rows (public parts), read to verify a signature
+    keys = SigningKey.objects.filter(state__in=VERIFY_STATES)
+    return keys.exclude(state=SigningKey.State.EXTERNAL, retired_at__isnull=False).order_by("created_at")
+
+
 def verify_genuine(raw: bytes, client_slug: str) -> tuple[dict, SigningKey] | None:
     """The payload of a genuine file for this client (signed by an active, next, retired or external key; never a
-    revoked one; expiry not checked: a base may be expired) and the key that signed it, else None."""
-    # guard: unscoped-ok: the signer's own key rows (public parts), read to verify a signature
-    for key in SigningKey.objects.filter(state__in=VERIFY_STATES).order_by("created_at"):
+    revoked one, nor a retired Mac key; expiry not checked: a base may be expired) and the key that signed it, else
+    None."""
+    for key in _verifying_keys():
         data = read_signed_payload(raw, b64url_decode(key.public_key))
         if data is not None and _valid_payload(data, client_slug):
             return data, key
     return None
 
 
-def build_file(private: Ed25519PrivateKey, *, client: str, version: int, issued_at: int, expires_at: int, enabled):
+def build_file(
+    private: Ed25519PrivateKey,
+    *,
+    client: str,
+    version: int,
+    issued_at: int,
+    expires_at: int,
+    enabled,
+    support_whatsapp_url: str | None = None,
+):
     """The platform's exact envelope (``feature_file.sign``): compact sorted payload JSON, the signature over the
-    prefix and those bytes, the envelope with an indent of 2 and a final newline."""
-    payload = json.dumps(
-        {"client": client, "version": version, "issued_at": issued_at, "expires_at": expires_at, "enabled": enabled},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
+    prefix and those bytes, the envelope with an indent of 2 and a final newline. ``support_whatsapp_url`` None leaves
+    the field out, so the payload is exactly the five-field form (the committed vector); the caller passes only a link
+    that ``support_link_of`` accepted."""
+    fields = {
+        "client": client,
+        "version": version,
+        "issued_at": issued_at,
+        "expires_at": expires_at,
+        "enabled": enabled,
+    }
+    if support_whatsapp_url is not None:
+        fields[SUPPORT_LINK_FIELD] = support_whatsapp_url
+    payload = json.dumps(fields, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return _envelope(FORMAT, private.sign(SIGNING_PREFIX + payload), payload)
+
+
+def support_link_of(client: Client) -> tuple[str | None, str]:
+    """The client's support WhatsApp link for the payload, read now (under the client's lock), and what became of it:
+    ``(link, "included")`` when it is set and passes the panel's rule (``fleet.validators.SUPPORT_WHATSAPP``, at most
+    ``SUPPORT_WHATSAPP_MAX_LENGTH``); ``(None, "not_set")`` when there is none; ``(None, "omitted_invalid")`` when a
+    stored value fails the rule (the model validates on save, so only a write around it): left out, never a refusal.
+    The link is a join credential: only the outcome is ever audited or logged, never the value."""
+    value = client.support_whatsapp_url
+    if value is None or value == "":
+        return None, LINK_NOT_SET
+    if not isinstance(value, str) or len(value) > SUPPORT_WHATSAPP_MAX_LENGTH:
+        return None, LINK_OMITTED_INVALID
+    try:
+        validate_support_whatsapp_url(value)  # the model's own validator: SUPPORT_WHATSAPP, the agreed rule
+    except ValidationError:
+        return None, LINK_OMITTED_INVALID
+    return value, LINK_INCLUDED
 
 
 def _envelope(fmt: str, signature: bytes, payload: bytes) -> bytes:
@@ -504,8 +578,39 @@ class Plan:
     risky: bool
     base: Base
     removed: list[str]
-    old_fingerprint: str = ""  # a rotation: the active key, which signs the rotation file
-    new_fingerprint: str = ""  # a rotation: the next key, which signs the paired features file
+    old_fingerprint: str = ""  # a rotation: the active key, which signs the rotation file (GAP 7: the Mac key)
+    new_fingerprint: str = ""  # a rotation: the next key, which signs the paired features file (GAP 7: the active key)
+    rotation_sha256: str = ""  # GAP 7: the sha256 of the uploaded Mac rotation the paired file goes with
+    # the client's support link as the file would carry it (``support_link_of``, read under the client's lock), what
+    # became of it, and whether that differs from what the client's previous signed file carried. A join credential:
+    # kept out of the repr, never audited, logged or put in a notice
+    support_link: str | None = field(default=None, repr=False)
+    support_link_outcome: str = "not_set"
+    support_link_changed: bool = False
+
+
+def previous_link(client: Client) -> str | None:
+    """The support link the client's newest signed file carries (any state), or None: no file, no field, or a value
+    outside the rule (as the platform would read it). Read from the file's own payload, in memory only."""
+    # guard: unscoped-ok: the client's newest file, under the client's lock
+    row = FeatureFile.objects.filter(client=client).order_by("-version").first()
+    if row is None:
+        return None
+    try:
+        payload = json.loads(b64url_decode(json.loads(bytes(row.content).decode("utf-8"))["payload"]).decode("utf-8"))
+    except (KeyError, TypeError, ValueError, RecursionError, binascii.Error):
+        return None
+    value = payload.get(SUPPORT_LINK_FIELD) if isinstance(payload, dict) else None
+    link, _ = support_link_of(Client(support_whatsapp_url=value)) if isinstance(value, str) else (None, LINK_NOT_SET)
+    return link
+
+
+def _with_link(client: Client, the_plan: Plan) -> Plan:
+    link, outcome = support_link_of(client)
+    before = previous_link(client)
+    # presence, and equality when both are there: the only comparison made, and its result is all that is kept
+    changed = (link is None) != (before is None) or (link is not None and not hmac.compare_digest(link, before))
+    return replace(the_plan, support_link=link, support_link_outcome=outcome, support_link_changed=changed)
 
 
 def _check_requester(req: SigningRequest) -> None:
@@ -520,6 +625,8 @@ def _check_requester(req: SigningRequest) -> None:
     needed = SUSPEND if req.kind in (Kind.SUSPEND, Kind.UNSUSPEND) else SIGN
     if needed not in rbac.effective_permissions(user):
         raise Refusal("requester_lacks_permission")
+    if req.kind in (Kind.MAC_ROTATION,) and not rbac.is_owner(user):
+        raise Refusal("requester_not_owner")  # GAP 7, owner answer Q1: an Owner only
     step_up_at, made_at = req.step_up_at, req.created_at
     window = timedelta(seconds=settings.ACCOUNTS["STEP_UP_SECONDS"])
     if step_up_at is None or req.step_up_session_ref is None or not step_up_at <= made_at <= step_up_at + window:
@@ -627,11 +734,20 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     base = base_of(client)
     pending = FeatureFile.State.SIGNED, FeatureFile.State.DELIVERED
     # guard: unscoped-ok: the pending rule, under the client's lock
-    has_pending = FeatureFile.objects.filter(client=client, state__in=pending).exists()
-    if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION) and has_pending:
+    waiting = FeatureFile.objects.filter(client=client, state__in=pending)
+    if req.kind in (Kind.RENEWAL,):
+        waiting = waiting.exclude(request_id__in=_open_pairs(client))  # GAP 7: never holds back the others' renewal
+    if req.kind in (Kind.MAC_ROTATION,) and _partly(client):
+        # GAP 7: a renewal of the servers on the panel's key (signed during this move's hold) goes to them only;
+        # this move goes to the Mac-key servers only, so neither holds the other back
+        waiting = waiting.exclude(request__kind=Kind.RENEWAL)
+    has_pending = waiting.exists()
+    if req.kind in (Kind.SIGN, Kind.RENEWAL, Kind.ROTATION, Kind.MAC_ROTATION) and has_pending:
         raise Refusal("file_pending")
     if req.kind in (Kind.ROTATION,):
-        return _plan_rotation(req, client, base)
+        return _with_link(client, _plan_rotation(req, client, base))
+    if req.kind in (Kind.MAC_ROTATION,):
+        return _with_link(client, _plan_mac_rotation(req, client, base))
     suspended = client.status == Client.Status.SUSPENDED
     if req.kind in (Kind.SIGN, Kind.RENEWAL) and base.enabled is not None and base.suspended != suspended:
         raise Refusal("suspended_mode_mismatch", alert=True)  # only a suspend or un-suspend may change it
@@ -658,14 +774,67 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     removed = [key for key in (compared or ()) if key not in enabled and key != SUSPENDED_MODE]
     changes_suspension = base.enabled is not None and base.suspended != (SUSPENDED_MODE in enabled)
     risky = req.kind in (Kind.SUSPEND, Kind.UNSUSPEND, Kind.ROTATION) or bool(removed) or changes_suspension
-    return Plan(enabled, risky, base, removed)
+    return _with_link(client, Plan(enabled, risky, base, removed))
 
 
 # --- signing ----------------------------------------------------------------------------------------------------------
 
 
-def _hold_minutes() -> int:
-    return int(settings.FEATURES_HOLD_MINUTES)
+def _hold_link_seal(req, link: str | None, started_at: datetime) -> str:
+    """A MAC, under its own key derived from SIGN_KEK, of the support link a held file would carry (a sha256 of it, or
+    none) at this hold. Compared only to tell the Owners the link changed during the hold (``_check_hold_link``): it
+    never restarts the hold. ``web`` cannot compute it for another link, so it cannot hide a change; a blank one (a
+    hold started before this seal existed, or one web cleared) counts as "no link"."""
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"features-hold-link-seal").derive(_kek())
+    message = json.dumps(
+        [
+            "features-hold-link-seal/1",
+            str(req.pk),
+            started_at.astimezone(UTC).isoformat(),
+            hashlib.sha256(link.encode()).hexdigest() if link else "",
+        ],
+        separators=(",", ":"),
+    ).encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def _check_hold_link(req: SigningRequest, client: Client, the_plan: Plan) -> None:
+    """A running hold whose file's support link changed since the Owners were last told: every Owner is told again
+    ("support link changed", never the link). The hold and its end stay; the file is signed with the link as it is
+    then."""
+    started = req.hold_started_at
+    expected = _hold_link_seal(req, the_plan.support_link, started)
+    told = req.hold_link_seal or _hold_link_seal(req, None, started)
+    if hmac.compare_digest(told, expected):
+        return
+    req.hold_link_seal = expected
+    req.save(update_fields=["hold_link_seal", "updated_at"])
+    text = (
+        f"Features file for {client.name} ({client.slug}), held: the support link changed during the hold. The hold "
+        f"keeps its end; the file is signed with the link as it is then. Any Owner may cancel it."
+    )
+    _event(
+        "features.hold_link_changed",
+        actor="system",
+        target_type="client",
+        target_ref=client.pk,
+        details={"request_id": req.pk, "kind": req.kind},
+        owners_subject=f"Support link changed in a held features file for {client.name}"[:200],
+        owners_body=text,
+    )
+
+
+def _hold_minutes(req: SigningRequest) -> int:
+    return hold_minutes(req.kind)
+
+
+def _held(req: SigningRequest, the_plan: Plan) -> bool:
+    """Whether the signer holds this request before signing it: every risky one but an un-suspend (owner, 17 Dec:
+    resume is immediate). An un-suspend that would also remove a module (it never does: its set is the client's latest
+    intent, ``intent_of``) keeps the hold of a removal."""
+    if req.kind in (Kind.UNSUSPEND,) and not the_plan.removed:
+        return False
+    return the_plan.risky
 
 
 def _hold_ended(req: SigningRequest, the_plan: Plan, now: datetime) -> bool | None:
@@ -674,27 +843,41 @@ def _hold_ended(req: SigningRequest, the_plan: Plan, now: datetime) -> bool | No
     started, seal = req.hold_started_at, req.hold_seal
     if started is None or not seal or not hmac.compare_digest(seal, _hold_seal(req, the_plan, started)):
         return None
-    return now >= started + timedelta(minutes=_hold_minutes())
+    return now >= started + timedelta(minutes=_hold_minutes(req))
 
 
 def _describe(req: SigningRequest, client: Client, the_plan: Plan) -> str:
     if req.kind in (Kind.ROTATION,):
         change = f"key rotation from {the_plan.old_fingerprint} to {the_plan.new_fingerprint}"
+    elif req.kind in (Kind.MAC_ROTATION,):
+        change = (
+            f"move from the Mac key {the_plan.old_fingerprint} to the panel's key {the_plan.new_fingerprint}, with "
+            f"every module ON ({', '.join(the_plan.enabled)})"
+        )
     elif req.kind in (Kind.SUSPEND, Kind.UNSUSPEND):
         change = "suspend" if req.kind in (Kind.SUSPEND,) else "un-suspend"
     else:
         change = "remove " + ", ".join(the_plan.removed) if the_plan.removed else "change suspended mode"
+    if the_plan.support_link_changed:
+        change += "; support link changed"  # that it changed, never the link
     requester = req.requested_by.email if req.requested_by_id else "the system"
+    approve = " Another Owner (not the requester) may approve it now." if req.kind in (Kind.SUSPEND,) else ""
     return (
-        f"Features file for {client.name} ({client.slug}) held {_hold_minutes()} min: {change}. "
-        f"Requested by {requester}. Reason: {req.reason or '-'}. Any Owner may cancel it."
+        f"Features file for {client.name} ({client.slug}) held {_hold_minutes(req)} min: {change}. "
+        f"Requested by {requester}. Reason: {req.reason or '-'}. Any Owner may cancel it.{approve}"
     )
 
 
 def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> None:
+    """A new hold (the first, or one started again because what the Owners were told changed): from the signer's own
+    clock, sealed. An approval given for an earlier hold is cleared: it approved other content, so it never carries
+    over (``_approver`` also checks the seal it names)."""
     req.hold_started_at, req.hold_seal = now, _hold_seal(req, the_plan, now)
+    req.hold_link_seal = _hold_link_seal(req, the_plan.support_link, now)
     req.state, req.risky = State.HELD, True
-    req.save(update_fields=["hold_started_at", "hold_seal", "state", "risky", "updated_at"])
+    _clear_approval(req)
+    req.save(update_fields=["hold_started_at", "hold_seal", "hold_link_seal", "state", "risky", *APPROVAL_FIELDS,
+                            "updated_at"])  # fmt: skip
     text = _describe(req, client, the_plan)
     _event(
         "features.hold_started",
@@ -706,7 +889,7 @@ def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: dateti
             "kind": req.kind,
             "features": the_plan.enabled,
             "removed": the_plan.removed,
-            "hold_minutes": _hold_minutes(),
+            "hold_minutes": _hold_minutes(req),
         },
         alert_kind=HOLD_ALERT,
         alert_text=text,
@@ -718,6 +901,93 @@ def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: dateti
 
 def hold_dedupe(request_id) -> str:
     return f"{HOLD_ALERT}:request:{request_id}"
+
+
+# --- a suspend's early approval by a second Owner (owner, 17 Dec; design/signer.md §5) --------------------------------
+#
+# ``web`` writes the approval (``features.suspension.approve``): the approver, when, the time of their step-up (purpose
+# ``features.suspend_approve``), and a copy of the hold's seal as it was then; it records ``features.suspend_approved``
+# in the append-only audit log in the same transaction. None of that is trusted as written. Before a held suspend is
+# signed early, the signer re-checks, under the client's and the request's locks (``_approver``):
+# - the request is a SUSPEND, in a hold the signer sealed for exactly this content (``_hold_ended`` is not None), and
+#   the approval names that very seal (so it cannot move to another request, or to a hold started again);
+# - the approver is active, enrolled, an Owner (``rbac.is_owner``) and holds ``clients.suspend`` (the suspend's own
+#   permission: an approval co-signs the action), and is not the requester (ids, never emails);
+# - the approval was given during this hold, within ``STEP_UP_SECONDS`` of the approver's step-up, and the log holds
+#   that step-up (``auth.step_up`` by the approver, for ``features.suspend_approve``, between the two times) and the
+#   approval itself (``features.suspend_approved`` by the approver, for this request and this hold's start).
+# An approval that fails any check is cleared, recorded (``features.hold_approval_refused``, critical alert) and the
+# hold runs on to its end: a bad approval can never shorten a hold, nor refuse or cancel the suspend.
+
+APPROVAL_FIELDS = ("approved_by", "approved_at", "approve_step_up_at", "approved_hold_seal", "approval_reason")
+
+
+def _clear_approval(req: SigningRequest) -> None:
+    req.approved_by, req.approved_at, req.approve_step_up_at = None, None, None
+    req.approved_hold_seal, req.approval_reason = "", ""
+
+
+def _has_approval(req: SigningRequest) -> bool:
+    return bool(req.approved_by_id or req.approved_at or req.approve_step_up_at or req.approved_hold_seal)
+
+
+def _check_approval(req: SigningRequest, now: datetime) -> StaffUser:
+    """The approver of this held suspend's approval, every check passed (the comment above), else ``Refusal``."""
+    if req.kind not in (Kind.SUSPEND,):
+        raise Refusal("approval_not_suspend")
+    if not constant_time_equals(req.hold_seal, req.approved_hold_seal):
+        raise Refusal("approval_other_hold")
+    approver = req.approved_by if req.approved_by_id else None
+    if approver is None or not approver.is_active or approver.activated_at is None:
+        raise Refusal("approver_inactive")
+    if not approver.has_totp:
+        raise Refusal("approver_not_enrolled")
+    if not rbac.is_owner(approver):
+        raise Refusal("approver_not_owner")
+    if SUSPEND not in rbac.effective_permissions(approver):
+        raise Refusal("approver_lacks_permission")
+    if req.requested_by_id is None or approver.pk == req.requested_by_id:
+        raise Refusal("approver_is_requester")
+    step_up_at, approved_at, started = req.approve_step_up_at, req.approved_at, req.hold_started_at
+    window = timedelta(seconds=settings.ACCOUNTS["STEP_UP_SECONDS"])
+    if step_up_at is None or approved_at is None or not step_up_at <= approved_at <= step_up_at + window:
+        raise Refusal("approval_step_up_not_fresh")
+    if not started <= approved_at <= now:
+        raise Refusal("approval_outside_hold")
+    step_up = {"purpose": APPROVE_PURPOSE}
+    if not audit.recorded("auth.step_up", by=approver.pk, between=(step_up_at, approved_at), **step_up):
+        raise Refusal("approval_step_up_not_recorded")
+    approval = {"request_id": str(req.pk), "approver_id": str(approver.pk), "hold_started_at": started}
+    if not audit.recorded("features.suspend_approved", by=approver.pk, between=(started, now), **approval):
+        raise Refusal("approval_not_recorded")
+    return approver
+
+
+def _approver(req: SigningRequest, client: Client, now: datetime) -> StaffUser | None:
+    """The Owner whose verified approval ends this hold now, or None (no approval, or one that did not verify: it is
+    cleared and recorded with a critical alert, and the hold runs on)."""
+    if not _has_approval(req):
+        return None
+    try:
+        return _check_approval(req, now)
+    except Refusal as refusal:
+        _clear_approval(req)
+        req.save(update_fields=[*APPROVAL_FIELDS, "updated_at"])
+        _event(
+            "features.hold_approval_refused",
+            actor="system",
+            target_type="client",
+            target_ref=client.pk,
+            outcome=audit.REFUSED,
+            details={"request_id": req.pk, "kind": req.kind, "refusal": refusal.code},
+            alert_kind=REFUSAL_ALERT,
+            alert_text=(
+                f"An early approval of the held features file for {client.name} ({client.slug}) did not verify "
+                f"({refusal.code}): it was dropped and the hold runs to its end. Check who wrote it."
+            ),
+            alert_dedupe=f"{REFUSAL_ALERT}:request:{req.pk}:{refusal.code}",
+        )
+        return None
 
 
 def _refuse(req: SigningRequest, client: Client, refusal: Refusal, now: datetime) -> None:
@@ -781,21 +1051,41 @@ def _unlock(key: SigningKey, *, purpose: str, req: SigningRequest) -> Ed25519Pri
     return _private_key(key)
 
 
-def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime) -> FeatureFile:
+def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime, *, approver=None) -> FeatureFile:
     key = _key_for(FEATURES, req)
-    return _write_file(req, client, the_plan, now, key, _unlock(key, purpose=FEATURES, req=req))
+    if req.kind in (Kind.MAC_ROTATION,) and key.fingerprint != the_plan.new_fingerprint:
+        # GAP 7: the active key (locked since the plan) must still be the one the rotation moves to
+        raise Refusal("not_panel_key", alert=True)
+    private = _unlock(key, purpose=FEATURES, req=req)
+    return _write_file(req, client, the_plan, now, key, private, approver=approver)
 
 
 def _write_file(
-    req: SigningRequest, client: Client, the_plan: Plan, now: datetime, key: SigningKey, private: Ed25519PrivateKey
+    req: SigningRequest,
+    client: Client,
+    the_plan: Plan,
+    now: datetime,
+    key: SigningKey,
+    private: Ed25519PrivateKey,
+    *,
+    approver: StaffUser | None = None,
 ) -> FeatureFile:
     now_s = int(now.timestamp())
     version = next_version(client, now_s)
     expires_s = now_s + int(LIFETIME.total_seconds())
+    link, link_outcome = the_plan.support_link, the_plan.support_link_outcome
+    if link_outcome in (LINK_OMITTED_INVALID,):
+        logger.warning("client %s: its stored support link is not a valid invite link; left out of the file", client.pk)
     content = build_file(
-        private, client=client.slug, version=version, issued_at=now_s, expires_at=expires_s, enabled=the_plan.enabled
+        private,
+        client=client.slug,
+        version=version,
+        issued_at=now_s,
+        expires_at=expires_s,
+        enabled=the_plan.enabled,
+        support_whatsapp_url=link,
     )
-    del private
+    del private, link
     if len(content) > MAX_FILE_BYTES:
         raise Refusal("too_large")
     if read_signed_payload(content, b64url_decode(key.public_key)) is None:
@@ -817,6 +1107,15 @@ def _write_file(
     )
     req.state, req.decided_at, req.risky = State.SIGNED, now, the_plan.risky
     req.save(update_fields=["state", "decided_at", "risky", "updated_at"])
+    early = {}
+    if approver is not None:
+        # signed before the hold's end on a second Owner's approval: every Owner is told by the worker, from the
+        # signer's own outbox (web cannot hold this notice back)
+        text = (
+            f"The suspension of {client.name} ({client.slug}) was signed before its hold ended: approved by "
+            f"{approver.email}, asked by {req.requested_by.email}. The file is now delivered to its servers."
+        )
+        early = {"owners_subject": f"Suspension of {client.name} approved and signed"[:200], "owners_body": text}
     _event(
         "features.file_signed",
         actor="system",
@@ -834,7 +1133,12 @@ def _write_file(
             "fingerprint": key.fingerprint,
             "sha256": row.sha256,
             "risky": the_plan.risky,
+            "support_whatsapp": link_outcome,  # included, not_set or omitted_invalid: never the link
+            "support_whatsapp_changed": the_plan.support_link_changed,  # against the previous file: never the link
+            # a suspend signed before its hold's end, on a second Owner's verified approval: who approved
+            **({"approver_id": approver.pk} if approver is not None else {}),
         },
+        **early,
     )
     return row
 
@@ -919,20 +1223,26 @@ def sign(request_id) -> str:
             if not sign_kek_configured():
                 raise Refusal("sign_kek_missing", alert=True)
             the_plan = plan(req, client)
-            if the_plan.risky:
+            approver = None
+            if _held(req, the_plan):
                 ended = _hold_ended(req, the_plan, now)
                 if ended is None:
                     _start_hold(req, client, the_plan, now)
                     return State.HELD
+                _check_hold_link(req, client, the_plan)  # a link-only change: a notice, never a restart
                 if not ended:
-                    return State.HELD
+                    approver = _approver(req, client, now)  # a suspend's second Owner, verified again here
+                    if approver is None:
+                        return State.HELD
             with transaction.atomic():  # a savepoint: a refusal while signing leaves no half-written pair
                 if req.kind in (Kind.ROTATION,):
                     _sign_rotation(req, client, the_plan, now)
                 else:
-                    _sign(req, client, the_plan, now)
+                    _sign(req, client, the_plan, now, approver=approver)
+                    _mac_rotation_decided(req, MacRotation.State.SIGNED)
         except Refusal as refusal:
             _refuse(req, client, refusal, now)
+            _mac_rotation_decided(req, MacRotation.State.REFUSED)
             return State.REFUSED
     return State.SIGNED
 
@@ -990,6 +1300,7 @@ def recorded_decision(req: SigningRequest) -> str | None:
 def _refuse_revived(req: SigningRequest, client: Client, decided: str) -> None:
     req.state = decided
     req.save(update_fields=["state", "updated_at"])
+    _mac_rotation_decided(req, MacRotation.State.REFUSED)  # GAP 7: an uploaded rotation never stays held
     _event(
         "features.sign_refused",
         actor="system",
@@ -1026,8 +1337,10 @@ def sign_due(limit: int = 200) -> int:
 
 def renew_due(now: datetime | None = None) -> int:
     """Beat, hourly, on the signer's queue: a client whose base file has 10 days or fewer left gets a renewal (§3.6),
-    re-signed from the verified payload of that file with only version, issued_at and expires_at changed. Retried every
-    hour until it is confirmed (3h); a refusal (suspended mode disagreeing with the client's status) alerts."""
+    re-signed from the verified payload of that file with only version, issued_at and expires_at changed, and the
+    client's support link as it is now (``support_link_of``: a link edited since the base rides along, recorded as
+    ``support_whatsapp_changed``). Retried every hour until it is confirmed (3h); a refusal (suspended mode disagreeing
+    with the client's status) alerts."""
     now = now or timezone.now()
     due = 0
     # guard: unscoped-ok: system sweep over the clients that may have a file
@@ -1039,15 +1352,18 @@ def renew_due(now: datetime | None = None) -> int:
                 base = base_of(client)
             except Refusal:
                 continue  # the next signing for this client is refused with the alert
-            if base.enabled is None or base.expires_at - int(now.timestamp()) > RENEW_AT.total_seconds():
+            if base.enabled is None or running_expiry(client, base) - int(now.timestamp()) > RENEW_AT.total_seconds():
                 continue
             if removed_by_newer(client, base):
                 continue  # never re-adds what a newer file removed; the renewal alerts of 3h stay open
             # guard: unscoped-ok: an undecided renewal of this client already waits
             if SigningRequest.objects.filter(client=client, kind=Kind.RENEWAL, state__in=("pending", "held")).exists():
                 continue
-            # guard: unscoped-ok: a newer file waits for its confirmation (3h): renewing now would be refused
-            if FeatureFile.objects.filter(client=client, state__in=("signed", "delivered")).exists():
+            # a newer file waits for its confirmation (3h): renewing now would be refused. A Mac rotation's paired file
+            # waits for the servers on the Mac key only: it never holds back the others' renewal
+            # guard: unscoped-ok: the client's files waiting for confirmation, under its lock
+            waiting = FeatureFile.objects.filter(client=client, state__in=("signed", "delivered"))
+            if waiting.exclude(request_id__in=_open_pairs(client)).exists():
                 continue
             # guard: unscoped-ok: the system's renewal request (no person: design/phase-3.md §3.5)
             req = SigningRequest.objects.create(client=client, kind=Kind.RENEWAL, features=list(base.enabled))
@@ -1058,10 +1374,11 @@ def renew_due(now: datetime | None = None) -> int:
 
 def renew_client(slug: str) -> SigningRequest:
     """The host command ``features_renew <slug>`` (PR 3h): one renewal for one client now, whatever its days left: the
-    same re-checks and the same re-signing as ``renew_due`` (the verified base's set, only version, issued_at and
-    expires_at change). Recorded as ``features.renewal_requested`` (actor ``system``). The default worker delivers the
-    signed file like any renewal. Refused (``Refusal``) for an unknown or archived client, a client with nothing to
-    renew, a renewal already waiting, or a newer file waiting for its confirmation."""
+    same re-checks and the same re-signing as ``renew_due`` (the verified base's set; only version, issued_at,
+    expires_at and the client's current support link change). Recorded as ``features.renewal_requested`` (actor
+    ``system``). The default worker delivers the signed file like any renewal. Refused (``Refusal``) for an unknown or
+    archived client, a client with nothing to renew, a renewal already waiting, or a newer file waiting for its
+    confirmation."""
     with transaction.atomic():
         # guard: unscoped-ok: the client the Owner named on the host
         client_id = Client.objects.filter(slug=slug).values_list("pk", flat=True).first()
@@ -1099,19 +1416,58 @@ def renew_client(slug: str) -> SigningRequest:
 FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
 
 
+def clients_on_mac_key() -> list[str]:
+    """GAP 7, owner answer Q4: the slugs of the clients that may still trust only the Mac key, so ``mac-retired`` is
+    refused while any is left. Fail closed: a client that is not archived counts unless **every** server of it that is
+    not archived or decommissioned (in service or not yet) has confirmed a panel-signed file (an installer verified it
+    with a panel key, so that server trusts a panel key), and a client with a Mac rotation still under way (held,
+    signed or delivered) always counts."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    # every server of a client that is not archived or decommissioned, in service or not yet (planned, provisioned):
+    # a server not yet in service may still have been installed with a Mac-signed file
+    # guard: unscoped-ok: the host command's system read of every client's servers
+    servers = Server.objects.filter(client__isnull=False, archived_at__isnull=True).exclude(status="decommissioned")
+    servers = servers.exclude(client__status=Client.Status.ARCHIVED)
+    # guard: unscoped-ok: the same system read: the servers that confirmed a panel-signed file
+    confirmed = FeatureDelivery.objects.filter(state=FeatureDelivery.State.CONFIRMED).values("server_id")
+    left = set(servers.exclude(pk__in=confirmed).values_list("client__slug", flat=True))
+    # guard: unscoped-ok: the same system read: the Mac rotations still under way
+    left |= set(MacRotation.objects.filter(state__in=MacRotation.OPEN).values_list("client__slug", flat=True))
+    return sorted(left)
+
+
+class MacRetiredRefused(Refusal):
+    """``mac-retired`` refused while clients may still trust only the Mac key (``slugs``)."""
+
+    def __init__(self, slugs: list[str]):
+        super().__init__("clients_on_mac_key")
+        self.slugs = slugs
+
+
 def record_mac_retired(fingerprint: str) -> None:
     """``features_key mac-retired <fingerprint>`` (design/signer.md §6.4 step 4): records in the audit trail that the
-    owner destroyed his old (Mac) key. It changes nothing else: the panel never held that key. A fingerprint that is
-    one of the panel's own keys (active, next, retired or revoked) is refused: only a verify-only ``external`` key, or
-    one the panel never stored, can be the Mac key."""
+    owner destroyed his old (Mac) key. A fingerprint that is one of the panel's own keys (active, next, retired or
+    revoked) is refused: only a verify-only ``external`` key, or one the panel never stored, can be the Mac key.
+
+    GAP 7 (owner answer Q4, the LAST step of deploy day): refused (``clients_on_mac_key``) while any client may still
+    trust only the Mac key (``clients_on_mac_key``). When it passes, the stored ``external`` key with that fingerprint
+    gets ``retired_at``: from then on the panel verifies nothing with it (``_verifying_keys``) and accepts no Mac
+    rotation signed by it. The panel never held that key, so there is nothing else to destroy here."""
     value = (fingerprint or "").strip()
     if not FINGERPRINT.fullmatch(value):
         raise Refusal("bad_fingerprint")
     with transaction.atomic():
-        # guard: unscoped-ok: whether the fingerprint is one of the panel's own keys (host command)
-        row = SigningKey.objects.filter(fingerprint=value).first()
+        # guard: unscoped-ok: whether the fingerprint is one of the panel's own keys (host command), locked
+        row = SigningKey.objects.select_for_update().filter(fingerprint=value).first()
         if row is not None and row.state not in (SigningKey.State.EXTERNAL,):
             raise Refusal("panel_key")
+        left = clients_on_mac_key()
+        if left:
+            raise MacRetiredRefused(left)
+        if row is not None and row.retired_at is None:
+            row.retired_at = timezone.now()
+            row.save(update_fields=["retired_at", "updated_at"])
         _event(
             "features.mac_key_retired",
             actor="host",
@@ -1119,6 +1475,291 @@ def record_mac_retired(fingerprint: str) -> None:
             target_ref=row.pk if row is not None else uuid.uuid5(uuid.NAMESPACE_URL, f"features-mac-key:{value}"),
             details={"fingerprint": value},
         )
+
+
+# --- GAP 7: a rotation the owner signed on his Mac, delivered by the panel (design/signer.md §6.4, §6.6) -------------
+#
+# The checks follow the platform's ``core.feature_file.verify_rotation`` (its order and reason codes; the panel's port
+# is tests/features/platform_verifier.py), against the stored ``external`` (Mac) key instead of the key a server trusts,
+# then the panel's own: the new key is the panel's ACTIVE key, and the bytes keep the installer's framing
+# (FEATURES_INSTALL.md "The framing contract": the rotation's last line is its first line that is exactly ``}``).
+
+MAX_CLOCK_SKEW = 300  # the platform's: an issued_at at most 5 minutes in the future
+_KEY_TEXT = re.compile(r"[A-Za-z0-9_-]{43}")
+MAC_ROTATION_REFUSALS = (
+    "too_large",
+    "bad_json",
+    "bad_format",
+    "unsigned",
+    "bad_encoding",
+    "no_envelope_end",
+    "no_mac_key",
+    "mac_key_retired",
+    "bad_signature",
+    "bad_payload",
+    "wrong_client",
+    "stale_rotation",
+    "bad_new_key",
+    "same_key",
+    "not_yet_valid",
+    "expired",
+    "lifetime_too_long",
+    "no_active_key",
+    "not_panel_key",
+)
+
+
+@dataclass(frozen=True)
+class MacRotationCheck:
+    """What a verified Mac rotation says (fingerprints and times; never a key)."""
+
+    old_fingerprint: str
+    new_fingerprint: str
+    issued_at: int
+    not_before: int
+    expires_at: int
+    sha256: str
+    key_id: object = None  # the ``external`` key row whose signature verified
+
+
+def _no_duplicate_keys(pairs):
+    obj = {}
+    for name, value in pairs:
+        if name in obj:
+            raise ValueError("duplicate key")  # the platform's rule: two parsers never read different values
+        obj[name] = value
+    return obj
+
+
+def _strict_json(raw: bytes):
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+
+
+def rotation_framing_ok(raw: bytes) -> bool:
+    """The installer's framing (FEATURES_INSTALL.md "Delivery: the pair on one stdin"): it splits stdin after the
+    FIRST line that is exactly ``}``. So the rotation file must end with ``}`` and its newline, and no earlier line may
+    be exactly ``}``: then the split gives back these bytes, and the paired file after them, byte for byte."""
+    if not isinstance(raw, bytes) or not raw.endswith(b"\n"):
+        return False
+    lines = raw[:-1].split(b"\n")
+    return lines.index(b"}") == len(lines) - 1 if b"}" in lines else False
+
+
+def verify_mac_rotation(raw: bytes, client_slug: str, *, now: datetime) -> MacRotationCheck:
+    """A Mac-signed rotation for ``client_slug``, verified, or ``Refusal(code)`` (``MAC_ROTATION_REFUSALS``). Read-only:
+    public keys only, no ``SIGN_KEK``; ``web`` calls it before it stores an upload, and the signer again before it signs
+    the paired file. Expiry is checked against ``now``; anti-replay is the caller's (the stored rows)."""
+    if not isinstance(raw, bytes) or len(raw) > MAX_FILE_BYTES:
+        raise Refusal("too_large")
+    try:
+        envelope = _strict_json(raw)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise Refusal("bad_json") from None
+    if not isinstance(envelope, dict) or envelope.get("format") != ROTATION_FORMAT:
+        raise Refusal("bad_format")
+    if "payload" not in envelope or "signature" not in envelope:
+        raise Refusal("unsigned")
+    try:
+        payload_bytes = b64url_decode(envelope["payload"])
+        signature = b64url_decode(envelope["signature"])
+    except (ValueError, binascii.Error):
+        raise Refusal("bad_encoding") from None
+    if not rotation_framing_ok(raw):
+        raise Refusal("no_envelope_end")
+    # guard: unscoped-ok: the signer's verify-only (Mac) key rows, public parts
+    externals = list(SigningKey.objects.filter(state=SigningKey.State.EXTERNAL).order_by("created_at"))
+    if not externals:
+        raise Refusal("no_mac_key")
+    signed_by = None
+    for key in externals:
+        try:
+            Ed25519PublicKey.from_public_bytes(b64url_decode(key.public_key)).verify(
+                signature, ROTATION_PREFIX + payload_bytes
+            )
+        except (InvalidSignature, ValueError):
+            continue
+        signed_by = key
+        break
+    if signed_by is None:
+        raise Refusal("bad_signature")
+    if signed_by.retired_at is not None:
+        raise Refusal("mac_key_retired")
+    try:
+        data = _strict_json(payload_bytes)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise Refusal("bad_payload") from None
+    if not isinstance(data, dict):
+        raise Refusal("bad_payload")
+    texts = [data.get(name) for name in ("client", "old_fingerprint", "new_public_key", "new_fingerprint")]
+    times = [data.get(name) for name in ("issued_at", "not_before", "expires_at")]
+    if not all(isinstance(text, str) and text for text in texts):
+        raise Refusal("bad_payload")
+    if any(type(value) is not int or not 0 <= value <= MAX_INT for value in times):
+        raise Refusal("bad_payload")
+    client, old_fingerprint, new_key_text, new_fingerprint = texts
+    issued_at, not_before, expires_at = times
+    if client != client_slug:
+        raise Refusal("wrong_client")
+    if old_fingerprint != signed_by.fingerprint:
+        raise Refusal("stale_rotation")
+    if not _KEY_TEXT.fullmatch(new_key_text):
+        raise Refusal("bad_new_key")
+    try:
+        new_raw = load_public_key(new_key_text)
+    except ValueError:
+        raise Refusal("bad_new_key") from None
+    if fingerprint_of(new_raw) != new_fingerprint:
+        raise Refusal("bad_new_key")
+    if new_fingerprint == signed_by.fingerprint or old_fingerprint == new_fingerprint:
+        raise Refusal("same_key")
+    if not issued_at <= not_before < expires_at:
+        raise Refusal("bad_payload")
+    now_s = now.timestamp()
+    if issued_at > now_s + MAX_CLOCK_SKEW or now_s < not_before - MAX_CLOCK_SKEW:
+        raise Refusal("not_yet_valid")
+    if now_s >= expires_at:
+        raise Refusal("expired")
+    if expires_at - issued_at > MAX_ROTATION_LIFETIME.total_seconds():
+        raise Refusal("lifetime_too_long")
+    # guard: unscoped-ok: the panel's active key (public part), compared by fingerprint computed from the key
+    active = SigningKey.objects.filter(state=SigningKey.State.ACTIVE).first()
+    if active is None:
+        raise Refusal("no_active_key")
+    if fingerprint_of(b64url_decode(active.public_key)) != new_fingerprint or active.fingerprint != new_fingerprint:
+        raise Refusal("not_panel_key")
+    return MacRotationCheck(
+        old_fingerprint,
+        new_fingerprint,
+        issued_at,
+        not_before,
+        expires_at,
+        hashlib.sha256(raw).hexdigest(),
+        signed_by.pk,
+    )
+
+
+def every_module() -> list[str]:
+    """The paired file's set (owner answer Q3): every released module of the catalog, with its requirements, in
+    catalog order. Never ``suspended_mode`` (a control switch)."""
+    return _product([feature.key for feature in catalog.choosable()])
+
+
+def servers_on_mac_key(client: Client) -> bool:
+    """GAP 7: whether a server of the client in service still trusts only the Mac key after a partly confirmed move
+    (a Mac rotation ``partial``): one with no confirmed delivery of any file. Such a client takes a new Mac rotation
+    (sent only to those servers, ``deployments.delivery.targets``)."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    # guard: unscoped-ok: whether the client has a partly confirmed move, under its lock
+    if not MacRotation.objects.filter(client=client, state=MacRotation.State.PARTIAL).exists():
+        return False
+    # guard: unscoped-ok: the servers of the client that confirmed a file (they trust a panel key)
+    trusted = FeatureDelivery.objects.filter(client=client, state=FeatureDelivery.State.CONFIRMED).values("server_id")
+    # guard: unscoped-ok: the client's servers in service (the delivery's own set: ``deployments.delivery.on_mac_key``)
+    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=DELIVERY_STATUSES)
+    return servers.exclude(pk__in=trusted).exists()
+
+
+def rotation_modules(client: Client) -> list[str]:
+    """GAP 7: the set a Mac rotation's paired file carries: every released module for a client's first move (owner
+    answer Q3); for a client partly moved already (``servers_on_mac_key``), the set its other servers run (the newest
+    confirmed file's), so every server of the client runs one set again: the panel-key servers' modules do not change,
+    the Mac-key servers move to that set (shown to the Owner before confirming)."""
+    if servers_on_mac_key(client):
+        base = base_of(client)
+        if base.enabled is not None:
+            return [key for key in base.enabled if key != SUSPENDED_MODE]
+    return every_module()
+
+
+def _partly(client: Client) -> bool:
+    # guard: unscoped-ok: whether the client has a partly confirmed move, under its lock
+    return MacRotation.objects.filter(client=client, state=MacRotation.State.PARTIAL).exists()
+
+
+def _open_pairs(client: Client):
+    """For a client partly moved already (a ``partial`` Mac rotation): the paired files of its Mac rotations still
+    under way. They wait for the servers on the Mac key only, so they never hold back the renewal of the servers on
+    the panel's key. Nothing for any other client (during a first move every server is on the Mac key)."""
+    # guard: unscoped-ok: the client's Mac rotations, under its lock
+    rotations = MacRotation.objects.filter(client=client)
+    if not rotations.filter(state=MacRotation.State.PARTIAL).exists():
+        return rotations.none().values("request_id")
+    return rotations.filter(state__in=MacRotation.OPEN).values("request_id")
+
+
+def running_expiry(client: Client, base: Base) -> int:
+    """GAP 7: when the earliest file a server of the client actually runs expires (seconds), for the renewal's timing:
+    the base's, or earlier when a server confirmed an older file only (servers may run different files while a client
+    is partly moved). Earliest wins, so no server goes past its file's expiry."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    earliest = base.expires_at
+    # guard: unscoped-ok: the confirmed deliveries of the client's servers in service, under its lock
+    rows = FeatureDelivery.objects.filter(
+        client=client, state=FeatureDelivery.State.CONFIRMED, server__status__in=DELIVERY_STATUSES,
+        server__archived_at__isnull=True,
+    ).values_list("server_id", "file__version", "file__expires_at")  # fmt: skip
+    newest: dict = {}
+    for server_id, version, expires_at in rows:
+        if server_id not in newest or version > newest[server_id][0]:
+            newest[server_id] = (version, expires_at)
+    for _version, expires_at in newest.values():
+        earliest = min(earliest, int(expires_at.timestamp())) if earliest else int(expires_at.timestamp())
+    return earliest
+
+
+def trusts_panel_key(client: Client) -> bool:
+    """Whether the client's servers already installed a panel-signed file (one was confirmed, or a Mac rotation of
+    it was): a Mac rotation would then be refused there, so none is accepted."""
+    # guard: unscoped-ok: the client's confirmed panel files, under its lock
+    files = FeatureFile.objects.filter(client=client, state__in=(FeatureFile.State.CONFIRMED, "superseded"))
+    # guard: unscoped-ok: the client's confirmed Mac rotation
+    moved = MacRotation.objects.filter(client=client, state=MacRotation.State.CONFIRMED)
+    return files.exists() or moved.exists()
+
+
+def _plan_mac_rotation(req: SigningRequest, client: Client, base: Base) -> Plan:
+    """GAP 7: the paired file of an uploaded Mac rotation. The rotation's bytes are verified again here (``web`` may
+    write any row, but cannot forge the Mac's signature), and the set is ``rotation_modules`` (every released module,
+    owner answer Q3; for a partly moved client the set its other servers run), always held (§5, owner answer Q2)."""
+    # guard: unscoped-ok: the uploaded rotation of this request, under the client's lock
+    row = MacRotation.objects.select_for_update(no_key=True).filter(request=req).first()
+    if row is None or row.client_id != client.pk:
+        raise Refusal("rotation_missing", alert=True)
+    # the active key, locked from here to the signature (``_sign`` takes the same row and checks it is still this one)
+    # guard: unscoped-ok: the one active key, locked
+    SigningKey.objects.select_for_update().filter(state=SigningKey.State.ACTIVE).first()
+    if row.state not in (MacRotation.State.HELD,):
+        raise Refusal("rotation_not_held", alert=True)
+    checked = verify_mac_rotation(bytes(row.content), client.slug, now=timezone.now())
+    stored = (row.sha256, row.old_fingerprint, row.new_fingerprint)
+    if stored != (checked.sha256, checked.old_fingerprint, checked.new_fingerprint):
+        raise Refusal("rotation_changed", alert=True)
+    if (base.enabled is not None or trusts_panel_key(client)) and not servers_on_mac_key(client):
+        raise Refusal("already_on_panel_key")
+    if client.status == Client.Status.SUSPENDED:
+        raise Refusal("client_suspended")
+    if list(req.features or []) != rotation_modules(client):
+        # the set the Owner saw and confirmed is pinned on the request; the catalog changed since: ask again
+        raise Refusal("modules_changed")
+    return Plan(
+        list(req.features),
+        True,
+        base,
+        [],
+        checked.old_fingerprint,
+        checked.new_fingerprint,
+        rotation_sha256=checked.sha256,
+    )
+
+
+def _mac_rotation_decided(req: SigningRequest, state: str) -> None:
+    """The uploaded rotation follows its request: ``signed`` with the paired file, ``refused`` with the request."""
+    if req.kind not in (Kind.MAC_ROTATION,):
+        return
+    # guard: unscoped-ok: the uploaded rotation of this request, under the client's lock
+    MacRotation.objects.filter(request=req, state=MacRotation.State.HELD).update(state=state, updated_at=timezone.now())
 
 
 # --- P-ROT: rotation requests (host) and what happens after delivery (3h calls these) --------------------------------

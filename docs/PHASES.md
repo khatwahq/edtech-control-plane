@@ -265,14 +265,14 @@ command, fail-closed suspension.
 
 ### From: the client's support WhatsApp group link (recorded 2026-12-08)
 
-**Stored only.** `Client.support_whatsapp_url` (https://chat.whatsapp.com/<invite code> only, `clients.manage` on the
-client's version, audited as set or cleared without the link; SECURITY_AND_PERMISSIONS.md §6.2k). Nothing sends it to
-any server and nothing calls WhatsApp.
+`Client.support_whatsapp_url` (https://chat.whatsapp.com/<invite code> only, `clients.manage` on the client's
+version, audited as set or cleared without the link; SECURITY_AND_PERMISSIONS.md §6.2k). Nothing calls WhatsApp.
 
-- **TODO(3h). Deliver it with the lock epic** (design/phase-3.md §3.6), so the client's staff dashboard can show
-  "contact Khatwa Support" in its alert. It needs the platform's part (OPEN_QUESTIONS.md Q12): the field in the
-  delivered payload, and the alert UI that shows it. Delivery keeps it out of the audit log, log lines and task
-  arguments, as today.
+- **Done: it travels in the signed features file.** The signer adds it as the top-level payload field
+  `support_whatsapp_url` when it is set and valid at signing time, and omits it otherwise (design/phase-3.md §3.1), so
+  the client's staff dashboard can show "contact Khatwa Support" (the platform's part, OPEN_QUESTIONS.md Q12, is on
+  platform main). A changed link reaches a server with the next file signed for the client (a signing, a suspension
+  or the renewal). It stays out of the audit log, log lines and task arguments.
 
 ### From: PR 3f, the deploy engine (recorded 2026-12-08)
 
@@ -287,9 +287,13 @@ Left:
 - **P5 (not shipped): deploy.sh's own downgrade guard.** The panel refuses a downgrade (`downgrade`, from the higher of
   the recorded and the reported version); deploy.sh only checks the features floor (exit 4). When P5 ships, map its
   exit code.
-- **P10 (not shipped): signed `release.json` on stdin.** stdin is the registry password line only. Every deploy to a
-  `live` client is refused (`live_gate_closed`) until P10 and PR 3j; rule 11 (`deploy.approve`, the second approver)
-  comes with them. `deploy.approve` is registered but nothing checks it yet.
+- **P10: signed `release.json` on stdin (the panel's side built, GAP 8).** The platform shipped it (deploy.sh's
+  frame; platform PR 172 and the shared vector of PR 182). The mirror fetches and stores the `release.json` pair, and
+  `deploy` and `dry_run` send deploy.sh's frame (the token line, then the two length-prefixed parts; a dry-run's
+  token line is empty; an unsigned release: the token line only, as before), proved byte for byte against the
+  platform's vector (`tests/remote/vectors/deploy_frame`). Every deploy to a `live` client is still refused
+  (`live_gate_closed`) until PR 3j; rule 11 (`deploy.approve`, the second approver) comes with it. `deploy.approve`
+  is registered but nothing checks it yet.
 - **Not checkable from the panel today**: the release's migration gate (deploy.sh refuses with exit 13, mapped to
   `blocked_by_migration_gate`) and the server's own files.
 - **The features floor**: a release that gates modules (`features.catalog` `gated_since`) needs a confirmed features
@@ -357,10 +361,11 @@ reads back, the signature policy), with no registry. Left:
 - **The first real mirror on the staging server**, which also settles V8 (above) and Q4 (which GHCR credential
   works): deploy/RUNBOOK.md step 18b.
 - **A release whose clients are added later.** The platform's `build-client` workflow rewrites a release's
-  `release.json` to add a client. The mirror records the file's sha256 at its first success and refuses a different
-  file afterwards (§4.3 rule 1), so a client built later for an already mirrored release is refused as
-  `release_json_changed` (critical alert) until the owner decides how such a change is accepted (Decisions to confirm
-  in the mirror PR).
+  `release.json` to add or rebuild one client. Accepted since GAP 8 when the new pair verifies with the pinned release
+  key and only that client changed (SECURITY_AND_PERMISSIONS.md §4.3 rule 1; agreed with the platform). A REBUILT
+  client the panel already mirrored is built in GAP 8b (§6.2zc): its new images go under `<version>-r<N>` (the version
+  tag stays immutable) and an Owner accepts the rebuild before deploys send the new pair. One more client changed on
+  top of a pending rebuild waits with a warning (`rebuild_pending_blocks`) until the pending one is accepted.
 - **No automatic retry.** A failed mirror opens a warning alert and waits for someone to ask again (WORKFLOWS.md §1
   step 8 planned three retries).
 - **Time limit.** A run copies the backend and two images per client, 20 minutes at most per image, inside the

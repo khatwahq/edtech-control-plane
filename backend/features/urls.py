@@ -19,9 +19,26 @@ urlpatterns = [
     path("clients/<uuid:pk>/features/sign/", views.ClientSignView.as_view(), name="features-client-sign"),
     path("clients/<uuid:pk>/features/requests/", views.ClientRequestsView.as_view(), name="features-client-requests"),
     path("clients/<uuid:pk>/features/files/", views.ClientFilesView.as_view(), name="features-client-files"),
+    # GAP 7: move a client from the Mac key to the panel's key (an Owner uploads the Mac-signed rotation)
+    path(
+        "clients/<uuid:pk>/features/mac-rotation/check/",
+        views.ClientMacRotationCheckView.as_view(),
+        name="features-client-mac-rotation-check",
+    ),
+    path(
+        "clients/<uuid:pk>/features/mac-rotation/",
+        views.ClientMacRotationView.as_view(),
+        name="features-client-mac-rotation",
+    ),
     path("features/requests/<uuid:pk>/", views.RequestDetailView.as_view(), name="features-request"),
     path("features/requests/<uuid:pk>/cancel/", views.RequestCancelView.as_view(), name="features-request-cancel"),
     # suspension (PR 3i): the state is read from deployments' /api/clients/<id>/suspension/
     path("clients/<uuid:pk>/suspend/", views.ClientSuspendView.as_view(), name="features-client-suspend"),
     path("clients/<uuid:pk>/unsuspend/", views.ClientUnsuspendView.as_view(), name="features-client-unsuspend"),
+    # a second Owner approves a held suspend now (owner, 17 Dec)
+    path(
+        "clients/<uuid:pk>/suspend/approve/",
+        views.ClientSuspendApproveView.as_view(),
+        name="features-client-suspend-approve",
+    ),
 ]

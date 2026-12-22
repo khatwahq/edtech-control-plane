@@ -37,6 +37,7 @@ from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 from vault import services as vault
 
+from . import endpoints as endpoint_rules  # noqa: F401  (GAP 15: the panel-endpoints rules, for deployments and remote)
 from .eligibility import Eligibility
 from .eligibility import update_eligibility as _update_eligibility
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
@@ -1468,8 +1469,75 @@ def _record_ssh_event(row: SshEvent) -> None:
         audit.record("remote.command_run", **common)
     elif row.action in (SshEvent.Action.BOOTSTRAP_RUN,):
         audit.record("remote.bootstrap_run", **common)
+    elif row.action in (SshEvent.Action.PREPARE_RUN,):
+        audit.record("remote.prepare_run", **common)
+    elif row.action in (SshEvent.Action.PREPARE_FINISHED,):
+        audit.record("server.prepare_finished", **common)
+    elif row.action in (SshEvent.Action.PREPARE_KEY_LEFT,):
+        audit.record("server.prepare_key_left", **common)
+    elif row.action in (SshEvent.Action.ENDPOINTS_FINISHED,):
+        audit.record("server.endpoints_finished", **common)
     else:  # a value the model does not allow: never dropped silently
         raise ValueError(f"unknown ssh event {row.action!r}")
+
+
+PREPARE_FAILED_ALERT = "server.prepare_failed"  # GAP 4: a prepare that failed (warning; a later ok resolves it)
+PREPARE_KEY_ALERT = "server.prepare_root_key_left"  # GAP 4: the panel's root key is still on the server (critical)
+PREPARE_ACTIONS = (SshEvent.Action.PREPARE_FINISHED, SshEvent.Action.PREPARE_KEY_LEFT)
+
+
+def prepare_alert_dedupe(kind: str, server_id) -> str:
+    return f"{kind}:server:{server_id}"
+
+
+def _prepare_alert(row: SshEvent) -> None:
+    """GAP 4: a failed prepare opens the warning, a key left on the server the critical alert; a prepare that ended
+    ``ok`` (the key removed and refused) resolves both. Only the job's state decides, never free text."""
+    state = row.details.get("state") if isinstance(row.details, dict) else None
+    if row.action in (SshEvent.Action.PREPARE_KEY_LEFT,):
+        alerts.open_alert(
+            PREPARE_KEY_ALERT,
+            Severity.CRITICAL,
+            subject_type=Subject.SERVER,
+            subject_id=row.server_ref,
+            text=row.alert_text or "The panel's root key is still on a prepared server.",
+            dedupe=prepare_alert_dedupe(PREPARE_KEY_ALERT, row.server_ref),
+        )
+    elif state == "failed":
+        alerts.open_alert(
+            PREPARE_FAILED_ALERT,
+            Severity.WARNING,
+            subject_type=Subject.SERVER,
+            subject_id=row.server_ref,
+            text=row.alert_text or "Preparing a server failed.",
+            dedupe=prepare_alert_dedupe(PREPARE_FAILED_ALERT, row.server_ref),
+        )
+    elif state == "ok":
+        alerts.resolve_alert(prepare_alert_dedupe(PREPARE_FAILED_ALERT, row.server_ref))
+        alerts.resolve_alert(prepare_alert_dedupe(PREPARE_KEY_ALERT, row.server_ref))
+
+
+ENDPOINTS_FAILED_ALERT = "server.endpoints_failed"  # GAP 15: a panel-endpoints set that failed (warning)
+
+
+def _endpoints_alert(row: SshEvent) -> None:
+    """GAP 15: a failed ``set`` opens the warning; a ``set`` that ended done resolves it. A ``show`` changes nothing
+    here. Only the job's action and state decide, never free text."""
+    details = row.details if isinstance(row.details, dict) else {}
+    if details.get("action") != "set":
+        return
+    dedupe = prepare_alert_dedupe(ENDPOINTS_FAILED_ALERT, row.server_ref)
+    if details.get("state") == "failed":
+        alerts.open_alert(
+            ENDPOINTS_FAILED_ALERT,
+            Severity.WARNING,
+            subject_type=Subject.SERVER,
+            subject_id=row.server_ref,
+            text=row.alert_text or "Updating a server's panel endpoints failed.",
+            dedupe=dedupe,
+        )
+    elif details.get("state") == "done":
+        alerts.resolve_alert(dedupe)
 
 
 def chain_ssh_events(limit: int = 500) -> int:
@@ -1493,7 +1561,11 @@ def _chain_one(pk) -> int:
         row = SshEvent.objects.select_for_update(skip_locked=True).filter(pk=pk, chained_at__isnull=True).first()
         if row is None:
             return 0
-        if row.alert_text:
+        if row.action in PREPARE_ACTIONS:
+            _prepare_alert(row)
+        elif row.action in (SshEvent.Action.ENDPOINTS_FINISHED,):
+            _endpoints_alert(row)
+        elif row.alert_text:
             alerts.open_alert(
                 HOST_KEY_ALERT,
                 Severity.CRITICAL,

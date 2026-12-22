@@ -10,7 +10,8 @@ the set installed on any server: nothing signs or delivers it yet (PRs 3d and 3h
 chosen at that moment, so a later edit of the package shows the client as being on an older version instead of
 changing what was chosen. A client has at most one row; the first choice is made on version 0 (no row yet).
 
-``SigningKey``, ``SigningRequest``, ``FeatureFile``, ``RotationFile``, ``FeaturesHold`` and ``SignEvent``: the signer
+``SigningKey``, ``SigningRequest``, ``FeatureFile``, ``RotationFile``, ``MacRotation``, ``FeaturesHold`` and
+``SignEvent``: the signer
 (design/signer.md).
 ``SigningKey`` is the one model of this app the credential guard allows by name: its private part is stored only
 encrypted with ``SIGN_KEK`` (``features.signer``, the only module that reads ``SIGN_KEK``).
@@ -19,6 +20,10 @@ Field names avoid ``key``/``keys``: the credential-name guard reads them as secr
 """
 
 from __future__ import annotations
+
+import base64
+import binascii
+import json
 
 from django.conf import settings
 from django.db import models
@@ -31,7 +36,20 @@ from fleet.models import Client
 PERMISSION = "features.manage"
 SIGN = "features.sign"  # decision 36 (S1): turn a client's chosen set into a signed file
 SUSPEND = "clients.suspend"  # design/phase-3.md §4 (PR 3i): a suspend or un-suspend request
+# the step-up purpose of a second Owner's early approval of a held suspend (owner, 17 Dec): its own, so a proof taken
+# to suspend or to cancel never approves
+APPROVE_PURPOSE = "features.suspend_approve"
 READERS = (PERMISSION, SIGN)  # who may read requests and files (with a client reader)
+
+
+def hold_minutes(kind: str) -> int:
+    """How long the signer holds a risky request of this kind (design/signer.md §5): a suspend
+    ``FEATURES_SUSPEND_HOLD_MINUTES`` (15; owner, 17 Dec), every other held kind (a removal, a rotation, a Mac
+    rotation) ``FEATURES_HOLD_MINUTES`` (60). An un-suspend is never held (``features.signer``), so it has no length
+    of its own. The signer times holds with it, and web shows their end with it."""
+    if kind in ("suspend",):
+        return int(settings.FEATURES_SUSPEND_HOLD_MINUTES)
+    return int(settings.FEATURES_HOLD_MINUTES)
 
 
 class PackageQuerySet(ScopedQuerySet):
@@ -146,7 +164,7 @@ class SigningRequest(BaseModel):
     suspension (``features.suspension``, PR 3i), with the client's status, in one transaction. The Celery argument is
     its id only. The signer re-reads it, re-checks everything (``features.signer``) and alone writes
     ``hold_started_at``, ``risky``, the outcome and the file. ``web`` writes only ``cancelled`` (an Owner, with a
-    step-up)."""
+    step-up) and a suspend's early approval (a second Owner, with a step-up), which the signer verifies again."""
 
     class Kind(models.TextChoices):
         SIGN = "sign"
@@ -154,6 +172,9 @@ class SigningRequest(BaseModel):
         ROTATION = "rotation"
         SUSPEND = "suspend"
         UNSUSPEND = "unsuspend"
+        # GAP 7: the paired file of a Mac-signed rotation an Owner uploaded (``MacRotation``): every released module
+        # ON, signed by the active key after the hold, delivered with the rotation by ``features rotate``
+        MAC_ROTATION = "mac_rotation"
 
     class State(models.TextChoices):
         PENDING = "pending"  # queued; the signer has not decided yet
@@ -163,7 +184,7 @@ class SigningRequest(BaseModel):
         CANCELLED = "cancelled"
 
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
-    kind = models.CharField(max_length=10, choices=Kind.choices)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
     features = models.JSONField(default=list)  # the set asked for (catalog keys; a renewal's comes from its base)
     package = models.ForeignKey(Package, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     package_version = models.PositiveIntegerField(null=True, blank=True)
@@ -180,6 +201,9 @@ class SigningRequest(BaseModel):
     hold_started_at = models.DateTimeField(null=True, blank=True)  # written by the signer only, from its own clock
     # a MAC of the hold's start under a key derived from SIGN_KEK (features.signer): a start web writes has none
     hold_seal = models.CharField(max_length=64, blank=True)
+    # a MAC under SIGN_KEK of the support link the held file would carry, as the Owners were last told (features.signer
+    # ._hold_link_seal): a change only sends a notice, it never restarts the hold
+    hold_link_seal = models.CharField(max_length=64, blank=True)
     # a rotation's mark from the host command, a MAC under SIGN_KEK (web cannot write a rotation the signer accepts)
     origin_seal = models.CharField(max_length=64, blank=True)
     refusal = models.CharField(max_length=40, blank=True)
@@ -187,6 +211,17 @@ class SigningRequest(BaseModel):
     cancelled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # A suspend's early approval by a second Owner (owner, 17 Dec; ``features.suspension.approve``): who, when, the
+    # step-up it was made with (its time), the hold it approves (a copy of ``hold_seal`` when it was given), and the
+    # approver's optional note (never audited as text). Written by web; the signer re-checks all of it under its locks
+    # before it signs early, and clears it when it does not verify or when the hold starts again.
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approve_step_up_at = models.DateTimeField(null=True, blank=True)
+    approved_hold_seal = models.CharField(max_length=64, blank=True)
+    approval_reason = models.CharField(max_length=500, blank=True)
 
     objects = ScopedManager.from_queryset(SignerQuerySet)()
 
@@ -231,6 +266,18 @@ class FeatureFile(BaseModel):
     class Meta:
         ordering = ["-version", "id"]
         constraints = [models.UniqueConstraint(fields=["client", "version"], name="features_file_version_unique")]
+
+    @property
+    def support_link_included(self) -> bool:
+        """Whether the signed payload carries the client's support WhatsApp link (``support_whatsapp_url``), read from
+        the file's own bytes, for the Features file screen. Only yes or no: the link is a join credential and is never
+        shown here. Display only: no signature is checked (the signer checked its own output before keeping it)."""
+        try:
+            text = json.loads(bytes(self.content).decode("utf-8"))["payload"]
+            payload = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode("utf-8"))
+        except (KeyError, TypeError, ValueError, RecursionError, binascii.Error):
+            return False
+        return isinstance(payload, dict) and isinstance(payload.get("support_whatsapp_url"), str)
 
 
 class RotationFile(BaseModel):
@@ -279,6 +326,74 @@ class RotationFile(BaseModel):
         ]
 
 
+class MacRotation(BaseModel):
+    """GAP 7 (design/signer.md §6.4, §6.6): a key rotation the owner signed **on his Mac** with his old key (the
+    platform's ``features_sign.py sign --rotation=<the panel's active public key>``), moving one client's servers from
+    the Mac key to the panel's ``active`` key. An Owner uploads it on the client's Features file screen (the one screen
+    exception, owner answer Q1): ``web`` verifies it before it is stored (``features.signer.verify_mac_rotation``:
+    signed by the stored ``external`` key, its new key the panel's active key, this client, not expired, never stored
+    before) and stores it byte for byte with its ``request``, a ``mac_rotation`` signing request. After the request's
+    hold the signer verifies the bytes again and signs the paired file (every released module ON) with the active key;
+    the delivery engine then sends both on one stdin with ``features rotate`` to every server of the client
+    (``deployments.delivery``), so the features never go OFF between the new trust and the first new-key file.
+
+    The content is public (a signature, never a key). ``state`` is ``held`` until the signer decides, ``signed`` (the
+    paired file exists), ``delivered`` once an installer saw the pair, ``confirmed`` once every server of the client in
+    service confirmed it (the client's servers then trust the panel's key), ``partial`` (it expired after some servers
+    confirmed it: those trust the panel's key and their file is renewed as usual; the others keep the Mac key and need
+    a new rotation, ``deployments.delivery.on_mac_key``), ``failed`` (refused everywhere, or expired before any server
+    confirmed it), ``refused`` (the signer refused the request) or ``cancelled`` (an Owner cancelled
+    the request during its hold)."""
+
+    class State(models.TextChoices):
+        HELD = "held"
+        SIGNED = "signed"
+        DELIVERED = "delivered"
+        CONFIRMED = "confirmed"
+        PARTIAL = "partial"
+        FAILED = "failed"
+        REFUSED = "refused"
+        CANCELLED = "cancelled"
+
+    OPEN = (State.HELD, State.SIGNED, State.DELIVERED)
+    # a row in these states keeps its bytes from being stored again (the reuse rule): only a cancelled or refused upload
+    # (nothing was ever sent) may be uploaded again
+    USED = (State.HELD, State.SIGNED, State.DELIVERED, State.CONFIRMED, State.PARTIAL, State.FAILED)
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    request = models.OneToOneField(SigningRequest, on_delete=models.PROTECT, related_name="mac_rotation")
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    old_fingerprint = models.CharField(max_length=71)  # the Mac key that signed it (an ``external`` key)
+    new_fingerprint = models.CharField(max_length=71)  # the panel's active key when it was uploaded
+    issued_at = models.DateTimeField()
+    not_before = models.DateTimeField()
+    expires_at = models.DateTimeField()  # at most 7 days after issued_at
+    content = models.BinaryField(max_length=65536)
+    sha256 = models.CharField(max_length=64)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.HELD)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(SignerQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client"],
+                condition=Q(state__in=["held", "signed", "delivered"]),
+                name="features_one_open_mac_rotation",
+            ),
+            models.UniqueConstraint(
+                fields=["sha256"],
+                condition=Q(state__in=["held", "signed", "delivered", "confirmed", "partial", "failed"]),
+                name="features_mac_rotation_used_once",
+            ),
+            models.CheckConstraint(
+                condition=~Q(old_fingerprint=models.F("new_fingerprint")), name="features_mac_rotation_new_key_differs"
+            ),
+        ]
+
+
 class FeaturesHold(BaseModel):
     """A client on hold (design/phase-3.md §3.5): nothing but an explicit suspend or un-suspend is signed for it. Set
     by the host command ``features_hold`` (``--all`` after a panel restore, RESTORE.md step 8a) and, with 3h's health
@@ -306,6 +421,9 @@ class SignEvent(BaseModel):
         FILE_SIGNED = "features.file_signed"
         SIGN_REFUSED = "features.sign_refused"
         HOLD_STARTED = "features.hold_started"
+        HOLD_LINK_CHANGED = "features.hold_link_changed"  # the support link changed during a hold: a notice only
+        # a suspend's early approval that did not verify: dropped, the hold runs to its end (critical alert)
+        HOLD_APPROVAL_REFUSED = "features.hold_approval_refused"
         CLIENT_HOLD_SET = "features.client_hold_set"
         KEY_GENERATED = "features.key_generated"
         KEY_RETIRED = "features.key_retired"

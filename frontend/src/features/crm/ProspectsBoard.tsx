@@ -365,7 +365,7 @@ function CardBody({ prospect, edge, draggable = false, lifted = false, handle }:
       <CardContent className="p-3">
         <div className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
-            <Link to={`/crm/leads/${prospect.id}`} className="font-semibold text-sm text-gray-900 hover:text-primary break-words min-w-0">
+            <Link to={`/crm/leads/${prospect.id}`} className="font-semibold text-sm text-gray-900 hover:text-primary-text break-words min-w-0">
               {prospect.name}
             </Link>
             {handle}

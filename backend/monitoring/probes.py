@@ -199,7 +199,9 @@ def probe(address: str, domain: str, kind: str) -> Result:
         return Result(False, status, ms, REDIRECT)  # never followed
     if status != 200:
         return Result(False, status, ms, STATUS)
-    if len(body) > MAX_BODY:
+    # Only the API's health answer is read and must be small; a site or dashboard page is up on a 200 whatever its size
+    # (only the first MAX_BODY + 1 bytes are read; rehearsal BUG-6: Captain's 4,920-byte home page marked it down).
+    if kind == API and len(body) > MAX_BODY:
         return Result(False, status, ms, TOO_LARGE)
     if kind == API and not _health_ok(body):
         return Result(False, status, ms, BODY)
