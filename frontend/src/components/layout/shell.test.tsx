@@ -37,7 +37,7 @@ describe("app shell (Design System v3)", () => {
     expect(screen.getByRole("heading", { name: "Operations" })).toHaveClass("font-medium", "text-chip");
     expect(screen.getByRole("heading", { name: "Operations" }).className).not.toContain("uppercase");
     expect(operations.getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
-    expect(operations.getByRole("link", { name: "Clients" })).toHaveClass("h-[30px]", "bg-nav-active", "text-t1");
+    expect(operations.getByRole("link", { name: "Clients" }).firstElementChild).toHaveClass("h-[30px]", "bg-track", "text-t1");
     expect(operations.getByRole("link", { name: "Servers" })).not.toHaveAttribute("aria-current");
   });
 
