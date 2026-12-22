@@ -77,7 +77,7 @@ const PAIRS: [fg: string, bg: string, kind: Kind, use: string][] = [
   ["bad", "bad-tint", "text", "critical badge"],
   ["primary-text", "blue-tint", "text", "UAT badge, selected row"],
   ["bad", "surface", "text", "field error text, danger button"],
-  ["white", "bad", "text", "danger confirm: the only red fill"],
+  ["white", "bad-fill", "text", "danger confirm: the only red fill"],
   ["t3", "soft", "text", "muted text on the hover and track fill"],
   ["t3", "canvas", "text", "muted text on Paper"],
   ["red-600", "white", "text", "errors and destructive links"],

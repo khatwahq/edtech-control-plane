@@ -124,6 +124,8 @@
    * that reads on that tint. Never decoration: a status always carries a word or an icon.
    */
   --color-bad: #B42318;
+  /* the danger-confirm fill: the same red in both modes, so the white text keeps 6.5:1 */
+  --color-bad-fill: #B42318;
   --color-bad-tint: #FCEBE9;
   --color-ok-text: #126B33;
   --color-ok-tint: #E7F5EC;

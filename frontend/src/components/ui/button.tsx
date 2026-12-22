@@ -21,7 +21,7 @@ const buttonVariants = cva(
         ghost: "text-t2 hover:bg-soft hover:text-t1",
         /* Danger: a red outline that fills only on hover. Danger-confirm is the ONLY red fill in the panel (the second step of a dangerous action). */
         danger: "border border-bad/40 bg-surface text-bad hover:bg-bad-tint",
-        dangerConfirm: "bg-bad text-white hover:bg-bad/90",
+        dangerConfirm: "bg-bad-fill text-white hover:bg-bad-fill/90",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline: "border border-line bg-surface text-t2 hover:bg-soft hover:text-t1",
         link: "text-primary-text underline-offset-4 hover:underline",

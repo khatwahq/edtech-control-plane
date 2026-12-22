@@ -107,6 +107,6 @@ describe("Button loading and danger-confirm", () => {
     render(<><Button loading>Save</Button><Button variant="dangerConfirm">Abandon</Button></>);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-busy", "true");
-    expect(screen.getByRole("button", { name: "Abandon" })).toHaveClass("bg-bad");
+    expect(screen.getByRole("button", { name: "Abandon" })).toHaveClass("bg-bad-fill");
   });
 });
