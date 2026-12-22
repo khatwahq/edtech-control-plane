@@ -134,6 +134,8 @@
   --color-blue-tint: #EBF3FE;
   --color-blue-tint-edge: #C9DFFB;
   --color-badge-edge: #E1E4EA;
+  /* the switch's off track */
+  --color-track: #E4E7EC;
   --color-warning: #D97706;
   --color-success: #16A34A;
   --color-neutral-dot: #A1A1AA;
@@ -201,6 +203,9 @@
   --radius-2xl: 14px;
   --default-ring-width: 3px;
   /* elevation is borders only; shadows are for floating things (toasts, menus, dialogs) */
+  --shadow-seg: 0 1px 2px rgb(16 18 23 / 0.08);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-field-focus: 0 0 0 3px var(--color-blue-tint);
   --shadow-float: 0 16px 40px rgb(16 18 23 / 0.12), 0 2px 6px rgb(16 18 23 / 0.05);
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   /* the CRM's sticky table column edge */
@@ -264,7 +269,7 @@
   --text-meta: 13px;
   --text-section: 14px;
   --text-nav: 13.5px;
-  --text-btn: 13px;
+  --text-btn: 12.5px;
   --text-chip: 12px;
   --text-lead: 16px;
   --text-lead--line-height: 1.7;
@@ -714,6 +719,7 @@ table {
   --color-blue-tint: #0F2542;
   --color-blue-tint-edge: #1D4478;
   --color-badge-edge: #2A2E38;
+  --color-track: #2A2E38;
   --color-warning: #FBBF24;
   --color-success: #4ADE80;
   --color-neutral-dot: #6B6B74;

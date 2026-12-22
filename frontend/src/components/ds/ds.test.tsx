@@ -26,7 +26,7 @@ describe("Button", () => {
     </>);
     const primary = screen.getByRole("button", { name: "Primary" });
     expect(primary).toHaveClass("h-7", "rounded-md", "bg-action", "text-action-foreground", "text-btn", "font-medium");
-    expect(screen.getByRole("button", { name: "Secondary" })).toHaveClass("h-7", "border", "border-line", "bg-surface", "text-t2");
+    expect(screen.getByRole("button", { name: "Secondary" })).toHaveClass("h-7", "border", "border-line-panel", "bg-surface", "text-t2");
     const ghost = screen.getByRole("button", { name: "Ghost" });
     expect(ghost).toHaveClass("h-7", "text-t2");
     expect(ghost.className).not.toMatch(/\bbg-(?!soft)/);
@@ -38,7 +38,7 @@ describe("the small pieces", () => {
   it("Kbd is a mono key hint, Tag a neutral 20 px chip", () => {
     render(<><Kbd>⌘K</Kbd><Tag>Follow-up</Tag></>);
     expect(screen.getByText("⌘K").tagName).toBe("KBD");
-    expect(screen.getByText("⌘K")).toHaveClass("font-mono", "rounded-sm", "border-line");
+    expect(screen.getByText("⌘K")).toHaveClass("font-mono", "rounded-sm", "border-line-panel");
     expect(screen.getByText("Follow-up")).toHaveClass("h-5", "rounded-sm", "bg-soft", "border-line", "text-t2");
   });
 

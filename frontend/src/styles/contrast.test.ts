@@ -124,6 +124,7 @@ const EXEMPT: Record<string, string> = {
   warning: "DS v3 status dot and square only; the words use another colour",
   success: "DS v3 status dot and square only; green text is `positive`",
   "neutral-dot": "DS v3 neutral status dot and square",
+  track: "the switch's off track, a graphic that always sits beside its label",
   t4: "DS v3 decoration (#A1A1AA): never text that must be read",
   ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`chart-${n}`, "chart graphics with separate text labels"])),
 };

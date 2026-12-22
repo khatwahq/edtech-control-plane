@@ -41,7 +41,7 @@ export function SegmentedControl({ value, onValueChange, options, label, size = 
     onValueChange(options[next]!.value);
   }
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex gap-0.5 rounded-lg bg-soft p-0.5", className)}>
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex gap-0.5 rounded-lg bg-soft p-0.5 font-sans", className)}>
       {options.map((option, index) => {
         const selected = option.value === value;
         const focusable = selected || (!enabled.includes(options.findIndex((o) => o.value === value)) && index === enabled[0]);
@@ -60,14 +60,14 @@ export function SegmentedControl({ value, onValueChange, options, label, size = 
             onClick={() => { if (!option.locked) onValueChange(option.value); }}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md border px-3 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              size === "sm" ? "h-5" : "h-6",
-              selected ? "border-line bg-surface font-semibold text-t1 shadow-sm" : "border-transparent font-medium text-t3 hover:text-t1",
-              option.locked && "cursor-not-allowed opacity-55 hover:text-t3",
+              "gap-1.5 rounded-md border font-sans",
+              size === "sm" ? "h-5 px-2.5 text-[12.5px]!" : "h-6 px-3 text-[13px]!",
+              selected ? "border-line bg-surface font-semibold text-t1 shadow-seg hover:brightness-100" : "border-transparent bg-transparent font-medium text-t3 hover:bg-transparent",
+              option.locked && "cursor-not-allowed",
             )}
           >
+            {option.locked && <Lock aria-hidden="true" className="size-3" strokeWidth={1.75} />}
             {option.label}
-            {option.locked && <Lock aria-hidden="true" className="size-3" strokeWidth={2} />}
             {option.locked && option.lockedReason && <span className="sr-only">{option.lockedReason}</span>}
           </Button>
         );

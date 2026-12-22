@@ -31,7 +31,7 @@ describe("the reminder toast", () => {
     const [done, snooze, open] = within(card).getAllByRole("button");
     expect([done, snooze, open].map((button) => button!.textContent)).toEqual(["Done", "Snooze 1 h", "Open lead"]);
     expect(done).toHaveClass("bg-action"); // the primary is black
-    expect(snooze).toHaveClass("border-line");
+    expect(snooze).toHaveClass("border-line-panel");
   });
 
   it("says 'Due today' without a time for a follow-up that has a day only", () => {
