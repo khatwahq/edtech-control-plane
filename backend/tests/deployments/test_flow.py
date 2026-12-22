@@ -585,7 +585,7 @@ def test_the_worker_refuses_a_run_whose_session_ended(deployer, clock, world, fa
     row = to_queued(deployer, clock, fake, world)
     (session,) = _sessions(deployer).filter(revoked_at=None)
     assert row.requester_session_id == session.pk  # the session that asked for the run
-    long_ago = timezone.now() - timedelta(hours=13)
+    long_ago = timezone.now() - timedelta(hours=15)
     if how == "revoked":
         _sessions(deployer).update(revoked_at=timezone.now(), revoked_reason="signed_out")
     elif how == "idle":
