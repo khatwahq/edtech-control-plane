@@ -63,7 +63,7 @@ LATE_PER_MINUTE = 10
 LATE_MAX_AGE = 3600  # seconds
 SKEW_WARNING, SKEW_REFUSE, SKEW_REPORTS = 120, 600, 3
 REFUSED_ALERT, IGNORED_ALERT = 10, 5
-ACCEPTED = tokens.IN_SERVICE  # provisioned too: the first deploy is verified from these reports (decision 54)
+ACCEPTED = tokens.REPORTING  # provisioned too: the first deploy is verified from these reports (decision 54)
 
 AGENT_REFUSED, AGENT_IGNORED, AGENT_RESET = "agent.refused", "agent.ignored", "agent.reset"
 CLOCK_SKEW = "clock.skew"

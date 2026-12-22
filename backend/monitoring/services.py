@@ -636,7 +636,7 @@ def _sweep_tokens(now: datetime) -> None:
             logger.exception("the token sweep failed for token %s", token.pk)
     # guard: unscoped-ok: system sweep over the live tokens of servers out of service
     stray = ReportToken.objects.filter(revoked_at__isnull=True).exclude(
-        server__status__in=tokens.IN_SERVICE, server__archived_at__isnull=True
+        server__status__in=tokens.REPORTING, server__archived_at__isnull=True
     )
     for server_id in set(stray.values_list("server_id", flat=True)):
         try:
