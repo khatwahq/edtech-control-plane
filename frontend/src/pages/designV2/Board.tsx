@@ -36,6 +36,11 @@ export function BoardSection({ title, note, first, children }: { title: string; 
 }
 
 /** A small caption above a sample (12 px, 500, muted, 10 px gap). */
+/** A mono number or hint: Geist Mono, tabular, always left to right. */
+export function Mono({ children, className }: { children: ReactNode; className?: string }) {
+  return <span dir="ltr" className={cn("inline-block whitespace-nowrap font-mono tabular-nums [unicode-bidi:isolate]", className)}>{children}</span>;
+}
+
 export function Caption({ children }: { children: ReactNode }) {
   return <div className="mb-2.5 text-[12px] font-medium text-t3">{children}</div>;
 }

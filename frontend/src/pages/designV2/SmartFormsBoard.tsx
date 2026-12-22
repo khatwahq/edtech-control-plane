@@ -10,15 +10,10 @@ import { Switch } from "@/components/ui/switch";
 import { usePreferences } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-import { Board, BoardSection, Caption } from "./Board";
+import { Board, BoardSection, Caption, Mono } from "./Board";
 import { useBoardText } from "./useBoardText";
 
 const noop = () => undefined;
-
-/** A mono number or hint: Geist Mono, tabular, always left to right. */
-function Mono({ children, className }: { children: ReactNode; className?: string }) {
-  return <span dir="ltr" className={cn("inline-block whitespace-nowrap font-mono tabular-nums [unicode-bidi:isolate]", className)}>{children}</span>;
-}
 
 /** The read-only values a plan fills in: four small figures on a fill, never disabled inputs. */
 function PlanFacts({ vcpu, ram, disk, cost, labels }: { vcpu: string; ram: string; disk: string; cost: string; labels: [string, string, string, string] }) {

@@ -137,6 +137,10 @@
   --color-badge-edge: #E1E4EA;
   /* the switch's off track */
   --color-track: #E4E7EC;
+  /* a neutral chart bar: the series that is not the point of the chart */
+  --color-bar: #C9CED8;
+  /* the dim behind a dialog (not a --color-*: it is a veil, never a text or boundary colour) */
+  --scrim: rgb(16 18 23 / 0.42);
   --color-warning: #D97706;
   --color-success: #16A34A;
   --color-neutral-dot: #A1A1AA;
@@ -723,6 +727,8 @@ table {
   --color-blue-tint-edge: #1D4478;
   --color-badge-edge: #2A2E38;
   --color-track: #252936;
+  --color-bar: #3B4152;
+  --scrim: rgb(0 0 0 / 0.62);
   --color-warning: #FBBF24;
   --color-success: #4ADE80;
   --color-neutral-dot: #6B6B74;
