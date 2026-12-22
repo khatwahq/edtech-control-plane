@@ -212,6 +212,19 @@ elif ! [[ "$signers" =~ $signers_re ]]; then
 fi
 unset signers signers_re
 
+# Panel self-update (decision 53): the host's folders must exist before the worker can mount them.
+self_update="$(value_of PANEL_SELF_UPDATE || true)"
+case "$self_update" in
+    "" | false) ;;
+    true)
+        if [ ! -d /var/lib/cp-update/inbox ] || [ ! -d /var/lib/cp-update/outbox ]; then
+            problem "PANEL_SELF_UPDATE=true needs the host's folders: run deploy/host/install-cp-update.sh first"
+        fi
+        ;;
+    *) problem "PANEL_SELF_UPDATE must be empty, false or true" ;;
+esac
+unset self_update
+
 panel_mode="$(value_of PANEL_MODE || true)"
 case "$panel_mode" in
     "" | standalone | proxy) ;;

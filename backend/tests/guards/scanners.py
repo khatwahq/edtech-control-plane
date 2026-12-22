@@ -514,6 +514,7 @@ def scan_pickle(source: str, path: Path) -> list[str]:
 # --- 4. app boundaries: another app only through <app>.services / <app>.models ------------------------------------
 
 APPS = {
+    "selfupdate",
     "accounts",
     "rbac",
     "audit",

@@ -329,6 +329,10 @@ own list; that number is given in brackets. References in the code and docs use 
     running commit. Only the worker may ever write requests (its own uid, 10871), never `web`. The second Owner's
     approval guards against mistakes and one stolen session, not against a compromised panel: the host cannot check
     it. design/panel-self-update.md.
+    As built, the panel's side (2026-12-22, through the Supervisor; still off, `PANEL_SELF_UPDATE`): Owners only; a
+    second Owner approves, **or an Owner goes alone with a written reason** and a critical alert, as for a live deploy
+    (decision 55). The default worker alone gets uid 10871 and the folders, and only while the switch is on
+    (`deploy/compose.selfupdate.yml`).
 54. **A provisioned server reports, and a verified deploy makes it `ready`** (the owner's decision of 2026-12-22:
     everything automatic). (a) The ingest accepts the live report of a `provisioned` server (before: `ready` and
     `maintenance` only, so a freshly prepared server's first deploy could never be verified). Same token, source address
