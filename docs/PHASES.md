@@ -292,7 +292,7 @@ Left:
   `deploy` and `dry_run` send deploy.sh's frame (the token line, then the two length-prefixed parts; a dry-run's
   token line is empty; an unsigned release: the token line only, as before), proved byte for byte against the
   platform's vector (`tests/remote/vectors/deploy_frame`). Every deploy to a `live` client is still refused
-  (`live_gate_closed`) until PR 3j; rule 11 (`deploy.approve`, the second approver) comes with it. `deploy.approve`
+  (`live_gate_closed`) until PR 3j; rule 11 (`deploy.approve`, the second approver) comes with it (since built: decision 55; the go-live transition is not). `deploy.approve`
   is registered but nothing checks it yet.
 - **Not checkable from the panel today**: the release's migration gate (deploy.sh refuses with exit 13, mapped to
   `blocked_by_migration_gate`) and the server's own files.

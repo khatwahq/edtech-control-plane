@@ -101,6 +101,18 @@ def test_prod_refuses_the_dev_placeholder_kek():
     assert result.returncode != 0 and "placeholder" in result.stderr
 
 
+def test_prod_gives_the_ai_reviewer_credential_to_no_worker():
+    value = "a-made-up-admin-credential"
+    assert _prod(AI_REVIEWER_ADMIN_KEY=value).returncode == 0  # web
+    result = _prod(AI_REVIEWER_ADMIN_KEY=value, PANEL_SERVICE="worker")
+    assert result.returncode != 0 and "AI_REVIEWER_ADMIN_KEY" in result.stderr and value not in result.stderr
+    compose = (BACKEND.parent / "deploy/compose.prod.yml").read_text() if (BACKEND.parent / "deploy").is_dir() else ""
+    # named once, on one service (backend), never in the environment the services share
+    assert compose.count("AI_REVIEWER_ADMIN_KEY: ${") == (1 if compose else 0)
+    if compose:
+        assert compose.index("  backend:\n") < compose.index("AI_REVIEWER_ADMIN_KEY: ${") < compose.index("  worker:\n")
+
+
 def test_dev_debug_is_off_unless_asked():
     common = {"DJANGO_SECRET_KEY": GOOD_KEY, "POSTGRES_PASSWORD": "unused", "DATA_KEK": GOOD_KEK}
     assert json.loads(_run("config.settings.dev", **common).stdout)["debug"] is False

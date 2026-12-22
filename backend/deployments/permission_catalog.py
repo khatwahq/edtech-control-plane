@@ -5,9 +5,9 @@ client has no owner field yet, so no ``own`` scope can be offered. None is in a 
 
 - ``deploy.uat``: request, confirm, run, cancel and reconcile a deployment to a client that is not live (``uat``, or
   an internal staging client). Every request, confirmation and reconcile needs a fresh step-up.
-- ``deploy.live``: the same for a ``live`` client. Checked first, but every live deploy is then refused
-  (``live_gate_closed``) until the image-integrity gate (P10, PR 3j) is met (PHASES.md, "Gate: first live client").
-- ``deploy.approve``: the second approver of decision 15 (rule 11). Reserved: it applies only to live deploys.
+- ``deploy.live``: the same for a ``live`` client, one that went live through the audited transition and only with a
+  signed release both the panel and the server verified (decision 55).
+- ``deploy.approve``: the second approver of decision 15 (rule 11), for live deploys; reads deployments too.
 """
 
 PERMISSIONS = [
@@ -18,13 +18,12 @@ PERMISSIONS = [
     },
     {
         "key": "deploy.live",
-        "label": "Deploy a release to a live client (refused for every client until the image-integrity gate, P10)",
+        "label": "Deploy a signed release to a live client (another person approves)",
         "dangerous": True,
     },
     {
         "key": "deploy.approve",
         "label": "Approve another person's live deploy (decision 15)",
         "dangerous": True,
-        "reserved": "live deploys are refused until the image-integrity gate (P10, PR 3j); rule 11 comes with them",
     },
 ]
