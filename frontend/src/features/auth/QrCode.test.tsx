@@ -7,6 +7,6 @@ describe("QrCode", () => {
     render(<QrCode rows={["10", "01"]} label="code" />);
     const code = screen.getByRole("img", { name: "code" });
     expect(code).not.toHaveClass("bg-white");
-    expect(code).toHaveClass("bg-[#fff]");
+    expect(code.querySelector("rect")).toHaveAttribute("fill", "white");
   });
 });
