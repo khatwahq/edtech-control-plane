@@ -16,6 +16,17 @@ export interface StaffSession {
   last_seen_at: string;
   ip: string | null;
   current: boolean;
+  /** Signed in on a trusted device: signing it out forgets that device too. */
+  trusted_device: boolean;
+}
+
+export interface Device {
+  id: string;
+  label: string;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
+  current: boolean;
 }
 
 /** Auth forms show their own errors and a 401 there is an answer, not a sign-out. */
@@ -28,7 +39,7 @@ export const authApi = api.injectEndpoints({
       query: (body) => ({ url: "auth/login/", method: "POST", body }),
       extraOptions: FORM,
     }),
-    verifyTotp: build.mutation<{ next: NextStage }, { code: string } | { recovery_code: string }>({
+    verifyTotp: build.mutation<{ next: NextStage }, { code: string; trust_device?: boolean } | { recovery_code: string }>({
       query: (body) => ({ url: "auth/totp/verify/", method: "POST", body }),
       extraOptions: FORM,
     }),
@@ -73,7 +84,22 @@ export const authApi = api.injectEndpoints({
     sessions: build.query<StaffSession[], void>({ query: () => "auth/sessions/", providesTags: ["Sessions"] }),
     revokeSession: build.mutation<void, string>({
       query: (id) => ({ url: `auth/sessions/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
-      invalidatesTags: ["Sessions"],
+      invalidatesTags: ["Sessions", "Devices"], // a session on a trusted device forgets that device too
+    }),
+    devices: build.query<Device[], void>({
+      query: () => "auth/devices/",
+      providesTags: ["Devices"],
+      extraOptions: { silent: true },
+    }),
+    revokeDevice: build.mutation<void, string>({
+      query: (id) => ({ url: `auth/devices/${encodeURIComponent(id)}/revoke/`, method: "POST", body: {} }),
+      invalidatesTags: ["Devices", "Sessions"], // a revoked device's sessions end too
+      extraOptions: { silent: true },
+    }),
+    revokeAllDevices: build.mutation<void, void>({
+      query: () => ({ url: "auth/devices/revoke-all/", method: "POST", body: {} }),
+      invalidatesTags: ["Devices", "Sessions"],
+      extraOptions: { silent: true },
     }),
   }),
 });
@@ -94,6 +120,9 @@ export const {
   useRegenerateRecoveryCodesMutation,
   useSessionsQuery,
   useRevokeSessionMutation,
+  useDevicesQuery,
+  useRevokeDeviceMutation,
+  useRevokeAllDevicesMutation,
 } = authApi;
 
 /** A purpose label is a phrase ("Sign a features file"): end it with a full stop before the next sentence. */

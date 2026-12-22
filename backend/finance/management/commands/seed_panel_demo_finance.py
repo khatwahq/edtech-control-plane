@@ -84,7 +84,7 @@ NUMBER = "DEMO-SEED-C-"  # a contract's reserved number (the contract has no not
 REFERENCE = "DEMO-SEED-"  # a payment's reserved reference, and an issued demo invoice's number
 COMPANY = "Khatwa (demo)"  # the Settings' company name (PR F9): the seed's own value, set only while the name is empty
 FX_MARK = "DEMO-SEED: made-up rate of the local demo"  # a rate's mark (its source note: 100 characters at most)
-FX_GAP = 2  # the closed month (counted back) left without a rate: the dashboard's "No rate"
+FX_GAP = 5  # Client 01's invoice for six months back is always issued in this month by _history.
 HISTORY = (
     # client, the months back of the oldest and the newest period issued as history (the newer ones are seeded above)
     ("01", 13, 3),
@@ -299,8 +299,9 @@ class Command(BaseCommand):
             if state == "overdue":
                 self._overdue(client, invoice, days, reserved, proposal_days)
             elif state in ("issued", "credited"):
-                # issued yesterday, so due within the payment terms: not overdue
-                issued = self._issue(client, invoice, reserved, issued_on=self.context.today - timedelta(days=1))
+                # Keep these issues out of the closed-month revenue window, including on the first of the month.
+                issued_on = max(self.month, self.context.today - timedelta(days=1))
+                issued = self._issue(client, invoice, reserved, issued_on=issued_on)
                 if issued and state == "credited":
                     self._credit_note(client, invoice)
             elif self._issue(client, invoice, reserved, issued_on=months(period, 1) + timedelta(days=2)):

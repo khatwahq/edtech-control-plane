@@ -55,12 +55,14 @@ const ME = { id: "u1", email: "op@example.test", name: "Op Erator", permissions:
 const INVALID = { status: 400, code: "invalid_credentials", message: "The sign-in details are not valid.", fields: {} };
 
 describe("sign-in", () => {
-  it("goes password → TOTP → the page it came from", async () => {
+  it.each([false, true])("signs in with TOTP and sends trust_device=%s", async (trustDevice) => {
     const sent = stubApi({
       "GET /api/auth/csrf/": [200, {}],
       "POST /api/auth/login/": [200, { next: "mfa_pending" }],
       "POST /api/auth/totp/verify/": [200, { next: "full" }],
       "GET /api/me/": [200, ME],
+      "GET /api/auth/sessions/": [200, []],
+      "GET /api/auth/devices/": [200, []],
     });
     const router = renderApp("/login?next=%2Faccount%2Fsecurity");
     const user = userEvent.setup();
@@ -68,6 +70,9 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.type(await screen.findByLabelText("Authenticator code"), "123456");
+    const trust = screen.getByRole("checkbox", { name: "Keep me signed in on this device for 30 days" });
+    expect(trust).not.toBeChecked();
+    if (trustDevice) await user.click(trust);
     // /account/security is the old address of the account page and redirects to /account at once. Asserting the
     // current location raced that redirect (it passed only if waitFor polled in between), so record the navigations:
     // sign-in must go to `next` first, and the redirect then settles on /account.
@@ -76,7 +81,8 @@ describe("sign-in", () => {
     await user.click(screen.getByRole("button", { name: "Verify" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
     expect(seen[0]).toBe("/account/security");
-    expect(sent.find((s) => s.key === "POST /api/auth/totp/verify/")?.body).toEqual({ code: "123456" });
+    expect(sent.find((s) => s.key === "POST /api/auth/totp/verify/")?.body).toEqual({ code: "123456", trust_device: trustDevice });
+    expect(await screen.findByRole("heading", { name: "My account and security" })).toBeVisible();
   });
 
   it("shows the one generic error and never redirects to an external next", async () => {
@@ -102,6 +108,7 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: /recovery code/ }));
+    expect(screen.queryByRole("checkbox", { name: "Keep me signed in on this device for 30 days" })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Recovery code"), "ABCDE-FGHJK");
     await user.click(screen.getByRole("button", { name: "Verify" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/enrol"));
@@ -257,6 +264,7 @@ describe("signed in", () => {
     const sent = stubApi({
       "GET /api/me/": [200, ME],
       "GET /api/auth/sessions/": [200, sessions],
+      "GET /api/auth/devices/": [200, []],
       "POST /api/auth/sessions/s2/revoke/": [204, null],
     });
     renderApp("/account/security");
