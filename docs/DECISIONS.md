@@ -276,6 +276,15 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+53. **Panel self-update, first part: a root dispatcher that only previews** (owner, 2026-12-22: panel self-update
+    approved, with a second Owner's approval of every run). The panel will leave one-line requests in a folder of its
+    server; a root systemd path unit hands them to a fixed, hand-installed dispatcher (`deploy/host/`) that makes its
+    own checks and runs only `deploy/scripts/update.sh`. This version does `preview` (`--dry-run`) and refuses `run`.
+    Off: nothing installs it, no container mounts the folders, and the panel has no code for it. Two checks are
+    stricter than "on main and not older": the commit must be on main's first-parent chain and must contain the
+    running commit. Only the worker may ever write requests (its own uid, 10871), never `web`. The second Owner's
+    approval guards against mistakes and one stolen session, not against a compromised panel: the host cannot check
+    it. design/panel-self-update.md.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
