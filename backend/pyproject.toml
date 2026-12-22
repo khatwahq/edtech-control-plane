@@ -131,6 +131,12 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Contabo is called by the worker only (decision 49): only monitoring.provider_sync (from monitoring.tasks) reaches monitoring.contabo, and nothing a request runs reaches either"
+type = "forbidden"
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "remote", "features", "deployments", "crm", "finance", "onboarding", "monitoring.views", "monitoring.urls", "monitoring.provider", "monitoring.services", "monitoring.models"]
+forbidden_modules = ["monitoring.contabo", "monitoring.provider_sync"]
+
+[[tool.importlinter.contracts]]
 name = "notifications and fleet never depend on monitoring (it watches them, not the reverse)"
 type = "forbidden"
 source_modules = ["fleet", "notifications", "releases"]
@@ -164,7 +170,7 @@ forbidden_modules = ["releases.mirror"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34)"
+name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address), monitoring.contabo (Contabo, read only; decision 49) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34)"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding"]
 forbidden_modules = ["socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc"]
@@ -176,6 +182,8 @@ ignore_imports = [
     "monitoring.probes -> http",
     "monitoring.probes -> ssl",
     "monitoring.probes -> socket",
+    "monitoring.contabo -> http",
+    "monitoring.contabo -> ssl",
     "remote.zot -> http",
     "releases.mirror -> http",
     "releases.mirror -> ssl",

@@ -830,3 +830,6 @@ _register(
 )
 _register("brand_edit.merged", "Brand edit merged", "pr", "merge", "head", "by_person")
 _register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr", "branch", "error", "closed")
+
+# --- the provider, read only (decision 49): a person asked for a fresh read; no detail at all -------------------------
+_register("provider.refresh_requested", "Fresh read of the Contabo servers requested")

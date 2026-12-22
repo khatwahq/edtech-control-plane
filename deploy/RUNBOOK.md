@@ -745,6 +745,27 @@ If it ends with `CommandError`:
 
 **After a lost registry** (a new server, the `zot-data` volume gone): deploy/RESTORE.md, step 9, `mirror_needed`.
 
+## 18c. Contabo, read only (optional; decision 49)
+
+The panel can show what Contabo reports of your servers: state, plan, vCPU, RAM and disk. It cannot change anything at
+Contabo. Contabo has no live use figures; those come from the panel's own agent.
+
+1. In my.contabo.com, make a tag (for example `panel`) and put it on each server the panel may read.
+2. Make a **separate API user** for the panel (User Management), with a **custom role** that has READ only, only on
+   instances and tags, limited to that tag. No create, update, cancel, secrets or user rights. Never use the main
+   account's login. (The exact names of the role's permissions were not verified against a real account: give the
+   least that works, and if the tag limit blocks reading the tag itself, keep READ only and tell us.)
+3. Set that user's API password, and copy the Client ID and Client Secret from the API page.
+4. In `deploy/.env` on the server, type `CONTABO_CLIENT_ID`, `CONTABO_CLIENT_SECRET`, `CONTABO_API_USER`,
+   `CONTABO_API_PASSWORD` and `CONTABO_TAG`. Never send them in a chat or put them anywhere else (except your offline
+   password manager, step 10).
+5. Recreate the worker: `docker compose -f deploy/compose.prod.yml up -d worker` (on a shared server add the
+   `-f deploy/compose.proxy.yml` you normally use). The first read happens within a minute.
+
+To check: `GET /api/provider/instances/` (signed in, with `servers.provider` and `servers.view`) shows `state.outcome`
+`ok`; otherwise `unauthorized`, `tag_not_found`, `rate_limited`, `network` or `bad_response`. To turn it off, empty the
+five values and recreate the worker. If a credential may have leaked, delete the API user at Contabo.
+
 ## 19. Reading logs
 
 ```sh
