@@ -44,6 +44,8 @@ SSH_WORKER_NEVER = (
     "GHCR_TOKEN",
     "REGISTRY_MIRROR_PASSWORD",
     "BRAND_EDIT_GITHUB_TOKEN",
+    # the AI Speaking Reviewer's admin credential (decision 52): web's only
+    "AI_REVIEWER_ADMIN_KEY",
 )
 # The GHCR mirror (decision 34; releases.mirror): only the default worker (PANEL_SERVICE=worker in
 # deploy/compose.prod.yml) holds the GHCR credential and the registry's `mirror` password. web, beat, migrate and the
@@ -85,6 +87,10 @@ if _mirror_held and not SSH_WORKER and not SIGNER and PANEL_SERVICE != "worker":
 # web, beat, migrate, the signer or the ssh-worker stops that service at start.
 if os.environ.get("BRAND_EDIT_GITHUB_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
     raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: BRAND_EDIT_GITHUB_TOKEN")
+# Decision 52: only web calls the AI Speaking Reviewer (a new client key passes straight to the person who asked, so no
+# task carries it). The ssh-worker and the signer refuse its credential above; the default worker here.
+if os.environ.get("AI_REVIEWER_ADMIN_KEY") and PANEL_SERVICE == "worker":
+    raise ImproperlyConfigured("only web may have: AI_REVIEWER_ADMIN_KEY")
 if os.environ.get("REGISTRY_MIRROR_HTPASSWD_HASH") and not SSH_WORKER:
     raise ImproperlyConfigured("REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker (SSH_KEK set) only")
 if SSH_WORKER:

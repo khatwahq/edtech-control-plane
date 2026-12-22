@@ -159,6 +159,10 @@ services:
       <<: *backend_env
       # P10: an Owner's "accept a rebuilt release" verifies release.json.sig here, in the backend (rehearsal BUG-7)
       RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
+      # Decision 52: the AI Speaking Reviewer's admin API, called by web only (a new client key passes straight to the
+      # person who asked, never through a task). Both empty: off. Production settings refuse the key in the workers.
+      AI_REVIEWER_BASE_URL: ${AI_REVIEWER_BASE_URL:-}
+      AI_REVIEWER_ADMIN_KEY: ${AI_REVIEWER_ADMIN_KEY:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh

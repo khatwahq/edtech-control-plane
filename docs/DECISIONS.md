@@ -276,6 +276,14 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+52. **The panel manages the AI Speaking Reviewer through its admin API** (the owner's AI decisions of 2026-12-22,
+    through the Supervisor). The service is a separate product on its own server and keeps its own data; the panel keeps
+    only which client a tenant belongs to. One new outbound destination: the service's HTTPS address
+    (`AI_REVIEWER_BASE_URL`), reached only by `aireviewer.client` (decision 18; an import-linter contract and the
+    network guard), with no redirects and no retry. Only `web` holds `AI_REVIEWER_ADMIN_KEY`: a new client key is
+    shown once by the service, so `web` hands it to the person who asked in that one answer (`Cache-Control: no-store`)
+    and it is never stored, queued, logged or audited. Writes need `aireviewer.manage` or `aireviewer.keys` (both
+    dangerous) and a fresh step-up. Money is whole numbers with a currency. Off unless both values are set.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
