@@ -14,6 +14,8 @@ Owner's first deploy of a fresh server with its features file: ``first_gated_fil
 | ``/api/clients/<id>/features/deliveries/`` | the client's features deliveries, servers and days left (PR 3h) | |
 | ``/api/features/files/<id>/deliver/`` | | deliver the newest file (step-up ``features.deliver``) |
 | ``/api/clients/<id>/suspension/`` | the client's suspension state, "suspension pending" included (PR 3i) | |
+| ``/api/clients/<id>/go-live/`` | the client's stage and the live gate's checks (``golive``) | ``uat -> live`` (step-up
+``clients.go_live``; refused while the gate is not met: today always, P10) |
 
 Reading needs ``deploy.uat`` or ``deploy.live`` and a client reader; rows are scoped with ``for_user`` and limited to
 the clients the reader may see. The client's GET also lists the releases it may receive (``eligible_releases``:
@@ -38,7 +40,8 @@ from features.models import FeatureFile, SigningRequest, hold_minutes
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import delivery, prechecks, services, suspension
+from . import delivery, golive, prechecks, services, suspension
+from .exceptions import StaleVersion
 from .models import DEPLOY_READERS, FEATURES_READERS, DeployJob, Deployment, DeploymentStep, FeatureDelivery
 from .serializers import (
     ConfirmSerializer,
@@ -46,6 +49,7 @@ from .serializers import (
     DeploymentSerializer,
     EligibleReleaseSerializer,
     EmptySerializer,
+    GoLiveSerializer,
     JobSerializer,
     RequestSerializer,
     StepSerializer,
@@ -315,3 +319,38 @@ class ClientSuspensionView(APIView):
                 "suspend_hold_minutes": hold_minutes(SigningRequest.Kind.SUSPEND),
             }
         )
+
+
+# --- the client's stage: the live gate and uat -> live (deployments.golive) ------------------------------------------
+
+
+class ClientGoLiveView(APIView):
+    """GET: the stage, the client's version, the live gate's checks (key, label, pass, reason) and whether Back to UAT
+    is allowed (never), for every client reader. POST: ``uat -> live`` with ``clients.manage`` (the service checks it
+    again, with the version, the typed slug, the gate and a step-up). The answer is the client's new stage and
+    version."""
+
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [IsAuthenticated(), _Holds(golive.PERMISSION)]
+        return [IsAuthenticated(), _Holds(*CLIENT_READERS)]
+
+    def get(self, request, pk):
+        client = _clients(request.user).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        return Response(golive.state(request.user, client))
+
+    def post(self, request, pk):
+        data = _valid(GoLiveSerializer, request)
+        client = _clients(request.user).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        try:
+            client = golive.go_live(request.user, client, version=data.get("version"), confirm_slug=data["confirm"],
+                                    request=request._request)  # fmt: skip
+        except StaleVersion as exc:
+            current = _clients(request.user).filter(pk=pk).values("version", "stage").first()
+            exc.extra = {"version": (current or {}).get("version", 0), "current": current or {}}
+            raise
+        return Response({"client": {"id": str(client.pk), "stage": client.stage, "version": client.version}})

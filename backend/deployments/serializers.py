@@ -37,6 +37,13 @@ class EmptySerializer(ClosedSerializer):
     pass
 
 
+class GoLiveSerializer(ClosedSerializer):
+    """``uat -> live`` (deployments.golive): the client's version and its slug, typed."""
+
+    version = serializers.IntegerField(min_value=1, required=False)  # missing: 428 version_required (the service)
+    confirm = serializers.CharField(max_length=63)
+
+
 class StepSerializer(StrictModelSerializer):
     class Meta:
         model = DeploymentStep

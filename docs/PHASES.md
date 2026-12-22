@@ -579,8 +579,10 @@ Nothing to do:
 
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
-- The `uat -> live` transition: no endpoint writes `Client.stage` yet (it is read-only in the API). It comes with
-  `clients.go_live` (dangerous, step-up) and the image-integrity gate, and decides whether `live_approval`
+- The `uat -> live` transition: built behind `clients.manage` + step-up `clients.go_live` with the live gate's check
+  list (SECURITY_AND_PERMISSIONS.md §6.2zd), and refused for every client while P10 is closed. Still to come with
+  PR 3j: the dangerous `clients.go_live` key, the UAT sign-off record and the image-integrity gate; it then decides
+  whether `live_approval`
   (decision 15) moves into `fleet.Client`.
 - Done in PR 2d: the pinned release of a client's support policy (display only; enforcement below).
 

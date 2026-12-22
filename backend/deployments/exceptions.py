@@ -27,3 +27,14 @@ class Conflict(DeployError):
 class CheckRefused(Conflict):
     """A pre-check refused (design/phase-3.md §5.1; the codes are listed in ``deployments.prechecks``): nothing was
     created or run. Audited as a refused event."""
+
+
+class VersionRequired(DeployError):
+    status_code = status.HTTP_428_PRECONDITION_REQUIRED
+
+
+class StaleVersion(Conflict):
+    """Changed after the version the write names: nothing was changed. The view adds ``version`` and ``current``."""
+
+    def __init__(self):
+        super().__init__("Changed by someone else meanwhile: reload, review and save again.", "stale_version")

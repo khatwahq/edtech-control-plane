@@ -294,6 +294,11 @@ export const en = {
   "reminder.dueToday": "Due today",
   "reminder.done": "Done",
   "reminder.snooze": "Snooze 1 h",
+  "clients.stage.label": "Stage",
+  "clients.stage.uat": "UAT",
+  "clients.stage.live": "Live",
+  "clients.stage.liveLocked": "Opens from the client's page once the Live checks are complete",
+  "clients.stage.hint": "Every new client starts in UAT: test data, no real students. You take it Live later from the client's page.",
   "reminder.open": "Open lead",
 } as const;
 
