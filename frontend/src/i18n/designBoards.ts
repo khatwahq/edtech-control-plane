@@ -154,6 +154,7 @@ export const BOARD_AR: Record<string, string> = {
  "Select with search": "قايمة بحث",
  "Several of many": "أكتر من اختيار",
  "Checkbox list": "Checkboxes",
+ "Switch · rule": "Switch",
  "Where options come from": "الاختيارات جاية منين",
  "Settings → Catalogs is the one place to add, rename, hide or set a default. The operating system is fixed by the platform and is not editable.": "الإعدادات ← الكتالوجات هي المكان الوحيد للإضافة والتسمية والإخفاء وتحديد الافتراضي. نظام التشغيل ثابت من المنصة ومش بيتعدل.",
  "Settings → Catalogs (you edit)": "الإعدادات ← الكتالوجات (إنت بتعدّل)",
@@ -165,5 +166,6 @@ export const BOARD_AR: Record<string, string> = {
  "Forms that use them": "الفورمات اللي بتستخدمها",
  "Onboarding wizard": "معالج التجهيز",
  "Record payment": "تسجيل دفعة",
- "Editing a catalog changes new forms only. A server created last month keeps the plan it was created with.": "تعديل الكتالوج بيأثر على الفورمات الجديدة بس. سيرفر اتعمل الشهر اللي فات بيفضل بالباقة اللي اتعمل بيها."
+ "Editing a catalog changes new forms only. A server created last month keeps the plan it was created with.": "تعديل الكتالوج بيأثر على الفورمات الجديدة بس. سيرفر اتعمل الشهر اللي فات بيفضل بالباقة اللي اتعمل بيها.",
+ "required": "مطلوب",
 };

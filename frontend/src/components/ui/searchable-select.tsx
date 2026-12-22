@@ -5,13 +5,14 @@ import { cn } from "@/lib/utils";
 
 import { Button } from "./button";
 
+import { StatusBadge } from "./status-badge";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
 export interface ChoiceOption {
   value: string;
   label: string;
-  /** A second line under the label (a plan's "4 vCPU · 8 GB"). */
-  detail?: string;
+  /** A mono hint after the label (a plan's "4 · 8 GB · 75 GB"); shown in the list, and in the closed field when chosen. */
+  meta?: string;
   /** The catalog default gets a small "Default" badge. */
   isDefault?: boolean;
   locked?: boolean;
@@ -25,7 +26,7 @@ export interface ChoiceOption {
  * "Manage plans in Settings" link: options live in Settings, a select never invents a value.
  */
 export function SearchableSelect({ value, onValueChange, options, label, placeholder, search = false, searchLabel, noMatches, defaultLabel,
-  footer, defaultOpen = false, inline = false, disabled, disabledHint, invalid, id, "aria-describedby": describedBy, className }: {
+  footer, leading, triggerMeta, plainTrigger = false, defaultOpen = false, inline = false, disabled, disabledHint, invalid, id, "aria-describedby": describedBy, className }: {
   value: string;
   onValueChange: (value: string) => void;
   options: ChoiceOption[];
@@ -36,6 +37,12 @@ export function SearchableSelect({ value, onValueChange, options, label, placeho
   noMatches?: string;
   defaultLabel?: string;
   footer?: React.ReactNode;
+  /** An icon before the chosen value (a provider's server icon). */
+  leading?: React.ReactNode;
+  /** Show only the chosen label in the closed field: no hint, no default badge (the open state of the board). */
+  plainTrigger?: boolean;
+  /** The hint shown at the end of the closed field (the chosen option's own meta by default). */
+  triggerMeta?: string;
   /** Open on first render (the design sheet shows the open state). */
   defaultOpen?: boolean;
   /** Draw the open list in the page flow instead of floating (the design sheet's open state). */
@@ -50,13 +57,14 @@ export function SearchableSelect({ value, onValueChange, options, label, placeho
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(-1);
+  const [active, setActive] = useState(() => (options.some((option) => option.meta) ? options.findIndex((option) => option.value === value) : -1));
   const listId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const chosen = options.find((option) => option.value === value);
+  const rich = options.some((option) => option.meta);
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? options.filter((option) => `${option.label} ${option.detail ?? ""}`.toLowerCase().includes(needle)) : options;
+    return needle ? options.filter((option) => `${option.label} ${option.meta ?? ""}`.toLowerCase().includes(needle)) : options;
   }, [options, query]);
 
   function choose(option: ChoiceOption) {
@@ -95,24 +103,24 @@ export function SearchableSelect({ value, onValueChange, options, label, placeho
               <li key={option.value} role="option" aria-selected={selected} aria-disabled={option.locked || undefined}
                 onMouseEnter={() => setActive(index)} onClick={() => choose(option)}
                 className={cn(
-                  "flex min-h-8 cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1 text-[13.5px] ar:text-[14px] text-t1",
-                  index === active && "bg-soft",
+                  "flex cursor-pointer items-center px-2.5 text-[13.5px] ar:text-[14px] text-t1",
+                  rich ? "h-[34px] gap-2.5 rounded-[7px]" : "min-h-8 gap-2 rounded-[6px] py-1",
+                  index === active && (rich ? "bg-blue-tint" : "bg-soft"),
                   option.locked && "cursor-not-allowed bg-soft opacity-55",
                 )}>
-                <span className="flex min-w-0 flex-col">
-                  <span className={cn("truncate", selected ? "font-medium" : "font-normal")}>{option.label}</span>
-                  {option.detail && <span className="truncate text-[11.5px] text-t3">{option.detail}</span>}
-                </span>
+                <span className={cn("whitespace-nowrap", selected ? "font-medium" : "font-normal")}>{option.label}</span>
+                {option.meta && <span dir="ltr" className="whitespace-nowrap font-mono text-[11.5px] font-normal tabular-nums text-t3 [unicode-bidi:isolate]">{option.meta}</span>}
                 {option.locked && option.lockedReason && <span className="text-[11.5px] text-t3">{option.lockedReason}</span>}
-                <span className="ms-auto" />
-                {option.isDefault && defaultLabel && <span className="rounded-sm border border-line bg-soft px-1.5 text-chip text-t2">{defaultLabel}</span>}
-                {option.locked ? <Lock aria-hidden="true" className="size-[13px] shrink-0 text-t3" strokeWidth={1.75} />
-                  : selected ? <Check aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" strokeWidth={2.2} /> : null}
+                <span className="ms-auto flex items-center gap-2">
+                  {option.isDefault && defaultLabel && <StatusBadge tone="blue">{defaultLabel}</StatusBadge>}
+                  {option.locked ? <Lock aria-hidden="true" className="size-[13px] shrink-0 text-t3" strokeWidth={1.75} />
+                    : selected ? <Check aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" strokeWidth={2.2} /> : null}
+                </span>
               </li>
             );
           })}
         </ul>
-        {footer && <div className="mt-1 border-t border-line px-2.5 pb-1 pt-2 text-meta">{footer}</div>}
+        {footer && <div className="mt-1 border-t border-line px-2.5 pb-[5px] pt-[9px] text-[12.5px] font-medium">{footer}</div>}
     </>
   );
   const trigger = (
@@ -136,15 +144,20 @@ export function SearchableSelect({ value, onValueChange, options, label, placeho
             className,
           )}
         >
-          <span className={cn("min-w-0 flex-1 truncate", !chosen && "text-t3")}>{chosen ? chosen.label : disabled && disabledHint ? disabledHint : placeholder}</span>
-          <ChevronDown aria-hidden="true" strokeWidth={1.75} className="ms-auto size-[15px] shrink-0 text-t3" />
+          {leading}
+          <span className={cn("min-w-0 truncate", !chosen && "text-t3")}>{chosen ? chosen.label : disabled && disabledHint ? disabledHint : placeholder}</span>
+          <span className="ms-auto flex items-center gap-2">
+            {!plainTrigger && (triggerMeta ?? chosen?.meta) && <span dir="ltr" className="font-mono text-[11.5px] font-normal tabular-nums text-t3 [unicode-bidi:isolate]">{triggerMeta ?? chosen?.meta}</span>}
+            {!plainTrigger && chosen?.isDefault && defaultLabel && <StatusBadge tone="blue">{defaultLabel}</StatusBadge>}
+            <ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-[15px] shrink-0 text-t3" />
+          </span>
         </Button>
   );
   if (inline) {
     return (
       <div>
         {trigger}
-        <div className="mt-3 rounded-[10px] border border-line-panel bg-surface p-1 shadow-float">{panel}</div>
+        <div className={cn("mt-[7px] rounded-[10px] border border-line-panel bg-surface shadow-float", rich ? "p-[5px]" : "p-1")}>{panel}</div>
       </div>
     );
   }
