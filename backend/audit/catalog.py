@@ -911,3 +911,16 @@ _register(
     "decision",
     "duration_ms",
 )
+
+# --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
+# Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
+_UPDATE = ("from_commit", "to_commit", "rule")
+_register("panel.update_preview_requested", "Panel update: check asked for", "to_commit")
+_register("panel.update_preview_finished", "Panel update: check answered", "to_commit", "from_commit", "host_result")
+_register("panel.update_requested", "Panel update asked for (step-up)", *_UPDATE, "reason_given")
+_register("panel.update_approved", "Panel update approved by a second Owner", *_UPDATE, "requester_id", "approver_id")
+_register("panel.update_cancelled", "Panel update cancelled", *_UPDATE)
+_register("panel.update_expired", "Panel update expired", *_UPDATE)
+_register("panel.update_dispatched", "Panel update handed to the server", *_UPDATE)
+_register("panel.update_finished", "Panel update run by the server", *_UPDATE, "host_result", "dispatcher_sha256")
+_register("panel.update_refused", "Panel update refused or unanswered", *_UPDATE, "host_result", "dispatcher_sha256")

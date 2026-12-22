@@ -523,11 +523,34 @@ def test_every_removal_names_a_fixed_path():
             assert all(t.strip('"').startswith(("/var/lib/cp-update/", "/var/log/cp-update/")) for t in targets), line
 
 
-def test_no_service_mounts_the_request_folders_or_runs_as_the_reserved_uid():
-    """OFF: until a later change wires the worker (and only it), no container can reach the dispatcher."""
+def test_only_the_opt_in_file_mounts_the_request_folders_and_only_into_the_worker():
+    """OFF: the stack's own files give no container the folders or the reserved uid. deploy/compose.selfupdate.yml,
+    used only with PANEL_SELF_UPDATE=true, gives them to the default worker alone, the answers read only."""
     for compose in (REPO / "deploy").glob("compose*.yml"):
         text = compose.read_text()
+        if compose.name == "compose.selfupdate.yml":
+            continue
         assert "cp-update" not in text and "10871" not in text and "cpworker" not in text, compose.name
+    lines = [
+        line.rstrip()
+        for line in (REPO / "deploy" / "compose.selfupdate.yml").read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert lines == [
+        "services:",
+        "  worker:",
+        '    user: "10871:10871"',
+        "    volumes:",
+        "      - type: bind",
+        "        source: /var/lib/cp-update/inbox",
+        "        target: /var/lib/cp-update/inbox",
+        "        bind: {create_host_path: false}",
+        "      - type: bind",
+        "        source: /var/lib/cp-update/outbox",
+        "        target: /var/lib/cp-update/outbox",
+        "        read_only: true",
+        "        bind: {create_host_path: false}",
+    ]
 
 
 def test_the_reserved_uid_is_the_same_in_the_image_and_the_installer():

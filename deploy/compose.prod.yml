@@ -84,6 +84,8 @@ x-backend-env: &backend_env
   # W-2: editing an existing client's brand (the panel pushes and merges on the platform repository). Off unless true;
   # web shows the switch, the worker's bot (below) does the work.
   CLIENT_BRAND_EDIT: ${CLIENT_BRAND_EDIT:-}
+  # Panel self-update (R1, decision 53): off unless true, and then deploy/compose.selfupdate.yml is used too.
+  PANEL_SELF_UPDATE: ${PANEL_SELF_UPDATE:-}
 
 x-backend: &backend
   <<: *hardening
