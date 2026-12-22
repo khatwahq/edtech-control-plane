@@ -4,8 +4,9 @@ A routine panel update today needs a root shell on the panel's server (RUNBOOK s
 "update to commit X" in the panel, a different Owner approves it (both with step-up), and the server runs the existing
 `deploy/scripts/update.sh X`. The only new root code is a small dispatcher.
 
-**Built so far: the host side, preview only.** It cannot change what is deployed. Nothing installs it by itself, no
-container mounts its folders, and the panel has no code for it yet.
+**Built so far: the host side, preview only, and the panel's side (API, no screens).** Nothing can change what is
+deployed. Both are off: nothing installs the dispatcher by itself, and `PANEL_SELF_UPDATE` is unset, so no container
+mounts its folders and the panel refuses every check and request (`self_update_off`).
 
 ## 1. Transport
 
@@ -19,8 +20,10 @@ the panel's own containers restarting.
 | `/var/lib/cp-update/outbox` | root, 0755 | `<id>.status`, `<id>.result`, `<id>.log`, each 0644; read-only for the worker |
 | `/var/log/cp-update` | root, 0700 | the full output of each dry run |
 
-uid 10871 is the image's `cpworker` user. No service runs as it yet; wiring the worker (that uid, the two mounts) comes
-with the panel's side. `web` never gets either mount.
+uid 10871 is the image's `cpworker` user. Only with `PANEL_SELF_UPDATE=true` does the default worker run as it, with
+the two mounts (`deploy/compose.selfupdate.yml`, added by `update.sh`; `check-env.sh` refuses `true` while the folders
+are missing). `web` never gets either mount, and import-linter keeps web's code away from the module that uses them
+(`selfupdate.spool`).
 
 ## 2. The request grammar (the whole interface)
 
@@ -86,11 +89,32 @@ It prints the sha256 of the three files it installs. It refuses if a host accoun
 remaps user namespaces, or if anyone but root can change the checkout. Updates never replace the installed dispatcher.
 Do not install it before the panel side exists: until then it has no caller.
 
-## 7. Next
+## 7. The panel's side (`backend/selfupdate`)
 
-1. Panel side: the request and approval records, step-up, audit, the worker writing requests and reading results.
-2. `run` mode: dry run, then run, a status per step, and a host-side Telegram line a compromised panel cannot suppress.
-   The unit's `ReadWritePaths` must then cover the backup folder and whatever the build writes.
-3. The Settings page.
+Owners only; no permission can be granted for it. A live session on every write, the audit chain for every step.
+
+1. **Check** (`POST /api/panel-update/previews/ {to}`, no step-up: it changes nothing). One open check at a time. The
+   worker writes the `preview` line and stores the bounded answer and log.
+2. **Ask** (`POST .../requests/ {preview, alone_reason?}`, step-up `panel.update_request`). The check must have passed
+   within the last hour, name another commit than the running one, and list no missing setting
+   (`host_step_needed`). One update open at a time (also a database constraint).
+3. **Approve** (`POST .../requests/<id>/approve/ {to}`, step-up `panel.update_approve`): another Owner, within 24 hours.
+4. **Or alone**: with `alone_reason`, the Owner needs nobody else (`single_holder` while no other Owner can approve,
+   else `owner_bypass`, as for a live deploy, decision 55). Critical alert, every Owner told.
+5. **Hand-over**: the worker waits 2 minutes from the approval (any Owner may cancel, step-up `panel.update_cancel`),
+   reads the people and their sessions again, marks the request `dispatched` and writes the `run` line. An approval not
+   handed over in 30 minutes expires. No answer in 30 minutes: the line is removed, `no_answer`, critical alert.
+
+The audit log holds commits, the rule, ids and the host's result word; never the written reason or a log line.
+
+With today's dispatcher a `run` is answered `not_supported`, so an approved update ends `refused`.
+
+## 8. Next
+
+1. `run` mode in the dispatcher: dry run, then run, a status per step, and a host-side Telegram line a compromised panel
+   cannot suppress. The unit's `ReadWritePaths` must then cover the backup folder and whatever the build writes. The
+   30-minute answer window and the alert texts need another look then, and so does a result that arrives after the
+   panel restarted itself.
+2. The Settings page.
 
 Later, each its own decision: code-only rollback, a signed release tag checked on the host, a minimum age since merge.
