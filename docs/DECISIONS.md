@@ -332,7 +332,9 @@ own list; that number is given in brackets. References in the code and docs use 
     As built, the panel's side (2026-12-22, through the Supervisor; still off, `PANEL_SELF_UPDATE`): Owners only; a
     second Owner approves, **or an Owner goes alone with a written reason** and a critical alert, as for a live deploy
     (decision 55). The default worker alone gets uid 10871 and the folders, and only while the switch is on
-    (`deploy/compose.selfupdate.yml`).
+    (`deploy/compose.selfupdate.yml`). The dispatcher takes only a commit the owner has signed (`unsigned_release`):
+    the client releases' Ed25519 key under its own namespace, the public key pinned on the host. A separate panel key
+    and a deny-list wait for the owner. design/panel-release-signing.md.
 54. **A provisioned server reports, and a verified deploy makes it `ready`** (the owner's decision of 2026-12-22:
     everything automatic). (a) The ingest accepts the live report of a `provisioned` server (before: `ready` and
     `maintenance` only, so a freshly prepared server's first deploy could never be verified). Same token, source address

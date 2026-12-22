@@ -211,7 +211,7 @@ release_is_signed() {
     [ "$kind" = blob ] || return 1
     size="$(safe_git cat-file -s "$ref")" || return 1
     [ "$size" -le "$MAX_SIGNATURE" ] || return 1
-    safe_git cat-file blob "$ref" >"$TAKEN/signature" || return 1
+    safe_git cat-file blob "$ref" >"$TAKEN/signature" || { rm -f -- /var/lib/cp-update/taken/signature; return 1; }
     printf '%s\ncommit %s\n' "$RELEASE_NAMESPACE" "$REQ_TO" \
         | env -i PATH="$SAFE_PATH" LC_ALL=C ssh-keygen -Y verify -f "$SIGNERS" -I "$RELEASE_IDENTITY" \
             -n "$RELEASE_NAMESPACE" -s "$TAKEN/signature" >/dev/null 2>&1 || rc=1
