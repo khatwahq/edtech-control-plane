@@ -25,6 +25,14 @@ export const REFUSAL_TEXT: Record<string, string> = {
   // the person
   permission_denied: "You do not hold the deploy permission for this client's stage.",
   reader_required: "You also need to be able to see clients and servers to deploy.",
+  // a live client: the signed release and the second approval (decision 55)
+  release_not_signed: "A live client only receives a release whose signed release.json the panel verified.",
+  server_release_unverified:
+    "The server did not confirm that it checked the signed release: pin the release key on it before deploying to a live client.",
+  self_approval: "You asked for this deployment. Another person must approve it.",
+  dry_run_mismatch: "The plan you approve is not this deployment's dry-run.",
+  approver_required: "Another person who can approve deployments must approve this; only an Owner may deploy alone.",
+  approver_not_eligible: "The approver can no longer approve this deployment.",
   live_gate_closed:
     "Live clients cannot be deployed to yet. The image-integrity gate (signed release files, P10, and PR 3j) is not in " +
     "place, so every deployment to a live client is refused. Nothing is confirmed or run.",

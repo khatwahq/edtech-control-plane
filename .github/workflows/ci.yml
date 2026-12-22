@@ -46,14 +46,20 @@ jobs:
             echo "code=true" | tee -a "$GITHUB_OUTPUT"
           fi
 
-  backend:
-    name: backend (ruff, import-linter, tests)
+  # The suite is split over parallel shards, each with its own Postgres. backend/conftest.py (--shard) puts every
+  # collected test in exactly one of them, so a new test file or directory needs no change here. The one-off checks
+  # run in shard 1 only. The `backend` job below is the single check that answers for all of them.
+  backend-tests:
+    name: backend tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     # !cancelled(): a FAILED `changes` job leaves the output empty, and then these jobs run (a skip would count as a pass)
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
-    # the suite (~4,300 tests) now takes 13-14 min; 15 cancelled runs at random (16 Dec)
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false  # every shard reports: one run shows all the failures
+      matrix:
+        shard: [1, 2, 3]  # 1..N: the job count is the number of shards
     services:
       postgres:
         # Docker Hub's image, same digest, through Google's public pull-through cache: a service is pulled before any
@@ -82,16 +88,20 @@ jobs:
       - name: Install (hashes required)
         run: python -m pip install --require-hashes -r requirements/base.txt -r requirements/dev.txt
       - name: ruff
+        if: matrix.shard == 1
         run: |
           ruff check .
           ruff format --check .
       - name: import-linter
+        if: matrix.shard == 1
         run: lint-imports
       - name: Migrations are up to date
+        if: matrix.shard == 1
         run: python manage.py makemigrations --check --dry-run
         env:
           DJANGO_SETTINGS_MODULE: config.settings.test
       - name: Production settings pass check --deploy
+        if: matrix.shard == 1
         run: |
           DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(64))')" \
           DATA_KEK="$(python -c 'import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())')" \
@@ -102,7 +112,20 @@ jobs:
           DJANGO_ALLOWED_HOSTS: cp.example.test
           TELEGRAM_CHAT_ID: "-1001"
       - name: Tests (guards run in their own job)
-        run: pytest --ignore=tests/guards
+        run: pytest --ignore=tests/guards --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  backend:
+    name: backend (ruff, import-linter, tests)
+    needs: [changes, backend-tests]
+    # !cancelled(): a failed shard or a FAILED `changes` job still runs this, and it then fails
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.backend-tests.result }}
+        run: test "$RESULT" = success
 
   guards:
     name: guard tests

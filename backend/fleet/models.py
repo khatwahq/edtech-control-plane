@@ -93,6 +93,9 @@ class Client(BaseModel):
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.CUSTOMER)
     # Read-only in the API: only the uat -> live transition writes `live`, and it is not built yet (PHASES.md).
     stage = models.CharField(max_length=4, choices=Stage.choices, default=Stage.UAT)
+    # When the audited uat -> live transition ran (decision 55). Only that transition writes it, and it is not built
+    # yet: without it no deploy to a live client passes the pre-checks (``live_gate_closed``).
+    went_live_at = models.DateTimeField(null=True, blank=True, editable=False)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE, db_index=True)
     support_policy = models.CharField(max_length=10, choices=SupportPolicy.choices, default=SupportPolicy.STOP)
     support_until = models.DateField(null=True, blank=True)
