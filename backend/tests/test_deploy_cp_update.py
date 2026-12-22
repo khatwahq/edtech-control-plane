@@ -366,12 +366,12 @@ def test_an_id_is_answered_only_once(host):
     assert "duplicate_id" in host.logged()
 
 
-def refused(host: Host, code: str, line: str | None = None, to: str | None = None) -> None:
+def refused(host: Host, reason: str, line: str | None = None, to: str | None = None) -> None:
     host.put(line or host.preview(to))
     done = host.run()
     assert done.returncode == 0, done.stderr
     result = host.result()
-    assert (result["state"], result["code"]) == ("refused", code)
+    assert (result["state"], result["code"]) == ("refused", reason)
     assert host.dry_runs() == []  # update.sh never ran
 
 
@@ -466,11 +466,11 @@ def test_the_shipped_script_has_the_fixed_values_and_no_way_to_change_the_host()
         "readonly OWNER_UID=0",
     ):
         assert f"\n{line}\n" in text
-    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    commands = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     # the only run of update.sh is the dry run, and no other command can change what is deployed
-    assert code.count('"$UPDATE_SH"') == 1 and '"$UPDATE_SH" --dry-run "$REQ_TO"' in code
+    assert commands.count('"$UPDATE_SH"') == 1 and '"$UPDATE_SH" --dry-run "$REQ_TO"' in commands
     for word in ("docker", "checkout --", "safe_git checkout", "safe_git reset", "safe_git merge ", "eval", "source "):
-        assert word not in code, word
+        assert word not in commands, word
 
 
 def test_every_removal_names_a_fixed_path():
