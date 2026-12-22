@@ -275,7 +275,10 @@ own list; that number is given in brackets. References in the code and docs use 
     normal session with no password and no code, for up to 30 days from the trust moment (not extended by use). There is
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
-    are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+    are unchanged (idle 60 min, absolute 14 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+    Amended 2026-12-22 (the owner, via the Supervisor): the trusted device stays 30 days and the code is asked once a
+    day; the idle timeout goes from 30 to 60 minutes and the absolute timeout from 12 to 14 hours (these two apply to
+    every session, trusted or not).
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

@@ -424,7 +424,7 @@ the transition writes `stage`.
 
 Email + password → a `mfa_pending` session (TOTP endpoints only, 5 min) → TOTP → full session. The session key
 rotates at each step. TOTP is mandatory for every staff user (RFC 6238, 6 digits, 30 s, ±1 step, replay blocked by
-`last_totp_step`); enrolment comes before any other endpoint. Idle timeout 30 min, absolute 12 h, every request checks `revoked_at`.
+`last_totp_step`); enrolment comes before any other endpoint. Idle timeout 60 min, absolute 14 h, every request checks `revoked_at`.
 Dangerous permissions need a step-up (a fresh TOTP) and a typed confirmation. All of a user's sessions are
 revoked on password change, TOTP reset, deactivation, or removal of a dangerous permission.
 
@@ -494,8 +494,8 @@ day and network of its last new-sign-in notice). The browser keeps
 `Max-Age` = `TRUSTED_DEVICE_DAYS`. No browser storage holds it.
 
 **The exact rule.** When a request to `/api/` has no live session (the browser was closed, or the session idled out or
-reached its 12 h), the middleware calls `resume_from_device`. A fresh **normal** full session (idle 30 min, absolute
-12 h, as any other) is made with no password and no code only if ALL hold, checked inside one transaction on the account
+reached its 14 h), the middleware calls `resume_from_device`. A fresh **normal** full session (idle 60 min, absolute
+14 h, as any other) is made with no password and no code only if ALL hold, checked inside one transaction on the account
 row and the device row as they are now, both locked: the account is active and enrolled (no enrolment link pending); the
 cookie names a device of THAT account and its secret matches (constant time, `vault.verify_digest`); the device is not
 revoked and is within `TRUSTED_DEVICE_DAYS` (30) of the moment it was trusted (use never extends it); the person's role
