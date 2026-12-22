@@ -1704,6 +1704,20 @@ a person's statement: the panel cannot check them.
 
 The panel's database, and so its backups, hold these files: deploy/RUNBOOK.md, "Sealed env backups".
 
+### 6.2ze As built: Contabo, read only (decision 49)
+
+`monitoring/permission_catalog.py` adds `servers.provider`, scope `all`, not dangerous. Every endpoint needs it **and**
+a server reader (`servers.view`, `servers.manage` or `servers.set_host_key`).
+
+| Action | Rules |
+| --- | --- |
+| list the snapshot (`GET /api/provider/instances/`) | the tagged instances, each with the panel server it matches, if any |
+| one server's instance (`GET /api/servers/<id>/provider/`) | with `usage` from the server's own agent report, never from Contabo |
+| ask for a fresh read (`POST /api/provider/refresh/`) | 202; audited (`provider.refresh_requested`); the worker reads at its next tick, within its limits; changes nothing at Contabo, so no step-up |
+
+Credentials: the `worker`'s environment only (production settings refuse them elsewhere); never in the database, a log,
+an audit event, an answer or an error. The token lives in the worker's memory for at most 4 minutes.
+
 ### 6.2zf The platform's sales events (`edtech-sales/1`; `finance/sales.py`; intake, off by default)
 
 | action | who | checks |

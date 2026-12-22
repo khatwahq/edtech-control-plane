@@ -219,10 +219,18 @@ services:
       # W-2: the brand-edit bot's fine-grained token for the platform repository (the owner's; empty: no brand edit
       # reaches GitHub). Production settings refuse it in any other service.
       BRAND_EDIT_GITHUB_TOKEN: ${BRAND_EDIT_GITHUB_TOKEN:-}
+      # Contabo, read only (decision 49): the limited API user's credentials and the tag of the servers to read. Any one
+      # empty: nothing is sent to Contabo. Production settings refuse the credentials in any other service.
+      CONTABO_CLIENT_ID: ${CONTABO_CLIENT_ID:-}
+      CONTABO_CLIENT_SECRET: ${CONTABO_CLIENT_SECRET:-}
+      CONTABO_API_USER: ${CONTABO_API_USER:-}
+      CONTABO_API_PASSWORD: ${CONTABO_API_PASSWORD:-}
+      CONTABO_TAG: ${CONTABO_TAG:-}
     command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO", "--concurrency=2",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     # egress: the GitHub API, SMTP and Telegram as before, and now the mirror's hosts (ghcr.io,
-    # pkg-containers.githubusercontent.com, release-assets.githubusercontent.com; decision 34, D6).
+    # pkg-containers.githubusercontent.com, release-assets.githubusercontent.com; decision 34, D6); and, when configured,
+    # auth.contabo.com and api.contabo.com (read only, decision 49).
     # registry: zot, to push the mirrored images.
     networks: [data, egress, registry]
     healthcheck:

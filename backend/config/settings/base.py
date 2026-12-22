@@ -327,6 +327,9 @@ CELERY_BEAT_SCHEDULE = {
     # of rows written before the rule), and a retired source is cleared; audited as the system
     "fleet-business-sources": {"task": "fleet.tasks.settle_business_sources", "schedule": 5 * 60},
     "monitoring-prune": {"task": "monitoring.tasks.prune", "schedule": crontab(hour=4, minute=30)},
+    # Contabo, read only (decision 49): the tick only checks whether a read is due (every 15 minutes, or on request);
+    # with the CONTABO_* settings unset it sends nothing.
+    "monitoring-provider-read": {"task": "monitoring.tasks.read_provider", "schedule": 60, "options": {"expires": 55}},
     # O2: the hourly and daily summaries of the agent's reports (the last hours are rebuilt, so late reports count)
     "monitoring-rollup": {"task": "monitoring.tasks.rollup", "schedule": crontab(minute=5)},
     # phase 3 PR 3e: what the ssh-worker did (fleet.models.SshEvent) becomes audit events, the critical host-key alert
