@@ -177,6 +177,10 @@ _register("clients.created", "Client created", "fields", "support_whatsapp")
 _register("clients.updated", "Client edited", "fields", "support_whatsapp")
 _register("clients.archived", "Client archived")
 _register("clients.restored", "Client restored from the archive")
+_register(
+    "client.went_live", "Client moved from UAT to Live (typed, step-up)", "gate", "signed_off_on", "offsite_backup",
+    "reason_given", "server_ids", "deployment_ids",
+)  # fmt: skip
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
 _register("clients.contact_removed", "Client contact removed", "contact_id")

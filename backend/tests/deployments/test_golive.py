@@ -1,0 +1,223 @@
+"""The uat -> live transition (deployments.golive), and that nothing asked for in UAT runs on a live client."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from django.utils import timezone
+
+from accounts import services as accounts
+from audit.models import AuditEvent
+from deployments.models import Deployment, GoLive
+from fleet.models import Client, Server
+from monitoring.models import BackupRun
+from tests.rbac.conftest import sign_in
+
+from .conftest import PERMS, confirm, dry, events, line, result, run
+from .test_live import LIVE_PERMS, dried, go_live, start
+
+GO_PERMS = {"clients.go_live": "all", "clients.view": "all", "servers.view": "all"}
+
+
+@pytest.fixture
+def notices(monkeypatch):
+    sent = []
+    monkeypatch.setattr(accounts, "notify_owners", lambda subject, body, **kwargs: sent.append((subject, body)))
+    return sent
+
+
+def proven(clock, world, fake, *, offsite=True) -> Deployment:
+    """A customer client in UAT with a signed release deployed, checked by the server and verified."""
+    go_live(world, recorded=False)  # the signed release
+    Client.objects.filter(pk=world.client.pk).update(stage="uat", kind=Client.Kind.CUSTOMER)
+    deployer = sign_in(clock, "deployer@example.test", PERMS)
+    row = dried(deployer, clock, fake, world)
+    assert confirm(deployer, clock, row).status_code == 200
+    assert start(deployer, row).status_code == 202
+    assert run(fake, row).state == "verifying"
+    Deployment.objects.filter(pk=row.pk).update(state="verified")
+    Server.objects.filter(pk=world.server.pk).update(installed_release=world.release)
+    if offsite:
+        now = timezone.now()
+        BackupRun.objects.create(server=world.server, kind="offsite", stamp=now, ok=True, reported_at=now)
+    return Deployment.objects.get(pk=row.pk)
+
+
+def owner_actor(clock):
+    return sign_in(clock, "boss@example.test", owner=True)
+
+
+def promote(actor, clock, world, *, step_up=True, capture=None, **changes):
+    if step_up:
+        actor.step_up(clock, "clients.go_live")
+    body = {
+        "confirm": "client-a",
+        "signed_off_on": str(timezone.localdate() - timedelta(days=1)),
+        "signoff_note": "The teacher signed off by message.",
+        **changes,
+    }
+    return actor.send("post", f"/api/clients/{world.client.pk}/go-live/", body)
+
+
+def client_of(world) -> Client:
+    return Client.objects.get(pk=world.client.pk)
+
+
+def assert_still_uat(world):
+    client = client_of(world)
+    assert (client.stage, client.went_live_at) == ("uat", None)
+    assert not GoLive.objects.filter(client=client).exists()
+    assert not [e for e in events("client.went_live") if e.outcome == "success"]
+
+
+def test_a_client_goes_live_once_with_its_record_audit_and_notice(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks
+):
+    proof = proven(clock, world, fake)
+    person = sign_in(clock, "golive@example.test", GO_PERMS)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = promote(person, clock, world)
+    assert response.status_code == 200, response.content
+    assert response.json()["record"]["offsite_backup"] == "ok"
+    client = client_of(world)
+    assert client.stage == "live" and client.went_live_at is not None and not client.offsite_backup_waived
+    record = GoLive.objects.get(client=client)
+    assert record.proof == [{"server": str(world.server.pk), "deployment": str(proof.pk), "tag": "v1.1.0"}]
+    [event] = events("client.went_live")
+    assert event.details["gate"] == "passed" and event.details["deployment_ids"] == [str(proof.pk)]
+    assert event.details["reason_given"] is False and "signed off by message" not in str(event.details)
+    assert len(notices) == 1 and "now live" in notices[0][0]
+    again = promote(person, clock, world)
+    assert (again.status_code, again.json()["code"]) == (409, "already_live")
+    assert GoLive.objects.count() == 1
+
+
+def test_off_site_backup_is_overridden_only_by_an_owner_with_a_reason(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks
+):
+    proven(clock, world, fake, offsite=False)
+    person = sign_in(clock, "golive@example.test", GO_PERMS)
+    refused = promote(person, clock, world)
+    assert (refused.status_code, refused.json()["code"]) == (409, "offsite_backup_missing")
+    refused = promote(person, clock, world, override_reason="not set up yet")
+    assert (refused.status_code, refused.json()["code"]) == (403, "owner_required")
+    assert_still_uat(world)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = promote(owner_actor(clock), clock, world, override_reason="storage is not bought yet")
+    assert response.status_code == 200, response.content
+    assert client_of(world).offsite_backup_waived is True
+    assert response.json()["record"]["override_reason"] == "storage is not bought yet"
+    event = next(e for e in events("client.went_live") if e.outcome == "success")
+    assert (event.details["offsite_backup"], event.details["reason_given"]) == ("waived", True)
+    assert not AuditEvent.objects.filter(details__icontains="storage is not bought").exists()
+    assert "WARNING" in notices[0][1]
+    detail = person.get(f"/api/clients/{world.client.pk}/").json()
+    assert detail["offsite_backup_waived"] is True and detail["stage"] == "live"
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        ("unverified_by_server", "golive_server_unproven"),
+        ("release_alerted", "golive_server_unproven"),
+        ("degraded", "golive_server_unproven"),
+        ("other_release_installed", "golive_server_unproven"),
+        ("no_server", "golive_no_server"),
+        ("unclear_deployment", "client_busy"),
+        ("suspended", "golive_client_not_active"),
+    ],
+)
+def test_the_gate_refuses(clock, world, fake, fake_zot, change, expected):
+    proof = proven(clock, world, fake)
+    rows = Deployment.objects.filter(pk=proof.pk)
+    if change == "unverified_by_server":
+        rows.update(server_verified=False)
+    elif change == "release_alerted":
+        type(world.release).objects.filter(pk=world.release.pk).update(integrity_alert=True)
+    elif change == "degraded":
+        rows.update(state="degraded")
+    elif change == "other_release_installed":
+        Server.objects.filter(pk=world.server.pk).update(installed_release=world.old)
+    elif change == "no_server":
+        Server.objects.filter(pk=world.server.pk).update(status="decommissioned")
+    elif change == "unclear_deployment":
+        rows.update(state="needs_human")
+    else:
+        Client.objects.filter(pk=world.client.pk).update(status="suspended")
+    response = promote(owner_actor(clock), clock, world)
+    assert (response.status_code, response.json()["code"]) == (409, expected)
+    assert_still_uat(world)
+    assert events("client.went_live")[-1].details == {"refusal": expected}
+
+
+def test_the_person_the_slug_the_date_and_the_step_up(clock, world, fake, fake_zot):
+    proven(clock, world, fake)
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, step_up=False).json()["code"] == "step_up_required"
+    assert promote(boss, clock, world, confirm="client-b").json()["code"] == "confirmation_mismatch"
+    future = str(timezone.localdate() + timedelta(days=1))
+    assert promote(boss, clock, world, signed_off_on=future).status_code == 400
+    assert promote(boss, clock, world, signoff_note="  ").status_code == 400
+    deployer = sign_in(clock, "other@example.test", {**LIVE_PERMS, "clients.manage": "all"})
+    assert promote(deployer, clock, world, step_up=False).status_code == 403
+    assert_still_uat(world)
+    checklist = boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["checklist"]
+    assert all(item["ok"] for item in checklist), checklist
+
+
+def test_no_api_write_makes_a_client_live(clock, world):
+    boss = owner_actor(clock)
+    for body in ({"stage": "live"}, {"went_live_at": timezone.now().isoformat()}, {"offsite_backup_waived": True}):
+        response = boss.send("patch", f"/api/clients/{world.client.pk}/", {**body, "version": world.client.version})
+        assert response.status_code == 400, response.content
+    created = boss.send("post", "/api/clients/", {"name": "Client Z", "slug": "client-z", "stage": "live"})
+    assert created.status_code == 400
+    assert not Client.objects.filter(stage="live").exists()
+
+
+# --- a reconcile of a deployment that started while the client was UAT ----------------------------------------------
+
+
+def lost_in_uat(clock, world, fake):
+    go_live(world, recorded=False)
+    Client.objects.filter(pk=world.client.pk).update(stage="uat")
+    person = sign_in(clock, "ops@example.test", LIVE_PERMS)
+    row = dried(person, clock, fake, world)
+    assert confirm(person, clock, row).status_code == 200
+    assert start(person, row).status_code == 202
+    row = run(fake, row, lines=[], lost=True)
+    assert (row.state, row.approval_rule) == ("unknown", "not_required")
+    return person, row
+
+
+def reconcile(actor, clock, row):
+    actor.step_up(clock, "deploy.reconcile")
+    return actor.send("post", f"/api/deployments/{row.pk}/reconcile/")
+
+
+def recover_lines():
+    return [line("preflight", release_signature="verified"), line("recover", "planned"), result("dry-run", 0)]
+
+
+def test_a_live_client_gets_no_reconcile_of_a_uat_deployment(clock, world, fake, fake_zot):
+    person, row = lost_in_uat(clock, world, fake)
+    go_live(world)
+    response = reconcile(person, clock, row)
+    assert (response.status_code, response.json()["code"]) == (409, "reconcile_needs_live_deploy"), response.content
+    assert Deployment.objects.count() == 1
+
+
+def test_a_uat_reconcile_already_queued_does_not_run_once_the_client_is_live(clock, world, fake, fake_zot):
+    person, row = lost_in_uat(clock, world, fake)
+    response = reconcile(person, clock, row)
+    assert response.status_code == 202, response.content
+    again = dry(fake, Deployment.objects.get(pk=response.json()["id"]), recover_lines())
+    assert again.state == "awaiting_confirmation", again.dry_run_result
+    assert confirm(person, clock, again).status_code == 200
+    assert start(person, again).status_code == 202
+    go_live(world)
+    calls = len(fake.calls)
+    ended = run(fake, again)
+    assert (ended.state, ended.refusal) == ("failed_nothing_changed", "reconcile_needs_live_deploy")
+    assert len(fake.calls) == calls

@@ -345,6 +345,19 @@ def restore_client(actor, client: Client, *, version: int | None, request=None) 
     return _set_client_status(actor, client, version, request, archive=False)
 
 
+# --- the uat -> live transition (deployments.golive) ---------------------------------------------------------------
+
+
+def mark_live(client: Client, *, offsite_backup_waived: bool) -> None:
+    """The ONLY writer of ``stage = live`` and ``went_live_at`` (a test enforces it). Only ``deployments.golive`` calls
+    it, inside its own transaction, with ``client`` locked and every check passed; its audit event covers the change."""
+    client.stage = Client.Stage.LIVE
+    client.went_live_at = timezone.now()
+    client.offsite_backup_waived = offsite_backup_waived
+    client.version += 1
+    client.save(update_fields=["stage", "went_live_at", "offsite_backup_waived", "version", "updated_at"])
+
+
 # --- the contract dates, mirrored from finance (design/finance.md §1.1) -----------------------------------------------
 
 CONTRACT_DATES = ("contract_start", "contract_end")

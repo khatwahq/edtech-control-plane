@@ -1338,3 +1338,67 @@ def scan_finance_literal_rates(source: str, path: Path) -> list[str]:
             if names and (_number(node.body) or _number(node.orelse)):
                 flag(node, "a fallback rate")
     return violations
+
+
+# 17. only the uat -> live transition writes a client's live stage (PHASES.md, "Gate: first live client") -------------
+
+_LIVE_READS = {"filter", "exclude", "get", "Q", "count", "exists"}
+# fleet.services.mark_live is the writer; the panel demo seeds made-up clients (development only, no go-live record)
+_LIVE_WRITERS = {("fleet/services.py", "mark_live")}
+_LIVE_SEEDS = {"monitoring/panel_demo.py"}
+
+
+def _is_live_value(node: ast.AST) -> bool:
+    for child in ast.walk(node):
+        if isinstance(child, ast.Constant) and child.value == "live":
+            return True
+        if isinstance(child, ast.Attribute) and child.attr == "LIVE" and getattr(child.value, "attr", "") == "Stage":
+            return True
+    return False
+
+
+def scan_live_writes(source: str, rel: str) -> list[str]:
+    """A write of ``went_live_at`` or of ``offsite_backup_waived``, of a live ``stage``, or of any ``client.stage``,
+    anywhere but ``fleet.services.mark_live``; and a call of ``mark_live`` outside ``deployments.golive``."""
+    tree = ast.parse(source)
+    allowed = {
+        id(child)
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef) and (rel, function.name) in _LIVE_WRITERS
+        for child in ast.walk(function)
+    }
+    found: list[str] = []
+
+    def flag(node: ast.AST, what: str) -> None:
+        if id(node) not in allowed and rel not in _LIVE_SEEDS:
+            found.append(f"{rel}:{node.lineno}: {what}")
+
+    guarded = {"went_live_at", "offsite_backup_waived"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if not isinstance(target, ast.Attribute):
+                    continue
+                on_client = getattr(target.value, "id", getattr(target.value, "attr", "")) == "client"
+                if target.attr in guarded:
+                    flag(node, f"writes {target.attr}")
+                elif target.attr == "stage" and node.value is not None and (on_client or _is_live_value(node.value)):
+                    flag(node, "writes a client's stage")
+        elif isinstance(node, ast.Call):
+            name = _func_name(node)
+            if name == "mark_live":
+                if rel != "deployments/golive.py":
+                    flag(node, "calls mark_live")
+                continue
+            by_name = node.args[1].value if name == "setattr" and isinstance(node.args[1], ast.Constant) else ""
+            if by_name in guarded | {"stage"}:
+                flag(node, f"sets {by_name} by name")
+            if name in _LIVE_READS:
+                continue
+            for keyword in node.keywords:
+                if keyword.arg in guarded:
+                    flag(node, f"writes {keyword.arg}")
+                elif keyword.arg == "stage" and _is_live_value(keyword.value):
+                    flag(node, "writes a live stage")
+    return found

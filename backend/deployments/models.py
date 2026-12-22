@@ -609,3 +609,26 @@ class EndpointsJob(BaseModel):
 
     def __str__(self) -> str:
         return f"panel endpoints {self.action} {self.pk}: {self.state}"
+
+
+class GoLive(BaseModel):
+    """The record of a client's ``uat -> live`` transition (``deployments.golive``), written once: the UAT sign-off, the
+    off-site backup check (or the Owner's written reason to go without it) and the server proof the gate passed on."""
+
+    class OffsiteBackup(models.TextChoices):
+        OK = "ok"
+        WAIVED = "waived"
+
+    client = models.OneToOneField(Client, on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    signed_off_on = models.DateField()
+    signoff_note = models.CharField(max_length=500)  # who signed and how; never in the audit log
+    offsite_backup = models.CharField(max_length=6, choices=OffsiteBackup.choices)
+    override_reason = models.CharField(max_length=500, blank=True)  # never in the audit log
+    # one entry per server in service: {"server": id, "deployment": id, "tag": "vX.Y.Z"}
+    proof = models.JSONField()
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]

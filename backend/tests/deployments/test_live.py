@@ -29,7 +29,7 @@ def dry_lines(signature="verified"):
 
 
 def go_live(world, *, recorded=True, signed=True):
-    """What the go-live transition will write (not built yet), and a release whose pair the panel verified."""
+    """What the go-live transition writes (test_golive.py), and a release whose pair the panel verified."""
     Client.objects.filter(pk=world.client.pk).update(stage="live", went_live_at=timezone.now() if recorded else None)
     if signed:
         Release.objects.filter(pk=world.release.pk).update(

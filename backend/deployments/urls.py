@@ -1,11 +1,12 @@
 from django.urls import path
 
-from . import endpoints_views, prepare_views, views
+from . import endpoints_views, golive_views, prepare_views, views
 
 # The API the deploy screen (PR 3g) needs. No route returns deploy.sh's output or a raw line.
 urlpatterns = [
     path("clients/<uuid:pk>/deployments/", views.ClientJobsView.as_view(), name="deployments-client"),
     path("deployments/", views.DeploymentListView.as_view(), name="deployments"),
+    path("clients/<uuid:pk>/go-live/", golive_views.GoLiveView.as_view(), name="client-go-live"),
     path("deployments/<uuid:pk>/", views.DeploymentDetailView.as_view(), name="deployment"),
     path("deployments/<uuid:pk>/confirm/", views.ConfirmView.as_view(), name="deployment-confirm"),
     path("deployments/<uuid:pk>/approve/", views.ApproveView.as_view(), name="deployment-approve"),
