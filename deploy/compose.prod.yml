@@ -159,6 +159,9 @@ services:
       <<: *backend_env
       # P10: an Owner's "accept a rebuilt release" verifies release.json.sig here, in the backend (rehearsal BUG-7)
       RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
+      # R27: the company recovery key's PUBLIC half; uploads of sealed env backups are checked against it (decision 51)
+      ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
+      ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh
@@ -198,6 +201,7 @@ services:
     # mirror_release <tag> (deploy/RUNBOOK.md).
     environment:
       <<: *backend_env
+      ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}  # the daily drill check
       PANEL_SERVICE: worker
       # Zot on the internal `registry` network: the mirror pushes there, never through the edge.
       REGISTRY_INTERNAL_URL: http://zot:5000
