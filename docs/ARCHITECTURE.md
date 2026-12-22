@@ -188,6 +188,10 @@ audit event**, whatever the result.
 | Monthly report (as built, F2) | `POST https://<HOOKS_DOMAIN>/hooks/monthly/` (the edge serves it next to `/hooks/report/`, bodies ≤ 32 KB); the agent's report token and source rule, then 10 requests per server an hour; an Ed25519 signature by the server's trusted report key over `edtech-monthly/1\n` + the payload, kept as signed; a strict schema of integer minor units; `204` with no body. Inbound only: no new outbound destination (design/finance.md §2, SECURITY_AND_PERMISSIONS.md §6.2q) |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
+**AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
+outbound call of a request: a new client key must not pass through a task). Only `aireviewer.client` has network code;
+the panel stores only the client-to-tenant link. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
+
 ## 6. Notifications
 
 `notifications.notify(event, severity, target)` is the only entry point.
