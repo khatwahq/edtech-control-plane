@@ -788,6 +788,8 @@ Added after review:
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
+| `env_backups.view`, `env_backups.upload`, `env_backups.drill` (sealed env recovery copies; §6.2zd) | all | |
+| `env_backups.download` (download a sealed env copy; §6.2zd) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
 | `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only; no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
@@ -811,6 +813,10 @@ Added after review:
 | `portal_users.manage` | all, own | **yes** |
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
+| `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, approve or reject extra minutes; step-up `aireviewer.tenant` / `aireviewer.extra` on every write) | all | **yes** |
+| `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
+| `aireviewer.costs` (what a client's usage costs us; without it no cost field is returned) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -1676,6 +1682,46 @@ No new permission. One new step-up purpose: **`releases.accept_rebuild`**. Migra
   is not mirrored until an Owner accepts the pending rebuild (or the platform supersedes it), and the next run then
   mirrors it as usual and resolves the warning. Two clients changed with no pending rebuild stay critical (#101's
   rule). *Built pending the Supervisor's confirmation.*
+
+### 6.2zd The sealed env backup vault (R27; decision 51; `envbackup/`)
+
+| Action | Permission | Also |
+| --- | --- | --- |
+| see which clients have a copy, versions, drills (`GET /api/env-backups/`, `GET /api/clients/<id>/env-backups/`) | `env_backups.view` | never returns a file |
+| upload (`POST /api/clients/<id>/env-backups/`, `{blob, server?}`) | `env_backups.upload` | step-up `env_backups.upload`; audited, a refused file too (its code only) |
+| download (`POST /api/env-backups/<id>/download/`) | `env_backups.download` (**dangerous**) | step-up `env_backups.download`; audited before the file is returned; `no-store` |
+| record a restore drill (`POST /api/env-backups/<id>/drills/`, `{result, performed_on?}`) | `env_backups.drill` | audited; no free text |
+
+All scope `all`. Copies and drills are append-only (database triggers); there is no edit or delete.
+
+**What the upload check proves** (`envbackup/age.py`): the text is one well-formed armored age v1 file of at most
+256 KiB and nothing else; its header has exactly one recipient stanza, `ssh-ed25519`, with the 4-byte tag of
+`ENV_BACKUP_RECIPIENT`; the payload has a length age can produce; no private-key marker and no `NAME=value` line shows
+in the text or the decoded bytes. **What it cannot prove** without the private key: that the file decrypts at all (the
+header MAC, the wrapped file key and the payload are unverifiable); that it was really sealed to that key (the tag is a
+public hash of a public key, so anyone can write it); or what the plaintext is. It stops mistakes (a plaintext file, the
+wrong key), not a malicious uploader. **Only a restore drill proves a copy is usable.** A file with a second recipient,
+a passphrase or a grease stanza (`rage` adds one) is refused: seal with `age`.
+
+A copy is due for a drill `ENV_BACKUP_DRILL_DAYS` (90) after the last passed one, or after the first upload; a failed
+drill is overdue at once. A daily task opens a warning alert per client and server, closed by a passed drill. Drills are
+a person's statement: the panel cannot check them.
+
+The panel's database, and so its backups, hold these files: deploy/RUNBOOK.md, "Sealed env backups".
+
+### 6.2ze As built: Contabo, read only (decision 49)
+
+`monitoring/permission_catalog.py` adds `servers.provider`, scope `all`, not dangerous. Every endpoint needs it **and**
+a server reader (`servers.view`, `servers.manage` or `servers.set_host_key`).
+
+| Action | Rules |
+| --- | --- |
+| list the snapshot (`GET /api/provider/instances/`) | the tagged instances, each with the panel server it matches, if any |
+| one server's instance (`GET /api/servers/<id>/provider/`) | with `usage` from the server's own agent report, never from Contabo |
+| ask for a fresh read (`POST /api/provider/refresh/`) | 202; audited (`provider.refresh_requested`); the worker reads at its next tick, within its limits; changes nothing at Contabo, so no step-up |
+
+Credentials: the `worker`'s environment only (production settings refuse them elsewhere); never in the database, a log,
+an audit event, an answer or an error. The token lives in the worker's memory for at most 4 minutes.
 
 ### 6.3 Default roles at first install (4)
 

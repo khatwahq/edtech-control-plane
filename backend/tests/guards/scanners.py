@@ -528,6 +528,8 @@ APPS = {
     "crm",
     "finance",
     "onboarding",
+    "envbackup",
+    "aireviewer",
     "cloudflare",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
@@ -963,7 +965,8 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
 # ``releases.mirror`` (the worker's GHCR mirror: the GitHub API and the release-asset host for ``release.json``, and,
 # through the skopeo it runs, ``ghcr.io`` and its layer host; decision 34, D6; ``MIRROR_OUTBOUND_HOSTS``).
 # Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded) importing a network
-# client fails. Email goes through Django's mail backend, which the guard does not see (an indirect import).
+# client fails. Since decision 52, ``aireviewer.client`` (the AI Speaking Reviewer's admin API, one configured
+# HTTPS host) too. Email goes through Django's mail backend, which the guard does not see (an indirect import).
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
@@ -975,6 +978,8 @@ NETWORK_MODULES_ALLOWED = frozenset(
         "remote/transport.py",
         "remote/zot.py",
         "releases/mirror.py",
+        "monitoring/contabo.py",
+        "aireviewer/client.py",
         "cloudflare/api.py",
     }
 )
@@ -994,7 +999,8 @@ _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "url
 
 
 _NETWORK_HOMES = (
-    "releases.github, notifications.telegram, monitoring.probes, remote.transport, remote.zot and releases.mirror"
+    "releases.github, notifications.telegram, monitoring.probes, monitoring.contabo, remote.transport, "
+    "remote.zot, releases.mirror, aireviewer.client and cloudflare.api"
 )
 
 
@@ -1031,6 +1037,49 @@ def scan_network_imports(source: str, path: Path, rel: str | None = None) -> lis
             if _network_module(name):
                 violations.append(f"{rel}:{node.lineno}: imports {name}; network code lives only in {_NETWORK_HOMES}")
                 break
+    return violations
+
+
+# --- 16. the Contabo client (decision 49): reads only ----------------------------------------------------------------
+
+# the only API paths the client may GET: none of them changes anything or returns a secret
+CONTABO_READ_PATHS = frozenset({r"/v1/tags", r"/v1/tags/[0-9]{1,19}/assignments", r"/v1/compute/instances"})
+_CONTABO_WRITES = re.compile(r"/actions|/secrets|/cancel|/upgrade|/snapshots|/users|/roles|^(PUT|PATCH|DELETE)$")
+
+
+def scan_contabo_client(source: str) -> list[str]:
+    """Every request is a literal GET, but the one POST of ``TOKEN_PATH``; every connection goes to ``API_HOST`` or
+    ``AUTH_HOST``; no path or method of a write appears anywhere in the code."""
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Module | ast.FunctionDef | ast.ClassDef)
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+    }
+    violations: list[str] = []
+    posts = 0
+    for node in ast.walk(tree):
+        text = node.value if isinstance(node, ast.Constant) and id(node) not in docstrings else None
+        if isinstance(text, str) and _CONTABO_WRITES.search(text):
+            violations.append(f"{node.lineno}: a write's path or method: {text!r}")
+        if not isinstance(node, ast.Call):
+            continue
+        name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+        first = node.args[0] if node.args else None
+        if name in {"HTTPSConnection", "HTTPConnection"}:
+            if name == "HTTPConnection" or getattr(first, "id", "") not in {"API_HOST", "AUTH_HOST"}:
+                violations.append(f"{node.lineno}: a connection to another host, or without TLS")
+        elif name in {"request", "putrequest", "urlopen"}:
+            method = first.value if isinstance(first, ast.Constant) else None
+            if name == "request" and method == "GET":
+                continue
+            target = node.args[1] if len(node.args) > 1 else None
+            if name == "request" and method == "POST" and getattr(target, "id", "") == "TOKEN_PATH" and not posts:
+                posts += 1
+                continue
+            violations.append(f"{node.lineno}: a request that is not a GET or the token exchange")
     return violations
 
 

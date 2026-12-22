@@ -822,6 +822,13 @@ _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", 
 _register("onboarding.asset_removed", "Logo or icon removed", "step", "role")
 _register("onboarding.brand_downloaded", "Brand files downloaded", "step")
 
+# --- the sealed env backup vault (R27) ------------------------------------------------------------------------------
+# Ids, the version number, the ciphertext's sha256 and size: never any part of a file.
+_ENV_COPY = ("copy_id", "client_id", "server_id", "number", "sha256", "size")
+_register("env_backup.uploaded", "Sealed env recovery copy uploaded", *_ENV_COPY)
+_register("env_backup.downloaded", "Sealed env recovery copy downloaded", *_ENV_COPY)
+_register("env_backup.drill_recorded", "Restore drill result recorded", *_ENV_COPY, "result", "performed_on")
+
 # --- a client's brand edit (W-2) ------------------------------------------------------------------------------------
 # Ids, field NAMES, picture roles, git shas, the branch, the PR number and the guard's status line: never a brand
 # value, a name, a colour or a file's bytes.
@@ -841,3 +848,43 @@ _register(
 )
 _register("brand_edit.merged", "Brand edit merged", "pr", "merge", "head", "by_person")
 _register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr", "branch", "error", "closed")
+
+# --- the provider, read only (decision 49): a person asked for a fresh read; no detail at all -------------------------
+_register("provider.refresh_requested", "Fresh read of the Contabo servers requested")
+# aireviewer (decision 52): each write is recorded as started, then done or failed. Never a key or its value: a client
+# key is named by the service's id of it (credential_ref). Targets are the panel's client.
+_register(
+    "aireviewer.tenant_linked",
+    "Client set up on the AI Speaking Reviewer",
+    "phase",
+    "remote_ref",
+    "adopted",
+    "pool_minutes",
+    "default_student_minutes",
+    "cycle_day",
+)
+_register(
+    "aireviewer.tenant_updated",
+    "AI Speaking Reviewer plan changed",
+    "phase",
+    "remote_ref",
+    "pool_minutes",
+    "default_student_minutes",
+    "cycle_day",
+    "status",
+    "previous_pool_ms",
+    "previous_student_ms",
+    "previous_cycle_day",
+    "previous_status",
+)
+_register("aireviewer.key_issued", "AI Speaking Reviewer credential issued", "phase", "remote_ref", "credential_ref")
+_register("aireviewer.key_revoked", "AI Speaking Reviewer credential revoked", "phase", "remote_ref", "credential_ref")
+_register(
+    "aireviewer.extra_decided",
+    "Extra speaking minutes approved or rejected",
+    "phase",
+    "remote_ref",
+    "request_ref",
+    "decision",
+    "duration_ms",
+)

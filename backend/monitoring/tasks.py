@@ -2,7 +2,7 @@
 
 from celery import shared_task
 
-from . import services
+from . import provider_sync, services
 
 
 @shared_task(ignore_result=True)
@@ -21,3 +21,10 @@ def prune() -> None:
 def rollup() -> None:
     """Beat, hourly: MetricHour for the last hours and MetricDay for yesterday and today."""
     services.rollup()
+
+
+@shared_task(ignore_result=True, soft_time_limit=240, time_limit=270)
+def read_provider() -> None:
+    """Beat, every minute: read the tagged Contabo instances if a read is due (decision 49). Sends nothing while the
+    Contabo settings are unset."""
+    provider_sync.run()

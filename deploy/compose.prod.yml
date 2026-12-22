@@ -164,6 +164,13 @@ services:
       <<: *backend_env
       # P10: an Owner's "accept a rebuilt release" verifies release.json.sig here, in the backend (rehearsal BUG-7)
       RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
+      # R27: the company recovery key's PUBLIC half; uploads of sealed env backups are checked against it (decision 51)
+      ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
+      ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}
+      # Decision 52: the AI Speaking Reviewer's admin API, called by web only (a new client key passes straight to the
+      # person who asked, never through a task). Both empty: off. Production settings refuse the key in the workers.
+      AI_REVIEWER_BASE_URL: ${AI_REVIEWER_BASE_URL:-}
+      AI_REVIEWER_ADMIN_KEY: ${AI_REVIEWER_ADMIN_KEY:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh
@@ -203,6 +210,7 @@ services:
     # mirror_release <tag> (deploy/RUNBOOK.md).
     environment:
       <<: *backend_env
+      ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}  # the daily drill check
       PANEL_SERVICE: worker
       # Cloudflare's scoped API token (decision 50), here and nowhere else.
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
@@ -220,10 +228,18 @@ services:
       # W-2: the brand-edit bot's fine-grained token for the platform repository (the owner's; empty: no brand edit
       # reaches GitHub). Production settings refuse it in any other service.
       BRAND_EDIT_GITHUB_TOKEN: ${BRAND_EDIT_GITHUB_TOKEN:-}
+      # Contabo, read only (decision 49): the limited API user's credentials and the tag of the servers to read. Any one
+      # empty: nothing is sent to Contabo. Production settings refuse the credentials in any other service.
+      CONTABO_CLIENT_ID: ${CONTABO_CLIENT_ID:-}
+      CONTABO_CLIENT_SECRET: ${CONTABO_CLIENT_SECRET:-}
+      CONTABO_API_USER: ${CONTABO_API_USER:-}
+      CONTABO_API_PASSWORD: ${CONTABO_API_PASSWORD:-}
+      CONTABO_TAG: ${CONTABO_TAG:-}
     command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO", "--concurrency=2",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     # egress: the GitHub API, SMTP and Telegram as before, and now the mirror's hosts (ghcr.io,
-    # pkg-containers.githubusercontent.com, release-assets.githubusercontent.com; decision 34, D6).
+    # pkg-containers.githubusercontent.com, release-assets.githubusercontent.com; decision 34, D6); and, when configured,
+    # auth.contabo.com and api.contabo.com (read only, decision 49).
     # registry: zot, to push the mirrored images.
     networks: [data, egress, registry]
     healthcheck:

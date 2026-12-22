@@ -54,6 +54,7 @@ so code review stays mandatory.
 | `deployments` | `DeployJob`, `Deployment`, `DeploymentStep`, `DeployEvent` (built in phase 3 PR 3f): pre-checks, the deploy state machine, exit-code map, verify and reconcile. Its ssh-side tasks are `remote.deploy_jobs` (the ssh-worker), which call it; it never imports `remote` (import-linter) | opening SSH; seeing the registry password |
 | `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
+| `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
@@ -186,6 +187,10 @@ audit event**, whatever the result.
 | Agent report (as built, O2) | `POST https://<HOOKS_DOMAIN>/hooks/report/` (the edge serves only this path on that host, bodies ≤ 64 KB, no IP allowlist); a per-server report token checked before the body, from the server's registered IP only; one live report per server per 50 s, and 600 a minute in total for requests without a valid token, in Django; a strict schema; `204` with no body (design/observability.md §5, SECURITY_AND_PERMISSIONS.md §6.2g). O3: each live report is evaluated against the alert rules (design/observability.md §6.3) inside the same transaction. O5: the business values of a report from the client's business source server go to `BusinessDay` only (read with `clients.business_metrics`), never to the sample or `ServerHealth` |
 | Monthly report (as built, F2) | `POST https://<HOOKS_DOMAIN>/hooks/monthly/` (the edge serves it next to `/hooks/report/`, bodies ≤ 32 KB); the agent's report token and source rule, then 10 requests per server an hour; an Ed25519 signature by the server's trusted report key over `edtech-monthly/1\n` + the payload, kept as signed; a strict schema of integer minor units; `204` with no body. Inbound only: no new outbound destination (design/finance.md §2, SECURITY_AND_PERMISSIONS.md §6.2q) |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
+
+**AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
+outbound call of a request: a new client key must not pass through a task). Only `aireviewer.client` has network code;
+the panel stores only the client-to-tenant link. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
 
 ## 6. Notifications
 
@@ -321,6 +326,9 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   transaction. Renewal (`features.renew_due`, hourly) also runs there. The default `worker` turns `SignEvent` rows into
   audit events, the critical hold alert and the Owners' notices (`features.chain_sign_events`), as for `SshEvent`.
   Nothing is delivered to a server yet (3h).
+  **Contabo, read only** (decision 49). The default `worker` alone holds the limited API user's credentials and calls
+  `auth.contabo.com` and `api.contabo.com` (`monitoring.contabo`), writing a snapshot; `web` reads the snapshot and
+  never calls Contabo.
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.
 - **Fixed egress IP.** It goes into the `from="<cp IP>"` option of each server's edtech-ops (and bootstrap) key line.

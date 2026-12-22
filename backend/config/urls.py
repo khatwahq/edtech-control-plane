@@ -21,6 +21,8 @@ urlpatterns = [
     path("api/", include("crm.urls")),
     path("api/", include("finance.urls")),
     path("api/", include("onboarding.urls")),
+    path("api/", include("envbackup.urls")),
+    path("api/", include("aireviewer.urls")),
     path("api/", include("cloudflare.urls")),
     # the agent's reports (design/observability.md §5): served on the hooks host only (deploy/edge/Caddyfile)
     path("hooks/report/", monitoring_views.report, name="hooks-report"),
