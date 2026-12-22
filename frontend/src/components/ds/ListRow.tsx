@@ -8,7 +8,7 @@ import { Tag } from "./Tag";
 
 /**
  * The core row: a 64 px time column (Geist Mono) | a 7 px status dot | the content (a tag, the title and a meta line) |
- * the actions. Padding 13/16, radius 10; hover and the row in keyboard focus take the indigo tint, with no border between
+ * the actions. Padding 13/16, radius 10; hover and the row in keyboard focus take the blue tint, with no border between
  * rows. Pass what `useListKeys().rowProps(i)` gives to wire J/K and Enter.
  */
 export function ListRow({ time, status, statusLabel, tag, title, meta, actions, selected, onOpen, rowRef, onActivate, className }: {

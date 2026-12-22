@@ -221,7 +221,7 @@ function ClientSheet({
               {readsBusiness && (
                 <Link
                   to={businessPath(client.id)}
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="text-sm font-medium text-primary-text hover:underline"
                 >
                   Business numbers
                 </Link>
@@ -229,7 +229,7 @@ function ClientSheet({
               {readsFinance && (
                 <Link
                   to={clientContractsPath(client.id)}
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="text-sm font-medium text-primary-text hover:underline"
                 >
                   Finance
                 </Link>
@@ -237,7 +237,7 @@ function ClientSheet({
               {editsBrand && client.kind === "customer" && client.status !== "archived" && (
                 <Link
                   to={clientBrandPath(client.id)}
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="text-sm font-medium text-primary-text hover:underline"
                 >
                   Brand
                 </Link>
@@ -355,7 +355,7 @@ function ClientSheet({
                       <>
                         <span>—</span>
                         {readsFinance && (
-                          <Link to={clientContractsPath(client.id)} className="ms-3 text-primary underline-offset-4 hover:underline">
+                          <Link to={clientContractsPath(client.id)} className="ms-3 text-primary-text underline-offset-4 hover:underline">
                             Record the contract
                           </Link>
                         )}

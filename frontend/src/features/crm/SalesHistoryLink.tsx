@@ -17,7 +17,7 @@ export function SalesHistoryLink({ clientId }: { clientId: string }) {
   const lead = useGetProspectByClientQuery(clientId, { skip: !reads }).currentData;
   if (!reads || !lead) return null;
   return (
-    <Link to={`/crm/leads/${encodeURIComponent(lead.id)}`} className="text-sm font-medium text-primary hover:underline">
+    <Link to={`/crm/leads/${encodeURIComponent(lead.id)}`} className="text-sm font-medium text-primary-text hover:underline">
       Sales history
     </Link>
   );

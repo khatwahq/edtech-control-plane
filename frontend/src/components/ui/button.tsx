@@ -19,9 +19,9 @@ const buttonVariants = cva(
         ghost: "text-t2 hover:bg-soft hover:text-t1",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline: "border border-line bg-surface text-t2 hover:bg-soft hover:text-t1",
-        link: "text-primary underline-offset-4 hover:underline",
+        link: "text-primary-text underline-offset-4 hover:underline",
         success: "bg-green-600 text-white hover:bg-green-500",
-        purple: "bg-primary text-primary-foreground hover:bg-primary-strong",
+        purple: "bg-primary-strong text-primary-foreground hover:bg-primary-strong/90",
       },
       size: {
         default: "h-7 px-3",

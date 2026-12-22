@@ -121,7 +121,7 @@ export function AccountPage() {
             <li key={session.id} className="flex flex-col gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="font-medium text-gray-900">
-                  {session.ip ?? "unknown address"} {session.current ? <span className="text-primary">(this browser)</span> : null}
+                  {session.ip ?? "unknown address"} {session.current ? <span className="text-primary-text">(this browser)</span> : null}
                 </div>
                 <div className="text-sm text-gray-600">
                   Signed in {when(session.created_at)} · last seen {when(session.last_seen_at)}

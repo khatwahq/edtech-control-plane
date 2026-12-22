@@ -47,7 +47,7 @@ export function ForgotPasswordPage() {
           </Button>
         </form>
       )}
-      <Link to="/login" className="text-sm font-medium text-primary hover:underline">
+      <Link to="/login" className="text-sm font-medium text-primary-text hover:underline">
         {t("auth.forgotPage.back")}
       </Link>
     </AuthCard>

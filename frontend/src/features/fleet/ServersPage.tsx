@@ -387,7 +387,7 @@ function ServerSheet({
               <h3 id="status-link-heading" className="text-base font-semibold text-gray-900">System status</h3>
               <p className="text-xs text-gray-500">Live values, history, slowest routes, backups and the alert limits.</p>
               <Link to={`/fleet/servers/${encodeURIComponent(server.id)}/status`}
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+                className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
                 Open the system status<ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </section>

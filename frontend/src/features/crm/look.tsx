@@ -14,7 +14,7 @@ const TONE_PILL: Record<Tone, string> = {
   danger: "bg-red-50 text-red-700 ring-red-600/20",
   neutral: "bg-gray-100 text-gray-700 ring-gray-500/20",
   info: "bg-blue-50 text-blue-700 ring-blue-600/20",
-  primary: "bg-primary/10 text-primary ring-primary/20",
+  primary: "bg-primary/10 text-primary-text ring-primary/20",
 };
 
 /** A stage's colour (one of the panel's status tones, never a free value: crm/models.py Color) as a tone. */

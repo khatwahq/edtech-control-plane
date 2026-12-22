@@ -58,9 +58,9 @@
   border-color: var(--color-primary);
 }
 
-/* Selected text, in the brand's primary. */
+/* Selected text, in the brand blue (the strong shade, so the white text is 5.7:1). */
 ::selection {
-  background-color: var(--color-primary);
+  background-color: var(--color-primary-strong);
   color: var(--color-white);
 }
 
@@ -91,22 +91,26 @@
  * is the Deal CRM's. "static" keeps these as CSS variables at runtime, for the charts, which draw on a canvas.
  */
 @theme static {
-  --color-primary: #4F46E5;
-  /* the primary mixed with 15% black: the pressed state and the active pill's count */
-  --color-primary-strong: #433BC3;
-  --color-ink: #111113;
-  --color-brand-light: #A5B4FC;
-  --color-brand-soft: #F6F6FE;
+  /* Electric Blue (brand-v1): focus ring, progress, selection tint, dots. 4.31:1 on white, so never text and never a fill under white text. */
+  --color-primary: #1476EF;
+  /* the primary mixed with 15% black (5.66:1 under white text): fills with white text, the pressed state, the active pill's count */
+  --color-primary-strong: #1164CB;
+  /* blue as TEXT (links, the selected nav entry): the strong shade, 5.66:1 on white, 5.19:1 on Paper. Dark mode: the lighter blue. */
+  --color-primary-text: #1164CB;
+  --color-ink: #101217;
+  --color-carbon: #101217;
+  --color-brand-light: #95C1F8;
+  --color-brand-soft: #F1F7FE;
   /*
-   * Design System v3 ("balanced"), DS_V3_SPEC.md. Neutral first: indigo is the brand accent only. Names are the same in
+   * Design System v3 ("balanced"), DS_V3_SPEC.md. Neutral first: Electric Blue is the brand accent only. Names are the same in
    * light and dark; the dark values are in the .dark block at the end of this file.
    */
-  --color-canvas: #F3F3F1;
+  --color-canvas: #F4F5F7;
   --color-surface: #FFFFFF;
   --color-soft: #F4F4F2;
   --color-nav-active: #E8E8E5;
   --color-kbd-surface: #FAFAF9;
-  --color-t1: #111113;
+  --color-t1: #101217;
   --color-t2: #3F3F46;
   --color-t3: #71717A;
   --color-t4: #A1A1AA;
@@ -127,12 +131,12 @@
   --color-green_card_soft: #E6F2E2;
   /* the green for text (a KPI subline): #16A34A is 3.3:1 on white, this is 5.0:1; the dot and the squares keep #16A34A */
   --color-positive: #15803D;
-  --color-avatar: #DCDCF7;
-  --color-avatar-foreground: #3730A3;
+  --color-avatar: #D6E6FC;
+  --color-avatar-foreground: #0A3D80;
   /* the primary button: black in light, inverted in dark */
-  --color-action: #111113;
+  --color-action: #101217;
   --color-action-foreground: #FFFFFF;
-  --color-action-hover: #2A2A2E;
+  --color-action-hover: #2A2D35;
   --color-chart-1: var(--color-primary);
   --color-chart-2: var(--color-brand-light);
   --color-chart-3: #274754;
@@ -182,7 +186,7 @@
   --radius-2xl: 14px;
   --default-ring-width: 3px;
   /* elevation is borders only; shadows are for floating things (toasts, menus, dialogs) */
-  --shadow-float: 0 16px 40px rgb(17 17 19 / 0.12), 0 2px 6px rgb(17 17 19 / 0.05);
+  --shadow-float: 0 16px 40px rgb(16 18 23 / 0.12), 0 2px 6px rgb(16 18 23 / 0.05);
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   /* the CRM's sticky table column edge */
   --shadow-sticky: 2px 0 5px -2px rgba(0, 0, 0, 0.1);
@@ -445,17 +449,6 @@
   --color-blue-800: #1e429f;
   --color-blue-900: #233876;
   --color-blue-950: #172554;
-  --color-indigo-50: #f0f5ff;
-  --color-indigo-100: #e5edff;
-  --color-indigo-200: #cddbfe;
-  --color-indigo-300: #b4c6fc;
-  --color-indigo-400: #8da2fb;
-  --color-indigo-500: #6875f5;
-  --color-indigo-600: #5850ec;
-  --color-indigo-700: #5145cd;
-  --color-indigo-800: #42389d;
-  --color-indigo-900: #362f78;
-  --color-indigo-950: #1e1b4b;
   --color-violet-50: #f5f3ff;
   --color-violet-100: #ede9fe;
   --color-violet-200: #ddd6fe;
@@ -661,7 +654,7 @@ table {
 /* DARK-THEME-OVERRIDES: everything below is read by the dark contrast test, not the light one. */
 /*
  * Dark mode (DS_V3_SPEC.md, "Dark mode"): the same token names with dark values. bg #0E0E10, panel #151518, lines
- * #232328, t1 #EDEDEF, t3 #9A9AA3, the primary button inverts, the selected tint is indigo at 12%. The old screens
+ * #232328, t1 #EDEDEF, t3 #9A9AA3, the primary button inverts, the selected tint is the blue at 14%. The old screens
  * write the CRM palette (bg-white, text-gray-500, bg-red-50...): the neutral and status families are re-pointed to
  * dark values here, so they follow the theme without a change to each page. White text on a coloured fill stays white.
  */
@@ -675,11 +668,12 @@ table {
   --muted-foreground: 240 4.7% 62.2%;
   --border: 240 6.7% 14.7%;
   --input: 240 6.5% 24.3%;
-  --color-primary: #5E61EF;
-  --color-primary-strong: #5052E0;
+  --color-primary: #3D8EF5;
+  --color-primary-strong: #1164CB;
+  --color-primary-text: #3D8EF5;
   --color-ink: #EDEDEF;
-  --color-brand-light: #818CF8;
-  --color-brand-soft: rgb(99 102 241 / 0.12);
+  --color-brand-light: #6AAAF8;
+  --color-brand-soft: rgb(61 142 245 / 0.14);
   --color-canvas: #0E0E10;
   --color-surface: #151518;
   --color-soft: #1C1C20;
@@ -691,8 +685,8 @@ table {
   --color-t4: #6B6B74;
   --color-t3-canvas: #9A9AA3;
   --color-positive: #4ADE80;
-  --color-avatar: #2A2B55;
-  --color-avatar-foreground: #C7D2FE;
+  --color-avatar: #1C3558;
+  --color-avatar-foreground: #BFDBFE;
   --color-line: #232328;
   --color-line-panel: #232328;
   --color-danger: #F87171;
@@ -700,7 +694,7 @@ table {
   --color-success: #4ADE80;
   --color-neutral-dot: #6B6B74;
   --color-action: #EDEDEF;
-  --color-action-foreground: #111113;
+  --color-action-foreground: #101217;
   --color-action-hover: #FFFFFF;
   --color-tabs-surface: #1C1C20;
   --color-selection-bar: #2C2C32;
@@ -760,10 +754,6 @@ table {
   --color-blue-600: #60A5FA;
   --color-blue-700: #93C5FD;
   --color-blue-800: #BFDBFE;
-  --color-indigo-50: rgb(99 102 241 / 0.12);
-  --color-indigo-100: rgb(99 102 241 / 0.18);
-  --color-indigo-600: #818CF8;
-  --color-indigo-700: #A5B4FC;
   --color-purple-50: rgb(168 85 247 / 0.12);
   --color-purple-100: rgb(168 85 247 / 0.18);
   --color-purple-700: #D8B4FE;
