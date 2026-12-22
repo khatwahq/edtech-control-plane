@@ -811,6 +811,13 @@ _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", 
 _register("onboarding.asset_removed", "Logo or icon removed", "step", "role")
 _register("onboarding.brand_downloaded", "Brand files downloaded", "step")
 
+# --- the sealed env backup vault (R27) ------------------------------------------------------------------------------
+# Ids, the version number, the ciphertext's sha256 and size: never any part of a file.
+_ENV_COPY = ("copy_id", "client_id", "server_id", "number", "sha256", "size")
+_register("env_backup.uploaded", "Sealed env recovery copy uploaded", *_ENV_COPY)
+_register("env_backup.downloaded", "Sealed env recovery copy downloaded", *_ENV_COPY)
+_register("env_backup.drill_recorded", "Restore drill result recorded", *_ENV_COPY, "result", "performed_on")
+
 # --- a client's brand edit (W-2) ------------------------------------------------------------------------------------
 # Ids, field NAMES, picture roles, git shas, the branch, the PR number and the guard's status line: never a brand
 # value, a name, a colour or a file's bytes.

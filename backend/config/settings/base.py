@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "crm",
     "onboarding",
     "finance",
+    "envbackup",
 ]
 
 MIDDLEWARE = [
@@ -154,6 +155,14 @@ PANEL_HOOKS_BASE_URL = env_str("PANEL_HOOKS_BASE_URL", "")
 REGISTRY_INTERNAL_URL = env_str("REGISTRY_INTERNAL_URL", "")
 REGISTRY_AUTH_DIR = env_str("REGISTRY_AUTH_DIR", "")
 REGISTRY_BASE_CONFIG = env_str("REGISTRY_BASE_CONFIG", "")
+
+# The sealed env backup vault (R27, decision 51; envbackup). ENV_BACKUP_RECIPIENT: the company recovery key's PUBLIC
+# half, one "ssh-ed25519 AAAA..." line (web only). Empty or not such a key: uploads are refused. The private half never
+# comes near the panel. ENV_BACKUP_DRILL_DAYS: how often each copy's restore drill is due.
+ENV_BACKUP_RECIPIENT = env_str("ENV_BACKUP_RECIPIENT", "")
+ENV_BACKUP_DRILL_DAYS = env_int("ENV_BACKUP_DRILL_DAYS", 90)
+if not 1 <= ENV_BACKUP_DRILL_DAYS <= 366:
+    raise ImproperlyConfigured("ENV_BACKUP_DRILL_DAYS must be between 1 and 366")
 
 ACCOUNTS = {
     "SESSION_IDLE_SECONDS": 30 * 60,
@@ -288,6 +297,8 @@ CELERY_TASK_TIME_LIMIT = env_int("CELERY_TASK_TIME_LIMIT", 30 * 60)
 CELERY_BEAT_SCHEDULE_FILENAME = str(Path(tempfile.gettempdir()) / "celerybeat-schedule")
 # beat (ARCHITECTURE.md §1): small idempotent sweeps; each claims its rows with a conditional update.
 CELERY_BEAT_SCHEDULE = {
+    # the sealed env backup vault (R27): opens or closes each copy's "restore drill overdue" alert
+    "envbackup-drill-check": {"task": "envbackup.tasks.check_drills", "schedule": crontab(hour=6, minute=0)},
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},
     "releases-poll": {"task": "releases.tasks.poll_releases", "schedule": 24 * 60 * 60},
     # the GHCR mirror (decision 34): a run the hard time limit killed (its own ending never ran) is failed with the
