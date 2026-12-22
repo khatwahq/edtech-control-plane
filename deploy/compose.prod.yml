@@ -57,6 +57,11 @@ x-backend-env: &backend_env
   # GAP 4 (docs/design/prepare-server.md): the panel's address for the from= of a prepared server's edtech-ops key;
   # empty: "prepare a new server" is refused. The ssh-worker gets it too (below).
   REMOTE_PREPARE_FROM: ${REMOTE_PREPARE_FROM:-}
+  # Cloudflare for client domains (decision 50): no secret here; the API token is the worker's alone (below). Off
+  # unless the account id and the panel host's addresses are set.
+  CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+  CLOUDFLARE_PANEL_ADDRESSES: ${CLOUDFLARE_PANEL_ADDRESSES:-}
+  CLOUDFLARE_MIN_RELEASE: ${CLOUDFLARE_MIN_RELEASE:-}
   # GAP 15 (backend/deployments/endpoints.py): the panel's own values a client server must hold, derived from the
   # registry and hooks names (never typed in the UI). The ssh-worker gets them too (below).
   PANEL_REGISTRY_HOST: ${REGISTRY_DOMAIN:?set REGISTRY_DOMAIN in deploy/.env}/edtech
@@ -162,6 +167,10 @@ services:
       # R27: the company recovery key's PUBLIC half; uploads of sealed env backups are checked against it (decision 51)
       ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
       ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}
+      # Decision 52: the AI Speaking Reviewer's admin API, called by web only (a new client key passes straight to the
+      # person who asked, never through a task). Both empty: off. Production settings refuse the key in the workers.
+      AI_REVIEWER_BASE_URL: ${AI_REVIEWER_BASE_URL:-}
+      AI_REVIEWER_ADMIN_KEY: ${AI_REVIEWER_ADMIN_KEY:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh
@@ -203,6 +212,8 @@ services:
       <<: *backend_env
       ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}  # the daily drill check
       PANEL_SERVICE: worker
+      # Cloudflare's scoped API token (decision 50), here and nowhere else.
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
       # Zot on the internal `registry` network: the mirror pushes there, never through the edge.
       REGISTRY_INTERNAL_URL: http://zot:5000
       # Read-only access to the platform's GHCR packages (OPEN_QUESTIONS.md Q4). Both empty: GHCR is read anonymously,

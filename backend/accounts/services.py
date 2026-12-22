@@ -47,6 +47,9 @@ STEP_UP_PURPOSES = {
     "users.invite": "invite a staff user with a role that holds a dangerous permission",
     "users.reinvite": "re-invite a deactivated staff user with a role that holds a dangerous permission",
     "users.deactivate": "deactivate a staff user",
+    "aireviewer.tenant": "set up a client on the AI Speaking Reviewer or change its plan",
+    "aireviewer.key": "issue or revoke a client's AI Speaking Reviewer key",
+    "aireviewer.extra": "approve or reject a request for extra speaking minutes",
     "session.ip_changed": "the network changed; confirm before the next write",
     "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
     "servers.secrets": "issue, rotate or revoke a server's report token",
@@ -77,6 +80,7 @@ STEP_UP_PURPOSES = {
     "finance.send": "email an issued invoice or a credit note to one of the client's contacts (design/finance.md §4.4)",
     "finance.fx": "enter a month's exchange rate for the revenue dashboard (design/finance.md §6.3, §7.2)",
     "releases.accept_rebuild": "accept a client's rebuilt images under the same release version (Owner; GAP 8b)",
+    "clients.domain_manage": "change a client's domain on Cloudflare: its DNS records, SSL mode and proxying",
     "clients.brand_edit": "confirm a client's brand edit: the panel sends it to the platform and merges it once the "
     "platform's checks pass (W-2)",
 }
