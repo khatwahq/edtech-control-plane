@@ -320,6 +320,15 @@ own list; that number is given in brackets. References in the code and docs use 
     shown once by the service, so `web` hands it to the person who asked in that one answer (`Cache-Control: no-store`)
     and it is never stored, queued, logged or audited. Writes need `aireviewer.manage` or `aireviewer.keys` (both
     dangerous) and a fresh step-up. Money is whole numbers with a currency. Off unless both values are set.
+53. **Panel self-update, first part: a root dispatcher that only previews** (owner, 2026-12-22: panel self-update
+    approved, with a second Owner's approval of every run). The panel will leave one-line requests in a folder of its
+    server; a root systemd path unit hands them to a fixed, hand-installed dispatcher (`deploy/host/`) that makes its
+    own checks and runs only `deploy/scripts/update.sh`. This version does `preview` (`--dry-run`) and refuses `run`.
+    Off: nothing installs it, no container mounts the folders, and the panel has no code for it. Two checks are
+    stricter than "on main and not older": the commit must be on main's first-parent chain and must contain the
+    running commit. Only the worker may ever write requests (its own uid, 10871), never `web`. The second Owner's
+    approval guards against mistakes and one stolen session, not against a compromised panel: the host cannot check
+    it. design/panel-self-update.md.
 55. **Deploys to a live client** (first-live gate; SECURITY_AND_PERMISSIONS.md §4.4 and §6.1 rule 11; PHASES.md,
     "Gate: first live client"). A live deploy needs all of: (a) the client's go-live record (`Client.went_live_at`), which
     only the audited `uat → live` transition writes; that transition is **not built yet**, so today every live deploy is

@@ -165,7 +165,7 @@ It needs Chrome (`CHROME_PATH` overrides where to find it) and no npm package.
 
 Never point the dev compose at production data or the prod env file, and never copy `deploy/.env` off the server except
 to the owner's offline password manager. Shell scripts under `deploy/` must pass `shellcheck` (CI does not run it; run
-`docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable deploy/scripts/*.sh deploy/postgres/*.sh deploy/smoke/*.sh`).
+`docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable deploy/scripts/*.sh deploy/postgres/*.sh deploy/smoke/*.sh deploy/host/*.sh deploy/host/cp-update-dispatch`).
 
 ### Two deploy modes
 
