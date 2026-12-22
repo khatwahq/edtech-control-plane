@@ -1017,6 +1017,14 @@ edge and again in Django, `application/json` only, no compression; one live repo
 minute in total for requests without a valid token only, in Django; a strict schema refusing with one code; `seq`, stream, skew and late rules
 (design/observability.md §5). Nothing of a request is logged; the answer is `204` with no body or `{"code": ...}`.
 
+**A `provisioned` server (decision 54).** The live report is accepted from it under every rule above, so its first
+deploy can be verified; the monthly report is not. Its business numbers are not kept. No report changes a server's
+status. The deploy engine does, as the system (audit `servers.ready_after_deploy`): only from `provisioned` to `ready`,
+only for a server with a `verified` deployment settled in the last hour, not archived, with an address, still the
+deployment's client's, and that client not archived. `verified` here rests on the server's own report (the outside
+probe starts at `ready`): the token and the source address are what stand behind it, so whoever holds root on the
+server can claim the version.
+
 ### 6.2h As built in observability O3 (alert rules and their limits)
 
 `monitoring/permission_catalog.py` adds `monitoring.limits` (catalog v0, §6.2), scope `all`, not dangerous: it moves

@@ -165,7 +165,7 @@ It needs Chrome (`CHROME_PATH` overrides where to find it) and no npm package.
 
 Never point the dev compose at production data or the prod env file, and never copy `deploy/.env` off the server except
 to the owner's offline password manager. Shell scripts under `deploy/` must pass `shellcheck` (CI does not run it; run
-`docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable deploy/scripts/*.sh deploy/postgres/*.sh deploy/smoke/*.sh`).
+`docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable deploy/scripts/*.sh deploy/postgres/*.sh deploy/smoke/*.sh deploy/host/*.sh deploy/host/cp-update-dispatch`).
 
 ### Two deploy modes
 
@@ -657,3 +657,7 @@ value, the trusted proxies of every hop, and the tests that pin them (`tests/tes
 
 Branch protection is not available, so CI is a required check **by convention**: a PR is merged only when every CI
 job is green and the owner has approved it.
+
+The backend tests run as parallel shards (`backend-tests`, `pytest --shard I/N`, `backend/conftest.py`); the check
+`backend (ruff, import-linter, tests)` passes only when every shard did. To change the number of shards, change the
+matrix list in `ci.yml`. To rerun one locally: `pytest --ignore=tests/guards --shard 2/3`.

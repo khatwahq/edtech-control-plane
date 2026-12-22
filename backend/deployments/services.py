@@ -105,6 +105,7 @@ CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirma
 RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
 MUTE_AFTER = timedelta(minutes=5)
 VERIFY_WINDOW = timedelta(minutes=10)
+READY_WINDOW = timedelta(hours=1)  # how long a verified deployment may still move its server to ready
 RECONCILE_WINDOW = timedelta(minutes=15)  # WORKFLOWS.md §2.4: at least 2 x HEALTH_TIMEOUT + margin
 STABLE_REPORTS = 3
 MAX_SERVERS = 10
@@ -990,3 +991,20 @@ def tick(now=None) -> None:
                     _observe(row, now)
         except Exception:
             logger.exception("deploy tick failed for deployment %s", pk)
+    _ready_verified_servers(now)
+
+
+def _ready_verified_servers(now) -> None:
+    """Decision 54: a ``provisioned`` server with a ``verified`` deployment becomes ``ready``. After the loop, so no
+    deployment row is held while the client and server are locked (the module's lock order); retried by later ticks
+    for ``READY_WINDOW``, and never applied to older history."""
+    # guard: unscoped-ok: system sweep over just-verified deployments of servers still provisioned
+    verified = Deployment.objects.filter(
+        state=S.VERIFIED, settled_at__gte=now - READY_WINDOW, server__status=Server.Status.PROVISIONED,
+        server__archived_at__isnull=True,
+    ).values_list("pk", "server_id", "job__client_id")  # fmt: skip
+    for pk, server_id, client_id in list(verified[:200]):
+        try:
+            fleet.ready_after_verified_deploy(server_id, client_id, pk)
+        except Exception:
+            logger.exception("could not move server %s to ready after deployment %s", server_id, pk)
