@@ -15,6 +15,9 @@
 | ``GET /api/servers/<id>/status/`` | a server reader: the system status page's values, tables and badges (O4) |
 | ``GET /api/servers/<id>/status/history/`` | a server reader: one tab's chart series for 24 h, 7 or 30 days (O4) |
 | ``GET /api/servers/<id>/status/routes/`` | a server reader: the slowest routes, sorted, 10 a page (O4) |
+| ``GET /api/provider/instances/`` | ``servers.provider`` and a server reader: the Contabo snapshot (decision 49) |
+| ``GET /api/servers/<id>/provider/`` | the same: the server's instance, and its own report's use figures |
+| ``POST /api/provider/refresh/`` | the same: ask the worker for a fresh read (202) |
 | ``GET /api/business/clients/`` | ``clients.business_metrics``: the clients (id, name, status, last day with numbers) |
 | ``GET /api/clients/<id>/business/`` | ``clients.business_metrics`` only: the client's business numbers (O5) |
 | ``POST /hooks/report/`` | unauthenticated in the session sense: the report token (``ingest``) |
@@ -41,7 +44,7 @@ from rest_framework.views import APIView
 from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server, business_source_missing
 from rbac import services as rbac
 
-from . import business, ingest, limits, status, tokens
+from . import business, ingest, limits, provider, status, tokens
 from .exceptions import Invalid
 from .models import AlertRule, BusinessDay, ReportToken, ServerHealth, State
 from .serializers import ReportTokenSerializer
@@ -360,3 +363,38 @@ def report(request):
     if answer.status in (204, 401):
         return HttpResponse(status=answer.status)
     return JsonResponse({"code": answer.code}, status=answer.status)
+
+
+# --- the provider's snapshot (decision 49): read only, and never a call to Contabo from a request --------------------
+
+
+class _ProviderView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), _Holds(*SERVER_READERS), _Holds(provider.PERMISSION)]
+
+
+class ProviderInstancesView(_ProviderView):
+    def get(self, request):
+        return Response(
+            {
+                "state": provider.state(request.user),
+                "results": provider.instances(request.user, _reader_key(request.user)),
+            }
+        )
+
+
+class ServerProviderView(_ProviderView):
+    def get(self, request, pk):
+        key = _reader_key(request.user)
+        server = Server.objects.for_user(request.user, key).filter(pk=pk).first()
+        if server is None:
+            raise NotFound
+        return Response(provider.server_view(request.user, key, server))
+
+
+class ProviderRefreshView(_ProviderView):
+    def post(self, request):
+        if request.data:
+            raise ValidationError({"non_field_errors": ["This request takes no fields."]})
+        provider.request_refresh(request.user, request=request._request)
+        return Response({"state": provider.state(request.user)}, status=202)

@@ -322,6 +322,9 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
   transaction. Renewal (`features.renew_due`, hourly) also runs there. The default `worker` turns `SignEvent` rows into
   audit events, the critical hold alert and the Owners' notices (`features.chain_sign_events`), as for `SshEvent`.
   Nothing is delivered to a server yet (3h).
+  **Contabo, read only** (decision 49). The default `worker` alone holds the limited API user's credentials and calls
+  `auth.contabo.com` and `api.contabo.com` (`monitoring.contabo`), writing a snapshot; `web` reads the snapshot and
+  never calls Contabo.
   `web` holds no registry credential, no GitHub credential and no signing key. The webhook only enqueues `release.sync`;
   the worker fetches.
 - **Fixed egress IP.** It goes into the `from="<cp IP>"` option of each server's edtech-ops (and bootstrap) key line.

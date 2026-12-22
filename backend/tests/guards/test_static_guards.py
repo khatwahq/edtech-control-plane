@@ -129,6 +129,7 @@ def test_catalog_is_exactly_what_is_built():
         "clients.brand.edit",
         "servers.view",
         "servers.manage",
+        "servers.provider",
         "monitoring.limits",
         "servers.costs",
         "servers.secrets",
@@ -473,7 +474,7 @@ def test_proof_credential_field_guard_catches_bad_example():
 # releases.mirror
 
 
-def test_no_module_but_the_six_network_modules_imports_a_network_client():
+def test_no_module_but_the_listed_network_modules_imports_a_network_client():
     violations: list[str] = []
     for path in s.network_scan_files():
         violations += s.scan_network_imports(_read(path), path)
@@ -487,6 +488,7 @@ def test_no_module_but_the_six_network_modules_imports_a_network_client():
         "remote/transport.py",
         "remote/zot.py",
         "releases/mirror.py",
+        "monitoring/contabo.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
@@ -722,3 +724,20 @@ def test_proof_finance_rate_guard_catches_bad_examples():
         "if terms.rate_bp is None:\n    pass\n"
     )
     assert s.scan_finance_literal_rates(ok, Path("finance/ok.py")) == []
+
+
+# 16. the Contabo client can only read (decision 49) -----------------------------------------------------------------
+
+
+def test_the_contabo_client_can_only_read():
+    from monitoring import contabo
+
+    assert s.scan_contabo_client(_read(s.BACKEND_ROOT / "monitoring" / "contabo.py")) == []
+    assert {contabo.API_HOST, contabo.AUTH_HOST} <= {"api.contabo.com", "auth.contabo.com"}
+    assert contabo.TOKEN_PATH.endswith("/openid-connect/token")
+    assert {pattern.pattern for pattern in contabo.READ_PATHS} == s.CONTABO_READ_PATHS
+
+
+def test_proof_contabo_guard_catches_bad_example():
+    violations = s.scan_contabo_client(_read(FIX / "bad_contabo_client.py.txt"))
+    assert {int(v.split(":")[0]) for v in violations} == {6, 7, 8, 9, 10, 11}, violations

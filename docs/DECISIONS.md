@@ -276,6 +276,17 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+49. **Contabo API, read only** (the owner's decision of 2026-12-18; built 2026-12-22). The panel reads the state and
+    specifications of the Contabo instances that carry one configured tag (`CONTABO_TAG`), and links them to its
+    servers on reading. A new outbound destination (decision 18): `auth.contabo.com` (the OAuth2 password grant, the
+    only POST) and `api.contabo.com` (GET of the tags, one tag's assignments and the instances by id), both HTTPS, from
+    `monitoring.contabo` only (import-linter contracts and guard tests; no redirect, no retry, fixed-code errors). No
+    create, order, cancel, upgrade, reinstall, start, stop or secrets call exists. The four credentials and the tag come
+    from the environment of the `worker` alone, typed by the owner; `web` never holds them and reads a snapshot. They
+    must belong to a **separate API user with a read-only custom role** (deploy/RUNBOOK.md): the code cannot check the
+    role, so this is assumed. Reads are every 15 minutes (a person may ask sooner, never within 5 minutes; a 429 pauses
+    at least an hour): Contabo documents no rate limit. Contabo reports no live CPU, memory or disk use; the panel shows
+    only what its own agent reports. Putting a setup key on a server needs a reinstall and is a later decision.
 51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
     backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
     (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
