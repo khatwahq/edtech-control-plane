@@ -121,6 +121,7 @@ def test_catalog_is_exactly_what_is_built():
         "clients.manage",
         "clients.business_metrics",
         "clients.suspend",
+        "clients.go_live",
         "env_backups.view",
         "env_backups.upload",
         "env_backups.download",
@@ -749,3 +750,32 @@ def test_the_contabo_client_can_only_read():
 def test_proof_contabo_guard_catches_bad_example():
     violations = s.scan_contabo_client(_read(FIX / "bad_contabo_client.py.txt"))
     assert {int(v.split(":")[0]) for v in violations} == {6, 7, 8, 9, 10, 11}, violations
+
+
+# 17. only the uat -> live transition writes a live stage ------------------------------------------------------------
+
+
+def test_only_the_go_live_transition_writes_a_live_client():
+    violations: list[str] = []
+    for path in s.app_python_files():
+        violations += s.scan_live_writes(_read(path), path.relative_to(s.BACKEND_ROOT).as_posix())
+    assert violations == []
+
+
+def test_proof_live_write_guard_catches_bad_examples():
+    bad = "\n".join(
+        [
+            "client.stage = Client.Stage.LIVE",
+            "client.stage = wanted",
+            "row.stage = 'live'",
+            "client.went_live_at = now",
+            "Client.objects.filter(pk=1).update(stage=Client.Stage.LIVE)",
+            "Client.objects.create(went_live_at=now)",
+            "setattr(client, 'stage', value)",
+            "fleet.mark_live(client, offsite_backup_waived=False)",
+            "def mark_live(client):\n    client.went_live_at = now",  # the writer's name in another module
+        ]
+    )
+    assert len({v.split(":")[1] for v in s.scan_live_writes(bad, "fleet/views.py")}) == 9
+    ok = "Client.objects.filter(stage=Client.Stage.LIVE)\nrow.stage = other\n"
+    assert s.scan_live_writes(ok, "fleet/views.py") == []

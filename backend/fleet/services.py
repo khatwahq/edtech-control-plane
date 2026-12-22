@@ -345,6 +345,19 @@ def restore_client(actor, client: Client, *, version: int | None, request=None) 
     return _set_client_status(actor, client, version, request, archive=False)
 
 
+# --- the uat -> live transition (deployments.golive) ---------------------------------------------------------------
+
+
+def mark_live(client: Client, *, offsite_backup_waived: bool) -> None:
+    """The ONLY writer of ``stage = live`` and ``went_live_at`` (a test enforces it). Only ``deployments.golive`` calls
+    it, inside its own transaction, with ``client`` locked and every check passed; its audit event covers the change."""
+    client.stage = Client.Stage.LIVE
+    client.went_live_at = timezone.now()
+    client.offsite_backup_waived = offsite_backup_waived
+    client.version += 1
+    client.save(update_fields=["stage", "went_live_at", "offsite_backup_waived", "version", "updated_at"])
+
+
 # --- the contract dates, mirrored from finance (design/finance.md §1.1) -----------------------------------------------
 
 CONTRACT_DATES = ("contract_start", "contract_end")
@@ -1040,6 +1053,38 @@ def record_deployed(server_id, release_id) -> bool:
             target_id=server.pk,
             details={"release_id": str(release_id), "previous_release_id": str(previous) if previous else None},
         )
+    return True
+
+
+def ready_after_verified_deploy(server_id, client_id, deployment_id) -> bool:
+    """``provisioned`` → ``ready``, as the system, after the deploy engine verified a deployment of ``client_id`` to the
+    server (decision 54). Nothing changes unless the server is still ``provisioned``, not archived, has an address and
+    still belongs to that client, and the client is not archived. True when it moved."""
+    with transaction.atomic():
+        clients, server = _lock_with_client(server_id)
+        client = clients.get(server.client_id)
+        if (
+            server.status != Server.Status.PROVISIONED
+            or server.archived_at is not None
+            or not server.address
+            or server.client_id != client_id
+            or client is None
+            or client.status == Client.Status.ARCHIVED
+        ):
+            return False
+        server.status = Server.Status.READY
+        server.version += 1
+        server.save(update_fields=["status", "version", "updated_at"])
+        sources = _settle_sources(clients)  # a server in service now: the business-source rule runs, as on a hand edit
+        _record(
+            "servers.ready_after_deploy",
+            None,
+            audit.SYSTEM,
+            target_type="server",
+            target_id=server.pk,
+            details={"deployment_id": str(deployment_id)},
+        )
+        _record_sources(None, sources)
     return True
 
 

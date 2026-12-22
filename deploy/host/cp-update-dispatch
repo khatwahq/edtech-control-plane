@@ -1,0 +1,330 @@
+#!/bin/bash -p
+# The panel self-update dispatcher (docs/design/panel-self-update.md, DECISIONS 53). Root runs it from
+# /usr/local/lib/cp-update/ when cp-update.path sees a file in the inbox. It is installed by hand
+# (install-cp-update.sh) and never replaced by an update.
+#
+# The whole interface is one line of at most 128 bytes per file:
+#     v1 <32 hex id> preview <40 hex to>
+#     v1 <32 hex id> run <40 hex from> <40 hex to>
+# THIS VERSION DOES PREVIEW ONLY: a valid `run` line goes through the same checks and is then refused (not_supported).
+# Nothing here checks out, builds, migrates or restarts anything. What a preview changes on the host: the checkout's
+# remote-tracking refs and objects (git fetch), update.sh's lock file, and files under the outbox and the log folder.
+#
+# Everything in the inbox is hostile input (a compromised panel). It takes no argument and reads no environment variable.
+set -uo pipefail
+shopt -s nullglob dotglob
+umask 077
+
+# Fixed values. Nothing from a request or the environment changes them. Removals below spell their paths out in full,
+# so no empty or wrong variable can widen one. (The tests rewrite these paths in a copy.)
+readonly REPO=/opt/control-plane
+readonly INBOX=/var/lib/cp-update/inbox
+readonly TAKEN=/var/lib/cp-update/taken
+readonly OUTBOX=/var/lib/cp-update/outbox
+readonly LOCK=/var/lib/cp-update/lock
+readonly LOG_DIR=/var/log/cp-update
+readonly SAFE_PATH=/usr/sbin:/usr/bin:/sbin:/bin
+readonly OWNER_UID=0
+readonly MAX_BYTES=128
+readonly MAX_FILES=5
+readonly KEEP_RESULTS=50
+readonly KEEP_LOGS=200
+readonly MAX_LIST=100
+readonly UPDATE_SH=$REPO/deploy/scripts/update.sh
+
+export PATH="$SAFE_PATH" LC_ALL=C
+
+# --- small helpers ------------------------------------------------------------------------------------------------
+
+note() { # one line to the journal and syslog; callers pass only fixed words and sanitized text
+    echo "cp-update: $*"
+    logger -t cp-update -- "$*" 2>/dev/null || true
+}
+
+clean() { # stdin: printable ASCII and newlines only
+    tr -cd '\12\40-\176'
+}
+
+json_string() { # $1 as a JSON string (printable ASCII; anything else is dropped)
+    local s
+    s="$(printf '%s' "$1" | clean | tr -d '\n')"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    printf '"%s"' "$s"
+}
+
+json_list() { # stdin: one value per line -> a JSON array of strings
+    local line first=1
+    printf '['
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        [ "$first" -eq 1 ] || printf ','
+        first=0
+        json_string "$line"
+    done
+    printf ']'
+}
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+publish() { # $1 file name in the outbox; stdin: its content. Atomic, mode 0644.
+    rm -f -- /var/lib/cp-update/outbox/.tmp
+    cat >"$OUTBOX/.tmp" && chmod 0644 "$OUTBOX/.tmp" && mv -f -- "$OUTBOX/.tmp" "$OUTBOX/$1"
+}
+
+safe_git() {
+    env -i PATH="$SAFE_PATH" LC_ALL=C git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$REPO" "$@"
+}
+
+sha_of() {
+    { sha256sum -- "$1" 2>/dev/null || shasum -a 256 -- "$1"; } | cut -c1-64
+}
+
+# --- taking a request ---------------------------------------------------------------------------------------------
+
+# Moves an inbox entry into the root-only folder, under one fixed name: from then on the panel cannot swap it.
+claim() {
+    discard
+    mv -- "$1" "$TAKEN/request"
+}
+
+# Removes the claimed entry, whatever it is (the panel can put a folder there).
+discard() {
+    rm -rf -- /var/lib/cp-update/taken/request
+}
+
+# More than MAX_FILES entries: the newest extras are deleted unread.
+cap_inbox() {
+    local entries=("$INBOX"/*) e newest excess
+    [ "${#entries[@]}" -gt "$MAX_FILES" ] || return 0
+    excess=$((${#entries[@]} - MAX_FILES))
+    note "inbox flood: ${#entries[@]} entries, deleting $excess"
+    while [ "$excess" -gt 0 ]; do
+        newest=""
+        for e in "$INBOX"/*; do
+            if [ -z "$newest" ] || [ "$e" -nt "$newest" ]; then newest="$e"; fi
+        done
+        if [ -z "$newest" ] || ! claim "$newest"; then break; fi
+        discard
+        excess=$((excess - 1))
+    done
+}
+
+# Sets OLDEST to the oldest inbox entry whose name does not start with "." (that is a write in progress), or to "".
+# A variable, not $(...): that would cut a newline off the end of a name, and the entry would never be taken.
+find_oldest() {
+    local e
+    OLDEST=""
+    for e in "$INBOX"/*; do
+        case "${e##*/}" in .*) continue ;; esac
+        if [ -z "$OLDEST" ] || [ "$e" -ot "$OLDEST" ]; then OLDEST="$e"; fi
+    done
+}
+
+reject() { # $1 why (fixed words), $2 length, $3 content
+    local prefix
+    prefix="$(printf '%s' "${3:0:40}" | tr -cd 'A-Za-z0-9 ._-')"
+    note "rejected: $1; length=$2 prefix='$prefix'"
+}
+
+# Claims one entry, checks and reads it. Sets REQ_ID REQ_MODE REQ_FROM REQ_TO. Returns 1 when there is nothing usable
+# (it is deleted either way).
+take() {
+    local links size content="" re_preview re_run
+    REQ_ID="" REQ_MODE="" REQ_FROM="" REQ_TO=""
+    claim "$1" || { note "cannot take an inbox entry"; return 1; }
+    # Never open anything but a plain file (a link, a folder or a pipe).
+    if [ -L "$TAKEN/request" ] || [ ! -f "$TAKEN/request" ]; then
+        discard
+        reject "not a regular file" 0 ""
+        return 1
+    fi
+    read -r links size < <(stat -c '%h %s' "$TAKEN/request" 2>/dev/null || stat -f '%l %z' "$TAKEN/request")
+    if [ "$links" != 1 ] || [ "$size" -gt "$MAX_BYTES" ]; then
+        discard
+        reject "hard-linked or too long" "$size" ""
+        return 1
+    fi
+    # Read once, at most MAX_BYTES + 1, and judge only what was read (the writer may still hold the file open).
+    IFS= read -r -d '' -n $((MAX_BYTES + 1)) content <"$TAKEN/request" || true
+    discard
+    # a NUL byte ends the read early, so the lengths differ
+    if [ "${#content}" -ne "$size" ]; then
+        reject "unreadable bytes" "$size" "$content"
+        return 1
+    fi
+    content="${content%$'\n'}"
+    re_preview='^v1 ([0-9a-f]{32}) preview ([0-9a-f]{40})$'
+    re_run='^v1 ([0-9a-f]{32}) run ([0-9a-f]{40}) ([0-9a-f]{40})$'
+    if [[ "$content" =~ $re_preview ]]; then
+        REQ_ID="${BASH_REMATCH[1]}" REQ_MODE=preview REQ_TO="${BASH_REMATCH[2]}"
+    elif [[ "$content" =~ $re_run ]]; then
+        REQ_ID="${BASH_REMATCH[1]}" REQ_MODE=run REQ_FROM="${BASH_REMATCH[2]}" REQ_TO="${BASH_REMATCH[3]}"
+    else
+        reject "not the request grammar" "$size" "$content"
+        return 1
+    fi
+}
+
+# --- the host's own checks ----------------------------------------------------------------------------------------
+
+# The checkout is what root runs and builds: all of it (and the folder holding it) root's, writable by nobody else.
+checkout_is_safe() {
+    local bad
+    [ -d "$REPO/.git" ] && [ ! -L "$REPO" ] && [ ! -L "$REPO/.git" ] || return 1
+    bad="$(find "$(dirname "$REPO")" -maxdepth 0 \( ! -uid "$OWNER_UID" -o -perm -020 -o -perm -002 \) -print)" || return 1
+    [ -z "$bad" ] || return 1
+    bad="$(find "$REPO" \( ! -uid "$OWNER_UID" -o \( ! -type l \( -perm -020 -o -perm -002 \) \) \) -print)" || return 1
+    [ -z "$bad" ]
+}
+
+# Sets HEAD_COMMIT and MAIN_COMMIT; returns 1 with REFUSAL set when the request may not go on.
+check_request() {
+    local chain dirty
+    checkout_is_safe || { REFUSAL=unsafe_checkout; return 1; }
+    HEAD_COMMIT="$(safe_git rev-parse --verify 'HEAD^{commit}')" || { REFUSAL=unsafe_checkout; return 1; }
+    safe_git fetch --quiet --no-recurse-submodules origin >&2 || { REFUSAL=fetch_failed; return 1; }
+    MAIN_COMMIT="$(safe_git rev-parse --verify 'refs/remotes/origin/main^{commit}')" || { REFUSAL=fetch_failed; return 1; }
+    safe_git cat-file -e "$REQ_TO^{commit}" 2>/dev/null || { REFUSAL=unknown_commit; return 1; }
+    safe_git merge-base --is-ancestor "$REQ_TO" refs/remotes/origin/main || { REFUSAL=not_on_main; return 1; }
+    # Only a commit that was itself the tip of main (its first-parent chain): a commit from inside a merged branch is
+    # "on main" too, but was never the reviewed state of main.
+    chain="$(safe_git rev-list --first-parent refs/remotes/origin/main)" || { REFUSAL=fetch_failed; return 1; }
+    grep -x -- "$REQ_TO" <<<"$chain" >/dev/null || { REFUSAL=not_on_main; return 1; }
+    # "Not older" means it contains everything that runs now, not merely that it is no ancestor of HEAD.
+    safe_git merge-base --is-ancestor "$HEAD_COMMIT" "$REQ_TO" || { REFUSAL=older_than_current; return 1; }
+    if [ "$REQ_MODE" = run ] && [ "$HEAD_COMMIT" != "$REQ_FROM" ]; then REFUSAL=stale_request; return 1; fi
+    dirty="$(safe_git status --porcelain --untracked-files=no)" || { REFUSAL=unsafe_checkout; return 1; }
+    [ -z "$dirty" ] || { REFUSAL=dirty_tree; return 1; }
+}
+
+# --- what a preview reports ---------------------------------------------------------------------------------------
+
+env_names() { # stdin: an env file -> the names it sets, one per line. Never a value.
+    sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' | sort -u
+}
+
+# Sets P_MERGES (JSON), P_TRUNCATED, P_MIGRATIONS (JSON), P_ENV_KEYS (JSON), P_HOST_FILES (JSON).
+describe_changes() {
+    local commits commit subject title added changed example have count=0 first=1
+    P_MERGES='[' P_TRUNCATED=false
+    commits="$(safe_git rev-list --first-parent --merges "$HEAD_COMMIT..$REQ_TO")" || return 1
+    for commit in $commits; do
+        if [ "$count" -ge "$MAX_LIST" ]; then P_TRUNCATED=true; break; fi
+        count=$((count + 1))
+        subject="$(safe_git log -1 --format=%s "$commit" | cut -c1-200)" || return 1
+        title="$(safe_git log -1 --format=%b "$commit" | sed -n '/[^[:space:]]/{p;q;}' | cut -c1-200)"
+        [ "$first" -eq 1 ] || P_MERGES+=','
+        first=0
+        P_MERGES+="{\"commit\":\"$commit\",\"subject\":$(json_string "$subject"),\"title\":$(json_string "$title")}"
+    done
+    P_MERGES+=']'
+
+    added="$(safe_git diff --no-renames --name-only --diff-filter=A "$HEAD_COMMIT" "$REQ_TO")" || return 1
+    P_MIGRATIONS="$(printf '%s\n' "$added" \
+        | sed -nE 's#^backend/([a-z0-9_]+)/migrations/[0-9][A-Za-z0-9_]*\.py$#\1#p' \
+        | sort | uniq -c | awk 'BEGIN { printf "{" } { printf "%s\"%s\":%d", (NR > 1 ? "," : ""), $2, $1 } END { printf "}" }')"
+
+    changed="$(safe_git diff --no-renames --name-only "$HEAD_COMMIT" "$REQ_TO" -- deploy/nginx deploy/host)" || return 1
+    P_HOST_FILES="$(printf '%s\n' "$changed" | sed -n "1,${MAX_LIST}p" | json_list)"
+
+    example="$(safe_git show "$REQ_TO:deploy/env.example")" || return 1
+    [ -f "$REPO/deploy/.env" ] || return 1
+    have="$(env_names <"$REPO/deploy/.env")" || return 1
+    # only names that env.example (public) has and deploy/.env lacks can ever be printed
+    P_ENV_KEYS="$(comm -23 <(printf '%s\n' "$example" | env_names) <(printf '%s\n' "$have") | json_list)"
+}
+
+# --- one request --------------------------------------------------------------------------------------------------
+
+write_status() { # $1 state
+    publish "$REQ_ID.status" <<JSON
+{"version":1,"id":"$REQ_ID","mode":"$REQ_MODE","state":"$1","head":"$HEAD_COMMIT","updated_at":"$(now)"}
+JSON
+}
+
+write_result() { # $1 state, $2 code, $3 exit code, $4 the last "update:" line, $5 extra JSON members ("" or ",...")
+    local title=""
+    if [ -n "$HEAD_COMMIT" ]; then title="$(safe_git log -1 --format=%s "$HEAD_COMMIT" | cut -c1-200)"; fi
+    publish "$REQ_ID.result" <<JSON
+{"version":1,"id":"$REQ_ID","mode":"$REQ_MODE","state":"$1","code":"$2","exit_code":$3,"from":"$HEAD_COMMIT","from_title":$(json_string "$title"),"to":"$REQ_TO","main":"$MAIN_COMMIT","dispatcher_sha256":"$SELF_SHA","last_line":$(json_string "$4"),"finished_at":"$(now)"$5}
+JSON
+    write_status "$1"
+}
+
+refuse() {
+    note "refused $REQ_ID: $1"
+    write_result refused "$1" 2 "" ""
+}
+
+handle() {
+    local raw rc=0 shown last code=ok
+    HEAD_COMMIT="" MAIN_COMMIT="" REFUSAL=""
+    # an id is answered once: a replayed id never overwrites a result
+    if [ -e "$OUTBOX/$REQ_ID.result" ]; then note "refused $REQ_ID: duplicate_id"; return 0; fi
+    note "accepted $REQ_ID: $REQ_MODE to $REQ_TO"
+    write_status accepted
+    # the reason for a failed git command goes to the journal (root only), never to the outbox
+    if ! check_request; then
+        # an unsafe checkout: run no further git command in it, not even for the title
+        [ "$REFUSAL" != unsafe_checkout ] || HEAD_COMMIT=""
+        refuse "$REFUSAL"
+        return 0
+    fi
+    if [ "$REQ_MODE" != preview ]; then refuse not_supported; return 0; fi
+    describe_changes || { refuse preview_failed; return 0; }
+
+    # The one command this file ever runs from the checkout: the dry run, with an empty environment.
+    raw="$LOG_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$REQ_ID.log"
+    (cd "$REPO" && env -i PATH="$SAFE_PATH" LC_ALL=C "$UPDATE_SH" --dry-run "$REQ_TO") >"$raw" 2>&1 </dev/null 9>&- || rc=$?
+    chmod 0600 "$raw"
+
+    # The panel gets only lines the deploy scripts themselves write. The rest (docker compose errors can quote a line
+    # of deploy/.env) stays in the root-only copy.
+    shown="$(clean <"$raw" | grep -E '^(== [1-8]/8 |update: |FIX: |NOTE: |OK: )' | tail -n 200 | tail -c 65536 || true)"
+    printf '%s\n' "$shown" | publish "$REQ_ID.log"
+    last="$(printf '%s\n' "$shown" | grep '^update: ' | tail -n 1 || true)"
+
+    [ "$rc" -eq 0 ] || code=dry_run_failed
+    write_result finished "$code" "$rc" "$last" \
+        ",\"merges\":$P_MERGES,\"merges_truncated\":$P_TRUNCATED,\"migrations\":$P_MIGRATIONS,\"new_env_keys\":$P_ENV_KEYS,\"host_files\":$P_HOST_FILES"
+    note "finished $REQ_ID: $code (exit $rc)"
+}
+
+# Keeps the newest results and logs, so a stream of requests cannot fill the disk. Only names this script writes.
+prune() {
+    local name id
+    # shellcheck disable=SC2010,SC2012 # the names are ours
+    ls -t "$OUTBOX" | grep -E '^[0-9a-f]{32}\.result$' | tail -n +$((KEEP_RESULTS + 1)) | while IFS= read -r name; do
+        id="${name%.result}"
+        rm -f -- "/var/lib/cp-update/outbox/$id.result" "/var/lib/cp-update/outbox/$id.status" "/var/lib/cp-update/outbox/$id.log"
+    done
+    # shellcheck disable=SC2010,SC2012
+    ls -t "$LOG_DIR" | grep -E '^[0-9TZ]{16}-[0-9a-f]{32}\.log$' | tail -n +$((KEEP_LOGS + 1)) | while IFS= read -r name; do
+        rm -f -- "/var/log/cp-update/$name"
+    done
+}
+
+main() {
+    local handled=0
+    [ "$#" -eq 0 ] || { note "refused: the dispatcher takes no argument"; exit 126; }
+    [ -d "$INBOX" ] && [ ! -L "$INBOX" ] && [ -d "$TAKEN" ] && [ -d "$OUTBOX" ] && [ -d "$LOG_DIR" ] \
+        || { note "not installed: a folder is missing"; exit 1; }
+    exec 9>"$LOCK"
+    flock -w 600 9 || { note "busy: another dispatcher holds the lock"; exit 1; }
+    SELF_SHA="$(sha_of "${BASH_SOURCE[0]}")"
+    # the panel owns the inbox and could have opened it to other users of the host
+    chmod 0700 "$INBOX"
+    cap_inbox
+    while [ "$handled" -lt "$MAX_FILES" ]; do
+        find_oldest
+        [ -n "$OLDEST" ] || break
+        handled=$((handled + 1))
+        if take "$OLDEST"; then handle; fi
+    done
+    prune
+    return 0 # prune's pipelines end non-zero when there is nothing to remove
+}
+
+main "$@"
+exit

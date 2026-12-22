@@ -13,8 +13,18 @@ from django.core.cache import cache
 
 from audit.models import AuditEvent
 from core.security import constant_time_equals
-from monitoring import ingest, tokens
-from monitoring.models import BackupRun, ReportSample, ReportStream, ReportToken, RouteStatHour, ServerHealth
+from fleet.models import Client
+from monitoring import ingest, services, tokens
+from monitoring.models import (
+    BackupRun,
+    BusinessDay,
+    ReportSample,
+    ReportStream,
+    ReportToken,
+    RouteStatHour,
+    ServerHealth,
+)
+from notifications import services as alerts
 from notifications.models import Alert
 
 from .conftest import IP, make_client, make_server
@@ -150,7 +160,7 @@ def test_a_wrong_secret_or_a_revoked_token_is_401(client, server, bearer):
     assert post(client, bearer, report(server)).status_code == 401
 
 
-@pytest.mark.parametrize("status", ["planned", "provisioned", "decommissioned"])
+@pytest.mark.parametrize("status", ["planned", "decommissioned"])
 def test_a_server_not_ready_or_in_maintenance_is_refused(client, server, bearer, status):
     type(server).objects.filter(pk=server.pk).update(status=status)
     assert post(client, bearer, report(server)).status_code == 401
@@ -383,3 +393,45 @@ def test_the_first_report_with_a_rotated_token_revokes_the_old_one(client, serve
     event = AuditEvent.objects.filter(action="report_token.revoked").get()  # guard: unscoped-ok: test
     assert event.details == {"public_ids": [old.key_id], "reason": "rotated"} and event.actor_label == "system"
     assert post(client, bearer, report(server, 3, at=now.now)).status_code == 401
+
+
+# --- a provisioned server (decision 54): its first deploy is verified from these reports -----------------------------
+
+
+def test_a_provisioned_servers_report_is_stored_and_changes_no_status(client, server, bearer):
+    type(server).objects.filter(pk=server.pk).update(status="provisioned")
+    assert post(client, bearer, report(server)).status_code == 204
+    assert samples(server).count() == 1 and health(server).last_report_at == T0
+    server.refresh_from_db()
+    assert server.status == "provisioned"  # no report ever changes a status
+
+
+def test_a_provisioned_server_keeps_every_other_check(client, server, bearer):
+    type(server).objects.filter(pk=server.pk).update(status="provisioned")
+    assert post(client, bearer, report(server), ip=OTHER_IP).status_code == 403
+    assert len(open_alerts(ingest.WRONG_SOURCE)) == 1
+    type(server).objects.filter(pk=server.pk).update(archived_at=T0)
+    assert post(client, bearer, report(server)).status_code == 401
+    assert not samples(server).exists()
+
+
+@pytest.mark.parametrize(("status", "kept"), [("provisioned", False), ("ready", True)])
+def test_business_numbers_count_only_from_a_server_in_service(client, server, bearer, status, kept):
+    Client.objects.filter(pk=server.client_id).update(business_source=server)  # guard: unscoped-ok: test
+    type(server).objects.filter(pk=server.pk).update(status=status)
+    assert post(client, bearer, report(server)).status_code == 204
+    assert BusinessDay.objects.filter(client_id=server.client_id).exists() is kept  # guard: unscoped-ok: test
+
+
+def test_the_probe_cycles_sweep_keeps_a_reporting_provisioned_servers_report_alerts(client, server, bearer):
+    type(server).objects.filter(pk=server.pk).update(status="provisioned")
+    assert post(client, bearer, report(server)).status_code == 204
+    ServerHealth.objects.filter(server=server).update(rules={"kept": {}})  # guard: unscoped-ok: test
+    alerts.open_alert("agent.reset", "info", subject_type="server", subject_id=server.pk, text="from a report")
+    alerts.open_alert("health.down", "critical", subject_type="server", subject_id=server.pk, text="from the probe")
+    services._sweep_others(set(), T0)
+    assert len(open_alerts("agent.reset")) == 1 and not open_alerts("health.down")
+    assert health(server).rules == {"kept": {}}
+    ReportToken.objects.filter(server=server).update(revoked_at=T0, ended="revoked")  # guard: unscoped-ok: test
+    services._sweep_others(set(), T0)
+    assert not open_alerts("agent.reset") and health(server).rules == {}

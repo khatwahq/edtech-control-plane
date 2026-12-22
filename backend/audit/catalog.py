@@ -177,6 +177,10 @@ _register("clients.created", "Client created", "fields", "support_whatsapp")
 _register("clients.updated", "Client edited", "fields", "support_whatsapp")
 _register("clients.archived", "Client archived")
 _register("clients.restored", "Client restored from the archive")
+_register(
+    "client.went_live", "Client moved from UAT to Live (typed, step-up)", "gate", "signed_off_on", "offsite_backup",
+    "reason_given", "server_ids", "deployment_ids",
+)  # fmt: skip
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
 _register("clients.contact_removed", "Client contact removed", "contact_id")
@@ -301,6 +305,7 @@ _register(
 # release links (phase 2 PR 2d): ids only, never a tag or a URL
 _register("clients.pin_set", "Client pinned to a release", "release_id", "previous_release_id")
 _register("clients.pin_cleared", "Client's release pin cleared", "previous_release_id")
+_register("servers.ready_after_deploy", "Server moved to ready by a verified deployment", "deployment_id")
 _register("servers.installed_set", "Installed release recorded on a server", "release_id", "previous_release_id")
 _register("servers.installed_cleared", "Server's installed release cleared", "previous_release_id")
 

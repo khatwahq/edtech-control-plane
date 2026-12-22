@@ -9,7 +9,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-RUN groupadd --system app && useradd --system --gid app --home-dir /app app
+# cpworker (10871) is reserved for the worker alone: the one uid that may write self-update requests on the host
+# (deploy/host/install-cp-update.sh; decision 53). No service runs as it yet.
+RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
+    && groupadd --gid 10871 cpworker \
+    && useradd --uid 10871 --gid cpworker --no-create-home --home-dir /app --shell /usr/sbin/nologin cpworker
 WORKDIR /app
 
 COPY requirements/ requirements/
