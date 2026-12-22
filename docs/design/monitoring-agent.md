@@ -213,7 +213,7 @@ Platform, in order:
 | P3 | Ship the units and the agent compose file through the signed release (gap 4) |
 | P4 | `agent-enable.sh`, the dispatcher verb, sudoers pin, install by `edtech-ops-setup.sh`, container tests |
 | P5 | Backup status files from `backup.sh`, pre-deploy and off-site; nightly schedule installed at Prepare (gap 5). Independent of P1-P4 |
-| P6 | Signed "update ops files" verb (Q6). Later, but see §7: preferably in the release used for the root runs |
+| P6 | Signed "update ops files" verb (Q6; dispatcher and root script, panel side C5). Later, but see §7: preferably in the release used for the root runs |
 
 Then a signed release (owner).
 
@@ -225,6 +225,7 @@ Panel:
 | C2 | Remote action `agent enable`: token minted in the ssh-worker, job row, audit, permission; rotation delivery over `report-token install` | P4 |
 | C3 | Server page **Turn on monitoring** and the checks of §3.3 (UI: coordinate with the panel redesign) | C2 |
 | C4 | Queue it from the first deploy (no second step-up, Q3); wizard Monitoring step | C3 |
+| C5 | Later: remote action for the signed `update ops files` verb (Q6), with its decision 25 entry, job and audit, run by the panel without a manual step | P6 |
 
 Q1 needs one read-only look at the real case.
 
