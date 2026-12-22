@@ -1727,12 +1727,18 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
 
 | action | who | checks |
 |---|---|---|
-| send a batch of sales events (`POST https://<HOOKS_DOMAIN>/hooks/sales/`) | the server's agent: its report token, from its registered address | the `SALES_RECEIVER_ENABLED` switch (off: 410 `sales_disabled`); token and source; `SALES_BATCHES_PER_HOUR` per server (429); JSON, a length, ≤ 32 KB; the envelope; `signed_by` a trusted report key of this server (the monthly report's key and trust rules); Ed25519 over `edtech-sales/1\n` + payload; the strict schema (≤ 50 events, no personal data field); the token's server and client |
+| send a batch of sales events (`POST https://<HOOKS_DOMAIN>/hooks/sales/`) | the server's agent: its report token, from its registered address | the `SALES_RECEIVER_ENABLED` switch (off: 410 `sales_disabled`); token and source; `SALES_BATCHES_PER_HOUR` per server (429); JSON, a length, ≤ 32 KB; the envelope; `signed_by` a trusted report key of this server (the monthly report's key and trust rules); Ed25519 over `edtech-sales/1\n` + payload; the strict schema (≤ 50 events, no personal data field; `kind` one of `paid`, `reversed`, `adjusted` and `order_status` one of `PENDING`, `PAID`, `CANCELLED`, else 422 `unknown_value`); the token's server and client; the server is the client's business source, or its only server while there is none (403 `not_business_source`, warning alert, nothing kept) |
 | read them (`GET /api/finance/sales-events/?client=`) | `sales.view` (held by no role at install), through `for_user`; amounts also need `clients.business_metrics` | read only; no other method |
 
-- Answer: `200 {"accepted_through": seq}`, the last contiguous sequence number held for the server, or `{"code": ...}`.
+- Answer: `200 {"accepted_through": seq}`, the last contiguous sequence number held for the client, or `{"code": ...}`.
   A resend changes nothing. Other content under a held `seq` or `event_id` is kept apart and raises a critical alert;
   nothing at or after a gap is kept, with a warning alert. Both tables are append-only (database triggers).
+- `seq` and `event_id` are unique per **client** (the platform's database numbers them and moves with the client), so a
+  new or re-registered server record goes on from N. Only one server writes at a time (above), under the client's row
+  lock, so a stale old server cannot take numbers. A restored or recreated platform database repeats numbers: those
+  events are kept as conflicts for a person, never applied over what is held.
+- A new `kind` or `order_status` is deployed on the panel before the platform sends it: `422 unknown_value` stops the
+  sender until its agent restarts (its outbox keeps the events).
 - **Audit** (never an amount): `finance.sales_key_refused`, `finance.sales_candidate_kept`. Accepted events are their
   own log.
 - Inbound only: no new outbound destination (decision 18).

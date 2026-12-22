@@ -1295,7 +1295,7 @@ class _SalesRow(BaseModel):
     server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")  # the sender
     signer = models.ForeignKey(ReportSigningKey, on_delete=models.PROTECT, related_name="+")
     stream = models.CharField(max_length=64)  # the sender's stream; a new one is not a reset of ``seq``
-    seq = models.BigIntegerField()  # the server database's own gapless sequence
+    seq = models.BigIntegerField()  # the platform database's own gapless sequence: one per client, not per server
     event_id = models.UUIDField()
     order_ref = models.CharField(max_length=40)
     kind = models.CharField(max_length=40)
@@ -1318,24 +1318,23 @@ class _SalesRow(BaseModel):
 
 
 class SalesEvent(_SalesRow):
-    """One accepted event: unique per (server, seq) and per (server, event_id); the database refuses any change."""
+    """One accepted event: unique per (client, seq) and per (client, event_id); the database refuses any change."""
 
     objects = ScopedManager.from_queryset(SalesQuerySet)()
 
     class Meta:
-        ordering = ["server_id", "seq"]
+        ordering = ["client_id", "seq"]
         constraints = [
-            models.UniqueConstraint(fields=["server", "seq"], name="finance_sales_seq_once_per_server"),
-            models.UniqueConstraint(fields=["server", "event_id"], name="finance_sales_event_once_per_server"),
+            models.UniqueConstraint(fields=["client", "seq"], name="finance_sales_seq_once_per_client"),
+            models.UniqueConstraint(fields=["client", "event_id"], name="finance_sales_event_once_per_client"),
             models.CheckConstraint(condition=Q(seq__gte=1), name="finance_sales_seq_positive"),
         ]
-        indexes = [models.Index(fields=["client", "seq"], name="finance_sales_client_seq")]
 
     def __str__(self) -> str:
-        return f"{self.server_id} #{self.seq}"
+        return f"{self.client_id} #{self.seq}"
 
 
-MAX_SALES_CANDIDATES = 5  # distinct conflicting events kept per (server, seq); past that, handled but not kept
+MAX_SALES_CANDIDATES = 5  # distinct conflicting events kept per (client, seq); past that, handled but not kept
 
 
 class SalesEventCandidate(_SalesRow):
@@ -1350,12 +1349,11 @@ class SalesEventCandidate(_SalesRow):
     objects = ScopedManager.from_queryset(SalesQuerySet)()
 
     class Meta:
-        ordering = ["server_id", "seq", "received_at", "id"]
+        ordering = ["client_id", "seq", "received_at", "id"]
         constraints = [
-            models.UniqueConstraint(fields=["server", "seq", "content_sha256"], name="finance_sales_candidate_once"),
+            models.UniqueConstraint(fields=["client", "seq", "content_sha256"], name="finance_sales_candidate_once"),
             models.CheckConstraint(condition=Q(clash__in=["seq", "event_id"]), name="finance_sales_candidate_clash"),
         ]
-        indexes = [models.Index(fields=["client", "seq"], name="finance_salescand_client_seq")]
 
     def __str__(self) -> str:
-        return f"{self.server_id} #{self.seq} (conflict)"
+        return f"{self.client_id} #{self.seq} (conflict)"

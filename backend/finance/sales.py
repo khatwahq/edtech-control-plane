@@ -15,11 +15,18 @@ The body is the monthly report's envelope ``{payload, signed_by, sig, public?}``
    (``422 key_pending``, ``unknown_key``, ``key_retired``, ``key_revoked``, ``key_limit``, ``key_mismatch``, as F2).
 3. **The Ed25519 signature** over the prefix and the payload bytes (``422 bad_signature``). Nothing of the payload is
    parsed before this step passes.
-4. **The payload** (strict JSON, exact keys, integers only), then ``server`` and ``client`` against the token's server
-   and its client (``422 wrong_server``, ``wrong_client``).
-5. **The events**, in one transaction under the server's row lock. ``seq`` is the server's own gapless sequence across
-   streams; a new ``stream`` is not a reset. For each event in order, with ``head`` the last contiguous ``seq`` held
-   (events and candidates):
+4. **The payload** (strict JSON, exact keys, integers only, ``kind`` and ``order_status`` from the known values
+   below), then ``server`` and ``client`` against the token's server and its client (``422 wrong_server``,
+   ``wrong_client``).
+5. **Which server may write**: ``seq`` belongs to the CLIENT, not to a server record, because it comes from the
+   platform's database, which moves with the client: a new or re-registered server goes on from N. So only one server
+   at a time adds to a client's stream: its business source (``Client.business_source``, design/observability.md §7.3),
+   or, while there is none, a server that is the client's only one that could run the platform. Any other server gets
+   ``403 not_business_source`` and a warning alert; nothing is kept, and its sender keeps the events and asks again in
+   ten minutes. A stale old server therefore cannot take sequence numbers from the current one.
+6. **The events**, in one transaction under the client's and then the server's row lock. A new ``stream`` is not a
+   reset. For each event in order, with ``head`` the last contiguous ``seq`` held for the client (events and
+   candidates):
 
    - ``seq`` more than ``head + 1``: a gap: this and every later event of the batch are not kept, and a warning
      alert says so (the sender only resends what it was not told was accepted, so a gap does not heal by itself);
@@ -28,12 +35,21 @@ The body is the monthly report's envelope ``{payload, signed_by, sig, public?}``
      counts as handled, nothing is applied (the first one stays);
    - else it is stored (``SalesEvent``) and ``head`` moves on.
 
+**A restored or recreated platform database** gives out numbers the panel already holds, with other event ids: they
+are kept as candidates with the critical alert, never applied and never refused, so nothing is overwritten and the
+sender does not get stuck; once its ``seq`` passes ``head`` events are stored normally. The contract carries no database
+identity, so the panel cannot tell a new database from a forgery: a person compares.
+
+**Known values** (``KINDS``, ``ORDER_STATUSES``): another one refuses the whole batch with ``422 unknown_value``, and
+the sender then STOPS until its agent restarts (nothing is lost: the events stay in its outbox). So a new value is added
+here and the panel deployed FIRST, and only then the platform that sends it.
+
 The answer is ``200 {"accepted_through": head}``: the last contiguous ``seq``. Events are append-only: no update or
 delete path exists in the API, the models or the database. Other refusals keep nothing of the body (a code only); a
 key refusal and a conflict go to the audit log, ordinary accepted events do not (they are their own log), and no
 amount is ever in the audit log, an alert or a log line.
 
-Lock order: the ``Server`` row, then the alerts and the audit events (``audit.batch``).
+Lock order: the ``Client`` row, the ``Server`` row (step 2b), then the alerts and the audit events (``audit.batch``).
 """
 
 from __future__ import annotations
@@ -54,7 +70,7 @@ from django.utils import timezone
 
 from audit import services as audit
 from core.security import constant_time_equals
-from fleet.models import Client, Server
+from fleet.models import DELIVERY_STATUSES, Client, Server
 from monitoring import services as monitoring
 from notifications import services as alerts
 from notifications.models import Severity, Subject
@@ -69,6 +85,11 @@ BATCH_MAX = 50  # events in one batch (the sender's BATCH_MAX)
 MAX_BYTES = 32 * 1024  # the whole request body (the sender's BODY_MAX; the edge refuses more too)
 CONFLICT = "finance.sales_conflict"
 GAP = "finance.sales_gap"
+OTHER_SERVER = "finance.sales_other_server"
+# What the platform sends (payments.SaleEvent.KIND_CHOICES, payments/choices.py ORDER_STATUS_CHOICES), and the planned
+# "adjusted" kind (a signed correction: a partial refund or an edited total). See the module note before adding one.
+KINDS = frozenset({"paid", "reversed", "adjusted"})
+ORDER_STATUSES = frozenset({"PENDING", "PAID", "CANCELLED"})
 KEY_REFUSALS = frozenset(
     {"unknown_key", "key_pending", "key_retired", "key_revoked", "key_limit", "key_mismatch", "test_key"}
 )
@@ -141,15 +162,46 @@ def receive(request) -> Answer:
 
 def _accept(token_server: Server, signer, batch: dict, now: datetime) -> Answer:
     with transaction.atomic(), audit.batch():
-        # guard: unscoped-ok: the token's own server, locked (never the nullable client join)
-        rows = Server.objects.select_for_update(no_key=True)
-        server = rows.get(pk=token_server.pk)
+        # guard: unscoped-ok: re-reads the token's own server's client id, to lock the client first
+        client_id = Server.objects.filter(pk=token_server.pk).values_list("client_id", flat=True).first()
+        # Two of the client's servers sending at once take turns here, and a change of its business source waits or is
+        # seen (step 2b).
+        # guard: unscoped-ok: the client of the token's server, locked
+        client = Client.objects.select_for_update(no_key=True).filter(pk=client_id).first()
+        # guard: unscoped-ok: the token's own server, locked
+        server = Server.objects.select_for_update(no_key=True).get(pk=token_server.pk)
         if batch["server"] != str(server.pk):
             return Answer(422, "wrong_server")
-        client = server.client
+        if server.client_id != client_id:  # moved between the read and the lock: the sender backs off and resends
+            return Answer(429, "busy")
         if client is None or batch["client"] != client.slug:
             return Answer(422, "wrong_client")
+        if not _may_write(server, client):
+            _other_server(server, client)
+            return Answer(403, "not_business_source")
         return Answer(200, accepted_through=_store(server, client, signer, batch, now))
+
+
+def _may_write(server: Server, client: Client) -> bool:
+    """Whether ``server`` is the one that adds to ``client``'s stream (module note, step 5). Both rows are locked."""
+    if client.business_source_id is not None:
+        return client.business_source_id == server.pk
+    # guard: unscoped-ok: the ingest, only the ids of the locked client's servers
+    others = Server.objects.filter(client_id=client.pk, status__in=DELIVERY_STATUSES, archived_at__isnull=True)
+    return not others.exclude(pk=server.pk).exists()
+
+
+def _other_server(server: Server, client: Client) -> None:
+    alerts.open_alert(
+        OTHER_SERVER,
+        Severity.WARNING,
+        subject_type=Subject.CLIENT,
+        subject_id=client.pk,
+        dedupe=f"{OTHER_SERVER}:{server.pk}",
+        audience=VIEW,
+        text=f"Server {server.label} sends sales events of client {client.name} but is not its business source: "
+        "nothing from it is kept. If it is the client's server now, choose it as the business source.",
+    )
 
 
 def _count(key: str, timeout: int) -> int:
@@ -187,6 +239,13 @@ def _int(value, low: int, high: int) -> int:
     return value
 
 
+def _known(value, values: frozenset) -> str:
+    text = _text(value)
+    if text not in values:
+        raise schema.Invalid("unknown_value")
+    return text
+
+
 def _text(value, maximum: int = 40) -> str:
     if not isinstance(value, str) or not 0 < len(value) <= maximum or not value.isascii() or not value.isprintable():
         raise schema.Invalid("bad_text")
@@ -214,12 +273,12 @@ def _event(raw) -> dict:
         "event_id": event_id,
         "seq": _int(raw["seq"], 1, MAX_SEQ),
         "order_ref": _text(raw["order_ref"]),
-        "kind": _text(raw["kind"]),
+        "kind": _known(raw["kind"], KINDS),
         "amount_minor": _int(raw["amount_minor"], -MAX_AMOUNT, MAX_AMOUNT),
         "currency": _text(raw["currency"]),
         "exponent": _int(raw["exponent"], 0, MAX_EXPONENT),
         "occurred_at": stamp,
-        "order_status": _text(raw["order_status"]),
+        "order_status": _known(raw["order_status"], ORDER_STATUSES),
     }
 
 
@@ -251,12 +310,12 @@ def parse(payload: bytes) -> dict:
 # --- storing ------------------------------------------------------------------------------------------------------
 
 
-def _head(server: Server) -> int:
-    """The last contiguous ``seq`` held for the server: events and conflict candidates (only ever stored in order)."""
-    # guard: unscoped-ok: the ingest, only the token's server's rows
-    events = SalesEvent.objects.filter(server=server).aggregate(top=Max("seq"))["top"] or 0
-    # guard: unscoped-ok: the ingest, only the token's server's rows
-    candidates = SalesEventCandidate.objects.filter(server=server).aggregate(top=Max("seq"))["top"] or 0
+def _head(client: Client) -> int:
+    """The last contiguous ``seq`` held for the client: events and conflict candidates (only ever stored in order)."""
+    # guard: unscoped-ok: the ingest, only the reporting server's client's rows
+    events = SalesEvent.objects.filter(client=client).aggregate(top=Max("seq"))["top"] or 0
+    # guard: unscoped-ok: the ingest, only the reporting server's client's rows
+    candidates = SalesEventCandidate.objects.filter(client=client).aggregate(top=Max("seq"))["top"] or 0
     return max(events, candidates)
 
 
@@ -280,13 +339,13 @@ def _row(server, client, signer, stream, event, digest, now) -> dict:
     }
 
 
-def _is_candidate(server: Server, seq: int, digest: str) -> bool:
-    # guard: unscoped-ok: the ingest, only the token's server's rows
-    return SalesEventCandidate.objects.filter(server=server, seq=seq, content_sha256=digest).exists()
+def _is_candidate(client: Client, seq: int, digest: str) -> bool:
+    # guard: unscoped-ok: the ingest, only the reporting server's client's rows
+    return SalesEventCandidate.objects.filter(client=client, seq=seq, content_sha256=digest).exists()
 
 
 def _store(server: Server, client: Client, signer, batch: dict, now: datetime) -> int:
-    head = _head(server)
+    head = _head(client)
     for event in batch["events"]:
         seq = event["seq"]
         if seq > head + 1:
@@ -294,15 +353,15 @@ def _store(server: Server, client: Client, signer, batch: dict, now: datetime) -
             break
         digest = content_sha256(event)
         event_id = uuid.UUID(event["event_id"])
-        # guard: unscoped-ok: the ingest, only the token's server's rows
-        by_seq = SalesEvent.objects.filter(server=server, seq=seq).first()
-        # guard: unscoped-ok: the ingest, only the token's server's rows
-        by_id = SalesEvent.objects.filter(server=server, event_id=event_id).first()
+        # guard: unscoped-ok: the ingest, only the reporting server's client's rows
+        by_seq = SalesEvent.objects.filter(client=client, seq=seq).first()
+        # guard: unscoped-ok: the ingest, only the reporting server's client's rows
+        by_id = SalesEvent.objects.filter(client=client, event_id=event_id).first()
         held = by_seq or by_id
         if held is not None and by_seq == by_id and constant_time_equals(held.content_sha256, digest):
             continue  # a resend of an event already held: nothing changes
         # the seq may be held by a conflict candidate only (an event_id that clashed): the same content is a resend
-        if held is None and seq <= head and _is_candidate(server, seq, digest):
+        if held is None and seq <= head and _is_candidate(client, seq, digest):
             continue
         if held is None:
             # guard: unscoped-ok: system write by the ingest
@@ -316,14 +375,15 @@ def _store(server: Server, client: Client, signer, batch: dict, now: datetime) -
 
 
 def _gap(server: Server, client: Client, head: int) -> None:
-    """A warning for finance readers and Owners: the server sends events past what the panel holds (its outbox marked
-    them delivered elsewhere, for example a client moved to another server, or the sender is broken)."""
+    """A warning for finance readers and Owners: the server sends events past what the panel holds (the platform
+    marked them delivered but the panel does not have them, for example the panel was restored to an earlier copy, or
+    the sender is broken)."""
     alerts.open_alert(
         GAP,
         Severity.WARNING,
         subject_type=Subject.CLIENT,
         subject_id=client.pk,
-        dedupe=f"{GAP}:{server.pk}:{head + 1}",
+        dedupe=f"{GAP}:{client.pk}:{head + 1}",
         audience=VIEW,
         text=f"Sales events of client {client.name} are missing from sequence {head + 1}: nothing after it is kept. "
         f"Check server {server.label}.",
@@ -334,8 +394,8 @@ def _keep_candidate(server, client, signer, stream, event, digest, held, clash, 
     """Different content under a ``seq`` or an ``event_id`` already held: kept as sent, never applied, with its own
     critical alert (a broken sender or a forgery). Handled: the sender's answer moves past it."""
     seq = event["seq"]
-    # guard: unscoped-ok: the ingest, only the token's server's rows
-    candidates = list(SalesEventCandidate.objects.filter(server=server, seq=seq))
+    # guard: unscoped-ok: the ingest, only the reporting server's client's rows
+    candidates = list(SalesEventCandidate.objects.filter(client=client, seq=seq))
     known = next((row for row in candidates if constant_time_equals(row.content_sha256, digest)), None)
     if known is not None:
         _conflict(server, client, event, str(known.pk))  # seen again: the same alert
@@ -379,7 +439,8 @@ def _conflict(server: Server, client: Client, event: dict, key: str, *, over: bo
         Severity.CRITICAL,
         subject_type=Subject.CLIENT,
         subject_id=client.pk,
-        dedupe=f"{CONFLICT}:{server.pk}:{event['seq']}:{key}",
+        dedupe=f"{CONFLICT}:{client.pk}:{event['seq']}:{key}",
         audience=VIEW,
-        text=f"{what} A broken sender or a forged event; check server {server.label}.",
+        text=f"{what} A platform database restored or recreated, a broken sender or a forged event; check server "
+        f"{server.label}.",
     )

@@ -82,7 +82,7 @@ class Migration(migrations.Migration):
                 ),
             ],
             options={
-                "ordering": ["server_id", "seq"],
+                "ordering": ["client_id", "seq"],
             },
         ),
         migrations.CreateModel(
@@ -129,35 +129,27 @@ class Migration(migrations.Migration):
                 ),
             ],
             options={
-                "ordering": ["server_id", "seq", "received_at", "id"],
+                "ordering": ["client_id", "seq", "received_at", "id"],
             },
-        ),
-        migrations.AddIndex(
-            model_name="salesevent",
-            index=models.Index(fields=["client", "seq"], name="finance_sales_client_seq"),
         ),
         migrations.AddConstraint(
             model_name="salesevent",
-            constraint=models.UniqueConstraint(fields=("server", "seq"), name="finance_sales_seq_once_per_server"),
+            constraint=models.UniqueConstraint(fields=("client", "seq"), name="finance_sales_seq_once_per_client"),
         ),
         migrations.AddConstraint(
             model_name="salesevent",
             constraint=models.UniqueConstraint(
-                fields=("server", "event_id"), name="finance_sales_event_once_per_server"
+                fields=("client", "event_id"), name="finance_sales_event_once_per_client"
             ),
         ),
         migrations.AddConstraint(
             model_name="salesevent",
             constraint=models.CheckConstraint(condition=models.Q(("seq__gte", 1)), name="finance_sales_seq_positive"),
         ),
-        migrations.AddIndex(
-            model_name="saleseventcandidate",
-            index=models.Index(fields=["client", "seq"], name="finance_salescand_client_seq"),
-        ),
         migrations.AddConstraint(
             model_name="saleseventcandidate",
             constraint=models.UniqueConstraint(
-                fields=("server", "seq", "content_sha256"), name="finance_sales_candidate_once"
+                fields=("client", "seq", "content_sha256"), name="finance_sales_candidate_once"
             ),
         ),
         migrations.AddConstraint(
