@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -174,6 +175,32 @@ def test_no_api_write_makes_a_client_live(clock, world):
     created = boss.send("post", "/api/clients/", {"name": "Client Z", "slug": "client-z", "stage": "live"})
     assert created.status_code == 400
     assert not Client.objects.filter(stage="live").exists()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE deployments_golive SET signoff_note = 'changed'",
+        "DELETE FROM deployments_golive",
+        "TRUNCATE deployments_golive",
+    ],
+)
+def test_the_go_live_record_is_append_only_in_the_database(clock, world, fake, fake_zot, statement):
+    proven(clock, world, fake)
+    assert promote(owner_actor(clock), clock, world).status_code == 200
+    with pytest.raises(DatabaseError, match="append-only"), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")  # else TRUNCATE stops at the pending key checks
+        cursor.execute(statement)
+    assert GoLive.objects.get().signoff_note == "The teacher signed off by message."
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_a_transactional_test_can_still_flush_the_go_live_record(clock, world, fake, fake_zot):
+    """tests/conftest.py disables the triggers around the test database's flush only; this test's own flush (at its
+    end) would fail on the TRUNCATE trigger otherwise."""
+    proven(clock, world, fake)
+    assert promote(owner_actor(clock), clock, world).status_code == 200
+    assert GoLive.objects.count() == 1
 
 
 # --- a reconcile of a deployment that started while the client was UAT ----------------------------------------------

@@ -426,8 +426,9 @@ last run is `verified`, of the installed release, with a panel-verified signed `
 said it checked it (the gate); every such server has an ok off-site backup of the last 26 hours. The backup is a
 checklist item, not a hard block (owner, 2026-12-22): an Owner may override it with a written reason, which is kept on
 the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays. It
-writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. A guard test fails on any
-other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
+writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
+append-only in the database too (`UPDATE`, `DELETE` and `TRUNCATE` raise; deployments migration 0014). A guard test
+fails on any other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
@@ -1067,6 +1068,9 @@ counts and sums, it changes nothing.
 - **The UI** shows the Business nav group's "Business" page and the link from a client's sheet only to holders of
   `clients.business_metrics`, and the "Count business numbers from this server" action only with `servers.manage`.
   Nothing on the business pages downloads, copies or exports (decision 22).
+- **If `clients.business_metrics` ever becomes client-scoped:** the sales events list (`SalesEventListView`, PR #179,
+  §6.2zf) shows amounts to anybody who holds the permission at all; it does not check it for the client asked for. That
+  is right only while the scope is `all`.
 
 ### 6.2j As built in phase 3 PR 3d, the package part (packages, record only, no signing)
 
@@ -1774,7 +1778,7 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
 
 | action | who | checks |
 |---|---|---|
-| send a month's totals (`POST https://<HOOKS_DOMAIN>/hooks/sales-totals/`) | the server's agent: its report token, from its registered address | as §6.2zf (the same switch, token, source, key and writing-server rule), with 30 requests per server an hour, ≤ 16 KB, Ed25519 over `edtech-sales-totals/1\n` + payload; strict schema (totals and counts, no order reference, no personal data); the current Cairo month or up to 13 back |
+| send a month's totals (`POST https://<HOOKS_DOMAIN>/hooks/sales-totals/`) | the server's agent: its report token, from its registered address | as §6.2zf (the same switch, token, source, key and writing-server rule), with 30 requests per server an hour, ≤ 16 KB, Ed25519 over `edtech-sales-totals/1\n` + payload; strict schema (totals and counts, no order reference, no personal data); the current Cairo month or up to 13 back; `generated_at` neither more than 10 minutes ahead (`future_time`) nor before its month began |
 | read the comparison (`GET /api/finance/sales-reconciliation/?client=`) | `sales.view`, through `for_user`; amounts also need `clients.business_metrics` | read only; no other method |
 
 - A report is an append-only snapshot (database triggers). The same bytes or an older `generated_at` change nothing; the
@@ -1785,6 +1789,8 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
   zero, and when its oldest undelivered event is older than 15 minutes. Approved-order totals are shown, not alerted on
   (a reversal in a later month makes them differ from the events). Nothing is corrected. No amount in an alert, an audit
   event or a log line.
+
+`amounts_match` is returned even to a caller who may not see the amounts: it is a yes/no only.
 
 ### 6.3 Default roles at first install (4)
 

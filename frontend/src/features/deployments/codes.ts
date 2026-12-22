@@ -34,8 +34,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   approver_required: "Another person who can approve deployments must approve this; only an Owner may deploy alone.",
   approver_not_eligible: "The approver can no longer approve this deployment.",
   live_gate_closed:
-    "Live clients cannot be deployed to yet without a go-live record, and this one is marked live without the audited " +
-    "one. Nothing is confirmed or run.",
+    "This client is marked live but has no go-live record, so it cannot be deployed to. Nothing is confirmed or run.",
   reconcile_needs_live_deploy:
     "This deployment started before the client went live and had no live approval, so it cannot be re-run. Finish it " +
     "by hand and request a new live deployment.",
@@ -75,7 +74,11 @@ export const REFUSAL_TEXT: Record<string, string> = {
   features_file_not_confirmed:
     "This release gates modules, and the client has no confirmed features file with 10 or more days left.",
   // the first deploy of a fresh server with the client's features file (GAP 11b)
-  owner_required: "Only an Owner may deploy a fresh server with its features file.",
+  // one code, three doors: a fresh server with its features file, a live deploy without a second person, and going
+  // live without an off-site backup
+  owner_required:
+    "Only an Owner may do this: deploy a fresh server with its features file, deploy to a live client without a second " +
+    "person, or go live without a recent off-site backup.",
   first_gated_not_needed: "This release gates no module, so its first deploy needs no features file. Request a plain deployment.",
   not_fresh:
     "This server is not fresh: it runs, ran or was sent a release or a features file, or its dry-run did not say it " +

@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
@@ -124,15 +125,18 @@ def _accept(token_server: Server, signer, envelope: dict, report: dict, now: dat
         if not sales._may_write(server, client):
             sales._other_server(server, client)
             return sales.Answer(403, "not_business_source")
-        code = _period_problem(report["period"], now)
+        code = _period_problem(report["period"], report["generated_at"], now)
         if code:
             return sales.Answer(422, code)
         return _store(server, client, signer, envelope, report, now)
 
 
-def _period_problem(period: date, now: datetime) -> str:
+def _period_problem(period: date, generated_at: datetime, now: datetime) -> str:
+    # A stamp ahead of the panel would stay "newest" and hide every correct snapshot after it.
+    if generated_at > now + CLOCK_SKEW:
+        return "future_time"
     current = monthly.month_start(timezone.localdate(now + CLOCK_SKEW))
-    if period > current:
+    if period > current or generated_at < datetime(period.year, period.month, 1, tzinfo=ZoneInfo(TZ)):
         return "bad_period"
     this_month = timezone.localdate(now)
     back = (this_month.year - period.year) * 12 + this_month.month - period.month

@@ -45,7 +45,9 @@ def month() -> str:
 
 
 def now_stamp(offset: int = 0) -> str:
-    return (datetime.now(UTC) + timedelta(seconds=offset)).strftime(STAMP)
+    now = datetime.now(UTC)
+    start = timezone.localtime(now).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return max(now + timedelta(seconds=offset), start.astimezone(UTC)).strftime(STAMP)
 
 
 def currency(paid=(0, 0), reversed_=(0, 0), orders=None, code="XXX", exponent=2) -> dict:
@@ -249,12 +251,23 @@ def months_ago(count: int) -> str:
         ({"currencies": [{**currency(), "order_ref": "x"}]}, "unknown_field"),
         ({"checks": dict.fromkeys(sales_totals.CHECK_KEYS[1:], 0)}, "missing_field"),
         ({"generated_at": "yesterday"}, "bad_text"),
+        ({"generated_at": "2999-01-01T00:00:00Z"}, "future_time"),
+        ({"generated_at": "2020-01-01T00:00:00Z"}, "bad_period"),  # before its own month began
     ],
 )
 def test_a_signed_report_that_breaks_the_contract_is_refused_whole(client, platform, changes, refusal):
     response = post(client, platform, report(platform, **changes))
     assert (response.status_code, response.json()) == (422, {"code": refusal})
     assert stored() == 0
+
+
+def test_a_report_from_a_fast_clock_is_refused_and_does_not_hide_the_next_one(client, platform):
+    ahead = (datetime.now(UTC) + timedelta(hours=1)).strftime(STAMP)
+    response = post(client, platform, report(platform, generated_at=ahead))
+    assert (response.status_code, response.json()) == (422, {"code": "future_time"})
+    assert stored() == 0
+    assert post(client, platform, report(platform)).status_code == 204
+    assert stored() == 1
 
 
 def test_thirteen_months_back_and_a_null_outbox_are_accepted(client, platform):
