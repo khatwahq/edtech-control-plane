@@ -45,7 +45,7 @@ export function UserMenu({ me }: { me: Me }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" aria-label={t("userMenu.open", { name })}
-          className="h-auto w-full justify-start gap-2.5 px-2.5 py-2 text-start font-normal hover:bg-nav-active/60">
+          className="h-auto w-full justify-start gap-2.5 px-2.5 py-2 text-start font-normal hover:bg-soft">
           <Avatar className="size-6 rounded-full">
             <AvatarFallback className="rounded-full bg-avatar text-[11px] font-semibold text-avatar-foreground">{initials(me)}</AvatarFallback>
           </Avatar>

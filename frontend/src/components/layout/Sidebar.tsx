@@ -39,7 +39,7 @@ export function SidebarContent({ me, groups = NAV_GROUPS, counts, onSearch, onNa
         <BrandMark sidebar />
       </Link>
       <Button type="button" variant="ghost" onClick={onSearch} aria-label={t("shell.searchOpen")}
-        className="mb-3.5 h-[30px] w-full justify-start gap-2 bg-nav-active px-2.5 text-nav font-normal text-t3-canvas hover:bg-nav-active hover:text-t1">
+        className="mb-3.5 h-[30px] w-full justify-start gap-2 bg-track px-2.5 text-nav font-normal text-t3-canvas hover:bg-track hover:text-t1">
         <Search aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
         <span>{t("shell.search")}</span>
         <Kbd className="ms-auto border-0 bg-transparent p-0 text-kbd text-t3-canvas">{searchShortcut()}</Kbd>

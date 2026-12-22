@@ -26,7 +26,7 @@ export function KpiStrip({ items, className }: { items: Kpi[]; className?: strin
             index >= 2 && "max-sm:border-t max-sm:border-line",
           )}>
           <dt className="text-meta font-medium text-t3">{item.label}</dt>
-          <dd className="m-0 text-kpi font-semibold tracking-kpi text-t1">
+          <dd className="m-0 whitespace-nowrap text-kpi font-semibold tracking-kpi text-t1">
             <Num plain>{item.value}</Num>
           </dd>
           {item.subline ? <dd className={cn("m-0 whitespace-nowrap text-meta", TONE[item.tone ?? "neutral"])}>{item.subline}</dd> : null}
