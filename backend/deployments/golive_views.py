@@ -1,0 +1,84 @@
+"""The go-live API (``deployments.golive``).
+
+| Route | GET | POST |
+| --- | --- | --- |
+| ``/api/clients/<id>/go-live/`` | the checklist, and the record once live (a client reader) | UAT -> Live:
+``clients.go_live`` + client and server readers, step-up ``clients.go_live``, the slug typed, the UAT sign-off |
+"""
+
+from __future__ import annotations
+
+from rest_framework import serializers
+from rest_framework.exceptions import NotFound
+from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from fleet.models import CLIENT_READERS, Client
+from rbac import services as rbac
+
+from . import golive
+from .models import GoLive
+from .serializers import ClosedSerializer
+from .views import _Holds
+
+
+class GoLiveSerializer(ClosedSerializer):
+    confirm = serializers.CharField(max_length=63)  # the client's slug, typed
+    signed_off_on = serializers.DateField()
+    signoff_note = serializers.CharField(max_length=500)
+    # an Owner only: why the client goes live without a recent off-site backup
+    override_reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
+class GoLiveView(APIView):
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [IsAuthenticated(), _Holds(*CLIENT_READERS)]
+        return [IsAuthenticated(), _Holds(golive.PERMISSION), _Holds(*CLIENT_READERS)]
+
+    def _client(self, request, pk) -> Client:
+        held = rbac.effective_permissions(request.user)
+        key = next((key for key in CLIENT_READERS if key in held), CLIENT_READERS[0])
+        client = Client.objects.for_user(request.user, key).filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        return client
+
+    def _answer(self, client: Client) -> Response:
+        # guard: unscoped-ok: the go-live record of a client found through for_user
+        record = GoLive.objects.filter(client=client).select_related("actor").first()
+        data = None
+        if record is not None:
+            data = {
+                "signed_off_on": record.signed_off_on,
+                "signoff_note": record.signoff_note,
+                "offsite_backup": record.offsite_backup,
+                "override_reason": record.override_reason,
+                "actor": record.actor.email,
+                "created_at": record.created_at,
+            }
+        return Response(
+            {
+                "stage": client.stage,
+                "went_live_at": client.went_live_at,
+                "offsite_backup_waived": client.offsite_backup_waived,
+                "checklist": [] if client.went_live_at else golive.checklist(client),
+                "record": data,
+            }
+        )
+
+    def get(self, request, pk):
+        return self._answer(self._client(request, pk))
+
+    def post(self, request, pk):
+        serializer = GoLiveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        client = self._client(request, pk)
+        golive.go_live(
+            request.user, client, confirm_slug=data["confirm"], signed_off_on=data["signed_off_on"],
+            signoff_note=data["signoff_note"], override_reason=data.get("override_reason", ""),
+            request=request._request,
+        )  # fmt: skip
+        return self._answer(self._client(request, pk))

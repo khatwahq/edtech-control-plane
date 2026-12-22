@@ -7,7 +7,10 @@ after a step-up, and losing it ends the holder's sessions, like every dangerous 
 or without ``suspended_mode`` through the signer. Dangerous (decision 32 B: a new grant waits 24 h), scope ``all``;
 every use needs a fresh step-up (purpose ``clients.suspend``) and a written reason, tells every Owner and sends a
 Telegram alert. Owners hold it through the system role. The catalog gives it to the Admin role (decision 32 C), but no
-Admin role is created by code: an Owner who builds one decides."""
+Admin role is created by code: an Owner who builds one decides.
+
+``clients.go_live`` (SECURITY_AND_PERMISSIONS.md §4.4): the one ``uat -> live`` transition (``deployments.golive``).
+Dangerous, scope ``all``; every use needs a fresh step-up (purpose ``clients.go_live``) and the client's slug typed."""
 
 PERMISSIONS = [
     {"key": "clients.view", "label": "View clients and their contacts"},
@@ -28,6 +31,11 @@ PERMISSIONS = [
     {
         "key": "servers.set_host_key",
         "label": "Change a server's address or SSH host-key fingerprint after it leaves 'planned'",
+        "dangerous": True,
+    },
+    {
+        "key": "clients.go_live",
+        "label": "Move a client from UAT to Live (the go-live transition)",
         "dangerous": True,
     },
     {

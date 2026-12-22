@@ -414,7 +414,20 @@ the internal staging server, and the first client, which is a UAT client with de
 signed pair the panel verified (`release_not_signed`), the server's own `release_signature: verified` on the dry-run's
 preflight line (`server_release_unverified`) and rule 11 (`second_person` through
 `POST /api/deployments/<id>/approve/` with step-up `deploy.approve`, or an Owner alone with a reason:
-`single_holder`, `owner_bypass`, a critical alert). The `uat → live` transition below is not built, so nothing is live.
+`single_holder`, `owner_bypass`, a critical alert). A reconcile needs no new approval, so for a live client the
+deployment it re-runs must have had a live one: one that started while the client was UAT is refused
+(`reconcile_needs_live_deploy`) at the request, the confirmation, the run and in the ssh-worker.
+
+**As built, the transition** (`deployments.golive`, `POST /api/clients/<id>/go-live/`): `clients.go_live` (dangerous,
+scope `all`; `own` waits for a meaning of "own") with client and server readers, step-up `clients.go_live`, the client's
+slug typed, the UAT sign-off (its date and a note saying who signed and how). Checks: the client is active; no
+deployment of it is unfinished, `unknown` or `needs_human`; it has a server in service; on **every** such server the
+last run is `verified`, of the installed release, with a panel-verified signed `release.json`, and the server itself
+said it checked it (the gate); every such server has an ok off-site backup of the last 26 hours. The backup is a
+checklist item, not a hard block (owner, 2026-12-22): an Owner may override it with a written reason, which is kept on
+the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays. It
+writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. A guard test fails on any
+other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
@@ -832,7 +845,7 @@ with the scope `all` only (`own` waits for a meaning of "own" for deployments). 
 permission, a client reader and a server reader, a written reason and a step-up (`deploy.request`); confirming needs
 the same person, the client's slug typed and a step-up (`deploy.confirm`); a reconcile re-run needs a step-up
 (`deploy.reconcile`). A deploy to a `live` client follows decision 55 (§4.4, "As built"); it is refused
-(`live_gate_closed`) without the go-live record, which nothing writes yet. The
+(`live_gate_closed`) without the go-live record, which only the `uat → live` transition writes. The
 ssh-worker re-checks the person, the permission, every pre-check and that the session the person confirmed and asked
 for the run in is still live (not revoked, within its absolute and idle timeouts; `requester_session_ended`) before
 it connects. The per-deploy registry pull password exists only in the ssh-worker task's memory: never a task argument
@@ -864,8 +877,8 @@ step-up. `servers.manage` alone cannot change either field after `planned` (403 
 `servers.set_host_key` alone edits nothing else.
 
 The catalog v0's `clients.edit`/`create`/`archive`, `contacts.*` and `servers.decommission` are covered for now by
-`clients.manage` and `servers.manage` (decommissioning is a status change); `clients.go_live` (uat -> live) is not
-built: no endpoint writes `stage`. A client's contacts are personal data: they are shown with the client's permissions
+`clients.manage` and `servers.manage` (decommissioning is a status change); `clients.go_live` (uat -> live) is built
+since as the one writer of `stage = live` (§4.4, "As built, the transition"). A client's contacts are personal data: they are shown with the client's permissions
 and never written to the audit log, which keeps only ids and the names of changed fields.
 
 ### 6.2b As built in phase 2 PR 2b (releases: polling, record only)

@@ -60,6 +60,7 @@ STEP_UP_PURPOSES = {
     "features.deliver": "deliver a client's signed features file to its servers over SSH (PR 3h)",
     "features.mac_rotation": "move a client from the owner's Mac key to the panel's key (Owner; GAP 7)",
     "clients.suspend": "suspend or un-suspend a client (PR 3i)",
+    "clients.go_live": "move a client from UAT to Live, typing its slug",
     "env_backups.upload": "upload a client's sealed env recovery copy (R27)",
     "env_backups.download": "download a client's sealed env recovery copy (R27)",
     "deploy.request": "request a deployment of a release to a client's servers (PR 3f)",

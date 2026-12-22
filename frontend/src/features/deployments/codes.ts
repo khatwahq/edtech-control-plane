@@ -34,8 +34,21 @@ export const REFUSAL_TEXT: Record<string, string> = {
   approver_required: "Another person who can approve deployments must approve this; only an Owner may deploy alone.",
   approver_not_eligible: "The approver can no longer approve this deployment.",
   live_gate_closed:
-    "Live clients cannot be deployed to yet. The image-integrity gate (signed release files, P10, and PR 3j) is not in " +
-    "place, so every deployment to a live client is refused. Nothing is confirmed or run.",
+    "Live clients cannot be deployed to yet without a go-live record, and this one is marked live without the audited " +
+    "one. Nothing is confirmed or run.",
+  reconcile_needs_live_deploy:
+    "This deployment started before the client went live and had no live approval, so it cannot be re-run. Finish it " +
+    "by hand and request a new live deployment.",
+  // the go-live transition (UAT to Live)
+  already_live: "This client is already live.",
+  golive_client_not_active: "Only an active client can go live.",
+  golive_no_server: "The client has no server in service, so it cannot go live.",
+  golive_server_unproven:
+    "A server of this client has no verified deployment of its installed release with a signed release.json that the " +
+    "server itself checked. Deploy a signed release to it in UAT first.",
+  offsite_backup_missing:
+    "A server of this client has no successful off-site backup in the last 26 hours. An Owner may go live anyway with a " +
+    "written reason.",
   not_requester: "Only the person who requested this deployment may confirm it or start its run.",
   // the release
   release_not_available: "This release is withdrawn, under an integrity alert, a pre-release, or not a plain vX.Y.Z tag.",

@@ -331,7 +331,7 @@ def _confirm_window(row: Deployment) -> None:
 def _recheck(permissions: dict, row: Deployment, *, owner: bool = False) -> None:
     client, server = row.client, row.server
     if row.kind == Deployment.Kind.RECONCILE:
-        prechecks.check_reconcile(permissions, client, server, row.release)
+        prechecks.check_reconcile(permissions, client, server, row.release, original=row.reconciles)
     else:
         prechecks.check(permissions, client, server, row.release, job=row.job, deployment=row,
                         first_gated=row.first_gated_file, owner=owner)  # fmt: skip
@@ -490,7 +490,7 @@ def reconcile(actor, deployment: Deployment, *, request=None) -> Deployment:
         original = _lock(deployment.pk)
         if original is None or original.state not in (S.UNKNOWN, S.NEEDS_HUMAN):
             raise Conflict("Only an unknown or unclear deployment can be reconciled.", "wrong_state")
-        prechecks.check_reconcile(permissions, original.client, original.server, original.release)
+        prechecks.check_reconcile(permissions, original.client, original.server, original.release, original=original)
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE_RECONCILE)
         try:
