@@ -98,7 +98,7 @@ describe("the small pieces", () => {
       { label: "Follow-ups due", value: 5, subline: "2 overdue", tone: "danger" },
       { label: "Servers up", value: "7 / 7", subline: "All reporting", tone: "success" },
     ]} />);
-    expect(container.firstElementChild).toHaveClass("border-y", "border-line", "sm:grid-cols-4");
+    expect(container.firstElementChild).toHaveClass("border-y", "border-line", "sm:grid-cols-[repeat(4,minmax(0,1fr))]");
     expect(container.firstElementChild?.className).not.toMatch(/\bshadow|\brounded|\bbg-/);
     expect(screen.getByText("5").parentElement).toHaveClass("text-kpi", "font-semibold");
     expect(screen.getByText("2 overdue")).toHaveClass("text-danger", "text-meta");
