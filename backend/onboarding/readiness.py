@@ -13,7 +13,7 @@ The keys are the design's steps, not ``models.STEPS`` (the older 10-step list th
 
 from __future__ import annotations
 
-from django.db.models import Q
+from django.db.models import BigIntegerField, Case, F, Q, Sum, When
 from django.utils import timezone
 
 from finance.models import PAYMENT_READERS, READERS, Contract, Payment
@@ -32,7 +32,7 @@ def _not_checked() -> tuple[str, str]:
     return "not_checked", OFF
 
 
-def _client(row, held) -> tuple[str, str]:
+def _client(row, user, held) -> tuple[str, str]:
     # guard: unscoped-ok: existence only, for a client whose onboarding the caller may read
     contacts = ClientContact.objects.filter(client_id=row.client_id)
     if contacts.filter(~Q(email="") | ~Q(phone="")).exists():
@@ -40,22 +40,36 @@ def _client(row, held) -> tuple[str, str]:
     return "contact_missing", WARN
 
 
-def _contract(row, held) -> tuple[str, str]:
-    if not held.intersection(READERS):
+def _reader(held, readers):
+    """The finance read permission the caller holds, or None."""
+    return next((key for key in readers if key in held), None)
+
+
+def _contract(row, user, held) -> tuple[str, str]:
+    reader = _reader(held, READERS)
+    if reader is None:
         return "hidden", OFF
-    # guard: unscoped-ok: a finance reader was just checked (scope all); existence only
-    contracts = Contract.objects.filter(client_id=row.client_id)
+    contracts = Contract.objects.for_user(user, reader).filter(client_id=row.client_id)
     if contracts.filter(Q(ends_on__isnull=True) | Q(ends_on__gte=cairo_day(timezone.now()))).exists():
         return "contract_recorded", OK
     return ("contract_ended" if contracts.exists() else "contract_missing"), WARN
 
 
-def _payment(row, held) -> tuple[str, str]:
-    if not held.intersection(PAYMENT_READERS):
+def _payment(row, user, held) -> tuple[str, str]:
+    reader = _reader(held, PAYMENT_READERS)
+    if reader is None:
         return "hidden", OFF
-    # guard: unscoped-ok: a payment reader was just checked (scope all); existence only, never an amount
-    payments = Payment.objects.filter(client_id=row.client_id, kind=Payment.Kind.PAYMENT, reversed_by__isnull=True)
-    return ("payment_recorded", OK) if payments.exists() else ("payment_missing", WARN)
+    # reversed rows count for nothing; a refund takes money back. The net is per currency and never leaves here
+    standing = Payment.objects.for_user(user, reader).filter(
+        client_id=row.client_id, kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True
+    )
+    refunded = When(kind=Payment.Kind.REFUND, then=-F("amount_minor"))
+    signed = Case(refunded, default=F("amount_minor"), output_field=BigIntegerField())
+    nets = standing.order_by("currency").values("currency").annotate(net=Sum(signed))
+    if any(line["net"] > 0 for line in nets):
+        return "payment_recorded", OK
+    paid = standing.filter(kind=Payment.Kind.PAYMENT).exists()
+    return ("payment_refunded" if paid else "payment_missing"), WARN
 
 
 def _servers(row):
@@ -65,25 +79,25 @@ def _servers(row):
     )
 
 
-def _server(row, held) -> tuple[str, str]:
+def _server(row, user, held) -> tuple[str, str]:
     servers = _servers(row)
     if servers.exclude(address="").exists():
         return "server_recorded", OK
     return ("address_missing" if servers.exists() else "server_missing"), BLOCKED
 
 
-def _server_confirm(row, held) -> tuple[str, str]:
+def _server_confirm(row, user, held) -> tuple[str, str]:
     # the same server must have both
     if _servers(row).exclude(address="").exclude(ssh_host_key_fingerprint="").exists():
         return "host_key_recorded", OK
     return "host_key_missing", BLOCKED
 
 
-def _domain(row, held) -> tuple[str, str]:
+def _domain(row, user, held) -> tuple[str, str]:
     return ("domain_recorded", OK) if row.client.domain else ("domain_missing", BLOCKED)
 
 
-def _brand(row, held) -> tuple[str, str]:
+def _brand(row, user, held) -> tuple[str, str]:
     return ("brand_finished", OK) if row.brand_done_at else ("brand_unfinished", BLOCKED)
 
 
@@ -109,6 +123,6 @@ def checks_of(user, row: Onboarding) -> list[dict]:
     held = frozenset(rbac.effective_permissions(user))
     results = []
     for step, check in CHECKS:
-        code, status = check(row, held) if check else _not_checked()
+        code, status = check(row, user, held) if check else _not_checked()
         results.append({"step": step, "code": code, "status": status})
     return results

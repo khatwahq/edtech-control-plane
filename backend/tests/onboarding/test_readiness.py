@@ -49,17 +49,9 @@ def add_contract(client, user, number="C-1", ends_on=None):
 
 
 def add_payment(client, user, kind="payment", **fields):
-    return Payment.objects.create(
-        client=client,
-        kind=kind,
-        method="cash",
-        amount_minor=123456,
-        currency="EGP",
-        received_on=date(2020, 1, 1),
-        recorded_by=user,
-        recorded_at="2020-01-01T00:00:00Z",
-        **fields,
-    )
+    values = {"amount_minor": 123456, "currency": "EGP", "method": "cash", "received_on": date(2020, 1, 1)}
+    values |= {"recorded_by": user, "recorded_at": "2020-01-01T00:00:00Z", **fields}
+    return Payment.objects.create(client=client, kind=kind, **values)
 
 
 def test_an_empty_client(clock):
@@ -138,6 +130,35 @@ def test_records_that_do_not_count(clock):
     assert got["server"] == ("address_missing", "blocked")
     assert got["server_confirm"] == ("host_key_missing", "blocked")
     assert got["domain"] == ("domain_missing", "blocked")
+
+
+def test_a_refunded_payment_does_not_count(clock):
+    actor = sign_in(clock, "onboarder@example.test", {**ONBOARDER, "finance.view": "all"})
+    client = make_client()
+    draft = start(actor, client)
+    user = owner_of(draft)
+    add_payment(client, user)
+    refund = add_payment(client, user, "refund")
+    assert checks(actor, draft)["payment"] == ("payment_refunded", "warn")
+    add_payment(client, user, "reversal", reverses=refund, reason="not sent back")
+    assert checks(actor, draft)["payment"] == ("payment_recorded", "ok")
+
+
+@pytest.mark.parametrize(
+    ("refunded", "currency", "expected"),
+    [
+        (123455, "EGP", ("payment_recorded", "ok")),
+        (200000, "EGP", ("payment_refunded", "warn")),
+        (123456, "USD", ("payment_recorded", "ok")),
+    ],
+)
+def test_refunds_are_netted_within_one_currency(clock, refunded, currency, expected):
+    actor = sign_in(clock, "onboarder@example.test", {**ONBOARDER, "finance.view": "all"})
+    client = make_client()
+    draft = start(actor, client)
+    add_payment(client, owner_of(draft))
+    add_payment(client, owner_of(draft), "refund", amount_minor=refunded, currency=currency)
+    assert checks(actor, draft)["payment"] == expected
 
 
 @pytest.mark.parametrize(
