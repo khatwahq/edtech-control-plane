@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { DetailHeader } from "@/components/layout/PageHeader";
-import { brandEditors, businessReaders, clientFinanceReaders, serverReaders } from "@/components/layout/navigation";
+import { brandEditors, businessReaders, clientFinanceReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
@@ -19,6 +19,9 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { useGetClientQuery } from "../fleetApi";
 import { CLIENT_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
+import { ClientDeployments } from "@/features/deployments/ClientDeployments";
+import { ClientPackageSection } from "@/features/packages/ClientPackage";
+import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { Contacts } from "../Contacts";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
@@ -46,10 +49,14 @@ export function ClientHubPage() {
   const readsServers = serverReaders.some((key) => hasPermission(me, key));
   const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key));
   const readsBusiness = businessReaders.some((key) => hasPermission(me, key));
+  const managesPackages = hasPermission(me, "features.manage"); // the chosen package: record only, nothing delivered
+  const readsFeatureFiles = managesPackages || hasPermission(me, "features.sign"); // signing requests and signed files
+  const readsDeployments = deployReaders.some((key) => hasPermission(me, key));
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
 
   const wanted = params.get("tab");
-  const tab = wanted === "platform" && readsServers ? "platform" : wanted === "people" ? "people" : "overview";
+  const tab = (wanted === "platform" && readsServers) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
+    || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
 
   if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container my-5"><Spinner /></section>;
@@ -85,6 +92,8 @@ export function ClientHubPage() {
             <UnderlineTabsList aria-label={tx("Client sections")}>
               <UnderlineTab value="overview">{tx("Overview")}</UnderlineTab>
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
+              {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
+              {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="people">{tx("People")}</UnderlineTab>
               {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
               {editsBrand && <Link className={TAB_LINK} to={clientBrandPath(client.id)}>{tx("Brand & look")}</Link>}
@@ -95,6 +104,12 @@ export function ClientHubPage() {
       />
       <div className="mt-6">
         {tab === "platform" ? <PlatformTab client={client} />
+          : tab === "features" ? (
+            <div className="flex max-w-3xl flex-col gap-6">
+              {managesPackages && <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />}
+              <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
+            </div>
+          ) : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
           : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : <OverviewTab client={client} readsServers={readsServers} />}
       </div>
