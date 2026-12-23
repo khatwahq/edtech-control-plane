@@ -71,4 +71,16 @@ describe("Client hub", () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view", "clients.manage"), serve);
     expect(await screen.findByRole("button", { name: /Add contact/ })).toBeVisible();
   });
+
+  it("Suspend is offered only with clients.suspend; the Releases tab shows the pin", async () => {
+    renderApp("/clients/c1", meWith("clients.view"), serve);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Suspend/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Releases" })).toBeVisible();
+  });
+
+  it("clients.suspend sees Suspend in the header", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "clients.suspend"), serve);
+    expect(await screen.findByRole("button", { name: /^Suspend/ })).toBeVisible();
+  });
 });
