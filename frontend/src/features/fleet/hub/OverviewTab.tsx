@@ -5,6 +5,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useAuditEventsQuery } from "@/features/audit/auditApi";
 import { RelativeTime } from "@/components/ui/when";
+import { formatInstantDay } from "@/lib/datetime";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
@@ -80,7 +81,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
             <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : na}</Row>
             <Row label={tx("Support")}><span className="text-[13px] text-t2">{labelOf(POLICY_LABELS, client.support_policy)}</span></Row>
             <Row label={tx("Support until")}><span className="text-[13px] text-t2"><Day value={client.support_until} /></span></Row>
-            <Row label={tx("Client since")}><span className="text-[12.5px] text-t3"><Day value={client.created_at} /></span></Row>
+            <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDay(client.created_at)}</span></Row>
           </div>
         </Card>
         <Card title={tx("People")}>
