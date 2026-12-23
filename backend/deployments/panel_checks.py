@@ -28,6 +28,7 @@ BLOCKED = "blocked"
 WARN = "warn"
 OFF = "off"
 
+SYNC_OK = "ok"  # ProviderSync.outcome of a read that worked (monitoring.provider_sync), not a check status
 # the worker reads Contabo every 15 minutes; older than this means reads stopped
 CONTABO_FRESH = timedelta(hours=1)
 
@@ -38,7 +39,7 @@ def _prepare_address() -> tuple[str, str]:
 
 
 def _prepare_release() -> tuple[str, str]:
-    return ("release_available", OK) if provisioning.usable_releases() else ("no_usable_release", BLOCKED)
+    return ("release_available", OK) if provisioning.has_usable_release() else ("no_usable_release", BLOCKED)
 
 
 def _recovery_key() -> tuple[str, str]:
@@ -64,7 +65,7 @@ def _contabo() -> tuple[str, str]:
         return "contabo_never_read", WARN
     if state.outcome == "not_configured":
         return "not_configured", OFF
-    if state.outcome != OK:
+    if state.outcome != SYNC_OK:
         return "contabo_read_failed", WARN
     if state.succeeded_at is None or timezone.now() - state.succeeded_at > CONTABO_FRESH:
         return "contabo_read_old", WARN
