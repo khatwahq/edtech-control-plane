@@ -92,6 +92,18 @@ main() {
             ;;
         *) finish 2 "FAILED: PANEL_MODE in $deploy_dir/.env must be empty, standalone or proxy" ;;
     esac
+    # Panel self-update (decision 53): only "true" adds the worker's request folders.
+    rc=0
+    env_read "$deploy_dir/.env" PANEL_SELF_UPDATE || rc=$?
+    [ "$rc" -ne 2 ] || finish 2 "FAILED: PANEL_SELF_UPDATE in $deploy_dir/.env $ENV_PROBLEM"
+    case "$ENV_VALUE" in
+        "" | false) ;;
+        true)
+            [ -f "$deploy_dir/compose.selfupdate.yml" ] || finish 2 "FAILED: $deploy_dir/compose.selfupdate.yml not found"
+            compose_files+=(-f "$deploy_dir/compose.selfupdate.yml")
+            ;;
+        *) finish 2 "FAILED: PANEL_SELF_UPDATE in $deploy_dir/.env must be empty, false or true" ;;
+    esac
     compose() { docker compose "${compose_files[@]}" "$@"; }
 
     # Tracked files only: deploy/.env and the lock file are ignored by git.

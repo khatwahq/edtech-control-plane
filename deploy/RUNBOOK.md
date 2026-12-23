@@ -709,6 +709,16 @@ all services `Up` and healthy as in step 11. `UPDATE STOPPED` means the same as 
 `git checkout --detach <previous commit>`, then the build and `up -d` lines of the fallback. Do not run `migrate`
 backwards without asking: a migration that changed data may need the backup (RESTORE.md).
 
+## 18a. Panel self-update (off; decision 53)
+
+Leave it off until the owner says otherwise. To switch it on, in this order: `deploy/host/install-cp-update.sh` (once,
+after the server's owner agrees), then `PANEL_SELF_UPDATE=true` in `deploy/.env`, then `update.sh`. A hand-run
+`docker compose ... up -d` must then add `-f deploy/compose.selfupdate.yml` last, or the worker loses the folders and
+checks end `spool_failed`. To switch off: empty the line and run `up -d` without that file. design/panel-self-update.md.
+
+The panel's requests are refused unless the commit is signed (design/panel-release-signing.md). Root running
+`update.sh` by hand skips that check: this is the deliberate break-glass path.
+
 ## 18b. The GHCR mirror (copying a release's images into the panel's registry)
 
 > Shared server: add `-f deploy/compose.proxy.yml` after `-f deploy/compose.prod.yml` in every command of this step.

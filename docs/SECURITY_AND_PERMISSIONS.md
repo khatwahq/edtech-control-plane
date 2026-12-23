@@ -1818,6 +1818,24 @@ either needs a real approver or deploys as `single_holder`, which sends a Telegr
 approver ineligible (removing their `deploy.approve`, deactivating them, or re-granting their role so that they become linked),
 alerts all Owners at once and bars the actor from deploying alone for 30 days (rule 11, approver-removal bar).
 
+### 6.2zg Panel self-update (decision 53; `selfupdate/`; off by default, `PANEL_SELF_UPDATE`)
+
+| action | who | checks |
+|---|---|---|
+| see checks, requests and logs (`GET /api/panel-update/...`) | Owners | Owner role; no permission grants it |
+| check what an update would do | Owners | switch on; a full commit hash; one open check |
+| ask for an update | Owners | step-up `panel.update_request`; a passed check under 1 h old; no missing setting; one open update |
+| approve | another Owner, never the requester | step-up `panel.update_approve`; names the commit; within 24 h |
+| update alone | an Owner, with a written reason | as asking; critical alert, every Owner told |
+| cancel | any Owner, before the worker takes it | step-up `panel.update_cancel` (also with the switch off) |
+
+- Only the default worker reads or writes the host's folders (uid 10871, `deploy/compose.selfupdate.yml`;
+  import-linter keeps web's code from `selfupdate.spool`). It re-reads the approval, the Owners and their sessions
+  before writing a `run` line, at least 2 minutes after the approval.
+- **Not a boundary against a compromised panel**: whoever runs code in `web` can write rows the worker then hands over.
+  The host's own checks are (design/panel-self-update.md §5).
+- No new outbound destination (decision 18).
+
 ## 7. Audit log
 
 - **Recorded (the target, filled app by app; phase 1 below)**: every API write; every denied request on a protected endpoint; logins, logouts, TOTP and recovery

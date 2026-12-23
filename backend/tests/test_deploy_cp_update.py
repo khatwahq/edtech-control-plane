@@ -1,5 +1,7 @@
 """deploy/host (the self-update dispatcher, decision 53). The real dispatcher runs with bash against a throwaway
 checkout: real git (a local "origin" folder, so nothing reaches a network), a stub update.sh, and fake flock and logger.
+Every commit on the fake origin is signed with a throwaway release key made per test (real ssh-keygen); the refusals of
+an unsigned or wrongly signed one are in test_deploy_cp_update_signed.py.
 The fixed paths at the top of the script are rewritten in a copy, so the script itself has no test switch."""
 
 from __future__ import annotations
@@ -20,10 +22,12 @@ INSTALLER = HOST / "install-cp-update.sh"
 BASH = shutil.which("bash")
 
 pytestmark = pytest.mark.skipif(
-    BASH is None or shutil.which("git") is None, reason="bash and git are needed to run the dispatcher"
+    BASH is None or shutil.which("git") is None or shutil.which("ssh-keygen") is None,
+    reason="bash, git and ssh-keygen are needed to run the dispatcher",
 )
 
 REQUEST_ID = "1" * 32
+NAMESPACE = "edtech-panel-release-v1"
 # the stub records how it was called; FAKE output comes from a file beside the checkout
 UPDATE_STUB = """#!/bin/sh
 echo "args: $*" >> {calls}
@@ -36,6 +40,27 @@ exit "$(cat {rc} 2>/dev/null || echo 0)"
 def executable(path: Path, body: str) -> None:
     path.write_text(body)
     path.chmod(0o755)
+
+
+def throwaway_key(path: Path) -> Path:
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", str(path)], check=True)
+    return path
+
+
+def pin_line(key: Path) -> str:
+    kind, encoded = key.with_name(f"{key.name}.pub").read_text().split()[:2]
+    return f'edtech-panel-release namespaces="{NAMESPACE}" {kind} {encoded}\n'
+
+
+def ssh_sign(key: Path, message: bytes, namespace: str = NAMESPACE) -> bytes:
+    done = subprocess.run(
+        ["ssh-keygen", "-Y", "sign", "-f", str(key), "-n", namespace], input=message, capture_output=True, check=True
+    )
+    return done.stdout
+
+
+def release_message(commit: str) -> bytes:
+    return f"{NAMESPACE}\ncommit {commit}\n".encode()
 
 
 def rewrite(source: Path, target: Path, values: dict[str, str]) -> None:
@@ -74,6 +99,11 @@ class Host:
         executable(bin_dir / "flock", "#!/bin/sh\nexit 0\n")
         executable(bin_dir / "logger", f'#!/bin/sh\necho "$*" >> {self.syslog}\n')
 
+        self.key = throwaway_key(root / "release_key")
+        self.pin = root / "etc" / "release_signers"
+        self.pin.parent.mkdir()
+        self.pin.write_text(pin_line(self.key))
+
         self.git(self.upstream, "init", "-q", "-b", "main")
         stub = UPDATE_STUB.format(calls=self.calls, output=self.fake_output, rc=self.fake_rc)
         (self.upstream / "deploy" / "scripts").mkdir(parents=True)
@@ -93,6 +123,7 @@ class Host:
                 "/opt/control-plane": str(self.repo),
                 "/var/lib/cp-update": str(self.base),
                 "/var/log/cp-update": str(self.logs),
+                "/etc/cp-update": str(self.pin.parent),
                 "SAFE_PATH=/usr/sbin": f"SAFE_PATH={bin_dir}:/usr/sbin",
                 "OWNER_UID=0": f"OWNER_UID={os.getuid()}",
             },
@@ -116,7 +147,19 @@ class Host:
             self.write(name, text)
         self.git(self.upstream, "add", "-A")
         self.git(self.upstream, "commit", "-q", "--allow-empty", "-m", message)
-        return self.git(self.upstream, "rev-parse", "HEAD")
+        return self.signed_head()
+
+    def signed_head(self) -> str:
+        commit = self.git(self.upstream, "rev-parse", "HEAD")
+        self.publish_signature(commit, ssh_sign(self.key, release_message(commit)))
+        return commit
+
+    def publish_signature(self, commit: str, signature: bytes) -> None:
+        """What the owner pushes: a tag on the blob, named after the commit."""
+        path = self.root / "signature"
+        path.write_bytes(signature)
+        blob = self.git(self.upstream, "hash-object", "-w", "--no-filters", str(path))
+        self.git(self.upstream, "update-ref", f"refs/tags/panel-release/{commit}", blob)
 
     def merge(self, branch_files: dict[str, str], subject: str, title: str) -> tuple[str, str]:
         """A pull request merged the way GitHub does it: (the branch's own commit, the merge commit on main)."""
@@ -125,7 +168,7 @@ class Host:
         self.git(self.upstream, "checkout", "-q", "main")
         self.git(self.upstream, "merge", "-q", "--no-ff", "feature", "-m", subject, "-m", title)
         self.git(self.upstream, "branch", "-q", "-D", "feature")
-        return inner, self.git(self.upstream, "rev-parse", "HEAD")
+        return inner, self.signed_head()
 
     def preview(self, to: str, request_id: str = REQUEST_ID) -> str:
         return f"v1 {request_id} preview {to}\n"
@@ -480,11 +523,34 @@ def test_every_removal_names_a_fixed_path():
             assert all(t.strip('"').startswith(("/var/lib/cp-update/", "/var/log/cp-update/")) for t in targets), line
 
 
-def test_no_service_mounts_the_request_folders_or_runs_as_the_reserved_uid():
-    """OFF: until a later change wires the worker (and only it), no container can reach the dispatcher."""
+def test_only_the_opt_in_file_mounts_the_request_folders_and_only_into_the_worker():
+    """OFF: the stack's own files give no container the folders or the reserved uid. deploy/compose.selfupdate.yml,
+    used only with PANEL_SELF_UPDATE=true, gives them to the default worker alone, the answers read only."""
     for compose in (REPO / "deploy").glob("compose*.yml"):
         text = compose.read_text()
+        if compose.name == "compose.selfupdate.yml":
+            continue
         assert "cp-update" not in text and "10871" not in text and "cpworker" not in text, compose.name
+    lines = [
+        line.rstrip()
+        for line in (REPO / "deploy" / "compose.selfupdate.yml").read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert lines == [
+        "services:",
+        "  worker:",
+        '    user: "10871:10871"',
+        "    volumes:",
+        "      - type: bind",
+        "        source: /var/lib/cp-update/inbox",
+        "        target: /var/lib/cp-update/inbox",
+        "        bind: {create_host_path: false}",
+        "      - type: bind",
+        "        source: /var/lib/cp-update/outbox",
+        "        target: /var/lib/cp-update/outbox",
+        "        read_only: true",
+        "        bind: {create_host_path: false}",
+    ]
 
 
 def test_the_reserved_uid_is_the_same_in_the_image_and_the_installer():
@@ -520,6 +586,7 @@ def installer(tmp_path):
             "/etc/systemd/system": str(tmp_path / "units"),
             "/var/lib/cp-update": str(tmp_path / "state"),
             "/var/log/cp-update": str(tmp_path / "log"),
+            "/etc/cp-update": str(tmp_path / "pin"),
             "/etc/docker/daemon.json": str(daemon),
             "OWNER_UID=0": f"OWNER_UID={os.getuid()}",
         },
@@ -550,6 +617,9 @@ def test_the_installer_places_the_files_and_the_folders(installer):
     assert modes == {"inbox": 0o700, "taken": 0o700, "outbox": 0o755}
     assert f"chown 10871:10871 {root / 'state' / 'inbox'}" in calls
     assert "systemctl enable --now cp-update.path" in calls
+    # the folder for the release key, without a key: the owner writes it, never the checkout
+    assert (root / "pin").stat().st_mode & 0o777 == 0o755 and list((root / "pin").iterdir()) == []
+    assert "unsigned_release" in done.stdout
     assert len(re.findall(r"^[0-9a-f]{64}  ", done.stdout, re.M)) == 3
 
 

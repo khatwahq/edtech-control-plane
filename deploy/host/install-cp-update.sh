@@ -11,6 +11,7 @@ readonly LIB_DIR=/usr/local/lib/cp-update
 readonly UNIT_DIR=/etc/systemd/system
 readonly BASE=/var/lib/cp-update
 readonly LOG_DIR=/var/log/cp-update
+readonly PIN_DIR=/etc/cp-update
 readonly DOCKER_CONFIG=/etc/docker/daemon.json
 readonly OWNER_UID=0
 # The uid and gid of the image's "cpworker" user (backend/Dockerfile): the only account that may write requests.
@@ -20,7 +21,7 @@ fail() { echo "install-cp-update: $*" >&2; exit 1; }
 
 [ "$#" -eq 0 ] || fail "takes no argument"
 [ "$(id -u)" = "$OWNER_UID" ] || fail "run it as root"
-for tool in systemctl getent git flock stat find; do
+for tool in systemctl getent git flock stat find ssh-keygen; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"
 done
 
@@ -47,6 +48,8 @@ install -m 0644 "$source_dir/cp-update.service" "$UNIT_DIR/cp-update.service"
 install -d -m 0755 "$BASE" "$BASE/outbox"
 install -d -m 0700 "$BASE/inbox" "$BASE/taken" "$LOG_DIR"
 chown "$WORKER_UID:$WORKER_UID" "$BASE/inbox"
+# The owner writes the release public key here by hand (docs/design/panel-release-signing.md); never from the checkout.
+install -d -m 0755 "$PIN_DIR"
 
 systemctl daemon-reload
 systemctl enable --now cp-update.path
@@ -55,3 +58,5 @@ echo "Installed. sha256 of the installed files (the panel shows the dispatcher's
 for file in "$LIB_DIR/cp-update-dispatch" "$UNIT_DIR/cp-update.path" "$UNIT_DIR/cp-update.service"; do
     { sha256sum -- "$file" 2>/dev/null || shasum -a 256 -- "$file"; }
 done
+[ -s "$PIN_DIR/release_signers" ] \
+    || echo "NOTE: $PIN_DIR/release_signers is absent: every request is refused (unsigned_release) until you write it."

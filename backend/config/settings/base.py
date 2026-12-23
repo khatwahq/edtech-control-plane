@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "finance",
     "envbackup",
     "cloudflare",
+    "selfupdate",
 ]
 
 MIDDLEWARE = [
@@ -121,6 +122,11 @@ ONBOARDING_BRAND_REQUEST = False
 CLIENT_BRAND_EDIT = env_bool("CLIENT_BRAND_EDIT", default=False)
 # How long a brand edit waits for the guard and the platform's checks before it stops and waits for a person.
 CLIENT_BRAND_EDIT_WAIT_MINUTES = env_int("CLIENT_BRAND_EDIT_WAIT_MINUTES", 60)
+# Panel self-update, the panel's side (R1, decision 53; backend/selfupdate). OFF unless true, and only after the owner's
+# OK: then Owners can check for, ask for and approve an update, and the default worker (never web) uses the host's
+# request folders, which deploy/compose.selfupdate.yml mounts into it.
+PANEL_SELF_UPDATE = env_bool("PANEL_SELF_UPDATE", default=False)
+PANEL_SELF_UPDATE_DIR = "/var/lib/cp-update"
 # Cloudflare for client domains (decision 50; backend/cloudflare). OFF unless the account id and the panel host's own
 # public addresses are set. The API token (CLOUDFLARE_API_TOKEN) is read by cloudflare.api from the default worker's
 # environment only, never a Django setting.
@@ -310,6 +316,9 @@ CELERY_TASK_TIME_LIMIT = env_int("CELERY_TASK_TIME_LIMIT", 30 * 60)
 CELERY_BEAT_SCHEDULE_FILENAME = str(Path(tempfile.gettempdir()) / "celerybeat-schedule")
 # beat (ARCHITECTURE.md §1): small idempotent sweeps; each claims its rows with a conditional update.
 CELERY_BEAT_SCHEDULE = {
+    # panel self-update (decision 53), on the default worker: hands approved requests to the host and reads its
+    # answers. Does nothing while PANEL_SELF_UPDATE is off.
+    "selfupdate-tick": {"task": "selfupdate.tasks.tick", "schedule": 20, "options": {"expires": 18}},
     # the sealed env backup vault (R27): opens or closes each copy's "restore drill overdue" alert
     "envbackup-drill-check": {"task": "envbackup.tasks.check_drills", "schedule": crontab(hour=6, minute=0)},
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},

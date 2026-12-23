@@ -6,9 +6,12 @@
 # The whole interface is one line of at most 128 bytes per file:
 #     v1 <32 hex id> preview <40 hex to>
 #     v1 <32 hex id> run <40 hex from> <40 hex to>
+# A commit is taken only with the owner's signature of exactly that commit (else unsigned_release), checked here against
+# the public key pinned in /etc/cp-update/release_signers: docs/design/panel-release-signing.md.
 # THIS VERSION DOES PREVIEW ONLY: a valid `run` line goes through the same checks and is then refused (not_supported).
 # Nothing here checks out, builds, migrates or restarts anything. What a preview changes on the host: the checkout's
-# remote-tracking refs and objects (git fetch), update.sh's lock file, and files under the outbox and the log folder.
+# remote-tracking refs, panel-release tags and objects (git fetch), update.sh's lock file, and files under the outbox
+# and the log folder.
 #
 # Everything in the inbox is hostile input (a compromised panel). It takes no argument and reads no environment variable.
 set -uo pipefail
@@ -31,6 +34,12 @@ readonly KEEP_RESULTS=50
 readonly KEEP_LOGS=200
 readonly MAX_LIST=100
 readonly UPDATE_SH=$REPO/deploy/scripts/update.sh
+# The release signature. The namespace and identity differ from a client release's (edtech-release-v1), although the
+# key is the same: neither signature verifies as the other.
+readonly SIGNERS=/etc/cp-update/release_signers
+readonly RELEASE_IDENTITY=edtech-panel-release
+readonly RELEASE_NAMESPACE=edtech-panel-release-v1
+readonly MAX_SIGNATURE=16384
 
 export PATH="$SAFE_PATH" LC_ALL=C
 
@@ -178,6 +187,38 @@ checkout_is_safe() {
     [ -z "$bad" ]
 }
 
+# The pinned release key: root's own file in root's own folder, holding that one line and nothing else (no second key,
+# no certificate authority, no other namespace). The checkout and the request have no say in it.
+pin_is_usable() {
+    local dir=${SIGNERS%/*} bad pin re
+    [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$SIGNERS" ] && [ ! -L "$SIGNERS" ] || return 1
+    bad="$(find "$dir" "$SIGNERS" -maxdepth 0 \( ! -uid "$OWNER_UID" -o -perm -020 -o -perm -002 \) -print)" || return 1
+    [ -z "$bad" ] || return 1
+    re='^edtech-panel-release namespaces="edtech-panel-release-v1" ssh-ed25519 [A-Za-z0-9+/]{68}$'
+    pin="$(cat -- "$SIGNERS")" || return 1
+    [[ "$pin" =~ $re ]]
+}
+
+# True only when origin holds, at refs/tags/panel-release/<to>, a signature by the pinned key over the two lines below.
+# The message is built here from the requested commit, so a signature of another commit never fits. The blob is data:
+# nothing from the requested commit is read or run for this. A tag that is gone from origin fails the fetch, so a copy
+# fetched earlier is never used.
+release_is_signed() {
+    local ref="refs/tags/panel-release/$REQ_TO" kind size rc=0
+    pin_is_usable || { note "no usable release key in $SIGNERS"; return 1; }
+    safe_git fetch --quiet --no-tags --no-recurse-submodules origin "+$ref:$ref" >&2 || return 1
+    kind="$(safe_git cat-file -t "$ref")" || return 1
+    [ "$kind" = blob ] || return 1
+    size="$(safe_git cat-file -s "$ref")" || return 1
+    [ "$size" -le "$MAX_SIGNATURE" ] || return 1
+    safe_git cat-file blob "$ref" >"$TAKEN/signature" || { rm -f -- /var/lib/cp-update/taken/signature; return 1; }
+    printf '%s\ncommit %s\n' "$RELEASE_NAMESPACE" "$REQ_TO" \
+        | env -i PATH="$SAFE_PATH" LC_ALL=C ssh-keygen -Y verify -f "$SIGNERS" -I "$RELEASE_IDENTITY" \
+            -n "$RELEASE_NAMESPACE" -s "$TAKEN/signature" >/dev/null 2>&1 || rc=1
+    rm -f -- /var/lib/cp-update/taken/signature
+    return "$rc"
+}
+
 # Sets HEAD_COMMIT and MAIN_COMMIT; returns 1 with REFUSAL set when the request may not go on.
 check_request() {
     local chain dirty
@@ -196,6 +237,7 @@ check_request() {
     if [ "$REQ_MODE" = run ] && [ "$HEAD_COMMIT" != "$REQ_FROM" ]; then REFUSAL=stale_request; return 1; fi
     dirty="$(safe_git status --porcelain --untracked-files=no)" || { REFUSAL=unsafe_checkout; return 1; }
     [ -z "$dirty" ] || { REFUSAL=dirty_tree; return 1; }
+    release_is_signed || { REFUSAL=unsigned_release; return 1; }
 }
 
 # --- what a preview reports ---------------------------------------------------------------------------------------
