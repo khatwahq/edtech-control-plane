@@ -28,6 +28,14 @@ WARN = "warn"
 OFF = "off"
 
 
+# step -> check(user, client_id), for a step that another app answers (onboarding may not import deployments)
+_REGISTERED: dict = {}
+
+
+def register(step: str, check) -> None:
+    _REGISTERED[step] = check
+
+
 def _not_checked() -> tuple[str, str]:
     return "not_checked", OFF
 
@@ -101,7 +109,7 @@ def _brand(row, user, held) -> tuple[str, str]:
     return ("brand_finished", OK) if row.brand_done_at else ("brand_unfinished", BLOCKED)
 
 
-# the design's 12 steps, in order (panel-v2 handoff §14.1); None = no database record answers this step yet
+# the design's 12 steps, in order (panel-v2 handoff §14.1); None = answered by a registered check, else not checked yet
 CHECKS = (
     ("client", _client),
     ("contract", _contract),
@@ -123,6 +131,11 @@ def checks_of(user, row: Onboarding) -> list[dict]:
     held = frozenset(rbac.effective_permissions(user))
     results = []
     for step, check in CHECKS:
-        code, status = check(row, user, held) if check else _not_checked()
+        if check:
+            code, status = check(row, user, held)
+        elif step in _REGISTERED:
+            code, status = _REGISTERED[step](user, row.client_id)
+        else:
+            code, status = _not_checked()
         results.append({"step": step, "code": code, "status": status})
     return results

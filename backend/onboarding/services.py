@@ -28,6 +28,7 @@ from rbac import services as rbac
 from . import brand_form, brand_rules
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, ProblemsFound, StaleVersion, VersionRequired
 from .models import LIVE_STEPS, STEPS, AssetRole, Onboarding, OnboardingAsset
+from .readiness import register as register_check  # noqa: F401  (for the apps that answer a wizard step)
 
 KEY = "clients.onboard"  # every route of the wizard, and the Today section, needs it at the ``all`` scope
 
