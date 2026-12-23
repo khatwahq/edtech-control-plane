@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from cloudflare import dns
 from cloudflare.api import Cloudflare
-from cloudflare.models import DomainRecord, DomainSetup
+from cloudflare.models import DomainSetup
 from deployments import provisioning, services
 from deployments.models import DeployJob, Deployment
 from monitoring.models import ProviderInstance, ProviderSync
@@ -51,14 +51,11 @@ def test_no_outside_call_and_no_value(boss, world, monkeypatch, settings):  # no
     draft = start(boss, world.client)  # before the patches: only the reads are on trial
 
     zone_id = "c" * 32
-    setup = DomainSetup.objects.create(  # guard: unscoped-ok: test
-        client=world.client, domain=world.client.domain, zone_id=zone_id, zone_status="active", zone_checked_at=now
-    )
-    for name in dns.NAMES:
-        DomainRecord.objects.create(  # guard: unscoped-ok: test
-            setup=setup, record_id=f"r-{name}", name=dns.fqdn(name, setup.domain), type="A",
-            content=world.server.address,
-        )  # fmt: skip
+    record = [{"type": "A", "content": world.server.address, "proxied": False}]
+    DomainSetup.objects.create(  # guard: unscoped-ok: test
+        client=world.client, domain=world.client.domain, zone_id=zone_id, zone_status="active",
+        records_checked_at=now, observed=dict.fromkeys(dns.NAMES, record),
+    )  # fmt: skip
     forbid_outside_calls(monkeypatch)
 
     answers = [

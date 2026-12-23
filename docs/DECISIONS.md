@@ -302,7 +302,8 @@ own list; that number is given in brackets. References in the code and docs use 
     directives. Permission `clients.domain.manage` (dangerous, no role default); every write takes a step-up. The API
     host is proxied only when asked: Cloudflare caps a request body at 100 MB on the Free and Pro plans and lecture
     videos are uploaded through the API in one request. Off unless `CLOUDFLARE_ACCOUNT_ID` and
-    `CLOUDFLARE_PANEL_ADDRESSES` are set.
+    `CLOUDFLARE_PANEL_ADDRESSES` are set. Once a day the worker re-reads each active zone and its four names (GET
+    only, the same token and permissions); "check" reads them on request. The wizard's domain step uses that reading.
 51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
     backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
     (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the

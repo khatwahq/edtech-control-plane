@@ -56,6 +56,10 @@ class DomainSetup(BaseModel):
     error = models.CharField(max_length=40, blank=True, default="")  # a fixed code, never a response body
     error_numbers = models.JSONField(default=list, blank=True)  # Cloudflare's numeric error codes only
     plan = models.JSONField(default=list, blank=True)  # the last DNS plan, for the person to read and confirm
+    # what Cloudflare last answered for the four names: {name: [{"type", "content", "proxied"}]}, address records only
+    observed = models.JSONField(default=dict, blank=True)
+    records_checked_at = models.DateTimeField(null=True, blank=True)  # when ``observed`` was read; null: not current
+    records_tried_at = models.DateTimeField(null=True, blank=True)  # the daily refresh's last attempt
 
     # the Owner's statement that this server's host nginx has the Cloudflare real-IP file (see gate.py)
     real_ip_server = models.ForeignKey(Server, on_delete=models.PROTECT, null=True, blank=True, related_name="+")

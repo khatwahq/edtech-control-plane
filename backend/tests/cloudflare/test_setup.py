@@ -407,3 +407,52 @@ def test_the_address_must_be_public():
     assert gate.panel_networks() == []  # unset: the feature is off
     server = Server(address="10.0.0.5")
     assert gate.address_of(server) is None
+
+
+def observed_names(row):
+    return {name: [r["content"] for r in records] for name, records in row.observed.items()}
+
+
+def the_row(site):
+    return DomainSetup.objects.get(client=site.client)  # guard: unscoped-ok: test
+
+
+def test_check_and_a_write_read_the_records_back(site):
+    site.do("zone")
+    site.cf.activate(DOMAIN)
+    site.do("check")
+    assert observed_names(the_row(site)) == {"@": [], "www": [], "dashboard": [], "api": []}
+    site.do("records")
+    row = the_row(site)
+    assert row.records_checked_at is not None
+    assert observed_names(row)["api"] == [ADDRESS] and observed_names(row)["www"] == [DOMAIN]
+
+
+def test_the_tick_reads_an_active_zone_once_a_day_with_reads_only(site):
+    site.do("zone")
+    site.cf.activate(DOMAIN)
+    site.cf.add_record(DOMAIN, "A", f"api.{DOMAIN}", ADDRESS)
+    site.cf.writes.clear()
+    services.tick(site.cf)
+    row = the_row(site)
+    assert row.zone_status == "active" and observed_names(row)["api"] == [ADDRESS]
+    site.cf.dns[row.zone_id][0]["content"] = "203.0.113.77"  # changed at Cloudflare
+    services.tick(site.cf)
+    assert observed_names(the_row(site))["api"] == [ADDRESS]  # not due yet
+    old = timezone.now() - timedelta(hours=24)
+    DomainSetup.objects.update(records_checked_at=old, records_tried_at=old)  # guard: unscoped-ok: test
+    services.tick(site.cf)
+    assert observed_names(the_row(site))["api"] == ["203.0.113.77"]
+    assert site.cf.writes == []
+
+
+def test_a_failed_refresh_keeps_the_old_reading_and_waits(site):
+    site.do("zone")
+    site.cf.activate(DOMAIN)
+    services.tick(site.cf)
+    old = timezone.now() - timedelta(hours=24)
+    DomainSetup.objects.update(records_checked_at=old, records_tried_at=old)  # guard: unscoped-ok: test
+    site.cf.fail["records"] = "unreachable"
+    services.tick(site.cf)
+    row = the_row(site)
+    assert row.records_checked_at == old and row.records_tried_at > old
