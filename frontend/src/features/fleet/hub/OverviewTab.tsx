@@ -7,10 +7,12 @@ import { useAuditEventsQuery } from "@/features/audit/auditApi";
 import { RelativeTime } from "@/components/ui/when";
 import { formatInstantDay } from "@/lib/datetime";
 import { Mono } from "@/pages/designV2/Board";
+import { useT } from "@/i18n";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type ClientDetail, useGetServersQuery } from "../fleetApi";
 import { POLICY_LABELS, STAGE_LABELS, labelOf } from "../labels";
+import { activityText } from "./activityText";
 import { Card, NotAvailable, Row, Stat, TextLink } from "./parts";
 
 const NO_FILTER = { status: "", provider: "", assigned: "", search: "", archived: "" };
@@ -18,6 +20,7 @@ const NO_FILTER = { status: "", provider: "", assigned: "", search: "", archived
 /** The Overview tab: what exists today. Balance, students, support and the setup step are not in the API yet. */
 export function OverviewTab({ client, readsServers }: { client: ClientDetail; readsServers: boolean }) {
   const tx = useBoardText();
+  const { language } = useT();
   const me = useMe();
   const readsAudit = auditReaders.some((key) => hasPermission(me, key));
   const servers = useGetServersQuery({ ...NO_FILTER, client: client.id, page: 1, page_size: 50 }, { skip: !readsServers });
@@ -66,7 +69,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
                 {events.map((event, index) => (
                   <div key={event.seq} className={`flex min-h-[38px] items-center gap-3.5 ${index ? "border-t border-line" : ""}`}>
                     <span className="w-24 flex-none text-[11.5px] text-t3"><RelativeTime value={event.created_at} now={new Date()} /></span>
-                    <span className="min-w-0 truncate text-[13px] text-t2">{event.action}</span>
+                    <span className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language)}</span>
                   </div>
                 ))}
               </div>
