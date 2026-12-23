@@ -11,6 +11,7 @@ from datetime import timedelta
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F, Q
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -34,6 +35,8 @@ STUCK = timedelta(minutes=10)
 SOFT_LIMIT = timedelta(minutes=8)
 HARD_LIMIT = timedelta(minutes=9)
 ACTIVE = "active"
+REFRESH_AFTER = timedelta(hours=23)  # under the wizard's day, so a healthy zone never reads as stale
+REFRESH_RETRY = timedelta(hours=1)
 A, S = DomainSetup.Action, DomainSetup.ActionState
 
 UPLOAD_WARNING = (
@@ -174,7 +177,7 @@ def run(pk, api_factory=Cloudflare) -> None:
         return
     # guard: unscoped-ok: the row just claimed
     row = DomainSetup.objects.select_related("client", "requested_by").get(pk=pk)
-    steps = {A.ZONE: _zone, A.CHECK: _check, A.RECORDS: _records, A.PROXY: _proxy, A.UNPROXY: _unproxy}
+    steps = {A.ZONE: _zone, A.CHECK: _check_step, A.RECORDS: _records, A.PROXY: _proxy, A.UNPROXY: _unproxy}
     try:
         if domain_of(row.client) != row.domain:
             raise Stop("domain_changed")
@@ -222,6 +225,32 @@ def _zone(row: DomainSetup, api) -> None:
 
 def _check(row: DomainSetup, api) -> None:
     _take_zone(row, api.get_zone(row.zone_id))
+
+
+def _observe(row: DomainSetup, api) -> None:
+    """Reads the address records of the four names (GET only) into the stored snapshot."""
+    row.observed = {
+        name: [
+            {"type": r["type"], "content": r["content"], "proxied": r["proxied"]}
+            for r in api.records(row.zone_id, dns.fqdn(name, row.domain))
+            if r["type"] in dns.ADDRESS_TYPES
+        ]
+        for name in dns.NAMES
+    }
+    row.records_checked_at = timezone.now()
+
+
+def _observe_after_write(row: DomainSetup, api) -> None:
+    """A step that wrote records is done whether or not they can be read back: unread, the snapshot is not current."""
+    try:
+        _observe(row, api)
+    except ApiError as exc:
+        logger.warning("record read failed: %s", exc.code)
+
+
+def _check_step(row: DomainSetup, api) -> None:
+    _check(row, api)
+    _observe(row, api)
 
 
 def _server(row: DomainSetup):
@@ -286,7 +315,9 @@ def _records(row: DomainSetup, api) -> None:
     if any(i["proxied"] and i["action"] != dns.KEEP and dns.allowed(i, confirmed) for i in items):
         _gate(row, server)  # pointing a proxied record at a server is proxying it
     row.plan = items
+    row.records_checked_at = None  # not current from the first write until read back
     _apply(row, api, items, confirmed)
+    _observe_after_write(row, api)
     if not all(dns.allowed(item, confirmed) for item in items):
         row.error = "needs_confirmation"
 
@@ -335,11 +366,14 @@ def _proxy(row: DomainSetup, api) -> None:
     row.ssl_strict = True
     _cache_rule(row, api)
     _gate(row, server)
+    row.records_checked_at = None
     _apply(row, api, items, confirmed)
+    _observe_after_write(row, api)
 
 
 def _unproxy(row: DomainSetup, api) -> None:
     """The way back: DNS only again, for the records the panel itself proxied."""
+    row.records_checked_at = None
     # guard: unscoped-ok: the panel's own rows of this setup
     for record in DomainRecord.objects.filter(setup=row, proxied_by_panel=True):
         if any(r["id"] == record.record_id for r in api.records(row.zone_id, record.name)):
@@ -350,11 +384,12 @@ def _unproxy(row: DomainSetup, api) -> None:
             )  # fmt: skip
         record.proxied = record.proxied_by_panel = False
         record.save()
+    _observe_after_write(row, api)
 
 
 def tick(api_factory=Cloudflare) -> None:
-    """Every few minutes: re-send a lost message, end a stuck step, and poll the zones that wait for their
-    nameservers."""
+    """Every few minutes: re-send a lost message, end a stuck step, poll the zones that wait for their nameservers,
+    and re-read once a day the active ones with their records."""
     if not enabled():
         return
     now = timezone.now()
@@ -375,3 +410,37 @@ def tick(api_factory=Cloudflare) -> None:
             return
         row.zone_status, row.name_servers, row.zone_checked_at = zone["status"], zone["name_servers"], now
         row.save(update_fields=["zone_status", "name_servers", "zone_checked_at", "updated_at"])
+    _refresh_active(api_factory, now)
+
+
+def _refresh_active(api_factory, now) -> None:
+    """Zone and records of the active zones of current clients, once a day, GET only. A failed one is tried again in an
+    hour and does not hold back the others; a rate limit ends the sweep."""
+    busy = (S.QUEUED, S.RUNNING)
+    due = (
+        # guard: unscoped-ok: the worker's own sweep
+        DomainSetup.objects.exclude(zone_id="")
+        .filter(zone_status=ACTIVE, domain=F("client__domain"))
+        .exclude(client__status=Client.Status.ARCHIVED)
+        .exclude(action_state__in=busy)
+        .filter(Q(records_checked_at__isnull=True) | Q(records_checked_at__lt=now - REFRESH_AFTER))
+        .filter(Q(records_tried_at__isnull=True) | Q(records_tried_at__lt=now - REFRESH_RETRY))
+        .order_by(F("records_tried_at").asc(nulls_first=True))[:10]
+    )
+    for row in due:
+        row.records_tried_at = now
+        fields = {"records_tried_at": now}
+        try:
+            api = api_factory()
+            _take_zone(row, api.get_zone(row.zone_id))
+            _observe(row, api)
+        except ApiError as exc:
+            logger.warning("zone refresh failed: %s", exc.code)
+            reason = exc.code
+            if reason == "rate_limited":
+                return
+        else:
+            names = ("zone_status", "name_servers", "zone_checked_at", "observed", "records_checked_at")
+            fields.update({name: getattr(row, name) for name in names})
+        # guard: unscoped-ok: the same row; a step queued meanwhile keeps its own result
+        DomainSetup.objects.filter(pk=row.pk).exclude(action_state__in=busy).update(**fields, updated_at=now)
