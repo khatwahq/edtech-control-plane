@@ -47,9 +47,14 @@ describe("Client hub", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
   });
 
-  it("the People tab lists the contacts, and adding one needs clients.manage", async () => {
+  it("the People tab lists the contacts; Add contact only with clients.manage", async () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view"), serve);
     expect(await screen.findByText("Pat Contact")).toBeVisible();
     expect(screen.queryByRole("button", { name: /Add contact/ })).toBeNull();
+  });
+
+  it("clients.manage sees Add contact on the People tab", async () => {
+    renderApp("/clients/c1?tab=people", meWith("clients.view", "clients.manage"), serve);
+    expect(await screen.findByRole("button", { name: /Add contact/ })).toBeVisible();
   });
 });
