@@ -147,7 +147,7 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "Contabo is called by the worker only (decision 49): only monitoring.provider_sync (from monitoring.tasks) reaches monitoring.contabo, and nothing a request runs reaches either"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "remote", "features", "deployments", "crm", "finance", "onboarding", "monitoring.views", "monitoring.urls", "monitoring.provider", "monitoring.services", "monitoring.models"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "remote", "features", "deployments", "crm", "finance", "onboarding", "monitoring.views", "monitoring.urls", "monitoring.provider", "monitoring.server_identity", "monitoring.services", "monitoring.models"]
 forbidden_modules = ["monitoring.contabo", "monitoring.provider_sync"]
 
 [[tool.importlinter.contracts]]

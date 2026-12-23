@@ -25,7 +25,7 @@ STEPS = [
     "brand",
     "deploy",
 ]
-NOT_CHECKED = ("server_setup", "team_access", "recovery_key", "deploy")
+NOT_CHECKED = ("team_access", "recovery_key", "deploy")
 FINGERPRINT = "SHA256:" + "A" * 43
 
 
@@ -65,6 +65,7 @@ def test_an_empty_client(clock):
         "server_confirm": ("host_key_missing", "blocked"),
         "domain": ("domain_missing", "blocked"),
         "brand": ("brand_unfinished", "blocked"),
+        "server_setup": ("server_missing", "blocked"),  # tests/monitoring/test_server_identity.py
         "prepare": ("hidden", "off"),  # Owners only (tests/deployments/test_prepare_dryrun.py)
         **dict.fromkeys(NOT_CHECKED, ("not_checked", "off")),
     }
@@ -81,7 +82,10 @@ def test_complete_records_and_no_value_in_the_answer(clock):
     Onboarding.objects.filter(pk=draft["id"]).update(brand_done_at="2020-01-01T00:00:00Z")  # guard: unscoped-ok: test
 
     got = checks(actor, draft)
-    assert {step for step, (_, status) in got.items() if status == "ok"} == set(STEPS) - set(NOT_CHECKED) - {"prepare"}
+    assert {step for step, (_, status) in got.items() if status == "ok"} == set(STEPS) - set(NOT_CHECKED) - {
+        "prepare",
+        "server_setup",
+    }
     body = actor.client.get(f"{detail_url(draft)}checks/").content.decode()
     for value in ("example.test", "192.0.2.10", "Sample", "C-1", "123456", "EGP", "srv-one", "SHA256"):
         assert value not in body

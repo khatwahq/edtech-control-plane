@@ -8,3 +8,10 @@ class MonitoringConfig(AppConfig):
     credentials sent)."""
 
     name = "monitoring"
+
+    def ready(self):
+        from onboarding import services as onboarding
+
+        from . import server_identity
+
+        onboarding.register_check("server_setup", server_identity.check)
