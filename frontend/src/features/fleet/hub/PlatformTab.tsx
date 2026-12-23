@@ -3,11 +3,13 @@ import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { Day } from "@/components/ui/day";
+import { formatInstantDayIn } from "@/lib/datetime";
+import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type ClientDetail, useGetClientRunningQuery, useGetServersQuery } from "../fleetApi";
+import { SERVER_STATUS_LABELS, labelOf } from "../labels";
 import { Card, NotAvailable, Row } from "./parts";
 
 const NO_FILTER = { status: "", provider: "", assigned: "", search: "", archived: "" };
@@ -15,6 +17,7 @@ const NO_FILTER = { status: "", provider: "", assigned: "", search: "", archived
 /** The Platform tab: this client's servers, the release recorded on each, and the domain. Read only here; Create server is on the Servers page. */
 export function PlatformTab({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
+  const { language } = useT();
   const servers = useGetServersQuery({ ...NO_FILTER, client: client.id, page: 1, page_size: 50 });
   const running = useGetClientRunningQuery(client.id);
   const rows = servers.currentData?.results ?? [];
@@ -36,7 +39,7 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
             {rows.map((row) => (
               <div key={row.id} className={`${COLS} h-12 items-center rounded-[10px] px-4`}>
                 <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
-                <div><StatusBadge tone={row.status === "ready" ? "ok" : "neutral"} dot>{row.status}</StatusBadge></div>
+                <div><StatusBadge tone={row.status === "ready" ? "ok" : "neutral"} dot>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge></div>
                 <span className="text-[12.5px] text-t3">{[row.plan, row.region].filter(Boolean).join(" · ")}</span>
                 <div>{releaseOf(row.id) ? <Mono className="text-[12px] text-t3">{releaseOf(row.id)}</Mono> : <span className="text-t3">—</span>}</div>
               </div>
@@ -48,7 +51,7 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
         <div className="flex flex-col">
           <Row first label={tx("Production domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : <StatusBadge>{tx("Not set")}</StatusBadge>}</Row>
           <Row label={tx("Certificate")}><NotAvailable>{tx("Not available yet")}</NotAvailable></Row>
-          <Row label={tx("Last deploy")}>{running.currentData?.results[0]?.recorded_at ? <span className="text-[12px] text-t3"><Day value={running.currentData.results[0].recorded_at} /></span> : <NotAvailable>{tx("Not available yet")}</NotAvailable>}</Row>
+          <Row label={tx("Last deploy")}>{running.currentData?.results[0]?.recorded_at ? <span className="text-[12px] text-t3">{formatInstantDayIn(running.currentData.results[0].recorded_at, language)}</span> : <NotAvailable>{tx("Not available yet")}</NotAvailable>}</Row>
         </div>
       </Card>
     </div>

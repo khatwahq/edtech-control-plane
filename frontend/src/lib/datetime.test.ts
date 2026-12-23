@@ -1,6 +1,6 @@
 import {
   cairoPlusHour, cairoToday, formatClock, formatLongDay, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
-  formatRelative, formatRelativeDay, formatWeekday,
+  formatRelative, formatRelativeDay, formatWeekday, formatDayIn, formatInstantDayIn, formatRelativeIn,
 } from "./datetime";
 
 describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
@@ -100,5 +100,22 @@ describe("formatLongDay", () => {
     expect(formatLongDay("2026-12-17", "en")).toBe("Thu 17 Dec 2026");
     expect(formatLongDay("2026-12-17", "ar")).toBe("الخميس، 17 ديسمبر 2026");
     expect(formatLongDay("nope", "en")).toBe("—");
+  });
+});
+
+describe("the language-aware day and relative text", () => {
+  it("English is the existing text", () => {
+    expect(formatDayIn("2026-12-02", "en")).toBe(formatDay("2026-12-02"));
+    expect(formatInstantDayIn("2026-12-02T10:00:00Z", "en")).toBe("2 Dec 2026");
+    expect(formatRelativeIn("2026-12-23T08:00:00Z", "2026-12-23T22:00:00Z", "en")).toBe("14 h ago");
+  });
+
+  it("Arabic: Arabic month, Latin digits, Egyptian relative words", () => {
+    expect(formatDayIn("2026-12-02", "ar")).toBe("2 ديسمبر 2026");
+    expect(formatInstantDayIn("2026-12-02T10:00:00Z", "ar")).toBe("2 ديسمبر 2026");
+    expect(formatRelativeIn("2026-12-23T08:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من 14 ساعة");
+    expect(formatRelativeIn("2026-12-23T21:59:50Z", "2026-12-23T22:00:00Z", "ar")).toBe("دلوقتي");
+    expect(formatRelativeIn("2026-12-26T22:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("بعد 3 يوم");
+    expect(formatDayIn(null, "ar")).toBe("—");
   });
 });
