@@ -4,6 +4,8 @@ from datetime import UTC
 
 from celery import shared_task
 
+from core.mail_ar import Ar
+
 from . import notify, services
 from .models import UserSession
 
@@ -35,6 +37,17 @@ def send_new_session_email(session_id: str) -> None:
                 "device in My account or ask an admin to."
                 if session.device_id
                 else ""
+            ),
+            ar=Ar(
+                "تسجيل دخول جديد",
+                f"الوقت (UTC): {session.mfa_at.astimezone(UTC).isoformat()}\n"
+                f"الشبكة: {session.sign_in_network}\nالمتصفح: {session.user_agent[:200]}"
+                + (
+                    "\nالطريقة: دخول محفوظ على جهاز موثوق (من غير كلمة سر أو كود). لو مش إنت، الغي الجهاز من صفحة "
+                    "حسابي أو اطلب من المسؤول."
+                    if session.device_id
+                    else ""
+                ),
             ),
         )
         if sent:

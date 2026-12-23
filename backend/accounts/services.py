@@ -26,6 +26,8 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from audit import services as audit
+from core import mail_ar
+from core.mail_ar import Ar
 from core.net import client_ip, ip_prefix, lockout_network
 from core.querysets import SELF
 from core.security import constant_time_equals
@@ -909,8 +911,17 @@ def _verify_mfa(
             "A recovery code was used",
             "A recovery code was used to sign in to your account. You must enrol a new authenticator; dangerous "
             "permissions are suspended for 24 hours. If this was not you, contact an Owner at once.",
+            ar=Ar(
+                "اتستخدم كود استرداد",
+                "اتستخدم كود استرداد للدخول على حسابك. لازم تسجل تطبيق مصادقة جديد، والصلاحيات الخطيرة موقوفة 24 "
+                "ساعة. لو مش إنت، كلم مالك النظام فورًا.",
+            ),
         )
-        notify.owners(f"Recovery code used by {user.email}", "Dangerous permissions are suspended for 24 hours.")
+        notify.owners(
+            f"Recovery code used by {user.email}",
+            "Dangerous permissions are suspended for 24 hours.",
+            ar=Ar(f"كود استرداد اتستخدم: {user.email}", "الصلاحيات الخطيرة للحساب موقوفة 24 ساعة."),
+        )
         return Stage.ENROLMENT
     if not verify_user_totp(user, code):
         _mfa_failure(session, request, "totp")
@@ -1064,6 +1075,7 @@ def confirm_enrolment(session: UserSession, code: str, request) -> list[str] | N
         user,
         "New authenticator enrolled",
         "A new authenticator app was enrolled for your account and your other sessions were signed out.",
+        ar=Ar("اتسجل تطبيق مصادقة جديد", "اتسجل تطبيق مصادقة جديد لحسابك وكل الجلسات التانية اتقفلت."),
     )
     return codes
 
@@ -1090,6 +1102,11 @@ def _announce_activation(user: StaffUser, waits: dict) -> None:
             "Staff account activated with dangerous permissions",
             f"Account: {user.email}\nDangerous permissions: {', '.join(waits['dangerous'])}\n"
             f"Effective from (UTC): {waits['dangerous_effective_at']}",
+            ar=Ar(
+                "حساب جديد بصلاحيات خطيرة اتفعّل",
+                f"الحساب: {user.email}\nالصلاحيات الخطيرة: {', '.join(waits['dangerous'])}\n"
+                f"تبدأ من (UTC): {mail_ar.ltr(waits['dangerous_effective_at'])}",
+            ),
         )
 
 
@@ -1155,7 +1172,10 @@ def regenerate_recovery_codes(user: StaffUser, request) -> list[str]:
         codes = generate_recovery_codes(user)  # step 4
         _record("auth.recovery_codes_regenerated", request, user=user)
     notify.email_user(
-        user, "Recovery codes replaced", "Your recovery codes were replaced; the old ones no longer work."
+        user,
+        "Recovery codes replaced",
+        "Your recovery codes were replaced; the old ones no longer work.",
+        ar=Ar("أكواد الاسترداد اتغيرت", "أكواد الاسترداد بتاعتك اتغيرت، والقديمة مبقتش شغالة."),
     )
     return codes
 
@@ -1339,6 +1359,12 @@ def send_password_reset_email(user_id: str) -> None:
         "If you did not ask for this, ignore this email.",
         kind="Password reset",
         expires_in="30 minutes",
+        ar=Ar(
+            "غيّر كلمة السر",
+            "افتح الرابط ده خلال 30 دقيقة واختار كلمة سر جديدة. هتحتاج كود تطبيق المصادقة.\n\n"
+            f"{url}\n\n"
+            "لو ما طلبتش ده، تجاهل الإيميل.",
+        ),
     )
 
 
@@ -1380,7 +1406,12 @@ def reset_password(token: str, new_password: str, code: str, request) -> StaffUs
         _clear_failures(user)
         revoke_devices(user, "password_changed", request)  # last credential table
         _record("auth.password_reset_completed", request, user=user, actor=None, details={"via": link.purpose})
-    notify.email_user(user, "Password changed", "Your password was changed and all your sessions were signed out.")
+    notify.email_user(
+        user,
+        "Password changed",
+        "Your password was changed and all your sessions were signed out.",
+        ar=Ar("كلمة السر اتغيرت", "كلمة السر اتغيرت وكل جلساتك اتقفلت."),
+    )
     return user
 
 
@@ -1477,6 +1508,12 @@ def send_invitation(user: StaffUser, url: str, *, again: bool = False) -> None:
         f"authenticator app:\n\n{url}\n\nIf you did not expect this, ignore this email.",
         kind="Staff invite",
         expires_in="30 minutes",
+        ar=Ar(
+            "دعوة للانضمام للوحة التحكم",
+            ("اتعمل رابط دعوة جديد، والروابط القديمة مبقتش شغالة.\n\n" if again else "")
+            + "افتح الرابط ده خلال 30 دقيقة، اكتب بريدك ده، اختار كلمة سر وسجل تطبيق مصادقة:\n\n"
+            f"{url}\n\nلو ما كنتش منتظر الدعوة دي، تجاهل الإيميل.",
+        ),
     )
 
 
@@ -1632,10 +1669,19 @@ def reset_totp(actor: StaffUser, target: StaffUser, reason: str, request) -> Non
         "Your authenticator was reset",
         f"An Owner reset your authenticator. Open this link within 30 minutes, sign in with your password and enrol "
         f"a new authenticator:\n\n{url}\n\nDangerous permissions return after the waiting period.",
+        ar=Ar(
+            "تطبيق المصادقة بتاعك اتمسح",
+            "مالك النظام عمل إعادة ضبط للمصادقة. افتح الرابط خلال 30 دقيقة، ادخل بكلمة السر وسجل تطبيق جديد:\n\n"
+            f"{url}\n\nالصلاحيات الخطيرة بترجع بعد فترة الانتظار.",
+        ),
     )
     notify.owners(
         f"TOTP reset for {target.email}",
         f"Reset by {actor.email}. Reason: {reason}. Dangerous permissions suspended until {until.isoformat()}.",
+        ar=Ar(
+            f"إعادة ضبط مصادقة: {target.email}",
+            f"بواسطة: {actor.email}\nالسبب: {reason}\nالصلاحيات الخطيرة موقوفة لحد: {mail_ar.ltr(until.isoformat())}",
+        ),
         exclude=actor,
     )
 
@@ -1699,6 +1745,11 @@ def recover_owner(email: str, *, reset_password: bool) -> tuple[str, str | None]
         "Your account was recovered on the host",
         "recover_owner was run for your account: your sessions were revoked and your authenticator cleared. The "
         "links were shown on the host terminal only. If this was not you, treat the host as compromised.",
+        ar=Ar(
+            "حسابك اترجع من على السيرفر",
+            "اتشغل أمر recover_owner لحسابك: جلساتك اتلغت وتطبيق المصادقة اتمسح، والروابط ظهرت على السيرفر بس. "
+            "لو مش إنت، اعتبر السيرفر مخترق.",
+        ),
     )
     return enrol_url, password_url
 
@@ -1732,10 +1783,18 @@ def cancel_dangerous_wait(actor: StaffUser, target: StaffUser, reason: str, requ
         target,
         "Dangerous permissions are active again",
         f"An Owner ended your waiting period. Reason: {reason}. If you did not expect this, contact an Owner.",
+        ar=Ar(
+            "الصلاحيات الخطيرة رجعت",
+            f"مالك النظام أنهى فترة الانتظار.\nالسبب: {reason}\nلو ما كنتش منتظر ده، كلم مالك النظام.",
+        ),
     )
     notify.owners(
         f"Waiting period ended early for {target.email}",
         f"Ended by {actor.email}. Reason: {reason}. Their dangerous permissions are active again.",
+        ar=Ar(
+            f"فترة الانتظار انتهت بدري: {target.email}",
+            f"أنهاها: {actor.email}\nالسبب: {reason}\nالصلاحيات الخطيرة للحساب رجعت.",
+        ),
     )
     return True
 
@@ -1767,10 +1826,15 @@ def announce_returned_permissions(now=None) -> int:
             user,
             "Dangerous permissions are active again",
             "The waiting period after your account recovery has ended: your dangerous permissions are active again.",
+            ar=Ar("الصلاحيات الخطيرة رجعت", "فترة الانتظار بعد استرداد حسابك انتهت، وصلاحياتك الخطيرة رجعت."),
         )
         notify.owners(
             f"Dangerous permissions are active again for {user.email}",
             "The waiting period after an account recovery (recovery code or authenticator reset) has ended.",
+            ar=Ar(
+                f"الصلاحيات الخطيرة رجعت: {user.email}",
+                "فترة الانتظار بعد استرداد الحساب (كود استرداد أو إعادة ضبط المصادقة) انتهت.",
+            ),
         )
     return count
 
@@ -1778,12 +1842,12 @@ def announce_returned_permissions(now=None) -> int:
 # --- notices, for apps that have no notifications app yet (ARCHITECTURE.md §2) -------------------------------------
 
 
-def notify_user(user: StaffUser, subject: str, body: str) -> None:
-    notify.email_user(user, subject, body)
+def notify_user(user: StaffUser, subject: str, body: str, *, ar: Ar) -> None:
+    notify.email_user(user, subject, body, ar=ar)
 
 
-def notify_owners(subject: str, body: str, *, exclude: StaffUser | None = None) -> None:
-    notify.owners(subject, body, exclude=exclude)
+def notify_owners(subject: str, body: str, *, ar: Ar, exclude: StaffUser | None = None) -> None:
+    notify.owners(subject, body, ar=ar, exclude=exclude)
 
 
 def alert_telegram(severity: str, text: str) -> None:

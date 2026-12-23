@@ -38,6 +38,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -63,6 +64,10 @@ UNKNOWN_TEXT = (
     "Not confirmed: the panel stopped before it recorded how this send went. Check the mailbox before sending again."
 )
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+MONTHS_AR = (
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+)  # fmt: skip
 Status = Invoice.Status
 
 
@@ -88,33 +93,37 @@ def money(minor: int, exponent: int, currency: str) -> str:
     return f"{currency} {'-' if minor < 0 else ''}{text}"
 
 
-def day(iso: str) -> str:
+def day(iso: str, lang: str = "en") -> str:
     """``30 Nov 2026`` from ``2026-11-30``: the day in words, whatever the server's locale."""
     value = date.fromisoformat(iso)
-    return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
+    months = MONTHS_AR if lang == "ar" else MONTHS
+    return f"{value.day} {months[value.month - 1]} {value.year}"
 
 
 _ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _ITEM_PERIOD = re.compile(r", (\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2})$")
 
 
-def in_words(text: str) -> str:
+def in_words(text: str, lang: str = "en") -> str:
     """A line's description with each ISO day in it in words (the generated lines name their span: "Base fee, Plan,
     2026-11-01 to 2026-11-30"). The email only: the issued snapshot and the panel keep the text as issued."""
 
     def word(match: re.Match) -> str:
         try:
-            return day(match.group())
+            return day(match.group(), lang)
         except ValueError:  # not a real day: left as written
             return match.group()
 
+    if lang == "ar":
+        text = _ITEM_PERIOD.sub(lambda m: "، " + m[1].replace(" to ", " إلى "), text)
     return _ISO_DAY.sub(word, text)
 
 
-def _text(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]], closing: str) -> str:
+def _text(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]], closing: str, lang: str) -> str:
     width = max(len(label) for label, _ in facts)
     lines = [title, "=" * len(title), ""]
-    lines += [f"{label.ljust(width)}  {value}" for label, value in facts]
+    # columns do not line up in right-to-left text: "label: value" there
+    lines += [f"{label}: {value}" if lang == "ar" else f"{label.ljust(width)}  {value}" for label, value in facts]
     lines.append("")
     lines += [f"{label}\n    {value}" for label, value in rows]
     lines += ["", closing, ""]
@@ -122,44 +131,58 @@ def _text(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]],
 
 
 def render_invoice(snapshot_text: str, company: str) -> Email:
-    """The invoice's email from its issued snapshot (``edtech-invoice/1``) and the seller's name. Nothing live."""
+    """The invoice's email from its issued snapshot (``edtech-invoice/1``) and the seller's name. Nothing live. In the
+    mail's default language (Arabic); a line's description stays as it was issued."""
+    lang = settings.MAIL_DEFAULT_LANGUAGE
+    ar = lang == "ar"
     doc = json.loads(snapshot_text)
     number, currency, places = doc["number"], doc["currency"], doc["exponent"]
-    title = f"Invoice {number}"
-    due = day(doc["due_on"])
-    period = f"{day(doc['period_start'])} to {day(doc['period_end'])}"
-    facts = [
-        ("From", company),
-        ("To", doc["client"]["name"]),
-        ("Invoice number", number),
-        ("Issued on", day(doc["issued_on"])),
-        ("Due on", due),
-        ("Period", period),
-    ]
+    title = f"فاتورة {number}" if ar else f"Invoice {number}"
+    due = day(doc["due_on"], lang)
+    start, end = day(doc["period_start"], lang), day(doc["period_end"], lang)
+    period = f"من {start} إلى {end}" if ar else f"{start} to {end}"
+    labels = (
+        ("من", "إلى", "رقم الفاتورة", "تاريخ الإصدار", "تاريخ الاستحقاق", "الفترة")
+        if ar
+        else ("From", "To", "Invoice number", "Issued on", "Due on", "Period")
+    )
+    values = (company, doc["client"]["name"], number, day(doc["issued_on"], lang), due, period)
+    facts = list(zip(labels, values, strict=True))
     rows, items, periods = [], [], []
     for line in doc["lines"]:
         description = line["description"]
-        label = in_words(description)
+        label = in_words(description, lang)
         amount = money(line["amount_minor"], places, currency)
         rows.append((label, amount))
         match = _ITEM_PERIOD.search(description)
-        items.append((in_words(description[: match.start()]) if match else label, amount))
-        periods.append(in_words(match[1]) if match else "")
-    total = ("Total", money(doc["total_minor"], places, currency))
+        items.append((in_words(description[: match.start()], lang) if match else label, amount))
+        span = in_words(match[1], lang) if match else ""
+        periods.append(span.replace(" to ", " إلى ") if ar else span)
+    total = ("الإجمالي" if ar else "Total", money(doc["total_minor"], places, currency))
     rows.append(total)
     items.append(total)
-    closing_detail = "This email is the invoice: it has no attachment."
-    closing = f"Please pay by {due}, quoting {number}. {closing_detail}"
+    if ar:
+        closing_detail = "الإيميل ده هو الفاتورة: مفيش مرفقات."
+        pay = f"برجاء السداد قبل {due}."
+        closing = f"برجاء السداد قبل {due} مع ذكر رقم الفاتورة {number}. {closing_detail}"
+        subject, subtitle = f"فاتورة {number} من {company}", f"فاتورتكم عن الفترة {period}."
+    else:
+        closing_detail = "This email is the invoice: it has no attachment."
+        pay = f"Please pay by {due}."
+        closing = f"Please pay by {due}, quoting {number}. {closing_detail}"
+        subject, subtitle = f"Invoice {number} from {company}", f"Your invoice for the period {period}."
     return Email(
-        subject=f"Invoice {number} from {company}",
-        text=_text(title, facts, rows, closing),
+        subject=subject,
+        text=_text(title, facts, rows, closing, lang),
         html=document_html(
             title,
             facts,
             items,
-            f"Please pay by {due}.",
+            pay,
             sender=company,
-            subtitle=f"Your invoice for the period {period}.",
+            lang=lang,
+            kind="فاتورة شهرية" if ar else "Monthly invoice",
+            subtitle=subtitle,
             periods=periods,
             closing_detail=closing_detail,
         ),
@@ -168,24 +191,37 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
 
 def render_credit_note(snapshot_text: str, company: str) -> Email:
     """A credit note's email from its issued snapshot (``edtech-credit-note/1``) and the seller's name."""
+    lang = settings.MAIL_DEFAULT_LANGUAGE
+    ar = lang == "ar"
     doc = json.loads(snapshot_text)
-    number = doc["number"]
-    title = f"Credit note {number}"
-    facts = [
-        ("From", company),
-        ("To", doc["client"]["name"]),
-        ("Credit note number", number),
-        ("Issued on", day(doc["issued_on"])),
-        ("Against invoice", doc["invoice"]["number"]),
-        ("Reason", doc["reason"]),
-    ]
-    rows = [("Amount credited", money(doc["amount_minor"], doc["exponent"], doc["currency"]))]
-    subtitle = f"This credits invoice {doc['invoice']['number']}."
-    closing = "This email is the credit note: it has no attachment."
+    number, against = doc["number"], doc["invoice"]["number"]
+    title = f"إشعار دائن {number}" if ar else f"Credit note {number}"
+    labels = (
+        ("من", "إلى", "رقم الإشعار", "تاريخ الإصدار", "على الفاتورة", "السبب")
+        if ar
+        else ("From", "To", "Credit note number", "Issued on", "Against invoice", "Reason")
+    )
+    values = (company, doc["client"]["name"], number, day(doc["issued_on"], lang), against, doc["reason"])
+    facts = list(zip(labels, values, strict=True))
+    amount = money(doc["amount_minor"], doc["exponent"], doc["currency"])
+    rows = [("المبلغ المخصوم" if ar else "Amount credited", amount)]
+    subtitle = f"الإشعار ده بيخصم من الفاتورة {against}." if ar else f"This credits invoice {against}."
+    closing = (
+        "الإيميل ده هو الإشعار الدائن: مفيش مرفقات." if ar else "This email is the credit note: it has no attachment."
+    )
     return Email(
-        subject=f"Credit note {number} from {company}",
-        text=_text(title, facts, rows, f"{subtitle} {closing}"),
-        html=document_html(title, facts, rows, closing, sender=company, kind="Credit note", subtitle=subtitle),
+        subject=f"إشعار دائن {number} من {company}" if ar else f"Credit note {number} from {company}",
+        text=_text(title, facts, rows, f"{subtitle} {closing}", lang),
+        html=document_html(
+            title,
+            facts,
+            rows,
+            closing,
+            sender=company,
+            lang=lang,
+            kind="إشعار دائن" if ar else "Credit note",
+            subtitle=subtitle,
+        ),
     )
 
 

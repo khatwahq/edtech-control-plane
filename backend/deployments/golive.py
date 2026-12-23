@@ -25,6 +25,8 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from core import mail_ar
+from core.mail_ar import Ar
 from fleet import services as fleet
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
@@ -182,5 +184,9 @@ def go_live(
         body = f"{actor.email} moved the client {client.name} from UAT to Live. UAT sign-off: {signed_off_on}."
         if waived:
             body += " WARNING: no recent off-site backup. The Owner's written reason is in the panel."
-        transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+        body_ar = f"{actor.email} نقل العميل {client.name} من UAT إلى Live.\nتوقيع UAT: {mail_ar.ltr(signed_off_on)}"
+        if waived:
+            body_ar += "\nتحذير: مفيش نسخة احتياطية حديثة خارج السيرفر. سبب المالك مكتوب في اللوحة."
+        ar = Ar(f"{client.name} بقى Live", body_ar)
+        transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
     return record

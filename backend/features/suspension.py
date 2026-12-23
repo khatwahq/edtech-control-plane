@@ -45,6 +45,8 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from core import mail_ar
+from core.mail_ar import Ar
 from core.security import constant_time_equals
 from fleet.models import CLIENT_READERS, Client
 from notifications import services as notifications
@@ -175,7 +177,13 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
             dedupe=pending_dedupe(client.pk),
         )
         subject = f"{'Suspension' if suspend else 'Un-suspension'} of {client.name}"[:200]
-        transaction.on_commit(lambda: accounts.notify_owners(subject, text))
+        what = "إيقاف" if suspend else "إلغاء إيقاف"
+        ar = Ar(
+            f"{what} العميل {client.name}"[:200],
+            f"{actor.email} طلب {what} العميل {client.name} ({client.slug}).\nالسبب: {reason}\n\n"
+            f"{mail_ar.DETAIL}\n\n{text}",
+        )
+        transaction.on_commit(lambda: accounts.notify_owners(subject, text, ar=ar))
         transaction.on_commit(lambda: _queue(row.pk))
     return row
 
@@ -272,6 +280,11 @@ def approve(actor, client: Client, *, signing_request_id, reason: str = "", requ
             f"Note: {note or '-'}."
         )
         subject = f"Suspension of {client.name} approved"[:200]
-        transaction.on_commit(lambda: accounts.notify_owners(subject, text))
+        ar = Ar(
+            f"الموافقة على إيقاف {client.name}"[:200],
+            f"{actor.email} وافق على إيقاف العميل {client.name} ({client.slug}) اللي طلبه "
+            f"{requester.email if requester else '-'}. الموقّع هيوقّع دلوقتي.\nملاحظة: {note or '-'}",
+        )
+        transaction.on_commit(lambda: accounts.notify_owners(subject, text, ar=ar))
         transaction.on_commit(lambda: _queue(row.pk))
     return row

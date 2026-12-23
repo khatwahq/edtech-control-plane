@@ -9,6 +9,7 @@ import pytest
 from django.core import mail
 
 from core import email as layout
+from core.mail_ar import Ar
 
 FORBIDDEN_IN_DOCUMENTS = ("<img", "src=", "href", "http", "url(", "<script", "<link", "@import", "<iframe")
 
@@ -105,7 +106,7 @@ def test_a_staff_email_is_multipart_with_the_text_unchanged(panel):
 
     user = StaffUser.objects.create(email="someone@example.test")
     body = f"Line one\nLine two\n\n{panel}/enrol#token=a.b"
-    assert notify.email_user(user, "Welcome", body)
+    assert notify.email_user(user, "Welcome", body, ar=Ar("أهلا", body))
     (message,) = mail.outbox
     assert message.subject == "[Control Plane] Welcome" and message.body == body and message.to == [user.email]
     ((html, kind),) = message.alternatives
@@ -160,10 +161,13 @@ def test_the_brand_v1_palette_leaves_no_indigo_or_violet():
     assert layout.BLUE == "#1476ef" and layout.ACTION == layout.INK == "#101217" and layout.PAGE == "#f4f5f7"
 
 
-def test_a_staff_mail_has_the_blue_k_tile_and_a_carbon_button(panel):
-    html = layout.staff_html("Reset", f"Open it.\n\n{panel}/reset")
+def test_a_staff_mail_has_the_hosted_logo_or_the_blue_k_tile_and_a_carbon_button(panel, settings):
+    hosted = layout.staff_html("Reset", f"Open it.\n\n{panel}/reset")
+    assert f'src="{panel}/icon-192.png"' in hosted and hosted.count("<img") == 1  # the only outside picture
+    settings.PUBLIC_BASE_URL = "http://localhost:8000"  # no https address to host it: the tile is drawn
+    html = layout.staff_html("Reset", "Open it.")
     assert f'class="mail-mark" width="37" height="37" bgcolor="{layout.BLUE}"' in html and ">k</td>" in html
-    assert f'class="mail-primary" bgcolor="{layout.ACTION}"' in html  # a primary button stays Carbon
+    assert f'class="mail-primary" bgcolor="{layout.ACTION}"' in hosted  # a primary button stays Carbon
     assert f'bgcolor="{layout.BLUE}"' in html and html.count(f'bgcolor="{layout.BLUE}"') == 1
 
 

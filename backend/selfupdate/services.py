@@ -20,6 +20,7 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from core.mail_ar import Ar
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 from rbac import services as rbac
@@ -96,9 +97,9 @@ def details(row: UpdateRequest, **more) -> dict:
     return {"from_commit": row.from_commit, "to_commit": row.to_commit, "rule": row.rule, **more}
 
 
-def _tell_owners(subject: str, body: str, severity: str = Severity.INFO) -> None:
+def _tell_owners(subject: str, body: str, severity: str = Severity.INFO, *, ar: Ar) -> None:
     accounts.alert_telegram(severity, subject)
-    transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+    transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
 
 
 @audit.refusals("panel.update_preview_requested", target_type="panel_update")
@@ -180,12 +181,19 @@ def request_update(actor, *, preview_id, alone_reason: str = "", request=None) -
             alerts.open_alert(ALONE, Severity.CRITICAL, subject_type=Subject.PANEL, text=text,
                               dedupe=f"{ALONE}:{row.pk}")  # fmt: skip
             _tell_owners("Panel update without a second Owner", f"{actor.email}: {text} Reason: {reason}",
-                         Severity.CRITICAL)  # fmt: skip
+                         Severity.CRITICAL,
+                         ar=Ar("تحديث اللوحة من غير مالك تاني", f"طلبه: {actor.email}\nالسبب: {reason}\n\n"
+                               f"من {row.from_commit[:12]} إلى {row.to_commit[:12]}"))  # fmt: skip
         else:
             _tell_owners(
                 "Panel update needs a second Owner",
                 f"{actor.email} asks to update the panel from {row.from_commit[:12]} to {row.to_commit[:12]}. "
                 "Another Owner approves or cancels it in the panel within 24 hours.",
+                ar=Ar(
+                    "تحديث اللوحة محتاج موافقة مالك تاني",
+                    f"{actor.email} طلب تحديث اللوحة من {row.from_commit[:12]} إلى {row.to_commit[:12]}.\n"
+                    "مالك تاني يوافق أو يلغي من اللوحة خلال 24 ساعة.",
+                ),
             )
     return row
 
@@ -223,6 +231,11 @@ def approve(actor, update_id, *, to_commit: str, request=None) -> UpdateRequest:
             "Panel update approved",
             f"{actor.email} approved the update to {row.to_commit[:12]} asked by {row.requested_by.email}. "
             "It can be cancelled until the server takes it.",
+            ar=Ar(
+                "تمت الموافقة على تحديث اللوحة",
+                f"{actor.email} وافق على التحديث إلى {row.to_commit[:12]} اللي طلبه {row.requested_by.email}. "
+                "تقدر تلغيه لحد ما السيرفر يستلمه.",
+            ),
         )
     return row
 
@@ -242,5 +255,9 @@ def cancel(actor, update_id, *, request=None) -> UpdateRequest:
             "panel.update_cancelled", actor=actor, target_type="panel_update", target_id=row.pk, request=request,
             details=details(row),
         )  # fmt: skip
-        _tell_owners("Panel update cancelled", f"{actor.email} cancelled the update to {row.to_commit[:12]}.")
+        _tell_owners(
+            "Panel update cancelled",
+            f"{actor.email} cancelled the update to {row.to_commit[:12]}.",
+            ar=Ar("اتلغى تحديث اللوحة", f"{actor.email} لغى التحديث إلى {row.to_commit[:12]}."),
+        )
     return row

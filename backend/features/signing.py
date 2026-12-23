@@ -24,6 +24,8 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core import mail_ar
+from core.mail_ar import Ar
 from fleet.models import Client
 from notifications import services as notifications
 from notifications.models import Severity, Subject
@@ -137,8 +139,9 @@ def cancel(actor, signing_request: SigningRequest, *, request=None) -> SigningRe
         )
         if row.kind in CANCEL_NOTICE_KINDS and client is not None:
             subject, text = _cancel_notice(client, row, actor)
+            ar = _cancel_notice_ar(client, row, actor)
             # every Owner, on the request notice's channels: in-app and email, and Telegram (owner, 17 Dec 12:29)
-            transaction.on_commit(lambda: accounts.notify_owners(subject, text))
+            transaction.on_commit(lambda: accounts.notify_owners(subject, text, ar=ar))
             transaction.on_commit(lambda: accounts.alert_telegram(Severity.CRITICAL, text))
     return row
 
@@ -146,6 +149,16 @@ def cancel(actor, signing_request: SigningRequest, *, request=None) -> SigningRe
 # A cancelled suspend or un-suspend is told to every Owner, like the request itself (owner, 17 Dec 12:29). The other
 # kinds (a removal, a rotation) are audited and shown on the Features file tab, as before.
 CANCEL_NOTICE_KINDS = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+
+
+def _cancel_notice_ar(client: Client, row: SigningRequest, actor) -> Ar:
+    what = "الإيقاف" if row.kind == SigningRequest.Kind.SUSPEND else "إلغاء الإيقاف"
+    when = mail_ar.ltr(f"{timezone.localtime(row.decided_at):%Y-%m-%d %H:%M}")
+    return Ar(
+        f"اتلغى {what}: {client.name}"[:200],
+        f"{actor.email} لغى {what} للعميل {client.name} ({client.slug}) يوم {when} (القاهرة) قبل التوقيع. "
+        "مفيش حاجة اتوقعت أو اتبعتت: سيرفرات العميل زي ما هي.",
+    )
 
 
 def _cancel_notice(client: Client, row: SigningRequest, actor) -> tuple[str, str]:
@@ -465,7 +478,10 @@ def _chain_one(pk) -> int:
         _record(row)
         if row.owners_subject:
             subject, body = row.owners_subject, row.owners_body
-            transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+            # guard: unscoped-ok: the client's name for the Owners' notice of the signer's own row
+            name = Client.objects.filter(pk=row.target_ref).values_list("name", flat=True).first() or ""
+            ar = mail_ar.stored(row.action, name, body)
+            transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
     return 1
 
 

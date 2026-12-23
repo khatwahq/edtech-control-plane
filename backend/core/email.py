@@ -28,7 +28,13 @@ LINE = "#dde2ea"
 INK = "#101217"
 MUTED = "#4b5160"
 FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-RTL_FONT = "-apple-system,'Segoe UI',Roboto,'Noto Sans Arabic',Tahoma,Helvetica,Arial,sans-serif"
+# The panel's Arabic face first; mail clients that hold neither fall back to their own Arabic fonts.
+RTL_FONT = (
+    "Alexandria,'IBM Plex Sans Arabic',-apple-system,'Segoe UI',Roboto,'Noto Sans Arabic',Tahoma,Helvetica,Arial,"
+    "sans-serif"
+)
+# A staff mail's severity: the stripe over the card and the pill. White text reads on each (4.3:1 or more).
+SEVERITY_COLORS = {"info": BLUE, "warning": "#9a5b06", "critical": "#b42318"}
 
 # Inline colors are the fallback. Clients that honor the media query get explicit foreground/background pairs.
 _DARK_COMMON = """
@@ -88,19 +94,32 @@ _PIXEL_COLORS = {"1": "#e1edfc", "2": "#cfe2fb", "3": "#b4d3f9"}
 _MONO_PIXEL_COLORS = {"1": "#eceef1", "2": "#dcdfe4", "3": "#c3c7ce"}
 
 
+def _arabic(lang: str) -> bool:
+    return lang.split("-")[0].lower() == "ar"
+
+
 def direction(lang: str) -> str:
     return "rtl" if lang.split("-")[0].lower() in {"ar", "fa", "he", "ur"} else "ltr"
 
 
-def _mark(name: str, *, mono: bool) -> str:
+def _mark(name: str, *, mono: bool, logo: str = "") -> str:
     """The k tile (the app icon: a white k on Electric Blue, drawn as text: a mail carries no image) and the name.
     A document issued for a client is monochrome: the same tile in Carbon, never the Khatwa blue."""
     tile, cls = (ACTION, "mail-mono") if mono else (BLUE, "mail-mark")
+    if logo:  # staff mail only: the panel's own hosted icon, with its name as the text if images are off
+        mark = (
+            f'<td width="37" height="37"><img src="{escape(logo)}" width="37" height="37" alt="k" '
+            'style="display:block;border:0;border-radius:10px"></td>'
+        )
+    else:
+        mark = (
+            f'<td class="{cls}" width="37" height="37" bgcolor="{tile}" align="center" '
+            f'style="border-radius:10px;background-color:{tile};color:{WHITE};font-size:25px;font-weight:bold;'
+            'line-height:35px;min-width:37px">k</td>'
+        )
     return (
         f"<table {_TABLE}><tr>"
-        f'<td class="{cls}" width="37" height="37" bgcolor="{tile}" align="center" '
-        f'style="border-radius:10px;background-color:{tile};color:{WHITE};font-size:25px;font-weight:bold;'
-        'line-height:35px;min-width:37px">k</td>'
+        f"{mark}"
         f'<td class="mail-brand mail-ink" style="padding:0 12px;color:{INK};font-size:22px;font-weight:bold;'
         f'line-height:1.15;{_WRAP}">{escape(name)}</td></tr></table>'
     )
@@ -137,14 +156,28 @@ def layout(
     subtitle: str = "",
     lang: str = "en",
     mono: bool = False,
+    severity: str = "",
+    logo: str = "",
 ) -> str:
-    """Wrap HTML built here. All other fields are plain text. `mono` leaves the Khatwa blue out (documents)."""
+    """Wrap HTML built here. All other fields are plain text. `mono` leaves the Khatwa blue out (documents).
+    ``severity`` colours a stripe and the pill; ``logo`` is the address of the panel's icon."""
     header = PAGE if mono else HEADER
     tint = MONO_TINT if mono else TINT
     dark_palette = _DARK_MONO if mono else _DARK_STAFF
     dir_ = direction(lang)
     align = "right" if dir_ == "rtl" else "left"
     font = RTL_FONT if dir_ == "rtl" else FONT
+    # letter spacing breaks Arabic's joined letters
+    pill_spacing, title_spacing = ("0", "0") if dir_ == "rtl" else ("2px", "-0.4px")
+    colour = SEVERITY_COLORS.get(severity, "")
+    pill_bg, pill_ink, pill_class = (colour, WHITE, "mail-severity") if colour else (tint, INK, "mail-pill")
+    stripe = (
+        f'<tr><td height="8" bgcolor="{colour}" style="background-color:{colour};font-size:0;line-height:0;'
+        'border-radius:16px 16px 0 0">&nbsp;</td></tr>'
+        if colour
+        else ""
+    )
+    header_radius = "0" if colour else "16px 16px 0 0"
     mark_padding = "16px 5.35% 16px 0" if dir_ == "rtl" else "16px 0 16px 5.35%"
     subtitle_text = escape(subtitle).replace("\n", "<br>")
     subtitle_html = (
@@ -173,19 +206,20 @@ def layout(
         f'<table {_TABLE} class="mail-card" width="100%" align="center" dir="{dir_}" bgcolor="{WHITE}" '
         f'style="width:100%;max-width:610px;background-color:{WHITE};border-radius:16px;'
         f'box-shadow:0 10px 24px #10121726;font-family:{font};text-align:{align}">'
+        f"{stripe}"
         f'<tr><td class="mail-header" bgcolor="{header}" style="background-color:{header};'
-        'border-radius:16px 16px 0 0">'
+        f'border-radius:{header_radius}">'
         f'<table {_TABLE} width="100%" dir="{dir_}"><tr>'
-        f'<td style="padding:{mark_padding}">{_mark(name, mono=mono)}</td>'
+        f'<td style="padding:{mark_padding}">{_mark(name, mono=mono, logo=logo)}</td>'
         f'<td class="mail-accent" width="35%" valign="top">{_pixels(dir_, mono=mono)}</td></tr></table></td></tr>'
         f'<tr><td class="mail-body" bgcolor="{WHITE}" style="padding:24px 5.35% 34px;'
         f'background-color:{WHITE};border-radius:0 0 16px 16px">'
         f'<table {_TABLE} width="100%" dir="{dir_}"><tr><td>'
-        f'<table {_TABLE}><tr><td class="mail-pill" bgcolor="{tint}" style="background-color:{tint};color:{INK};'
-        "border-radius:7px;padding:5px 14px;font-size:12px;line-height:16px;font-weight:bold;"
-        f'letter-spacing:2px">{escape(kind.upper())}</td></tr></table>'
+        f'<table {_TABLE}><tr><td class="{pill_class}" bgcolor="{pill_bg}" style="background-color:{pill_bg};'
+        f"color:{pill_ink};border-radius:7px;padding:5px 14px;font-size:12px;line-height:16px;font-weight:bold;"
+        f'letter-spacing:{pill_spacing}">{escape(kind.upper())}</td></tr></table>'
         f'<h1 class="mail-title mail-ink" style="margin:19px 0 0;color:{INK};font-size:33px;line-height:1.12;'
-        f'font-weight:bold;letter-spacing:-0.4px;{_WRAP}">{escape(title)}</h1>'
+        f'font-weight:bold;letter-spacing:{title_spacing};{_WRAP}">{escape(title)}</h1>'
         f'{subtitle_html}</td></tr><tr><td style="padding:24px 0 0">{content_html}</td></tr>'
         f"{footer_html}</table></td></tr></table>"
         "<!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>"
@@ -212,7 +246,7 @@ def _written_url(url: str) -> str:
     )
 
 
-def _panel_link(line: str) -> tuple[str, str] | None:
+def _panel_link(line: str, *, lang: str = "en") -> tuple[str, str] | None:
     """Recognize the existing URL-only or short 'Label: URL' formats for HTTPS panel links."""
     match = _LINK_LINE.match(line)
     base = settings.PUBLIC_BASE_URL.rstrip("/")
@@ -222,7 +256,7 @@ def _panel_link(line: str) -> tuple[str, str] | None:
     if not (url == base or url.startswith(base + "/")):
         return None
     label = (match.group("label") or "").strip()
-    return (label or "Open the link", url)
+    return (label or ("افتح الرابط" if _arabic(lang) else "Open the link"), url)
 
 
 def _tile(icon: str, size: int, *, mono: bool = False) -> str:
@@ -250,16 +284,18 @@ def _note(text: str, icon: str, *, detail: str = "", lang: str = "en", mono: boo
     )
 
 
-def _access_details(email: str, expires_in: str) -> str:
+def _access_details(email: str, expires_in: str, *, lang: str = "en") -> str:
     environment = urlsplit(settings.PUBLIC_BASE_URL).netloc
-    facts = (("✉︎", "Email address", email), ("◷", "Expires in", expires_in), ("◈", "Environment", environment))
+    labels = ("البريد", "صالح لمدة", "البيئة") if _arabic(lang) else ("Email address", "Expires in", "Environment")
+    facts = tuple(zip(("✉︎", "◷", "◈"), labels, (email, expires_in, environment), strict=True))
+    gap = "padding-right" if direction(lang) == "rtl" else "padding-left"
     rows = []
     for index, (icon, label, value) in enumerate(facts):
         line = f"border-top:1px solid {LINE};" if index else ""
         rows.append(
             f'<tr><td class="mail-detail-icon mail-rule" width="34" style="{line}padding:8px 0">'
             f"{_tile(icon, 34)}</td>"
-            f'<td class="mail-detail-label mail-muted mail-rule" width="29%" style="{line}padding:8px 8px 8px 14px;'
+            f'<td class="mail-detail-label mail-muted mail-rule" width="29%" style="{line}padding:8px;{gap}:14px;'
             f'color:{MUTED};font-weight:bold;{_WRAP}">{escape(label)}</td>'
             f'<td class="mail-detail-value mail-ink mail-rule" style="{line}padding:8px 0;color:{INK};font-size:17px;'
             f'font-weight:bold;{_WRAP}">{escape(value)}</td></tr>'
@@ -279,13 +315,14 @@ def staff_html(
     kind: str = "Staff notice",
     access_email: str = "",
     expires_in: str = "",
+    severity: str = "",
 ) -> str:
     """Use the first text block as a subtitle and render any recognized panel link as a button."""
     blocks: list[str | tuple[str, str]] = []
     for paragraph in re.split(r"\n\s*\n", body.strip()):
         texts: list[str] = []
         for line in paragraph.split("\n"):
-            link = _panel_link(line)
+            link = _panel_link(line, lang=lang)
             if link is None:
                 texts.append(line)
             else:
@@ -297,7 +334,9 @@ def staff_html(
             blocks.append("\n".join(texts))
 
     subtitle = blocks.pop(0) if blocks and isinstance(blocks[0], str) else ""
-    content = [_access_details(access_email, expires_in)] if access_email else []
+    if subject == subtitle or subject.startswith(f"{subtitle} — "):  # an alert: its headline is the first line too
+        subtitle = ""
+    content = [_access_details(access_email, expires_in, lang=lang)] if access_email else []
     note = ""
     if access_email and len(blocks) >= 2 and isinstance(blocks[-1], str) and isinstance(blocks[-2], tuple):
         note = blocks.pop()
@@ -309,15 +348,33 @@ def staff_html(
             )
         else:
             paragraph = escape(block).replace("\n", "<br>")
-            content.append(f'<p class="mail-muted" style="margin:0 0 15px;color:{MUTED};{_WRAP}">{paragraph}</p>')
-    footer = f"{PRODUCT_LABEL}: an automatic message to staff. Do not reply to this email."
+            # dir=auto: an English detail quoted in an Arabic mail keeps its own direction
+            content.append(
+                f'<p class="mail-muted" dir="auto" style="margin:0 0 15px;color:{MUTED};{_WRAP}">{paragraph}</p>'
+            )
+    footer = (
+        f"{PRODUCT_LABEL}: رسالة تلقائية لفريق العمل. ما تردش على الإيميل ده."
+        if _arabic(lang)
+        else f"{PRODUCT_LABEL}: an automatic message to staff. Do not reply to this email."
+    )
     if note:
         content.append(_note(note, "⛨", lang=lang))
     elif content:
         content.append(
             f'<table {_TABLE} aria-hidden="true"><tr><td height="23" style="font-size:0">&nbsp;</td></tr></table>'
         )
-    return layout(subject, "".join(content), footer=footer, kind=kind, subtitle=subtitle, lang=lang)
+    base = settings.PUBLIC_BASE_URL.rstrip("/")
+    logo = f"{base}/icon-192.png" if base.startswith("https://") else ""
+    return layout(
+        subject,
+        "".join(content),
+        footer=footer,
+        kind=kind,
+        subtitle=subtitle,
+        lang=lang,
+        severity=severity,
+        logo=logo,
+    )
 
 
 def facts_html(facts: Sequence[tuple[str, str]], *, lang: str = "en") -> str:

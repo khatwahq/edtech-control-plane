@@ -34,6 +34,7 @@ from django.utils import timezone
 from accounts import services as accounts
 from accounts.models import AccountLink, StaffUser, StaffUserManager
 from audit import services as audit
+from core.mail_ar import Ar
 
 from . import catalog, services
 from .exceptions import Conflict, Forbidden, Invalid
@@ -238,6 +239,10 @@ def deactivate(actor, target: StaffUser, *, request=None) -> None:
                     "Staff account with dangerous permissions deactivated",
                     f"Account: {email}\nDeactivated by: {actor_email}\nDangerous permissions held: "
                     f"{', '.join(dangerous)}",
+                    ar=Ar(
+                        "حساب بصلاحيات خطيرة اتوقف",
+                        f"الحساب: {email}\nأوقفه: {actor_email}\nالصلاحيات الخطيرة: {', '.join(dangerous)}",
+                    ),
                 )
             )
 
