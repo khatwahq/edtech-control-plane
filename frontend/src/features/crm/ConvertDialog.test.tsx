@@ -128,7 +128,7 @@ describe("Convert to client: the dialog", () => {
     await user.click(dialog.getByRole("button", { name: "Convert" }));
     const done = within(await screen.findByRole("dialog", { name: "Sample Prospect 1 is now a client" }));
     expect(bodies).toEqual([{ version: 3, slug: "sample-teacher", name: "Sample Teacher Brand", copy_contact: false }]);
-    expect(done.getByRole("link", { name: "Open Sample Teacher Brand" })).toHaveAttribute("href", "/clients?client=c9");
+    expect(done.getByRole("link", { name: "Open Sample Teacher Brand" })).toHaveAttribute("href", "/clients/c9");
     expect(done.queryByRole("link", { name: "Record the contract" })).toBeNull(); // no finance permission
   });
 
@@ -160,7 +160,7 @@ describe("Convert to client: the dialog", () => {
     await user.click(dialog.getByRole("button", { name: "Convert" }));
     const done = within(await screen.findByRole("dialog", { name: "Sample Prospect 1 is now a client" }));
     expect(done.getByRole("link", { name: "Record the contract" })).toHaveAttribute("href", "/finance/contracts/c9");
-    expect(done.getByRole("link", { name: "Open Sample Brand" })).toHaveAttribute("href", "/clients?client=c9"); // the prefilled name
+    expect(done.getByRole("link", { name: "Open Sample Brand" })).toHaveAttribute("href", "/clients/c9"); // the prefilled name
   });
 
   it("a double click sends one request: Convert is disabled while it runs", async () => {
@@ -212,7 +212,7 @@ describe("Convert to client: refusals in words", () => {
   it("already converted: says so and links to the client it became; Convert is not offered again", async () => {
     const { dialog } = await refusedWith(() => apiError(409, "already_converted", { client_id: "c7" }));
     expect(await dialog.findByText("This lead is already converted, so nothing was created.")).toBeVisible();
-    expect(dialog.getByRole("link", { name: "Open the client" })).toHaveAttribute("href", "/clients?client=c7");
+    expect(dialog.getByRole("link", { name: "Open the client" })).toHaveAttribute("href", "/clients/c7");
     expect(dialog.getByRole("button", { name: "Convert" })).toBeDisabled();
   });
 
@@ -247,9 +247,9 @@ describe("A converted lead", () => {
     open(CONVERTER, converted);
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent(/^Converted to Sample Teacher Brand on .+\. Its stage is final\.$/);
-    expect(within(note).getByRole("link", { name: "Sample Teacher Brand" })).toHaveAttribute("href", "/clients?client=c9");
+    expect(within(note).getByRole("link", { name: "Sample Teacher Brand" })).toHaveAttribute("href", "/clients/c9");
     const details = within(screen.getByRole("list", { name: "Lead details" }));
-    expect(details.getByRole("link", { name: "Sample Teacher Brand" })).toHaveAttribute("href", "/clients?client=c9");
+    expect(details.getByRole("link", { name: "Sample Teacher Brand" })).toHaveAttribute("href", "/clients/c9");
     const bar = within(screen.getByRole("toolbar", { name: "Lead actions" }));
     expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log activity", "Edit", "Assign"]);
   });

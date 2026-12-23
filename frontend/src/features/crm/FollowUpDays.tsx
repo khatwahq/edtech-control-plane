@@ -19,7 +19,7 @@ export function FollowUpDays({ days, selected, onSelect }: {
 }) {
   return (
     <div className="sticky top-[70px]">
-      <div className="bg-white/80 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200">
+      <div className="bg-surface/80 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200">
         <div className="p-4 border-b border-gray-100">
           <div className="flex items-center gap-2 text-primary-text">
             <Calendar className="w-5 h-5" aria-hidden="true" />

@@ -561,6 +561,24 @@ bucket. Then, as root on the server:
    and note the result in the deploy log. Nothing in the panel watches the off-site copy yet (docs/PHASES.md): read the
    log.
 
+### Sealed env backups (optional)
+
+The panel can keep each client's env backup as an `age` file sealed to the company recovery key (decision 51). It holds
+ciphertext only. **Never put the private key on this server or in the panel.**
+
+**It is not a safe copy until the database leaves this server.** The files live in the panel's database: without the
+off-site copy above (or the weekly copy by hand), losing this server loses them all. Keep another copy elsewhere until
+then. Losing the recovery private key makes every copy useless: more than one person must be able to reach it.
+
+1. In `deploy/.env` set `ENV_BACKUP_RECIPIENT="ssh-ed25519 AAAA..."` (the PUBLIC key, quoted), then
+   `docker compose -f deploy/compose.prod.yml up -d`.
+2. On the machine that has the env files, seal them as text: `tar -cz <files> | age -a -R recovery.pub > env.age.txt`,
+   and upload `env.age.txt` for the client. The sha256 the panel shows equals `sha256sum env.age.txt`.
+3. **Restore drill** (on your own computer, never here): download the copy, check its sha256, run
+   `age -d -i <recovery key file> <file> | tar -tz`, see the expected files listed, and record passed or failed.
+4. Without a working panel, after restoring a database dump: the files are the `armored` column of
+   `envbackup_sealedcopy` (the newest `number` per `client_id` and `server_id`).
+
 ## 17. After one week of working HTTPS: raise HSTS
 
 HSTS tells browsers to use HTTPS only for this domain. It starts at 300 seconds (5 minutes) so a TLS mistake in the first
@@ -691,6 +709,16 @@ all services `Up` and healthy as in step 11. `UPDATE STOPPED` means the same as 
 `git checkout --detach <previous commit>`, then the build and `up -d` lines of the fallback. Do not run `migrate`
 backwards without asking: a migration that changed data may need the backup (RESTORE.md).
 
+## 18a. Panel self-update (off; decision 53)
+
+Leave it off until the owner says otherwise. To switch it on, in this order: `deploy/host/install-cp-update.sh` (once,
+after the server's owner agrees), then `PANEL_SELF_UPDATE=true` in `deploy/.env`, then `update.sh`. A hand-run
+`docker compose ... up -d` must then add `-f deploy/compose.selfupdate.yml` last, or the worker loses the folders and
+checks end `spool_failed`. To switch off: empty the line and run `up -d` without that file. design/panel-self-update.md.
+
+The panel's requests are refused unless the commit is signed (design/panel-release-signing.md). Root running
+`update.sh` by hand skips that check: this is the deliberate break-glass path.
+
 ## 18b. The GHCR mirror (copying a release's images into the panel's registry)
 
 > Shared server: add `-f deploy/compose.proxy.yml` after `-f deploy/compose.prod.yml` in every command of this step.
@@ -744,6 +772,27 @@ If it ends with `CommandError`:
 | `REFUSED by a mirror rule (critical alert opened): <code>` | `foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`, `release_json_changed`, `release_signature_changed`, `rebuild_base_missing`, `rebuild_base_unrecorded`, `rebuild_tag_invalid`, `not_this_release`, `invalid_release_json`: GitHub's `release.json` names an image outside the platform's namespace, the registry already holds that tag with another image, or the file (or, without `RELEASE_SIGNERS`, its signature) changed since the last mirror in a way the panel does not accept | **do not deploy this release.** Nothing was overwritten. Tell the developer; the alert and the audit event name the repository |
 
 **After a lost registry** (a new server, the `zot-data` volume gone): deploy/RESTORE.md, step 9, `mirror_needed`.
+
+## 18c. Contabo, read only (optional; decision 49)
+
+The panel can show what Contabo reports of your servers: state, plan, vCPU, RAM and disk. It cannot change anything at
+Contabo. Contabo has no live use figures; those come from the panel's own agent.
+
+1. In my.contabo.com, make a tag (for example `panel`) and put it on each server the panel may read.
+2. Make a **separate API user** for the panel (User Management), with a **custom role** that has READ only, only on
+   instances and tags, limited to that tag. No create, update, cancel, secrets or user rights. Never use the main
+   account's login. (The exact names of the role's permissions were not verified against a real account: give the
+   least that works, and if the tag limit blocks reading the tag itself, keep READ only and tell us.)
+3. Set that user's API password, and copy the Client ID and Client Secret from the API page.
+4. In `deploy/.env` on the server, type `CONTABO_CLIENT_ID`, `CONTABO_CLIENT_SECRET`, `CONTABO_API_USER`,
+   `CONTABO_API_PASSWORD` and `CONTABO_TAG`. Never send them in a chat or put them anywhere else (except your offline
+   password manager, step 10).
+5. Recreate the worker: `docker compose -f deploy/compose.prod.yml up -d worker` (on a shared server add the
+   `-f deploy/compose.proxy.yml` you normally use). The first read happens within a minute.
+
+To check: `GET /api/provider/instances/` (signed in, with `servers.provider` and `servers.view`) shows `state.outcome`
+`ok`; otherwise `unauthorized`, `tag_not_found`, `rate_limited`, `network` or `bad_response`. To turn it off, empty the
+five values and recreate the worker. If a credential may have leaked, delete the API user at Contabo.
 
 ## 19. Reading logs
 

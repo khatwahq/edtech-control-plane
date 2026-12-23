@@ -29,7 +29,7 @@ export function FollowUpItem({ followUp, canManage, showAssignee }: {
       className={cn(
         "group relative border p-6 rounded-xl transition-all duration-300",
         "hover:shadow-lg hover:-translate-y-0.5",
-        "bg-white/80 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200",
+        "bg-surface/80 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200",
         followUp.status === "overdue" && "border-red-200 bg-red-50/80",
         followUp.status === "done" && "border-green-400 bg-green-100",
       )}

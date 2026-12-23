@@ -7,3 +7,11 @@ class DeploymentsConfig(AppConfig):
     (``remote.deploy_jobs``) call ``remote`` and report back through ``deployments.services``."""
 
     name = "deployments"
+
+    def ready(self):
+        from onboarding import services as onboarding
+
+        from . import deploy_check, prepare_check
+
+        onboarding.register_check("prepare", prepare_check.check)
+        onboarding.register_check("deploy", deploy_check.check)

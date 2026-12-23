@@ -1257,3 +1257,147 @@ class DocumentCounter(models.Model):
 
     def __str__(self) -> str:
         return f"{self.series}-{self.year}"
+
+
+# --- the platform's signed sales events (edtech-sales/1; the sales receiver) -----------------------------------------
+
+SALES_VIEW = "sales.view"  # a client's sales events: a new key, held by no role at install
+
+
+class SalesQuerySet(ScopedQuerySet):
+    """Listed with ``sales.view`` only. Append-only: there is no update or delete path, in the model or the database."""
+
+    scope_permissions = frozenset((SALES_VIEW,))
+
+    def update(self, **kwargs):
+        raise AppendOnlyError("sales events are never updated")
+
+    def delete(self):
+        raise AppendOnlyError("sales events are never deleted")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise AppendOnlyError("sales events are never updated")
+
+    def update_or_create(self, *args, **kwargs):
+        raise AppendOnlyError("sales events are never updated")
+
+    def _raw_delete(self, using):
+        raise AppendOnlyError("sales events are never deleted")
+
+
+class _SalesRow(BaseModel):
+    """What both sales tables hold of one signed event: the fields of the event exactly as the platform sent them."""
+
+    class Meta:
+        abstract = True
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")  # the sender
+    signer = models.ForeignKey(ReportSigningKey, on_delete=models.PROTECT, related_name="+")
+    stream = models.CharField(max_length=64)  # the sender's stream; a new one is not a reset of ``seq``
+    seq = models.BigIntegerField()  # the platform database's own gapless sequence: one per client, not per server
+    event_id = models.UUIDField()
+    order_ref = models.CharField(max_length=40)
+    kind = models.CharField(max_length=40)
+    amount_minor = models.BigIntegerField()  # an integer in minor units; never a float
+    currency = models.CharField(max_length=40)
+    exponent = models.SmallIntegerField()
+    occurred_at = models.DateTimeField()
+    order_status = models.CharField(max_length=40)
+    content_sha256 = models.CharField(max_length=64)  # of the event's fields (``finance.sales.content_sha256``)
+    received_at = models.DateTimeField()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise AppendOnlyError(f"a {type(self).__name__} is never updated")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError(f"a {type(self).__name__} is never deleted")
+
+
+class SalesEvent(_SalesRow):
+    """One accepted event: unique per (client, seq) and per (client, event_id); the database refuses any change."""
+
+    objects = ScopedManager.from_queryset(SalesQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "seq"]
+        constraints = [
+            models.UniqueConstraint(fields=["client", "seq"], name="finance_sales_seq_once_per_client"),
+            models.UniqueConstraint(fields=["client", "event_id"], name="finance_sales_event_once_per_client"),
+            models.CheckConstraint(condition=Q(seq__gte=1), name="finance_sales_seq_positive"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.client_id} #{self.seq}"
+
+
+MAX_SALES_CANDIDATES = 5  # distinct conflicting events kept per (client, seq); past that, handled but not kept
+
+
+class SalesEventCandidate(_SalesRow):
+    """An event whose ``seq`` or ``event_id`` is already held with other content: kept as sent, never applied, with a
+    critical alert for a person. Append-only like the events. It holds the ``seq`` it claimed, so the sender goes on."""
+
+    kept = models.ForeignKey(
+        SalesEvent, on_delete=models.PROTECT, null=True, related_name="+"
+    )  # the event it clashes with
+    clash = models.CharField(max_length=8)  # "seq" or "event_id": which identity matched an event held already
+
+    objects = ScopedManager.from_queryset(SalesQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "seq", "received_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["client", "seq", "content_sha256"], name="finance_sales_candidate_once"),
+            models.CheckConstraint(condition=Q(clash__in=["seq", "event_id"]), name="finance_sales_candidate_clash"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.client_id} #{self.seq} (conflict)"
+
+
+class SalesTotalsReport(BaseModel):
+    """One accepted ``edtech-sales-totals/1`` snapshot (``finance.sales_totals``): what the platform says one Cairo
+    month holds, as signed. History is append-only (the database refuses a change); the current snapshot of a (client,
+    period) is the one received last, as an older ``generated_at`` of the same server is never stored."""
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey("fleet.Server", on_delete=models.PROTECT, related_name="+")  # the sender
+    signer = models.ForeignKey(ReportSigningKey, on_delete=models.PROTECT, related_name="+")
+    stream = models.CharField(max_length=64)
+    period = models.DateField()  # the month's first day
+    generated_at = models.DateTimeField()
+    through_seq = models.BigIntegerField()
+    outbox_since = models.DateTimeField(null=True, blank=True)
+    currencies = models.JSONField(default=list)  # per currency: exponent, events totals, approved-order totals
+    checks = models.JSONField(default=dict)  # counts only
+    payload = models.BinaryField(max_length=16 * 1024)
+    payload_sha256 = models.CharField(max_length=64)
+    signature = models.BinaryField(max_length=64)
+    received_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(SalesQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "period", "received_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["server", "period", "generated_at"], name="finance_sales_totals_once"),
+            models.CheckConstraint(condition=Q(period__day=1), name="finance_sales_totals_first_day"),
+            models.CheckConstraint(condition=Q(through_seq__gte=0), name="finance_sales_totals_seq"),
+        ]
+        indexes = [models.Index(fields=["client", "period", "received_at"], name="finance_sales_totals_current")]
+
+    def __str__(self) -> str:
+        return f"{self.client_id} {self.period:%Y-%m} through #{self.through_seq}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise AppendOnlyError("a sales totals report is never updated")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("a sales totals report is never deleted")

@@ -39,7 +39,7 @@ from .models import ReportToken
 
 PURPOSE = "servers.secrets"
 PERMISSION = "servers.secrets"
-IN_SERVICE = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
+REPORTING = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 _ALPHABET = string.ascii_letters + string.digits
 BEARER = re.compile(r"^Bearer (?P<key_id>[A-Za-z0-9]{12})\.(?P<secret>[A-Za-z0-9_-]{43})$")
 
@@ -93,7 +93,7 @@ def live_tokens(server_id, *, lock: bool = False) -> list[ReportToken]:
 
 
 def _in_service(server: Server) -> None:
-    if server.archived_at is not None or server.status not in IN_SERVICE:
+    if server.archived_at is not None or server.status not in REPORTING:
         raise Conflict("Only a provisioned, ready or maintenance server can have a report token.", "not_in_service")
 
 

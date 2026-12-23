@@ -318,7 +318,7 @@ describe("Deploy on a client", () => {
     const { fetch } = renderApp("/clients", meWith("clients.view", "servers.view", "deploy.live"), serve(LIVE));
     const dialog = await openDeployDialog(user);
     expect(dialog.getByRole("note")).toHaveTextContent("The live gate is closed.");
-    expect(dialog.getByRole("note")).toHaveTextContent(/Live clients cannot be deployed to yet/);
+    expect(dialog.getByRole("note")).toHaveTextContent(/marked live but has no go-live record/);
     expect(dialog.queryByRole("combobox", { name: "Release" })).toBeNull();
     expect(dialog.queryByRole("button", { name: "Request deployment" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.startsWith("POST"))).toEqual([]);

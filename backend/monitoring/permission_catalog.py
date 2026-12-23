@@ -6,6 +6,10 @@ and rotating also need an Owner, who sees the new token once."""
 
 PERMISSIONS = [
     {
+        "key": "servers.provider",
+        "label": "See what Contabo reports of the tagged servers (with a server permission) and ask for a fresh read",
+    },
+    {
         "key": "monitoring.limits",
         "label": "Edit alert limits (fleet values and per-server overrides) inside their hard bounds",
     },

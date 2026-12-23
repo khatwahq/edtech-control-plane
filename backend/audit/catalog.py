@@ -177,6 +177,10 @@ _register("clients.created", "Client created", "fields", "support_whatsapp")
 _register("clients.updated", "Client edited", "fields", "support_whatsapp")
 _register("clients.archived", "Client archived")
 _register("clients.restored", "Client restored from the archive")
+_register(
+    "client.went_live", "Client moved from UAT to Live (typed, step-up)", "gate", "signed_off_on", "offsite_backup",
+    "reason_given", "server_ids", "deployment_ids",
+)  # fmt: skip
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
 _register("clients.contact_removed", "Client contact removed", "contact_id")
@@ -301,6 +305,7 @@ _register(
 # release links (phase 2 PR 2d): ids only, never a tag or a URL
 _register("clients.pin_set", "Client pinned to a release", "release_id", "previous_release_id")
 _register("clients.pin_cleared", "Client's release pin cleared", "previous_release_id")
+_register("servers.ready_after_deploy", "Server moved to ready by a verified deployment", "deployment_id")
 _register("servers.installed_set", "Installed release recorded on a server", "release_id", "previous_release_id")
 _register("servers.installed_cleared", "Server's installed release cleared", "previous_release_id")
 
@@ -625,6 +630,13 @@ _register(
     "recover", "unchanged", "changed_services",
 )  # fmt: skip
 _register("deployment.approved", "Deployment confirmed by its requester (typed, step-up)", *_D, "approval_rule")
+_register(
+    "deployment.second_approved",
+    "Live deployment approved by a second person (typed, step-up)",
+    *_D,
+    "approval_rule",
+    "dry_run_digest",
+)
 _register("deployment.run_requested", "Deployment run asked for", *_D)
 _register("deployment.cancelled", "Deployment cancelled before its run", *_D, "previous_state")
 _register("deployment.started", "Deployment run started on the server", *_D, "backup_unverified_no_agent")
@@ -716,6 +728,17 @@ _register(
     "version", "chosen", "report_id", "kept_payload_sha256", "candidate_payload_sha256", "chosen_payload_sha256",
     "invoiced",
 )  # fmt: skip
+# the platform's signed sales events (edtech-sales/1): only a key refusal and a conflict; ids, a seq and hashes, NEVER
+# an amount. Ordinary accepted events are not audited: the sales table is their own append-only log.
+_register("finance.sales_key_refused", "Sales events refused: the signing key is not trusted", "server_id")
+_register(
+    "finance.sales_candidate_kept", "Conflicting sales event kept for a person to resolve", "client_id", "server_id",
+    "candidate_id", "seq", "event_id", "clash", "content_sha256", "kept_content_sha256",
+)  # fmt: skip
+_register(
+    "finance.sales_totals_conflict", "Second sales totals report with the same time and other content: not kept",
+    "client_id", "server_id", "period", "payload_sha256", "kept_payload_sha256",
+)  # fmt: skip
 _register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",
@@ -802,6 +825,17 @@ _register(
     "number", "alert_id", "dismissal_id", "returns_on",
 )  # fmt: skip
 
+# --- a client's domain on Cloudflare (decision 50) -------------------------------------------------------------------
+
+_register("domain.requested", "Cloudflare step requested", "client_id", "domain", "step")
+_register("domain.zone_added", "Domain added to (or found on) Cloudflare", "client_id", "domain", "created")
+_register(
+    "domain.record_written", "DNS record written", "client_id", "domain", "record", "record_type", "proxied", "change"
+)
+_register("domain.ssl_strict", "SSL mode set to Full (strict)", "client_id", "domain")
+_register("domain.real_ip_confirmed", "Server's real-IP setup confirmed", "client_id", "domain", "server_id")
+_register("domain.failed", "Cloudflare step failed", "client_id", "domain", "step", "error")
+
 # --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
 # Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
 _register("onboarding.started", "Onboarding wizard started for a client", "client_id")
@@ -810,6 +844,13 @@ _register("onboarding.brand_completed", "Brand step finished", "step")
 _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
 _register("onboarding.asset_removed", "Logo or icon removed", "step", "role")
 _register("onboarding.brand_downloaded", "Brand files downloaded", "step")
+
+# --- the sealed env backup vault (R27) ------------------------------------------------------------------------------
+# Ids, the version number, the ciphertext's sha256 and size: never any part of a file.
+_ENV_COPY = ("copy_id", "client_id", "server_id", "number", "sha256", "size")
+_register("env_backup.uploaded", "Sealed env recovery copy uploaded", *_ENV_COPY)
+_register("env_backup.downloaded", "Sealed env recovery copy downloaded", *_ENV_COPY)
+_register("env_backup.drill_recorded", "Restore drill result recorded", *_ENV_COPY, "result", "performed_on")
 
 # --- a client's brand edit (W-2) ------------------------------------------------------------------------------------
 # Ids, field NAMES, picture roles, git shas, the branch, the PR number and the guard's status line: never a brand
@@ -830,3 +871,56 @@ _register(
 )
 _register("brand_edit.merged", "Brand edit merged", "pr", "merge", "head", "by_person")
 _register("brand_edit.refused", "Brand edit stopped or refused", "reason", "stage", "pr", "branch", "error", "closed")
+
+# --- the provider, read only (decision 49): a person asked for a fresh read; no detail at all -------------------------
+_register("provider.refresh_requested", "Fresh read of the Contabo servers requested")
+# aireviewer (decision 52): each write is recorded as started, then done or failed. Never a key or its value: a client
+# key is named by the service's id of it (credential_ref). Targets are the panel's client.
+_register(
+    "aireviewer.tenant_linked",
+    "Client set up on the AI Speaking Reviewer",
+    "phase",
+    "remote_ref",
+    "adopted",
+    "pool_minutes",
+    "default_student_minutes",
+    "cycle_day",
+)
+_register(
+    "aireviewer.tenant_updated",
+    "AI Speaking Reviewer plan changed",
+    "phase",
+    "remote_ref",
+    "pool_minutes",
+    "default_student_minutes",
+    "cycle_day",
+    "status",
+    "previous_pool_ms",
+    "previous_student_ms",
+    "previous_cycle_day",
+    "previous_status",
+)
+_register("aireviewer.key_issued", "AI Speaking Reviewer credential issued", "phase", "remote_ref", "credential_ref")
+_register("aireviewer.key_revoked", "AI Speaking Reviewer credential revoked", "phase", "remote_ref", "credential_ref")
+_register(
+    "aireviewer.extra_decided",
+    "Extra speaking minutes approved or rejected",
+    "phase",
+    "remote_ref",
+    "request_ref",
+    "decision",
+    "duration_ms",
+)
+
+# --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
+# Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
+_UPDATE = ("from_commit", "to_commit", "rule")
+_register("panel.update_preview_requested", "Panel update: check asked for", "to_commit")
+_register("panel.update_preview_finished", "Panel update: check answered", "to_commit", "from_commit", "host_result")
+_register("panel.update_requested", "Panel update asked for (step-up)", *_UPDATE, "reason_given")
+_register("panel.update_approved", "Panel update approved by a second Owner", *_UPDATE, "requester_id", "approver_id")
+_register("panel.update_cancelled", "Panel update cancelled", *_UPDATE)
+_register("panel.update_expired", "Panel update expired", *_UPDATE)
+_register("panel.update_dispatched", "Panel update handed to the server", *_UPDATE)
+_register("panel.update_finished", "Panel update run by the server", *_UPDATE, "host_result", "dispatcher_sha256")
+_register("panel.update_refused", "Panel update refused or unanswered", *_UPDATE, "host_result", "dispatcher_sha256")

@@ -1,0 +1,19 @@
+# One pass of the self-update dispatcher, as root (docs/design/panel-self-update.md). This version previews only.
+[Unit]
+Description=Control plane self-update: handle the request inbox
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=30
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/cp-update/cp-update-dispatch
+UMask=0077
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+# The checkout (git fetch, update.sh's lock file) and this mechanism's folders. A later run mode must revisit this list.
+ReadWritePaths=/opt/control-plane /var/lib/cp-update /var/log/cp-update

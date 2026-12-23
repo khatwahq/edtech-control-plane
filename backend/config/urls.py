@@ -21,8 +21,16 @@ urlpatterns = [
     path("api/", include("crm.urls")),
     path("api/", include("finance.urls")),
     path("api/", include("onboarding.urls")),
+    path("api/", include("envbackup.urls")),
+    path("api/", include("aireviewer.urls")),
+    path("api/", include("cloudflare.urls")),
+    path("api/", include("selfupdate.urls")),
     # the agent's reports (design/observability.md §5): served on the hooks host only (deploy/edge/Caddyfile)
     path("hooks/report/", monitoring_views.report, name="hooks-report"),
     # the signed monthly report (design/finance.md §2.1): the same host, token and source rule, its own path
     path("hooks/monthly/", finance_views.monthly_report, name="hooks-monthly"),
+    # the platform's signed sales events (edtech-sales/1): the same host, token and source rule; off by default (410)
+    path("hooks/sales/", finance_views.sales_events, name="hooks-sales"),
+    # its signed monthly totals (edtech-sales-totals/1): the same switch and rules
+    path("hooks/sales-totals/", finance_views.sales_totals_report, name="hooks-sales-totals"),
 ]
