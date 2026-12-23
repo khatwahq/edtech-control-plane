@@ -96,7 +96,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'features.file_signed': 'ملف features اتوقّع من الـ signer بتاع اللوحة',
   'features.sign_refused': 'الـ signer رفض توقيع features',
   'features.suspend_approved': 'Owner تاني وافق على إيقاف معلّق دلوقتي',
-  'features.hold_approval_refused': 'الـ signer رفض الموافقة المبكّرة على إيقاف معلّق (متأكّدتش)',
+  'features.hold_approval_refused': 'الـ signer رفض الموافقة المبكّرة على إيقاف معلّق (ماتحقّقش)',
   'features.hold_started': 'ملف features فيه خطر اتعلّق قبل التوقيع (كل الـ Owners اتبلّغوا)',
   'features.hold_link_changed': 'لينك الدعم اتغيّر في ملف features معلّق (كل الـ Owners اتبلّغوا)',
   'features.client_hold_set': 'العميل اتحط على features hold (host)',
