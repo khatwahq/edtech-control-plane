@@ -716,6 +716,9 @@ after the server's owner agrees), then `PANEL_SELF_UPDATE=true` in `deploy/.env`
 `docker compose ... up -d` must then add `-f deploy/compose.selfupdate.yml` last, or the worker loses the folders and
 checks end `spool_failed`. To switch off: empty the line and run `up -d` without that file. design/panel-self-update.md.
 
+The panel's requests are refused unless the commit is signed (design/panel-release-signing.md). Root running
+`update.sh` by hand skips that check: this is the deliberate break-glass path.
+
 ## 18b. The GHCR mirror (copying a release's images into the panel's registry)
 
 > Shared server: add `-f deploy/compose.proxy.yml` after `-f deploy/compose.prod.yml` in every command of this step.

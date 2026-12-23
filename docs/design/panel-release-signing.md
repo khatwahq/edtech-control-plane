@@ -77,5 +77,8 @@ Then check for the update in the panel. To sign the same commit again (a bad upl
   git's collision detection), so also every merge between the running commit and it.
 - There is no revocation list. Deleting the tag stops the host from taking that commit, but anyone who can push tags and
   kept a copy could put it back. The host never goes to an older commit; a leaked key means a new key, pinned again.
-- Root on the server can still run `update.sh` by hand: that path does not check the signature.
+- Root on the server can still run `update.sh` by hand: that path does not check the signature. This is deliberate,
+  as the break-glass way in.
+- When `run` is built: it must verify the signature again immediately before the checkout, and check out that commit
+  by its SHA, never by a branch or tag name. A preview's check is not enough.
 - A host whose dispatcher was installed before this check keeps the old one: run `install-cp-update.sh` again.
