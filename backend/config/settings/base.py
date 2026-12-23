@@ -184,8 +184,8 @@ if not 1 <= ENV_BACKUP_DRILL_DAYS <= 366:
     raise ImproperlyConfigured("ENV_BACKUP_DRILL_DAYS must be between 1 and 366")
 
 ACCOUNTS = {
-    "SESSION_IDLE_SECONDS": 30 * 60,
-    "SESSION_ABSOLUTE_SECONDS": 12 * 60 * 60,
+    "SESSION_IDLE_SECONDS": 60 * 60,  # 60 min idle (the owner, 22 Dec 2026)
+    "SESSION_ABSOLUTE_SECONDS": 14 * 60 * 60,  # 14 h absolute (the owner, 22 Dec 2026)
     "MFA_PENDING_SECONDS": 5 * 60,
     "ENROLMENT_SECONDS": 15 * 60,
     "STEP_UP_SECONDS": 5 * 60,
@@ -247,8 +247,8 @@ SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Strict"
 # Cookie lifetime only, NOT an absolute timeout: Django renews the expiry whenever the session is saved. The absolute
-# 12 h and the 30 min idle timeout (SECURITY_AND_PERMISSIONS.md §5.1) are enforced server-side by accounts (PR 2).
-SESSION_COOKIE_AGE = 12 * 60 * 60
+# 14 h and the 60 min idle timeout (SECURITY_AND_PERMISSIONS.md §5.1) are enforced server-side by accounts (PR 2).
+SESSION_COOKIE_AGE = 14 * 60 * 60
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 CSRF_COOKIE_NAME = "__Host-cp_csrftoken"
 CSRF_COOKIE_SECURE = True
