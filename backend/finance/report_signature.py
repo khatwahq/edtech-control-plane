@@ -19,6 +19,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 PREFIX = b"edtech-monthly/1\n"
+SALES_PREFIX = b"edtech-sales/1\n"  # the platform's sales events: the same key, its own domain separation
+SALES_TOTALS_PREFIX = b"edtech-sales-totals/1\n"  # its signed monthly totals (finance.sales_totals)
 PUBLIC_BYTES = 32
 SIGNATURE_BYTES = 64
 _B64URL = re.compile(r"^[A-Za-z0-9_-]*$")
@@ -52,13 +54,13 @@ def valid_public(public: bytes) -> bool:
     return True
 
 
-def verify(public: bytes, signature: bytes, payload: bytes) -> bool:
-    """True when ``signature`` is the Ed25519 signature of the key ``public`` over the prefix and ``payload``."""
+def verify(public: bytes, signature: bytes, payload: bytes, prefix: bytes = PREFIX) -> bool:
+    """True when ``signature`` is the Ed25519 signature of the key ``public`` over ``prefix`` and ``payload``."""
     # guard: not-a-secret: compares lengths with the fixed Ed25519 lengths
     if len(public) != PUBLIC_BYTES or len(signature) != SIGNATURE_BYTES:
         return False
     try:
-        Ed25519PublicKey.from_public_bytes(public).verify(signature, PREFIX + payload)
+        Ed25519PublicKey.from_public_bytes(public).verify(signature, prefix + payload)
     except (InvalidSignature, ValueError):
         return False
     return True

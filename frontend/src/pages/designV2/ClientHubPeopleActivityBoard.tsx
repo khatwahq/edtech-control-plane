@@ -91,7 +91,7 @@ const TONE = {
 function ViewSwitch({ tx, view, hint }: { tx: Tx; view: "business" | "changes"; hint: string }) {
   return (
     <div className="flex items-center gap-3">
-      <SegmentedControl label={tx("Activity view")} value={view} onValueChange={noop} options={[{ value: "business", label: tx("Business") }, { value: "changes", label: tx("Changes") }]} />
+      <SegmentedControl label={tx("Activity view")} value={view} onValueChange={noop} options={[{ value: "business", label: tx("Business · section") }, { value: "changes", label: tx("Changes") }]} />
       <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx(hint)}</span>
     </div>
   );

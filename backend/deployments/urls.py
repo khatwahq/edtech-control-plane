@@ -1,13 +1,17 @@
 from django.urls import path
 
-from . import endpoints_views, prepare_views, views
+from . import endpoints_views, golive_views, panel_checks_views, prepare_views, views
 
 # The API the deploy screen (PR 3g) needs. No route returns deploy.sh's output or a raw line.
 urlpatterns = [
+    # the wizard's panel-wide checks (clients.onboard); here because onboarding may not import deployments
+    path("onboarding/panel-checks/", panel_checks_views.PanelChecksView.as_view(), name="onboarding-panel-checks"),
     path("clients/<uuid:pk>/deployments/", views.ClientJobsView.as_view(), name="deployments-client"),
     path("deployments/", views.DeploymentListView.as_view(), name="deployments"),
+    path("clients/<uuid:pk>/go-live/", golive_views.GoLiveView.as_view(), name="client-go-live"),
     path("deployments/<uuid:pk>/", views.DeploymentDetailView.as_view(), name="deployment"),
     path("deployments/<uuid:pk>/confirm/", views.ConfirmView.as_view(), name="deployment-confirm"),
+    path("deployments/<uuid:pk>/approve/", views.ApproveView.as_view(), name="deployment-approve"),
     path("deployments/<uuid:pk>/run/", views.RunView.as_view(), name="deployment-run"),
     path("deployments/<uuid:pk>/cancel/", views.CancelView.as_view(), name="deployment-cancel"),
     path("deployments/<uuid:pk>/reconcile/", views.ReconcileView.as_view(), name="deployment-reconcile"),

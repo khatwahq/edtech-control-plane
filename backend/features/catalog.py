@@ -2,8 +2,8 @@
 
 **Updated by a PR until P10** puts the catalog of each release in its signed ``release.json`` (§3.5, "until then, a
 catalog table in the panel updated by a PR"). Copied from the platform repository's ``backend/core/features.py``
-(``_FEATURES``) at commit ``61475cbb2b9e7607335a4d0fa795a57932ec1d22`` (the last change to that file; platform
-``main`` was at ``0054961b3270e36bb636dfe8ef6649dc8c9dd9f4`` when it was copied). When the platform adds, removes or
+(``_FEATURES``) at commit ``2a6789dbb55f9cb615f16712706cf68a4902e31d`` (the last change to that file; platform
+``main`` was at ``f34200054845eff4260ad09446e83b8cbff985c7`` when it was copied). When the platform adds, removes or
 changes a key, a panel PR changes this table and the two commits above.
 
 Each entry keeps the platform's fields:
@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass
 
 PLATFORM_SOURCE = "backend/core/features.py"
-PLATFORM_COMMIT = "61475cbb2b9e7607335a4d0fa795a57932ec1d22"
+PLATFORM_COMMIT = "2a6789dbb55f9cb615f16712706cf68a4902e31d"
 _KEY = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
@@ -86,12 +86,14 @@ FEATURES: tuple[Feature, ...] = (
         "Exams and quizzes",
         "Exams and quizzes: assessments, question bank, topics, attempts, grading and exam results.",
         released=True,
+        gated_since="v1.3.0",
     ),
     Feature(
         "online_sales",
         "Online sales",
         "Online sales: cart, checkout, orders, payment proofs and the staff Orders page.",
         released=True,
+        gated_since="v1.3.0",
     ),
     Feature(
         "parent_portal",
@@ -104,6 +106,7 @@ FEATURES: tuple[Feature, ...] = (
         "Student tracking",
         "Student behaviour tracking: sessions and events, the staff Behaviour page.",
         released=True,
+        gated_since="v1.3.0",
     ),
     Feature(
         "student_notes",

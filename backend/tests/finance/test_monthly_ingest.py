@@ -452,3 +452,10 @@ def test_a_day_without_daily_numbers_marks_no_daily_data(client, platform):
     _business_days(platform, {date(2026, 12, 3): [{"currency": "XXX", "count": 2, "amount": 313.37}]})
     assert platform.send(client).status_code == 204
     assert reports().get().daily_check == "no_daily_data"
+
+
+def test_a_provisioned_server_cannot_send_a_monthly_report(client, platform):
+    """Decision 54 opens the live report to a provisioned server, never the money report."""
+    type(platform.server).objects.filter(pk=platform.server.pk).update(status="provisioned")
+    assert platform.send(client).status_code == 401
+    assert reports().count() == 0

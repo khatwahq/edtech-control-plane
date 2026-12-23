@@ -27,7 +27,8 @@ from core.querysets import ScopedManager, ScopedQuerySet
 from fleet.models import Client, Server
 from releases.models import Release
 
-DEPLOY_READERS = ("deploy.uat", "deploy.live")
+# deploy.approve reads too: an approver sees what they approve
+DEPLOY_READERS = ("deploy.uat", "deploy.live", "deploy.approve")
 
 
 class DeployQuerySet(ScopedQuerySet):
@@ -90,6 +91,9 @@ class Deployment(BaseModel):
     class ApprovalRule(models.TextChoices):
         NONE = ""  # not decided yet
         NOT_REQUIRED = "not_required"  # uat and internal clients, reconcile re-runs (SECURITY §6.1 rule 11)
+        SECOND_PERSON = "second_person"  # a live deploy another person approves (``approved_by``)
+        SINGLE_HOLDER = "single_holder"  # a live deploy by an Owner while nobody else is eligible
+        OWNER_BYPASS = "owner_bypass"  # a live deploy an Owner sends past an eligible approver
 
     job = models.ForeignKey(DeployJob, on_delete=models.PROTECT, related_name="deployments")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
@@ -104,6 +108,18 @@ class Deployment(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    # rule 11 (``deployments.approval``), live deploys only: the second person, when, and the session the ssh-worker's
+    # claim needs still live; the Owner's written reason for deploying alone (never in the audit log)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approver_session = models.ForeignKey(
+        "accounts.UserSession", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    approval_reason = models.CharField(max_length=500, blank=True)
+    # the dry-run's preflight said release_signature "verified": this server enforces the signed release.json (P10)
+    server_verified = models.BooleanField(default=False)
     from_version = models.CharField(max_length=32, blank=True)  # what the panel knew ran there when requested
     expected_version = models.CharField(max_length=32, blank=True)  # what verify waits for
     dry_run_at = models.DateTimeField(null=True, blank=True)
@@ -174,6 +190,10 @@ class Deployment(BaseModel):
             models.CheckConstraint(
                 condition=Q(kind="reconcile", reconciles__isnull=False) | (~Q(kind="reconcile") & Q(reconciles=None)),
                 name="deployments_reconcile_names_its_original",
+            ),
+            models.CheckConstraint(
+                condition=Q(approved_by__isnull=True) | Q(approval_rule="second_person"),
+                name="deployments_approver_only_second_person",
             ),
             models.CheckConstraint(
                 condition=Q(first_gated_file__isnull=True) | Q(kind="first"),
@@ -589,3 +609,26 @@ class EndpointsJob(BaseModel):
 
     def __str__(self) -> str:
         return f"panel endpoints {self.action} {self.pk}: {self.state}"
+
+
+class GoLive(BaseModel):
+    """The record of a client's ``uat -> live`` transition (``deployments.golive``), written once: the UAT sign-off, the
+    off-site backup check (or the Owner's written reason to go without it) and the server proof the gate passed on."""
+
+    class OffsiteBackup(models.TextChoices):
+        OK = "ok"
+        WAIVED = "waived"
+
+    client = models.OneToOneField(Client, on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    signed_off_on = models.DateField()
+    signoff_note = models.CharField(max_length=500)  # who signed and how; never in the audit log
+    offsite_backup = models.CharField(max_length=6, choices=OffsiteBackup.choices)
+    override_reason = models.CharField(max_length=500, blank=True)  # never in the audit log
+    # one entry per server in service: {"server": id, "deployment": id, "tag": "vX.Y.Z"}
+    proof = models.JSONField()
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
