@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AUDIT_ACTION_AR } from './auditActions';
 
-const catalog = readFileSync(resolve(process.cwd(), '../backend/audit/catalog.py'), 'utf8');
+const catalog = readFileSync(resolve(import.meta.dirname, '../../../backend/audit/catalog.py'), 'utf8');
 const keys = [...catalog.matchAll(/_register\(\s*"([^"]+)"/g)].map((m) => m[1] as string);
 
 describe('AUDIT_ACTION_AR', () => {
