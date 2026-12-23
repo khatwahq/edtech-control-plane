@@ -63,7 +63,7 @@ def test_an_empty_client(clock):
         "payment": ("payment_missing", "warn"),
         "server": ("server_missing", "blocked"),
         "server_confirm": ("host_key_missing", "blocked"),
-        "domain": ("domain_missing", "blocked"),
+        "domain": ("domain_missing", "blocked"),  # tests/cloudflare/test_wizard_dns.py
         "brand": ("brand_unfinished", "blocked"),
         "server_setup": ("server_missing", "blocked"),  # tests/monitoring/test_server_identity.py
         "deploy": ("hidden", "off"),  # tests/deployments/test_deploy_dryrun.py
@@ -87,6 +87,7 @@ def test_complete_records_and_no_value_in_the_answer(clock):
         "prepare",
         "server_setup",
         "deploy",
+        "domain",
     }
     body = actor.client.get(f"{detail_url(draft)}checks/").content.decode()
     for value in ("example.test", "192.0.2.10", "Sample", "C-1", "123456", "EGP", "srv-one", "SHA256"):
