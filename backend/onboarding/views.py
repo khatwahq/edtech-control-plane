@@ -5,6 +5,7 @@
 | ``/api/onboarding/clients/`` | GET | the clients that have no onboarding yet |
 | ``/api/onboarding/<id>/`` | GET | the steps, the Brand step's values and problems, the uploads |
 | ``/api/onboarding/<id>/checks/`` | GET | per step, what the database holds (``readiness``) |
+| ``/api/onboarding/panel-checks/`` | GET | the panel's own setup, per step (``deployments.panel_checks``) |
 | ``/api/onboarding/<id>/brand/`` | PUT | save the typed values (the draft may be incomplete) |
 | ``/api/onboarding/<id>/brand/finish/`` | POST | finish the step (refused while a field has a problem) |
 | ``/api/onboarding/<id>/assets/<role>/`` | GET, POST, DELETE | the image, upload (multipart ``file``), remove |
